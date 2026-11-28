@@ -1,127 +1,160 @@
-.club-welcome {
-  --sc-max: 1000px;
+/* ═══════════════════════════════════════════════════════════════════════════
+   CLUB WELCOME PACKAGE IN #SMARTERDESIGN (Batch L1, 2026-11-28)
+   The page section wears the arena workspace case and chrome ledger rows.
+   The reset confirmation dialog remains a #ClubArenaConsole popup.
+   ═══════════════════════════════════════════════════════════════════════════ */
 
+.arena-workspace.club-welcome-wrap {
   width: calc(100% - 24px);
+  max-width: 1000px;
   margin: 10px auto 12px;
-}
-
-.club-welcome__heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 3cqw;
-  padding: 1cqw 0 2cqw;
-}
-
-.club-welcome__heading span {
-  display: block;
-  color: #45adff;
-  font-size: 2.4cqw;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.club-welcome button {
-  appearance: none;
-  margin: 0;
-  padding: 1cqw 0;
-  border: 0;
-  color: #45adff;
+  padding: 0;
   background: transparent;
-  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
-  font-size: 2.6cqw;
-  font-weight: 800;
+}
+
+.arena-workspace .club-welcome {
+  margin: 0;
+}
+
+.arena-workspace .club-welcome__title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #253e57;
+}
+
+.arena-workspace .club-welcome__title-row > .arena-section-title {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.arena-workspace .club-welcome__subtitle {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.arena-workspace .club-welcome__pill {
+  grid-column: 2;
+  grid-row: 1;
+  color: #74dfff;
+  font:
+    800 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  text-shadow: 0 0 0.8cqw rgb(69 173 255 / 62%);
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.club-welcome button:focus-visible,
-.club-welcome-reset input:focus-visible {
-  outline: 0.4cqw solid #8fd4ff;
-  outline-offset: 0.7cqw;
-}
-
-.club-welcome__rows {
-  border-top: 1px solid #000;
-}
-
-.club-welcome__rows > div {
+.arena-workspace .club-welcome__heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 3cqw;
-  min-height: 7cqw;
-  padding-block: 1.2cqw;
-  border-bottom: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  gap: 12px;
 }
 
-.club-welcome__rows span {
-  color: #45adff;
-  font-size: 2.3cqw;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.club-welcome__rows strong {
-  max-width: 52%;
-  color: #c8ffd2;
-  font-size: 2.5cqw;
-  letter-spacing: 0.04em;
-  text-align: right;
-  text-transform: uppercase;
-  text-shadow: 0 0 0.7cqw rgb(53 217 90 / 50%);
-}
-
-.club-welcome__rows strong.is-acceptance {
-  color: #d6ad52;
-  text-shadow: 0 0 0.7cqw rgb(214 173 82 / 48%);
-}
-
-.club-welcome__notice {
-  margin: 0;
-  padding: 2.4cqw 0;
-  border-top: 1px solid #000;
-  color: #ff5b6e;
-  font-size: 2.5cqw;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.club-welcome__notice.is-complete {
-  color: #c8ffd2;
-}
-
-.club-welcome__remove {
+.arena-workspace .club-welcome__heading span {
   display: block;
-  width: 100%;
-  min-height: 44px;
-  color: #ff5b6e !important;
-  text-shadow: 0 0 0.8cqw rgb(240 40 73 / 62%) !important;
+  color: #74dfff;
+  font:
+    800 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.club-welcome__diamond-terms {
+.arena-workspace .club-welcome__retry {
+  margin: 0;
+}
+
+.arena-workspace .club-welcome__rows {
   display: grid;
-  gap: 2cqw;
-  padding-block: 2.4cqw;
-  border-bottom: 1px solid #000;
+  gap: 4px;
 }
 
-.club-welcome__diamond-terms > p {
+.arena-workspace .club-welcome__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 10px;
+}
+
+.arena-workspace .club-welcome__row span {
+  color: #9fbacc;
+  font:
+    700 12px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.arena-workspace .club-welcome__row strong {
+  max-width: 56%;
+  color: #35d95a;
+  font:
+    800 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  text-align: right;
+}
+
+.arena-workspace .club-welcome__row strong.is-acceptance {
+  color: #ffd700;
+}
+
+.arena-workspace .club-welcome__notice {
   margin: 0;
+  padding: 10px 6px;
+  border-top: 1px solid #253e57;
+  color: #ff5b6e;
+  font:
+    700 13px/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
+  text-align: center;
 }
 
-.club-welcome__diamond-terms .sc {
+.arena-workspace .club-welcome__notice.is-complete {
+  color: #35d95a;
+}
+
+.arena-workspace .club-welcome__diamond-terms {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #253e57;
+}
+
+.arena-workspace .club-welcome__diamond-terms .sc {
   width: 100%;
   margin: 0;
 }
 
+.arena-workspace .club-welcome__remove-row {
+  margin: 4px 0 0;
+}
+
+.arena-workspace .club-welcome__remove {
+  color: #ff5b6e;
+}
+
+.arena-workspace .club-welcome button:focus-visible,
+.club-welcome-reset input:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* ── Reset confirmation popup (#ClubArenaConsole) ──────────────────────── */
 .club-welcome-reset__overlay {
   position: fixed;
   inset: 0;
@@ -198,17 +231,8 @@
 }
 
 @media (max-width: 760px) {
-  .club-welcome__heading span,
-  .club-welcome__rows span {
-    font-size: 2.8cqw;
-  }
-
-  .club-welcome__rows strong {
-    font-size: 3cqw;
-  }
-
-  .club-welcome__rows > div {
-    min-height: 11cqw;
+  .arena-workspace.club-welcome-wrap {
+    width: calc(100% - 16px);
   }
 
   .club-welcome-reset__protection,

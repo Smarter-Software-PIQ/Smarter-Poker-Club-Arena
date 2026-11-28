@@ -12,10 +12,7 @@ const REWARD_PAGES = [
   'src/pages/MarketplacePage.tsx',
 ];
 
-const PLAY_PAGES = [
-  'src/pages/tournament/TournamentLobbyPage.tsx',
-  'src/pages/SessionHistoryPage.tsx',
-];
+const PLAY_PAGES = ['src/pages/SessionHistoryPage.tsx'];
 
 const UNION_PAGES = [
   'src/pages/UnionGamesPage.tsx',
@@ -81,6 +78,14 @@ describe('cinematic retained route families', () => {
     // It left the Play Circuit surface, so it no longer carries its marker.
     const source = readFileSync('src/pages/HandHistoryPage.tsx', 'utf8');
     expect(source).toContain('className="hand-history-page arena-workspace"');
+    expect(source).toContain('<ArenaWorkspaceHeader');
+    expect(source).not.toContain('CasinoSurfaceHeader');
+    expect(source).not.toContain('data-arena-surface="play"');
+  });
+
+  it('Tournament Lobby wears the arena workspace (#SmarterDesign, Batch L1)', () => {
+    const source = readFileSync('src/pages/tournament/TournamentLobbyPage.tsx', 'utf8');
+    expect(source).toContain('arena-workspace');
     expect(source).toContain('<ArenaWorkspaceHeader');
     expect(source).not.toContain('CasinoSurfaceHeader');
     expect(source).not.toContain('data-arena-surface="play"');

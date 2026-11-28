@@ -14,7 +14,8 @@ import {
 } from '../../services/arenaAccessFailure';
 import DiamondCustodyBalance from './DiamondCustodyBalance';
 import DiamondArenaWallet from './DiamondArenaWallet';
-import { SpadeConsole } from '../console/SpadeConsole';
+import ArenaWorkspaceHeader from '../lobby/ArenaWorkspaceHeader';
+import '../ops/ArenaOps.css';
 import { ArenaAccessProvider } from './arenaAccess';
 import { isDiamondArenaLobbyPath, isDiamondArenaPlayerPath } from './diamondArenaRoutes';
 import './DiamondArenaShell.css';
@@ -173,43 +174,69 @@ export default function ArenaAccessBoundary({
   if (state.key !== key || !state.settled) return <PageSkeleton />;
   if (state.failed && !state.context)
     return (
-      <section className="club-home error" role="alert">
-        <SpadeConsole
-          eyebrow="Poker Arena"
-          title="Access Not Verified"
-          pill={ARENA_ACCESS_FAILURE_COPY[state.failure ?? 'service'].pill}
-          pillInk="red"
-          plates={{
-            primary: {
-              label: 'Retry',
-              ink: 'white',
-              onClick: () => {
+      <section className="club-home error arena-workspace arena-access-screen" role="alert">
+        <ArenaWorkspaceHeader
+          area="operations"
+          title="Poker Arena"
+          summary="Verify Your Arena Access Or Return To Your Clubs."
+        />
+        <div className="arena-case arena-ops-case arena-access-case">
+          <p className="arena-ops-eyebrow">Poker Arena</p>
+          <h2 className="arena-section-title">
+            Access Not Verified
+            <span className="sc__pill arena-access-pill arena-access-pill--danger">
+              <span>{ARENA_ACCESS_FAILURE_COPY[state.failure ?? 'service'].pill}</span>
+            </span>
+          </h2>
+          <p className="arena-ops-copy">
+            {ARENA_ACCESS_FAILURE_COPY[state.failure ?? 'service'].message}
+          </p>
+          <div className="arena-switch arena-ops-keys arena-access-keys">
+            <button
+              type="button"
+              className="arena-ops-primary"
+              onClick={() => {
                 setState((value) => ({ ...value, settled: false }));
                 setRetry((value) => value + 1);
-              },
-            },
-            secondary: {
-              label: state.failure === 'authentication' ? 'Sign In' : 'Back To Clubs',
-              ink: 'white',
-              onClick: () => {
+              }}
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 if (state.failure !== 'authentication') return navigate('/clubs');
                 const url = signInUrl(path);
                 if (IS_NATIVE_BUILD) navigate(url);
                 else window.location.assign(url);
-              },
-            },
-          }}
-        >
-          <p className="sc-copy">{ARENA_ACCESS_FAILURE_COPY[state.failure ?? 'service'].message}</p>
-        </SpadeConsole>
+              }}
+            >
+              {state.failure === 'authentication' ? 'Sign In' : 'Back To Clubs'}
+            </button>
+          </div>
+        </div>
       </section>
     );
   if (!state.context)
     return (
-      <section className="club-home error">
-        <SpadeConsole eyebrow="Poker Arena" title="Arena Not Found" pill="Closed" pillInk="red">
-          <p className="sc-copy">That Link Does Not Lead To A Club On This Platform Any More.</p>
-        </SpadeConsole>
+      <section className="club-home error arena-workspace arena-access-screen">
+        <ArenaWorkspaceHeader
+          area="operations"
+          title="Poker Arena"
+          summary="This Club Address Is No Longer Active On The Platform."
+        />
+        <div className="arena-case arena-ops-case arena-access-case">
+          <p className="arena-ops-eyebrow">Poker Arena</p>
+          <h2 className="arena-section-title">
+            Arena Not Found
+            <span className="sc__pill arena-access-pill arena-access-pill--danger">
+              <span>Closed</span>
+            </span>
+          </h2>
+          <p className="arena-ops-copy">
+            That Link Does Not Lead To A Club On This Platform Any More.
+          </p>
+        </div>
       </section>
     );
   if (state.context.automaticMembership)
@@ -247,19 +274,35 @@ export default function ArenaAccessBoundary({
       </ArenaAccessProvider>
     ) : (
       <ArenaAccessProvider key={`${key}:${state.accountGeneration}`} value={state.context}>
-        <section className="club-home diamond-arena-shell" aria-label="Diamond Arena">
-          <SpadeConsole
-            eyebrow="Welcome To"
+        <section
+          className="club-home diamond-arena-shell arena-workspace arena-access-screen"
+          aria-label="Diamond Arena"
+        >
+          <ArenaWorkspaceHeader
+            area="operations"
+            context="Welcome To"
             title="Diamond Arena"
-            crest="diamond"
-            pill={state.context.cashGamesEnabled === true ? 'Open' : 'Soon'}
-            pillInk={state.context.cashGamesEnabled === true ? 'green' : 'gold'}
-          >
-            <p className="sc-copy">You Are Already A Member.</p>
+            summary="Open Diamond Poker Club With No Unions Or Agents."
+          />
+          <div className="arena-case arena-ops-case arena-access-case">
+            <p className="arena-ops-eyebrow">Welcome To</p>
+            <h2 className="arena-section-title">
+              Diamond Arena
+              <span
+                className={`sc__pill arena-access-pill ${
+                  state.context.cashGamesEnabled === true
+                    ? 'arena-access-pill--live'
+                    : 'arena-access-pill--attention'
+                }`}
+              >
+                <span>{state.context.cashGamesEnabled === true ? 'Open' : 'Soon'}</span>
+              </span>
+            </h2>
+            <p className="arena-ops-copy">You Are Already A Member.</p>
             {state.context.cashGamesEnabled !== true && (
-              <p className="sc-copy">Diamond Games Are Not Open For Play Yet.</p>
+              <p className="arena-ops-copy">Diamond Games Are Not Open For Play Yet.</p>
             )}
-          </SpadeConsole>
+          </div>
           <DiamondCustodyBalance />
           <DiamondArenaWallet />
         </section>
@@ -269,25 +312,34 @@ export default function ArenaAccessBoundary({
     return <Navigate to={`/invite/${encodeURIComponent(key)}`} replace />;
   if (!state.context.member)
     return (
-      <section className="club-home error">
-        <SpadeConsole
-          eyebrow="Poker Arena"
-          title="Join This Club To Enter"
-          pill="Members"
-          pillInk="blue"
-          plates={{
-            primary: {
-              label: 'Join This Club',
-              ink: 'white',
-              onClick: () => navigate(`/invite/${encodeURIComponent(key)}`),
-            },
-          }}
-        >
-          <p className="sc-copy">
+      <section className="club-home error arena-workspace arena-access-screen">
+        <ArenaWorkspaceHeader
+          area="operations"
+          title="Poker Arena"
+          summary="Join This Club To Access Its Tables, Tournaments And Games."
+        />
+        <div className="arena-case arena-ops-case arena-access-case">
+          <p className="arena-ops-eyebrow">Poker Arena</p>
+          <h2 className="arena-section-title">
+            Join This Club To Enter
+            <span className="sc__pill arena-access-pill">
+              <span>Members</span>
+            </span>
+          </h2>
+          <p className="arena-ops-copy">
             This Club's Tables, Tournaments And Diamond Games Are Open To Its Members. Joining Takes
             One Tap.
           </p>
-        </SpadeConsole>
+          <div className="arena-switch arena-ops-keys arena-access-keys">
+            <button
+              type="button"
+              className="arena-ops-primary"
+              onClick={() => navigate(`/invite/${encodeURIComponent(key)}`)}
+            >
+              Join This Club
+            </button>
+          </div>
+        </div>
       </section>
     );
   return (

@@ -160,6 +160,8 @@ import { waitlistService } from '../services/WaitlistService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
@@ -5454,51 +5456,38 @@ function ClubHomePageContent({
    */
   if (notAMember) {
     return (
-      <div className="club-home error">
-        <h2>You Are Not In This Club</h2>
-        <p style={{ color: '#888', fontSize: '0.9rem', margin: '0 0 1rem' }}>
-          Your Games Are Still Running. Join The Club To Browse Its Lobby.
-        </p>
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setNotAMember(false);
-              loadingRef.current = false;
-              loadClubData();
-            }}
-            style={{
-              background: 'rgba(255,255,255,0.1)',
-              border: '1px solid rgba(255,255,255,0.2)',
-              color: 'white',
-              padding: '0.6rem 1.2rem',
-              borderRadius: 8,
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
-            Retry
-          </button>
-          {/* The ONE deliberate exit. Joining genuinely lives on another
-              route, so this is the player choosing to leave the felt — not a
-              load effect choosing for them. */}
-          <Link
-            to={`/invite/${clubId}`}
-            className="btn btn-primary"
-            style={{
-              background: '#1877f2',
-              border: 'none',
-              color: 'white',
-              padding: '0.6rem 1.2rem',
-              borderRadius: 8,
-              textDecoration: 'none',
-              fontWeight: 600,
-            }}
-          >
-            Join This Club
-          </Link>
-        </div>
-      </div>
+      <main className="club-home error arena-workspace arena-access-screen">
+        <ArenaWorkspaceHeader
+          area="operations"
+          title="Club Lobby"
+          summary="Join This Club To Browse Its Lobby."
+        />
+        <section className="arena-case arena-ops-case arena-access-case">
+          <h2 className="arena-section-title">You Are Not In This Club</h2>
+          <p className="arena-ops-copy">
+            Your Games Are Still Running. Join The Club To Browse Its Lobby.
+          </p>
+          <div className="arena-switch arena-ops-keys arena-access-keys">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setNotAMember(false);
+                loadingRef.current = false;
+                loadClubData();
+              }}
+            >
+              Retry
+            </button>
+            {/* The ONE deliberate exit. Joining genuinely lives on another
+                route, so this is the player choosing to leave the felt — not a
+                load effect choosing for them. */}
+            <Link to={`/invite/${clubId}`} className="btn btn-primary arena-ops-primary">
+              Join This Club
+            </Link>
+          </div>
+        </section>
+      </main>
     );
   }
 
@@ -5512,77 +5501,54 @@ function ClubHomePageContent({
      * were running. Same panel, same Retry button, honest wording.
      */
     return (
-      <div className="club-home error">
-        <h2>{loadStalled ? 'Still Loading' : 'Club Not Found'}</h2>
-        <p style={{ color: '#888', fontSize: '0.9rem', margin: '0 0 1rem' }}>
-          {loadStalled
-            ? 'This Is Taking Longer Than Usual - The Connection May Be Slow Right Now. Your Chips And Seats Are Safe.'
-            : 'The Club May Have Been Moved Or Deleted.'}
-        </p>
-        {/* The cause, verbatim. A player can read it out and it names the bug
-            immediately; without it every failure mode looks the same. */}
-        {!loadStalled && loadFailure && (
-          <p
-            style={{
-              color: '#6a7a8a',
-              fontSize: '0.72rem',
-              fontFamily: 'monospace',
-              margin: '0 0 1rem',
-              wordBreak: 'break-word',
-            }}
-          >
-            {loadFailure}
+      <main className="club-home error arena-workspace arena-access-screen">
+        <ArenaWorkspaceHeader
+          area="operations"
+          title="Club Lobby"
+          summary="Retry Loading This Club Or Return To Your Clubs."
+        />
+        <section className="arena-case arena-ops-case arena-access-case">
+          <h2 className="arena-section-title">
+            {loadStalled ? 'Still Loading' : 'Club Not Found'}
+          </h2>
+          <p className="arena-ops-copy">
+            {loadStalled
+              ? 'This Is Taking Longer Than Usual - The Connection May Be Slow Right Now. Your Chips And Seats Are Safe.'
+              : 'The Club May Have Been Moved Or Deleted.'}
           </p>
-        )}
-        <div style={{ display: 'flex', gap: '0.75rem' }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              loadingRef.current = false;
-              setLoadStalled(false);
-              /* Drop the previous cause, or a retry that fails differently
-                 would still be showing the first attempt's reason. */
-              setLoadFailure(null);
-              loadClubData();
-            }}
-            style={{
-              background: '#1877f2',
-              border: 'none',
-              color: 'white',
-              padding: '0.6rem 1.2rem',
-              borderRadius: 8,
-              cursor: 'pointer',
-              fontWeight: 600,
-            }}
-          >
-            Retry
-          </button>
-          {/* Dan 2026-08-28 round 2: "Back To Clubs" is a real anchor to a
-              route OUTSIDE /table/*, and this panel is reachable in the in-tab
-              lobby precisely when the club load is flaky — so the one obvious
-              button on a failure screen was an exit that took the action bar
-              and every running table's container with it. Retry is the right
-              action in the tab anyway; the tab's own back pill is the way out.
-              TournamentDetails already guards its identical link this way. */}
-          {!clubIdOverride && (
-            <Link
-              to="/clubs"
-              className="btn btn-primary"
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                border: '1px solid rgba(255,255,255,0.2)',
-                color: 'white',
-                padding: '0.6rem 1.2rem',
-                borderRadius: 8,
-                textDecoration: 'none',
-                fontWeight: 600,
+          {/* The cause, verbatim. A player can read it out and it names the bug
+              immediately; without it every failure mode looks the same. */}
+          {!loadStalled && loadFailure && <p className="arena-access-detail">{loadFailure}</p>}
+          <div className="arena-switch arena-ops-keys arena-access-keys">
+            <button
+              type="button"
+              className="btn btn-primary arena-ops-primary"
+              onClick={() => {
+                loadingRef.current = false;
+                setLoadStalled(false);
+                /* Drop the previous cause, or a retry that fails differently
+                   would still be showing the first attempt's reason. */
+                setLoadFailure(null);
+                loadClubData();
               }}
             >
-              Back To Clubs
-            </Link>
-          )}
-        </div>
-      </div>
+              Retry
+            </button>
+            {/* Dan 2026-08-28 round 2: "Back To Clubs" is a real anchor to a
+                route OUTSIDE /table/*, and this panel is reachable in the in-tab
+                lobby precisely when the club load is flaky — so the one obvious
+                button on a failure screen was an exit that took the action bar
+                and every running table's container with it. Retry is the right
+                action in the tab anyway; the tab's own back pill is the way out.
+                TournamentDetails already guards its identical link this way. */}
+            {!clubIdOverride && (
+              <Link to="/clubs" className="btn btn-primary">
+                Back To Clubs
+              </Link>
+            )}
+          </div>
+        </section>
+      </main>
     );
   }
 
