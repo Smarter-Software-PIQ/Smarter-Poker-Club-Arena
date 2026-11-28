@@ -83,7 +83,11 @@
   content: '';
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
   pointer-events: none;
+  border-style: solid;
+  border-width: 6px;
+  border-color: transparent;
   border-image: var(--arena-active) 11 / 6px stretch;
 }
 
