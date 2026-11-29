@@ -24,7 +24,7 @@ A Horse's hole cards were read only where it showed them at showdown (hand_histo
 | PLO5 | DEEP   | 490 | 34.7% +/- 2.2 | 320       |
 | NLH  | all    | 355 | 0 calls       | 355       |
 
-Facing a 4-bet or more in the JAM zone: PLO4 75.7% +/- 4.0 in position (n 115), 75.6% +/- 4.6 out of position (n 86); PLO5 71.8% +/- 4.0 (n 124) and 58.4% +/- 4.6 (n 113). Shown hands only: a call that folded later and a re-raise that won preflop are both missing, so the direction of that bias is unknown. Lane folder: /Volumes/SmarterWork/agent-work/shared-capacity/plo-lead7-01TLQer8/l11-aces (BUILD.md, m/agg.txt).
+Facing a 4-bet or more in the JAM zone: PLO4 75.7% +/- 4.0 in position (n 115), 75.6% +/- 4.6 out of position (n 86); PLO5 71.8% +/- 4.0 (n 124) and 58.4% +/- 4.6 (n 113). Shown hands only: a call that folded later and a re-raise that won preflop are both missing, so the direction of that bias is unknown. Lane folder: l11-aces in the PLO-OWNER lead-7 shared-capacity folder on the work SSD (BUILD.md, m/agg.txt).
 
 Where the call comes from: the V38 preflop all-in price (receipt `v38_preflop_allin_price`) jams only to isolate another live player (`canIsoJam38`), so heads-up it calls however few chips stay behind. `omahaAcesReraiseIsMeasured` (OFF) covers only a 3-bet at 250 bb or less, never a 4-bet or more.
 
@@ -42,7 +42,7 @@ None is needed: the rule reads no opponent statistic. The threshold is the price
 
 ## Grades
 
-Bars written in the lane BUILD.md before any grade ran (/Volumes/SmarterWork/agent-work/shared-capacity/plo-lead7-01TLQer8/l11-aces/BUILD.md).
+Bars written in the lane BUILD.md (lane folder l11-aces) before any grade ran.
 
 - B0 flag-off: 0 differences in 28,000 decisions (origin/main da0b17fb vs the branch, --set full). Cost law: whole decision on/off ratio 1.00 (telemetry off) and 0.97 (on), limit 1.5; the rule alone on the 2,488 real states: p50 0.0005 ms, p95 0.0019 ms, max 3.74 ms. PASS.
 - B1 scope (memory-on real-node replay, production-shaped learner, live switch rows, seeds 1/7/42, 2,488 public decisions, 0 errors): 0 changes in the deep zone (886), in NLH (354; the serving NLH engine re-raises every one) and on every raise or fold; every change is call -> raise or all-in. PASS.
