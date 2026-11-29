@@ -65,8 +65,9 @@ const CASH: LeagueGameContext = { gameMode: 'cash', format: 'cash', ante: 0 };
 
 type Street = 'turn' | 'river';
 type Players = 'hu' | 'mw';
-/** street, players, 'small' | 'big' | 'U' (unopened action), 1 = fold (answer) or first wager (unopened) */
-type RecEv = [Street, Players, 'small' | 'big' | 'U', 0 | 1];
+/** street, players, 'small' | 'big' | 'U' (unopened action) | 'L' (unopened action, the previous street checked
+ *  through: the checked-line record), 1 = fold (answer) or first wager (unopened) */
+type RecEv = [Street, Players, 'small' | 'big' | 'U' | 'L', 0 | 1];
 
 /** One simulated world: its own Horse memory, bet-read store, public street record and scripted-seat state. */
 export class GradeWorld {
@@ -79,6 +80,8 @@ export class GradeWorld {
   state: Record<string, unknown> = {};
   learnBetRead = true;
   private acts: Array<Record<string, unknown>> = [];
+  /** the streets of the hand in flight that saw a wager (the checked-line record's previous-street test) */
+  private wagered = new Set<string>();
   private pending: Array<[string, RecEv]> = [];
   private street: {
     stage: HandStage;
@@ -118,6 +121,19 @@ export class GradeWorld {
         return opps > 0 ? { bets, opps } : null;
       },
       stabSizeRecord: () => null,
+      // the checked-line record (OPPONENT-HUD r.probe / t.probe: players pooled)
+      checkedLineWagerRecord(userId: string, _game: string, street: string) {
+        const l = rec.get(userId);
+        if (!l) return null;
+        let opps = 0;
+        let bets = 0;
+        for (const e of l)
+          if (e[0] === street && e[2] === 'L') {
+            opps++;
+            bets += e[3];
+          }
+        return opps > 0 ? { bets, opps } : null;
+      },
       firstWagerFoldRecord(
         userId: string,
         _game: string,
@@ -151,6 +167,10 @@ export class GradeWorld {
           origin: isHuman(e.seatIdx) ? 'player' : 'horse_policy',
           publicNode: { pot: e.pot, toCall: e.toCall },
         });
+        const wagerNow = e.action === 'bet' || e.action === 'raise' || e.action === 'all_in';
+        const prevStage = e.stage === 'river' ? 'turn' : e.stage === 'turn' ? 'flop' : null;
+        const prevChecked = prevStage !== null && !this.wagered.has(prevStage);
+        if (wagerNow) this.wagered.add(e.stage);
         if (e.stage !== 'turn' && e.stage !== 'river') return;
         if (!this.street || this.street.stage !== e.stage)
           this.street = { stage: e.stage, bet: null, answered: new Set() };
@@ -158,8 +178,11 @@ export class GradeWorld {
         const players: Players = e.liveBefore <= 2 ? 'hu' : 'mw';
         const wager = e.action === 'bet' || e.action === 'raise' || e.action === 'all_in';
         if (!s.bet) {
-          if (e.action === 'check' || wager)
+          if (e.action === 'check' || wager) {
             this.pending.push([uid(e.seatIdx), [e.stage, players, 'U', wager ? 1 : 0]]);
+            if (prevChecked)
+              this.pending.push([uid(e.seatIdx), [e.stage, players, 'L', wager ? 1 : 0]]);
+          }
           if (wager)
             s.bet = {
               seat: e.seatIdx,
@@ -183,6 +206,7 @@ export class GradeWorld {
         }
         this.pending = [];
         this.street = null;
+        this.wagered = new Set();
         const acts = this.acts;
         this.acts = [];
         const holdem = variant === 'nlh';
@@ -726,8 +750,10 @@ function hasDraw(s: LeagueSeatSpot, flop: boolean): boolean {
 export interface GradeOpenerSpec {
   base: HorseDecideOpts;
   /** nobluff: value only; balanced: value + the balanced bluff share; overbluff: value + every weak blocker/draw + 40%
-   *  of the other weak hands; folder: folds every bet on these streets without the top 10% */
-  kind: 'nobluff' | 'balanced' | 'overbluff' | 'folder';
+   *  of the other weak hands; folder: folds every bet on these streets without the top 10%;
+   *  riverbluff (l11-river): value only on the turn, then EVERY hand on a river after a checked-through turn;
+   *  barrel3 (l11-river): every hand on the flop, the turn and the river (the three-street bluffer) */
+  kind: 'nobluff' | 'balanced' | 'overbluff' | 'folder' | 'riverbluff' | 'barrel3';
   /** the streets it opens on: the lane harnesses' turn+river probes, or the flop probe (flop-pp) */
   streets: 'turn_river' | 'flop';
   /** wager size, share of the pot (default 0.8 turn/river, 1.0 flop) */
@@ -751,7 +777,12 @@ export const gradeOpenerPolicy =
     const players = o.players ?? 'hu';
     const can = (s: LeagueSeatSpot, a: string) => s.legalActions.includes(a);
     return (s) => {
-      const mine = flop ? s.stage === 'flop' : s.stage === 'turn' || s.stage === 'river';
+      const mine =
+        o.kind === 'barrel3'
+          ? s.stage === 'flop' || s.stage === 'turn' || s.stage === 'river'
+          : flop
+            ? s.stage === 'flop'
+            : s.stage === 'turn' || s.stage === 'river';
       if (!mine) return horse(s, o.base);
       if (o.kind === 'folder') {
         if (s.toCall > 0) return omahaBeaten(s) < 0.1 ? H.call(s) : { action: 'fold' };
@@ -760,10 +791,21 @@ export const gradeOpenerPolicy =
       const seatOk = players === 'any' || (players === 'hu' ? s.liveCount === 2 : s.liveCount >= 3);
       if (s.toCall > 0 || !seatOk || !can(s, 'bet')) return horse(s, o.base);
       const out = () => H.wager(s, s.myBet + FRAC * s.pot);
+      if (o.kind === 'barrel3') return out();
+      if (
+        o.kind === 'riverbluff' &&
+        s.stage === 'river' &&
+        !s.history.some(
+          (a) =>
+            a.stage === 'turn' &&
+            (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
+        )
+      )
+        return out();
       const bs = omahaBeaten(s);
       if (bs < VALUE) return out();
       const weak = bs > 0.5;
-      if (o.kind === 'nobluff') return { action: 'check' };
+      if (o.kind === 'nobluff' || o.kind === 'riverbluff') return { action: 'check' };
       if (o.kind === 'balanced') {
         const b1 = FRAC / (1 + 2 * FRAC);
         const share = flop ? 1 - (1 - b1) ** 3 : s.stage === 'turn' ? 1 - (1 - b1) * (1 - b1) : b1;

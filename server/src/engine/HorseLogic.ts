@@ -1,5 +1,6 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
 import { omahaRiverFrequencySpotOf } from './HorseOmahaRiverFrequencyPrior.js';
+import { omahaRiverLineSpotOf } from './HorseOmahaRiverLineFrequencyPrior.js';
 import {
   checkedToNonBottomBoat,
   checkedToNonBottomRiverBoat,
@@ -4003,6 +4004,15 @@ export interface HorseDecideOpts {
    * into a fold.
    */
   omahaRiverBetPriorReadsHisFrequency?: boolean;
+  /**
+   * PLO-OWNER lead-11 lane LINEREC 2026-11-29 (default OFF, read === true): PLO4/PLO5 cash, heads-up, a river bet
+   * (never a raise) in a single-raised or limped pot whose TURN CHECKED THROUGH, only inside
+   * omahaFacingBetPriorIsPeopleMeasured's river price: the bettor's own public record on that line (OPPONENT-HUD's
+   * r.probe: his first river wagers after a checked turn per opportunity), where its lower bound differs from people's
+   * by the measured error, sets the prior mean of his shown-bet record (HorseOmahaRiverLineFrequencyPrior; his extra
+   * frequency read as value first). Fold -> call only.
+   */
+  omahaRiverCheckedTurnBetReadsHisLineFrequency?: boolean;
   /**
    * WooWoo audit FLOP-DEFENCE 2026-11-18 (default OFF, read === true): heads-up facing the
    * first flop bet with chips behind, the fold or call is the flop verdict with the call
@@ -15235,6 +15245,8 @@ let omahaFacingBetEvCountMemo: {
   riverPotSplit: boolean;
   /** omahaRiverBetPriorReadsHisFrequency */
   riverFreq: boolean;
+  /** omahaRiverCheckedTurnBetReadsHisLineFrequency */
+  riverLineFreq: boolean;
   /** omahaFacingBetRangeIsMeasuredByLine and its siblings (HorseOmahaFacingBetPriced) */
   pricedKey: string;
   /** omahaGiveUpPricedTurnCallIsAtIndifference */
@@ -15480,6 +15492,12 @@ function omahaFacingBetEvCount(
     opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): his checked-turn river line record inside #12116's price
+  const riverLineFreq =
+    opts.omahaRiverCheckedTurnBetReadsHisLineFrequency === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   const turnLineHidden =
     turnLineSplit &&
     (opts as { omahaPeoplePriorCountsHiddenBets?: boolean }).omahaPeoplePriorCountsHiddenBets ===
@@ -15533,6 +15551,7 @@ function omahaFacingBetEvCount(
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
+    memo.riverLineFreq === riverLineFreq &&
     memo.pricedKey === pricedKey
   )
     return memo.answer;
@@ -15670,6 +15689,7 @@ function omahaFacingBetEvCount(
     // people-only measured share (river: three measured regions), the balanced share weighting a thin cell, moved
     // by the bettor's own shown bets (HorseOmahaFacingBetPeoplePrior); a raise reads the people raise cell only.
     let riverFreqRead: typeof read | null = null;
+    let riverLineRead: typeof read | null = null;
     if (equilibriumAnchor && spot.callers + spot.allIns + spot.behind === 0) {
       try {
         const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
@@ -15757,6 +15777,29 @@ function omahaFacingBetEvCount(
                 ...OMAHA_EV_UNKNOWN_READ,
                 pricedShare: withFreq.share,
                 pricedRegions: withFreq.regions,
+              };
+          }
+          // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): the same price with his checked-turn river line
+          // record as the prior mean of his record; used below only where it turns this read's fold into a call
+          if (
+            riverLineFreq &&
+            bettor &&
+            omahaRiverLineSpotOf(variant, spot.street, spot.isRaise === true, gs.actionHistory)
+          ) {
+            const lineFrequency = HorseMind.omahaCheckedLineRecordOf(
+              bettor.user_id,
+              variant,
+              'river'
+            );
+            const withLine = lineFrequency
+              ? omahaPeoplePriorShare({ ...priorInput, lineFrequency })
+              : null;
+            if (telemetryOn(opts)) noteFire('omaha_river_line_frequency_read');
+            if (withLine && withLine.share > anchored.share)
+              riverLineRead = {
+                ...OMAHA_EV_UNKNOWN_READ,
+                pricedShare: withLine.share,
+                pricedRegions: withLine.regions,
               };
           }
         }
@@ -15946,6 +15989,14 @@ function omahaFacingBetEvCount(
       if (withFreq?.call) {
         verdict = withFreq;
         if (telemetryOn(opts)) noteFire('omaha_river_frequency_prior_called');
+      }
+    }
+    // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): fold -> call only
+    if (riverLineRead && verdict && !verdict.call) {
+      const withLine = verdictOf(spot, riverLineRead);
+      if (withLine?.call) {
+        verdict = withLine;
+        if (telemetryOn(opts)) noteFire('omaha_river_line_frequency_called');
       }
     }
     peopleFieldPriced = verdict !== null && peopleFieldOf(spot) !== null;
@@ -16171,6 +16222,7 @@ function omahaFacingBetEvCount(
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,
+    riverLineFreq,
     pricedKey,
     answer,
   };
