@@ -1106,6 +1106,7 @@ export default function HandReplay({
     );
   }
 
+  const isSharedStage = source.sharedTable !== undefined;
   const gameVariant = gameTypeLabel(model.gameVariant) || source.gameType || '';
   const variant = source.model.tournamentId ? `Tournament · ${gameVariant}` : gameVariant;
   /* The persisted reveal record: who showed, who mucked, in what order. The
@@ -1197,7 +1198,7 @@ export default function HandReplay({
               Rundown
             </button>
           </div>
-          {!clipMode && (
+          {isSharedStage && (
             <button
               type="button"
               className={`hr-share-btn${shareCopied ? ' hr-share-btn--copied' : ''}`}
@@ -1234,19 +1235,19 @@ export default function HandReplay({
         >
           {frame && motion && (
             <div
-              className={`hand-replay__stage-hit${!clipMode ? ' hand-replay__stage-hit--interactive' : ''}`}
+              className={`hand-replay__stage-hit${isSharedStage ? ' hand-replay__stage-hit--interactive' : ''}`}
               onTouchStart={!clipMode ? onStageTouchStart : undefined}
               onTouchEnd={!clipMode ? onStageTouchEnd : undefined}
               onClick={!clipMode ? onStageClick : undefined}
             >
-              {source.sharedTable !== undefined ? (
+              {isSharedStage ? (
                 <SharedTableStage
                   model={model}
                   frame={frame}
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
-                  appearance={source.sharedTable}
+                  appearance={source.sharedTable ?? null}
                   playing={isPlaying}
                   rate={rate}
                   offset={
@@ -1266,7 +1267,7 @@ export default function HandReplay({
                   privateOwnerTag={privateOwnerTag}
                 />
               )}
-              {!clipMode && !hasInteracted && !isPlaying && at === 0 && frames.length > 1 && (
+              {isSharedStage && !hasInteracted && !isPlaying && at === 0 && frames.length > 1 && (
                 <button
                   type="button"
                   className="hr-play-cue"
