@@ -37,6 +37,7 @@ import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { ClubNotFoundError, resolveClubUUIDStrict } from '../../utils/strictClubIdResolver';
 import { titleCase } from '../../utils/titleCase';
 import '../ClubMembersPage.css';
+import '../../components/club/RosterRecords.css';
 
 const PAGE_SIZE = 80;
 

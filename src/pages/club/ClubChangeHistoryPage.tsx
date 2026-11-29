@@ -17,6 +17,7 @@ import ClubRosterService from '../../services/ClubRosterService';
 import { reportError } from '../../utils/errorReporter';
 import { ClubNotFoundError, resolveClubUUIDStrict } from '../../utils/strictClubIdResolver';
 import '../ClubMembersPage.css';
+import '../../components/club/RosterRecords.css';
 
 const STAFF_HISTORY_ROLES = new Set(['owner', 'co_owner', 'admin']);
 
