@@ -2,7 +2,7 @@
 
 **State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261129205843_horse_option_register_bluff_roll_is_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaRiverBluffIsPricedOnPeopleFolds`.
 
-**Evidence: see "What Was Measured" (grades of 2026-11-29); graded with `omahaRiverBluffRollIsPriced` as the pair "RC".** This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
+**Evidence MET for PLO4 and PLO5 (2026-11-29): memory-on real-node replay alone and with `omahaRiverBluffRollIsPriced` (below); the fixed-harness cards were run for the pair (below), not for this option alone. It is the first of the pair to switch (shadow, then on), `omahaRiverBluffRollIsPriced` after it.** This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 
 Built 2026-11-29 by PLO-OWNER lead-11 lane bluff (session 01BbZPDk) on Dan's order of 2026-11-29 2:12 PM CST: "CHECK, VERIFY AND IF NECESSARY UPGRADE ENHANCE AND OPTIMIZE THE HORSE BLUFFS IN PLO4 AND PLO5 (IN QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM)". Lane record: `plo-lead7-01TLQer8/l11-bluff/BUILD.md`.
 
@@ -34,7 +34,26 @@ R + C changes 218 bet-seeds up (158 air, 60 medium) and 42 down (39 air, 3 value
 
 Flag-off: 0 differences in 28,000 decisions (`scripts/ops/horse-flag-off-check.sh`, set full, head 352c2a11e3b4 against main 00d71d349ec6, 2026-11-29). Speed: relative-cost law `anOmahaBluffRollIsPricedIsFast`, 60 roll-site decisions: ratio 0.80 telemetry off, 0.83 on (limit 3).
 
-Fixed harness (pair R + C): recorded below.
+Fixed harness, the pair R + C (`server/scripts/horse-grade.ts`, ON minus the same-seed no-op, bb/100, pooled over 2 seeds; every no-op 0.00 with 0 divergent deals; base = the live switch rows of 2026-11-29 19:3xZ with the v18 game scopes; 100 bb; probes 6,000 deals seeds 411/412 heads-up and 421/422 three-handed; mirrors 5,000 pairs heads-up and 2,500 pairs 6-max seeds 431/432; bars written before the run in the lane record):
+
+| card                     | game | seeds | pooled ON minus no-op bb/100 | SE units | bar                     | result | per seed (ON divergent deals)                        |
+| ------------------------ | ---- | ----- | ---------------------------- | -------- | ----------------------- | ------ | ---------------------------------------------------- |
+| people responder HU      | plo4 | 2     | +5.87 +/- 2.14               | +2.7     | >= -1 SE                | PASS   | 411: +6.21 +/- 3.19 (88); 412: +5.53 +/- 2.86 (91)   |
+| people responder HU      | plo5 | 2     | +5.63 +/- 2.45               | +2.3     | >= -1 SE                | PASS   | 411: +5.28 +/- 2.92 (66); 412: +5.99 +/- 3.94 (83)   |
+| people responder 3 seats | plo4 | 2     | +3.85 +/- 1.94               | +2.0     | >= -1 SE                | PASS   | 421: +6.73 +/- 3.20 (74); 422: +0.96 +/- 2.18 (37)   |
+| people responder 3 seats | plo5 | 2     | +6.42 +/- 2.75               | +2.3     | >= -1 SE                | PASS   | 421: +5.96 +/- 3.25 (71); 422: +6.87 +/- 4.44 (82)   |
+| calling station          | plo4 | 2     | -0.04 +/- 0.06               | -0.6     | >= -1 SE                | PASS   | 411: -0.07 +/- 0.11 (2); 412: +0.00 +/- 0.00 (0)     |
+| calling station          | plo5 | 2     | +0.02 +/- 0.15               | +0.1     | >= -1 SE                | PASS   | 411: +0.07 +/- 0.30 (3); 412: -0.03 +/- 0.03 (1)     |
+| over-folder              | plo4 | 2     | +11.18 +/- 1.83              | +6.1     | point >= 0 and >= -1 SE | PASS   | 411: +9.94 +/- 2.45 (67); 412: +12.41 +/- 2.71 (67)  |
+| over-folder              | plo5 | 2     | +9.17 +/- 2.12               | +4.3     | point >= 0 and >= -1 SE | PASS   | 411: +4.96 +/- 3.24 (66); 412: +13.38 +/- 2.75 (61)  |
+| balanced                 | plo4 | 2     | +0.73 +/- 1.11               | +0.7     | >= -2 SE                | PASS   | 411: +0.37 +/- 1.48 (59); 412: +1.08 +/- 1.65 (53)   |
+| balanced                 | plo5 | 2     | -0.23 +/- 1.45               | -0.2     | >= -2 SE                | PASS   | 411: +0.70 +/- 2.28 (75); 412: -1.16 +/- 1.78 (70)   |
+| mirror HU                | plo4 | 2     | +0.63 +/- 2.54               | +0.2     | >= -2 SE                | PASS   | 431: +5.07 +/- 4.02 (431); 432: -3.82 +/- 3.10 (348) |
+| mirror HU                | plo5 | 2     | -6.91 +/- 3.57               | -1.9     | >= -2 SE                | PASS   | 431: -6.94 +/- 4.87 (596); 432: -6.87 +/- 5.21 (615) |
+| mirror 6-max             | plo4 | 2     | +1.84 +/- 1.15               | +1.6     | >= -2 SE                | PASS   | 431: +2.44 +/- 1.78 (151); 432: +1.25 +/- 1.45 (136) |
+| mirror 6-max             | plo5 | 2     | +1.04 +/- 1.73               | +0.6     | >= -2 SE                | PASS   | 431: +2.87 +/- 2.42 (264); 432: -0.80 +/- 2.47 (267) |
+
+It acts: 1,356 (PLO4) and 2,044 (PLO5) ON-divergent deals over the people cards and mirrors. The closest bar is the heads-up PLO5 mirror at -1.9 SE (bar -2 SE). Against a calling station the pair is flat (no bluff bleeds into him: his own record moves the fold share), against an over-folder it gains +11.18 +/- 1.83 (PLO4) and +9.17 +/- 2.12 (PLO5).
 
 ## Watch And Rollback
 
@@ -50,5 +69,7 @@ Fixed harness (pair R + C): recorded below.
 
 ## Replay
 
-- Replay: NOT RUN (as of 2026-11-29 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
-- Note (2026-11-29): the evidence is the memory-on real-node replay and the fixed-harness grades above.
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm C vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm C vs off; replayed 2697 of 2697
+- Note (2026-11-29): the two audited sets reach no unpriced bluff roll in this harness (no river or flop/turn bluff-table bet or check receipt fires on any of their nodes), so the rows are 0 / 0 and say nothing about the option; the evidence is the memory-on real-node replay and the fixed-harness grades above.
+- Note (2026-11-29): the pair R + C replays the same: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0 (daily set) and fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0 (first set).

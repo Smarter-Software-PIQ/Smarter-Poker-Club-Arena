@@ -34,5 +34,6 @@ Memory-ON real-node replay (as for the river pair; 3,295 heads-up flop/turn deci
 
 ## Replay
 
-- Replay: NOT RUN (as of 2026-11-29 no replay of this option on real audited decisions, off against on, scored by server/scripts/audited-decision-replay.ts with --row, is recorded for it)
-- Note (2026-11-29): the evidence is the memory-on real-node replay and the fixed-harness grades above.
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm F vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm F vs off; replayed 2697 of 2697
+- Note (2026-11-29): the two audited sets reach no unpriced bluff roll in this harness (no river or flop/turn bluff-table bet or check receipt fires on any of their nodes), so the rows are 0 / 0 and say nothing about the option; the evidence is the memory-on real-node replay and the fixed-harness grades above.
