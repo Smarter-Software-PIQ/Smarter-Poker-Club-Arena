@@ -5868,7 +5868,8 @@ export abstract class TournamentManagerBase {
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
   ): Promise<string[] | null> {
-    const withRoster = includeRoster || this.prefetchRosterOnNextBoardRead;
+    const withRoster =
+      includeRoster || (this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2);
     this.prefetchRosterOnNextBoardRead = false;
     const lifecycle = this.captureLifecycleToken();
     const capturedEpoch = this.balanceBoardEpoch;

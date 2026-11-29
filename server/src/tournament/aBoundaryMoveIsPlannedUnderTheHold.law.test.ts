@@ -1468,6 +1468,14 @@ describe('a boundary move is planned under the hold', () => {
       await m.prepareFreshTableBalance();
       expect(headCountQueries).toBe(0);
       expect(queriedRelations.sort()).toEqual(['table_seats', 'tables', 'tournament_players']);
+
+      // Single-table / final-table prepareFreshTableBalance does NOT speculatively prefetch tournament_players.
+      const single = manager([a]);
+      single.m.isFinalTable = true;
+      delete single.m.liveTournamentTableIdsWithPlayers;
+      queriedRelations.length = 0;
+      await single.m.prepareFreshTableBalance();
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables']);
     });
   });
 });
