@@ -277,6 +277,19 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),
   }),
+  // PLO-OWNER lead-11 lane bluff 2026-11-29: acts only on a decision with nothing to call where a bluff roll yields
+  omahaRiverBluffRollIsPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['river']),
+  }),
+  omahaRiverBluffIsPricedOnPeopleFolds: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['river']),
+  }),
+  omahaFlopTurnBluffRollIsPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn']),
+  }),
   omahaRiverTripsBoardBoatIsNotNutClass: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),

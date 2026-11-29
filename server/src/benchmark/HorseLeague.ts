@@ -5122,6 +5122,32 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { omahaFlopPressureCapIsPriced: true },
     b: {},
   })),
+  // 2026-11-29 PLO-OWNER lead-11 lane bluff (default OFF, PLO4/PLO5 cash): the unpriced bluff rolls yield to the price
+  // (HorseOmahaBluffRollIsPriced) and the river math leg (omahaRiverBluffIsPricedOnPeopleFolds), each alone against the
+  // live river bluff options.
+  ...(['plo4', 'plo5'] as const).flatMap((variant) =>
+    (
+      [
+        ['omaha_river_bluff_roll_is_priced', { omahaRiverBluffRollIsPriced: true }],
+        ['omaha_flop_turn_bluff_roll_is_priced', { omahaFlopTurnBluffRollIsPriced: true }],
+        [
+          'omaha_river_bluff_is_priced_on_people_folds',
+          { omahaRiverBluffIsPricedOnPeopleFolds: true },
+        ],
+      ] as const
+    ).map(([name, on]) => ({
+      name: `${variant}_${name}`,
+      variant,
+      pairs: 6000,
+      productionStyles: true,
+      a: {
+        omahaRiverBluffIsPricedOnBlockers: true,
+        omahaRiverBluffIsPricedOnRangeAdvantage: true,
+        ...on,
+      },
+      b: { omahaRiverBluffIsPricedOnBlockers: true, omahaRiverBluffIsPricedOnRangeAdvantage: true },
+    }))
+  ),
   // 2026-11-28 PLO-OWNER lead-10 (default OFF, PLO4/PLO5 cash): the heads-up single-raised flop call-or-fold check
   // reads the people-priced equity instead of min(sampler, priced) (HorseOmahaFlopFacingBetPeopleEquity).
   ...(['plo4', 'plo5'] as const).map((variant) => ({
