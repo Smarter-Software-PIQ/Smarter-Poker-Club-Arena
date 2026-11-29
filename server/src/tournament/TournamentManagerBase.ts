@@ -5863,9 +5863,13 @@ export abstract class TournamentManagerBase {
    * `tableEngines` for a button seat, which defaults to 0 — an engineless
    * table has always been representable, it was simply never in the list.
    */
+  protected prefetchRosterOnNextBoardRead = false;
+
   protected async liveTournamentTableIdsWithPlayers(
     includeRoster = false
   ): Promise<string[] | null> {
+    const withRoster = includeRoster || this.prefetchRosterOnNextBoardRead;
+    this.prefetchRosterOnNextBoardRead = false;
     const lifecycle = this.captureLifecycleToken();
     const capturedEpoch = this.balanceBoardEpoch;
     const capturedAtMs = Date.now();
@@ -5910,7 +5914,7 @@ export abstract class TournamentManagerBase {
         if (cursor) query = query.gt('id', cursor);
         return query;
       }, options('Tournament.balance_live_seats')),
-      includeRoster
+      withRoster
         ? fetchAllRows((cursor, limit) => {
             let query = supabase
               .from('tournament_players')

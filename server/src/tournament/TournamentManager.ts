@@ -4277,7 +4277,8 @@ export class TournamentManager extends TournamentManagerEliminations {
        (where hasReachedFinalTableShape requires liveTables === 1). */
     const initialBoardEpoch = this.balanceBoardEpoch;
     const initialBoardReadAtMs = Date.now();
-    const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
+    this.prefetchRosterOnNextBoardRead = true;
+    const liveTableIds = await this.liveTournamentTableIdsWithPlayers();
     if (!this.eliminationMutationAllowed()) return;
     if (liveTableIds === null) {
       // UNKNOWN is not "balanced". Come back rather than conclude anything.

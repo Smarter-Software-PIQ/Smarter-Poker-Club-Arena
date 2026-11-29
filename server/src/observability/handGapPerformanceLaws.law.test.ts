@@ -280,10 +280,12 @@ describe('hand-gap performance & anti-regression laws (1e532243)', () => {
 
     // 6. 3-way single-wave balancer prefetch (tables + table_seats + tournament_players), multi-table final-table count skip, and open-reg satellite count skip.
     expect(tmBaseSrc).toContain('includeRoster = false');
+    expect(tmBaseSrc).toContain('prefetchRosterOnNextBoardRead');
     expect(tmSrc).toContain('this.liveTournamentTableIdsWithPlayers(true)');
     expect(tmSrc).toContain('prefetched?.roster');
     const prepFresh = sliceMethod(tmSrc, 'private async prepareFreshTableBalance(');
-    expect(prepFresh.indexOf('this.liveTournamentTableIdsWithPlayers(true)')).toBeLessThan(
+    expect(prepFresh).toContain('this.prefetchRosterOnNextBoardRead = true;');
+    expect(prepFresh.indexOf('this.liveTournamentTableIdsWithPlayers()')).toBeLessThan(
       prepFresh.indexOf("from('tournament_players')")
     );
     const h4h = tmElimSrc.slice(
