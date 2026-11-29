@@ -37,6 +37,7 @@ import {
   POOL_DAYS,
   POOL_MIN_HANDS,
   POOL_OWN_SPREAD_MIN_HANDS,
+  POOL_SKEW_HANDS,
   dayStat,
   poolReports,
   poolStats,
@@ -46,6 +47,7 @@ import {
   pooledForJson,
   pooledHeader,
   renderPooled,
+  setHandsNeeded,
   withoutPerson,
   type DayTable,
   type Pooled,
@@ -282,6 +284,12 @@ describe('which reports are pooled', () => {
       [10, 9, 7]
     );
     expect(poolWindows(today, [])).toEqual([today]);
+    // the same window saved twice: the report that holds the skewness is the one pooled
+    const untestable = at(9);
+    delete untestable.flagRule;
+    const testable = at(9);
+    expect(poolWindows(today, [untestable, testable])[1]).toBe(testable);
+    expect(poolWindows(today, [testable, untestable])[1]).toBe(testable);
   });
 
   it('a report written before the flag rule holds no skewness: bb/100 only, and the section says so', () => {
@@ -575,6 +583,72 @@ describe('the pooled families use the daily rule, apart from the daily families'
   });
 });
 
+describe('too lopsided for its hands: the shape is read from the whole action group', () => {
+  // 40 call classes of 40 hands a week. One hand in ten wins 27 bb, the others lose 3 bb.
+  const lopsided = (i: number): number => (i % 10 === 9 ? -27 : 3);
+  const days = (noWin: (i: number) => number, crowd: (i: number) => number): Report[] =>
+    Array.from({ length: 4 }, (_, day) => {
+      const ds: GradedDecision[] = [];
+      for (let c = 0; c < 40; c++)
+        ds.push(...cls(`crowd${c}`, 10, (j) => crowd(day * 10 + j + c), `d${day}-`));
+      // the class under test: 40 hands that happen to hold no won hand
+      ds.push(...cls('nowin', 10, noWin, `d${day}-`));
+      return reportOf(day, ds);
+    });
+
+  it('a thin row with no won hand looks certain on its own skewness; its action group says otherwise', () => {
+    const p = pool(days((j) => 2.5 + (j % 2), lopsided));
+    const row = rowOf(table(p, 'cash classes').rows, '| nowin');
+    // 40 hands that each lost 2.5 or 3.5 bb: mean 3, own skewness 0, t far beyond any bar
+    expect(row).toMatchObject({ n: 40, hands: 40 });
+    expect(row.skew as number).toBeCloseTo(0, 10);
+    expect(oneSidedP({ ...row, clusters: 40 }) as number).toBeLessThan(1e-9);
+    // the calls of the table are lopsided (skewness about -2.7): 25 x skew^2 is far over 40 hands
+    expect(row.shapeSkew as number).toBeLessThan(-2);
+    expect(row.needHands as number).toBeGreaterThan(100);
+    expect(row.needHands).toBe(Math.ceil(POOL_SKEW_HANDS * (row.shapeSkew as number) ** 2));
+    expect(row).toMatchObject({ p: null, flagged: false, tooLopsided: true, watch: true });
+    const fam = family(p, 'pooled spot classes');
+    expect(fam.flagged).toBe(0);
+    expect(fam.tooLopsided).toBeGreaterThan(0);
+    const md = renderPooled(p).join('\n');
+    expect(md).toMatch(
+      /\| nowin \| 40 \| 40 \| 4 \| \+3\.00 \| 0\.08 \| n\/a \| 20% \| watch; not tested: too lopsided for n \|/
+    );
+    expect(md).toContain('not tested as too lopsided for their hands');
+    // shown, not hidden: the stored section keeps the row
+    expect(rowOf(table(pooledForJson(p), 'cash classes').rows, '| nowin').tooLopsided).toBe(true);
+  });
+
+  it('the same row among symmetric calls is tested and flags; other actions do not lend their shape', () => {
+    const p = pool(
+      days(
+        (j) => 2.5 + (j % 2),
+        (i) => (i % 2 ? 3 : -3)
+      )
+    );
+    const row = rowOf(table(p, 'cash classes').rows, '| nowin');
+    expect(row.needHands).toBe(POOL_MIN_HANDS);
+    expect(row).toMatchObject({ flagged: true });
+    expect(row.tooLopsided).toBeUndefined();
+    // setHandsNeeded on its own: a fold row does not take the calls' shape, and never under the floor
+    const rows = poolTable([
+      {
+        rows: classTable([
+          ...cls('a', 40, lopsided),
+          ...cls('b', 40, (i) => (i % 2 ? 1 : -1)).map((x) => ({ ...x, action: 'fold' as const })),
+        ]),
+        excluded: [],
+        top: null,
+        full: false,
+      },
+    ]);
+    setHandsNeeded(rows);
+    expect(rowOf(rows, '| call | a').needHands as number).toBeGreaterThan(100);
+    expect(rowOf(rows, '| fold | b').needHands).toBe(POOL_MIN_HANDS);
+  });
+});
+
 describe('seven days with no leak anywhere', () => {
   // 257 classes a day: 30 with 10 to 60 decisions, 40 with 3 to 9, 80 with 0 to 4, 107 with
   // 0 or 1. A quarter of the hands carry two decisions of the class.
@@ -584,6 +658,10 @@ describe('seven days with no leak anywhere', () => {
       (rng() < 0.1 ? 40 : 2) * Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng()),
     // a call: lose about 3 bb two hands in three, win about 6 bb one hand in three (true mean 0)
     'call-shaped': (rng) => (rng() < 2 / 3 ? 3 : -6) * (0.5 + rng()),
+    'call-shaped, winning one hand in four': (rng) => (rng() < 0.75 ? 3 : -9) * (0.5 + rng()),
+    // the shape that fooled the pooled rule before the hands-for-its-shape floor: 0.93 a report
+    'lopsided, one hand in ten wins nine times the usual loss': (rng) =>
+      (rng() < 0.9 ? 3 : -27) * (0.5 + rng()),
   };
   const WINDOWS = 300;
   const perDay = (c: number, rng: () => number) =>
@@ -604,7 +682,7 @@ describe('seven days with no leak anywhere', () => {
 
   for (const [shape, draw] of Object.entries(shapes))
     for (const format of ['every day written from Nov 29', 'six earlier-format days'])
-      it(`flags about 0.1 pooled rows a report or fewer by chance (${shape} results, ${format})`, () => {
+      it(`flags under 0.12 pooled rows a report by chance (${shape} results, ${format})`, () => {
         const rng = seededRng(`pooled null ${shape}`);
         let flagged = 0;
         let tested = 0;
@@ -641,13 +719,15 @@ describe('seven days with no leak anywhere', () => {
           flagged += fam.flagged;
           tested += fam.tested;
         }
-        // measured over 1,000 windows: 0.01 to 0.08 per family per report (bell-shaped the
-        // highest). 300 windows carry about 0.03 of sampling noise, hence 0.12 here.
+        // measured over 1,000 windows: see the changelog (bell-shaped is the highest).
+        // 300 windows carry about 0.03 of sampling noise, hence 0.12 here.
         expect(flagged / WINDOWS).toBeLessThan(0.12);
         // pooling tests rows no single day can: about 30 a day reach n >= 10 here
         expect(daily / WINDOWS / 7).toBeLessThan(35);
-        if (format.startsWith('every')) expect(tested / WINDOWS).toBeGreaterThan(55);
-        else expect(tested / WINDOWS).toBeGreaterThanOrEqual(30);
+        // the more lopsided the shape, the more hands a row needs, so the fewer rows are tested
+        if (shape === 'bell-shaped')
+          expect(tested / WINDOWS).toBeGreaterThan(format.startsWith('every') ? 55 : 29);
+        if (shape.startsWith('lopsided')) expect(tested / WINDOWS).toBeLessThan(5);
       }, 120_000);
 });
 

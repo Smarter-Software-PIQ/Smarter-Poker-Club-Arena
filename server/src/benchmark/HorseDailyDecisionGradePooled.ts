@@ -33,8 +33,9 @@
  *   Student's t with the pooled degrees of freedom (sum over groups of hands - 1), the
  *   same skew correction, Benjamini-Hochberg at FLAG_FDR_Q across the pooled family, the
  *   FLAG_MIN_EFFECT_BB floor and the one-person rule. There is no repeat-day way in. One
- *   bar is STRICTER than the daily one: a pooled row is tested only from POOL_MIN_HANDS
- *   hands (see the constant).
+ *   bars are STRICTER than the daily ones: a pooled row is tested only from POOL_MIN_HANDS
+ *   hands, and only with POOL_SKEW_HANDS x skew^2 hands for the shape of its action group
+ *   (see the two constants).
  *
  * DAY-TO-DAY DEPENDENCE. Hands of different days are different hands, so they are
  * independent clusters of one sample; nothing is averaged per day first, so a busy day
@@ -69,11 +70,14 @@
  * 10 to 60 decisions a day, 40 with 3 to 9, 80 with 0 to 4, 107 with 0 or 1; a quarter of
  * the hands carrying two decisions; 1,000 windows each), false pooled flags per family per
  * report: bell-shaped 0.08, heavy-tailed 0.01, call-shaped winning one hand in three 0.02,
- * one in four 0.04; with six earlier-format days 0.07, 0.02, 0.05, 0.04. The shape that
- * can still fool the rule (one hand in ten wins nine times the usual loss): 0.9, against
- * about 3 a day under the daily bar alone. HorseDailyDecisionGradePooled.test.ts pins
- * "under 0.12 per family per report over 300 windows" for the first three shapes in both
- * formats (300 windows carry about 0.03 of sampling noise).
+ * one in four 0.04, lopsided (one hand in ten wins nine times the usual loss) 0.00; with
+ * six earlier-format days 0.07, 0.03, 0.05, 0.04 and 0.00. Before POOL_SKEW_HANDS the
+ * lopsided shape gave 0.93 on new-format days: see that constant for the cause. With it
+ * no row of that shape has the hands to be tested at these sizes, which is the rule
+ * working: with the 30 busy classes eight times as busy, 30 rows of that shape are tested
+ * again and 0.08 a report flag by chance (300 windows).
+ * HorseDailyDecisionGradePooled.test.ts pins "under 0.12 per family per report over 300
+ * windows" for all five shapes in both formats (300 windows carry about 0.03 of noise).
  *
  * NEVER call the Horses "bots".
  */
@@ -107,6 +111,27 @@ export const POOL_DAYS = 7;
  * shows "watch" when it is beyond the earlier bar.
  */
 export const POOL_MIN_HANDS = 30;
+/**
+ * TOO LOPSIDED FOR ITS HANDS (Cochran's rule for the normal approximation of a mean). A
+ * pooled row is tested only with at least POOL_SKEW_HANDS x skew^2 hands (and never under
+ * POOL_MIN_HANDS), where "skew" is the more negative of the row's own skewness and the
+ * skewness of its ACTION GROUP: the hands-weighted mean of the skewness of every pooled
+ * row of the same table with the same action (all calls, all folds, ...). A mean of
+ * shapes, not of raw moments, so the row with the biggest pots does not dictate it.
+ *
+ * Why the group and not the row alone. The skew correction of the p-value reads the row's
+ * own skewness, and that is blind exactly where it matters: a row of a lopsided result
+ * (one hand in ten wins nine times the usual loss) that happens to hold NO won hand is a
+ * tight cluster of small losses, own skewness about 0, and reads as a certain loss.
+ * Measured with no leak over 300 simulated windows: 284 pooled rows of that shape flagged,
+ * 261 of them rows without a single won hand (every tested row without one flagged), their
+ * median own skewness -0.08 where the tested rows' median was -3.28. What a won hand looks
+ * like can only be learned from the rows that have one, so the shape is taken from the
+ * whole action group. A row with too few hands for that shape is not tested: it shows "not
+ * tested: too lopsided for n" (with "watch" when it is beyond the earlier bar) and never
+ * flags. Stricter than the daily rule, never looser, and only in the pooled families.
+ */
+export const POOL_SKEW_HANDS = 25;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Pooling one row
@@ -132,6 +157,8 @@ export interface PooledStat extends Stat {
   days: number;
   /** of those, the days that went into the numbers (see pooledDays) */
   daysPooled: number;
+  /** sum of squared and of cubed per-hand residuals behind `se` and `skew` (absent with no SE) */
+  spread?: [number, number];
 }
 
 /**
@@ -246,6 +273,7 @@ export function poolStats(days: readonly DayStat[]): PooledStat {
     clusters: df + 1,
     se: Math.sqrt(variance) / n,
     skew: ss > 0 ? s3 / hands / Math.pow(ss / hands, 1.5) : null,
+    spread: [ss, s3],
   };
 }
 
@@ -272,6 +300,45 @@ export interface PooledRow extends ClassRow {
   topPersonAlias: string | null;
   /** topPersonShare is an upper bound (an earlier report stores no alias with the row) */
   shareIsBound?: boolean;
+  /** sum of squared and of cubed per-hand residuals (PooledStat.spread) */
+  spread?: [number, number];
+  /** the skewness the hands floor is taken from: the more negative of the row's own and its action group's */
+  shapeSkew?: number;
+  /** hands this row needs to be tested: max(POOL_MIN_HANDS, POOL_SKEW_HANDS x shapeSkew^2) */
+  needHands?: number;
+  /** POOL_MIN_HANDS hands or more, but too few for its shape: not tested, never a flag */
+  tooLopsided?: boolean;
+}
+
+/** The action of a row's key: spot class "game pool | street | situation | action | hand", roll-up "game pool | street | action". */
+const actionOf = (key: string): string => {
+  const parts = key.split(' | ');
+  return parts.length >= 5 ? parts[3] : parts.length === 3 ? parts[2] : key;
+};
+
+/**
+ * Set each row's shape skewness and the hands it needs (POOL_SKEW_HANDS above) from the
+ * action groups of ONE table.
+ */
+export function setHandsNeeded(
+  rows: readonly PooledRow[],
+  minHands: number = POOL_MIN_HANDS
+): void {
+  // hands-weighted mean of the rows' own skewness: a shape, so free of the rows' stakes
+  const groups = new Map<string, [number, number]>();
+  for (const r of rows) {
+    if (!r.spread || r.skew === null || r.skew === undefined) continue;
+    const g =
+      groups.get(actionOf(r.key)) ?? groups.set(actionOf(r.key), [0, 0]).get(actionOf(r.key))!;
+    g[0] += r.hands * r.skew;
+    g[1] += r.hands;
+  }
+  for (const r of rows) {
+    const g = groups.get(actionOf(r.key));
+    const group = g && g[1] > 0 ? g[0] / g[1] : 0;
+    r.shapeSkew = Math.min(0, r.skew ?? 0, group);
+    r.needHands = Math.max(minHands, Math.ceil(POOL_SKEW_HANDS * r.shapeSkew * r.shapeSkew));
+  }
 }
 
 interface DayPeople {
@@ -371,6 +438,7 @@ export function poolTable(days: ReadonlyArray<DayTable | null>): PooledRow[] {
       days: entries.length,
       daysPooled: used.length,
       topPersonAlias: exact ? best : null,
+      ...(stat.spread ? { spread: stat.spread } : {}),
     };
     if (!exact) row.shareIsBound = true;
     if (share > ONE_PERSON_SHARE)
@@ -465,6 +533,11 @@ export interface PooledGameRow {
   horses: PooledStat;
 }
 
+export interface PooledFamily extends FlagFamily {
+  /** rows of POOL_MIN_HANDS hands or more left untested as too lopsided for their hands */
+  tooLopsided: number;
+}
+
 export interface Pooled {
   wantedDays: number;
   /** this report's window first, then the earlier ones, newest first */
@@ -472,7 +545,7 @@ export interface Pooled {
   gradedDays: number;
   gameDays: number;
   top: Partial<Record<PooledGroupName, PooledTop | null>>;
-  families: FlagFamily[];
+  families: PooledFamily[];
   tables: PooledTable[];
   games: PooledGameRow[];
 }
@@ -491,8 +564,13 @@ export function poolWindows(today: Report, saved: readonly Report[]): Report[] {
   let cursor = Date.parse(today.start);
   const earlier = saved
     .filter((r) => Date.parse(r.start) >= floor && Date.parse(r.end) <= cursor + 1000)
+    // two saved reports of the same window: the one that can be tested (it holds the
+    // skewness) is taken, otherwise the one given first
     .sort(
-      (a, b) => Date.parse(b.end) - Date.parse(a.end) || Date.parse(a.start) - Date.parse(b.start)
+      (a, b) =>
+        Date.parse(b.end) - Date.parse(a.end) ||
+        Date.parse(a.start) - Date.parse(b.start) ||
+        Number(holdsSkew(b)) - Number(holdsSkew(a))
     );
   for (const r of earlier) {
     if (out.length >= POOL_DAYS) break;
@@ -722,18 +800,27 @@ export function poolReports(
     families: [...families]
       .sort((a, b) => Number(a[0].includes('excluded')) - Number(b[0].includes('excluded')) || 0)
       .map(([name, rows]) => {
-        const family = applyFlagRule(
-          name,
-          rows.map((r) => ({ rows: r.filter((x) => x.hands >= minHands) }))
-        );
-        // under the floor: not tested, never a flag, still shown when beyond the earlier bar
+        for (const t of rows) setHandsNeeded(t, minHands);
+        const enough = (x: PooledRow) => x.hands >= (x.needHands ?? minHands);
+        const family: PooledFamily = {
+          ...applyFlagRule(
+            name,
+            rows.map((r) => ({ rows: r.filter(enough) }))
+          ),
+          tooLopsided: 0,
+        };
+        // under its floor: not tested, never a flag, still shown when beyond the earlier bar
         for (const r of rows.flat())
-          if (r.hands < minHands) {
+          if (!enough(r)) {
             r.p = null;
             r.flagged = false;
             r.onePerson = false;
             r.watch = aboveWatchBar(r);
             if (r.watch) family.watch += 1;
+            if (r.hands >= minHands) {
+              r.tooLopsided = true;
+              family.tooLopsided += 1;
+            }
           }
         return family;
       }),
@@ -756,7 +843,7 @@ const marked = (r: ClassRow): boolean => r.flagged || !!r.onePerson || !!r.watch
 /** The pooled section as the report's JSON keeps it: the tables cut to tested and marked rows. */
 export function pooledForJson(p: Pooled): PooledSaved {
   const keep = (rows: PooledRow[]) =>
-    rows.filter((r) => marked(r) || (r.p !== null && r.p !== undefined));
+    rows.filter((r) => marked(r) || r.tooLopsided || (r.p !== null && r.p !== undefined));
   return {
     ...p,
     tables: p.tables.map((t) => ({ ...t, rows: keep(t.rows), excluded: keep(t.excluded) })),
@@ -773,15 +860,26 @@ const se = (x: number | null) => (x === null ? 'n/a' : x.toFixed(2));
 const pct = (x: number) => `${Math.round(100 * x)}%`;
 const pv = (p: number | null | undefined): string =>
   p === null || p === undefined ? 'n/a' : p < 0.0001 ? '<0.0001' : p.toFixed(4);
-const mark = (r: ClassRow): string =>
-  r.flagged ? 'YES' : r.onePerson ? 'one person' : r.watch ? 'watch' : 'no';
+const LOPSIDED = 'not tested: too lopsided for n';
+const mark = (r: PooledRow): string =>
+  r.flagged
+    ? 'YES'
+    : r.onePerson
+      ? 'one person'
+      : r.watch
+        ? r.tooLopsided
+          ? `watch; ${LOPSIDED}`
+          : 'watch'
+        : r.tooLopsided
+          ? LOPSIDED
+          : 'no';
 const share = (r: PooledRow): string => `${r.shareIsBound ? '<=' : ''}${pct(r.topPersonShare)}`;
 const daysOf = (r: PooledRow): string =>
   r.daysPooled === r.days ? `${r.days}` : `${r.daysPooled} of ${r.days}`;
 const span = (w: { start: string; end: string }): string =>
   `${chicagoStamp(Date.parse(w.start))} to ${chicagoStamp(Date.parse(w.end))}`;
-const familyLine = (f: FlagFamily): string =>
-  `${f.name}: ${f.tested} tested, ${f.cutoffP === null ? 'the false-discovery bar rejects none' : `false-discovery bar p <= ${pv(f.cutoffP)}`}, flagged ${f.flagged}, one person ${f.onePerson}, watch ${f.watch}`;
+const familyLine = (f: PooledFamily): string =>
+  `${f.name}: ${f.tested} tested, ${f.cutoffP === null ? 'the false-discovery bar rejects none' : `false-discovery bar p <= ${pv(f.cutoffP)}`}, flagged ${f.flagged}, one person ${f.onePerson}, watch ${f.watch}, not tested as too lopsided for their hands ${f.tooLopsided}`;
 
 /** The pooled rule in one paragraph: printed in the report header, apart from the daily rule. */
 export function pooledHeader(p: Pooled): string[] {
@@ -868,7 +966,7 @@ export function renderPooled(p: Pooled): string[] {
     );
   L.push(
     '',
-    `How a row is pooled: mean = total bb over the pooled days / decisions. SE = the hand-clustered SE of all the pooled hands as one sample around the pooled mean, rebuilt from each day's saved n, hands, SE, skewness and moments; it is not the spread of the daily means. A day of a report written before Nov 29, 2026 on which a hand carried two or more decisions of the row cannot be re-centred: it is pooled on its own saved spread from ${POOL_OWN_SPREAD_MIN_HANDS} hands up and left out of the row below that ("days" then reads "pooled of present"). A pooled row is tested from ${POOL_MIN_HANDS} hands (stricter than the daily ${FLAG_MIN_N} decisions: thin rows of a lopsided shape read as certain losses); under that it shows "watch" at most. The p-value, the skew correction, the false-discovery bar, the ${FLAG_MIN_EFFECT_BB} bb floor and the one-person rule are the daily rule's own. "top person share" is the row's most frequent person over the pooled days; "<=" marks an upper bound, where an earlier report stores no name with the row, and a row over ${pct(ONE_PERSON_SHARE)} that cannot be re-tested without that person shows "one person" and never flags.`,
+    `How a row is pooled: mean = total bb over the pooled days / decisions. SE = the hand-clustered SE of all the pooled hands as one sample around the pooled mean, rebuilt from each day's saved n, hands, SE, skewness and moments; it is not the spread of the daily means. A day of a report written before Nov 29, 2026 on which a hand carried two or more decisions of the row cannot be re-centred: it is pooled on its own saved spread from ${POOL_OWN_SPREAD_MIN_HANDS} hands up and left out of the row below that ("days" then reads "pooled of present"). A pooled row is tested from ${POOL_MIN_HANDS} hands (stricter than the daily ${FLAG_MIN_N} decisions: thin rows of a lopsided shape read as certain losses); under that it shows "watch" at most. A row also needs ${POOL_SKEW_HANDS} x skew squared hands, the skew being the more negative of its own and the hands-weighted average skew of every pooled row of its table with the same action: a thin row of a lopsided result that holds no won hand looks like a certain loss, and only the other rows show what a won hand is worth. A row short of that shows "${LOPSIDED}" and never flags. The p-value, the skew correction, the false-discovery bar, the ${FLAG_MIN_EFFECT_BB} bb floor and the one-person rule are the daily rule's own. "top person share" is the row's most frequent person over the pooled days; "<=" marks an upper bound, where an earlier report stores no name with the row, and a row over ${pct(ONE_PERSON_SHARE)} that cannot be re-tested without that person shows "one person" and never flags.`,
     '',
     'Tested, pooled, by family:',
     '',
@@ -1036,6 +1134,7 @@ export function renderPooled(p: Pooled): string[] {
     `- A pooled flag and a daily flag are different findings from overlapping hands. Six of the seven days of this section are in tomorrow's too, so a pooled mark, right or wrong, tends to stay for several reports: count it once.`,
     `- With no leak anywhere the false-discovery bar expects a flag in a pooled family on at most ${Math.round(100 * FLAG_FDR_Q)}% of reports. It still cannot see a loss under ${FLAG_MIN_EFFECT_BB} bb per decision, and a row far more lopsided than a call can still fool it: read a flagged row's hands.`,
     `- Pooled rows of ${FLAG_MIN_N} to ${POOL_MIN_HANDS - 1} hands are not tested (they show "watch" at most), and a loss that needs more than ${POOL_DAYS} days of hands to show is still out of reach.`,
+    `- "${LOPSIDED}" costs power on purpose: a row of a very lopsided action (skew -3 needs ${POOL_SKEW_HANDS * 9} hands) is not tested until it has the hands, however large its loss looks.`,
     '- Person-excluded rows are exact for reports written from Nov 29, 2026. For an earlier report only its own most frequent person can be excluded, so a day with a different most frequent person is missing from the excluded tables, and a row whose person cannot be named is held to "one person" rather than flagged.',
     '- The bb/100 table is results after rake. It is context for the graded tables, never a flag.',
     ''
