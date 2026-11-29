@@ -139,7 +139,7 @@ describe('real recorded river nodes against people: only fold -> call, only with
       /if \(!price\.call && opts\.holdemRiverFacingBetMarginIsPeopleMeanError === true\)/
     );
     expect(body).toMatch(
-      /holdemFacingBetMeanErrorShares\(ratio, line, holdemFacingBetPotOf\(gs\.actionHistory\), shares\)/
+      /holdemFacingBetMeanErrorShares\(\s*ratio,\s*line,\s*holdemFacingBetPotOf\(gs\.actionHistory\),\s*shares\s*\)/
     );
     expect(body).toMatch(
       /if \(opts\.holdemRiverFacingBetPriorIsPeopleMeasured !== true\) return decision;/
