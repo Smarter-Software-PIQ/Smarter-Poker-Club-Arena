@@ -1,6 +1,6 @@
 # omahaAcesReraiseWhenCommitted: authority for the live switch
 
-Built 2026-11-29 by PLO-OWNER lead-11 lane ACES on the owner's order of 2026-11-28 6:50 PM Chicago. **Evidence NOT MET** until the grades below are read by the lead (GRADES section). Default off (read `=== true`), switchable live, PLO4/PLO5 cash only (table and Lightning), preflop only. This file does not authorize switching it on: switches are made only by the lead through the delivery path.
+Built 2026-11-29 by PLO-OWNER lead-11 lane ACES on the owner's order of 2026-11-28 6:50 PM Chicago. **Evidence MET on the lane's pre-registered bars B0 to B6** (lane ACES, 2026-11-29; bars written before any grade, Grades below): flag-off 0 of 28,000; the memory-on real-node replay reaches every committed call and nothing else; the re-raise line is not worse in real chips than the call line (+1.64 +/- 1.83 bb a changed decision, n 386); no harness card below zero by more than 2 SE; audited replay 0 newly wrong. Limits stated below: the harness meets the option rarely (it shows no harm, not value) and most measured opponents were Horses. The switch-on decision is the lead's. Default off (read `=== true`), switchable live, PLO4/PLO5 cash only (table and Lightning), preflop only. This file does not authorize switching it on: switches are made only by the lead through the delivery path.
 
 **State: OFF** (release default: no switch row; never switched).
 
@@ -42,7 +42,16 @@ None is needed: the rule reads no opponent statistic. The threshold is the price
 
 ## Grades
 
-GRADES-PLACEHOLDER
+Bars written in the lane BUILD.md before any grade ran (/Volumes/SmarterWork/agent-work/shared-capacity/plo-lead7-01TLQer8/l11-aces/BUILD.md).
+
+- B0 flag-off: 0 differences in 28,000 decisions (origin/main da0b17fb vs the branch, --set full). Cost law: whole decision on/off ratio 1.00 (telemetry off) and 0.97 (on), limit 1.5; the rule alone on the 2,488 real states: p50 0.0005 ms, p95 0.0019 ms, max 3.74 ms. PASS.
+- B1 scope (memory-on real-node replay, production-shaped learner, live switch rows, seeds 1/7/42, 2,488 public decisions, 0 errors): 0 changes in the deep zone (886), in NLH (354; the serving NLH engine re-raises every one) and on every raise or fold; every change is call -> raise or all-in. PASS.
+- B2 reach: of the calls the serving engine makes in the commit zone, all became the re-raise: PLO4 jam zone 174 of 174 (118 all-in), commit zone 89 of 89; PLO5 164 of 164 (112 all-in) and 117 of 117. PASS. The calls come from the V38 preflop all-in price and the maniac-pressure preflop route (receipts).
+- B3 real chips (changed decisions whose recorded action was the call, heads-up, the last raiser shown at showdown; the actual board; the re-raise line assumes he calls the committed stack, no fold equity credited, full rake cap charged): re-raise line minus the realised call line +1.64 +/- 1.83 bb (n 386); jam zone +0.09 +/- 1.35 (291), commit zone +6.39 +/- 6.17 (95); PLO4 -0.06 +/- 1.80 (185), PLO5 +3.21 +/- 3.09 (201). PASS (not below zero by more than 2 SE).
+- B4 harness (ON minus same-seed no-op, bb/100, live options; the no-op reads 0.00 with 0 divergent deals on every card): mirror heads-up 100 bb PLO4 -2.95 +/- 2.68 and +0.00 (seeds 1, 2), PLO5 +0.43 +/- 2.91 and -2.29 +/- 2.66; mirror 6-max 100 bb PLO4 +0.42 +/- 1.51 and +2.70 +/- 2.00, PLO5 +1.52 +/- 1.34 and +1.34 +/- 1.77; people responder heads-up PLO4 +0.23 +/- 0.23, PLO5 +0.00 +/- 0.22; tight re-raiser (re-raises and continues only with aces) PLO4 +0.16 +/- 0.16, PLO5 -0.32 +/- 0.22. PASS (worst -1.45 SE). Added after reading, information only: mirror heads-up 200 bb PLO4 +1.52 +/- 2.96 and +0.00, PLO5 -3.29 +/- 2.29 and +0.00; 6-max 200 bb PLO4 -0.07 +/- 0.07, PLO5 +0.14 +/- 0.29; 'strong' re-raiser (aces or the top 5%) PLO4 +0.53 +/- 0.31, PLO5 +0.05 +/- 0.34. LIMIT: the probes diverge on 0 to 4 deals in 12,000 and the mirrors' divergent deals are a cascade through opponent memory from a few direct changes, so the harness shows no harm, not value.
+- B5 equity floor: every shown Horse aces hand of the jam and commit decisions against the people-shown 3-bet / 4-bet / 5-bet ranges: minimum 0.470, 5th percentile 0.536, none below 1/3. PASS.
+- B6 audited replay: rows below (0 changed, 0 newly wrong). PASS.
+- People: the last raiser was a person in about 10% of the PLO5 and 1% of the PLO4 measured decisions; no people-only grade of the change exists yet (owed from live watch-only reads).
 
 ## Tests
 
@@ -51,8 +60,8 @@ GRADES-PLACEHOLDER
 ## Evidence rows
 
 - Mechanism, scope, receipts, tests: MET (law test).
-- Option unset or false byte-identical: see the flag-off row in Grades.
-- Value: see Grades. Live reach: NOT MET (never switched).
+- Option unset or false byte-identical: MET (flag-off 0 of 28,000).
+- Value: MET on the lane bars (Grades); people-only evidence NOT MET. Live reach: NOT MET (never switched).
 
 ## Rollback
 
@@ -60,4 +69,5 @@ GRADES-PLACEHOLDER
 
 ## Replay
 
-- Replay: NOT RUN (the audited-decision scorer's sets hold no judged decision of a call of aces facing a 3-bet or more in the commit zone; the option was graded on a memory-on real-node replay of the 2,488 measured public decisions and on the lane harness, see Grades)
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm AC vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm AC vs off; replayed 2697 of 2697
