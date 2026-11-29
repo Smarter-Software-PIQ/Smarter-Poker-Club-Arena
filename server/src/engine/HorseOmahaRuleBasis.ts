@@ -1028,6 +1028,16 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_limp_reraise_limped: RERAISED_POT_PRICED,
   omaha_limp_reraise_open_kept: RERAISED_POT_PRICED,
   omaha_limp_reraise_reraised: RERAISED_POT_PRICED,
+  omaha_aces_committed_reraise: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated equity floor of aces only',
+    equity:
+      'aces against those ranges above 1/3 (measured offline, lane l11-aces B5: minimum 0.470)',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the call of the shove that would follow the pot-size re-raise, B / (P2 + 2B) <= 1/3, i.e. the chips left after it is called at most the pot then',
+  },
   omaha_limp_reraise_reraise_kept: RERAISED_POT_PRICED,
   omaha_reraised_pot_priced_fold_called: RERAISED_POT_PRICED,
   omaha_reraised_pot_priced_fold_kept: RERAISED_POT_PRICED,
