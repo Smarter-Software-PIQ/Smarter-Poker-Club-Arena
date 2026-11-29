@@ -387,10 +387,13 @@
   background-clip: border-box;
   /* Paint the chrome-case 9-slice directly on the real case element using
      explicit longhands (never an empty ::before layer with var() shorthand) so
-     iOS Safari never drops card frames on mobile. 8px border + 4px padding =
-     exact 12px inset. Guarded by tests/border-image-declares-solid-border.law.test.ts. */
+     iOS Safari never drops card frames on mobile. Using border-width: 1px with
+     border-image-width: 19px paints the full 19px frame without shrinking
+     content width on narrow mobile pages (e.g. 320px .members-list overrides).
+     1px border + 11px padding = exact 12px inset.
+     Guarded by tests/border-image-declares-solid-border.law.test.ts. */
   border-style: solid;
-  border-width: 8px;
+  border-width: 1px;
   border-color: transparent;
   border-image-source: url('./console-art/chrome-case.webp');
   border-image-slice: 41;
@@ -398,7 +401,7 @@
   border-image-repeat: stretch;
   border-radius: 0;
   box-shadow: none;
-  padding: 4px;
+  padding: 11px;
   margin: 7px 0;
 }
 .arena-workspace .arena-case::before,

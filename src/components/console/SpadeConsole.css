@@ -683,9 +683,10 @@ input.sc-check__box:disabled {
      container-type: inline-size / transformed carousel slots still dropped on
      iOS Safari even with solid borders; direct element border-image (matching
      .sc__pill) paints reliably across every mobile WebKit compositor.
-     8px border + 6px/8px padding = exact 14px/14px/16px inset.
+     1px border + 13px/15px padding = exact 14px/14px/16px inset without
+     shrinking child width if a caller overrides padding.
      Guarded by tests/border-image-declares-solid-border.law.test.ts. */
-  padding: 6px 6px 8px;
+  padding: 13px 13px 15px;
   gap: 12px;
   color: var(--sd-ink);
   font-family: 'Rajdhani', 'Roboto Condensed', Inter, system-ui, sans-serif;
@@ -693,7 +694,7 @@ input.sc-check__box:disabled {
   background-origin: border-box;
   background-clip: border-box;
   border-style: solid;
-  border-width: 8px;
+  border-width: 1px;
   border-color: transparent;
   border-image-source: url('/assets/club-buttons/console/smarterdesign-v1/chrome-case.webp');
   border-image-slice: 41;

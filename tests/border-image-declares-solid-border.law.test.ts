@@ -110,7 +110,7 @@ describe('border-image frames declare explicit solid borders for iOS Safari', ()
     const body = match![1];
     expect(body).toMatch(/box-sizing\s*:\s*border-box\s*;/);
     expect(body).toMatch(/border-style\s*:\s*solid\s*;/);
-    expect(body).toMatch(/border-width\s*:\s*8px\s*;/);
+    expect(body).toMatch(/border-width\s*:\s*[1-9]\d*px\s*;/);
     expect(body).toMatch(/border-color\s*:\s*transparent\s*;/);
     expect(body).toMatch(
       /border-image-source\s*:\s*url\(['"]?\/assets\/club-buttons\/console\/smarterdesign-v1\/chrome-case\.webp['"]?\)\s*;/
@@ -135,7 +135,7 @@ describe('border-image frames declare explicit solid borders for iOS Safari', ()
     const body = match![1];
     expect(body).toMatch(/box-sizing\s*:\s*border-box\s*;/);
     expect(body).toMatch(/border-style\s*:\s*solid\s*;/);
-    expect(body).toMatch(/border-width\s*:\s*8px\s*;/);
+    expect(body).toMatch(/border-width\s*:\s*[1-9]\d*px\s*;/);
     expect(body).toMatch(/border-color\s*:\s*transparent\s*;/);
     expect(body).toMatch(
       /border-image-source\s*:\s*url\(['"]?\.\/console-art\/chrome-case\.webp['"]?\)\s*;/
