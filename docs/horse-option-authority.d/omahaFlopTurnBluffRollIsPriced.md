@@ -18,7 +18,7 @@ No identity input (person or Horse, name, account), no unshown card, no size rul
 
 ## What Was Measured
 
-Pending in this file: the harness cards and the memory-on real-node replay are recorded below as they finish (bars written before any grade in the lane record).
+Memory-ON real-node replay (as for the river pair; 3,295 heads-up flop/turn decisions with nothing to call in hands with a person), bluff-class (draws and air) bet% live -> with the option: PLO5 flop c-bet 62.4 -> 74.7 (a zero-equity bet against people -5.20 +/- 1.78 bb, n 460: FAIL), PLO5 turn barrel 60.1 -> 69.1, delayed 37.0 -> 58.3, probe 55.3 -> 71.6; PLO4 flop c-bet 65.1 -> 72.4 (+1.53 +/- 0.64), turn barrel 53.1 -> 61.1 (+2.81 +/- 1.48), delayed 40.9 -> 50.0 (+5.15 +/- 1.93), probe 48.0 -> 54.5 (+1.01 +/- 0.78). V38's own recorded heads-up flop bets against people (PLO5) fold 15% against a 24% break-even (-6.67 +/- 1.81 bb a bet, n 160). PLO4 shows no cell against it but the harness was not run (time): Evidence NOT MET in both games. Flag-off 0 differences in 28,000 (head 352c2a11e3b4).
 
 ## Watch And Rollback
 

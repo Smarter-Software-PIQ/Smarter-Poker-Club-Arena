@@ -18,7 +18,23 @@ No identity input (person or Horse, name, account), no unshown card, no size rul
 
 ## What Was Measured
 
-Pending in this file: the harness cards and the memory-on real-node replay are recorded below as they finish (bars written before any grade in the lane record).
+Memory-ON real-node replay (production-shaped learner as lead-10 lane PLX replayD: as-of public history 96,965 hands and the people bet-read export; the live switch rows of 2026-11-29 19:3xZ with the v18 game scopes; seeds 1/7/42; the 1,001 heads-up and multiway river decisions with nothing to call in hands with a person, Nov 24 10:30Z to Nov 29 20:30Z, the deciding Horse's own cards only). Cell = game x line x heads-up; "people" = people's own first-bet rate in the cell and the zero-equity value of a bet against people's recorded answers (public actions only):
+
+| cell (heads-up river) | live bet% | R alone | C alone | R + C | people bet% (n) | zero-equity bb a bet vs people (n answers) |
+| --------------------- | --------- | ------- | ------- | ----- | --------------- | ------------------------------------------ |
+| PLO5 barrel           | 54.8      | 53.6    | 64.8    | 64.5  | 60 (149)        | +77.75 +/- 12.71 (142)                     |
+| PLO5 probe            | 27.6      | 20.2    | 43.4    | 40.4  | 31 (72)         | +37.96 +/- 16.14 (30)                      |
+| PLO5 delayed          | 42.9      | 37.6    | 62.4    | 61.4  | 30 (91)         | +27.14 +/- 17.05 (25)                      |
+| PLO5 stab             | 66.0      | 61.8    | 66.0    | 61.8  | 41 (86)         | +58.66 +/- 31.39 (30)                      |
+| PLO4 barrel           | 50.6      | 48.5    | 53.2    | 53.0  | 56 (39)         | +7.00 +/- 3.85 (78)                        |
+| PLO4 probe            | 43.4      | 36.4    | 56.6    | 54.5  | 30 (56)         | +12.82 +/- 6.43 (13)                       |
+| PLO4 delayed          | 34.9      | 27.8    | 42.9    | 37.3  | 57 (14)         | +8.90 +/- 2.86 (14, too few)               |
+
+R + C changes 218 bet-seeds up (158 air, 60 medium) and 42 down (39 air, 3 value) of 3,003 river node-seeds (1,001 decisions x 3 seeds); multiway river cells move under 1 point (the three-way priced bluff decides there). No river cell where a zero-equity bet loses against people by more than 2 SE gets more bluffs. R ALONE opens an under-bluff (PLO5 probe 27.6% -> 20.2% against people's 31% where a zero-equity bet wins +37.96 +/- 16.14 bb): R is never on without C. Selection is kept: in both arms the weakest hands bluff most (R + C, PLO5 heads-up river with nothing to call: beats under 20% of random holdings 89%, 20-35% 69%, 35-50% 45%, 50-60% 21%).
+
+Flag-off: 0 differences in 28,000 decisions (`scripts/ops/horse-flag-off-check.sh`, set full, head 352c2a11e3b4 against main 00d71d349ec6, 2026-11-29). Speed: relative-cost law `anOmahaBluffRollIsPricedIsFast`, 60 roll-site decisions: ratio 0.80 telemetry off, 0.83 on (limit 3).
+
+Fixed harness (pair R + C): recorded below.
 
 ## Watch And Rollback
 
