@@ -149,6 +149,54 @@
 }
 
 @media (max-width: 480px) {
+  .arena-workspace.shared-replay-workspace .shared-replay-shell {
+    gap: 5px;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-workspace-mast {
+    min-height: 54px;
+    padding: 6px 10px;
+    gap: 10px;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-medallion {
+    width: 38px;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-lettering span {
+    display: none;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-lettering h1 {
+    font-size: 1.15rem;
+    line-height: 1.1;
+  }
+
+  .arena-workspace.shared-replay-workspace .shared-replay {
+    padding: 4px;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .arena-workspace.shared-replay-workspace .arena-workspace-mast {
+    min-height: 44px;
+    padding: 4px 10px;
+    gap: 8px;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-medallion {
+    width: 32px;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-lettering span {
+    display: none;
+  }
+
+  .arena-workspace.shared-replay-workspace .arena-mast-lettering h1 {
+    font-size: 1rem;
+    line-height: 1.1;
+  }
+
   .arena-workspace.shared-replay-workspace .shared-replay {
     padding: 4px;
   }

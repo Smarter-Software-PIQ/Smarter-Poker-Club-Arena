@@ -17,6 +17,7 @@ import {
 import type { ReplayModel, ReplayVerb } from '../../utils/handReplay';
 import type { ReplayFrame } from '../../utils/replayFrames';
 import type { FrameMotion } from '../../utils/replayMotion';
+import { madeLabelFor, runWinnerLabel } from '../../utils/replayLabels';
 import { rotateSeatsForHero, seatLayoutFor, seatPixelMap } from '../../lib/tableSeatGeometry';
 import { resolveBackgroundLayers, resolveSkin } from '../../lib/tableTheme';
 import { publicReplayAvatar } from '../../lib/publicReplayAvatar';
@@ -277,6 +278,13 @@ export default function SharedTableStage({
                     {boards.length > 1 && board.length > 0 && (
                       <div className="community-area__run-header">
                         <span className="community-area__run-badge">Run {index + 1}</span>
+                        {frame.isShowdown &&
+                          (() => {
+                            const runWinner = runWinnerLabel(model, index);
+                            return runWinner ? (
+                              <span className="community-area__run-winner">{runWinner}</span>
+                            ) : null;
+                          })()}
                       </div>
                     )}
                     <CommunityCards
@@ -367,6 +375,11 @@ export default function SharedTableStage({
               const action = actions.get(p.seat) ?? null;
               const stack = frame.stacks[p.seat];
               const winner = frame.isShowdown && p.won > 0;
+              const showMade =
+                !!knownCards?.length &&
+                ((frame.isShowdown && (own || revealed)) ||
+                  (revealed && frame.streetKey !== 'preflop' && frame.key !== 'deal'));
+              const madeLabel = showMade ? madeLabelFor(model, frame, p.userId, knownCards) : null;
               const bet = betChipOffsetPx(spot, markerSize, pods[index]);
               const collect = chipCollectOffsetPx(spot, markerSize, pods[index]);
               const pos = {
@@ -433,6 +446,13 @@ export default function SharedTableStage({
                   />
                   {own && !revealed && !!cards?.length && (
                     <span className="hr-seat__private">{privateOwnerTag}</span>
+                  )}
+                  {madeLabel && (
+                    <span
+                      className={`shared-table-stage__made${winner ? ' shared-table-stage__made--winner' : ''}`}
+                    >
+                      {madeLabel}
+                    </span>
                   )}
                 </div>
               );

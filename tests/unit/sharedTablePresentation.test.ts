@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { applyObservedActionTimes } from '@/lib/sharedTableAppearance';
 import { readBoardTiming, recordedFrameOffsets } from '@/lib/sharedBoardTiming';
 import { fitRecordedTableLayout, readTableGeometry } from '@/lib/sharedTableGeometry';
+import { runWinnerLabel } from '@/utils/replayLabels';
+import type { ReplayModel } from '@/utils/handReplay';
 import { particleRandom, readSharedThrows, throwSeed } from '@/lib/sharedThrows';
 import { magicEightBallAnswer } from '@/throwables/identity';
 import type { ReplayFrame } from '@/utils/replayFrames';
@@ -249,5 +251,46 @@ describe('mobile hand replayer table framing', () => {
     expect(body).toMatch(/max-width:\s*none;/);
     expect(body).toMatch(/max-height:\s*none;/);
     expect(body).toMatch(/margin:\s*0;/);
+    // Cellular felt silhouette fallback & landscape stage sizing stay present.
+    expect(css).toContain('.table-page.shared-table-stage .table-felt::before');
+    expect(css).toContain('@media (max-height: 540px) and (orientation: landscape)');
+  });
+
+  it('formats per-run showdown winners for single, split, and hi-lo multi-board pots', () => {
+    const baseModel = {
+      players: [],
+      showdown: [
+        {
+          seat: 1,
+          userId: 'u1',
+          name: 'Rake710',
+          boardIndex: 0,
+          isWinner: true,
+          low: false,
+          handName: 'Full House',
+        },
+        {
+          seat: 2,
+          userId: 'u2',
+          name: 'WooWoo',
+          boardIndex: 1,
+          isWinner: true,
+          low: false,
+          handName: 'Flush',
+        },
+        {
+          seat: 1,
+          userId: 'u1',
+          name: 'Rake710',
+          boardIndex: 1,
+          isWinner: true,
+          low: true,
+          handName: '7-6-4-3-A Low',
+        },
+      ],
+    } as unknown as ReplayModel;
+    expect(runWinnerLabel(baseModel, 0)).toBe('Rake710 · Full House');
+    expect(runWinnerLabel(baseModel, 1)).toBe('Hi: WooWoo · Flush · Lo: Rake710 · 7-6-4-3-A Low');
+    expect(runWinnerLabel(baseModel, 2)).toBeNull();
   });
 });

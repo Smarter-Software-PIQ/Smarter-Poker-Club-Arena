@@ -1,6 +1,7 @@
 .table-page.shared-table-stage {
   position: relative;
   inset: auto;
+  z-index: 1;
   width: 100%;
   height: clamp(480px, 78dvh, 860px);
   min-height: 0;
@@ -62,6 +63,75 @@
   width: 100%;
 }
 
+/* Slow-network / cellular felt silhouette fallback strictly inside the opaque
+   oval of every table skin, behind .table-art so it never pokes outside a
+   loaded skin PNG while giving an instant table frame before the image decodes. */
+.table-page.shared-table-stage .table-felt::before {
+  content: '';
+  position: absolute;
+  inset: 7% 12%;
+  border-radius: 50% / 34%;
+  background: radial-gradient(ellipse at center, #0f4d33 0%, #08301f 78%);
+  border: 3px solid rgba(214, 173, 82, 0.35);
+  box-shadow: inset 0 0 36px rgba(0, 0, 0, 0.55);
+  z-index: 0;
+  pointer-events: none;
+}
+.table-page.shared-table-stage .table-art {
+  z-index: 1;
+}
+.table-page.shared-table-stage .table-rail {
+  z-index: 2;
+}
+
+/* Keep the sender's private-card tag legible even when the recorded surface is
+   scaled down on a narrow phone, anchored left so it clears the right-corner
+   position badge (SB/BB/MP/etc.). */
+.table-page.shared-table-stage[data-seats] .hr-seat__private {
+  top: -22px;
+  left: -4px;
+  transform: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(214, 173, 82, 0.78);
+  background: rgba(6, 10, 16, 0.92);
+  color: #f6d57a;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  z-index: 12;
+}
+
+/* Made-hand readout under revealed seats at showdown / postflop. */
+.shared-table-stage__made {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 14;
+  max-width: 190px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(214, 173, 82, 0.65);
+  background: rgba(6, 10, 16, 0.92);
+  color: #f6d57a;
+  font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.shared-table-stage__made--winner {
+  border-color: rgba(63, 185, 80, 0.75);
+  color: #6ee787;
+}
+
 .shared-table-stage__credit {
   margin: 0.4rem 0;
   font-size: 0.75rem;
@@ -70,6 +140,23 @@
 
 @media (max-width: 640px) {
   .table-page.shared-table-stage {
-    height: clamp(410px, 60dvh, 540px);
+    height: clamp(360px, 53dvh, 465px);
+  }
+
+  /* Scale up position badges inside the CSS-scaled surface so SB/BB/UTG/CO/MP
+     stay crisp on narrow screens. */
+  .table-page.shared-table-stage[data-seats] .seat__position-badge {
+    font-size: 0.72rem;
+    padding: 2px 6px;
+    background: rgba(6, 10, 16, 0.94);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .table-page.shared-table-stage {
+    height: calc(100dvh - 130px);
+    min-height: 230px;
+    max-height: 400px;
   }
 }
