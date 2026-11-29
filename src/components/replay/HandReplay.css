@@ -735,7 +735,7 @@
 
   .hand-replay__stage {
     gap: 6px;
-    padding: 5px 6px calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 2px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
   .hand-replay__caption {

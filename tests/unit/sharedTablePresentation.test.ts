@@ -293,4 +293,24 @@ describe('mobile hand replayer table framing', () => {
     expect(runWinnerLabel(baseModel, 1)).toBe('Hi: WooWoo · Flush · Lo: Rake710 · 7-6-4-3-A Low');
     expect(runWinnerLabel(baseModel, 2)).toBeNull();
   });
+
+  it('keeps hero/villain cards board-sized, bust avatars full-scale, and pot text single-line on narrow phones', () => {
+    const tsx = readFileSync(
+      resolve(__dirname, '../../src/components/replay/SharedTableStage.tsx'),
+      'utf8'
+    );
+    const css = readFileSync(
+      resolve(__dirname, '../../src/components/replay/SharedTableStage.css'),
+      'utf8'
+    );
+    expect(tsx).toContain("import '../table/TableVisualHotfix.css'");
+    expect(tsx).toContain("'--sp-board-card-w'");
+    expect(tsx).toContain("'--sp-tabled-card-w'");
+    expect(css).toContain('--sp-hero-card-w: var(--sp-board-card-w');
+    expect(css).toContain('--vh-card-w: var(--sp-board-card-w');
+    expect(css).toContain('--sp-bust-scale: 1.95');
+    expect(css).toContain('--dealer-btn-size:');
+    expect(css).toMatch(/\.pot-display__amount\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.pot-display__amount\s*\{[^}]*overflow-wrap:\s*normal/);
+  });
 });

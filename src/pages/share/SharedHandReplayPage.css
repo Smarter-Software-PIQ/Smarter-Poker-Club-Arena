@@ -154,13 +154,13 @@
   }
 
   .arena-workspace.shared-replay-workspace .arena-workspace-mast {
-    min-height: 54px;
-    padding: 6px 10px;
-    gap: 10px;
+    min-height: 44px;
+    padding: 4px 10px;
+    gap: 8px;
   }
 
   .arena-workspace.shared-replay-workspace .arena-mast-medallion {
-    width: 38px;
+    width: 32px;
   }
 
   .arena-workspace.shared-replay-workspace .arena-mast-lettering span {
@@ -173,7 +173,7 @@
   }
 
   .arena-workspace.shared-replay-workspace .shared-replay {
-    padding: 4px;
+    padding: 2px 0;
   }
 }
 
@@ -198,6 +198,6 @@
   }
 
   .arena-workspace.shared-replay-workspace .shared-replay {
-    padding: 4px;
+    padding: 2px 0;
   }
 }

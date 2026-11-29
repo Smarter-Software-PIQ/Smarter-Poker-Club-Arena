@@ -37,13 +37,13 @@
   }
 
   .arena-workspace.hand-replayer-workspace .arena-workspace-mast {
-    min-height: 54px;
-    padding: 6px 10px;
-    gap: 10px;
+    min-height: 44px;
+    padding: 4px 10px;
+    gap: 8px;
   }
 
   .arena-workspace.hand-replayer-workspace .arena-mast-medallion {
-    width: 38px;
+    width: 32px;
   }
 
   .arena-workspace.hand-replayer-workspace .arena-mast-lettering span {
@@ -56,6 +56,6 @@
   }
 
   .arena-workspace.hand-replayer-workspace .hand-replayer-page {
-    padding: 4px;
+    padding: 2px 0;
   }
 }
