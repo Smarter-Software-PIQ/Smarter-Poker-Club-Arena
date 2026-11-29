@@ -444,6 +444,15 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'aces facing a 3-bet at 250 bb or less: the re-raise: a measured class-by-spot cell used directly as the action (fit and held-out real chips by structure class, spot and depth band), not an EV against a stated range at this decision'
   ),
+  omahaAcesFoldReraisesWhenCommitted: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated heads-up equity floor of aces (0.470, lane l11-acesf)',
+    equity: 'aces against those ranges, the measured floor, never sampled at the decision',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the share of the final all-in pot still to put in, (E - own bet) / final pot, at most the floor, in the zone where the pot re-raise commits the stack; then the re-raise is worth more than the fold even if he always calls',
+  },
   omahaAcesReraiseWhenCommitted: {
     kind: 'priced',
     range:
@@ -1028,6 +1037,15 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_limp_reraise_limped: RERAISED_POT_PRICED,
   omaha_limp_reraise_open_kept: RERAISED_POT_PRICED,
   omaha_limp_reraise_reraised: RERAISED_POT_PRICED,
+  omaha_aces_committed_fold_reraise: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated heads-up equity floor of aces (0.470, lane l11-acesf)',
+    equity: 'aces against those ranges, the measured floor, never sampled at the decision',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the share of the final all-in pot still to put in, (E - own bet) / final pot, at most the floor, in the zone where the pot re-raise commits the stack; then the re-raise is worth more than the fold even if he always calls',
+  },
   omaha_aces_committed_reraise: {
     kind: 'priced',
     range:

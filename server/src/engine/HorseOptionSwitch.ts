@@ -410,6 +410,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-29 PLO-OWNER lead-11 lane aces (owner order 2026-11-28 6:50 PM): a call of aces facing a 3-bet or more
   // becomes the pot-size re-raise where that re-raise commits the stack (ships dark)
   'omahaAcesReraiseWhenCommitted',
+  // 2026-11-29 lead-11 lane aces-folds: its fold twin (ships dark)
+  'omahaAcesFoldReraisesWhenCommitted',
   // 2026-11-24 PLO-LEAD-6 (hand a6f9206d): the out-of-position 3-bet range holds against a 4-bet, PLO4/PLO5 cash and
   // NLH cash (ships dark)
   'omahaOopReraiseRangeHoldsVsReraise',

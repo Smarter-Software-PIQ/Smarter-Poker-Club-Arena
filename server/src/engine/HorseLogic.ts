@@ -332,7 +332,10 @@ import {
   omahaAcesReraiseMeasuredRule,
   omahaReraiseRangeMeasuredRule,
 } from './HorseOmahaReraiseMeasured.js';
-import { omahaAcesCommittedReraiseRule } from './HorseOmahaAcesCommittedReraise.js';
+import {
+  omahaAcesCommittedReraiseRule,
+  omahaAcesFoldCommittedReraiseRule,
+} from './HorseOmahaAcesCommittedReraise.js';
 import {
   omahaRundownReraiseMeasuredRule,
   omahaRundownReraiseTrialRule,
@@ -4219,6 +4222,12 @@ export interface HorseDecideOpts {
    * equity against people's shown re-raising ranges). In and out of position. Deeper, the call stands. Default OFF
    * (read `=== true`). */
   omahaAcesReraiseWhenCommitted?: boolean;
+  /** PLO-OWNER lead-11 lane ACES-FOLDS 2026-11-29 (the fold twin of omahaAcesReraiseWhenCommitted, same owner order;
+   * HorseOmahaAcesCommittedReraise.ts): PLO4/PLO5 cash, preflop, heads-up, a final FOLD of a pair of aces facing a
+   * 3-bet or more becomes the pot-size re-raise (the all-in when it is the whole stack) where that re-raise commits the
+   * stack and the share of the final all-in pot still to put in is at most the measured aces equity floor (0.470
+   * against people's shown re-raising ranges). Never a VPIP-floor limp. Default OFF (read `=== true`). */
+  omahaAcesFoldReraisesWhenCommitted?: boolean;
   /** EMERG lane PREFLOP-2 2026-11-20 (HorseOmahaReraiseMeasured.ts): PLO4/PLO5 cash, preflop, a final
    * call of a pair of kings facing a 3-bet, acting after the 3-bettor, becomes the pot-size 4-bet:
    * the one cell of the re-raise range for hands that are not aces that passes in real chips on fit
@@ -21260,15 +21269,32 @@ export class HorseLogic {
         noteFire('omaha_aces_committed_reraise');
         noteDecisionRuleReceipt('omaha_aces_committed_reraise', acesReraised, acesCommitted);
       }
-      const rangeReraised = omahaReraiseRangeMeasuredRule(
+      // PLO-OWNER lead-11 lane ACES-FOLDS 2026-11-29 (omahaAcesFoldReraisesWhenCommitted, default off): preflop only,
+      // heads-up. A final fold of aces in the same commit zone becomes the pot-size re-raise where the share of the
+      // final pot still to put in is at most the measured aces equity floor. It changes only a fold.
+      const acesFoldCommitted = omahaAcesFoldCommittedReraiseRule(
         acesCommitted,
+        player,
+        gs,
+        opts.omahaAcesFoldReraisesWhenCommitted === true
+      );
+      if (acesFoldCommitted !== acesCommitted && tele) {
+        noteFire('omaha_aces_committed_fold_reraise');
+        noteDecisionRuleReceipt(
+          'omaha_aces_committed_fold_reraise',
+          acesCommitted,
+          acesFoldCommitted
+        );
+      }
+      const rangeReraised = omahaReraiseRangeMeasuredRule(
+        acesFoldCommitted,
         player,
         gs,
         opts.omahaReraiseRangeIsMeasured === true
       );
-      if (rangeReraised !== acesCommitted && tele) {
+      if (rangeReraised !== acesFoldCommitted && tele) {
         noteFire('omaha_range_measured_reraise');
-        noteDecisionRuleReceipt('omaha_range_measured_reraise', acesCommitted, rangeReraised);
+        noteDecisionRuleReceipt('omaha_range_measured_reraise', acesFoldCommitted, rangeReraised);
       }
       // EMERG lane RUNDOWNS 2026-11-20 (omahaRundownReraiseRangeIsMeasured and
       // omahaRundownReraiseRangeTrial, each default off): preflop only, the rundown re-raise range
