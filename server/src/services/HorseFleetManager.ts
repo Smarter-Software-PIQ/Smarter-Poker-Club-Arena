@@ -102,6 +102,7 @@ import {
   varietyOwedSince,
   varietyOccupiedGames,
   carriedOwedSince,
+  carriedCannotStart,
   drainWhyForBeat,
   drainOwedGames,
   mayAddDrainTable,
@@ -188,6 +189,9 @@ import {
   horseMaximumBuyIn,
   isMaximumHorseCashStake,
   horseCashMinimum,
+  horseCashMaximum,
+  isFixedLimitVariant,
+  limitBuyInUnit,
   gameLaneFor,
   horseHash,
   isNightParkedTable,
@@ -278,6 +282,10 @@ interface FleetStateRow {
   stake_band: string | null;
   bankroll: number | null;
 }
+
+/** The newest heartbeat written before this process booted, as read: its
+ *  beat_at and the three detail keys carried over a release. */
+type BeatBeforeBoot = { beatAt: unknown; owedSince: unknown; marks: unknown; cannotStart: unknown };
 
 /**
  * What THIS cycle knows, carried out to the heartbeat in `finally`.
@@ -820,10 +828,10 @@ export class HorseFleetManager {
   /** First-seen owed time per game (HorseVarietyFirst.varietyOwedSince). */
   private varietyOwedSinceByGame: Record<string, string> = {};
   /** The newest heartbeat written before this boot, read ONCE by start() and
-   *  taken once by the first seating cycle (HorseVarietyFirst.carriedOwedSince).
-   *  Null before start() and after it is taken: no cycle reads it again. */
-  private owedSinceBeforeBoot: Promise<{ beatAt: unknown; owedSince: unknown } | null> | null =
-    null;
+   *  taken once by the first seating cycle (HorseVarietyFirst.carriedOwedSince
+   *  and carriedCannotStart). Null before start() and after it is taken: no
+   *  cycle reads it again. */
+  private beatBeforeBoot: Promise<BeatBeforeBoot | null> | null = null;
   /** When the drain last added a NEW table (the ramp runs at the rotator's pace). */
   private varietyDrainNewAtMs = 0;
   /* Last time a failed fleet-state publish was reported. The engine can ship
@@ -899,13 +907,12 @@ export class HorseFleetManager {
   /**
    * ONE READ PER BOOT: the newest heartbeat written before this process
    * started (2026-11-28). It is the first-owed memory of the process that
-   * stopped for the release. Never throws and never rejects: a failed read is
-   * null, and every waiting game then gets the first-cycle time as before.
+   * stopped for the release, and its cannot-start marks (2026-11-29). Never
+   * throws and never rejects: a failed read is null, and every waiting game
+   * then gets the first-cycle time and no mark, as before.
    * `bootIso` keeps this process's own beats out, whenever the read lands.
    */
-  private async readOwedSinceBeforeBoot(
-    bootIso: string
-  ): Promise<{ beatAt: unknown; owedSince: unknown } | null> {
+  private async readBeatBeforeBoot(bootIso: string): Promise<BeatBeforeBoot | null> {
     try {
       const { data, error } = await supabase
         .from('ca_horse_fleet_heartbeat')
@@ -915,18 +922,39 @@ export class HorseFleetManager {
         .limit(1);
       if (error || !Array.isArray(data) || data.length === 0) return null;
       const row = data[0] as { beat_at?: unknown; detail?: unknown };
-      const detail = row.detail as { variety_owed_since?: unknown } | null | undefined;
-      return { beatAt: row.beat_at, owedSince: detail?.variety_owed_since ?? null };
+      const detail = row.detail as
+        | {
+            variety_owed_since?: unknown;
+            variety_start_marks?: unknown;
+            variety_cannot_start?: unknown;
+          }
+        | null
+        | undefined;
+      return {
+        beatAt: row.beat_at,
+        owedSince: detail?.variety_owed_since ?? null,
+        marks: detail?.variety_start_marks ?? null,
+        cannotStart: detail?.variety_cannot_start ?? null,
+      };
     } catch {
       return null;
     }
   }
 
-  /** Takes the boot read: the first caller gets its times, nobody after it. */
-  private async takeOwedSinceBeforeBoot(): Promise<Record<string, string>> {
-    const read = this.owedSinceBeforeBoot;
-    this.owedSinceBeforeBoot = null;
-    return carriedOwedSince({ heartbeat: read ? await read : null, nowMs: Date.now() });
+  /** Takes the boot read: the first caller gets its times and its marks,
+   *  nobody after it. Both are judged against one clock reading. */
+  private async takeBeatBeforeBoot(): Promise<{
+    owedSince: Record<string, string>;
+    cannotStart: string[];
+  }> {
+    const read = this.beatBeforeBoot;
+    this.beatBeforeBoot = null;
+    const heartbeat = read ? await read : null;
+    const nowMs = Date.now();
+    return {
+      owedSince: carriedOwedSince({ heartbeat, nowMs }),
+      cannotStart: carriedCannotStart({ heartbeat, nowMs }),
+    };
   }
 
   async start(): Promise<void> {
@@ -946,7 +974,7 @@ export class HorseFleetManager {
     console.log('[HorseFleet] Starting fleet manager...');
     /* A WAITING GAME KEEPS ITS CLOCK THROUGH A RELEASE (2026-11-28): one read
        per boot, started here so it is before this process's own first beat. */
-    this.owedSinceBeforeBoot = this.readOwedSinceBeforeBoot(new Date().toISOString());
+    this.beatBeforeBoot = this.readBeatBeforeBoot(new Date().toISOString());
 
     // Ensure all tables exist (fast — just inserts)
     await this.ensureAllTablesExist();
@@ -3249,12 +3277,24 @@ export class HorseFleetManager {
         withheld: !!cycleWithheld,
       });
       /* The first seating cycle after boot takes the stopped process's
-         first-owed times (one read, made by start()). A withheld cycle
-         publishes no owed games, so it cannot say which are still owed and
-         leaves them for the next cycle. Heartbeat detail only. */
-      const owedSinceCarried =
-        cycleWithheld || !this.owedSinceBeforeBoot ? {} : await this.takeOwedSinceBeforeBoot();
+         first-owed times and cannot-start marks (one read, made by start()).
+         A withheld cycle publishes no owed games, so it cannot say which are
+         still owed and leaves them for the next cycle. The times are
+         heartbeat detail only. */
+      const carriedOverBoot =
+        cycleWithheld || !this.beatBeforeBoot ? null : await this.takeBeatBeforeBoot();
       if (!readIsCurrent()) return;
+      const owedSinceCarried = carriedOverBoot?.owedSince ?? {};
+      /* A GAME THAT CANNOT START STAYS MARKED THROUGH A RELEASE (2026-11-29):
+         before the drain reads the marks below, so a restart with a full room
+         does not empty a table for a start no freed slot can cure. Only a
+         game owed this cycle takes one; the walk still tries it. */
+      if (carriedOverBoot)
+        this.varietyStarts.carryCannotStart(
+          carriedOverBoot.cannotStart,
+          beat.varietyOwedGames,
+          Date.now()
+        );
       this.varietyOwedSinceByGame = varietyOwedSince({
         withheld: !!cycleWithheld,
         owedGames: beat.varietyOwedGames,
@@ -4240,7 +4280,16 @@ export class HorseFleetManager {
                this, blinds were read solely to size a buy-in, and 64 of 210
                horses sat across multiple stakes in 48 hours, one at 0.10/0.20
                and 25.00/50.00 both. */
+            /* A LIMIT GAME IS NEVER REFUSED FOR ITS STAKE (owner 2026-11-29:
+               "HORSES ARE ALLOWED TO PLAY ANY LIMIT GAME, REGUARDLESS OF THE
+               '1/2 LIMIT' LAW"). The stake tag is drawn from a roll counted in
+               100 big blind buy-ins and the merit band from chip blinds, so
+               both read a 5/10 limit game as a 5/10 no-limit one. At a limit
+               table the roll is the stake gate, as it is at the arena: the
+               bankroll gate below, counted in the limit game's own buy-in.
+               The variant tag above still decides WHO plays limit games. */
             let stakeOk = bankrollOnly ? true : tagAllowsStake(tag, Number(table.big_blind));
+            if (isFixedLimitVariant(table.game_variant)) stakeOk = true;
             /* A TAG WITH NO GAME LEFT IN IT FALLS THROUGH TO THE BAND
                (2026-09-06). `tagAllowsStake` is exact, and a tag drawn into a
                band whose every rung the operator has closed refuses every
@@ -4361,7 +4410,8 @@ export class HorseFleetManager {
               const ref = referenceBuyIn(
                 table.big_blind,
                 Number((table as any).min_buy_in) || undefined,
-                Number((table as any).max_buy_in) || undefined
+                Number((table as any).max_buy_in) || undefined,
+                limitBuyInUnit(table)
               );
               if (
                 isMaximumHorseCashStake(table)
@@ -5362,7 +5412,8 @@ export class HorseFleetManager {
           const r = referenceBuyIn(
             Number(t.big_blind),
             Number((t as any).min_buy_in) || undefined,
-            Number((t as any).max_buy_in) || undefined
+            Number((t as any).max_buy_in) || undefined,
+            limitBuyInUnit(t)
           );
           if (r > 0 && r < cheapestRef) cheapestRef = r;
         }
@@ -5769,6 +5820,13 @@ export class HorseFleetManager {
             cash_room: beat.cashRoom,
             variety_drain_why: beat.varietyDrainWhy,
             variety_cannot_start: beat.varietyCannotStart,
+            /* Every game carrying the cannot-start mark as the beat is
+               written, owed or resting, after this cycle's walk (2026-11-29):
+               the mark memory the next process takes over a release
+               (HorseVarietyFirst.carriedCannotStart). Read here, not copied
+               into the beat mid-cycle, so a cycle that ends early or marks a
+               game in its walk still says what is remembered. */
+            variety_start_marks: [...this.varietyStarts.cannotStart()],
           },
         },
       });
@@ -6268,7 +6326,11 @@ export class HorseFleetManager {
     note: (e: BankrollEvent) => void = bankrollEvent
   ): number {
     const minB = horseCashMinimum(table, Number(table.min_buy_in) || table.big_blind * 40);
-    const maxB = Number(table.max_buy_in) || table.big_blind * 200;
+    /* A LIMIT TABLE WITH NO CONFIGURED MAXIMUM (owner 2026-11-29): 200 big
+       blinds is a no-limit default, not that table's setting, so the Horse
+       brings the limit buy-in unit, the number its bar was counted in. Every
+       other table: the same maximum as before. See horseCashMaximum. */
+    const maxB = horseCashMaximum(table, Number(table.max_buy_in) || table.big_blind * 200);
     // Owner October 26: every entry chooses the table maximum. A bankroll
     // that cannot carry that amount declines this seat rather than buying short.
     const buyIn = horseMaximumBuyIn(minB, maxB);
