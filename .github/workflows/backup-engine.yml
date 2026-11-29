@@ -1390,6 +1390,25 @@ jobs:
           [ "$MODE" = force ] && due=true
           [ "$contents_due" = true ] && due=true
           [ "$EVENT" = schedule ] && [ "$copy_day" != "$today" ] && due=true
+          # A RIG CHANGE IS CERTIFIED ON A FRESH COPY (2026-11-29). #12405 changed
+          # what a restore does at 10:12 Chicago. Its own certification reused the
+          # copy restored at 04:26, so the changed restore never ran; it first ran
+          # at 14:42 on the only build that could ship at 16:00, and it had broken
+          # the copy's auth service. When the newest commit that touches the rig
+          # (server/standby or this workflow) is newer than the copy, the copy is
+          # restored now, so a broken rig shows on the first certification after
+          # the change, hours before a cutoff, instead of on the next candidate
+          # that happens to need a restore. This sits above the standing-success
+          # hand-back below on purpose: a certificate earned on the old rig does
+          # not prove the new one. An unreadable time changes nothing (10.86).
+          rig_changed=$(git log -1 --format=%ct "$CONTROL" -- server/standby .github/workflows/backup-engine.yml 2>/dev/null) || rig_changed=''
+          copy_restored=$(date -u -d "$stamp" +%s 2>/dev/null) || copy_restored=''
+          if [ "$due" = false ] && [ "${FREEZE_BASELINE:-}" != 1 ] && [[ "$rig_changed" =~ ^[0-9]+$ ]] && [[ "$copy_restored" =~ ^[0-9]+$ ]] \
+             && [ "$copy_restored" -gt 0 ] && [ "$rig_changed" -gt "$copy_restored" ]; then
+            due=true
+            echo "RIG CHANGED: the Backup rig (server/standby or backup-engine.yml) changed at $(date -u -d "@$rig_changed" +%FT%TZ), after this copy was restored ($stamp); restoring a fresh copy so the changed rig is proven before it judges a build."
+            { echo "### Backup Engine"; echo ""; echo "- RIG CHANGED after the copy was restored ($stamp): fresh restore forced."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
           # O10/O37b/FM3/FM4: standing success matching current comparable digest and live serving hands host back.
           if [ "$due" = false ] && [ "$MODE" != force ] && [ "${FREEZE_BASELINE:-}" != 1 ] \
              && { [ "$EVENT" = schedule ] || [ "$EVENT" = push ] || [ "$is_keep_serving" = 1 ]; } \
