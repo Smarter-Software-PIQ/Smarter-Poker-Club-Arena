@@ -74,7 +74,9 @@ describe('a table never breaks within 30-60 minutes of its last human', () => {
       'coalesce(t.last_human_seen_at > clock_timestamp() - public.fn_cash_human_departure_dwell(t.id), false) AS human_dwell'
     );
     expect(sql).toContain('CASE WHEN b.human_dwell THEN 1::bigint ELSE 0::bigint END');
-    expect(sql).toContain('bool_or(b.direct_humans > 0 OR b.human_dwell) OVER (PARTITION BY b.cluster_id)');
+    expect(sql).toContain(
+      'bool_or(b.direct_humans > 0 OR b.human_dwell) OVER (PARTITION BY b.cluster_id)'
+    );
     expect(sql).toContain(
       "IF t.last_human_seen_at > clock_timestamp() - public.fn_cash_human_departure_dwell(p_table_id) THEN\n  RETURN jsonb_build_object('closed',false,'reason','human_departure_dwell'); END IF;"
     );
@@ -82,7 +84,10 @@ describe('a table never breaks within 30-60 minutes of its last human', () => {
 
   it('the engine keeps the higher-stakes exception for the whole wait', () => {
     const t0 = Date.parse('2026-11-29T21:50:10Z');
-    const table = { id: '01814ab1-48e9-4a34-ac0f-6b41ed9fde61', last_human_seen_at: new Date(t0).toISOString() };
+    const table = {
+      id: '01814ab1-48e9-4a34-ac0f-6b41ed9fde61',
+      last_human_seen_at: new Date(t0).toISOString(),
+    };
     expect(withinHumanDepartureDwellFor(table, t0 + 29 * 60_000)).toBe(true);
     expect(withinHumanDepartureDwellFor(table, t0 + 45 * 60_000 + 59_000)).toBe(true);
     expect(withinHumanDepartureDwellFor(table, t0 + 46 * 60_000)).toBe(false);
@@ -124,9 +129,12 @@ describe('a table never breaks within 30-60 minutes of its last human', () => {
 
   it('the fleet wires the wait into the variety drain', () => {
     const fleet = read('./HorseFleetManager.ts');
-    const call = fleet.slice(fleet.indexOf('const decision = varietyDrainDecision({'));
-    expect(call.slice(0, 900)).toContain('personLeftWithinDwellAt: (tableId) => {');
-    expect(call.slice(0, 900)).toContain('withinHumanDepartureDwellFor(row, Date.now())');
+    // The window is the call itself: from its opening to the `});` that closes it.
+    const start = fleet.indexOf('const decision = varietyDrainDecision({');
+    expect(start).toBeGreaterThan(-1);
+    const call = fleet.slice(start, fleet.indexOf('});', start));
+    expect(call).toContain('personLeftWithinDwellAt: (tableId) => {');
+    expect(call).toContain('withinHumanDepartureDwellFor(row, Date.now())');
   });
 
   it('the native Postgres proof runs in CI', () => {
