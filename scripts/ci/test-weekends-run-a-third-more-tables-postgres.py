@@ -37,7 +37,7 @@ else:
 
 parent = P(os.environ.get('TMPDIR', str(ROOT / 'work')))
 parent.mkdir(exist_ok=True)
-w = P(tempfile.mkdtemp(prefix='hc-weekend-', dir=parent))
+w = P(tempfile.mkdtemp(prefix='hc-wk-', dir=parent))
 sock = w / 's'
 sock.mkdir()
 env = {'PATH': str(PG) + ':/usr/bin:/bin', 'LC_ALL': 'C', 'LANG': 'C'}
