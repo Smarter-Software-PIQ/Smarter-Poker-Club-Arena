@@ -108,6 +108,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemRiverBluffIsPricedOnPeople: 'engine/aHoldemRiverBluffIsPricedOnPeople.law.test.ts',
   holdemRiverFacingBetPriorIsPeopleMeasured:
     'engine/aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts',
+  holdemRiverFacingBetMarginIsPeopleMeanError:
+    'engine/aHoldemRiverFacingBetMarginIsPeopleMeanError.law.test.ts',
   holdemTurnBluffIsPricedOnPeople: 'engine/aHoldemTurnBluffIsPricedOnPeople.law.test.ts',
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced:
     'engine/aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts',
