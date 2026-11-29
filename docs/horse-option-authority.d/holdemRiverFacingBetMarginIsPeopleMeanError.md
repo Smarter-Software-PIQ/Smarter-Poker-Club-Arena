@@ -64,6 +64,10 @@ Relative cost law: an applicable decision with the option on costs 1.01 times th
 - Never ON without holdemRiverFacingBetPriorIsPeopleMeasured ON.
 - People's river cells are small (cash 144 shown bets in the fitted table); the error of their mean is the margin, so a mis-fit cell is the risk the mirrors and the people card check.
 
+## What On Needs
+
+Ships dark (lead-11 ruling 2026-11-29 3:20 PM CST): the failed people2 card stays recorded and is not waived; a live shadow read against people is the arbiter. ON needs at least 20 people-present fold-to-call changed re-decisions in the shadow stage (heads-up NLH cash river first bets, the river prior ON) whose realised chips against people are not below 0 by more than 2 standard errors, and the heads-up river fold-through of people's first bets after their own turn bet not below break-even. Until then Evidence stays NOT MET.
+
 ## Rollback
 
 Set the switch row off (`node scripts/ops/horse-option-switch.mjs set holdemRiverFacingBetMarginIsPeopleMeanError off`); workers follow within two minutes. Rollback triggers for a live trial: its added calls (`holdem_river_people_prior_mean_error_call`) losing more than 2 standard errors below zero after 30 against people; the heads-up river fold-through of people's first bets after their own turn bet falling below break-even over 40 or more bets; any error or breaker receipt.
