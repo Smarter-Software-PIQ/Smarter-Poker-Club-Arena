@@ -75,6 +75,7 @@ import { soundService } from '../../services/SoundService';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { reportError } from '../../utils/errorReporter';
 import { fitClipRate, type ClipFit } from '../../lib/clipMode';
+import { shareLink } from '../../lib/share';
 import SharedTableStage from './SharedTableStage';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
 import './HandReplay.css';
@@ -903,42 +904,11 @@ export default function HandReplay({
       source?.handNumber == null || source.handNumber === ''
         ? 'Smarter Poker Hand Replay'
         : `Hand #${source.handNumber} · Smarter Poker`;
-    const markCopied = () => {
+    const outcome = await shareLink({ source: 'HandReplay.share', title, url });
+    if (outcome === 'copied') {
       setShareCopied(true);
       if (shareTimerRef.current) clearTimeout(shareTimerRef.current);
       shareTimerRef.current = setTimeout(() => setShareCopied(false), 2000);
-    };
-    const nav = typeof navigator !== 'undefined' ? navigator : null;
-    if (nav && typeof nav.share === 'function') {
-      try {
-        await nav.share({ title, url });
-        return;
-      } catch (err) {
-        if ((err as { name?: string } | null)?.name === 'AbortError') return;
-      }
-    }
-    if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
-      try {
-        await nav.clipboard.writeText(url);
-        markCopied();
-        return;
-      } catch {
-        // Fall through to legacy copy path below.
-      }
-    }
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = url;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      markCopied();
-    } catch {
-      // Nothing else to do when clipboard is unavailable.
     }
   }, [source?.handNumber]);
 
