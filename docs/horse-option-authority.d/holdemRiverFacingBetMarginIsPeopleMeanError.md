@@ -49,7 +49,9 @@ What the failed card says: against a bettor whose river make-up is people's over
 
 Real-node replay with memory on (production-shaped learner): 390 recorded Horse answers to a PERSON's heads-up NLH cash river first bet, 2026-10-22 to 2026-11-29, the deciding Horse's own cards only; opponent memory as of each decision over every has_human NLH hand, and the whole bet-read store as of each decision in its 72 h window from every NLH cash person hand; base = the live switch rows; seeds 1, 7, 42. 22 nodes fold to call, none the other way. Fold 58.7% to 53.2% (break-even 36.8%); after his own turn bet 46.0% to 34.6% (break-even 33.0%), a zero-equity bluff there +3.51 +/- 3.49 to -3.61 +/- 3.40 bb per bet; 0.7 to 1.1 pot after his turn bet 68.7% to 49.0% (break-even 45.5%), +11.56 +/- 5.86 to -2.72 +/- 6.02; after a checked turn 70.5% to 69.9% (unchanged, +7.67 +/- 1.26: range shape, not a price); re-raised pots unchanged. The added calls against people's shown river first bets of the same size and line (bootstrap over those bets): +11.02 +/- 6.47 bb per call; where the recorded action was a call (bettor's cards shown): +36.72 +/- 28.94 (4).
 
-- Replay: NOT RUN (the two NLH cash audit sets hold no exact-tier river fold, so a fold-to-call option cannot be scored on them; the river prior found the same); real-node replay above instead
+- Replay: NOT RUN (the NLH cash audit sets hold no exact-tier river fold for a fold-to-call option to be scored on)
+
+The real-node replay above stands in for it.
 
 ## Speed
 
