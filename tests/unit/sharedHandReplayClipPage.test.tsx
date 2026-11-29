@@ -290,7 +290,9 @@ describe('without the payload, the page is what it is today', () => {
       const shareBtn = screen.getByRole('button', { name: 'Share Replay Link' });
       fireEvent.click(shareBtn);
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(screen.getByRole('button', { name: 'Link Copied' }).textContent).toBe('Copied');
+      expect((await screen.findByRole('button', { name: 'Link Copied' })).textContent).toBe(
+        'Copied'
+      );
 
       // Swiping left on the stage advances one frame and dismisses the play cue.
       const hit = document.querySelector('.hand-replay__stage-hit')!;
