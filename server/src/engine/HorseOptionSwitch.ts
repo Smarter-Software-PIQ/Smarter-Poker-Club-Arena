@@ -369,6 +369,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-27 PLO-OWNER lead-9 (lane nlof): a fold facing the first bet of a heads-up NLH cash river re-priced on
   // what the bettor's own called river bets were shown to be, then people's measured river first bets (ship dark)
   'holdemRiverFacingBetPriorIsPeopleMeasured',
+  // 2026-11-29 PLO-OWNER lead-11 (lane nlh): inside holdemRiverFacingBetPriorIsPeopleMeasured's price, the call's margin is
+  // the error of the price's mean (people's sampling error), not the spread between bettors (ship dark; inert alone)
+  'holdemRiverFacingBetMarginIsPeopleMeanError',
   // 2026-11-28 PLO-OWNER lead-10 (lane nlt): a fold facing the first bet of a heads-up NLH cash turn after a checked
   // flop priced with the river played to a plan, and the plan's river calls made (ship dark)
   'holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced',
@@ -407,6 +410,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-27 lead-8 lane limprr (owner order 12:48 PM): the priced limp of a strong first-in raise and the Horse's own
   // limp re-raised, only in position or with a connected rundown (ships dark)
   'omahaLimpReraiseVsIsoRaiser',
+  // 2026-11-29 PLO-OWNER lead-11 lane aces (owner order 2026-11-28 6:50 PM): a call of aces facing a 3-bet or more
+  // becomes the pot-size re-raise where that re-raise commits the stack (ships dark)
+  'omahaAcesReraiseWhenCommitted',
   // 2026-11-24 PLO-LEAD-6 (hand a6f9206d): the out-of-position 3-bet range holds against a 4-bet, PLO4/PLO5 cash and
   // NLH cash (ships dark)
   'omahaOopReraiseRangeHoldsVsReraise',
@@ -473,6 +479,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaBareOverpairContinuationIsPeoplePriced',
   // 2026-11-27 lead-9 lane HU2: the call on a give-up-priced turn bet at EV >= 0, not EV > the margin (ships dark)
   'omahaGiveUpPricedTurnCallIsAtIndifference',
+  // 2026-11-29 PLO-OWNER lead-11 lane TURN: the heads-up checked-flop turn bettor's own record read in the checked-flop
+  // line its people cell measures (ships dark)
+  'omahaTurnCheckedFlopRecordIsLineCell',
   // 2026-11-28 PLO-OWNER lead-10: heads-up single-raised flop facing one bet, the call-or-fold check reads the
   // people-priced equity instead of min(sampler, priced) (ships dark)
   'omahaFlopFacingBetEquityIsPeoplePriced',
@@ -1226,6 +1235,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "NLH cash (table and Lightning), heads-up, river, facing the river's first bet",
     "a fold becomes a call when it clears its error on his own shown river bets, then people's measured river bets",
+  ],
+  holdemRiverFacingBetMarginIsPeopleMeanError: [
+    HOLDEM,
+    "NLH cash (table and Lightning), heads-up, river, facing the river's first bet, inside holdemRiverFacingBetPriorIsPeopleMeasured",
+    "the call's margin is the error of the price's mean from people's sampling, not the spread between bettors",
   ],
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: [
     HOLDEM,
