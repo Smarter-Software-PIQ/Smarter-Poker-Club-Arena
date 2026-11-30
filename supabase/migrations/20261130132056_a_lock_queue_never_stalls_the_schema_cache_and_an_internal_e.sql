@@ -30,15 +30,22 @@
 --    hand_history, no commit, no unaccounted seat exit), why seven settlements
 --    read as blocked, why the horse admission policy could not be read and why
 --    Alertmanager could not reach the operational inbox.
---    The same unbounded TRUNCATE sits in fn_union_pnl_inventory_seal_advance and
---    fn_union_pnl_inventory_snapshot_save. Each now takes its lock first through
---    smarter_private.fn_try_lock_for_truncate, which waits at most 2 s and then
---    gives up, so a busy table delays readers by at most 2 s (under the
---    authenticator's 8 s), never minutes. The precompute then skips the tick
---    (its next hourly run stages the week, its own schedule); the two weekly
---    close steps refuse with 55P03, which their callers already treat as "not
---    now" and retry on the next attempt. Row DELETE was rejected: the snapshot
---    table holds 7.3M rows (4 GB).
+--    The same staging TRUNCATE sits in seal_advance. Merely taking its lock
+--    first is insufficient: a successful TRUNCATE holds ACCESS EXCLUSIVE
+--    through the following 90-second staging work. The three small UNLOGGED
+--    staging tables (7,273 row estimate / 4.17 MB for layer_rows on Nov 30;
+--    no triggers or foreign keys) now clear with transactional DELETE under
+--    their existing checkpoint serializer, so ordinary readers remain free.
+--    The 7.3M-row / 4.24 GB snapshot is not deleted row by row. Both sealers
+--    first reset its completed prior cache with one NOWAIT lock attempt and
+--    return status=sealing immediately. checkpoint_due, the weekly scope and
+--    the cascade propagate that return and end the original close tick.
+--    The next transaction fills the empty cache without an exclusive lock.
+--    snapshot_save refuses nonempty storage or an exclusive lock retained
+--    from a reset in the same transaction. Active unsealed caches and durable
+--    page cursors are preserved. No new schedule, table or repair job.
+--    NOWAIT bounds contention by not queueing; it is not a claim that an
+--    arbitrary caller can hold a successful exclusive lock for only 2 s.
 --
 -- 2. AN INTERNAL ERROR IS NOT A MONEY RULE.
 --    Hand d0314319 (table 8cc3373b, #61498287, 08:06:33 UTC) stored a 0.09 rake.
@@ -59,9 +66,10 @@
 --    hand of the SAME table. The epoch moved to 3 at 10:16 UTC, but table
 --    8cc3373b (a feeder) closed at 08:49, so its 0.09 had no next hand and was
 --    stranded for good (the 0.09 drift and the stranded-obligation watchdog).
---    The re-ask now also picks held obligations whose table is closed, from any
+--    Companion migration 20261130214012 now picks held obligations whose table
+--    is closed, from any
 --    table's pass, LIMIT 4 as before, through the same banker (FOR UPDATE SKIP
---    LOCKED, idempotent). Installing this file is itself a money-law change, so
+--    LOCKED, idempotent). Installing the companion is a money-law change, so
 --    the held 0.09 is re-asked by the first hand pass after install and banked
 --    to its own club through atomic_distribute_rake.
 --
@@ -72,15 +80,16 @@
 --    made only of those identities, so their club_weekly_accounting statements
 --    resolved to nobody and fn_deliver_accounting_invoice raised
 --    accounting_invoice_recipient_missing, failing the weekly club accounting.
---    A party that is empty ONLY because every person of record is a reserved
---    certification identity is now recorded and marked sent with no message,
---    as every record-only invoice already is. A party empty for any other
---    reason (a deleted or departed owner) still refuses as before.
+--    A statement whose BOTH parties are empty ONLY because every person of
+--    record is a reserved certification identity is now recorded and marked
+--    sent with no message. A mixed real/certification statement or a party
+--    empty for another reason still refuses as before; no real audience is
+--    silently marked delivered by the certification-only exception.
 --
 -- Preimage pins below refuse the install if any body changed since it was read.
 -- Function bodies only: no table lock, no data change.
 --
--- @live-proof: (SELECT to_regprocedure('smarter_private.fn_try_lock_for_truncate(regclass[])') IS NOT NULL AND to_regprocedure('smarter_private.fn_accounting_party_is_certification_only(text,uuid)') IS NOT NULL AND position('fn_try_lock_for_truncate' IN pg_get_functiondef('public.fn_union_pnl_inventory_layer_precompute()'::regprocedure)) > 0 AND position('fn_try_lock_for_truncate' IN pg_get_functiondef('public.fn_union_pnl_inventory_seal_advance(timestamptz,boolean)'::regprocedure)) > 0 AND position('fn_try_lock_for_truncate' IN pg_get_functiondef('public.fn_union_pnl_inventory_snapshot_save(timestamptz,timestamptz,bigint,bigint,text,text,bigint)'::regprocedure)) > 0 AND position('bank_refusal_is_retryable_internal' IN pg_get_functiondef('public.fn_ca_bank_pending_cash_rake(uuid)'::regprocedure)) > 0 AND position('bank_refusal_is_retryable_internal' IN pg_get_functiondef('public.fn_ca_bank_pending_hand_obligations(uuid)'::regprocedure)) > 0 AND position('A HELD OBLIGATION ON A CLOSED TABLE' IN pg_get_functiondef('public.fn_project_hand_side_effects(uuid)'::regprocedure)) > 0 AND position('fn_accounting_party_is_certification_only' IN pg_get_functiondef('public.fn_deliver_accounting_invoice(uuid)'::regprocedure)) > 0)
+-- @live-proof: (SELECT to_regprocedure('smarter_private.fn_union_pnl_inventory_snapshot_prepare(timestamptz)') IS NOT NULL AND position('MODE NOWAIT' IN pg_get_functiondef('smarter_private.fn_try_lock_for_truncate(regclass[])'::regprocedure)) > 0 AND position('DELETE FROM public.union_pnl_inventory_seal_layers' IN pg_get_functiondef('public.fn_union_pnl_inventory_layer_precompute()'::regprocedure)) > 0 AND position('fn_union_pnl_inventory_snapshot_prepare' IN pg_get_functiondef('public.fn_union_pnl_inventory_seal_advance(timestamptz,boolean)'::regprocedure)) > 0 AND position('fn_union_pnl_inventory_snapshot_prepare' IN pg_get_functiondef('public.fn_union_pnl_inventory_checkpoint_seal(timestamptz,boolean)'::regprocedure)) > 0 AND position('inventory_snapshot_reset_must_commit' IN pg_get_functiondef('public.fn_union_pnl_inventory_snapshot_save(timestamptz,timestamptz,bigint,bigint,text,text,bigint)'::regprocedure)) > 0 AND position('bank_refusal_is_retryable_internal' IN pg_get_functiondef('public.fn_ca_bank_pending_cash_rake(uuid)'::regprocedure)) > 0 AND position('bank_refusal_is_retryable_internal' IN pg_get_functiondef('public.fn_ca_bank_pending_hand_obligations(uuid)'::regprocedure)) > 0 AND position('fn_accounting_party_is_certification_only' IN pg_get_functiondef('public.fn_deliver_accounting_invoice(uuid)'::regprocedure)) > 0)
 
 BEGIN;
 
@@ -88,19 +97,36 @@ SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
 
 DO $preimage$
+DECLARE
+  v_staging regclass[] := ARRAY['public.union_pnl_inventory_seal_layers',
+    'public.union_pnl_inventory_seal_layer_rows','public.union_pnl_inventory_seal_layer_issues']::regclass[];
 BEGIN
+  IF EXISTS (SELECT 1 FROM pg_class WHERE oid=ANY(v_staging)
+      AND (relkind<>'r' OR relpersistence<>'u'))
+    OR EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid=ANY(v_staging))
+    OR EXISTS (SELECT 1 FROM pg_constraint WHERE contype='f'
+      AND (conrelid=ANY(v_staging) OR confrelid=ANY(v_staging))) THEN
+    RAISE EXCEPTION 'inventory staging relation contract changed: re-read before editing' USING ERRCODE='55000';
+  END IF;
   IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_layer_precompute()'::regprocedure)) IS DISTINCT FROM '34f2c2f1e87f8eab0e68567563526427' THEN
     RAISE EXCEPTION 'preimage of fn_union_pnl_inventory_layer_precompute changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_seal_advance(timestamptz,boolean)'::regprocedure)) IS DISTINCT FROM 'c2550f8714fede1047ed2efcf396d697' THEN
     RAISE EXCEPTION 'preimage of fn_union_pnl_inventory_seal_advance changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_snapshot_save(timestamptz,timestamptz,bigint,bigint,text,text,bigint)'::regprocedure)) IS DISTINCT FROM '69836c3f54e43cfbdf062c7893f57fed' THEN
     RAISE EXCEPTION 'preimage of fn_union_pnl_inventory_snapshot_save changed: re-read before editing' USING ERRCODE = '55000'; END IF;
+  IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_checkpoint_seal(timestamptz,boolean)'::regprocedure)) IS DISTINCT FROM '6a6ba426c756138747b507d6b5e9c47d' THEN
+    RAISE EXCEPTION 'preimage of fn_union_pnl_inventory_checkpoint_seal changed: re-read before editing' USING ERRCODE = '55000'; END IF;
+  -- These unchanged callers must propagate a sealing receipt immediately.
+  -- The reset phase is useful only if its owning weekly transaction ends.
+  IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_checkpoint_due()'::regprocedure)) IS DISTINCT FROM '9a267e0629db0051d8e3723da091447f'
+     OR md5(pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) IS DISTINCT FROM 'a98e1f9462ebc956279eef816bee3bc6'
+     OR md5(pg_get_functiondef('public.fn_process_weekly_accounting(uuid)'::regprocedure)) IS DISTINCT FROM '5aec6700bf043463e9db2933ca63bca1'
+     OR md5(pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) IS DISTINCT FROM 'e22a7077ab22bc2a0df56104ff2cef07' THEN
+    RAISE EXCEPTION 'inventory reset phase callers changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_ca_bank_pending_cash_rake(uuid)'::regprocedure)) IS DISTINCT FROM 'bfe080a5f8f502c7de1077adef8ca5be' THEN
     RAISE EXCEPTION 'preimage of fn_ca_bank_pending_cash_rake changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_ca_bank_pending_hand_obligations(uuid)'::regprocedure)) IS DISTINCT FROM '867823822eec0b2b849e3681f1e4a388' THEN
     RAISE EXCEPTION 'preimage of fn_ca_bank_pending_hand_obligations changed: re-read before editing' USING ERRCODE = '55000'; END IF;
-  IF md5(pg_get_functiondef('public.fn_project_hand_side_effects(uuid)'::regprocedure)) IS DISTINCT FROM '1053959db07dd87a835362df2de93951' THEN
-    RAISE EXCEPTION 'preimage of fn_project_hand_side_effects changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   -- e548d302 is the body production serves (read 2026-11-30); 24cffb64 is the
   -- post-image 20261020184651 declares. Later in-place edits moved it without
   -- declaring one; the counted text edit below refuses any other body.
@@ -119,27 +145,69 @@ CREATE OR REPLACE FUNCTION smarter_private.fn_try_lock_for_truncate(p_relations 
 AS $function$
 -- A TRUNCATE needs ACCESS EXCLUSIVE, and a queued ACCESS EXCLUSIVE blocks every
 -- new reader of the table, PostgREST's schema-cache load included
--- (20261130132056). Take the lock first, waiting at most 2 s, and restore the
--- caller's lock_timeout either way. true = held until the caller's COMMIT.
-DECLARE
-  v_prior text := current_setting('lock_timeout');
+-- (20261130132056). Never join that queue. A timeout applies separately to
+-- each lock acquisition, not to the complete multi-relation statement.
+-- true = held until COMMIT; the caller must end its reset-only phase at once.
 BEGIN
   IF p_relations IS NULL OR cardinality(p_relations) = 0 THEN RETURN true; END IF;
-  PERFORM set_config('lock_timeout', '2s', true);
   BEGIN
     -- One statement, one attempt, every relation at once (never a retry loop).
-    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE',
+    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE NOWAIT',
       (SELECT string_agg(r::text, ', ') FROM unnest(p_relations) AS r));
   EXCEPTION WHEN lock_not_available THEN
-    PERFORM set_config('lock_timeout', v_prior, true);
+    -- The exception subtransaction also releases any earlier relation lock.
     RETURN false;
   END;
-  PERFORM set_config('lock_timeout', v_prior, true);
   RETURN true;
 END
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_try_lock_for_truncate(regclass[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION smarter_private.fn_try_lock_for_truncate(regclass[]) TO service_role;
+
+CREATE OR REPLACE FUNCTION smarter_private.fn_union_pnl_inventory_snapshot_prepare(p_at timestamptz)
+ RETURNS text
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+BEGIN
+ -- All sealers already own this serializer. Keep direct internal calls safe.
+ IF NOT pg_try_advisory_xact_lock(hashtextextended('union-pnl-inventory-checkpoint',0)) THEN
+  RETURN 'snapshot_cache_busy';
+ END IF;
+ -- Calling another seal step before committing the reset cannot start a
+ -- large copy while this transaction still holds its successful truncate.
+ IF EXISTS (SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND granted
+   AND mode='AccessExclusiveLock' AND relation=ANY(ARRAY[
+    'public.union_pnl_inventory_seal_snapshot_head'::regclass,
+    'public.union_pnl_inventory_seal_snapshot'::regclass])) THEN
+  RETURN 'snapshot_cache_commit_required';
+ END IF;
+ IF EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot_head WHERE boundary=p_at) THEN
+  RETURN 'ready';
+ END IF;
+ IF NOT EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot_head)
+   AND NOT EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot) THEN
+  RETURN 'ready';
+ END IF;
+ -- Only a completed week's disposable source can be discarded. An active
+ -- boundary retains its original cache and its durable page cursor.
+ IF EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot_head h
+   WHERE NOT EXISTS (SELECT 1 FROM public.union_pnl_inventory_checkpoints c WHERE c.boundary=h.boundary)) THEN
+  RAISE EXCEPTION 'inventory_snapshot_has_unsealed_boundary' USING ERRCODE='55000';
+ END IF;
+ IF NOT smarter_private.fn_try_lock_for_truncate(ARRAY[
+   'public.union_pnl_inventory_seal_snapshot_head',
+   'public.union_pnl_inventory_seal_snapshot']::regclass[]) THEN
+  RETURN 'snapshot_cache_busy';
+ END IF;
+ TRUNCATE public.union_pnl_inventory_seal_snapshot_head,public.union_pnl_inventory_seal_snapshot;
+ -- The sealer, checkpoint_due, weekly scope and cascade all return here.
+ -- A later ordinary close transaction assembles and inserts the next cache.
+ RETURN 'snapshot_cache_reset';
+END
+$function$;
+REVOKE ALL ON FUNCTION smarter_private.fn_union_pnl_inventory_snapshot_prepare(timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION smarter_private.fn_union_pnl_inventory_snapshot_prepare(timestamptz) TO service_role;
 
 CREATE OR REPLACE FUNCTION smarter_private.bank_refusal_is_retryable_internal(p_sqlstate text, p_attempts integer)
  RETURNS boolean
@@ -192,30 +260,59 @@ DECLARE
   v_edit record;
 BEGIN
   FOR v_edit IN SELECT * FROM (VALUES
-    -- 1a. precompute: skip the tick rather than queue.
+    -- 1a/1b. These small unlogged staging tables have no triggers or foreign
+    -- keys (live metadata 2026-11-30). DELETE keeps ACCESS SHARE readers free
+    -- throughout the following 90-second staging work. Both writers already
+    -- own the checkpoint serializer; the snapshot is deliberately different.
     ('public.fn_union_pnl_inventory_layer_precompute()',
      $o$  TRUNCATE public.union_pnl_inventory_seal_layers, public.union_pnl_inventory_seal_layer_rows, public.union_pnl_inventory_seal_layer_issues;$o$,
      $n$  /* A LOCK QUEUE NEVER STALLS THE SCHEMA CACHE (20261130132056) */
-  IF NOT smarter_private.fn_try_lock_for_truncate(ARRAY['public.union_pnl_inventory_seal_layers','public.union_pnl_inventory_seal_layer_rows','public.union_pnl_inventory_seal_layer_issues']::regclass[]) THEN
-   RETURN jsonb_build_object('status','skipped','reason','staging_locked','base',v_base);
-  END IF;
-  TRUNCATE public.union_pnl_inventory_seal_layers, public.union_pnl_inventory_seal_layer_rows, public.union_pnl_inventory_seal_layer_issues;$n$),
-    -- 1b. seal advance: refuse "not now"; its caller's next attempt continues.
+  DELETE FROM public.union_pnl_inventory_seal_layer_issues WHERE true;
+  DELETE FROM public.union_pnl_inventory_seal_layer_rows WHERE true;
+  DELETE FROM public.union_pnl_inventory_seal_layers WHERE true;$n$),
     ('public.fn_union_pnl_inventory_seal_advance(timestamptz,boolean)',
      $o$  TRUNCATE public.union_pnl_inventory_seal_layers, public.union_pnl_inventory_seal_layer_rows, public.union_pnl_inventory_seal_layer_issues;$o$,
      $n$  /* A LOCK QUEUE NEVER STALLS THE SCHEMA CACHE (20261130132056) */
-  IF NOT smarter_private.fn_try_lock_for_truncate(ARRAY['public.union_pnl_inventory_seal_layers','public.union_pnl_inventory_seal_layer_rows','public.union_pnl_inventory_seal_layer_issues']::regclass[]) THEN
-   RAISE EXCEPTION 'inventory_staging_locked' USING ERRCODE='55P03';
+  DELETE FROM public.union_pnl_inventory_seal_layer_issues WHERE true;
+  DELETE FROM public.union_pnl_inventory_seal_layer_rows WHERE true;
+  DELETE FROM public.union_pnl_inventory_seal_layers WHERE true;$n$),
+    -- The only potentially exclusive phase returns before any layer/copy.
+    ('public.fn_union_pnl_inventory_seal_advance(timestamptz,boolean)',
+     $o$ book:=public.fn_union_week_start(origin.captured_at);$o$,
+     $n$ IF NOT p_verify THEN
+  DECLARE v_snapshot_stage text;
+  BEGIN
+   v_snapshot_stage:=smarter_private.fn_union_pnl_inventory_snapshot_prepare(p_at);
+   IF v_snapshot_stage<>'ready' THEN
+    RETURN jsonb_build_object('status','sealing','boundary',p_at,'stage',v_snapshot_stage);
+   END IF;
+  END;
+ END IF;
+ book:=public.fn_union_week_start(origin.captured_at);$n$),
+    ('public.fn_union_pnl_inventory_checkpoint_seal(timestamptz,boolean)',
+     $o$ book:=public.fn_union_week_start(origin.captured_at);$o$,
+     $n$ DECLARE v_snapshot_stage text;
+ BEGIN
+  v_snapshot_stage:=smarter_private.fn_union_pnl_inventory_snapshot_prepare(p_at);
+  IF v_snapshot_stage<>'ready' THEN
+   RETURN jsonb_build_object('status','sealing','boundary',p_at,'stage',v_snapshot_stage);
   END IF;
-  TRUNCATE public.union_pnl_inventory_seal_layers, public.union_pnl_inventory_seal_layer_rows, public.union_pnl_inventory_seal_layer_issues;$n$),
-    -- 1c. snapshot save.
+ END;
+ book:=public.fn_union_week_start(origin.captured_at);$n$),
+    -- 1c. The 7.3M-row snapshot is populated only after reset COMMITTED.
     ('public.fn_union_pnl_inventory_snapshot_save(timestamptz,timestamptz,bigint,bigint,text,text,bigint)',
      $o$ TRUNCATE public.union_pnl_inventory_seal_snapshot_head,public.union_pnl_inventory_seal_snapshot;$o$,
      $n$ /* A LOCK QUEUE NEVER STALLS THE SCHEMA CACHE (20261130132056) */
- IF NOT smarter_private.fn_try_lock_for_truncate(ARRAY['public.union_pnl_inventory_seal_snapshot_head','public.union_pnl_inventory_seal_snapshot']::regclass[]) THEN
-  RAISE EXCEPTION 'inventory_snapshot_locked' USING ERRCODE='55P03';
+ IF EXISTS (SELECT 1 FROM pg_locks WHERE pid=pg_backend_pid() AND granted
+   AND mode='AccessExclusiveLock' AND relation=ANY(ARRAY[
+    'public.union_pnl_inventory_seal_snapshot_head'::regclass,
+    'public.union_pnl_inventory_seal_snapshot'::regclass])) THEN
+  RAISE EXCEPTION 'inventory_snapshot_reset_must_commit' USING ERRCODE='55000';
  END IF;
- TRUNCATE public.union_pnl_inventory_seal_snapshot_head,public.union_pnl_inventory_seal_snapshot;$n$),
+ IF EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot_head)
+   OR EXISTS (SELECT 1 FROM public.union_pnl_inventory_seal_snapshot) THEN
+  RAISE EXCEPTION 'inventory_snapshot_cache_not_empty' USING ERRCODE='55000';
+ END IF;$n$),
     -- 2a. cash rake banker.
     ('public.fn_ca_bank_pending_cash_rake(uuid)',
      $o$  IF smarter_private.bank_refusal_is_transient(v_state) THEN$o$,
@@ -231,36 +328,25 @@ BEGIN
        OR smarter_private.bank_refusal_is_retryable_internal(v_state,
             (SELECT b.attempts FROM public.hand_bank_obligation_pending b
               WHERE b.hand_id = p_hand_id AND b.kind = k.kind AND b.item_key = k.item_key)) THEN$n$),
-    -- 3a/3b. re-ask held obligations of closed tables too.
-    ('public.fn_project_hand_side_effects(uuid)',
-     $o$       WHERE rp.table_id = v_table_id AND rp.hand_id <> p_hand_id$o$,
-     $n$       /* A HELD OBLIGATION ON A CLOSED TABLE IS STILL ASKED AGAIN (20261130132056) */
-       WHERE (rp.table_id = v_table_id
-              OR NOT EXISTS (SELECT 1 FROM public.tables t WHERE t.id = rp.table_id AND t.status IS DISTINCT FROM 'closed'))
-         AND rp.hand_id <> p_hand_id$n$),
-    ('public.fn_project_hand_side_effects(uuid)',
-     $o$       WHERE bp.table_id = v_table_id AND bp.hand_id <> p_hand_id$o$,
-     $n$       WHERE (bp.table_id = v_table_id
-              OR NOT EXISTS (SELECT 1 FROM public.tables t WHERE t.id = bp.table_id AND t.status IS DISTINCT FROM 'closed'))
-         AND bp.hand_id <> p_hand_id$n$),
     -- 4. certification parties.
     ('public.fn_deliver_accounting_invoice(uuid)',
      $o$ IF COALESCE(cardinality(issuer_users),0)=0 OR COALESCE(cardinality(recipient_users),0)=0
  THEN RAISE EXCEPTION 'accounting_invoice_recipient_missing' USING ERRCODE='23514'; END IF;$o$,
-     $n$ IF (COALESCE(cardinality(issuer_users),0)=0
-     AND NOT smarter_private.fn_accounting_party_is_certification_only(inv.from_entity_type,issuer_id))
-  OR (COALESCE(cardinality(recipient_users),0)=0
-     AND NOT smarter_private.fn_accounting_party_is_certification_only(inv.to_entity_type,recipient_id))
- THEN RAISE EXCEPTION 'accounting_invoice_recipient_missing' USING ERRCODE='23514'; END IF;
- /* A CERTIFICATION PARTY HAS NO AUDIENCE (20261130132056): recorded, never messaged. */
- IF COALESCE(cardinality(issuer_users),0)=0 OR COALESCE(cardinality(recipient_users),0)=0 THEN
+     $n$ /* A CERTIFICATION-ONLY STATEMENT HAS NO AUDIENCE (20261130132056). */
+ IF COALESCE(cardinality(issuer_users),0)=0 AND COALESCE(cardinality(recipient_users),0)=0
+    AND smarter_private.fn_accounting_party_is_certification_only(inv.from_entity_type,issuer_id)
+    AND smarter_private.fn_accounting_party_is_certification_only(inv.to_entity_type,recipient_id) THEN
   IF inv.invoice_number IS NULL THEN
    UPDATE public.settlement_invoices SET invoice_number=public.fn_accounting_next_invoice_number() WHERE id=inv.id RETURNING invoice_number INTO inv.invoice_number;
   END IF;
   UPDATE public.settlement_invoices SET message_sent=true,message_sent_at=COALESCE(message_sent_at,now()) WHERE id=inv.id
     AND inv.invoice_type NOT IN('union_weekly_squareup','union_weekly_credit_note');
   RETURN jsonb_build_object('success',true,'invoice_id',inv.id,'delivered',0,'new_deliveries',0,'delivery','certification_party_record_only');
- END IF;$n$)
+ END IF;
+ -- Preserve the original refusal for every other missing party, including
+ -- a mixed real/certification union statement in either direction.
+ IF COALESCE(cardinality(issuer_users),0)=0 OR COALESCE(cardinality(recipient_users),0)=0
+ THEN RAISE EXCEPTION 'accounting_invoice_recipient_missing' USING ERRCODE='23514'; END IF;$n$)
   ) e(sig, old_text, new_text)
   LOOP
     v_def := pg_get_functiondef(v_edit.sig::regprocedure);
