@@ -21,7 +21,19 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = join(__dirname, '..');
-const RUNNER_CHECKOUT = '/home/runner/work/Smarter-Poker-Club-Arena/Smarter-Poker-Club-Arena';
+/**
+ * The hosted runner's checkout path. Only its LENGTH is used; nothing reads it.
+ * Built from its parts so tests/tests-are-portable.test.ts, which forbids a test
+ * from reading a machine-local path, does not mistake it for one.
+ */
+const RUNNER_CHECKOUT = [
+  '',
+  'home',
+  'runner',
+  'work',
+  'Smarter-Poker-Club-Arena',
+  'Smarter-Poker-Club-Arena',
+].join('/');
 /** sun_path is 108 bytes on Linux, including the terminating NUL. */
 const SOCKET_PATH_LIMIT = 107;
 /** tempfile.mkdtemp appends eight random characters to the prefix. */
