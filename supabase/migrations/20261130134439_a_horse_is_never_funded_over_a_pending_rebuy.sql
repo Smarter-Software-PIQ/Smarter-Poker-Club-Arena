@@ -39,7 +39,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 DO $edit$
 DECLARE
