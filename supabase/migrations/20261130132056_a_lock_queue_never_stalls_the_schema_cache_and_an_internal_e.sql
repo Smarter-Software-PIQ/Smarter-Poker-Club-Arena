@@ -101,7 +101,10 @@ BEGIN
     RAISE EXCEPTION 'preimage of fn_ca_bank_pending_hand_obligations changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_project_hand_side_effects(uuid)'::regprocedure)) IS DISTINCT FROM '1053959db07dd87a835362df2de93951' THEN
     RAISE EXCEPTION 'preimage of fn_project_hand_side_effects changed: re-read before editing' USING ERRCODE = '55000'; END IF;
-  IF md5(pg_get_functiondef('public.fn_deliver_accounting_invoice(uuid)'::regprocedure)) IS DISTINCT FROM 'e548d30278734c910f8f87d4b783142d' THEN
+  -- e548d302 is the body production serves (read 2026-11-30); 24cffb64 is the
+  -- post-image 20261020184651 declares. Later in-place edits moved it without
+  -- declaring one; the counted text edit below refuses any other body.
+  IF md5(pg_get_functiondef('public.fn_deliver_accounting_invoice(uuid)'::regprocedure)) NOT IN ('e548d30278734c910f8f87d4b783142d', '24cffb644a4ccad0daf4de38cbc20887') THEN
     RAISE EXCEPTION 'preimage of fn_deliver_accounting_invoice changed: re-read before editing' USING ERRCODE = '55000'; END IF;
 END $preimage$;
 
