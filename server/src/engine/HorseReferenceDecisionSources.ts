@@ -183,6 +183,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "people's measured fold to a heads-up PLO4/PLO5 cash turn or river opening bet (PLO-OWNER lead-7 2026-11-26): his record -> people's population -> equilibrium; read by the default-off opening bluffs, the river blocker bluff and omahaRiverBetFoldIsPeopleMeasured",
     'src/engine/HorseOmahaPeopleFoldTables.json':
       'the people-only fold table behind HorseOmahaPeopleFold.ts (answers by people only; scripts/ops/omaha-people-fold-fit.mjs)',
+    'src/engine/HorseOmahaBluffRollIsPriced.ts':
+      'the default-off bluff-roll yield (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced): in PLO4/PLO5 cash with nothing to call, an unpriced bluff roll does not roll and the priced decision (the V38 EV engine on the heads-up flop and turn, the priced river bluff rules on the river) decides',
     'src/engine/HorseOmahaMultiwayRiverBluff.ts':
       "the default-off multiway river opening bluff (PLO-OWNER lead-9 lane underbluff 2026-11-27, omahaMultiwayRiverBluffIsPricedOnBlockers): in PLO4/PLO5 cash on the river with two or more opponents, nothing to call and no river wager, a final check becomes the priced bluff only with the price (each opponent's fold: his record -> people's multiway population -> equilibrium) and a positive blocker effect; pure",
     'src/engine/HorseOmahaMultiwayRiverFoldTables.json':
