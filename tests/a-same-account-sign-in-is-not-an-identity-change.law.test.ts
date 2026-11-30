@@ -111,6 +111,32 @@ describe('a same-account sign-in is not an identity change', () => {
     expect(identityDNA.getUserId()).toBe('kingfish');
   });
 
+  it("a tab kept open into a new UTC day still records that day's login, once, with no announcement", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-11-29T23:00:00Z'));
+      await fire('SIGNED_IN', 'kingfish');
+      expect(login.onLogin).toHaveBeenCalledTimes(1);
+      bus.emit.mockClear();
+      // Same day: tab returns and an hourly token refresh record nothing more.
+      await fire('SIGNED_IN', 'kingfish');
+      await fire('TOKEN_REFRESHED', 'kingfish');
+      expect(login.onLogin).toHaveBeenCalledTimes(1);
+      // Past midnight UTC the next tab return records the new day exactly once.
+      vi.setSystemTime(new Date('2026-11-30T00:30:00Z'));
+      await fire('SIGNED_IN', 'kingfish');
+      await fire('SIGNED_IN', 'kingfish');
+      expect(login.onLogin).toHaveBeenCalledTimes(2);
+      // A tab that is never hidden gets its new day from the token refresh.
+      vi.setSystemTime(new Date('2026-12-01T00:30:00Z'));
+      await fire('TOKEN_REFRESHED', 'kingfish');
+      expect(login.onLogin).toHaveBeenCalledTimes(3);
+      expect(identityAnnouncements()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a token refresh for the same account replaces the channel but announces nothing', async () => {
     await fire('SIGNED_IN', 'kingfish');
     bus.emit.mockClear();

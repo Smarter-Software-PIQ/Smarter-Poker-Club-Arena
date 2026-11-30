@@ -69,6 +69,8 @@ class IdentityDNACore {
   private authListener: { data: { subscription: { unsubscribe: () => void } } } | null = null;
   private initialized: boolean = false;
   private isHydrating: boolean = false; // Guard against concurrent SIGNED_IN events
+  /** The UTC day (the day fn_achievement_record_login counts) this tab last recorded a login for. */
+  private loginRecordedForDay: string | null = null;
 
   /**
    * Initialize Identity DNA
@@ -193,6 +195,23 @@ class IdentityDNACore {
     );
   }
 
+  /**
+   * Record the daily login (login streaks and daily rewards) at most once per
+   * UTC day per tab. The server counts one login per UTC day and ignores the
+   * rest, so this only saves the call. A same-account SIGNED_IN on a tab
+   * return and an hourly TOKEN_REFRESHED are not sign-ins, but a tab kept open
+   * across midnight still owes the new day its login: without this, a
+   * long-lived tab stopped counting the streak (2026-11-29).
+   */
+  private recordDailyLogin(userId: string): void {
+    const today = new Date().toISOString().slice(0, 10);
+    if (this.loginRecordedForDay === today) return;
+    this.loginRecordedForDay = today;
+    achievementTriggerService
+      .onLogin(userId)
+      .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+  }
+
   private setupAuthListener(): void {
     this.authListener = supabase.auth.onAuthStateChange(
       async (event: AuthChangeEvent, session: Session | null) => {
@@ -217,6 +236,7 @@ class IdentityDNACore {
                  tests/a-same-account-sign-in-is-not-an-identity-change.law.test.ts. */
               if (this.isCurrentIdentity(session.user.id)) {
                 this.updateStatus(true, session);
+                this.recordDailyLogin(session.user.id);
                 try {
                   postgresSyncHooks.init(session.user.id);
                 } catch (syncErr) {
@@ -243,10 +263,11 @@ class IdentityDNACore {
                   isAuthenticated: true,
                 });
 
-                // Trigger login achievement (for login streaks, daily logins, etc.)
-                achievementTriggerService
-                  .onLogin(session.user.id)
-                  .catch((err) => console.warn('[Achievements] Login trigger failed:', err));
+                // Trigger login achievement (for login streaks, daily logins, etc.).
+                // A real sign-in always records; the day is remembered so a
+                // later tab return the same day does not call again.
+                this.loginRecordedForDay = null;
+                this.recordDailyLogin(session.user.id);
 
                 // Push enrolment is NOT wired here. It used to boot the
                 // OneSignal SDK and hand it this user id; OneSignal was retired
@@ -299,6 +320,7 @@ class IdentityDNACore {
                  the sync channel is re-made just below. A refresh that arrives
                  before this tab knows its account still announces it. */
               const announce = !this.isCurrentIdentity(session.user.id);
+              if (!announce) this.recordDailyLogin(session.user.id);
               // Re-hydrate basic user info (synchronous) and load profile in background
               this.hydrateUserFromSession(session);
               this.loadProfileInBackground(session.user.id);
@@ -621,6 +643,7 @@ class IdentityDNACore {
     }
     this.initialized = false;
     this.status = null;
+    this.loginRecordedForDay = null;
   }
 }
 
