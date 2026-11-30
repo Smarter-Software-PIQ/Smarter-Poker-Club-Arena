@@ -78,4 +78,17 @@ BEGIN
 END
 $edit$;
 
+-- @probe-for: public.fn_horse_fund_from_treasury
+DO $probe$
+DECLARE v_r jsonb;
+BEGIN
+  v_r := public.fn_horse_fund_from_treasury(gen_random_uuid(), gen_random_uuid(), 10, gen_random_uuid());
+  IF v_r->>'success' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'probe expected false for unknown table, got %', v_r;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
