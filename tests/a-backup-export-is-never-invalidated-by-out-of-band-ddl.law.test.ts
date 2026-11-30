@@ -44,7 +44,11 @@ describe('a backup export is never invalidated by out-of-band DDL', () => {
     expect(firstCall).toBeGreaterThan(take);
     expect(run).toMatch(/trap 'exec 9>&- [^']*wait "\$lock_pid"[^']*' EXIT/);
     expect(run).toContain('mkfifo "$lock_fifo"');
-    expect(run).not.toMatch(/pg_sleep/);
+    // The lock holder never sleeps; only the separate confirmation query
+    // waits, bounded (80 x 0.25 s, 30 s statement timeout), never a shell loop.
+    for (const line of run.split('\n').filter((l) => l.includes('>&9'))) expect(line).not.toMatch(/pg_sleep/);
+    expect(run).toMatch(/statement_timeout=30s' psql[^\n]*pg_sleep\(0\.25\)[^\n]*i < 80/);
+    expect(run).not.toMatch(/seq 1 20/);
   });
 
   it('the workflow key is the SQL key', () => {

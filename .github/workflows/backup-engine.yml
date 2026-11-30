@@ -1477,12 +1477,9 @@ jobs:
           exec 9> "$lock_fifo"
           trap 'exec 9>&- 2>/dev/null || true; wait "$lock_pid" 2>/dev/null || true' EXIT
           echo "SELECT pg_advisory_lock(hashtextextended('ca-backup-export-reads-production', 0));" >&9
-          held=0
-          for _ in $(seq 1 20); do
-            held=$(psql -X -A -t "$DATABASE_URL" -c "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND pid <> pg_backend_pid() AND classid::bigint = ((hashtextextended('ca-backup-export-reads-production', 0) >> 32) & 4294967295) AND objid::bigint = (hashtextextended('ca-backup-export-reads-production', 0) & 4294967295)" 2>/dev/null || echo 0)
-            [ "$held" = "1" ] && break
-            sleep 1
-          done
+          # One bounded wait, inside the database (no shell sleep): up to 20 s
+          # for the holder's lock to appear, then 1 (held) or 0.
+          held=$(PGOPTIONS='-c statement_timeout=30s' psql -X -A -t "$DATABASE_URL" -c "WITH RECURSIVE w(i, held) AS (SELECT 0, false UNION ALL SELECT i + 1, (SELECT 1 FROM pg_sleep(0.25)) = 1 AND EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND pid <> pg_backend_pid() AND classid::bigint = ((hashtextextended('ca-backup-export-reads-production', 0) >> 32) & 4294967295) AND objid::bigint = (hashtextextended('ca-backup-export-reads-production', 0) & 4294967295)) FROM w WHERE NOT held AND i < 80) SELECT bool_or(held)::int FROM w" 2>/dev/null || echo 0)
           if [ "$held" = "1" ]; then
             echo "export lock held: production refuses out-of-band DDL until this step ends"
           else
