@@ -4208,8 +4208,11 @@ export interface HorseDecideOpts {
    * PLO-OWNER lead-11 lane bluff 2026-11-29 (default off, read `=== true`): PLO4/PLO5 cash in the priced scope, heads-up
    * flop and turn, nothing to call: the V38 EV engine prices his fold to every bet size on people's measured heads-up
    * answers (his own fold-to-bet record -> people's line / pot type / size cell -> equilibrium s / (P + s)) instead of
-   * the pooled foldOverMdf multiplier chain, which credits his fold 30-50% above what people fold heads-up
-   * (HorseOmahaV38PeopleFold.ts).
+   * the pooled foldOverMdf multiplier chain, which credits his fold 30-50% above what people fold heads-up, and when
+   * called it prices the LINE, not one street: the value of his best later barrel (turn and river for a flop bet, river
+   * for a turn bet) at the same people-measured folds, added to the called branch (HorseOmahaV38PeopleFold.ts
+   * omahaLineContinuationValue). With omahaFlopTurnBluffRollIsPriced on, every rolled heads-up flop/turn bluff yields to
+   * this price.
    */
   omahaFlopTurnBluffIsLinePriced?: boolean;
   /**
@@ -31992,7 +31995,8 @@ export class HorseLogic {
           noteFire('omaha_fold_model_fitted_on_people_unpriced_kept');
         // PLO-OWNER lead-11 lane bluff 2026-11-29 (omahaFlopTurnBluffIsLinePriced, default off): heads-up flop and
         // turn, nothing to call, his fold share is people-measured (his record -> people's line / pot / size cell ->
-        // equilibrium) instead of the pooled multiplier chain (HorseOmahaV38PeopleFold.ts). Off: null, not evaluated.
+        // equilibrium) instead of the pooled multiplier chain, and the called branch carries the value of his best later
+        // barrel at the same folds (the line price, HorseOmahaV38PeopleFold.ts). Off: null, not evaluated.
         let v38LineContinuation: ((potAfterCall: number, stackBehind: number) => number) | null =
           null;
         const v38PeopleFold:

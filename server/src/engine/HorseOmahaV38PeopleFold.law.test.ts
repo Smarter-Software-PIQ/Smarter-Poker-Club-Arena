@@ -5,6 +5,9 @@
  * nothing to call (the deciding Horse's own cards only): off decides exactly as absent and fires nothing; on, it acts
  * only heads-up on the flop or the turn (multiway, the river and a tournament are unchanged); a thin or unmeasured
  * cell is the equilibrium; a record moves the people multiplier by the ratio of his shrunk read to the population.
+ * THE LINE (job C): a called flop or turn bet carries the value of his best later zero-equity barrel at the same
+ * folds; it is never below 0, grows with the pot, is 0 with no stack behind, and is near 0 against a person whose
+ * own records never fold.
  */
 import { describe, expect, it } from 'vitest';
 import { bluffRollDecide, loadBluffRollNodes } from './HorseOmahaBluffRollIsPriced.test-support.js';
@@ -15,6 +18,8 @@ import {
   omahaV38LineOf,
   omahaV38PotTypeOf,
   omahaV38RecordMultiplier,
+  omahaLineContinuationValue,
+  type OmahaLineRecords,
 } from './HorseOmahaV38PeopleFold.js';
 import { OMAHA_FLOP_BET_PERSON_FOLD_FIT } from './HorseOmahaFlopBetMeasuredFoldShare.js';
 
@@ -121,5 +126,28 @@ describe('LAW: the V38 heads-up flop/turn fold model reads people (omahaFlopTurn
       ).toBe(false);
     }
     expect(priced).toBeGreaterThan(10);
+  });
+
+  it('the line: continuation value is >= 0, grows with the pot, 0 with no stack, near 0 against a station', () => {
+    const none: OmahaLineRecords = { turn: null, river: null, counters: null };
+    const never = { folds: 0, opps: 400 };
+    const station: OmahaLineRecords = {
+      turn: { small: never, big: never },
+      river: { small: never, big: never },
+      counters: { hit: 0, opp: 400 },
+    };
+    for (const g of ['plo4', 'plo5'])
+      for (const st of ['flop', 'turn'] as const) {
+        const small = omahaLineContinuationValue(g, st, 'S', 10, 200, none);
+        const big = omahaLineContinuationValue(g, st, 'S', 40, 200, none);
+        expect(small).toBeGreaterThan(0);
+        expect(big).toBeGreaterThan(small);
+        expect(omahaLineContinuationValue(g, st, 'S', 40, 0, none)).toBe(0);
+        const vs = omahaLineContinuationValue(g, st, 'S', 40, 200, station);
+        expect(vs).toBeGreaterThanOrEqual(0);
+        expect(vs).toBeLessThan(big / 4);
+        for (const bad of [Number.NaN, -1, 0])
+          expect(omahaLineContinuationValue(g, st, 'S', bad, 200, none)).toBe(0);
+      }
   });
 });

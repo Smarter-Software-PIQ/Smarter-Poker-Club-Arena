@@ -1,10 +1,10 @@
 # omahaFlopTurnBluffIsLinePriced: Authority For The Live Switch
 
-**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261130001329_horse_option_register_v38_fold_model_is_people_measured`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaFlopTurnBluffIsLinePriced`.
+**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261130050431_horse_option_register_flop_turn_bluff_is_line_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaFlopTurnBluffIsLinePriced`.
 
 **Evidence: see "What Was Measured".** This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 
-Built 2026-11-29 by PLO-OWNER lead-11 lane bluff (session 01BbZPDk), job B of the lead's ruling of 6:00 PM CST on Dan's order of 2026-11-29 2:12 PM CST ("CHECK, VERIFY AND IF NECESSARY UPGRADE ENHANCE AND OPTIMIZE THE HORSE BLUFFS IN PLO4 AND PLO5 (IN QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM)"). Lane record: `plo-lead7-01TLQer8/l11-bluff/BUILD.md`.
+Built 2026-11-29 by PLO-OWNER lead-11 lane bluff (session 01BbZPDk), job B of the lead's ruling of 6:00 PM CST (the people fold level) and job C of the lead's order of 11:00 PM CST (the line price) on Dan's order of 2026-11-29 2:12 PM CST ("CHECK, VERIFY AND IF NECESSARY UPGRADE ENHANCE AND OPTIMIZE THE HORSE BLUFFS IN PLO4 AND PLO5 (IN QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM)"). Lane record: `plo-lead7-01TLQer8/l11-bluff/BUILD.md`.
 
 ## The Defect It Answers
 
@@ -12,7 +12,7 @@ The V38 EV engine prices a Horse's heads-up flop and turn bets with mdfFold s / 
 
 ## What It Does
 
-PLO4/PLO5 cash in the priced scope (`omahaPricedInScope`: tables and Lightning, one board, high only, no bomb pot), heads-up, the flop or the turn, nothing to call: V38's fold share to every bet size s into the pot P he sees is m x s / (P + s) (never above 1), m = his record -> people's cell -> 1 (see Prior anchor). It replaces the whole multiplier chain (pooled foldOverMdf, his read over the pooled population, V53, V86, style) for that bet; the hand's card-removal delta still applies inside V38. Multiway, facing a bet, the river and tournaments are unchanged. Receipt `omaha_flop_turn_line_priced`. No identity input, no size rule, no clamp (the engine's own existing bounds on a fold share are unchanged).
+PLO4/PLO5 cash in the priced scope (`omahaPricedInScope`: tables and Lightning, one board, high only, no bomb pot), heads-up, the flop or the turn, nothing to call: V38's fold share to every bet size s into the pot P he sees is m x s / (P + s) (never above 1), m = his record -> people's cell -> 1 (see Prior anchor). It replaces the whole multiplier chain (pooled foldOverMdf, his read over the pooled population, V53, V86, style) for that bet; the hand's card-removal delta still applies inside V38. Multiway, facing a bet, the river and tournaments are unchanged. THE LINE: a one-street price misses what a heads-up bluff earns later (job B measured it: the people fold level alone cost the over-folder -5.0 to -6.8 bb/100, because a flop bet that loses on its own street opens turn and river barrels that people fold at their own measured rates, PLO5 river barrel 67% against a 39% break-even). So V38's called branch of the bet carries the value of his best zero-equity later barrel (flop bet: the turn barrel and its river; turn bet: the river barrel), each at sizes 1/3, 1/2, 3/4 and pot capped by the stack behind, at folds in the same evidence order (his first-wager fold records on that street -> people's turn table / river table -> equilibrium), never below 0 (he can always check), weighted by the share of the called branch he does not already win at showdown (1 - his equity). With `omahaFlopTurnBluffRollIsPriced` also on, every rolled heads-up flop/turn bluff (FT table, V86 probe, combo pump, V7 turn barrel) yields to this price: no PLO4/PLO5 heads-up flop or turn bluff is drawn by a roll. Receipt `omaha_flop_turn_line_priced`. No identity input, no size rule, no clamp (the engine's own existing bounds on a fold share are unchanged).
 
 ## What Was Measured
 

@@ -34,6 +34,15 @@
  *     No record at all: m = m_people.
  * It replaces the whole multiplier chain for the bet (the card-removal delta still applies on top, inside V38). No
  * identity input, no size rule, no clamp: the size enters continuously through s / (P + s) and its cell. Pure.
+ *
+ * THE LINE PRICE (job C). A one-street price misses what a heads-up bluff earns later: called, the bettor barrels
+ * again into a bigger pot, and people fold the turn and the river at their own measured rates (people's river answers
+ * fold 67% to a heads-up PLO5 river barrel against a 39% break-even). So the called branch of each flop or turn bet
+ * carries omahaLineContinuationValue: the value of his best zero-equity later barrel, chosen over the sizes 1/3, 1/2,
+ * 3/4 and pot (stack-capped), at the folds of the same evidence order (his record -> people's turn table / river
+ * table -> equilibrium), recursively (flop: turn then river; turn: river), never below 0 (he may always check).
+ * V38 weights it by the share of his called branch he does not already win at showdown (1 - his equity), so a made
+ * hand is not paid twice. A calling station's records give folds near 0 and the value 0.
  */
 import tables from './HorseOmahaV38PeopleFoldTables.json' with { type: 'json' };
 import { OMAHA_STRONG_HAND_CHECK_FOLD_PRIOR_OPPS } from './HorseOmahaStrongHandCheck.js';
