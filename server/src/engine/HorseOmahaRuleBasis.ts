@@ -293,6 +293,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaFlopPressureCapIsPriced: FACING_BET_EV,
   omahaBareOverpairContinuationIsPeoplePriced: FACING_BET_EV,
   omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
+  omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
@@ -326,11 +327,12 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaStrongHandCheckIsPriced: {
     kind: 'priced',
     range:
-      'the opponent calling and stabbing ranges on turn/river heads-up (card-impact range, no opponent kind)',
+      'the opponent calling and stabbing ranges on the heads-up single-raised turn (card-impact range, no opponent kind)',
     equity: 'equity against his continuing range when betting and his stabbing range when checking',
     realization:
-      'measured bet answer curve moved by his lifetime public fold record and check stab frequency/size shrunk n/(n+k)',
-    price: 'the value bet beside the check, mixed by comparison standard error (held dark)',
+      "people's answer curve to a Horse turn bet, people's turn stab and river first-wager rates and bluff shares, moved by his lifetime public record as an odds ratio",
+    price:
+      'the turn value bet beside the check with both rivers priced, check taken with probability Phi(dEV / error)',
   },
   omahaFlopRaiseIsPriced: {
     kind: 'priced',
@@ -473,6 +475,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'aces facing a 3-bet at 250 bb or less: the re-raise: a measured class-by-spot cell used directly as the action (fit and held-out real chips by structure class, spot and depth band), not an EV against a stated range at this decision'
   ),
+  omahaAcesReraiseWhenCommitted: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION, people-only shown 3-bet, 4-bet and 5-bet ranges): used for the stated equity floor of aces, not sampled at the decision',
+    equity:
+      'aces against those ranges above 1/3 (measured offline on every shown Horse aces hand of the measurement, lane l11-aces)',
+    realization:
+      'none needed: after a committing re-raise the stack goes in (the aces never fold to the shove)',
+    price:
+      'the call of the shove that would follow the pot-size re-raise, B / (P2 + 2B), at most 1/3 exactly when the chips left after the re-raise is called are at most the pot then; only there the call becomes the re-raise, deeper the call stands',
+  },
   omahaBandFallbackInBandUnit: exempt('input', 'an input of a priced comparison, not a rule site'),
   omahaBareOverpairOopFlopCheck: blanket(
     ['omahaNoCategoricalRules'],
@@ -1025,6 +1038,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_bare_overpair_people_priced_call: FACING_BET_EV,
   omaha_give_up_indifference_priced: FACING_BET_EV,
   omaha_give_up_indifference_call: FACING_BET_EV,
+  omaha_turn_checked_flop_record_read: FACING_BET_EV,
+  omaha_turn_checked_flop_record_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
@@ -1046,6 +1061,16 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_limp_reraise_limped: RERAISED_POT_PRICED,
   omaha_limp_reraise_open_kept: RERAISED_POT_PRICED,
   omaha_limp_reraise_reraised: RERAISED_POT_PRICED,
+  omaha_aces_committed_reraise: {
+    kind: 'priced',
+    range:
+      'the hands people showed after making the same preflop raise (OMAHA_RAISE_RANGE_COMPOSITION), for the stated equity floor of aces only',
+    equity:
+      'aces against those ranges above 1/3 (measured offline, lane l11-aces B5: minimum 0.470)',
+    realization: 'none needed: after a committing re-raise the stack goes in',
+    price:
+      'the call of the shove that would follow the pot-size re-raise, B / (P2 + 2B) <= 1/3, i.e. the chips left after it is called at most the pot then',
+  },
   omaha_limp_reraise_reraise_kept: RERAISED_POT_PRICED,
   omaha_reraised_pot_priced_fold_called: RERAISED_POT_PRICED,
   omaha_reraised_pot_priced_fold_kept: RERAISED_POT_PRICED,

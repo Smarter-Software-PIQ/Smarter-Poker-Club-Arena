@@ -1032,6 +1032,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaAcesReraiseWhenCommitted": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_aces_committed_reraise"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaReraiseRangeIsMeasured": {
       "releaseDefault": "code",
       "source": "ledger",
@@ -1332,6 +1339,13 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_give_up_indifference_"],
+      "unlessOn": []
+    },
+    "omahaTurnCheckedFlopRecordIsLineCell": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_turn_checked_flop_record_"],
       "unlessOn": []
     },
     "omahaMultiwayCallNeedsNutShare": {
@@ -2608,6 +2622,13 @@
         "holdem_river_people_prior_own_record_read",
         "holdem_river_people_prior_unpriced"
       ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemRiverFacingBetMarginIsPeopleMeanError": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["holdem_river_people_prior_mean_error_call"],
       "prefixes": [],
       "unlessOn": []
     },
