@@ -1,0 +1,3 @@
+# tests/a-lock-queue-never-stalls-the-schema-cache.law.test.ts
+
+Pins migration 20261130132056 (incidents of 2026-11-30): a function never TRUNCATEs a public table without first taking its lock through `smarter_private.fn_try_lock_for_truncate` (2 s ceiling, caller's lock_timeout restored), so a contended lock can never queue ACCESS EXCLUSIVE in front of PostgREST's schema cache again; both hand bankers retry an internal error (XX000) a bounded five times instead of holding a rake terminal, without widening `bank_refusal_is_transient`; the money-law re-ask reaches held obligations of closed tables through the same banker with no timer; and only a party made entirely of reserved certification identities is delivered record-only.

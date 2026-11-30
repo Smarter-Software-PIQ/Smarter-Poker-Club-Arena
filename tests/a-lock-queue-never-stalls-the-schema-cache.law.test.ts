@@ -1,0 +1,126 @@
+/**
+ * LAW: A LOCK QUEUE NEVER STALLS THE SCHEMA CACHE, AN INTERNAL ERROR NEVER
+ * STRANDS A RAKE, AND A CERTIFICATION CLUB NEVER BLOCKS THE WEEKLY CLOSE
+ * (2026-11-30, migration 20261130132056).
+ *
+ * 03:22 Chicago, 2026-11-30: the hourly union inventory precompute ran an
+ * unbounded TRUNCATE, queued ACCESS EXCLUSIVE behind the Monday weekly books
+ * for 178 s, and every reader behind it - PostgREST's schema cache included -
+ * stalled. 18,570 PGRST002 in three minutes; a hand exhausted its retries,
+ * seven settlements blocked, the horse policy and the pager went dark.
+ * 02:06 Chicago: a 0.09 rake was held terminal for a plpgsql_check internal
+ * error (XX000) and, its feeder table closed, could never be asked again.
+ * 04:35 Chicago: three certification clubs' weekly statements had no
+ * deliverable people of record and failed the weekly club accounting.
+ *
+ * What this pins:
+ *   1. No function body in a migration from this one on runs TRUNCATE on a
+ *      public table without first taking the lock through
+ *      smarter_private.fn_try_lock_for_truncate, which waits at most 2 s and
+ *      restores the caller's lock_timeout.
+ *   2. XX000 is retried a bounded number of times by both bankers, and
+ *      bank_refusal_is_transient itself is not widened.
+ *   3. The re-ask after a money-law change reaches held obligations of closed
+ *      tables, through the same banker, with no timer or sweeper.
+ *   4. Only a party made entirely of reserved certification identities is
+ *      delivered record-only; any other empty party still refuses.
+ */
+import { describe, expect, it } from 'vitest';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const DIR = join(resolve(__dirname, '..'), 'supabase/migrations');
+const LAW = '20261130132056_a_lock_queue_never_stalls_the_schema_cache_and_an_internal_e.sql';
+const sql = readFileSync(join(DIR, LAW), 'utf8');
+
+/** Strip SQL line comments so a commented example never satisfies or trips a pin. */
+const code = (text: string) => text.replace(/--[^\n]*/g, '');
+
+describe('a lock queue never stalls the schema cache', () => {
+  it('the lock helper waits at most two seconds and restores the caller', () => {
+    const start = sql.indexOf('CREATE OR REPLACE FUNCTION smarter_private.fn_try_lock_for_truncate');
+    expect(start).toBeGreaterThan(0);
+    const body = sql.slice(start, sql.indexOf('$function$;', start));
+    expect(body).toContain("set_config('lock_timeout', '2s', true)");
+    expect(body).toContain('WHEN lock_not_available THEN');
+    // The prior setting is restored on both paths.
+    expect(body.split("set_config('lock_timeout', v_prior, true)").length - 1).toBe(2);
+  });
+
+  it('every TRUNCATE of a public table edited here takes the bounded lock first', () => {
+    const news = [...code(sql).matchAll(/\$n\$([\s\S]*?)\$n\$/g)].map((m) => m[1]);
+    const truncating = news.filter((n) => /TRUNCATE\s+public\./.test(n));
+    expect(truncating.length).toBe(3);
+    for (const n of truncating) {
+      const lock = n.indexOf('fn_try_lock_for_truncate');
+      expect(lock, n).toBeGreaterThanOrEqual(0);
+      expect(lock).toBeLessThan(n.search(/TRUNCATE\s+public\./));
+    }
+  });
+
+  it('no later migration adds an unbounded TRUNCATE of a public table to a function', () => {
+    const later = readdirSync(DIR)
+      .filter((f) => f.endsWith('.sql') && f > LAW)
+      .sort();
+    for (const f of later) {
+      const text = code(readFileSync(join(DIR, f), 'utf8'));
+      if (!/CREATE\s+(OR\s+REPLACE\s+)?FUNCTION/i.test(text)) continue;
+      for (const m of text.matchAll(/TRUNCATE\s+(TABLE\s+)?public\./gi)) {
+        const before = text.slice(Math.max(0, m.index! - 1200), m.index);
+        expect(
+          /fn_try_lock_for_truncate|lock_timeout/.test(before),
+          `${f}: a TRUNCATE of a public table inside a function queues ACCESS EXCLUSIVE ` +
+            'in front of every reader; take it through smarter_private.fn_try_lock_for_truncate'
+        ).toBe(true);
+      }
+    }
+  });
+});
+
+describe('an internal error never strands a rake', () => {
+  it('XX000 is retried a bounded number of times, and only XX000', () => {
+    const start = sql.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.bank_refusal_is_retryable_internal'
+    );
+    expect(start).toBeGreaterThan(0);
+    const body = code(sql.slice(start, sql.indexOf('$function$;', start)));
+    expect(body).toContain("p_sqlstate = 'XX000'");
+    expect(body).toMatch(/COALESCE\(p_attempts, 0\) < 5/);
+    for (const s of ["'23", "'22", "'42", "'P0"]) expect(body).not.toContain(s);
+  });
+
+  it('both bankers use it, and the shared transient classifier is not widened', () => {
+    expect(sql).toContain(
+      "('public.fn_ca_bank_pending_cash_rake(uuid)',\n     $o$  IF smarter_private.bank_refusal_is_transient(v_state) THEN$o$"
+    );
+    expect(sql).toContain("('public.fn_ca_bank_pending_hand_obligations(uuid)'");
+    expect(code(sql).match(/bank_refusal_is_retryable_internal\(v_state,/g)?.length).toBe(2);
+    expect(sql).not.toMatch(/CREATE OR REPLACE FUNCTION smarter_private\.bank_refusal_is_transient/);
+  });
+
+  it('a held obligation on a closed table is re-asked by the code change, not a timer', () => {
+    const closed = code(sql).match(
+      /NOT EXISTS \(SELECT 1 FROM public\.tables t WHERE t\.id = (rp|bp)\.table_id AND t\.status IS DISTINCT FROM 'closed'\)/g
+    );
+    expect(closed?.length).toBe(2);
+    expect(sql).not.toMatch(/cron\.schedule/);
+  });
+});
+
+describe('a certification club never blocks the weekly close', () => {
+  it('record-only applies only when every person of record is a certification identity', () => {
+    const start = sql.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.fn_accounting_party_is_certification_only'
+    );
+    const body = code(sql.slice(start, sql.indexOf('$function$;', start)));
+    expect(body).toContain('SELECT EXISTS (SELECT 1 FROM raw)');
+    expect(body).toContain('NOT public.fn_ca_reserved_certification_identity(r.id)');
+    expect(body).toContain("p.status IS DISTINCT FROM 'deleted'");
+  });
+
+  it('any other empty party still refuses delivery', () => {
+    expect(code(sql)).toMatch(
+      /AND NOT smarter_private\.fn_accounting_party_is_certification_only\(inv\.from_entity_type,issuer_id\)\)[\s\S]*AND NOT smarter_private\.fn_accounting_party_is_certification_only\(inv\.to_entity_type,recipient_id\)\)\s*THEN RAISE EXCEPTION 'accounting_invoice_recipient_missing'/
+    );
+  });
+});
