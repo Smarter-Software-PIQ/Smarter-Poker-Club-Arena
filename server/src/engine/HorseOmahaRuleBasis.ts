@@ -293,6 +293,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaFlopPressureCapIsPriced: FACING_BET_EV,
   omahaBareOverpairContinuationIsPeoplePriced: FACING_BET_EV,
   omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
+  omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
@@ -326,11 +327,12 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaStrongHandCheckIsPriced: {
     kind: 'priced',
     range:
-      'the opponent calling and stabbing ranges on turn/river heads-up (card-impact range, no opponent kind)',
+      'the opponent calling and stabbing ranges on the heads-up single-raised turn (card-impact range, no opponent kind)',
     equity: 'equity against his continuing range when betting and his stabbing range when checking',
     realization:
-      'measured bet answer curve moved by his lifetime public fold record and check stab frequency/size shrunk n/(n+k)',
-    price: 'the value bet beside the check, mixed by comparison standard error (held dark)',
+      "people's answer curve to a Horse turn bet, people's turn stab and river first-wager rates and bluff shares, moved by his lifetime public record as an odds ratio",
+    price:
+      'the turn value bet beside the check with both rivers priced, check taken with probability Phi(dEV / error)',
   },
   omahaFlopRaiseIsPriced: {
     kind: 'priced',
@@ -1016,6 +1018,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_bare_overpair_people_priced_call: FACING_BET_EV,
   omaha_give_up_indifference_priced: FACING_BET_EV,
   omaha_give_up_indifference_call: FACING_BET_EV,
+  omaha_turn_checked_flop_record_read: FACING_BET_EV,
+  omaha_turn_checked_flop_record_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,

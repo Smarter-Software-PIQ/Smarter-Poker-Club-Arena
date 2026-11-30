@@ -51,6 +51,7 @@ import {
 import {
   holdemFacingBetLineOf,
   holdemFacingBetOwnShares,
+  holdemFacingBetMeanErrorShares,
   holdemFacingBetPotOf,
   holdemFacingBetPrice,
   holdemFacingBetRegionWins,
@@ -322,6 +323,7 @@ import {
   omahaBetReadSpeedOf,
   omahaBetReadOf,
   omahaBetReadOwnCellOf,
+  omahaBetReadOwnCheckedCellOf,
   OMAHA_BET_READ_TURN_REALIZATION,
   type OmahaBetRead,
 } from './HorseOmahaBetRead.js';
@@ -332,6 +334,7 @@ import {
   omahaAcesReraiseMeasuredRule,
   omahaReraiseRangeMeasuredRule,
 } from './HorseOmahaReraiseMeasured.js';
+import { omahaAcesCommittedReraiseRule } from './HorseOmahaAcesCommittedReraise.js';
 import {
   omahaAcesCommittedReraiseRule,
   omahaAcesFoldCommittedReraiseRule,
@@ -1261,7 +1264,6 @@ import { computeSideGamePotOverlay } from './HorseSideGameOverlay.js';
 import {
   omahaPeoplePriorFlopPotOf,
   omahaPeoplePriorHiddenKeyOf,
-  omahaPeoplePriorHiddenReraisedCheckedKeyOf,
   omahaPeoplePriorRecordCountsHidden,
 } from './HorseOmahaPeoplePriorHidden.js';
 import { computeActionLinePosterior } from './HorseActionLinePosterior.js';
@@ -4040,6 +4042,15 @@ export interface HorseDecideOpts {
    * preflop-band sampler can no longer override measured postflop evidence downward only. Call vs fold only.
    */
   omahaFlopFacingBetEquityIsPeoplePriced?: boolean;
+  /**
+   * PLO-OWNER lead-11 lane TURN 2026-11-29 (default OFF, read === true). PLO4/PLO5 cash, heads-up, a turn BET after a
+   * flop that CHECKED THROUGH, only inside omahaPeoplePriorCountsHiddenBets' price (whose people cell for this bet is
+   * the checked-flop cell): the bettor's own record is his checked-through cell (his turn bets after a checked flop)
+   * instead of every turn bet he made of this size. His record is read against people's share in the checked-flop
+   * cell; reading his all-lines record there (mostly bets after his own flop bet, people's most value-heavy line)
+   * scaled an average person's non-value share down by about a fifth as his record grew. Nothing else changes.
+   */
+  omahaTurnCheckedFlopRecordIsLineCell?: boolean;
   /** PLO Strategy lane 2026-11-19 (owner 2026-11-16: every decision from the
    * hand and its equity against the opponent's perceived range for that
    * action, line and board and his measured tendencies; how far the Horse
@@ -4326,12 +4337,13 @@ export interface HorseDecideOpts {
    * value than he holds), shrunk by n / (n + k) from his first hand, the population prior exactly with no
    * record. One formula for every opponent; no hand class, size band, position or kind. Never PLO6. Default OFF. */
   omahaStabDefenceIsPriced?: boolean;
-  /** EMERG lane STAB-DEFENCE-2 2026-11-20. PLO4/PLO5 cash, turn and river, heads-up, the Horse acts first with
-   * nothing to call: a final value bet is priced beside the check (HorseOmahaStrongHandCheck: bet on the measured
-   * fold-by-size curve; check on the opponent's stab frequency, the population's moved by his lifetime public
-   * record with n / (n + k), and the non-value share that frequency allows) and the check is taken with the
-   * probability the comparison gives (indifference mix, deterministic draw). It changes only a bet into a check.
-   * One formula for every opponent; no hand class, size band, position or kind. Never PLO6. Default OFF. */
+  /** v2 2026-11-29 (PLO-OWNER lead-11 lane l11-river; v1 EMERG lane STAB-DEFENCE-2 2026-11-20 never graded). PLO4/PLO5
+   * cash, THE TURN, heads-up, single-raised preflop, nothing to call (either position): a final value bet is priced
+   * beside the check with each branch's river (HorseOmahaStrongHandCheckRange: people's answer curve to a Horse turn
+   * bet, people's turn stab and river first-wager rates and non-value shares, his lifetime public record moving the
+   * rates as an odds ratio) and the check is taken with probability Phi(dEV / error) (deterministic draw). It changes
+   * only a bet into a check. One formula for every opponent; no hand class, size band, position or kind. Never PLO6.
+   * Default OFF. */
   omahaStrongHandCheckIsPriced?: boolean;
   /** HORSE DECISIONS lane 2026-11-19 (audits A and B of the 48-hour slice: the
    * largest loss class is a fold with the price met; the facing-bet verdict's
@@ -6666,6 +6678,14 @@ export interface HorseDecideOpts {
    * (HorseHoldemFacingBetPeoplePrior). How often he bets is not read. It never folds a call, never raises, never
    * acts facing a raise. Off: byte-identical. */
   holdemRiverFacingBetPriorIsPeopleMeasured?: boolean;
+  /** PLO-OWNER lead-11 2026-11-29 (lane nlh; live Nov 28-29 holdemRiverFacingBetPriorIsPeopleMeasured flipped 49 of
+   * 1,634 priced river folds; 50 of 60 recorded folds against people whose call the river prior priced above the fold
+   * were held by its margin): opt-in (`=== true`), default OFF, read only inside holdemRiverFacingBetPriorIsPeopleMeasured
+   * (inert alone). The call's margin becomes the error of the price's MEAN (people's measured cell's sampling error
+   * carried through his own shown bets, HorseHoldemFacingBetPeoplePrior.holdemFacingBetMeanErrorShares) instead of the
+   * spread between bettors. Only adds calls the river prior priced above the fold; never folds a call, never raises.
+   * Off: byte-identical. */
+  holdemRiverFacingBetMarginIsPeopleMeanError?: boolean;
   /** PLO-OWNER lead-10 2026-11-28 (lane nlt; owner order of 2026-11-27 "all overfolding fixes ... No Limit"; owner rule:
    * floating a street is right only when the Horse will continue later, calling and then folding to every later barrel
    * must stop; 30 days of NLH cash against people: the first bet of a heads-up turn after a checked-through flop folds
@@ -15114,6 +15134,7 @@ function omahaFacingBetEvRule(
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
       }
+      if (ev.checkedFlopRecord === true && evCall) noteFire('omaha_turn_checked_flop_record_call');
       if (ev.verdict.giveUp !== undefined) {
         noteFire('omaha_hidden_give_up_priced');
         if (evCall) noteFire('omaha_hidden_give_up_priced_call');
@@ -15196,6 +15217,8 @@ type OmahaFacingBetEvAnswer = {
   /** omahaTurnFacingBetPriorIsLineSplit: the flop line's people cell priced the turn bettor (checked: the flop checked
    *  through; shown: his own shown bets read), and whether the verdict differs from the one without it */
   lineSplit?: { checked: boolean; multiway: boolean; shown: number; changed: boolean };
+  /** omahaTurnCheckedFlopRecordIsLineCell: the bettor's checked-through record priced this turn bet */
+  checkedFlopRecord?: true;
 };
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
@@ -15257,6 +15280,8 @@ let omahaFacingBetEvCountMemo: {
   pricedKey: string;
   /** omahaGiveUpPricedTurnCallIsAtIndifference */
   giveUpIndifference: boolean;
+  /** omahaTurnCheckedFlopRecordIsLineCell */
+  checkedFlopRecord: boolean;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -15505,6 +15530,12 @@ function omahaFacingBetEvCount(
   // omahaGiveUpPricedTurnCallIsAtIndifference (default off): inside the give-up price, single-raised and limped pots
   const giveUpIndifference =
     hiddenGiveUps && opts.omahaGiveUpPricedTurnCallIsAtIndifference === true;
+  // omahaTurnCheckedFlopRecordIsLineCell (default off): inside omahaPeoplePriorCountsHiddenBets' heads-up turn bet.
+  const checkedFlopRecord =
+    opts.omahaTurnCheckedFlopRecordIsLineCell === true &&
+    opts.omahaPeoplePriorCountsHiddenBets === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaMultiwayFieldIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const multiwayFieldPeople =
     opts.omahaMultiwayFieldIsPeopleMeasured === true &&
@@ -15548,6 +15579,7 @@ function omahaFacingBetEvCount(
     memo.turnLineSplit === turnLineSplit &&
     memo.turnLineHidden === turnLineHidden &&
     memo.giveUpIndifference === giveUpIndifference &&
+    memo.checkedFlopRecord === checkedFlopRecord &&
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
@@ -15688,6 +15720,7 @@ function omahaFacingBetEvCount(
     // people-only measured share (river: three measured regions), the balanced share weighting a thin cell, moved
     // by the bettor's own shown bets (HorseOmahaFacingBetPeoplePrior); a raise reads the people raise cell only.
     let riverFreqRead: typeof read | null = null;
+    let checkedFlopRecordRead = false;
     if (equilibriumAnchor && spot.callers + spot.allIns + spot.behind === 0) {
       try {
         const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
@@ -15698,15 +15731,11 @@ function omahaFacingBetEvCount(
           opts.omahaPeoplePriorCountsHiddenBets === true &&
           spot.street === 'turn' &&
           spot.isRaise !== true
-            ? (omahaPeoplePriorHiddenKeyOf(variant, 'turn', gs.actionHistory, spot.bettorSeat) ??
-              // omahaHiddenBetsArePricedAsGiveUps (default off): a re-raised pot whose flop checked through
-              (hiddenGiveUps
-                ? omahaPeoplePriorHiddenReraisedCheckedKeyOf(
-                    variant,
-                    gs.actionHistory,
-                    spot.bettorSeat
-                  )
-                : null))
+            ? // omahaHiddenBetsArePricedAsGiveUps no longer keys a re-raised pot whose flop checked through
+              // (correction 2026-11-29, PLO-OWNER lead-11 lane TURN): with opponent memory on, the calls that key added
+              // lost on real hands (PLO5 -23.1 +/- 8.5 bb, n 9; l11-turn/BUILD.md); re-raised pots stay unpriced, as
+              // the hidden-bets prior leaves them
+              omahaPeoplePriorHiddenKeyOf(variant, 'turn', gs.actionHistory, spot.bettorSeat)
             : null;
         if (hiddenKey && telemetryOn(opts)) noteFire('omaha_hidden_bets_prior_read');
         // omahaRiverBetPriorIsPotTypeSplit (default off): a river bet in a pot type the split reads
@@ -15714,6 +15743,21 @@ function omahaFacingBetEvCount(
           ? omahaRiverPotKeyOf(variant, spot.street, spot.isRaise === true, gs.actionHistory)
           : null;
         if (riverPotKey && telemetryOn(opts)) noteFire('omaha_river_pot_prior_read');
+        // omahaTurnCheckedFlopRecordIsLineCell (default off): the people cell priced is the checked-flop one (the
+        // hidden key's split 'x'), so his record is his own checked-through cell, in that cell's line. Not in a
+        // re-raised pot (reached only through omahaHiddenBetsArePricedAsGiveUps' re-raised key): the calls it added
+        // there lost on real hands with opponent memory on (l11-turn/BUILD.md)
+        const checkedLine =
+          checkedFlopRecord &&
+          spot.street === 'turn' &&
+          spot.isRaise !== true &&
+          hiddenKey !== null &&
+          hiddenKey.split === 'x' &&
+          omahaPeoplePriorFlopPotOf(gs.actionHistory) !== 'reraised';
+        if (checkedLine) {
+          checkedFlopRecordRead = true;
+          if (telemetryOn(opts)) noteFire('omaha_turn_checked_flop_record_read');
+        }
         const priorInput = {
           hidden: hiddenKey,
           riverPot: riverPotKey,
@@ -15728,15 +15772,23 @@ function omahaFacingBetEvCount(
           twoStreet: spot.street === 'turn' && !spot.final && spot.bettorCanBarrelRiver !== false,
           record:
             mind && bettor && spot.isRaise !== true
-              ? omahaBetReadOwnCellOf(
-                  bettor.user_id,
-                  variant,
-                  spot.street,
-                  spot.potFrac,
-                  omahaMeasuredLineOf(gs.actionHistory, spot.street, spot.bettorSeat, false) ===
-                    'agg',
-                  omahaPeoplePriorRecordCountsHidden(hiddenKey)
-                )
+              ? checkedLine
+                ? omahaBetReadOwnCheckedCellOf(
+                    bettor.user_id,
+                    variant,
+                    spot.street,
+                    spot.potFrac,
+                    omahaPeoplePriorRecordCountsHidden(hiddenKey)
+                  )
+                : omahaBetReadOwnCellOf(
+                    bettor.user_id,
+                    variant,
+                    spot.street,
+                    spot.potFrac,
+                    omahaMeasuredLineOf(gs.actionHistory, spot.street, spot.bettorSeat, false) ===
+                      'agg',
+                    omahaPeoplePriorRecordCountsHidden(hiddenKey)
+                  )
               : null,
         };
         const anchored = omahaPeoplePriorShare(priorInput);
@@ -16161,6 +16213,7 @@ function omahaFacingBetEvCount(
       };
     if (answer && lineSplitPriced)
       answer = { ...answer, lineSplit: { ...lineSplitPriced, changed: lineSplitChanged } };
+    if (answer && checkedFlopRecordRead) answer = { ...answer, checkedFlopRecord: true };
   }
   omahaFacingBetEvCountMemo = {
     player,
@@ -16186,6 +16239,7 @@ function omahaFacingBetEvCount(
     turnLineSplit,
     turnLineHidden,
     giveUpIndifference,
+    checkedFlopRecord,
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,
@@ -21676,9 +21730,9 @@ export class HorseLogic {
         noteFire('omaha_river_current_nuts_call_floor');
         noteDecisionRuleReceipt('omaha_river_current_nuts_call_floor', tripsBoat, nutsFloored);
       }
-      // EMERG lane STAB-DEFENCE-2 2026-11-20 (omahaStrongHandCheckIsPriced, default off): PLO4/PLO5 cash turn and
-      // river, heads-up, the Horse acts first: a final value bet is priced beside the check on the opponent's stab
-      // frequency and taken as a check with the probability the comparison gives (HorseOmahaStrongHandCheck.ts). It
+      // omahaStrongHandCheckIsPriced (default off; v2 lane l11-river 2026-11-29): PLO4/PLO5 cash turn, heads-up,
+      // single-raised, nothing to call: a final value bet is priced beside the check with both rivers on people's
+      // measured play and taken as a check with probability Phi(dEV / error) (HorseOmahaStrongHandCheckRange.ts). It
       // changes only a bet into a check, and never a bet the two river rules above have just made.
       const strongCheckOn = opts.omahaStrongHandCheckIsPriced === true;
       const strongCheck = omahaStrongHandCheckRule(
@@ -36964,7 +37018,24 @@ export class HorseLogic {
         if (tele) noteFire('holdem_river_people_prior_unpriced');
         return decision;
       }
-      if (!price.call) {
+      // holdemRiverFacingBetMarginIsPeopleMeanError (lead-11, default off): the margin is the error of the price's mean
+      let meanErrorCall = false;
+      if (!price.call && opts.holdemRiverFacingBetMarginIsPeopleMeanError === true) {
+        const meanPrice = holdemFacingBetPrice(
+          wins.wins,
+          holdemFacingBetMeanErrorShares(
+            ratio,
+            line,
+            holdemFacingBetPotOf(gs.actionHistory),
+            shares
+          ),
+          winnable,
+          toCall,
+          rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat))
+        );
+        meanErrorCall = meanPrice !== null && meanPrice.call;
+      }
+      if (!price.call && !meanErrorCall) {
         if (tele) noteFire('holdem_river_people_prior_fold_stands');
         return decision;
       }
@@ -36979,6 +37050,7 @@ export class HorseLogic {
         return decision;
       }
       if (tele) noteFire('holdem_river_people_prior_call');
+      if (tele && meanErrorCall) noteFire('holdem_river_people_prior_mean_error_call');
       return called;
     } catch {
       if (tele) noteFire('holdem_river_people_prior_unpriced');

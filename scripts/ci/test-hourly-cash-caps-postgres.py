@@ -6,6 +6,8 @@ qualification owns that kernel's actual wallet/ledger behavior. No live writes.
 import json, os, pathlib, shutil, subprocess, sys, tempfile
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[2]
+# 20261129223443: Saturday and Sunday run a third more cash tables (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekends-run-a-third-more-tables-postgres.py')],check=True)
 if os.environ.get('PG_BIN'):
  PG=P(os.environ['PG_BIN'])
 elif os.uname().sysname=='Darwin':
@@ -26,6 +28,8 @@ def run(args,sql=None):
 def q(sql):return run([PG/'psql','-X','-qAt','-v','ON_ERROR_STOP=1','-h',sock,'-U','postgres','-d','postgres'],sql)
 def assert_sql(expression,label):
  assert q('SELECT ('+expression+') IS TRUE;')=='t',label
+# 20261129225316: the most played games get the tables (Dan 2026-11-29). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-popular-games-get-the-tables-postgres.py')],check=True)
 try:
  run([PG/'initdb','-D',w/'d','-U','postgres','-A','trust','--no-locale','-E','UTF8'])
  run([PG/'pg_ctl','-D',w/'d','-l',w/'pg.log','-o',f"-h '' -k {sock}",'-w','start'])
@@ -378,3 +382,5 @@ finally:
  shutil.rmtree(w)
 # Also verify 20261125040442 single-pass census & fast-path close (incident 1e532243).
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-hourly-cash-census-single-pass-postgres.py')],check=True)
+# Also verify 20261129220330: a table never breaks within 30-60 minutes of its last human (Dan 2026-11-29).
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-table-keeps-its-last-human-postgres.py')],check=True)

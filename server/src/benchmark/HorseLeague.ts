@@ -5293,6 +5293,25 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaHiddenBetsArePricedAsGiveUps: true,
     },
   })),
+  // 2026-11-29 PLO-OWNER lead-11 lane TURN (default OFF, PLO4/PLO5 cash): the heads-up checked-flop turn bettor's own
+  // record is his checked-through cell, the line its people cell measures.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_checked_flop_record_is_line_cell`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnCheckedFlopRecordIsLineCell: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+    },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_multiway_call_needs_nut_share`,
     variant,
@@ -5562,6 +5581,18 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     pairs: 6000,
     a: { holdemRiverFacingBetPriorIsPeopleMeasured: true },
     b: {},
+  },
+  // 2026-11-29 lead-11 (default OFF): inside the river facing-bet prior, the call's margin is the error of people's
+  // mean; a switches it on over the river prior, b is the river prior alone. Graded by the lane's own cards.
+  {
+    name: 'nlh_holdem_river_facing_bet_margin_is_people_mean_error',
+    variant: 'nlh',
+    pairs: 6000,
+    a: {
+      holdemRiverFacingBetPriorIsPeopleMeasured: true,
+      holdemRiverFacingBetMarginIsPeopleMeanError: true,
+    },
+    b: { holdemRiverFacingBetPriorIsPeopleMeasured: true },
   },
   // 2026-11-28 lead-10 (default OFF): a fold facing a heads-up NLH cash turn stab after a checked flop priced with the
   // river played to a plan; a switches it on, b is today's brain. Graded by the lane's own mirror, probes and replay.

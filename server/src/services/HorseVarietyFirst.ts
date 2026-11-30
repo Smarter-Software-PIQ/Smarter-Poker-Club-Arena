@@ -199,6 +199,48 @@ export function varietyOwedGamesThisCycle(
   return [...new Set(plan.owedStarts.values())].sort();
 }
 
+/**
+ * AN OWED START IS A START THE CAP ADMITS (Dan 2026-11-29 16:12: "GAMES SHOULD
+ * BE CONSOLIDATED INTO SMALLER GAMES WITH MORE PLAYER IN EACH GAME, RATHER
+ * THEN MORE GAME TYPES"; migration 20261129225316). PURE.
+ *
+ * Until this, every plan game with no table was owed a start, and while any
+ * was owed every extra table was held, the drain emptied extra tables for it
+ * and the database's feeder opener refused every second table. At 16:42
+ * Chicago that was 16 owed games and 20 tables, one per game: the cap was
+ * full of games nobody plays and no game had a second table.
+ *
+ * The database now decides which games get the tables, by how much people play
+ * them (fn_cash_hourly_slot_plan): an empty table of a more played game is
+ * admitted even at a full cap and takes the slot of the least played
+ * Horse-only table. So the plan owes a start only where the hourly admission
+ * admits that table this cycle. A game the cap would not give a table owes
+ * nothing: it holds no extra table, asks the drain for nothing, and is not on
+ * the heartbeat's owed list. The walk still tries it; the door refuses it.
+ */
+export function varietyPlanAdmittedOnly(
+  plan: VarietyFirstPlan,
+  admitted: (tableId: string) => boolean
+): VarietyFirstPlan {
+  const owedStarts = new Map<string, string>();
+  for (const [tableId, gameId] of plan.owedStarts) {
+    if (admitted(tableId)) owedStarts.set(tableId, gameId);
+  }
+  return {
+    owedStarts,
+    heldStarts: owedStarts.size > 0 ? plan.heldStarts : NO_VARIETY_PLAN.heldStarts,
+  };
+}
+
+/**
+ * Published on every heartbeat as `detail.owed_starts_admitted_only`. The
+ * database's feeder opener gives a running game's next table a slot by rank
+ * only while a fresh beat says so: an engine without varietyPlanAdmittedOnly
+ * holds every extra table for its owed games, and a feeder it held would open
+ * and be abandoned (fn_cash_hourly_feeder_admissible, 20261129225316).
+ */
+export const OWED_STARTS_ADMITTED_ONLY = true as const;
+
 /** The walk's rank: an owed start before everything but a short-handed person. */
 export function compareVarietyFirst(
   a: { id: string },
@@ -431,6 +473,14 @@ export interface VarietyDrainInput<T extends DrainTable> {
   seatedAt: (tableId: string) => number;
   /** Is a person (not a Horse) seated at this table? */
   personSeatedAt: (tableId: string) => boolean;
+  /**
+   * Did a person leave this table inside its own 30-60 minute dwell
+   * (HorseUnionCashPlan.withinHumanDepartureDwellFor)? Such a table is never
+   * released, exactly like a table with a person seated: Dan 2026-11-29, "30
+   * MINUTES IS FINE AND WHAT IT SHOULD BE, NEVER BEFORE THAT" and "IT SHOULD
+   * VARY FROM 30 MINUTES TO AN HOUR". Absent means no person left recently.
+   */
+  personLeftWithinDwellAt?: (tableId: string) => boolean;
   /** Games with a person on their waiting list. */
   personWaitingGames: ReadonlySet<string>;
   /** Lightning games: never drained (their pool runs its own rings). */
@@ -592,6 +642,11 @@ export function varietyDrainDecision<T extends DrainTable>(
     if (!top || top === lowestMain || (top.role === 'main' && Number(top.main_index) === 1))
       continue;
     if (input.personSeatedAt(String(top.id))) continue;
+    /* A TABLE NEVER BREAKS WITHIN 30-60 MINUTES OF ITS LAST HUMAN (Dan
+       2026-11-29): a table a person just left is not released, and one
+       already being released stops being released the moment a person sits
+       and leaves it. */
+    if (input.personLeftWithinDwellAt?.(String(top.id)) === true) continue;
     /* The game keeps playing: another of its tables is occupied. */
     if (!live.some((t) => t !== top && seated(t) > 0)) continue;
     /* A RELEASED TABLE STAYS RELEASED (2026-11-26). The table already being

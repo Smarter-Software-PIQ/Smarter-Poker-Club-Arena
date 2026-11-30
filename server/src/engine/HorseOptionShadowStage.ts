@@ -196,6 +196,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop']),
   }),
+  // lead-11 lane l11-river 2026-11-29: the heads-up single-raised turn value bet priced beside the check (turn only)
+  omahaStrongHandCheckIsPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+  }),
   omahaFacingBetFieldIsJoint: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn', 'river']),
@@ -229,6 +234,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['flop']),
   }),
   omahaGiveUpPricedTurnCallIsAtIndifference: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+  }),
+  omahaTurnCheckedFlopRecordIsLineCell: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
   }),
@@ -358,6 +367,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemRiverBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['river']),
   // lead-9 2026-11-27: a fold facing the first bet of a heads-up NLH cash river re-priced on people's river bets
   holdemRiverFacingBetPriorIsPeopleMeasured: holdemStage(['nlh_cash', 'nlh_lightning'], ['river']),
+  // lead-11 2026-11-29: inside the river facing-bet prior's price, the margin is the error of the price's mean
+  holdemRiverFacingBetMarginIsPeopleMeanError: holdemStage(
+    ['nlh_cash', 'nlh_lightning'],
+    ['river']
+  ),
   // lead-9 2026-11-27: the NLH cash heads-up turn bluff after a checked flop priced on people's turn fold (turn only)
   holdemTurnBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn']),
   // lead-10 2026-11-28: a fold facing a heads-up NLH cash turn stab after a checked flop priced with a river plan, and
@@ -386,7 +400,6 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   omahaReraisedCallVsRaisePriced: PREDATES,
   omahaPreflopJamFacingReraiseIsPriced: PREDATES,
   omahaPairedBoardFoldRespectsPrice: PREDATES,
-  omahaStrongHandCheckIsPriced: PREDATES,
   omahaTurnStabDefenceIsPriced: PREDATES,
   omahaRiverBluffCatchIsPriced: PREDATES,
   // the inline-shadow fixture of anOptionInShadowNeverChangesTheActedDecision.test.ts and the staged fixture of

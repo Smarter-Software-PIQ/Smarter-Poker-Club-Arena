@@ -1432,6 +1432,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaTurnCheckedFlopRecordIsLineCell',
+    "PLO-OWNER lead-11 lane TURN 2026-11-29 (plo-lead7-01TLQer8/l11-turn/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside omahaPeoplePriorCountsHiddenBets' heads-up turn bet after a flop that CHECKED THROUGH (single-raised and limped pots; never a raise, multiway, the river or a re-raised pot), the bettor's own record is his checked-through cell (his first turn bets of the size after a checked flop) instead of every first turn bet he made of the size: the record is read against people's share in the checked-flop cell, and the all-lines record (mostly bets after his own flop bet, people's most value-heavy line: not-value .48 vs .69 on big bets) scaled an average person's checked-flop non-value share down by about a fifth as it grew. Real-node replay with opponent memory on: PLO5 single-raised checked flop, turn bet 0.7-1.1 pot, his non-value share .546 -> .634 (people .629). Identity never enters. HorseOmahaBetRead.ts",
+    'V94'
+  ),
+  flag(
     'omahaMultiwayCallNeedsNutShare',
     "PLO-OWNER lead-6 2026-11-24 (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4; multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside the joint field price, the field holds flush draws at the measured share of callers and a better same-category hand of the field is priced into the call (an input to the price, never a rule; default OFF; PLO-OWNER lead-6 2026-11-24). HorseOmahaPricedJointSample.ts",
     'V94'
@@ -1468,7 +1473,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'omahaStrongHandCheckIsPriced',
-    "EMERG lane STAB-DEFENCE 2026-11-20. HELD: development build, not graded; do not switch on. PLO4/PLO5 cash, turn and river, heads-up, the Horse first to act with nothing to call; default off (read === true). A final value bet is priced beside the check: the bet on the measured answer curve moved by the opponent's own lifetime public fold record to a street's first wager (n / (n + k), k turn 27.8, river 75.9), the check on his stab frequency and his measured stab size; the check is taken with the probability the comparison and its standard error give. It changes only a bet into a check. No identity. HorseOmahaStrongHandCheck.ts",
+    "v2 PLO-OWNER lead-11 lane l11-river 2026-11-29 (v1 EMERG lane STAB-DEFENCE 2026-11-20 was never graded or switched on). PLO4/PLO5 cash, THE TURN, heads-up, single-raised preflop, nothing to call, either position; default off (read === true). A final value bet is priced beside the check with each branch's river on PEOPLE's measured play (answer curve to a Horse turn bet, turn stab and river first-wager rates and non-value shares, people's answer to a Horse river bet; l11-river out/fit1b.json, out/fit2.json), the opponent's own lifetime public first-wager record moving the rates as an odds ratio (k 14.2); the check is taken with probability Phi(dEV / error), a hash draw. It changes only a bet into a check. No identity. HorseOmahaStrongHandCheckRange.ts",
     'V94'
   ),
   flag(
@@ -3041,6 +3046,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemRiverFacingBetPriorIsPeopleMeasured',
     "PLO-OWNER lead-9 2026-11-27 (lane nlof; owner: 'all overfolding fixes for PLO4, PLO5 and No Limit'; 30 days of NLH cash against people: a person's heads-up river bet of 0.7-1.1 pot folded every Horse 72.5% of the time against a pure-bluff break-even of 46.4%, +11.3 bb per bet). Default off (read === true), Evidence in docs/horse-option-authority.d. No-limit hold'em cash (table and Lightning), one board, heads-up, the river, facing the river's first bet: the brain's fold becomes a call when the call clears its sampling error against what such a bet is: what the bettor's own called river bets were shown to be (HorseHoldemBetRead), shrunk to people's measured river first bets by size, line and pot type (shown cards only), shrunk to equilibrium (HorseHoldemFacingBetPeoplePrior); how often he bets is not read. Never folds a call, never raises.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemRiverFacingBetMarginIsPeopleMeanError',
+    "PLO-OWNER lead-11 2026-11-29 (lane nlh; owner: 'all overfolding fixes for PLO4, PLO5 and No Limit'; live Nov 28-29: holdemRiverFacingBetPriorIsPeopleMeasured flipped 49 of 1,634 priced river folds because its margin was the spread between bettors; 30 days of NLH cash against people: 50 of 60 recorded folds whose call was worth more than the fold at the price were held by that margin, and called against people's shown river bets of the same size and line they earn +8.9 +/- 6.6 bb). Default off (read === true), inert unless holdemRiverFacingBetPriorIsPeopleMeasured is on; Evidence in docs/horse-option-authority.d. Inside that option's price only: the call clears the error of the price's MEAN, the sampling error of people's measured cell carried through the bettor's own shown bets (n = people's cell bets x ((K + his bets) / K)^2), instead of the spread between bettors. Only ever adds a call the river prior priced above the fold; never folds a call, never raises.",
     "Hold'em Strategy"
   ),
   flag(
@@ -6553,6 +6563,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_turn_checked_flop_record_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaBetRead.omahaBetReadOwnCheckedCellOf)',
+    "the heads-up turn bet after a checked-through flop read the bettor's own checked-through record against people's checked-flop cell (omahaTurnCheckedFlopRecordIsLineCell)",
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_checked_flop_record_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaBetRead.omahaBetReadOwnCheckedCellOf)',
+    "the turn verdict priced on the bettor's checked-through record called (omahaTurnCheckedFlopRecordIsLineCell)",
+    'V94'
+  ),
+  receipt(
     'omaha_turn_line_prior_priced',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnLinePeoplePrior)',
     'the facing-bet verdict priced a turn first wager on the people-measured cell of its flop line (omahaTurnFacingBetPriorIsLineSplit)',
@@ -6759,7 +6781,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'omaha_strong_hand_check_priced',
     'HorseLogic wager_rules (omahaStrongHandCheckRule, omahaStrongHandCheckIsPriced)',
-    'a PLO4/PLO5 cash turn or river decision, heads-up, the Horse first to act, in which a final value bet became the check the priced comparison chose',
+    'a PLO4/PLO5 cash heads-up single-raised turn decision with nothing to call in which a final value bet became the check the priced comparison (both rivers on people) chose',
     'V94'
   ),
   receipt(
@@ -10825,6 +10847,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'holdem_river_people_prior_mean_error_call',
+    'HorseLogic.holdemRiverFacingBetOnPeople (holdemRiverFacingBetMarginIsPeopleMeanError)',
+    "facing the first bet of a heads-up NLH cash river the brain's fold became a call that the river prior priced above the fold and that clears the error of the price's mean (people's sampling error), not the spread between bettors",
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_river_people_prior_own_record_read',
     'HorseLogic.holdemRiverFacingBetOnPeople (holdemRiverFacingBetPriorIsPeopleMeasured)',
     "the bettor's own shown river bets (what his called heads-up river first bets turned out to be) moved people's measured shares of a river first bet",
@@ -11466,6 +11494,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaBareOverpairContinuationIsPeoplePriced: { prefixes: ['omaha_bare_overpair_people_priced'] },
   // the indifference call inside the give-up price names its own receipts in their descriptions; declared by prefix
   omahaGiveUpPricedTurnCallIsAtIndifference: { prefixes: ['omaha_give_up_indifference_'] },
+  // the checked-flop turn record names its own receipts in their descriptions; declared by prefix
+  omahaTurnCheckedFlopRecordIsLineCell: { prefixes: ['omaha_turn_checked_flop_record_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix

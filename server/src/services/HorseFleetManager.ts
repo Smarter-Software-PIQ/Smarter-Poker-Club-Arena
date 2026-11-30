@@ -93,6 +93,8 @@ import {
   compareVarietyFirst,
   publishVarietyHolds,
   varietyFirstPlan,
+  varietyPlanAdmittedOnly,
+  OWED_STARTS_ADMITTED_ONLY,
   varietyHoldsThisCycle,
   varietyOwedGamesThisCycle,
   drainShortfall,
@@ -3270,10 +3272,18 @@ export class HorseFleetManager {
       beat.varietyOwedGames = [];
       const hourlyAdmissions = await readHourlyCashAdmissions();
       if (!readIsCurrent()) return;
-      const varietyHeld = varietyHoldsThisCycle(variety, {
+      /* AN OWED START IS A START THE CAP ADMITS (Dan 2026-11-29 16:12,
+         HorseVarietyFirst.varietyPlanAdmittedOnly). The database ranks the
+         tables by how much people play each game; a game it gives no table
+         owes nothing here: it holds no extra table, the drain empties nothing
+         for it, and it is not on the heartbeat's owed list. */
+      const admittedVariety = varietyPlanAdmittedOnly(variety, (tableId) =>
+        hourlyAdmissions.has(tableId)
+      );
+      const varietyHeld = varietyHoldsThisCycle(admittedVariety, {
         withheld: !!cycleWithheld,
       });
-      beat.varietyOwedGames = varietyOwedGamesThisCycle(variety, {
+      beat.varietyOwedGames = varietyOwedGamesThisCycle(admittedVariety, {
         withheld: !!cycleWithheld,
       });
       /* The first seating cycle after boot takes the stopped process's
@@ -3320,7 +3330,7 @@ export class HorseFleetManager {
         cannotStart: varietyCannotStart,
       });
       const drainOwedInPlan = drainOwedGames({
-        owedGames: [...new Set(variety.owedStarts.values())],
+        owedGames: [...new Set(admittedVariety.owedStarts.values())],
         cannotStart: varietyCannotStart,
       });
       beat.varietyCannotStart = beat.varietyOwedGames.filter((g) => varietyCannotStart.has(g));
@@ -3345,7 +3355,7 @@ export class HorseFleetManager {
         if (!readIsCurrent()) return;
         beat.cashRoom = room;
         drainRoom = room;
-        owedStartAdmitted = [...variety.owedStarts].some(
+        owedStartAdmitted = [...admittedVariety.owedStarts].some(
           ([tableId, gameId]) => drainOwed.includes(gameId) && hourlyAdmissions.has(tableId)
         );
         const personWaitingGames = new Set<string>();
@@ -3391,6 +3401,10 @@ export class HorseFleetManager {
           seatedAt: (tableId) => (seatsByTable.get(tableId) ?? []).length,
           personSeatedAt: (tableId) =>
             (seatsByTable.get(tableId) ?? []).some((x) => !horseIdSet.has(x.user_id)),
+          personLeftWithinDwellAt: (tableId) => {
+            const row = tables.find((t) => t.id === tableId);
+            return row !== undefined && withinHumanDepartureDwellFor(row, Date.now());
+          },
           personWaitingGames,
           neverHeldGames: new Set([...LIGHTNING_HORSE_SEEDED, ...cashPlanLightningGames]),
           owedGames: drainOwed,
@@ -3744,7 +3758,9 @@ export class HorseFleetManager {
         }
         /* Variety first (HorseVarietyFirst): is this a game's owed start, and
            did the walk fail to make it for a reason of the table's own? */
-        const varietyGame = hourly.startsGame ? variety.owedStarts.get(table.id) : undefined;
+        const varietyGame = hourly.startsGame
+          ? admittedVariety.owedStarts.get(table.id)
+          : undefined;
         const varietyHostCapBefore = hostCapRefused;
         let varietyFloorStop = false;
         let varietyCapRefused = false;
@@ -4093,7 +4109,7 @@ export class HorseFleetManager {
              reads as human: the sparse quarter, and a human's rescue. */
           const humanNeedsRescue = humanAtTable && currentCount < 4;
           /* A TABLE IN ITS POST-HUMAN DWELL IS FILLED FROM THE NEXT STAKE TOO
-             (owner 2026-11-12). Inside the 20-30 minute dwell after the last
+             (owner 2026-11-12). Inside the 30-60 minute dwell after the last
              human left, a short table (under four) waives only the horse's
              PREFERRED-stake tag, exactly as a person short at the table does,
              so on-duty horses who usually play a neighbouring stake keep the
@@ -5814,6 +5830,10 @@ export class HorseFleetManager {
             gates: beat.gates,
             opening_feeders: beat.openingFeeders,
             variety_owed_games: beat.varietyOwedGames,
+            /* The owed list holds only starts the cap admits
+               (HorseVarietyFirst.varietyPlanAdmittedOnly): the database's
+               feeder opener reads this before it ranks a second table. */
+            owed_starts_admitted_only: OWED_STARTS_ADMITTED_ONLY,
             variety_owed_since: beat.varietyOwedSince,
             variety_drain_table: beat.varietyDrainTable,
             variety_drain_tables: beat.varietyDrainTables,
