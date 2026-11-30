@@ -42,7 +42,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION smarter_private.ca_backup_export_lock_key()
  RETURNS bigint
