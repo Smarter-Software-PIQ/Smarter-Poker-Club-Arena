@@ -1,6 +1,6 @@
 # omahaAcesFoldReraisesWhenCommitted: authority for the live switch
 
-Built 2026-11-29 by PLO-OWNER lead-11 lane ACES-FOLDS (the fold twin of omahaAcesReraiseWhenCommitted) on the owner's order of 2026-11-28 6:50 PM Chicago. **Evidence NOT MET** until the grades below are filled. Default off (read `=== true`), switchable live, PLO4/PLO5 cash only (table and Lightning), preflop only, heads-up only. This file does not authorize switching it on: switches are made only by the lead through the delivery path.
+Built 2026-11-29 by PLO-OWNER lead-11 lane ACES-FOLDS (the fold twin of omahaAcesReraiseWhenCommitted) on the owner's order of 2026-11-28 6:50 PM Chicago. **Evidence MET on the lane's pre-registered bars F0 to F5** (lane ACES-FOLDS, 2026-11-29; bars written before any grade, Grades below): flag-off 0 of 28,000; the memory-on real-node replay changes 25 of the 33 commit-zone folds of aces into the re-raise and nothing else; the re-raise line beats the fold in real chips (+37.03 +/- 31.80 bb, n 24); no harness card below zero by more than 2 SE; audited replay 0 newly wrong. Limits stated below: the harness rarely reaches the spot (no harm shown, not value), and most measured opponents were Horses. The switch-on decision is the lead's. Default off (read `=== true`), switchable live, PLO4/PLO5 cash only (table and Lightning), preflop only, heads-up only. This file does not authorize switching it on: switches are made only by the lead through the delivery path.
 
 **State: OFF** (release default: no switch row; never switched).
 
@@ -25,7 +25,15 @@ None is needed: no opponent statistic is read. The floor 0.470 is the lowest equ
 
 ## Grades
 
-GRADES-PLACEHOLDER
+Bars written in the lane BUILD.md (lane folder l11-acesf) before any grade ran.
+
+- F0 flag-off: 0 differences in 28,000 decisions (both options off). Cost law: on/off ratio 0.96 (telemetry off) and 1.00 (on), limit 1.5. PASS.
+- F1 scope (memory-on real-node replay of the 2,488 public aces decisions, live switch rows, seeds 1/7/42): 25 decisions change, all fold -> raise (23) or all-in (2), all PLO4/PLO5 heads-up in the commit zone (PLO4 14, PLO5 11); 0 changes in the deep zone, hold'em, multiway, calls or raises; with omahaAcesReraiseWhenCommitted also on, the same 25 and nothing else. PASS.
+- F2 reach: of the 33 commit-zone folds, 25 change; the 8 that stay are 5 multiway (out by design) and 3 heads-up whose share to put in is above the floor (0.470 on rounding, 0.472, 0.478). PASS.
+- F3 real chips (changed folds, heads-up, opponent shown, the actual board, he calls the committed stack, full rake cap): re-raise line vs the fold +37.03 +/- 31.80 bb (n 24); vs the realised recorded line +5.52 +/- 4.06 bb (n 24). PASS.
+- F4 harness (base = live options + omahaAcesReraiseWhenCommitted on; ON minus same-seed no-op, bb/100; the no-op reads 0.00 on every card): mirror heads-up 100 bb PLO4 +0.00 / +0.00, PLO5 +0.92 +/- 0.91 / +2.45 +/- 4.01; 6-max PLO4 +0.00 / +0.00, PLO5 +2.36 +/- 2.15 / -3.61 +/- 2.31; people responder PLO4 -0.55 +/- 0.55 (one divergent deal of 12,000, -1.00 SE, the bar's edge), PLO5 +0.00; tight aces-only re-raiser 0 divergent deals. PASS. LIMIT: the harness almost never reaches this spot.
+- F5 audited replay: rows below (0 changed, 0 newly wrong). PASS.
+- People: no people-only grade of the change exists yet (owed from live watch-only reads).
 
 ## Tests
 
@@ -34,7 +42,8 @@ GRADES-PLACEHOLDER
 ## Evidence rows
 
 - Mechanism, scope, receipts, tests: MET (law test).
-- Value: see Grades. Live reach: NOT MET (never switched).
+- Option unset or false byte-identical: MET (flag-off 0 of 28,000).
+- Value: MET on the lane bars (Grades); people-only evidence NOT MET. Live reach: NOT MET (never switched).
 
 ## Rollback
 
@@ -42,4 +51,5 @@ GRADES-PLACEHOLDER
 
 ## Replay
 
-- Replay: NOT RUN (pending)
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm AF vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm AF vs off; replayed 2697 of 2697
