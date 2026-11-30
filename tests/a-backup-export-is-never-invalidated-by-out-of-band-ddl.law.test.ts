@@ -35,6 +35,10 @@ const exportStep = workflow.jobs.refresh.steps.find(
 );
 const run: string = exportStep.run;
 const KEY_LITERAL = "hashtextextended('ca-backup-export-reads-production', 0)";
+const proofPath = 'scripts/ci/test-backup-export-ddl-guard-postgres.py';
+const proofWorkflow = parse(
+  readFileSync(join(ROOT, '.github/workflows/manual-ddl-guard-proof.yml'), 'utf8')
+);
 
 describe('a backup export is never invalidated by out-of-band DDL', () => {
   it('the export holds its lock from before the first capture to the end of the step', () => {
@@ -46,7 +50,8 @@ describe('a backup export is never invalidated by out-of-band DDL', () => {
     expect(run).toContain('mkfifo "$lock_fifo"');
     // The lock holder never sleeps; only the separate confirmation query
     // waits, bounded (80 x 0.25 s, 30 s statement timeout), never a shell loop.
-    for (const line of run.split('\n').filter((l) => l.includes('>&9'))) expect(line).not.toMatch(/pg_sleep/);
+    for (const line of run.split('\n').filter((l) => l.includes('>&9')))
+      expect(line).not.toMatch(/pg_sleep/);
     expect(run).toMatch(/statement_timeout=30s' psql[^\n]*pg_sleep\(0\.25\)[^\n]*i < 80/);
     expect(run).not.toMatch(/seq 1 20/);
   });
@@ -73,7 +78,33 @@ describe('a backup export is never invalidated by out-of-band DDL', () => {
     expect(sql).toContain('public.fn_ca_break_window_governs(session_user::text, v_app)');
     expect(sql).toContain("TG_TAG IN ('GRANT', 'REVOKE')");
     expect(sql).toContain('l.pid <> pg_backend_pid()');
-    expect(sql).toContain("could not decide (% %), so it allowed the command");
+    expect(sql).toContain('could not decide (% %), so it allowed the command');
     expect(sql).not.toMatch(/cron\.schedule/);
+  });
+
+  it('the existing native DDL workflow executes the two-session proof for every shared input', () => {
+    const inputs = [
+      'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql',
+      'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql',
+      '.github/workflows/backup-engine.yml',
+      proofPath,
+      'tests/a-backup-export-is-never-invalidated-by-out-of-band-ddl.law.test.ts',
+    ];
+    for (const event of ['pull_request', 'push']) {
+      for (const input of inputs) expect(proofWorkflow.on[event].paths).toContain(input);
+    }
+    const step = proofWorkflow.jobs.prove.steps.find(
+      (s: any) => typeof s.run === 'string' && s.run.includes(proofPath)
+    );
+    expect(step).toBeDefined();
+    expect(step.if).toBeUndefined();
+    expect(step['continue-on-error']).toBeUndefined();
+    expect(step.run).toContain('set -euo pipefail');
+    expect(step.run).toContain('--pg-bin /usr/lib/postgresql/17/bin');
+    expect(step.run).toContain('--out artifacts/manual-ddl-guard/backup-export-pg17.json');
+    expect(step.run).not.toMatch(/\|\|\s*true/);
+    expect(readFileSync(join(ROOT, proofPath), 'utf8')).toContain(
+      'textwrap.dedent(match.group(0))'
+    );
   });
 });
