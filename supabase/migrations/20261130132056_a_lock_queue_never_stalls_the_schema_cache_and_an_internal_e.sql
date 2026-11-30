@@ -123,14 +123,13 @@ AS $function$
 -- caller's lock_timeout either way. true = held until the caller's COMMIT.
 DECLARE
   v_prior text := current_setting('lock_timeout');
-  v_rel regclass;
 BEGIN
   IF p_relations IS NULL OR cardinality(p_relations) = 0 THEN RETURN true; END IF;
   PERFORM set_config('lock_timeout', '2s', true);
   BEGIN
-    FOREACH v_rel IN ARRAY p_relations LOOP
-      EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE', v_rel);
-    END LOOP;
+    -- One statement, one attempt, every relation at once (never a retry loop).
+    EXECUTE format('LOCK TABLE %s IN ACCESS EXCLUSIVE MODE',
+      (SELECT string_agg(r::text, ', ') FROM unnest(p_relations) AS r));
   EXCEPTION WHEN lock_not_available THEN
     PERFORM set_config('lock_timeout', v_prior, true);
     RETURN false;
