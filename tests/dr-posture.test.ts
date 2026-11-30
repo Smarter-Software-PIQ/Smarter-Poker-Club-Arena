@@ -1534,6 +1534,100 @@ ${c.timesync}TS_EOF
   });
 });
 
+// 2026-11-29: the rig broke its own auth service and refused two healthy builds
+// as "player_session_unavailable". A fault of the rig is not a verdict on a build.
+describe('the Backup rig proves its own sign-in before it judges a build', () => {
+  // mode: what the auth service says before a restart / after a restart.
+  const rig = (before: string, after: string) => `
+      source "${root('server/standby/standby-trials.sh')}"
+      log() { echo "$*" >> "$STATE_DIR/log"; }
+      sleep() { :; }
+      RIG_AUTH_FIRST_WAIT=0; RIG_AUTH_SECOND_WAIT=0
+      : > "$STATE_DIR/ops"
+      docker() {
+        case "$1" in
+          exec)
+            echo "ask" >> "$STATE_DIR/ops"
+            if grep -q '^restart:' "$STATE_DIR/ops"; then reading='${after}'; else reading='${before}'; fi
+            [ "$reading" = exec-fails ] && return 1
+            echo "$reading" ;;
+          ps) printf '%s\\n' supabase_db_standby club-arena-engine-standby supabase_kong_standby supabase_auth_standby ;;
+          restart) echo "restart:$2" >> "$STATE_DIR/ops" ;;
+        esac
+      }
+      rc=0; ensure_rig_auth || rc=$?
+      echo "rc=$rc restarts=$(grep -c '^restart:' "$STATE_DIR/ops" || true) asks=$(grep -c '^ask' "$STATE_DIR/ops" || true)"
+      cat "$STATE_DIR/log" 2>/dev/null || true
+    `;
+
+  it.each(['answers:200', 'answers:404', 'answers:401'])(
+    'asks once and touches nothing when the auth service answers (%s)',
+    (reading) => {
+      const result = standbyShell(rig(reading, reading));
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('rc=0 restarts=0 asks=1');
+    }
+  );
+
+  it('repairs once on a 5xx, by restarting the database dependents, and then proceeds', () => {
+    const result = standbyShell(rig('silent:500', 'answers:404'));
+    expect(result.status, result.stderr).toBe(0);
+    // kong and auth, never the database or the engine.
+    expect(result.stdout).toContain('rc=0 restarts=2');
+    expect(result.stdout).toContain('cannot serve (silent:500)');
+    expect(result.stdout).toContain('the auth service answers after the restart (answers:404)');
+  });
+
+  it('names the rig, not the build, only when a 5xx survives exactly one repair', () => {
+    const result = standbyShell(rig('silent:500', 'silent:503'));
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('rc=1 restarts=2');
+    expect(result.stdout).toContain('still cannot serve (silent:503)');
+    expect(result.stdout).toContain('a fault of the Backup rig, not of the build');
+  });
+
+  // Run 46320824674: the first question was wrong, said "does not answer" on a
+  // healthy host, and restarted the dependents twice for nothing.
+  it.each(['unknown:no-key', 'unknown:TimeoutError', 'exec-fails', 'garbage'])(
+    'restarts nothing and concludes nothing when the question could not be asked (%s)',
+    (reading) => {
+      const result = standbyShell(rig(reading, reading));
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('rc=2 restarts=0 asks=1');
+      expect(result.stdout).toContain('nothing restarted, the witness decides');
+      expect(result.stdout).not.toContain('a fault of the Backup rig');
+    }
+  );
+
+  it('an unknown reading after the repair does not name the rig either', () => {
+    const result = standbyShell(rig('silent:500', 'unknown:TimeoutError'));
+    expect(result.stdout).toContain('rc=2 restarts=2');
+    expect(result.stdout).not.toContain('a fault of the Backup rig');
+  });
+
+  it('runs before the witness in trial_swap, never refuses by itself, and only a surviving 5xx names the rig', () => {
+    const trials = readFileSync(root('server/standby/standby-trials.sh'), 'utf8');
+    const check = trials.indexOf('ensure_rig_auth || rig_rc=$?');
+    const witness = trials.indexOf('start_player_witness "$from" "$to" || {');
+    expect(check).toBeGreaterThan(0);
+    expect(witness).toBeGreaterThan(check);
+    expect(trials).toContain('[ "$rig_rc" != 1 ] || rig_auth=silent');
+    const refusal = trials.slice(witness, trials.indexOf('return 1', witness));
+    expect(refusal).toContain(
+      `if [ "$rig_auth" = silent ]; then trial_verdict swap fail ',"reason":"rig_auth_unavailable"'`
+    );
+    expect(refusal).toContain(
+      `else trial_verdict swap fail ',"reason":"player_session_unavailable"'; fi`
+    );
+    // The self-check alone ends no trial.
+    expect(trials).not.toMatch(/ensure_rig_auth \|\| \{[^}]*return 1/);
+    // The question is the witness's own dependency (one user by id), and any answer below 500 is an answer.
+    expect(trials).toContain('/auth/v1/admin/users/00000000-0000-0000-0000-000000000000');
+    expect(trials).toContain('r.status < 500 ? "answers:"');
+    expect(trials).not.toContain('per_page=1');
+  });
+});
+
 describe('CoW snapshot/restore helper binds schema evidence and falls back fail-closed', () => {
   const dumpSha = createHash('sha256').update('fixture').digest('hex');
   const snapshotValidCopy = {
@@ -1580,6 +1674,89 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
     const receipt = JSON.parse(jsonOut);
     expect(receipt.restoredFromSnapshot).toBe(true);
     expect(receipt.dumpSha256).toBe(dumpSha);
+  });
+
+  // 2026-11-29, Backup runs 46307999770 and 46309935114: the helpers restarted
+  // the database and only the REST service. The auth service answered 500 and a
+  // healthy candidate was refused as player_session_unavailable, twice.
+  const stackDocker = `
+      docker() {
+        case "$1" in
+          ps)
+            if [ "$2" = --filter ]; then
+              [ "$3" = "network=$NETWORK" ] || { echo "unexpected filter $3" >&2; return 1; }
+              printf '%s\\n' supabase_db_standby club-arena-engine-standby supabase_kong_standby supabase_rest_standby supabase_auth_standby supabase_realtime_standby
+            else echo ''; fi ;;
+          stop) echo "stop:$4" >> "$STATE_DIR/ops" ;;
+          inspect) echo false ;;
+          start) echo "start:$2" >> "$STATE_DIR/ops" ;;
+          restart) echo "restart:$2" >> "$STATE_DIR/ops" ;;
+        esac
+        return 0
+      }`;
+  const dependents = [
+    'restart:supabase_kong_standby',
+    'restart:supabase_rest_standby',
+    'restart:supabase_auth_standby',
+    'restart:supabase_realtime_standby',
+  ];
+
+  it('every service on the isolated network restarts after the snapshot helpers restart the database', () => {
+    const result = standbyShell(
+      `
+      assert_isolated() { return 0; }
+      verify_schema_evidence() { return 0; }
+      log() { :; }
+      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      printf 'pg-marker-v1' > "$STATE_DIR/pgdata/PG_VERSION"
+      PGDATA_HOST_DIR="$STATE_DIR/pgdata"
+      ${stackDocker}
+      psql_db() { echo 1; return 0; }
+      cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null
+      echo "--- restore" >> "$STATE_DIR/ops"
+      cmd_restore_snapshot "$STATE_DIR/schema.dump" "$STATE_DIR/seed" "$STATE_DIR/snap" >/dev/null
+      cat "$STATE_DIR/ops"
+    `,
+      snapshotValidCopy
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const [capture, restore] = result.stdout.trim().split('--- restore\n');
+    for (const phase of [capture, restore]) {
+      const ops = phase.trim().split('\n');
+      const started = ops.lastIndexOf('start:supabase_db_standby');
+      expect(started, phase).toBeGreaterThanOrEqual(0);
+      // After the database is back, and never the database or the engine itself.
+      for (const dependent of dependents)
+        expect(ops.lastIndexOf(dependent), `${dependent} in ${phase}`).toBeGreaterThan(started);
+      expect(ops).not.toContain('restart:supabase_db_standby');
+      expect(ops).not.toContain('restart:club-arena-engine-standby');
+    }
+  });
+
+  it('the dependents restart even when the capture fails after stopping the database, and not when it never stopped it', () => {
+    const result = standbyShell(
+      `
+      assert_isolated() { return 0; }
+      verify_schema_evidence() { return 0; }
+      log() { :; }
+      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      printf 'pg-marker-v1' > "$STATE_DIR/pgdata/PG_VERSION"
+      PGDATA_HOST_DIR="$STATE_DIR/pgdata"
+      ${stackDocker}
+      psql_db() { echo 1; return 0; }
+      copy_tree_cow() { return 1; }
+      rc=0; cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null || rc=$?
+      echo "failed-capture rc=$rc"
+      cat "$STATE_DIR/ops"; : > "$STATE_DIR/ops"
+      rc=0; cmd_restore_snapshot "$STATE_DIR/schema.dump" "" "$STATE_DIR/no-such-snapshot" >/dev/null 2>&1 || rc=$?
+      echo "refused-restore rc=$rc ops=$(wc -l < "$STATE_DIR/ops" | tr -d ' ')"
+    `,
+      snapshotValidCopy
+    );
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('failed-capture rc=1');
+    for (const dependent of dependents) expect(result.stdout).toContain(dependent);
+    expect(result.stdout).toContain('refused-restore rc=1 ops=0');
   });
 
   it.each([
