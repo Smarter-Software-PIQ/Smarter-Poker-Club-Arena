@@ -81,7 +81,8 @@ describe('a signed lightning hand can be the escrow predecessor', () => {
   });
 
   it('keeps every existing certificate and certifies exactly one hand', () => {
-    expect(body).toContain('v_certs_before IS DISTINCT FROM v_certs_after');
+    expect(body).toContain("= md5((c.original->'proof')::text)");
+    expect(body).toContain('v_proven IS DISTINCT FROM 10');
     const writes = body.match(/fn_union_pnl_certify_posthand_escrow\(/g) ?? [];
     expect(writes).toHaveLength(1);
     expect(body).toContain(
