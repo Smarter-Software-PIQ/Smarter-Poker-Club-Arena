@@ -192,13 +192,11 @@ export function omahaReraisedFlopFoldRule(
     });
     if (!answer) return decision;
     const { spot, verdict } = answer;
-    if (ctx.telemetry)
-      noteFire(
-        verdict.call
-          ? 'omaha_reraised_flop_fold_priced_call'
-          : 'omaha_reraised_flop_fold_priced_fold'
-      );
-    if (!verdict.call) return decision;
+    if (!verdict.call) {
+      if (ctx.telemetry) noteFire('omaha_reraised_flop_fold_priced_fold');
+      return decision;
+    }
+    if (ctx.telemetry) noteFire('omaha_reraised_flop_fold_priced_call');
     const called: HorseDecision = spot.allIn
       ? { ...decision, action: 'all_in' }
       : { ...decision, action: 'call', amount: spot.paid };
