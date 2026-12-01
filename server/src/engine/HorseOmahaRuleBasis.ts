@@ -394,6 +394,14 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'no bluff is drawn by a random number: a river bluff is made only where a priced rule beats the check by more than its error',
   },
+  omahaFlopTurnBluffIsLinePriced: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "his fold share to every bet size: his own fold-to-bet record -> PEOPLE's heads-up answers by line, pot type and size -> equilibrium s / (P + s)",
+    price: 'the V38 EV comparison of every bet size against the check, on that fold share',
+  },
   omahaRiverBluffIsPricedOnPeopleFolds: {
     kind: 'priced',
     range:
@@ -412,6 +420,15 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     realization: "the V38 EV engine's fold model for every bet size",
     price:
       'no heads-up flop or turn bluff is drawn by a fixed frequency or a persona dial: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaBarrelPlanRollIsPriced: {
+    kind: 'priced',
+    range:
+      'no new range: the persona and plan rolls do not happen; the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization: "the V38 EV engine's fold model for every bet size",
+    price:
+      'no heads-up flop or turn bet or give-up check is drawn by a persona dial or a barrel-plan roll: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
   },
   omahaFourWayPlusRiverBluffIsPricedOnBlockers: {
     kind: 'priced',
@@ -1103,6 +1120,14 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'input',
     'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
   ),
+  omaha_bluff_roll_priced_scare_blocker_plan: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the turn bet against the check',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "the V38 EV engine's fold model, the scare-card blocker read applied without regard to the drawn barrel plan",
+    price: 'the turn bet only where its EV beats the check (omahaBarrelPlanRollIsPriced)',
+  },
   omaha_flop_raise_priced_resized: {
     kind: 'priced',
     range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",
@@ -1152,6 +1177,14 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
       'his card-removed fold share: equilibrium moved by his own lifetime public river fold record',
     price:
       'the bluff against the check by more than his fold rate error, with a positive blocker effect',
+  },
+  omaha_flop_turn_line_priced: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "his fold share to every bet size: his own fold-to-bet record -> PEOPLE's heads-up answers by line, pot type and size -> equilibrium s / (P + s)",
+    price: 'the V38 EV comparison of every bet size against the check, on that fold share',
   },
   omaha_river_bluff_priced_on_people_folds: {
     kind: 'priced',

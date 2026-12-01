@@ -1597,6 +1597,17 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaFlopTurnBluffIsLinePriced',
+    "PLO-OWNER lead-11 lane bluff job B 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up flop and turn, nothing to call; default off (read === true). The V38 EV engine's fold share to every bet size is m x s / (P + s) with m his own fold-to-bet record over the person population -> people's heads-up answers by line, pot type and size (HorseOmahaV38PeopleFoldTables.json, people only) -> 1, instead of the pooled foldOverMdf chain, and the called branch carries the value of his best zero-equity later barrel (turn and river) at people-measured folds: the LINE price (job C, HorseOmahaV38PeopleFold.ts).",
+    'V94'
+  ),
+  receipt(
+    'omaha_flop_turn_line_priced',
+    'HorseLogic.decidePostflop (V38 EV block, HorseOmahaV38PeopleFold, omahaFlopTurnBluffIsLinePriced)',
+    'a heads-up PLO4/PLO5 cash flop or turn bet decision with nothing to call priced on the people-measured fold share (omahaFlopTurnBluffIsLinePriced)',
+    'V94'
+  ),
+  flag(
     'omahaRiverBluffIsPricedOnPeopleFolds',
     "PLO-OWNER lead-11 lane bluff 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up river, nothing to call, a final check; default off (read === true). Inside the river opening price of omahaRiverBluffIsPricedOnBlockers, the math leg: the best bluff size whose EV on his card-removed fold share (his own lifetime public river fold record -> people's population for the line and size -> equilibrium) beats the check by more than that share's error, where the blocker leg did not hold. Only a check into a bet (HorseOmahaRiverOpeningBet.ts omahaRiverOpeningMathBluff).",
     'V94'
@@ -1652,6 +1663,17 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_bluff_roll_priced_river_ladder',
     'HorseLogic.decidePostflop (nothing to call, HorseOmahaBluffRollIsPriced)',
     'the V17 river probe and the generic river bluff ladder did not roll; the Horse checked into the priced river bluff rules (omahaRiverBluffRollIsPriced)',
+    'V94'
+  ),
+  flag(
+    'omahaBarrelPlanRollIsPriced',
+    'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
+    'V94'
+  ),
+  receipt(
+    'omaha_bluff_roll_priced_scare_blocker_plan',
+    'HorseLogic.decidePostflop (nothing to call, V38, HorseOmahaBluffRollIsPriced)',
+    'the V38 turn scare-card blocker read applied to a Horse holding a drawn barrel plan, the read not depending on the drawn plan (omahaBarrelPlanRollIsPriced)',
     'V94'
   ),
   flag(
@@ -11626,6 +11648,7 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+  omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix
   omahaTurnFacingBetPriorIsLineSplit: { prefixes: ['omaha_turn_line_prior_'] },
   // the multiway river people prior names its own receipts in their descriptions; declared by prefix
