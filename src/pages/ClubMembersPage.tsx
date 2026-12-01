@@ -1115,10 +1115,16 @@ export default function ClubMembersPage() {
     };
   }, [publishRealtimeAggregate, scheduleStructuralRefresh]);
 
+  /* A player joining, leaving or moving between agents below this viewer
+     arrives as GAME_MANAGEMENT_ACCESS_CHANGED with this club and `members`.
+     Until 2026-12-01 it restarted the whole page (ClubPrivateDataBoundary);
+     now the rows on screen stay and the list re-reads on the 180-second floor
+     like every other live signal. */
   useMasterBusSubscriptions(
-    ['CLUB_JOINED', 'CLUB_LEFT', 'MEMBER_ROLE_CHANGED'],
+    ['CLUB_JOINED', 'CLUB_LEFT', 'MEMBER_ROLE_CHANGED', 'GAME_MANAGEMENT_ACCESS_CHANGED'],
     (payload) => {
-      const event = payload as { clubId?: string } | null;
+      const event = payload as { clubId?: string; userId?: string } | null;
+      if (event?.userId && event.userId !== user?.id) return;
       if (event?.clubId === resolvedClubId) scheduleStructuralRefresh();
     },
     { debounce: 800 }
