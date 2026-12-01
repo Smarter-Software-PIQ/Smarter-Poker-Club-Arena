@@ -511,29 +511,33 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
         );
       return rcMemo.get(k);
     };
-    // the next street's value of a pot Pn when the hand goes on with equity eH; hero first to act when first
+    // the next street's value of a pot Pn when the hand goes on with equity eH, played as it is MEASURED to be played:
+    // the hero bets with the Horses' measured rate in that line (first to act, or checked to) at the Horses' measured
+    // size, the opponent folds at his measured cell for that size and line, bets first or when checked to at his
+    // measured rate and size; the hero answers a bet with the better of fold and call. Not the best later play: a
+    // max over sizes credited every continuing line with bets the Horses do not make, and the W96 validation against
+    // realised chips rejected it (SCORER2 v1, 2026-12-01: calls over-priced, turn OOP SR call-fold z +3.5).
     const Snext = (Pn, eH, first, Sh, So, ln) => {
       const eff = Math.min(Sh, So);
       if (eff <= 1e-9) return eH * Pn;
       const Rn = REALISE[nextSt][pos];
       const through = Rn * eH * Pn;
-      let bet = -Infinity;
-      for (const f of BET_SIZES) {
-        const b = Math.min(f * Pn, eff);
-        const fb = fbAt(nextSt, ln, f);
-        const ec = Math.min(1, eH * rcOf(ln, f));
-        const Rb = b >= eff - 1e-9 ? 1 : Rn;
-        bet = Math.max(bet, fb * Pn + (1 - fb) * (Rb * ec * (Pn + 2 * b) - b));
-      }
+      const fH = contSize(pop, 'h', gv, nextSt, into, pt);
+      const b = Math.min(fH * Pn, eff);
+      const fb = fbAt(nextSt, ln, fH);
+      const ec = Math.min(1, eH * rcOf(ln, fH));
+      const bet = fb * Pn + (1 - fb) * ((b >= eff - 1e-9 ? 1 : Rn) * ec * (Pn + 2 * b) - b);
       const x = Math.min(contSize(pop, rt, gv, nextSt, into, pt) * Pn, eff);
       const ef = Math.min(1, eH * rb);
       const face = Math.max(0, (x >= eff - 1e-9 ? 1 : Rn) * ef * (Pn + 2 * x) - x);
       if (first) {
+        const hb = contRate(pop, 'first', 'h', gv, nextSt, into, ln, pt, 0.3);
         const q = contRate(pop, 'ct', rt, gv, nextSt, into, ln, pt, 0.5);
-        return Math.max(bet, q * face + (1 - q) * through);
+        return hb * bet + (1 - hb) * (q * face + (1 - q) * through);
       }
       const q = contRate(pop, 'first', rt, gv, nextSt, into, ln, pt, 0.3);
-      return q * face + (1 - q) * Math.max(bet, through);
+      const hb = contRate(pop, 'ct', 'h', gv, nextSt, into, ln, pt, 0.5);
+      return q * face + (1 - q) * (hb * bet + (1 - hb) * through);
     };
     // value from here of a pot reached with equity eH, hero having added `mine` and the caller `his` this street
     const goOn = (pot, eH, mine, his, ln) =>

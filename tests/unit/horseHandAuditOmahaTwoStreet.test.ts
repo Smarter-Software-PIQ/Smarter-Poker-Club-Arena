@@ -3,7 +3,7 @@
  *
  * The audit priced one street: the check and call branches got no later-street value while a bet collected its fold
  * equity now, and a Horse raise was priced with a fold share that counted Horses folding to people's raises. Four build
- * cycles of Horse options were judged on those numbers (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md, P12). These tests
+ * cycles of Horse options were judged on those numbers (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md, P13). These tests
  * pin: the one-street result is unchanged by the two-street block (every old column and verdict stays readable as
  * before); the raise fold cell of the two-street price counts only responders to a HORSE raise; the audit csv keeps
  * its old columns in order and adds the two-street and realised columns after them; the placer places exactly as the
