@@ -29,7 +29,16 @@ import {
   potTypeAt,
   lineBefore,
 } from './pop.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+import { realisationSeOf } from './realisation.mjs';
 export const NBOARD = { preflop: 0, flop: 3, turn: 4, river: 5 };
+/** The measured realisation standard errors (realisation-se.json; scripts/ops/omaha-audit-realisation-fit.mjs). */
+const REALISATION_SE_FILE = new URL('./realisation-se.json', import.meta.url);
+export const REALISATION_SE = existsSync(REALISATION_SE_FILE)
+  ? JSON.parse(readFileSync(REALISATION_SE_FILE, 'utf8'))
+  : null;
+/** pop.mjs SHRINK: the pseudo-answers every measured rate is shrunk with (its effective sample adds them) */
+const RATE_SHRINK = 30;
 /** Realisation of equity when the hand is not over (assumed, not measured): position-dependent share of raw equity. */
 export const REALISE = {
   preflop: { ip: 0.9, oop: 0.8 },
@@ -244,12 +253,16 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   const priceAgg = (add, label, sizeFrac) => {
     add = Math.min(add, myStack);
     if (add <= 0) return null;
-    let fe, callRange;
+    let fe, callRange, feKey;
     if (d.toCall > 0 || st === 'preflop') {
       fe =
         st === 'preflop'
           ? pfFoldToRaise(pop, hand.gv, d.k, into, rt)
           : foldToRaise(pop, hand.gv, st, into, rt);
+      feKey =
+        st === 'preflop'
+          ? `pffold|${hand.gv}|${Math.min(d.k, 3)}|${into}|${rt}`
+          : `rfold|${hand.gv}|${st}|${into}|${rt}`;
       if (st === 'preflop') {
         const base = specs.get(caller);
         const width =
@@ -263,6 +276,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     } else {
       const b = sizeBucket(sizeFrac);
       fe = foldToBet(pop, hand.gv, st, b, into, rt);
+      feKey = `fold|${hand.gv}|${st}|${b}|${into}|${rt}`;
       const cell = tables.caller?.[`${hand.gv}|${st}|${b}|${into}`];
       callRange = {
         weights: nz(
@@ -285,7 +299,20 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     const okf = !final && !allin && st !== 'preflop';
     const ev = fe * P + (1 - fe) * (Rr * fut(eqc.eq, okf) * (P + add + oAdd) - add);
     const hev = hc ? fe * P + (1 - fe) * (Rr * fut(hc.eq, okf) * (P + add + oAdd) - add) : null;
-    return { a: label, add, ev, hev, fe, eqc: eqc.eq };
+    return {
+      a: label,
+      add,
+      ev,
+      hev,
+      fe,
+      eqc: eqc.eq,
+      // inputs of the noise-corrected gap (never read by a price)
+      eqcSe: eqc.se ?? 0,
+      feN: (pop.get(feKey)?.n ?? 0) + RATE_SHRINK,
+      potC: P + add + oAdd,
+      allin,
+      Rr,
+    };
   };
   if (d.toCall > 0 || (st === 'preflop' && d.toCall > 0)) {
     const potRaiseAdd = C + (P + C);
@@ -700,6 +727,90 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
       grid,
     };
   }
+  // ── NOISE-CORRECTED GAP (2026-12-01, SCORER2 job C) ──────────────────────────────────────────────────────────
+  // A verdict class is a SELECTED set: a decision enters it when the best of four or five priced options beats the
+  // taken action by more than the tolerance, so its members were chosen partly on the price's own error (job B, P14 in
+  // docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md). `nc` reduces each priced gap by its own standard error before the
+  // tolerance test: gapNc = gap - sqrt(SE(best)^2 + SE(taken)^2), the two options' errors taken as independent. An
+  // option's SE combines (as independent terms) the equity sampling SE of the equity it reads (rangeEquity's own se),
+  // the SE of the measured fold cell it reads (sqrt(f(1 - f) / (n + SHRINK))) and the SE of the measured realisation
+  // of its branch (realisation-se.json; the realisation VALUE is not used by any price), each times the EV's
+  // derivative in that input. The two-street gap uses the same option SEs (the same samples and cells feed it). The
+  // one-sided 1-SE correction was fixed before any grading and is not tuned.
+  const rSeTable = opts.realisationSe === undefined ? REALISATION_SE : opts.realisationSe;
+  const rSe = (branch) => realisationSeOf(rSeTable, hand.gv, st, branch, pos, into);
+  const optionSe = (o) => {
+    if (!o || o.a === 'fold') return 0;
+    const e = eqNow.eq;
+    const eSe = eqNow.se ?? 0;
+    if (o.a === 'check') return Math.hypot(R * P * eSe, e * P * rSe('check'));
+    if (o.a === 'call')
+      return Math.hypot(Rc * (P + C) * eSe, callAllIn ? 0 : e * (P + C) * rSe('call'));
+    const r = o.Rr ?? R;
+    const called = r * o.eqc * o.potC - o.add;
+    const feSe = Math.sqrt((o.fe * (1 - o.fe)) / o.feN);
+    return Math.hypot(
+      (1 - o.fe) * r * o.potC * (o.eqcSe ?? 0),
+      (P - called) * feSe,
+      o.allin ? 0 : (1 - o.fe) * o.eqc * o.potC * rSe(o.a.startsWith('raise') ? 'raise' : 'bet')
+    );
+  };
+  const nc = opts.noiseCorrected === false ? null : noiseCorrected();
+  function noiseCorrected() {
+    const seBy = new Map();
+    for (const o of all) if (!seBy.has(o.a)) seBy.set(o.a, optionSe(o));
+    const one = (gapChips, bestLabel) => {
+      const bestObj = all.find((x) => x.a === bestLabel) ?? best;
+      const se =
+        bestLabel === taken.a ? 0 : Math.hypot(seBy.get(bestLabel) ?? 0, seBy.get(taken.a) ?? 0);
+      const gapNc = gapChips - se;
+      const verdictNc = gapNc > tol ? 'MISTAKE' : 'CORRECT';
+      const mtypeNc =
+        verdictNc === 'MISTAKE'
+          ? mistakeType(hand, d, actTaken, bestObj, {
+              nuts,
+              nutCls,
+              turnComboIp,
+              oopDraw,
+              outs,
+              madeCat,
+              eqNow: eqNow.eq,
+              taken,
+              hcost,
+            })
+          : null;
+      return {
+        gap: gapChips / bbv,
+        se: se / bbv,
+        gapNc: gapNc / bbv,
+        verdict: verdictNc,
+        mtype: mtypeNc,
+        mclass: mtypeNc ? mistakeClass(mtypeNc, st, bestObj, d.oop) : null,
+      };
+    };
+    return {
+      one: one(cost, best.a),
+      two: two ? one(two.cost * bbv, two.best) : null,
+    };
+  }
+  // What scripts/ops/omaha-audit-realisation-fit.mjs reads for the TAKEN action (chips): the branch, its priced pot
+  // share (equity x the pot it plays for) and what the Horse put in on it; null where nothing is left to realise.
+  const realisationInput =
+    st === 'preflop' || actTaken === 'fold'
+      ? null
+      : actTaken === 'check'
+        ? { branch: 'check', base: eqNow.eq * P, paid: 0 }
+        : actTaken === 'call'
+          ? callAllIn
+            ? null
+            : { branch: 'call', base: eqNow.eq * (P + C), paid: C }
+          : taken.allin || taken.potC === undefined
+            ? null
+            : {
+                branch: actTaken === 'raise' ? 'raise' : 'bet',
+                base: taken.eqc * taken.potC,
+                paid: taken.add,
+              };
   return {
     eq: eqNow.eq,
     eqSe: eqNow.se,
@@ -730,6 +841,8 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     heroPf: heroStr,
     R: Rc,
     two,
+    nc,
+    realisationInput,
   };
 }
 export function mistakeType(hand, d, actTaken, best, x) {

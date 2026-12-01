@@ -79,7 +79,24 @@ export const DECISION_COLS = [
   'mclass2',
   'options2',
   'realised_bb',
+  'verdict_nc',
+  'gap_nc_bb',
+  'gap_se_bb',
+  'mtype_nc',
+  'mclass_nc',
+  'verdict2_nc',
+  'gap2_nc_bb',
+  'gap2_se_bb',
+  'mtype2_nc',
+  'mclass2_nc',
 ];
+/**
+ * Printed at the top of every audit report (lead-12 ruling, 2:00 PM CST Dec 1, P14 in
+ * docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md): a verdict class is selected on the price's own error, so its total is
+ * never chips lost.
+ */
+export const CLASS_TOTALS_NOTE =
+  "READ FIRST: a verdict class total (missed bets, folded too strong, ...) is NOT chips lost. A decision enters a class when the best priced option beats the taken one by more than the tolerance, so every class is selected on the price's own error (P14, docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md). Quote only matched realised numbers: the realised alternative-minus-taken in the same cell and equity band, with its SE.";
 export const HAND_COLS = [
   'hand_id',
   'time',
@@ -139,7 +156,7 @@ export const NODE_COLS = [
   'verdict',
 ];
 export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25 } = {}) {
-  const o = [];
+  const o = [`> ${CLASS_TOTALS_NOTE}`];
   o.push(
     '### Coverage by game\n' +
       table(

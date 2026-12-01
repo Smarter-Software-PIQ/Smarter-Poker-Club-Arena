@@ -15,7 +15,13 @@ import { describe, expect, it } from 'vitest';
 import { parseHand } from '../../scripts/ops/horse-hand-audit-omaha-lib/hand.mjs';
 import { measurePopulation, contRate } from '../../scripts/ops/horse-hand-audit-omaha-lib/pop.mjs';
 import { gradeDecision } from '../../scripts/ops/horse-hand-audit-omaha-lib/grade.mjs';
-import { DECISION_COLS, csv } from '../../scripts/ops/horse-hand-audit-omaha-lib/report.mjs';
+import {
+  CLASS_TOTALS_NOTE,
+  DECISION_COLS,
+  csv,
+  markdownTables,
+} from '../../scripts/ops/horse-hand-audit-omaha-lib/report.mjs';
+import { fitRealisation } from '../../scripts/ops/horse-hand-audit-omaha-lib/realisation.mjs';
 import { buildAudit } from '../../scripts/ops/horse-hand-audit-omaha.mjs';
 import { parseCsv, placeNodes } from '../../scripts/ops/horse-hand-audit-omaha-place-nodes.mjs';
 import { placedDecisions, placedPriceOf } from '../../server/src/benchmark/AuditedDecisionReplay';
@@ -45,8 +51,9 @@ describe('the two-street price leaves the one-street audit untouched', () => {
   it('every one-street field is identical with and without the two-street block', () => {
     expect(graded.length).toBeGreaterThan(5);
     for (const { g, g0 } of graded) {
-      const { two, ...one } = g;
-      const { two: none, ...one0 } = g0;
+      // nc (the noise-corrected gap) reads the two-street gap, so it is compared in its own test
+      const { two, nc: _nc, ...one } = g;
+      const { two: none, nc: _nc0, ...one0 } = g0;
       expect(none).toBeNull();
       expect(two).toBeTruthy();
       expect(one).toEqual(one0);
@@ -113,6 +120,16 @@ describe('the audit csv keeps its columns and adds the two-street and realised c
       'mclass2',
       'options2',
       'realised_bb',
+      'verdict_nc',
+      'gap_nc_bb',
+      'gap_se_bb',
+      'mtype_nc',
+      'mclass_nc',
+      'verdict2_nc',
+      'gap2_nc_bb',
+      'gap2_se_bb',
+      'mtype2_nc',
+      'mclass2_nc',
     ]);
   });
   it('a graded row carries its two-street verdict and what it realised', () => {
@@ -182,5 +199,72 @@ describe('the committed placer (port of plo-postflop build-job.py) carries the a
     const parsed = placedDecisions(lines);
     expect(parsed.unplaced).toEqual([]);
     expect(parsed.decisions.every((x) => x.prices !== undefined)).toBe(true);
+  });
+});
+
+describe('the noise-corrected gap (job C) leaves every shipped column untouched', () => {
+  const hands = rows.map(parseHand);
+  const pop = measurePopulation(hands);
+  const nodes: { h: unknown; di: number }[] = [];
+  for (const h of hands)
+    for (let di = 0; di < h.decisions.length; di++) {
+      const d = h.decisions[di];
+      if (h.byUid.get(d.u)?.isHorse && h.shown.has(d.u)) nodes.push({ h, di });
+    }
+  it('one-street and two-street results are identical with and without the noise-corrected block', () => {
+    for (const { h, di } of nodes) {
+      const g = gradeDecision(h, di, tables, pop, FAST);
+      const g0 = gradeDecision(h, di, tables, pop, { ...FAST, noiseCorrected: false });
+      if (!g) continue;
+      const { nc, ...rest } = g;
+      const { nc: none, ...rest0 } = g0;
+      expect(none).toBeNull();
+      expect(nc).toBeTruthy();
+      expect(rest).toEqual(rest0);
+    }
+  });
+  it('gapNc = gap - SE, the verdict is the tolerance test on gapNc, and a larger realisation SE only lowers the gap', () => {
+    const big = {
+      pooled: Object.fromEntries(
+        ['flop', 'turn', 'river'].flatMap((st) =>
+          ['check', 'call', 'bet', 'raise'].map((b) => [`${st}|${b}`, { R: 1, se: 0.5, n: 99 }])
+        )
+      ),
+      cells: {},
+    };
+    let seen = 0;
+    for (const { h, di } of nodes) {
+      const g0 = gradeDecision(h, di, tables, pop, { ...FAST, realisationSe: null });
+      const g1 = gradeDecision(h, di, tables, pop, { ...FAST, realisationSe: big });
+      if (!g0) continue;
+      for (const m of ['one', 'two'] as const) {
+        const x = g0.nc[m];
+        if (!x) continue;
+        expect(x.gapNc).toBeCloseTo(x.gap - x.se, 9);
+        expect(x.verdict).toBe(x.gapNc > g0.tol ? 'MISTAKE' : 'CORRECT');
+        expect(x.se).toBeGreaterThanOrEqual(0);
+        expect(g1.nc[m].gapNc).toBeLessThanOrEqual(x.gapNc + 1e-9);
+        seen++;
+      }
+      // the one-street gap is the audit's own cost
+      expect(g0.nc.one.gap).toBeCloseTo(g0.cost, 9);
+    }
+    expect(seen).toBeGreaterThan(5);
+  });
+  it('the realisation SE is the ratio estimator SE of the fit', () => {
+    const s = (num: number, den: number) => ({
+      key: 'plo5|flop|bet|ip|hu',
+      pool: 'flop|bet',
+      num,
+      den,
+    });
+    const t = fitRealisation([s(10, 10), s(0, 10), s(10, 10), s(0, 10)], () => 1);
+    // R = 20 / 40 = .5; residuals +5, -5, +5, -5; sqrt(4 / 3 * 100) / 40
+    expect(t.pooled['flop|bet'].se).toBeCloseTo(Math.sqrt((100 * 4) / 3) / 40, 4);
+  });
+  it('every report starts by saying a class total is not chips lost', () => {
+    const out = buildAudit(rows, { tables, opts: FAST });
+    expect(markdownTables(out.summary).startsWith(`> ${CLASS_TOTALS_NOTE}`)).toBe(true);
+    expect(CLASS_TOTALS_NOTE).toMatch(/NOT chips lost/);
   });
 });

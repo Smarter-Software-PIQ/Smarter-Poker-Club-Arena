@@ -212,6 +212,25 @@ export function runAudit(
                   options2: g.two.options.map((o) => `${o.a}:${o.ev.toFixed(2)}`).join(' '),
                 }
               : {}),
+            // the noise-corrected gap (grade.mjs `nc`), after every shipped column
+            ...(g.nc
+              ? {
+                  verdict_nc: g.nc.one.verdict,
+                  gap_nc_bb: g.nc.one.gapNc,
+                  gap_se_bb: g.nc.one.se,
+                  mtype_nc: g.nc.one.mtype ?? '',
+                  mclass_nc: g.nc.one.mclass ?? '',
+                  ...(g.nc.two
+                    ? {
+                        verdict2_nc: g.nc.two.verdict,
+                        gap2_nc_bb: g.nc.two.gapNc,
+                        gap2_se_bb: g.nc.two.se,
+                        mtype2_nc: g.nc.two.mtype ?? '',
+                        mclass2_nc: g.nc.two.mclass ?? '',
+                      }
+                    : {}),
+                }
+              : {}),
           });
           hr.tierA++;
           if (g.verdict === 'MISTAKE') {
