@@ -252,7 +252,7 @@ export function omahaReraisedFlopFoldRule(
     )
       return decision;
     const game = String(gs.gameVariant ?? '').toLowerCase() === 'plo5' ? 'plo5' : 'plo4';
-    let peopleCell: { share: number | null; n: number } | null = null;
+    const peopleCell: { v: { share: number | null; n: number } | null } = { v: null };
     const answer = omahaFlopFacingBetEvAnswer(player, gs, {
       mind: ctx.mind,
       telemetry: ctx.telemetry,
@@ -281,7 +281,7 @@ export function omahaReraisedFlopFoldRule(
           final: spot.final,
           record,
         });
-        peopleCell = priced ? { share: priced.people, n: priced.peopleN } : null;
+        peopleCell.v = priced ? { share: priced.people, n: priced.peopleN } : null;
         return priced ? priced.share : null;
       },
     });
@@ -308,8 +308,8 @@ export function omahaReraisedFlopFoldRule(
       bluffShare: verdict.bluffShare,
       samples: verdict.samples,
       fitN: fitCell?.n ?? 0,
-      peopleShare: peopleCell?.share ?? null,
-      peopleN: peopleCell?.n ?? 0,
+      peopleShare: peopleCell.v?.share ?? null,
+      peopleN: peopleCell.v?.n ?? 0,
     });
     if (!(verdict.ev > se)) {
       if (ctx.telemetry) noteFire('omaha_reraised_flop_fold_priced_inside_error');
