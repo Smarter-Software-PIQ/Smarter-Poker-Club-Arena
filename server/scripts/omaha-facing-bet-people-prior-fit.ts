@@ -374,7 +374,11 @@ for (const f of files) {
         };
       } else if (tpr && st === 'turn' && a.seat !== tpr.seat) {
         if (act === 'call') tpr.called = true;
-        else if (act === 'raise') tpr = { ...tpr, called: false, allIn: true }; // void: not a called bet
+        else if (act === 'raise') {
+          // void: not a called bet
+          tpr.called = false;
+          tpr.allIn = true;
+        }
       } else if (tpr && st === 'river') {
         if (a.seat === tpr.seat) {
           tpr.river = true;

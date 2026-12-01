@@ -1366,7 +1366,7 @@
       "releaseDefault": "off",
       "source": "declared",
       "keys": [],
-      "prefixes": ["omaha_turn_pot_prior_call"],
+      "prefixes": ["omaha_turn_pot_"],
       "unlessOn": []
     },
     "omahaMultiwayCallNeedsNutShare": {
