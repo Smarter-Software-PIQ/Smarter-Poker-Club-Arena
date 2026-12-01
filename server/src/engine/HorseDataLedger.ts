@@ -6579,6 +6579,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_reraised_flop_fold_priced_inside_error',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaReraisedFlopFoldPriced)',
+    "a re-raised-pot flop fold was priced as a call, but the call's edge was inside the standard error of what it reads (people cell n, realization fit n, equity sample): the fold stands (omahaReraisedFlopFoldIsPriced v2)",
+    'V94'
+  ),
+  receipt(
     'omaha_reraised_flop_fold_priced_fold',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaReraisedFlopFoldPriced)',
     "a re-raised-pot flop fold was priced against people's re-raised flop wagers and the verdict folded: the fold stands (omahaReraisedFlopFoldIsPriced)",
