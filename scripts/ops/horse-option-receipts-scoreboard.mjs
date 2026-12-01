@@ -204,12 +204,17 @@ export function readAll(o, q) {
 
 /** The report of one run from its rows (no I/O). */
 export function buildBoard(o, rows, { actedFor = (x) => actedReceiptsFor(x) } = {}) {
-  const hands = rows.handRows.map(handOf).filter(Boolean);
+  // saved rows (--from-json) may cover a wider span than this run's window: read only [since, until)
+  const inWindow = (r) => {
+    const t = Date.parse(String(r.created_at).replace(' ', 'T').replace(/\+00$/, 'Z'));
+    return t >= o.since && t < o.until;
+  };
+  const hands = rows.handRows.filter(inWindow).map(handOf).filter(Boolean);
   const handsById = new Map(hands.map((h) => [h.id, h]));
   const picks = pickupsOf(rows);
   const options = optionBoard({
     picks,
-    receiptRows: rows.receiptRows,
+    receiptRows: rows.receiptRows.filter(inWindow),
     handsById,
     counterRows: rows.counterRows,
     actedFor,

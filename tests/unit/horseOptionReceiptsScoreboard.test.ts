@@ -410,5 +410,48 @@ describe('the run', () => {
       )
     ).toBe(0);
     expect(ids[0]).toContain(`${EXPLOIT_MIN_HANDS} hands: ${uuid(0)}`);
+    // saved rows re-read for a narrower window count only the hands inside it
+    const saved = `${process.env.TMPDIR ?? '/tmp'}/receipts-board-${process.pid}.json`;
+    expect(
+      runBoard(
+        [
+          '--since',
+          '2026-11-29T00:00:00Z',
+          '--until',
+          '2026-12-01T00:00:00Z',
+          '--save-json',
+          saved,
+        ],
+        {
+          query,
+          stdout: () => {},
+          stderr: () => {},
+          actedFor: acted,
+        }
+      )
+    ).toBe(1);
+    const narrow: string[] = [];
+    // the first 100 hands only (10:00Z .. 11:40Z): 100 hands, no person reaches 500
+    expect(
+      runBoard(
+        [
+          '--since',
+          '2026-11-30T10:00:00Z',
+          '--until',
+          '2026-11-30T11:40:00Z',
+          '--from-json',
+          saved,
+        ],
+        {
+          stdout: (s: string) => narrow.push(s),
+          stderr: () => {},
+          actedFor: acted,
+        }
+      )
+    ).toBe(1);
+    expect(narrow.join('\n')).toContain(
+      'Hands read (cash, a person dealt in, PLO4/PLO5/NLH, no bomb pot or run-it-twice): 100.'
+    );
+    expect(narrow.join('\n')).not.toContain(`person ${P.slice(0, 8)} PLO5`);
   });
 });
