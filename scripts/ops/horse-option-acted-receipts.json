@@ -1543,7 +1543,7 @@
       "releaseDefault": "off",
       "source": "declared",
       "keys": [],
-      "prefixes": ["omaha_raised_own_bet_record_call"],
+      "prefixes": ["omaha_raised_own_bet_record_"],
       "unlessOn": []
     },
     "omahaBarrelPlanRollIsPriced": {

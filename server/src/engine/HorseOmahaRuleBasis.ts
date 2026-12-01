@@ -1133,6 +1133,33 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'input',
     'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
   ),
+  omaha_raised_own_bet_record_fold: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      'the fold stands where the verdict does not call with q read at the narrow side of his record (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
+  omaha_raised_own_bet_record_own_read: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "the call read the raiser's own lifetime raise record (n > 0) over people's cell (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
+  omaha_raised_own_bet_record_indifference_bound: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "q priced at the call's bluff-catcher indifference share paid / (paid + winnable), below his record's q (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
   omaha_raised_own_bet_record_call: {
     kind: 'priced',
     range:
