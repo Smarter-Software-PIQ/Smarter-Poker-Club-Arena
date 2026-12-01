@@ -174,6 +174,7 @@ import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
 import { omahaTripsBoardBoatRule } from './HorseOmahaTripsBoardBoat.js';
 import { omahaFlopRaisePricedRule } from './HorseOmahaFlopRaisePriced.js';
+import { omahaThinValueVerdictOf } from './HorseOmahaThinValueContinuingRange.js';
 import {
   omahaRiverBetFoldRecordCurve,
   type OmahaRiverBetAnswerPoint,
@@ -4253,6 +4254,15 @@ export interface HorseDecideOpts {
    * (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).
    */
   omahaBarrelPlanRollIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-12 worker VALUE2 2026-12-01 (default off, read `=== true`): PLO4/PLO5 cash in the priced scope,
+   * heads-up, the flop or the turn, nothing to call, where the V7 thin-value roll (thinFreq) and its size roll would be
+   * drawn: no roll; the check and every legal size are priced on people's measured answer to a Horse's first wager
+   * (his own record -> people -> equilibrium) and the Horse's equity against the holdings that continue, and a bet is
+   * made only on an edge over the check larger than the error of the cells it reads
+   * (HorseOmahaThinValueContinuingRange.ts).
+   */
+  omahaThinValueBetIsPricedOnContinuingRange?: boolean;
   /**
    * EMERG lane STAB-DEFENCE-5 2026-11-21 (default off, read `=== true`): the two river bet rules above price the
    * opponent's answer with the population curve moved by his own lifetime PUBLIC fold record at a river's first
@@ -31781,6 +31791,48 @@ export class HorseLogic {
             : isRiver && useHR && exploit.valueThinMod <= 1.05 && equity < 0.62 + mw
               ? 0.25
               : 0.65;
+        // omahaThinValueBetIsPricedOnContinuingRange (PLO-OWNER lead-12 VALUE2 2026-12-01, default off): heads-up flop and
+        // turn in the priced scope, the roll and its size roll give way to the price (HorseOmahaThinValueContinuingRange.ts).
+        const thinPriced =
+          opts.omahaThinValueBetIsPricedOnContinuingRange === true &&
+          !isRiver &&
+          (street === 'flop' || street === 'turn') &&
+          oppCount === 1 &&
+          opponents.length === 1 &&
+          omahaPricedInScope(player, gs, opts)
+            ? omahaThinValueVerdictOf(player, gs, {
+                street: street === 'turn' ? 'turn' : 'flop',
+                pot,
+                stack: Math.min(
+                  stack,
+                  Math.max(
+                    0,
+                    (isFinite(opponents[0].stack) ? opponents[0].stack : 0) +
+                      (isFinite(opponents[0].bet) ? opponents[0].bet : 0)
+                  )
+                ),
+                maxFrac: vi.isPotLimit ? 1 : Infinity,
+                opponentId: opponents[0].user_id,
+                inPosition: ip,
+                readHud: useMind,
+              })
+            : null;
+        if (thinPriced) {
+          if (tele15)
+            noteFire(`omaha_thin_value_priced_${thinPriced.pick.frac > 0 ? 'bet' : 'check'}`);
+          if (thinPriced.pick.frac > 0)
+            return this.betSize(
+              planHandKey,
+              pot,
+              thinPriced.pick.frac,
+              player,
+              gs,
+              vi,
+              { ...params, sizingMultiplier: 1 },
+              false
+            );
+          return { action: 'check', thinkTime: 0 };
+        }
         if (vulnerable || fastRandom() < thinFreq) {
           const rawThinFrac = (sizeBase + fastRandom() * 0.12) * ploDamp * exploitValueSize;
           const thinFrac =
