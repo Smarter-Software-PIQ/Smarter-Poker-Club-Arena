@@ -187,6 +187,30 @@ export function buildSwitchSetSql({ option, targetState, changedBy, note }) {
   return `SELECT public.fn_ca_horse_option_switch_set(${sqlLiteral(safeOpt)}, ${sqlLiteral(safeState)}, ${sqlLiteral(safeActor)}, ${sqlLiteral(safeNote)}) AS result;`;
 }
 
+/**
+ * The authority check the database makes before an on / on_shadow write (20261201101524,
+ * fn_ca_horse_option_switch_record_authority): the WHOLE authority file is handed over as its exact bytes
+ * (base64, so no quoting can change one byte), the database computes its sha256 itself and refuses unless the
+ * status paragraph states "Evidence MET". The path must be the option's own file.
+ */
+export function authorityDocPathOf(option) {
+  return `docs/horse-option-authority.d/${assertSafeOptionName(option)}.md`;
+}
+export function buildRecordAuthoritySql({ option, path, bytes, changedBy }) {
+  const safeOpt = assertSafeOptionName(option);
+  const safeActor = assertSafeActor(changedBy);
+  const want = authorityDocPathOf(safeOpt);
+  const norm = String(path ?? '').replace(/^\.\//, '');
+  if (norm !== want) {
+    throw new Error(`the authority file of ${safeOpt} is ${want} (got ${String(path)})`);
+  }
+  if (!bytes || typeof bytes.length !== 'number' || bytes.length === 0) {
+    throw new Error(`the authority file ${want} is empty or unreadable`);
+  }
+  const b64 = Buffer.from(bytes).toString('base64');
+  return `SELECT public.fn_ca_horse_option_switch_record_authority(${sqlLiteral(safeOpt)}, ${sqlLiteral(want)}, convert_from(decode(${sqlLiteral(b64)}, 'base64'), 'UTF8'), ${sqlLiteral(safeActor)}) AS result;`;
+}
+
 export function buildReadbackSql(option) {
   const safeOpt = assertSafeOptionName(option);
   return `SELECT s.option, s.state, s.updated_by, s.updated_at, s.note, (SELECT max(a.id) FROM public.ca_horse_style_switch_audit a WHERE a.option = s.option) AS latest_audit_id FROM public.ca_horse_style_switch s WHERE s.option = ${sqlLiteral(safeOpt)};`;

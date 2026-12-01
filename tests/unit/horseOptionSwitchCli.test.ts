@@ -10,6 +10,7 @@ import {
   buildPickupTelemetrySql,
   buildRegistryRefusalSql,
   buildSwitchNote,
+  buildRecordAuthoritySql,
   buildSwitchSetSql,
   checkAuditSpacing,
   checkHardForbiddenOption,
@@ -1372,5 +1373,40 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
         'SHADOW_WOULD_DISABLE_LIVE_ON_ROW'
       );
     });
+  });
+});
+
+describe('buildRecordAuthoritySql (20261201101524): the database reads the authority file itself', () => {
+  it('hands over the exact bytes of the option own file and nothing else', () => {
+    const bytes = Buffer.from("# x\n\nIt's **Evidence MET**.\n");
+    const sql = buildRecordAuthoritySql({
+      option: 'omahaAcesFoldReraisesWhenCommitted',
+      path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+      bytes,
+      changedBy: 'PLO-OWNER lead-12',
+    });
+    expect(sql).toBe(
+      `SELECT public.fn_ca_horse_option_switch_record_authority('omahaAcesFoldReraisesWhenCommitted', 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md', convert_from(decode('${bytes.toString('base64')}', 'base64'), 'UTF8'), 'PLO-OWNER lead-12') AS result;`
+    );
+  });
+  it('refuses another path and an empty file', () => {
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/other.md',
+        bytes: Buffer.from('x'),
+        changedBy: 'a',
+      })
+    ).toThrow(
+      /authority file of omahaAcesFoldReraisesWhenCommitted is docs\/horse-option-authority.d/
+    );
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+        bytes: Buffer.alloc(0),
+        changedBy: 'a',
+      })
+    ).toThrow(/empty or unreadable/);
   });
 });
