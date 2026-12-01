@@ -1257,6 +1257,13 @@
         "omahaFlopRealizationIsPriced"
       ]
     },
+    "omahaReraisedFlopFoldIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_reraised_flop_fold_priced"],
+      "unlessOn": []
+    },
     "omahaFlopFacingBetEquityIsPeoplePriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1526,6 +1533,13 @@
       "unlessOn": []
     },
     "omahaFlopTurnBluffRollIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_bluff_roll_priced_"],
+      "unlessOn": []
+    },
+    "omahaBarrelPlanRollIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
       "keys": [],

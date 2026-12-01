@@ -198,6 +198,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop']),
   }),
+  omahaReraisedFlopFoldIsPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop']),
+  }),
   // lead-11 lane l11-river 2026-11-29: the heads-up single-raised turn value bet priced beside the check (turn only)
   omahaStrongHandCheckIsPriced: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -318,6 +322,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['river']),
   }),
   omahaFlopTurnBluffRollIsPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn']),
+  }),
+  // PLO-OWNER lead-12 lane random 2026-12-01: the persona and plan rolls (nothing to call, flop/turn)
+  omahaBarrelPlanRollIsPriced: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn']),
   }),

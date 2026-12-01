@@ -296,6 +296,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
+  omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetFieldIsJoint: {
@@ -419,6 +420,15 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     realization: "the V38 EV engine's fold model for every bet size",
     price:
       'no heads-up flop or turn bluff is drawn by a fixed frequency or a persona dial: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaBarrelPlanRollIsPriced: {
+    kind: 'priced',
+    range:
+      'no new range: the persona and plan rolls do not happen; the V38 EV engine prices the spot',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization: "the V38 EV engine's fold model for every bet size",
+    price:
+      'no heads-up flop or turn bet or give-up check is drawn by a persona dial or a barrel-plan roll: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
   },
   omahaFourWayPlusRiverBluffIsPricedOnBlockers: {
     kind: 'priced',
@@ -1064,6 +1074,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
   omaha_flop_people_priced_equity_call: FACING_BET_EV,
+  omaha_reraised_flop_fold_priced_call: FACING_BET_EV,
+  omaha_reraised_flop_fold_priced_fold: FACING_BET_EV,
   omaha_flop_call_tree_call: FACING_BET_EV,
   omaha_flop_call_tree_fold: FACING_BET_EV,
   omaha_flop_call_tree_changed: FACING_BET_EV,
@@ -1110,6 +1122,14 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'input',
     'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
   ),
+  omaha_bluff_roll_priced_scare_blocker_plan: {
+    kind: 'priced',
+    range: 'no new range: the V38 EV engine prices the turn bet against the check',
+    equity: "the Horse's equity, realized by street and position, in the V38 EV engine",
+    realization:
+      "the V38 EV engine's fold model, the scare-card blocker read applied without regard to the drawn barrel plan",
+    price: 'the turn bet only where its EV beats the check (omahaBarrelPlanRollIsPriced)',
+  },
   omaha_flop_raise_priced_resized: {
     kind: 'priced',
     range: "the bettor's measured flop range by line and size (his shown record shrunk toward it)",

@@ -80,6 +80,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the people-priced flop facing-bet equity (2026-11-28): one scope check and a scan of the flop actions on the
   // number the priced flop pressure cap has already computed
   omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
+  // the re-raised flop fold price (2026-12-01): one flop verdict, only on a re-raised-pot flop fold
+  omahaReraisedFlopFoldIsPriced: 'engine/anOmahaReraisedFlopFoldPriceIsFast.law.test.ts',
   // the turn range protection (2026-11-29, lane l11-river): one card-impact turn read with two amounts' worth of
   // closed-form river terms, only where the final turn answer is a heads-up single-raised bet with nothing to call
   omahaStrongHandCheckIsPriced: 'engine/anOmahaStrongHandCheckRangeIsFast.law.test.ts',
@@ -110,6 +112,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // priced decision downstream already runs
   omahaRiverBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   omahaFlopTurnBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
+  // 2026-12-01 lane random: the same scope check at the persona and plan sites
+  omahaBarrelPlanRollIsPriced: 'engine/anOmahaBarrelPlanRollIsPricedIsFast.law.test.ts',
   // the river math leg (2026-11-29): one more pass over the size rows the river opening price already computed
   omahaRiverBluffIsPricedOnPeopleFolds: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   // V38's people-measured fold model (2026-11-29): one cell lookup and one product per priced bet size

@@ -690,7 +690,7 @@ ssh() { echo "ssh $*" >> "$CALLS"; cat > /dev/null; }
       const ids = backup.jobs.refresh.steps.map((s: any) => s.id ?? s.name);
       expect(ids.indexOf('late_priority')).toBe(ids.length - 1);
       expect(backup.jobs.refresh.outputs.deferred).toBe(
-        "${{ (steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}"
+        "${{ (steps.dedupe.outputs.deferred == '1' || steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}"
       );
       expect(backup.jobs.certify.if).toContain("needs.refresh.outputs.deferred != '1'");
     });
@@ -2754,6 +2754,24 @@ sys.exit(1)
 `,
           { mode: 0o755 }
         );
+        // The runner's fallback lookup is part of this isolated shell fixture.
+        // Represent unavailable health explicitly; never contact a serving engine.
+        writeFileSync(
+          resolve(binDir, 'curl'),
+          `#!/usr/bin/env bash
+set -eu
+if [ "$#" -eq 6 ] &&
+   [ "$1" = -fsS ] && [ "$2" = --max-time ] && [ "$3" = 10 ] &&
+   [ "$4" = -H ] && [ "$5" = 'Cache-Control: no-cache' ] &&
+   [ "$6" = 'https://engine.smarter.poker/health' ]; then
+  printf '%s\\n' FIXTURE_ENGINE_HEALTH_UNAVAILABLE >> "$CALLS"
+  exit 7
+fi
+printf '%s\\n' UNEXPECTED_CURL >> "$CALLS"
+exit 97
+`,
+          { mode: 0o755 }
+        );
         const realStepDown = resolve(
           __dirname,
           '..',
@@ -2858,9 +2876,14 @@ gh() {
             },
             repo.dir
           );
+          const recordedCalls = existsSync(calls) ? readFileSync(calls, 'utf8') : '';
+          // The workflow may tolerate an unavailable read, but a new request must
+          // fail this fixture even if the production shell tolerates its exit code.
+          expect(recordedCalls).not.toContain('UNEXPECTED_CURL');
+          expect(recordedCalls.match(/^FIXTURE_ENGINE_HEALTH_UNAVAILABLE$/gm)).toHaveLength(1);
           return {
             ...result,
-            calls: existsSync(calls) ? readFileSync(calls, 'utf8') : '',
+            calls: recordedCalls,
             summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '',
           };
         } finally {
@@ -3759,7 +3782,10 @@ git() { echo "2026-11-22T10:15:00Z"; }
     );
     expect(certify.run).toContain('database_refresh_failed');
     expect(backup.jobs.certify.steps.find((s: any) => s.id === 'certify').run).toContain(
-      'standby-engine certify $SHA 900'
+      'SOAK_SECONDS=900'
+    );
+    expect(backup.jobs.certify.steps.find((s: any) => s.id === 'certify').run).toContain(
+      'standby-engine certify $SHA \\"${SOAK_SECONDS:-900}\\"'
     );
   });
 });
