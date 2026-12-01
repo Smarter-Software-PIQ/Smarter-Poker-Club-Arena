@@ -1,6 +1,6 @@
 # omahaRiverBluffIsPricedOnPeopleFolds: Authority For The Live Switch
 
-**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261129205843_horse_option_register_bluff_roll_is_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaRiverBluffIsPricedOnPeopleFolds`.
+**State: SHADOW since audit #244, 2026-12-01T08:08:30Z.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261129205843_horse_option_register_bluff_roll_is_priced`; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaRiverBluffIsPricedOnPeopleFolds`.
 
 **Evidence MET for PLO4 and PLO5 (2026-11-29): memory-on real-node replay alone and with `omahaRiverBluffRollIsPriced` (below); the fixed-harness cards were run for the pair (below), not for this option alone. It is the first of the pair to switch (shadow, then on), `omahaRiverBluffRollIsPriced` after it.** This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 

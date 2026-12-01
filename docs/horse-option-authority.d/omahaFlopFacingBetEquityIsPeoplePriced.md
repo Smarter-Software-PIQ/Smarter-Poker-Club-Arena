@@ -1,6 +1,6 @@
 # omahaFlopFacingBetEquityIsPeoplePriced: Authority For The Live Switch
 
-**State: OFF** (registered by migration `20261128123653_horse_option_register_flop_facing_bet_equity_is_people_price`, no switch row in production; default OFF, read `=== true`; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaFlopFacingBetEquityIsPeoplePriced`, compiled scope 0 = PLO4 and PLO5).
+**State: LIVE ON since audit #231, 2026-11-28T23:34:39Z.** Registered by migration `20261128123653_horse_option_register_flop_facing_bet_equity_is_people_price`; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaFlopFacingBetEquityIsPeoplePriced` (runtime settings v19, 2026-11-29T22:16Z, published scope 0 = PLO4 and PLO5).
 
 **Evidence MET for PLO5 (2026-11-28) and for PLO4 (re-graded 2026-11-29, see "PLO4 Re-Grade" below).** Published scope at the time of writing: `horse.omahaGameScope.omahaFlopFacingBetEquityIsPeoplePriced` = 5 (PLO5 only). PLO4 is cleared for the scope to be widened to 0 (PLO4 and PLO5) by a runtime-settings publish; no code change is needed. A switch-on before that publish acts in PLO5 only. This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 
