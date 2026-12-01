@@ -62,7 +62,7 @@ describe('LAW: repository code imports only from inside its own checkout', () =>
   it('finds the import that graded another lane (absolute path), and accepts in-repo, package and engine-image imports', () => {
     const replay = [
       "import { HorseLogic } from '/Volumes/SmarterWork/agent-work/shared-capacity/x/wt-l10-plx/server/src/engine/HorseLogic.ts';",
-      "const m = await import('/Users/someone/Documents/club-arena/server/src/engine/HorseMind.ts');",
+      "const m = await import('/opt/another-checkout/server/src/engine/HorseMind.ts');",
       "import { a } from '../../../../../outside/thing.mjs';",
       "import { b } from 'file:///tmp/other.mjs';",
       "import { c } from './HorseLogic.js';",
@@ -83,7 +83,7 @@ describe('LAW: repository code imports only from inside its own checkout', () =>
       ['./HorseLogic.js', null],
       ['../../../../scripts/ci/horse-tournament-predicate-proof.mjs', null],
       ['vitest', null],
-      ['/Users/someone/Documents/club-arena/server/src/engine/HorseMind.ts', 'absolute path'],
+      ['/opt/another-checkout/server/src/engine/HorseMind.ts', 'absolute path'],
       ['/app/dist/services/horseDecisionJournal/store.js', null],
     ]);
   });
