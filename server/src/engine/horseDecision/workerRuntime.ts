@@ -4243,7 +4243,8 @@ export class HorseDecisionWorkerRuntime {
       .finally(() => {
         this.ownRecordFlushing = false;
         if (this.ownRecordQueue.length >= OWN_RECORD_APPEND_MAX) this.flushOwnRecordRows();
-      });
+      })
+      .catch(() => this.deps.noteFeature('own_record_write_failed_seen'));
   }
 
   /**
