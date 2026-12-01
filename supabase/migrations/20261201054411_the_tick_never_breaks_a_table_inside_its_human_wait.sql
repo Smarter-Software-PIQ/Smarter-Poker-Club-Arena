@@ -1,4 +1,4 @@
--- @live-proof: (SELECT to_regprocedure('public.fn_cash_table_holds_its_human(uuid,timestamptz)') IS NOT NULL AND position('AND NOT public.fn_cash_table_holds_its_human(c.id, v_now)' IN pg_get_functiondef('public.fn_cash_cluster_tick_uncapped(uuid,integer)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE'))
+-- @live-proof: (SELECT to_regprocedure('public.fn_cash_table_holds_its_human(uuid,timestamptz)') IS NOT NULL AND position('AND NOT public.fn_cash_table_holds_its_human(c.id, v_now)' IN pg_get_functiondef('public.fn_cash_cluster_tick_uncapped(uuid,integer)'::regprocedure)) > 0 AND position('AND public.fn_cash_table_holds_its_human(tb.id, v_now);' IN pg_get_functiondef('public.fn_cash_cluster_tick_uncapped(uuid,integer)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_cash_table_holds_its_human(uuid,timestamptz)', 'EXECUTE'))
 -- 20261201054411_the_tick_never_breaks_a_table_inside_its_human_wait.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
@@ -33,7 +33,9 @@
 --    person is seated at the table, or its last person left less than
 --    fn_cash_human_departure_dwell(table) ago (tables.last_human_seen_at,
 --    stamped at every human seat event).
--- 2. The tick's break candidate excludes every table that holds its human.
+-- 2. The tick's break candidate excludes every table that holds its human,
+--    and a break notice (break_eligible_since) armed on such a table before
+--    its person sat is cleared, so it never breaks without a fresh notice.
 --    Nothing else in the tick changes: the front table, the Classic rule, the
 --    strict fit, the 60 second / 5 minute window and the order of the others.
 --    A protected table is simply never the candidate; once its wait has run
@@ -80,7 +82,13 @@ DECLARE
    WHERE c.id IS DISTINCT FROM v_front AND c.lifecycle = 'live'
      AND (NOT v_classic OR (c.seated = 0 AND c.reserved = 0))
 $a$;
-  repl constant text := $r$  SELECT * INTO v_candidate FROM unnest(v_census) c
+  repl constant text := $r$  -- A TABLE THAT HOLDS ITS HUMAN CARRIES NO BREAK NOTICE (20261201054411):
+  -- a notice armed before a person sat is cleared, so the table gets a full
+  -- 60 second / 5 minute notice of its own once its wait has run.
+  UPDATE public.tables tb SET break_eligible_since = NULL
+   WHERE tb.cluster_id = g.id AND tb.break_eligible_since IS NOT NULL
+     AND public.fn_cash_table_holds_its_human(tb.id, v_now);
+  SELECT * INTO v_candidate FROM unnest(v_census) c
    WHERE c.id IS DISTINCT FROM v_front AND c.lifecycle = 'live'
      AND (NOT v_classic OR (c.seated = 0 AND c.reserved = 0))
      -- A TABLE NEVER BREAKS INSIDE ITS HUMAN WAIT (20261201054411): not while

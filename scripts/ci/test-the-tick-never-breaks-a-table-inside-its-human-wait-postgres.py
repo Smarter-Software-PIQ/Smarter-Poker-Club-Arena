@@ -65,7 +65,7 @@ CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_horse boolean);
 CREATE TABLE public.tables(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), cluster_id uuid, role text, main_index integer,
   lifecycle text DEFAULT 'live', status text DEFAULT 'running', max_players integer DEFAULT 6,
-  last_human_seen_at timestamptz, created_at timestamptz DEFAULT clock_timestamp());
+  last_human_seen_at timestamptz, break_eligible_since timestamptz, created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE public.table_seats(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), table_id uuid, user_id uuid, left_at timestamptz);
 CREATE TYPE public.cash_cluster_census_row AS (
@@ -116,9 +116,10 @@ def fixture(block):
     return (
         "CREATE OR REPLACE FUNCTION public.fn_cash_cluster_tick_uncapped(p_game_id uuid, p_eligible_horses integer DEFAULT 0)\n"
         " RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'pg_temp'\n"
-        "AS $function$\nDECLARE\n  v_candidate record;\n  v_census public.cash_cluster_census_row[];\n"
+        "AS $function$\nDECLARE\n  g record;\n  v_candidate record;\n  v_census public.cash_cluster_census_row[];\n"
         "  v_front uuid;\n  v_classic boolean := false;\n  v_now timestamptz := clock_timestamp();\nBEGIN\n"
         "  SELECT b.front, b.classic, b.now_at INTO v_front, v_classic, v_now FROM public.proof_board b WHERE b.game = p_game_id;\n"
+        "  SELECT b.game AS id INTO g FROM public.proof_board b WHERE b.game = p_game_id;\n"
         "  v_census := public.fn_proof_census(p_game_id);\n"
         + block +
         "   ORDER BY (c.seated = 0) DESC, (c.role = 'feeder') DESC, c.main_index DESC NULLS FIRST, c.created_at DESC LIMIT 1;\n"
@@ -234,6 +235,19 @@ try:
     check(pick(g) == empty_classic, 'the Classic rule is unchanged: only an empty table may be picked')
     q(f"UPDATE tables SET last_human_seen_at = (SELECT now_at FROM proof_board WHERE game = '{g}') - interval '1 minute' WHERE id = '{empty_classic}';")
     check(pick(g) is None, 'a Classic empty table inside its wait is not picked either')
+
+    g = board()
+    armed = table(g)
+    q(f"UPDATE tables SET break_eligible_since = clock_timestamp() - interval '10 minutes' WHERE id = '{armed}';")
+    stays = table(g, seats=2)
+    q(f"UPDATE tables SET break_eligible_since = clock_timestamp() - interval '10 minutes' WHERE id = '{stays}';")
+    h = q("INSERT INTO profiles VALUES (gen_random_uuid(), false) RETURNING id;")
+    q(f"INSERT INTO table_seats(table_id, user_id) VALUES ('{armed}', '{h}');")
+    pick(g)
+    check(q(f"SELECT break_eligible_since IS NULL FROM tables WHERE id = '{armed}';") == 't',
+          'a break notice armed before a person sat is cleared: no break without a fresh notice')
+    check(q(f"SELECT break_eligible_since IS NOT NULL FROM tables WHERE id = '{stays}';") == 't',
+          "a Horse-only table's notice is left alone")
 
     g = board()
     q(f"UPDATE tables SET last_human_seen_at = NULL WHERE cluster_id = '{g}';")

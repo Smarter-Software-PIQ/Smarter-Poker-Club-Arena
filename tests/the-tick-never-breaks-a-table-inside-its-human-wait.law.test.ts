@@ -46,6 +46,13 @@ describe('the cluster tick never breaks a table inside its human wait', () => {
     expect(CANDIDATE).toContain('AND NOT public.fn_cash_table_holds_its_human(c.id, v_now)');
   });
 
+  it('clears a break notice armed before a person sat, ahead of picking the candidate', () => {
+    const clear = CANDIDATE.indexOf('UPDATE public.tables tb SET break_eligible_since = NULL');
+    expect(clear).toBeGreaterThan(-1);
+    expect(CANDIDATE).toContain('AND public.fn_cash_table_holds_its_human(tb.id, v_now);');
+    expect(clear).toBeLessThan(CANDIDATE.indexOf('SELECT * INTO v_candidate'));
+  });
+
   it('a seated person holds the table, and a Horse does not', () => {
     expect(FN).toContain('ts.table_id = p_table_id AND ts.left_at IS NULL');
     expect(FN).toContain('AND NOT coalesce(p.is_horse, false)');

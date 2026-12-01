@@ -14,8 +14,8 @@ Dan, 2026-11-29: "A TABLE JUST BROKE LITERALLY WITHIN 5 HANDS OF THE HUMAN GOING
 ## Change (20261201054411)
 
 - `fn_cash_table_holds_its_human(table, now)` holds the rule in one place: a person is seated, or the table's last person left less than `fn_cash_human_departure_dwell(table)` ago.
-- The tick's break candidate excludes every table that holds its human. Nothing else in the tick changes. The replaced block is matched by md5 and must appear exactly once, so a drifted tick fails closed.
+- The tick's break candidate excludes every table that holds its human, and a break notice (`break_eligible_since`) armed on such a table before its person sat is cleared each pass. Without that, the table would break the instant its wait ran out, with no 60 second / 5 minute notice of its own. Nothing else in the tick changes. The replaced block is matched by md5 and must appear exactly once, so a drifted tick fails closed.
 
 ## Why it broke, and the hardening
 
-The Nov 29 fix guarded the closers that had been seen breaking tables and assumed that was all of them. Every closing path now reads the same wait, through `fn_cash_human_departure_dwell`. `scripts/ci/test-the-tick-never-breaks-a-table-inside-its-human-wait-postgres.py` (27 checks, chained into `test-hourly-cash-caps-postgres.py`) proves red before, green after, both edges of the wait, seated person and seated Horse, and drift and replay failing closed. `tests/the-tick-never-breaks-a-table-inside-its-human-wait.law.test.ts` fails the build if the guard is removed.
+The Nov 29 fix guarded the closers that had been seen breaking tables and assumed that was all of them. Every closing path now reads the same wait, through `fn_cash_human_departure_dwell`. `scripts/ci/test-the-tick-never-breaks-a-table-inside-its-human-wait-postgres.py` (29 checks, chained into `test-hourly-cash-caps-postgres.py`) proves red before, green after, both edges of the wait, seated person and seated Horse, and drift and replay failing closed. `tests/the-tick-never-breaks-a-table-inside-its-human-wait.law.test.ts` fails the build if the guard is removed.
