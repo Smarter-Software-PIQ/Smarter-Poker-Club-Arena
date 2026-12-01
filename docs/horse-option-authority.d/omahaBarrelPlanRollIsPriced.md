@@ -1,6 +1,6 @@
 # omahaBarrelPlanRollIsPriced: Authority For The Live Switch
 
-**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261201095124_horse_option_register_barrel_plan_roll_is_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaBarrelPlanRollIsPriced`.
+**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261201102410_horse_option_register_barrel_plan_roll_is_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaBarrelPlanRollIsPriced`.
 
 **Evidence NOT MET (2026-12-01, grading in progress).** The bars are written in `plo-lead7-01TLQer8/l12-random/BUILD.md` before any grade; this file records the results as they are read. Do not switch it on while this line says NOT MET.
 

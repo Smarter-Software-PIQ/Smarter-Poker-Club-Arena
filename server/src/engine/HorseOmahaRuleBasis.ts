@@ -421,16 +421,6 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'no heads-up flop or turn bet or give-up check is drawn by a persona dial or a barrel-plan roll: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
   },
-  omahaFlopDrawRaiseRollIsPriced: {
-    kind: 'priced',
-    range:
-      "the bettor's flop range: his value region plus the people-only measured non-value share for the size and line, moved by his own shown flop record",
-    equity: "the Horse's two-card-runout equity against each strength bin of the unseen holdings",
-    realization:
-      'the flop realization by position (1 when the raise is all in); his fold share to each raise size at equilibrium',
-    price:
-      'the semi-bluff raise is made only where the best raise beats the best of the call and the fold by more than the equity error; else the chain answers the bet',
-  },
   omahaFourWayPlusRiverBluffIsPricedOnBlockers: {
     kind: 'priced',
     range:

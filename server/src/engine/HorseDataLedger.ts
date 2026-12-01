@@ -1661,65 +1661,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
-    'omahaFlopDrawRaiseRollIsPriced',
-    'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop facing a wager; default off (read === true). The three semi-bluff raise rolls (the flop/turn raise table, the generic / V53 semi-bluff raise, the V86 nut combo-draw pump) do not decide: the raise is made only where the flop raise price (the bettor range from his record and people, the Horse equity against it, equilibrium fold shares, realization and rake) puts the best raise above the best of the call and the fold by more than the equity error. The owner bar on draw raises runs after it (HorseOmahaFlopDrawRaiseRoll.ts).',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_ft_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the flop/turn raise table (HorseFlopTurnBluffRange) roll would have decided: the flop raise price put the best raise above the call and the fold by more than its error: the site raised at the priced size (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_ft_no_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the flop/turn raise table (HorseFlopTurnBluffRange) roll would have decided: the flop raise price did not put a raise above the call and the fold by more than its error: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_ft_unpriced',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the flop/turn raise table (HorseFlopTurnBluffRange) roll would have decided: no flop raise price could be made: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_semibluff_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the generic / V53 semi-bluff raise roll would have decided: the flop raise price put the best raise above the call and the fold by more than its error: the site raised at the priced size (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_semibluff_no_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the generic / V53 semi-bluff raise roll would have decided: the flop raise price did not put a raise above the call and the fold by more than its error: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_semibluff_unpriced',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the generic / V53 semi-bluff raise roll would have decided: no flop raise price could be made: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_pump_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the V86 facing-bet nut combo-draw pump roll would have decided: the flop raise price put the best raise above the call and the fold by more than its error: the site raised at the priced size (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_pump_no_raise',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the V86 facing-bet nut combo-draw pump roll would have decided: the flop raise price did not put a raise above the call and the fold by more than its error: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  receipt(
-    'omaha_flop_draw_raise_roll_priced_pump_unpriced',
-    'HorseLogic.decidePostflop (facing a wager, HorseOmahaFlopDrawRaiseRoll)',
-    'a heads-up PLO4/PLO5 cash flop decision facing a wager where the V86 facing-bet nut combo-draw pump roll would have decided: no flop raise price could be made: the site did not raise (omahaFlopDrawRaiseRollIsPriced)',
-    'V94'
-  ),
-  flag(
     'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
     "PLO-OWNER lead-9 lane underbluff 2026-11-27. PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, river with three or more opponents live (four-way and wider), nothing to call and no river wager; default off (read === true). A final check becomes the best-priced bet only when the bet, scored as lost whenever anybody continues, beats the check by more than the error of the opponents' fold rates (each opponent: his own lifetime public multiway river fold record -> people's multiway population -> the multiway equilibrium) AND the Horse's cards raise the share of the field that folds AND the Horse beats under half of the hands each opponent folds. Only a check into a bet (HorseOmahaMultiwayRiverBluff.ts).",
     'V94'
@@ -11654,7 +11595,6 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
-  omahaFlopDrawRaiseRollIsPriced: { prefixes: ['omaha_flop_draw_raise_roll_priced_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix
   omahaTurnFacingBetPriorIsLineSplit: { prefixes: ['omaha_turn_line_prior_'] },
   // the multiway river people prior names its own receipts in their descriptions; declared by prefix

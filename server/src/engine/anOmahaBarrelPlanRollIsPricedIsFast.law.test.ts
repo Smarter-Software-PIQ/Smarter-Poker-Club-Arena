@@ -1,8 +1,7 @@
 /**
- * LAW: THE PERSONA, PLAN AND SEMI-BLUFF RAISE ROLL PRICES ARE CHEAP WHERE THEY APPLY (PLO-OWNER lead-12 lane random
- * 2026-12-01, omahaBarrelPlanRollIsPriced / omahaFlopDrawRaiseRollIsPriced). At a persona or plan site the option adds
- * one scope check and a count of the live seats (the V38 EV engine it hands over to already runs); at a flop
- * semi-bluff raise roll it prices the raise once per decision on the card-seeded flop raise sample. Measured on the
+ * LAW: THE PERSONA AND PLAN ROLL YIELD IS CHEAP WHERE IT APPLIES (PLO-OWNER lead-12 lane random 2026-12-01,
+ * omahaBarrelPlanRollIsPriced). At a persona or plan site the option adds one scope check and a count of the live seats
+ * (the V38 EV engine it hands over to already runs). Measured on the
  * real roll-site decisions, the engine's own decide, on against off, telemetry off and on
  * (src/testing/relativeCost.ts): on costs at most RATIO times off.
  */
@@ -15,9 +14,9 @@ import {
 
 const RATIO = 3;
 const BASE = { omahaNoDrawRaiseOutOfPosition: true };
-const ON = { ...BASE, omahaBarrelPlanRollIsPriced: true, omahaFlopDrawRaiseRollIsPriced: true };
+const ON = { ...BASE, omahaBarrelPlanRollIsPriced: true };
 
-describe('LAW: the persona, plan and semi-bluff raise roll prices are cheap where they apply', () => {
+describe('LAW: the persona and plan roll yield is cheap where it applies', () => {
   const nodes = loadBarrelPlanRollNodes().filter((n) => !n.tag.startsWith('ctrl_'));
   it('the measured decisions are roll sites', () => {
     expect(nodes.length).toBeGreaterThanOrEqual(60);
@@ -34,7 +33,7 @@ describe('LAW: the persona, plan and semi-bluff raise roll prices are cheap wher
         { warmupRounds: 1, rounds: 3 }
       );
       console.info(
-        `[barrel plan / draw raise roll price telemetry ${telemetry ? 'on' : 'off'}] ${nodes.length} decisions: on ${(cost.subjectMs / nodes.length).toFixed(2)} ms, off ${(cost.referenceMs / nodes.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+        `[barrel plan roll yield telemetry ${telemetry ? 'on' : 'off'}] ${nodes.length} decisions: on ${(cost.subjectMs / nodes.length).toFixed(2)} ms, off ${(cost.referenceMs / nodes.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
       );
       expect(cost.ratio).toBeLessThan(RATIO);
     }, 300_000);

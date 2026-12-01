@@ -110,9 +110,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // priced decision downstream already runs
   omahaRiverBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   omahaFlopTurnBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
-  // 2026-12-01 lane random: the same scope check at the persona and plan sites; the flop raise price at a raise roll
+  // 2026-12-01 lane random: the same scope check at the persona and plan sites
   omahaBarrelPlanRollIsPriced: 'engine/anOmahaBarrelPlanRollIsPricedIsFast.law.test.ts',
-  omahaFlopDrawRaiseRollIsPriced: 'engine/anOmahaBarrelPlanRollIsPricedIsFast.law.test.ts',
   // the river math leg (2026-11-29): one more pass over the size rows the river opening price already computed
   omahaRiverBluffIsPricedOnPeopleFolds: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   omahaFourWayPlusRiverBluffIsPricedOnBlockers:

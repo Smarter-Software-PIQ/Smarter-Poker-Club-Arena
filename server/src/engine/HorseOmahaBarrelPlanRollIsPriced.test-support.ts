@@ -1,10 +1,10 @@
 /**
- * Test support for omahaBarrelPlanRollIsPriced / omahaFlopDrawRaiseRollIsPriced (PLO-OWNER lead-12 lane random
+ * Test support for omahaBarrelPlanRollIsPriced (PLO-OWNER lead-12 lane random
  * 2026-12-01): 111 real PLO4/PLO5 cash Horse decisions, Nov 24 - Dec 1, tables and Lightning (public state and the
  * deciding Horse's OWN cards only, every other seat's cards absent, user ids replaced by seat names), tagged by the roll
  * site the live engine reached in the memory-on replay (r6_cont / r6_giveup: the V7 barrel plan with the plan the test
  * injects; r4: V86 persona probe; r5: V86 nut combo-draw pump; r8_ft / r8_semibluff / r8_pump: the three flop
- * semi-bluff raise rolls facing a wager) or a control, and one engine decide, fast look or second look.
+ * semi-bluff raise rolls facing a wager, which the option must leave alone) or a control, and one engine decide, fast look or second look.
  */
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';

@@ -1,16 +1,13 @@
 /**
- * LAW: THE PERSONA, PLAN AND SEMI-BLUFF RAISE ROLLS ARE PRICED (PLO-OWNER lead-12 lane random 2026-12-01; owner order
- * Nov 29 "IN QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM"; omahaBarrelPlanRollIsPriced and
- * omahaFlopDrawRaiseRollIsPriced, each default OFF). On 111 real PLO4/PLO5 cash decisions, tables and Lightning (the
- * deciding Horse's own cards only), in the fast look and the second look:
+ * LAW: THE PERSONA AND PLAN ROLLS ARE PRICED (PLO-OWNER lead-12 lane random 2026-12-01; owner order Nov 29 "IN
+ * QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM"; omahaBarrelPlanRollIsPriced, default OFF). On 111 real PLO4/PLO5 cash
+ * decisions, tables and Lightning (the deciding Horse's own cards only), in the fast look and the second look:
  * - off (absent or false): no option receipt and the decision is the same;
  * - omahaBarrelPlanRollIsPriced, heads-up turn: the drawn barrel plan no longer decides (the decision with a planned
  *   barrel equals the decision with no plan, seed for seed: the continuation and give-up rolls are gone), while off it
  *   does on the same nodes; no V86 persona probe or nut combo-draw pump bet; the river is untouched (the river option's);
- * - omahaFlopDrawRaiseRollIsPriced, heads-up flop facing a wager: whether the Horse raises does not depend on the seed
- *   (the roll no longer decides) and a raise it makes is one the flop raise price put above the call; never a raise out
- *   of position with a draw (the owner bar still runs);
- * - outside PLO4/PLO5 cash (a tournament) both are inert.
+ * - facing a wager nothing changes;
+ * - outside PLO4/PLO5 cash (a tournament) it is inert.
  * A return of any site to a roll fails these tests.
  */
 import { describe, expect, it } from 'vitest';
@@ -28,12 +25,11 @@ import {
 
 const BASE = { omahaNoDrawRaiseOutOfPosition: true };
 const B = { ...BASE, omahaBarrelPlanRollIsPriced: true };
-const D = { ...BASE, omahaFlopDrawRaiseRollIsPriced: true };
 const SEEDS = [1, 7, 42];
 const LOOKS = [false, true];
 const PROBE_BETS = /^(v86_range_cbet_or_probe|v86_plo_combo_draw_pump)$/;
 
-describe('LAW: the persona, plan and semi-bluff raise rolls are priced (PLO4/PLO5 cash)', () => {
+describe('LAW: the persona and plan rolls are priced (PLO4/PLO5 cash)', () => {
   const nodes = loadBarrelPlanRollNodes();
   const r6 = nodes.filter((n) => n.tag === 'r6_cont' || n.tag === 'r6_giveup');
   const r6Turn = r6.filter((n) => n.street === 'turn');
@@ -74,18 +70,14 @@ describe('LAW: the persona, plan and semi-bluff raise rolls are priced (PLO4/PLO
         const a = barrelPlanRollDecide(n, BASE, seed, plan);
         const b = barrelPlanRollDecide(
           n,
-          { ...BASE, omahaBarrelPlanRollIsPriced: false, omahaFlopDrawRaiseRollIsPriced: false },
+          { ...BASE, omahaBarrelPlanRollIsPriced: false },
           seed,
           plan
         );
         expect(decisionKey(b.decision)).toBe(decisionKey(a.decision));
-        expect(
-          [...a.fired, ...b.fired].some(
-            (k) =>
-              k.startsWith('omaha_bluff_roll_priced_') ||
-              k.startsWith('omaha_flop_draw_raise_roll_priced_')
-          )
-        ).toBe(false);
+        expect([...a.fired, ...b.fired].some((k) => k.startsWith('omaha_bluff_roll_priced_'))).toBe(
+          false
+        );
       }
   });
 
@@ -145,45 +137,19 @@ describe('LAW: the persona, plan and semi-bluff raise rolls are priced (PLO4/PLO
     ).toBe(true);
   });
 
-  for (const second of LOOKS)
-    it(`flop raise rolls (${second ? 'second' : 'fast'} look): raise or not does not depend on the seed, and only a priced raise`, () => {
-      let priced = 0;
-      for (const n of r8.filter((x) => x.street === 'flop')) {
-        const runs = SEEDS.map((seed) => barrelPlanRollDecide(n, D, seed, undefined, second));
-        const raised = runs.map(
-          (r) => r.decision.action === 'raise' || r.decision.action === 'all_in'
+  it('facing a wager (the flop semi-bluff raise rolls): the decision is unchanged', () => {
+    for (const n of r8)
+      for (const seed of SEEDS)
+        expect(decisionKey(barrelPlanRollDecide(n, B, seed).decision)).toBe(
+          decisionKey(barrelPlanRollDecide(n, BASE, seed).decision)
         );
-        const decided = runs.filter((r) =>
-          [...r.fired].some((k) => k.startsWith('omaha_flop_draw_raise_roll_priced_'))
-        );
-        if (decided.length === runs.length) {
-          priced++;
-          expect(new Set(raised).size).toBe(1);
-        }
-        for (const r of runs)
-          if (
-            [...r.fired].some((k) =>
-              /^omaha_flop_draw_raise_roll_priced_.*_(no_raise|unpriced)$/.test(k)
-            )
-          )
-            expect(
-              [...r.fired].some((k) => /^ft_semibluff_raise_(?!call_or_fold|skip_)/.test(k))
-            ).toBe(false);
-      }
-      expect(priced).toBeGreaterThan(0);
-    });
+  });
 
-  it('outside PLO4/PLO5 cash (a tournament) both are inert', () => {
+  it('outside PLO4/PLO5 cash (a tournament) it is inert', () => {
     for (const n of nodes.slice(0, 50)) {
       const t = { ...n, gs: { ...structuredClone(n.gs), gameMode: 'tournament' } as typeof n.gs };
-      const on = barrelPlanRollDecide(t, { ...B, ...D }, 7, n.plan);
-      expect(
-        [...on.fired].some(
-          (k) =>
-            k.startsWith('omaha_bluff_roll_priced_') ||
-            k.startsWith('omaha_flop_draw_raise_roll_priced_')
-        )
-      ).toBe(false);
+      const on = barrelPlanRollDecide(t, B, 7, n.plan);
+      expect([...on.fired].some((k) => k.startsWith('omaha_bluff_roll_priced_'))).toBe(false);
     }
   });
 });

@@ -1532,13 +1532,6 @@
       "prefixes": ["omaha_bluff_roll_priced_"],
       "unlessOn": []
     },
-    "omahaFlopDrawRaiseRollIsPriced": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": [],
-      "prefixes": ["omaha_flop_draw_raise_roll_priced_"],
-      "unlessOn": []
-    },
     "omahaFourWayPlusRiverBluffIsPricedOnBlockers": {
       "releaseDefault": "off",
       "source": "ledger",
