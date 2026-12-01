@@ -150,7 +150,7 @@ describe('a refusal is never repeated on the copy that produced it', () => {
 
   it('any refusal that is not a failed rehearsal spends the copy, before the certificate is written', () => {
     expect(spendOnRefusal).toBeGreaterThan(0);
-    const block = certify.slice(spendOnRefusal, spendOnRefusal + 500);
+    const block = certify.slice(spendOnRefusal, certify.indexOf('local reasons_json="[]"'));
     expect(block).toContain('mark_copy_spent "$sha"');
     expect(block).toContain('"cause": "certificate_refused"');
     expect(block).toContain(`|| record 'copy_could_not_be_marked_spent'`);
