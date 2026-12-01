@@ -345,7 +345,11 @@ describe('LAW: the committed aces fold re-raise is cheap where it applies', () =
         () => {
           for (const [i, s] of states.entries()) decide(s.hole, s.shape, {}, 900 + i, telemetry);
         },
-        { warmupRounds: 1, rounds: 3 }
+        // The helper's own defaults (3 warmup, 15 alternating timed rounds, fastest kept). With 1 warmup and 3 rounds a
+        // stall on the shared Mac at load 40-50 landed in every timed round of one side: ratio 1.63 / 1.69 / 1.65 on
+        // three runs of 2026-12-01 against 0.95-1.07 otherwise (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md). The limit
+        // is unchanged.
+        { warmupRounds: 3, rounds: 15 }
       );
       console.info(
         `[committed aces fold re-raise telemetry ${telemetry ? 'on' : 'off'}] ${states.length} decisions: ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
