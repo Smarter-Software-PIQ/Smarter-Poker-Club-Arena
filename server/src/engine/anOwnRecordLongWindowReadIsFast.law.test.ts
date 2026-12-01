@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import { drainFires } from './BrainTelemetry.js';
 import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';

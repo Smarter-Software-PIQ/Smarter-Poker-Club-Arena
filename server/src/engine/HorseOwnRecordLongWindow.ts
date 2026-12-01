@@ -22,7 +22,6 @@
  *    omaha one is game-scopable (horse.omahaGameScope.omahaOwnRecordReadsLongWindow).
  * A read made with the long layer states its window (field `window`); one made without states nothing (as before).
  */
-import { noteFire } from './BrainTelemetry.js';
 import {
   omahaBetReadActiveWindow,
   omahaBetReadLongRowsTaken,
@@ -75,24 +74,35 @@ export function ownRecordLongWindowWanted(omahaOn: boolean, holdemOn: boolean): 
   );
 }
 
+/** Runs `fn` with each record read through its long layer when its option is on (see ownRecordLongWindowWanted). */
+export function withOwnRecordLongWindow<T>(omahaOn: boolean, holdemOn: boolean, fn: () => T): T {
+  return omahaBetReadWithLongWindow(omahaOn, () => holdemBetReadWithLongWindow(holdemOn, fn));
+}
+
+/** The long-layer read counters before a decision (ownRecordLongWindowReceipts reads the change). */
+export function ownRecordLongRowsMark(): { omaha: number; holdem: number } {
+  return { omaha: omahaBetReadLongRowsTaken(), holdem: holdemBetReadLongRowsTaken() };
+}
+/** Whether a decision read long-layer counts of each record since `mark` (its receipts, fired by HorseLogic.decide). */
+export function ownRecordLongWindowReceipts(mark: { omaha: number; holdem: number }): {
+  omaha: boolean;
+  holdem: boolean;
+} {
+  return {
+    omaha: omahaBetReadLongRowsTaken() !== mark.omaha,
+    holdem: holdemBetReadLongRowsTaken() !== mark.holdem,
+  };
+}
+
 /**
- * Runs `fn` with each record read through its long layer when its option is on (see ownRecordLongWindowWanted). With
- * `telemetry`, a decision in which a read took long-layer counts fires own_record_long_window_read_<omaha|holdem>_seen.
+ * The omaha option's game scope, read the way withOmahaOptionGameScope reads it: with horse.omahaGameScope.
+ * omahaOwnRecordReadsLongWindow at 4 or 5 the option is on only in that game. No scope, or another value: on.
  */
-export function withOwnRecordLongWindow<T>(
-  omahaOn: boolean,
-  holdemOn: boolean,
-  fn: () => T,
-  telemetry = true
-): T {
-  const o0 = omahaBetReadLongRowsTaken();
-  const h0 = holdemBetReadLongRowsTaken();
-  const out = omahaBetReadWithLongWindow(omahaOn, () => holdemBetReadWithLongWindow(holdemOn, fn));
-  if (telemetry) {
-    if (omahaBetReadLongRowsTaken() !== o0) noteFire('own_record_long_window_read_omaha_seen');
-    if (holdemBetReadLongRowsTaken() !== h0) noteFire('own_record_long_window_read_holdem_seen');
-  }
-  return out;
+export function ownRecordLongWindowInGameScope(scope: unknown, game: 4 | 5 | null): boolean {
+  if (!scope || typeof scope !== 'object') return true;
+  const only = (scope as Readonly<Record<string, unknown>>)[OMAHA_OWN_RECORD_LONG_WINDOW];
+  if (only !== 4 && only !== 5) return true;
+  return only === game;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

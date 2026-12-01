@@ -328,7 +328,13 @@ import {
   OMAHA_BET_READ_TURN_REALIZATION,
   type OmahaBetRead,
 } from './HorseOmahaBetRead.js';
-import { ownRecordLongWindowWanted, withOwnRecordLongWindow } from './HorseOwnRecordLongWindow.js';
+import {
+  ownRecordLongRowsMark,
+  ownRecordLongWindowInGameScope,
+  ownRecordLongWindowReceipts,
+  ownRecordLongWindowWanted,
+  withOwnRecordLongWindow,
+} from './HorseOwnRecordLongWindow.js';
 import { omahaStabDefencePoolShare, omahaStabDefenceShare } from './HorseOmahaStabDefence.js';
 import { omahaColdCallOutsideBigBlindRule } from './HorseOmahaColdCallMeasured.js';
 import { omahaOpenMeasuredRule } from './HorseOmahaOpenMeasured.js';
@@ -19179,29 +19185,34 @@ export class HorseLogic {
     // this decision adds the long layer and states its window. Off (every production decision today), or no layer
     // loaded: nothing here runs.
     {
+      // the game scope of the omaha option, read the way withOmahaOptionGameScope reads it (that one read site
+      // stays below, inside the decision this frame asks)
       const omahaOn =
         opts.omahaOwnRecordReadsLongWindow === true &&
-        (opts.omahaOptionGameScope
-          ? withOmahaOptionGameScope(opts, player, gameState).omahaOwnRecordReadsLongWindow === true
-          : true);
-      const holdemOn = opts.holdemOwnRecordReadsLongWindow === true;
-      if ((omahaOn || holdemOn) && ownRecordLongWindowWanted(omahaOn, holdemOn))
-        return withOwnRecordLongWindow(
-          omahaOn,
-          holdemOn,
-          () =>
-            HorseLogic.decide(
-              player,
-              gameState,
-              style,
-              mods,
-              opts,
-              rangeCapture,
-              planReadCapture,
-              deepDiveCapture
-            ),
-          telemetryOn(opts)
+        ownRecordLongWindowInGameScope(
+          opts.omahaOptionGameScope,
+          opts.omahaOptionGameScope ? omahaOptionGameOf(player, gameState) : null
         );
+      const holdemOn = opts.holdemOwnRecordReadsLongWindow === true;
+      if ((omahaOn || holdemOn) && ownRecordLongWindowWanted(omahaOn, holdemOn)) {
+        const mark = ownRecordLongRowsMark();
+        const decided = withOwnRecordLongWindow(omahaOn, holdemOn, () =>
+          HorseLogic.decide(
+            player,
+            gameState,
+            style,
+            mods,
+            opts,
+            rangeCapture,
+            planReadCapture,
+            deepDiveCapture
+          )
+        );
+        const read = ownRecordLongWindowReceipts(mark);
+        if (telemetryOn(opts) && read.omaha) noteFire('own_record_long_window_read_omaha_seen');
+        if (telemetryOn(opts) && read.holdem) noteFire('own_record_long_window_read_holdem_seen');
+        return decided;
+      }
     }
     if (hudAnchorOptionsOn(opts) && !hudAnchorMode())
       return withHudEquilibriumAnchor(true, () =>
