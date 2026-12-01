@@ -2,7 +2,7 @@
 
 **State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261201102410_horse_option_register_barrel_plan_roll_is_priced`, no switch row; switchable `off / shadow / on_shadow / on`; scopable per game with `horse.omahaGameScope.omahaBarrelPlanRollIsPriced`.
 
-**Evidence NOT MET (2026-12-01, grading in progress).** The bars are written in `plo-lead7-01TLQer8/l12-random/BUILD.md` before any grade; this file records the results as they are read. Do not switch it on while this line says NOT MET.
+**Evidence NOT MET (2026-12-01).** Lane harness bars (fixed harness, 2 seeds, ON minus same-seed no-op): PLO5 MET on every card; PLO4 NOT MET on one card, the calling station (-0.11 +/- 0.08 bb/100, -1.4 SE against the -1 SE bar, 5 divergent deals in 12,000), recorded as a FAIL and not re-seeded. The memory-on real-node replay with the barrel plan injected passes in both games (no new under- or over-bluffed cell; the river barrel share unchanged). The audited-decision replay is uninformative (its nodes carry no plan state). ON is decided per game by the pre-registered live shadow read (lane `SHADOW-BARS-omahaBarrelPlanRollIsPriced.md`: changes only check <-> bet at heads-up V7-plan / persona nodes; >= 30 people-present changed decisions; realised chips of the changed lines against people not below 0 by more than 2 SE; heads-up turn barrel bluff-class bet% at or below people's 58% (PLO4) / 61% (PLO5) + 2 SE). Do not switch it on while this line says NOT MET.
 
 Built 2026-12-01 by PLO-OWNER lead-12 lane random (session 01BNteGY) on Dan's order of 2026-11-29 2:12 PM CST: "CHECK, VERIFY AND IF NECESSARY UPGRADE ENHANCE AND OPTIMIZE THE HORSE BLUFFS IN PLO4 AND PLO5 (IN QUALIFIED SPOTS, IT SHOULD NEVER BE RANDOM)". Lane record: `plo-lead7-01TLQer8/l12-random/BUILD.md`.
 
@@ -15,6 +15,12 @@ After the flop/turn frequency table (omahaFlopTurnBluffRollIsPriced, NOT MET) an
 PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot, pot limit), heads-up flop and turn, nothing to call: the V86 persona probes (range c-bet or probe, scare-card blocker probe, bully counter), the V86 nut combo-draw pump and the V7 turn barrel-plan continuation and give-up rolls do not roll; the V38 EV engine prices the bet against the check (mixing only inside its EV indifference window). The V38 turn scare-card blocker read no longer depends on the drawn plan. The flop/turn frequency table is not this option's; the river (including the river barrel plan) is omahaRiverBluffRollIsPriced's; the plan is still drawn and recorded, so the river logic is unchanged. Multiway (two or more opponents) nothing changes (3% of the plan rolls). Receipts `omaha_bluff_roll_priced_v86_probe`, `_combo_draw_pump`, `_barrel_plan`, `_scare_blocker_plan`.
 
 No identity input, no unshown card, no size rule, no clamp. PLO6, tournaments and Hold'em are untouched.
+
+## What Was Measured
+
+- Memory-on real-node replay (16,612 Horse decisions in people hands, Nov 24 08:40Z - Dec 1 08:40Z, seeds 1, 7, 42, plan injected): only the heads-up turn barrel cells move. Bluff-class (beats under 40% of random holdings) bet% PLO4 40.0 -> 49.7 (people bet 58%, n 57; a zero-equity bet against people +2.26 +/- 1.38 bb, n 176), PLO5 35.1 -> 45.0 (people 61%, n 257; -0.15 +/- 4.85, n 412). Every other heads-up flop, turn and river cell is identical. The heads-up river barrel bluff-class share is unchanged (PLO4 32.5%, PLO5 58.1%).
+- Fixed harness (base: live rows of Nov 29 per game), ON minus no-op bb/100, 2 seeds. PLO4: people heads-up +1.39 +/- 1.48, three seats +2.05 +/- 1.60, calling station -0.11 +/- 0.08 (FAIL), over-folder +3.35 +/- 1.04, balanced +0.27 +/- 1.02, mirrors heads-up -0.67 +/- 2.08 and six-max +1.05 +/- 0.79. PLO5: people heads-up -0.69 +/- 1.64, three seats +0.07 +/- 1.70, calling station -0.40 +/- 0.41, over-folder +9.28 +/- 2.12, balanced +4.92 +/- 1.53, mirrors heads-up -1.14 +/- 3.43 and six-max +0.55 +/- 1.32. Every no-op 0.00 with 0 divergent deals.
+- Flag-off 0 differences in 28,000 (a57ea2048573).
 
 ## Tests
 
