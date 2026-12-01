@@ -1665,6 +1665,28 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
     'V94'
   ),
+  flag(
+    'omahaOwnRecordReadsLongWindow',
+    "PLO-OWNER lead-12 lane INFRA 2026-12-01 (plo-lead7-01TLQer8/l12-infra/BUILD.md). PLO4/PLO5 cash (table and Lightning); default off (read === true), game-scopable. The per-opponent bet record (HorseOmahaBetRead) is memory only, rebuilt at boot from the last 72 hours of hands a person was dealt into: a person who makes a given bet a few times a month has no own record, so the evidence order stops at the people cell (measured Nov 24-Dec 1: 134 Horse decisions a day facing a person's first bet read an empty own cell; a 30-day window fills 44 a day). On: every read of that record in the decision adds the LONG LAYER (HorseOwnRecordLongWindow.ts: hands older than the boot read up to horse.opponentRecordWindowDays, each at its age weight 2^(-age / horse.opponentRecordHalfLifeDays), from the durable increments table horse_own_record_hands) cell by cell and states its window; the weighted counts are fractional, so a stale or thin record weighs by its age and sample in the shrink each consumer already applies (no clamp added). With the window at its default (3 days) no layer exists and the option changes nothing. Receipt own_record_long_window_read_omaha_seen when a read in the decision took long-layer counts.",
+    '2026-12-01'
+  ),
+  receipt(
+    'own_record_long_window_read_omaha_seen',
+    'HorseLogic.decide (omahaOwnRecordReadsLongWindow frame, HorseOwnRecordLongWindow)',
+    'a decision with omahaOwnRecordReadsLongWindow on read at least one per-opponent bet record row that the long layer added to (the read states its window); occurrence counter',
+    '2026-12-01'
+  ),
+  flag(
+    'holdemOwnRecordReadsLongWindow',
+    "PLO-OWNER lead-12 lane INFRA 2026-12-01 (plo-lead7-01TLQer8/l12-infra/BUILD.md). NLH cash (table and Lightning); default off (read === true). The hold'em per-opponent bet record (HorseHoldemBetRead: heads-up river first bets by line, size and shown region; turn stabs; river after a called stab) read WITH its long layer, exactly as omahaOwnRecordReadsLongWindow does for PLO. Measured Nov 24-Dec 1: people's NLH cells fill rarely even at 30 days (about 5 a day of 52 empty), so this option is expected to act seldom. Receipt own_record_long_window_read_holdem_seen.",
+    '2026-12-01'
+  ),
+  receipt(
+    'own_record_long_window_read_holdem_seen',
+    'HorseLogic.decide (holdemOwnRecordReadsLongWindow frame, HorseOwnRecordLongWindow)',
+    "a decision with holdemOwnRecordReadsLongWindow on read at least one hold'em bet record row that the long layer added to (the read states its window); occurrence counter",
+    '2026-12-01'
+  ),
   receipt(
     'omaha_bluff_roll_priced_scare_blocker_plan',
     'HorseLogic.decidePostflop (nothing to call, V38, HorseOmahaBluffRollIsPriced)',

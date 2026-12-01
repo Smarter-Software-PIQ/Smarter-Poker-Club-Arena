@@ -328,6 +328,7 @@ import {
   OMAHA_BET_READ_TURN_REALIZATION,
   type OmahaBetRead,
 } from './HorseOmahaBetRead.js';
+import { ownRecordLongWindowWanted, withOwnRecordLongWindow } from './HorseOwnRecordLongWindow.js';
 import { omahaStabDefencePoolShare, omahaStabDefenceShare } from './HorseOmahaStabDefence.js';
 import { omahaColdCallOutsideBigBlindRule } from './HorseOmahaColdCallMeasured.js';
 import { omahaOpenMeasuredRule } from './HorseOmahaOpenMeasured.js';
@@ -4242,6 +4243,19 @@ export interface HorseDecideOpts {
    * (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).
    */
   omahaBarrelPlanRollIsPriced?: boolean;
+  /**
+   * OPPONENT RECORD LONG WINDOW (PLO-OWNER lead-12 lane INFRA 2026-12-01; HorseOwnRecordLongWindow.ts), default OFF
+   * (read === true): this decision reads the per-opponent bet record (HorseOmahaBetRead) WITH its long layer (older
+   * hands than the 72-hour boot read, age-weighted) when the worker has loaded one; such a read states its window.
+   * Game-scopable (horse.omahaGameScope.omahaOwnRecordReadsLongWindow). Off: the record of before, value for value.
+   */
+  omahaOwnRecordReadsLongWindow?: boolean;
+  /** The same for the hold'em record (HorseHoldemBetRead), NLH cash. Default OFF (read === true). */
+  holdemOwnRecordReadsLongWindow?: boolean;
+  /** horse.opponentRecordWindowDays (runtime setting, default 3 = no long layer): set only when it differs. */
+  opponentRecordWindowDays?: number;
+  /** horse.opponentRecordHalfLifeDays (runtime setting, default 30): set only when it differs. */
+  opponentRecordHalfLifeDays?: number;
   /**
    * EMERG lane STAB-DEFENCE-5 2026-11-21 (default off, read `=== true`): the two river bet rules above price the
    * opponent's answer with the population curve moved by his own lifetime PUBLIC fold record at a river's first
@@ -19160,6 +19174,35 @@ export class HorseLogic {
     // the lifetime store on and omahaOpponentLifetimeHudDecides or omahaPreflopReadIsPricedFromLifetime on, every
     // HUD read of this decision shrinks toward the equilibrium anchor
     // (k >= 20) instead of the population row. Off (every production decision today): the mode is not set.
+    // OPPONENT RECORD LONG WINDOW (2026-12-01, lane INFRA; HorseOwnRecordLongWindow.ts): with its option on (the
+    // omaha one inside its game scope) and the worker's long layer loaded, every read of that per-opponent record in
+    // this decision adds the long layer and states its window. Off (every production decision today), or no layer
+    // loaded: nothing here runs.
+    {
+      const omahaOn =
+        opts.omahaOwnRecordReadsLongWindow === true &&
+        (opts.omahaOptionGameScope
+          ? withOmahaOptionGameScope(opts, player, gameState).omahaOwnRecordReadsLongWindow === true
+          : true);
+      const holdemOn = opts.holdemOwnRecordReadsLongWindow === true;
+      if ((omahaOn || holdemOn) && ownRecordLongWindowWanted(omahaOn, holdemOn))
+        return withOwnRecordLongWindow(
+          omahaOn,
+          holdemOn,
+          () =>
+            HorseLogic.decide(
+              player,
+              gameState,
+              style,
+              mods,
+              opts,
+              rangeCapture,
+              planReadCapture,
+              deepDiveCapture
+            ),
+          telemetryOn(opts)
+        );
+    }
     if (hudAnchorOptionsOn(opts) && !hudAnchorMode())
       return withHudEquilibriumAnchor(true, () =>
         HorseLogic.decide(
