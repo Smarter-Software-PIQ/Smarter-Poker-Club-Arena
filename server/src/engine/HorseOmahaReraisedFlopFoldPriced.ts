@@ -65,6 +65,23 @@ import {
  */
 export const OMAHA_RERAISED_FLOP_FOLD_RIVERS = 3;
 
+/**
+ * THE FIELD THE OPTION MAY ACT IN (runtime setting horse.reraisedFlopFoldField, read as opts.omahaReraisedFlopFoldField;
+ * lead-12 ruling 2026-12-01): 0 = heads-up and multiway (the compiled default, the option as built), 1 = heads-up only.
+ * Like the game scope it narrows where the option may act to where its evidence holds; it is not a rule of play. A
+ * spot is heads-up when exactly one opponent is still in and the wager was made heads-up (nobody folded on the flop
+ * after it): the field the people fit files the wager under.
+ */
+export const OMAHA_RERAISED_FLOP_FOLD_FIELD_DEFAULT = 0;
+
+/** Whether the spot is heads-up as the field scope reads it. */
+export function omahaReraisedFlopFoldIsHeadsUp(player: SeatPlayer, gs: HorseGameStateV2): boolean {
+  const others = (gs.players ?? []).filter(
+    (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out
+  ).length;
+  return others === 1 && omahaFlopBetWasMadeHeadsUp(gs.actionHistory);
+}
+
 type Hist =
   | ReadonlyArray<{ stage?: unknown; seat?: number; action?: string; amount?: number }>
   | null
@@ -143,9 +160,14 @@ export function omahaReraisedFlopFoldRule(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  ctx: OmahaFlopFacingBetEvRuleContext & { tournament: boolean }
+  ctx: OmahaFlopFacingBetEvRuleContext & {
+    tournament: boolean;
+    /** horse.reraisedFlopFoldField = 1: the option acts heads-up only */
+    headsUpOnly?: boolean;
+  }
 ): HorseDecision {
   if (decision.action !== 'fold') return decision;
+  if (ctx.headsUpOnly === true && !omahaReraisedFlopFoldIsHeadsUp(player, gs)) return decision;
   try {
     if (
       !omahaReraisedFlopFoldIsPricedInScope({

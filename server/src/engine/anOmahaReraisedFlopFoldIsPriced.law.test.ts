@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { flopCapDecide, flopCapKey } from './HorseOmahaFlopPressureCap.test-support.js';
 import { loadReraisedFlopFoldNodes } from './HorseOmahaReraisedFlopFold.test-support.js';
 import {
+  omahaReraisedFlopFoldIsHeadsUp,
   omahaReraisedFlopFoldIsPricedInScope,
   omahaReraisedFlopPeopleShare,
 } from './HorseOmahaReraisedFlopFoldPriced.js';
@@ -101,6 +102,31 @@ describe('LAW: a re-raised-pot flop fold is priced against people', () => {
       expect(f.fired.has(CALL) || f.fired.has(FOLD)).toBe(false);
       expect(r.off.fired.has(CALL) || r.off.fired.has(FOLD)).toBe(false);
     }
+  });
+
+  it('the field scope (horse.reraisedFlopFoldField = 1): heads-up changes stay, a multiway spot decides as off', () => {
+    let hu = 0;
+    let mw = 0;
+    for (const r of runs) {
+      if (flopCapKey(r.on.decision) === flopCapKey(r.off.decision)) continue;
+      const extra = LOOKS[r.look as keyof typeof LOOKS];
+      const scoped = flopCapDecide(r.n.player, r.n.gs, {
+        ...r.n.opts,
+        ...extra,
+        [OPTION]: true,
+        omahaReraisedFlopFoldField: 1,
+      });
+      if (omahaReraisedFlopFoldIsHeadsUp(r.n.player, r.n.gs)) {
+        hu++;
+        expect(flopCapKey(scoped.decision)).toBe(flopCapKey(r.on.decision));
+      } else {
+        mw++;
+        expect(flopCapKey(scoped.decision)).toBe(flopCapKey(r.off.decision));
+        expect(scoped.fired.has(CALL) || scoped.fired.has(FOLD)).toBe(false);
+      }
+    }
+    expect(hu).toBeGreaterThan(0);
+    expect(mw).toBeGreaterThan(0);
   });
 
   it('the scope: PLO4/PLO5 cash, the flop, a re-raised pot; nothing else', () => {
