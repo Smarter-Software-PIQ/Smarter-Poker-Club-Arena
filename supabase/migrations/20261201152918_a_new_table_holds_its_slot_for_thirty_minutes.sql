@@ -1,4 +1,4 @@
--- @live-proof: (SELECT public.fn_cash_hourly_table_settle() = interval '30 minutes' AND to_regprocedure('public.fn_cash_hourly_slot_plan()') IS NOT NULL AND (SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE drains) = (SELECT greatest(0, count(*) FILTER (WHERE occupied) - coalesce(max(budget), 0)) FROM public.fn_cash_hourly_slot_plan()) AND NOT EXISTS (SELECT 1 FROM public.fn_cash_hourly_slot_plan() d, public.fn_cash_hourly_slot_plan() k WHERE d.drains AND NOT d.settled AND k.occupied AND NOT k.drains AND k.settled) AND position('p.drains' IN pg_get_functiondef('public.fn_cash_hourly_table_excess(uuid)'::regprocedure)) > 0 AND position('p.drains' IN pg_get_functiondef('public.fn_cash_hourly_table_drain_candidate()'::regprocedure)) > 0 AND position('pl.occupied AND pl.settled' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND (SELECT hourly_fingerprint IS NOT NULL FROM public.fn_lightning_admission_policy()))
+-- @live-proof: (SELECT public.fn_cash_hourly_table_settle() = interval '30 minutes' AND (SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE occupied AND settled IS NULL) = 0 AND NOT EXISTS (SELECT 1 FROM public.fn_cash_hourly_slot_plan() c WHERE NOT c.occupied AND c.yields AND NOT (SELECT w.settled FROM public.fn_cash_hourly_slot_plan() w WHERE w.occupied ORDER BY w.n DESC LIMIT 1)) AND position('AND pl.n = (SELECT max(p2.n) FROM plan p2 WHERE p2.occupied) AND pl.settled' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND md5(pg_get_functiondef('public.fn_cash_hourly_table_excess(uuid)'::regprocedure)) = '023a6685200f031bae553aa3945ecbe5' AND md5(pg_get_functiondef('public.fn_cash_hourly_table_drain_candidate()'::regprocedure)) = 'ee25291e8e33a43302108b60a9473dd7' AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND (SELECT hourly_fingerprint IS NOT NULL FROM public.fn_lightning_admission_policy()))
 -- 20261201152918_a_new_table_holds_its_slot_for_thirty_minutes.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
@@ -25,30 +25,32 @@
 --   * NLH 0.50/1.00 Lightning filled to five, switched to Lightning at 19:20
 --     and its only table was drained at 19:22.
 --
--- WHY IT BROKE. 20261129225316 lets a table that outranks the worst kept
--- Horse-only table take that table's slot, and drains the worst ranked table
--- whatever its age. On a full floor every arriving table that outranks the
--- bottom displaces it, and nothing stopped the bottom from being a table that
--- had itself arrived minutes earlier: feeders ping-pong between the popular
--- games and a low-ranked game's start is closed as soon as anything arrives.
+-- WHY IT BROKE. 20261129225316 lets an empty table that outranks the worst kept
+-- Horse-only table take a slot at a full cap; the worst table then ranks past
+-- the cap and closes. It never asked how long that worst table had run, so the
+-- victim of an arrival was often a table that had itself arrived minutes
+-- earlier: feeders ping-ponged between the popular games, and a low-ranked
+-- game's start was closed as soon as anything arrived.
 --
--- THE RULE NOW, in fn_cash_hourly_slot_plan, the one plan every hourly door
--- reads:
+-- THE RULE NOW, at the one place an arrival displaces a running table:
 --   * A Horse-only table is SETTLED once it has run 30 minutes
 --     (fn_cash_hourly_table_settle(), the one place the number lives).
---   * An empty table takes a slot by rank (yields) only from a worse ranked
---     table that is settled.
---   * When the floor is over its budget, the tables that drain are the worst
---     ranked SETTLED tables first; an unsettled table drains only if every
---     settled one is already draining (the cap stays a hard cap).
---   * The rank itself (most played games first, 20261129225316) is unchanged.
--- fn_cash_hourly_table_excess and fn_cash_hourly_table_drain_candidate read the
--- plan's new `drains`; fn_cash_hourly_feeder_admissible's ranked branch
--- compares only against settled tables, as the plan's yields does.
--- A person is never gated by any of this; human tables are not ranked.
+--   * An empty table takes a slot by rank (fn_cash_hourly_slot_plan's yields)
+--     only when the table it would push past the cap, the WORST ranked kept
+--     table, is settled. fn_cash_hourly_feeder_admissible's ranked branch asks
+--     the same question.
+--   * Nothing else changes. The drain still takes the worst ranked table
+--     (fn_cash_hourly_table_excess and fn_cash_hourly_table_drain_candidate are
+--     untouched), so when the floor goes over for any other reason (the hour's
+--     cap steps down, a person's table returns to the Horses) the most played
+--     games still keep their tables first; the rank is unchanged; a person is
+--     never gated.
+-- A rejected design, for the record: draining settled tables before young ones
+-- would protect a young table of a game nobody plays over a settled table of
+-- the most played game at an hour's cap step, inverting the rank Dan set.
 --
--- Functions only, no table DDL, no hot-table lock, no money moves. Every
--- predecessor is md5-pinned and fails closed if it drifted. Native proof:
+-- Functions only, no table DDL, no hot-table lock, no money moves. Both
+-- predecessors are md5-pinned and fail closed if they drifted. Native proof:
 -- scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py.
 
 BEGIN;
@@ -60,8 +62,6 @@ DECLARE f record;
 BEGIN
  FOR f IN SELECT * FROM (VALUES
   ('fn_cash_hourly_slot_plan()', 'dcc271d32835a0913b73544c4e0fb894'),
-  ('fn_cash_hourly_table_excess(uuid)', '023a6685200f031bae553aa3945ecbe5'),
-  ('fn_cash_hourly_table_drain_candidate()', 'ee25291e8e33a43302108b60a9473dd7'),
   ('fn_cash_hourly_feeder_admissible(uuid)', '99ce08fdbb49ef18354af4eee02e5307')
  ) expected(signature, digest) LOOP
   IF to_regprocedure('public.' || f.signature) IS NULL OR
@@ -84,29 +84,29 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_cash_hourly_table_settle() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_table_settle() TO service_role;
 
--- The plan gains two columns, so it is dropped and recreated (no object
--- depends on it: pg_depend read 2026-12-01).
+-- The plan gains one column (settled), so it is dropped and recreated (no
+-- object depends on it: pg_depend read 2026-12-01). Every other column keeps
+-- its name, type, position and meaning.
 DROP FUNCTION public.fn_cash_hourly_slot_plan();
 
 CREATE FUNCTION public.fn_cash_hourly_slot_plan()
- RETURNS TABLE(table_id uuid, game_id uuid, occupied boolean, n bigint, budget bigint, yields boolean, deep boolean, played bigint, last_played numeric, ordinal bigint, settled boolean, drains boolean)
+ RETURNS TABLE(table_id uuid, game_id uuid, occupied boolean, n bigint, budget bigint, yields boolean, deep boolean, played bigint, last_played numeric, ordinal bigint, settled boolean)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public', 'pg_temp'
 AS $function$
  -- THE MOST PLAYED GAMES GET THE TABLES (20261129225316). One row per counted
  -- Horse-only table (occupied: its rank n against the cap's budget) and one per
- -- empty cluster table that could start (yields: it ranks above a worse kept
+ -- empty cluster table that could start (yields: it ranks above the worst kept
  -- Horse-only table while the floor is not over its cap). The order: a game's
  -- first three tables before any fourth, then the game with more tables a
  -- person sat at in 7 days, then the game a person played last, then the
  -- game's own order, then age.
  --
- -- A NEW TABLE HOLDS ITS SLOT FOR THIRTY MINUTES (20261201152918). A table is
- -- settled once it has run fn_cash_hourly_table_settle(). An empty table yields
- -- only over a worse ranked SETTLED table, and the tables that drain (drains)
- -- are the worst ranked settled tables first, an unsettled one only when every
- -- settled one already drains.
+ -- A NEW TABLE HOLDS ITS SLOT FOR THIRTY MINUTES (20261201152918): a kept table
+ -- is settled once it has run fn_cash_hourly_table_settle(), and an empty table
+ -- yields only when the worst kept table, the one it would push past the cap,
+ -- is settled.
  WITH census AS MATERIALIZED (
   SELECT c.table_id, c.humans, c.opened_at FROM public.fn_cash_hourly_table_census() c),
  counted AS MATERIALIZED (
@@ -143,11 +143,8 @@ AS $function$
   SELECT r.*, row_number() OVER (ORDER BY r.deep, r.played DESC, r.last_played DESC, r.ordinal,
                                           r.opened_at NULLS LAST, r.table_id) AS n
     FROM ranked r),
- drain_order AS MATERIALIZED (
-  SELECT nb.table_id,
-         row_number() OVER (ORDER BY nb.settled DESC, nb.n DESC) AS k,
-         greatest(0, count(*) OVER () - (SELECT rm.budget FROM room rm)) AS over
-    FROM numbered nb),
+ worst AS MATERIALIZED (
+  SELECT nb.* FROM numbered nb ORDER BY nb.n DESC LIMIT 1),
  candidates AS MATERIALIZED (
   SELECT e.table_id, e.game_id, e.is_opening, e.ordinal, e.ordinal > 3 AS deep,
          coalesce(p.human_tables_7d, 0)::bigint AS played,
@@ -165,70 +162,30 @@ AS $function$
              AND NOT EXISTS (SELECT 1 FROM census c WHERE c.table_id = tb.id)) e
     LEFT JOIN pop p ON p.game_id = e.game_id)
  SELECT nb.table_id, nb.game_id, true, nb.n, rm.budget, false,
-        nb.deep, nb.played, nb.last_played, nb.ordinal, nb.settled,
-        d.k <= d.over
-   FROM numbered nb JOIN drain_order d USING (table_id) CROSS JOIN room rm
+        nb.deep, nb.played, nb.last_played, nb.ordinal, nb.settled
+   FROM numbered nb CROSS JOIN room rm
  UNION ALL
  SELECT cd.table_id, cd.game_id, false, NULL::bigint, rm.budget,
         rm.occupied + rm.reserved - CASE WHEN cd.is_opening THEN 1 ELSE 0 END <= rm.cap
-        AND EXISTS (SELECT 1 FROM numbered nb
-                     WHERE nb.settled
-                       AND ROW(nb.deep, -nb.played, -nb.last_played, nb.ordinal)
+        AND EXISTS (SELECT 1 FROM worst wt
+                     WHERE wt.settled
+                       AND ROW(wt.deep, -wt.played, -wt.last_played, wt.ordinal)
                          > ROW(cd.deep, -cd.played, -cd.last_played, cd.ordinal)),
-        cd.deep, cd.played, cd.last_played, cd.ordinal, NULL::boolean, false
+        cd.deep, cd.played, cd.last_played, cd.ordinal, NULL::boolean
    FROM candidates cd CROSS JOIN room rm;
 $function$;
 REVOKE ALL ON FUNCTION public.fn_cash_hourly_slot_plan() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_slot_plan() TO service_role;
 
-CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_excess(p_table_id uuid)
- RETURNS boolean
- LANGUAGE sql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $function$
- -- The Horse-only tables the floor drains past its budget: the least played
- -- SETTLED tables first (20261129225316, 20261201152918).
- SELECT EXISTS(SELECT 1 FROM public.fn_cash_hourly_slot_plan() p
-                WHERE p.table_id = p_table_id AND p.occupied AND p.drains);
-$function$;
-
-CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_drain_candidate()
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-AS $function$
-DECLARE
- v_candidate uuid;
-BEGIN
- -- Short-circuit before running the floor census when caps are disabled or
- -- floor closure pacing is active (incident 1e532243).
- IF NOT public.fn_cash_hourly_table_enabled()
-    OR EXISTS(SELECT 1 FROM public.cash_hourly_table_pacing
-              WHERE scope = 'floor' AND next_close_at > clock_timestamp()) THEN
-  RETURN NULL;
- END IF;
- -- THE LEAST PLAYED SETTLED TABLE GOES FIRST (20261129225316, 20261201152918):
- -- a table that opened less than fn_cash_hourly_table_settle() ago goes only
- -- when every settled table already drains.
- SELECT p.table_id INTO v_candidate
-   FROM public.fn_cash_hourly_slot_plan() p
-  WHERE p.occupied AND p.drains
-  ORDER BY p.settled DESC, p.n DESC, p.table_id DESC
-  LIMIT 1;
- RETURN v_candidate;
-END;
-$function$;
-
--- The feeder opener's ranked branch compares against the same tables the
--- plan's yields does: settled ones only. Replaced byte for byte, exactly once.
+-- The feeder opener's ranked branch asks the plan's question: it outranks the
+-- worst kept table, and that table is settled. Replaced byte for byte, once.
 DO $feeder$
 DECLARE
   s text;
   anchor constant text := $a$           WHERE pl.occupied
              AND ROW(pl.deep, -pl.played, -pl.last_played, pl.ordinal)$a$;
-  repl constant text := $r$           WHERE pl.occupied AND pl.settled
+  repl constant text := $r$           WHERE pl.occupied
+             AND pl.n = (SELECT max(p2.n) FROM plan p2 WHERE p2.occupied) AND pl.settled
              AND ROW(pl.deep, -pl.played, -pl.last_played, pl.ordinal)$r$;
 BEGIN
   s := pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure);
@@ -251,24 +208,6 @@ END $probe$;
 DO $probe$
 BEGIN
   PERFORM public.fn_cash_hourly_table_settle();
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
--- @probe-for: public.fn_cash_hourly_table_excess
-DO $probe$
-BEGIN
-  PERFORM public.fn_cash_hourly_table_excess(coalesce((SELECT p.table_id FROM public.fn_cash_hourly_slot_plan() p WHERE p.occupied ORDER BY p.n DESC LIMIT 1), gen_random_uuid()));
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
--- @probe-for: public.fn_cash_hourly_table_drain_candidate
-DO $probe$
-BEGIN
-  PERFORM public.fn_cash_hourly_table_drain_candidate();
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

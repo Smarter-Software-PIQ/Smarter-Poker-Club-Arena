@@ -11,14 +11,14 @@ Dan, 2026-12-01 09:19 Chicago: build the churn fixes (an extra Classic table tha
 
 ## Cause
 
-20261129225316 lets an arriving table take the slot of the worst ranked Horse-only table, and drains the worst ranked table whatever its age. On a full floor every arrival that outranks the bottom displaces it, and the bottom was often a table that had itself arrived minutes earlier.
+20261129225316 lets an empty table that outranks the worst kept Horse-only table take a slot at a full cap; the worst table then ranks past the cap and closes. It never asked how long that worst table had run, so the victim of an arrival was often a table that had itself arrived minutes earlier.
 
 ## Change (20261201152918)
 
 - `fn_cash_hourly_table_settle()` is 30 minutes, the one place the number lives. A table that has run that long is settled.
-- `fn_cash_hourly_slot_plan` gains `settled` and `drains`. An empty table yields only over a worse settled table. The tables that drain are the worst ranked settled tables first; an unsettled table drains only when every settled table already drains, so the cap stays hard.
-- `fn_cash_hourly_table_excess` and `fn_cash_hourly_table_drain_candidate` read `drains` (settled first). `fn_cash_hourly_feeder_admissible`'s ranked branch compares against settled tables only.
-- The rank itself (most played games first) is unchanged. A person is never gated.
+- `fn_cash_hourly_slot_plan` gains `settled`. An empty table yields (takes a slot by rank) only when the worst kept table, the one it would push past the cap, is settled. `fn_cash_hourly_feeder_admissible`'s ranked branch asks the same question. A popular game's next table may wait up to 30 minutes for that.
+- The drain is untouched (`fn_cash_hourly_table_excess`, `fn_cash_hourly_table_drain_candidate`): when the floor goes over for any other reason (the hour's cap steps down, a person's table returns to the Horses) it still closes the worst ranked table, so the most played games keep their tables first. The rank is unchanged and a person is never gated.
+- Rejected on review: an earlier draft of this PR drained settled tables before young ones. At an hour's cap step that would close a settled table of the most played game to keep a young table of a game nobody plays, inverting the rank Dan set. It never merged.
 
 ## Not changed, and why
 
@@ -26,4 +26,4 @@ The Lightning matcher's `CASH_HOURLY_CAP_DRAIN` holds only the pool players anch
 
 ## Why it broke, and the hardening
 
-The ranking decided who deserves a slot but not how long a slot is held, so it re-decided every few minutes. `scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py` (46 checks, rebuilt on production's installed chain from the popular-games proof's own setup, chained into `test-hourly-cash-caps-postgres.py`) proves red before, green after, the hard cap, the feeder opener, drift and replay. `tests/a-new-table-holds-its-slot-for-thirty-minutes.law.test.ts` fails the build if any of it is removed.
+The ranking decided who deserves a slot but never protected a slot that had just been given, so an arrival could take it back within minutes. `scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py` (33 checks, rebuilt on production's installed chain from the popular-games proof's own setup, chained into `test-hourly-cash-caps-postgres.py`) proves red before, green after, the untouched drain (no rank inversion), the feeder opener, drift and replay. `tests/a-new-table-holds-its-slot-for-thirty-minutes.law.test.ts` fails the build if any of it is removed.

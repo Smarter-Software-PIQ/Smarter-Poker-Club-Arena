@@ -12,17 +12,15 @@ This proof rebuilds production's installed hourly-cap chain exactly as
 scripts/ci/test-popular-games-get-the-tables-postgres.py does (its setup is
 executed from that file, so the two can never drift apart), installs
 20261129225316 on top, and proves:
-1. The candidate's four pinned preimage MD5s equal the installed chain.
-2. RED before: over the cap the drain takes a table that opened 2 minutes ago
-   while a settled table of a game nobody plays keeps its slot; an empty
-   table may take a slot from a 2-minute-old table.
-3. GREEN after: the drain takes the worst ranked SETTLED table; the young
-   table keeps its slot; drains covers exactly the tables over the budget;
-   an empty table yields only over a settled worse table; once the young
-   table has run 30 minutes it is ordinary again.
-4. The cap stays hard: when every table over the budget is young, the worst
-   young one still drains.
-5. fn_cash_hourly_feeder_admissible's ranked branch reads only settled tables.
+1. The candidate's two pinned preimage MD5s equal the installed chain.
+2. RED before: at a full cap an empty table may push a 2-minute-old table
+   past the cap.
+3. GREEN after: an empty table yields only when the worst kept table is
+   settled; once the young table has run 30 minutes, rank applies as before.
+4. The drain is untouched: over the cap it still takes the worst ranked
+   table, so a settled table of a more played game is never closed to keep
+   a young table of a game nobody plays.
+5. fn_cash_hourly_feeder_admissible's ranked branch asks the same question.
 6. ACLs, probes, @live-proof TRUE, a drifted predecessor and a replay fail
    closed.
 No production connection is made.
@@ -50,12 +48,6 @@ q, check, attempt, uid, game, history, live_table, empty_table, drain, floor_clo
 run, PG, w, passed = ns['run'], ns['PG'], ns['w'], ns['passed']
 
 
-def plan(table):
-    row = q(f"SELECT n || '|' || budget || '|' || coalesce(settled::text,'') || '|' || coalesce(drains::text,'') "
-            f"FROM public.fn_cash_hourly_slot_plan() WHERE table_id = '{table}';")
-    return row
-
-
 def yields(table):
     return q(f"SELECT yields FROM public.fn_cash_hourly_slot_plan() WHERE table_id = '{table}' AND NOT occupied;")
 
@@ -71,19 +63,21 @@ try:
 
     text = CANDIDATE.read_text()
     pinned = dict(re.findall(r"\('(fn_[a-z_]+\([a-z,]*\))',\s*'([0-9a-f]{32})'\)", text))
-    check(len(pinned) == 4, f'migration pins four predecessors ({len(pinned)})')
+    check(len(pinned) == 2, f'migration pins two predecessors ({len(pinned)})')
     for sig, digest in pinned.items():
         got = q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
         check(got == digest, f'preimage digest matches installed {sig}')
+    untouched = {sig: q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));")
+                 for sig in ['fn_cash_hourly_table_excess(uuid)', 'fn_cash_hourly_table_drain_candidate()']}
 
     c = cap()
     check(c >= 5, f'the hour has a cap of at least five tables ({c})')
     # The floor at a full cap, every table settled (hours old) except YOUNG:
     #   D:  a game nobody plays, its table 300 minutes old (settled).
-    #   Y:  a game nobody plays either, its table 2 minutes old (YOUNG). Same
-    #       popularity as D and newer, so Y ranks last and D next to last.
+    #   Y:  a game nobody plays either, its table 2 minutes old: it ranks LAST.
     #   M1..Mk: played 3 times each, settled.
     #   Z:  played 25 times, an EMPTY Main 1 waiting for a slot.
+    #   E:  played once, an EMPTY Main 1.
     for g in ['D', 'Y', 'Z', 'E']:
         game(g)
     k = c - 2
@@ -106,83 +100,59 @@ try:
            GROUP BY 1, 2 ON CONFLICT DO NOTHING;""")
     floor_clock_passes()
     check(census() == c, f'the floor holds {c} of {c} counted tables')
-    check(yields(e_main) == 't', 'before: a once-played game\'s empty table may take the 2-minute-old table\'s slot')
+    worst = q('SELECT table_id FROM public.fn_cash_hourly_slot_plan() WHERE occupied ORDER BY n DESC LIMIT 1;')
+    check(worst == young, 'the 2-minute-old table of a game nobody plays ranks worst')
 
-    # 2. RED before: one more table puts the floor over; the drain takes YOUNG.
-    over = live_table('M1', 'Feeder', 6, 120, role='feeder', main_index=None)
-    check(census() == c + 1, 'one table over the cap')
-    check(drain() == young, 'before: over the cap the drain takes the table that opened 2 minutes ago')
-    check(excess(young) and not excess(d_table), 'before: the young table is excess, the settled one nobody plays is not')
-    q(f"UPDATE table_seats SET left_at = clock_timestamp() WHERE table_id = '{over}';")
-    check(census() == c, 'back to a full cap')
+    # 2. RED before.
+    check(yields(e_main) == 't' and yields(z_main) == 't',
+          'before: at a full cap an empty table may push the 2-minute-old table past the cap')
 
-    # Drift fails closed: a predecessor that is not production's refuses the install.
-    q("""CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_excess(p_table_id uuid) RETURNS boolean
-         LANGUAGE sql SECURITY DEFINER SET search_path TO 'pg_catalog', 'public', 'pg_temp'
-         AS $f$ SELECT false $f$;""")
+    # Drift fails closed.
+    fa = q("SELECT pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure);")
+    q(fa.replace('WITH beat AS (', 'WITH beat AS  (', 1))
     err = attempt(text)
-    check(err is not None and 'slot_settle_predecessor_changed:fn_cash_hourly_table_excess(uuid)' in err,
+    check(err is not None and 'slot_settle_predecessor_changed:fn_cash_hourly_feeder_admissible(uuid)' in err,
           'a drifted predecessor fails closed')
     check(q("SELECT to_regprocedure('public.fn_cash_hourly_table_settle()') IS NULL;") == 't',
           'the refused install left nothing behind')
-    q('BEGIN;' + ns['function_block'](POPULAR, 'fn_cash_hourly_table_excess', '$function$;') + 'COMMIT;')
-    check(q("SELECT md5(pg_get_functiondef('public.fn_cash_hourly_table_excess(uuid)'::regprocedure));")
-          == pinned['fn_cash_hourly_table_excess(uuid)'], 'the predecessor is restored byte for byte')
+    q(fa)
 
     # 3. Apply the candidate.
     q(text)
     check(q("SELECT public.fn_cash_hourly_table_settle() = interval '30 minutes';") == 't',
           'after: the settle time is thirty minutes, in one function')
-    check(plan(young).split('|')[2] == 'false' and plan(d_table).split('|')[2] == 'true',
+    check(q(f"SELECT settled FROM public.fn_cash_hourly_slot_plan() WHERE table_id = '{young}';") == 'f'
+          and q(f"SELECT settled FROM public.fn_cash_hourly_slot_plan() WHERE table_id = '{d_table}';") == 't',
           'after: the plan marks the 2-minute-old table unsettled and the 300-minute-old one settled')
+    check(yields(e_main) == 'f' and yields(z_main) == 'f',
+          'GREEN: no empty table may push a table that opened 2 minutes ago past the cap')
+    for sig, digest in untouched.items():
+        check(q(f"SELECT md5(pg_get_functiondef('public.{sig}'::regprocedure));") == digest, f'{sig} is untouched')
 
-    over = live_table('M1', 'Feeder 2', 6, 120, role='feeder', main_index=None)
-    check(census() == c + 1, 'one table over the cap again')
-    check(drain() == d_table, 'GREEN: the drain takes the worst ranked SETTLED table, not the young one')
-    check(excess(d_table) and not excess(young), 'GREEN: the settled table is excess and the young one keeps its slot')
-    check(q('SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE drains;') == '1',
-          'exactly as many tables drain as the floor is over its budget')
-    q(f"UPDATE table_seats SET left_at = clock_timestamp() WHERE table_id = '{d_table}';")
-    check(census() == c and drain() == '', 'after the settled table closes the floor is at its cap and nothing drains')
-
-    # An empty table yields only over a SETTLED worse table. The M tables
-    # (played 3, settled) rank below Z (25), so Z yields.
-    check(yields(z_main) == 't', 'GREEN: the most played empty table yields over a settled worse table')
-    # E (played once): the only kept table below it is YOUNG, which is
-    # unsettled, so E may not take YOUNG's slot.
-    check(yields(e_main) == 'f', 'GREEN: an empty table never takes the slot of a young table')
-
-    # Once YOUNG has run its thirty minutes it is an ordinary table.
+    # Once YOUNG has run its thirty minutes, rank applies as before.
     q(f"UPDATE tables SET created_at = clock_timestamp() - interval '31 minutes' WHERE id = '{young}';")
-    check(plan(young).split('|')[2] == 'true', 'after thirty minutes the young table is settled')
-    check(yields(e_main) == 't', '... and then the slot may be taken by rank, as before')
+    check(q(f"SELECT settled FROM public.fn_cash_hourly_slot_plan() WHERE table_id = '{young}';") == 't',
+          'after thirty minutes the young table is settled')
+    check(yields(e_main) == 't' and yields(z_main) == 't', '... and an empty table that outranks it may take its slot')
     q(f"UPDATE tables SET created_at = clock_timestamp() - interval '2 minutes' WHERE id = '{young}';")
 
-    # 4. The cap stays hard: every table over the budget young -> the worst young drains.
-    over_a = live_table('Y', 'Feeder A', 6, 1, role='feeder', main_index=None)
-    over_b = live_table('Y', 'Feeder B', 6, 1, role='feeder', main_index=None)
-    over_n = int(q('SELECT count(*) FILTER (WHERE occupied) - max(budget) FROM public.fn_cash_hourly_slot_plan();'))
-    drains = q('SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE drains;')
-    check(over_n == 2 and drains == '2', f'over by two, two drain ({over_n}, {drains})')
-    settled_drain = q('SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE drains AND settled;')
-    check(settled_drain == '2', 'settled tables drain first even when the newest ones are the worst ranked')
-    young_kept = q(f"""SELECT count(*) FROM public.fn_cash_hourly_slot_plan()
-                       WHERE table_id IN ('{young}','{over_a}','{over_b}') AND NOT drains;""")
-    check(young_kept == '3', 'all three young tables keep their slots')
-    q(f"UPDATE tables SET created_at = clock_timestamp() - interval '1 minute' WHERE cluster_id <> '{uid('Y')}' AND id IN (SELECT table_id FROM public.fn_cash_hourly_slot_plan() WHERE occupied);")
-    hard = q('SELECT count(*) FROM public.fn_cash_hourly_slot_plan() WHERE drains;')
-    check(hard == '2', 'when every table is young the cap still drains as many as it is over')
-    check(drain() == q('SELECT table_id FROM public.fn_cash_hourly_slot_plan() WHERE occupied ORDER BY n DESC LIMIT 1;'),
-          '... the worst ranked young table first')
-    q(f"UPDATE tables SET created_at = clock_timestamp() - interval '200 minutes' WHERE id IN (SELECT table_id FROM public.fn_cash_hourly_slot_plan() WHERE occupied) AND id NOT IN ('{young}','{over_a}','{over_b}');")
-    q(f"UPDATE table_seats SET left_at = clock_timestamp() WHERE table_id IN ('{over_a}','{over_b}');")
+    # 4. The drain is untouched: over the cap it still takes the worst ranked
+    # table, even a young one, never a more played game's settled table.
+    over = live_table('M1', 'Feeder', 6, 120, role='feeder', main_index=None)
+    check(census() == c + 1, 'one table over the cap (the hour stepped down, say)')
+    check(drain() == young, 'the drain still takes the worst ranked table, young or not')
+    check(excess(young) and not excess(d_table) and not excess(over),
+          'a more played settled table is never closed to keep a young table of a game nobody plays')
+    q(f"UPDATE table_seats SET left_at = clock_timestamp() WHERE table_id = '{over}';")
+    check(census() == c, 'back to a full cap')
 
-    # 5. The feeder opener's ranked branch reads settled tables only.
-    fa = q("SELECT pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure);")
-    check('WHERE pl.occupied AND pl.settled' in fa, 'the feeder opener compares only against settled tables')
+    # 5. The feeder opener's ranked branch asks the same question.
     beat(True)
     floor_clock_passes()
-    check(feeder_ok('Z'), 'the most played game may open its next table over a settled worse one')
+    check(not feeder_ok('Z'), "the most played game may not open its next table over the young worst table")
+    q(f"UPDATE tables SET created_at = clock_timestamp() - interval '31 minutes' WHERE id = '{young}';")
+    floor_clock_passes()
+    check(feeder_ok('Z'), '... and may once that table has run thirty minutes')
 
     # 6. ACLs, probes, live-proof, replay.
     for fn in ['fn_cash_hourly_slot_plan()', 'fn_cash_hourly_table_settle()']:
@@ -190,8 +160,7 @@ try:
             check(q(f"SELECT has_function_privilege('{role}', 'public.{fn}', 'EXECUTE');") == 'f', f'{fn} private from {role}')
         check(q(f"SELECT has_function_privilege('service_role', 'public.{fn}', 'EXECUTE');") == 't',
               f'{fn} executable by service_role')
-    for fn in ['fn_cash_hourly_slot_plan', 'fn_cash_hourly_table_settle', 'fn_cash_hourly_table_excess',
-               'fn_cash_hourly_table_drain_candidate', 'fn_cash_hourly_feeder_admissible']:
+    for fn in ['fn_cash_hourly_slot_plan', 'fn_cash_hourly_table_settle', 'fn_cash_hourly_feeder_admissible']:
         check(text.count(f'-- @probe-for: public.{fn}\nDO $probe$') == 1, f'{fn} is probed before commit')
     m = re.search(r'^--\s*@live-proof:\s*(.+)$', text, re.M)
     check(m is not None and q(f'SELECT ({m.group(1)}) IS TRUE;') == 't', '@live-proof evaluates TRUE')

@@ -3,14 +3,15 @@
  *
  * Production, 24 hours to 2026-12-01: 30 of 129 hourly-cap closures closed a
  * table under 15 minutes old, 28 of them a popular game's new feeder, 25 while
- * another table had just opened. 20261129225316 let an arriving table take the
- * slot of the worst ranked table and drained the worst ranked table whatever
- * its age, so on a full floor feeders ping-ponged between the popular games.
+ * another table had just opened. 20261129225316 let an arriving table push the
+ * worst ranked table past the cap without asking how long it had run, so on a
+ * full floor feeders ping-ponged between the popular games.
  *
- * Now a table is settled once it has run fn_cash_hourly_table_settle(); an
- * empty table yields only over a worse SETTLED table; the floor drains the
- * worst ranked settled tables first (an unsettled one only when every settled
- * one already drains: the cap stays hard). Behaviour is proved natively by
+ * Now an empty table takes a slot by rank only when the worst kept table, the
+ * one it would push past the cap, has run fn_cash_hourly_table_settle(). The
+ * drain itself is untouched: it still takes the worst ranked table, so a more
+ * played game's settled table is never closed to keep a young table of a game
+ * nobody plays. Behaviour is proved natively by
  * scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py.
  */
 import { readFileSync } from 'node:fs';
@@ -33,16 +34,6 @@ function between(text: string, start: string, end: string): string {
 }
 
 const PLAN = between(MIGRATION, 'CREATE FUNCTION public.fn_cash_hourly_slot_plan()', '$function$;');
-const EXCESS = between(
-  MIGRATION,
-  'CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_excess(',
-  '$function$;'
-);
-const DRAIN = between(
-  MIGRATION,
-  'CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_drain_candidate()',
-  '$function$;'
-);
 
 describe('a new table holds its slot for thirty minutes', () => {
   it('the settle time is thirty minutes, in one function', () => {
@@ -54,26 +45,24 @@ describe('a new table holds its slot for thirty minutes', () => {
     );
   });
 
-  it('an empty table yields only over a worse settled table', () => {
+  it('an empty table yields only over the worst kept table, and only once it is settled', () => {
+    expect(PLAN).toContain('SELECT nb.* FROM numbered nb ORDER BY nb.n DESC LIMIT 1');
     expect(PLAN).toMatch(
-      /WHERE nb\.settled\s+AND ROW\(nb\.deep, -nb\.played, -nb\.last_played, nb\.ordinal\)\s+> ROW\(cd\.deep, -cd\.played, -cd\.last_played, cd\.ordinal\)/
+      /FROM worst wt\s+WHERE wt\.settled\s+AND ROW\(wt\.deep, -wt\.played, -wt\.last_played, wt\.ordinal\)\s+> ROW\(cd\.deep, -cd\.played, -cd\.last_played, cd\.ordinal\)/
     );
   });
 
-  it('the floor drains the worst settled tables first, exactly as many as it is over', () => {
-    expect(PLAN).toContain('row_number() OVER (ORDER BY nb.settled DESC, nb.n DESC) AS k');
-    expect(PLAN).toContain('greatest(0, count(*) OVER () - (SELECT rm.budget FROM room rm)) AS over');
-    expect(PLAN).toContain('d.k <= d.over');
+  it('the drain is untouched: rank alone decides what closes', () => {
+    expect(MIGRATION).not.toContain('FUNCTION public.fn_cash_hourly_table_excess');
+    expect(MIGRATION).not.toContain('FUNCTION public.fn_cash_hourly_table_drain_candidate');
+    expect(MIGRATION).toContain("'023a6685200f031bae553aa3945ecbe5'");
+    expect(MIGRATION).toContain("'ee25291e8e33a43302108b60a9473dd7'");
   });
 
-  it('excess and the drain read the plan, settled first', () => {
-    expect(EXCESS).toContain('p.occupied AND p.drains');
-    expect(DRAIN).toContain('WHERE p.occupied AND p.drains');
-    expect(DRAIN).toContain('ORDER BY p.settled DESC, p.n DESC, p.table_id DESC');
-  });
-
-  it("the feeder opener's ranked branch reads settled tables only", () => {
-    expect(MIGRATION).toContain('WHERE pl.occupied AND pl.settled');
+  it("the feeder opener's ranked branch asks the same question", () => {
+    expect(MIGRATION).toContain(
+      'AND pl.n = (SELECT max(p2.n) FROM plan p2 WHERE p2.occupied) AND pl.settled'
+    );
   });
 
   it('is private, pins its predecessors and is probed before commit', () => {
@@ -84,8 +73,6 @@ describe('a new table holds its slot for thirty minutes', () => {
     for (const fn of [
       'fn_cash_hourly_slot_plan',
       'fn_cash_hourly_table_settle',
-      'fn_cash_hourly_table_excess',
-      'fn_cash_hourly_table_drain_candidate',
       'fn_cash_hourly_feeder_admissible',
     ]) {
       expect(MIGRATION).toContain(`-- @probe-for: public.${fn}\nDO $probe$`);
