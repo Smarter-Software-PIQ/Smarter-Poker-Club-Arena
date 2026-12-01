@@ -50,7 +50,7 @@ Memory-on real-node replay: the repository's `server/scripts/horse-memory-replay
 
 Bars were written before any grade (lane BUILD.md, "BARS").
 
-- T0 flag-off: @@FLAGOFF@@. Cost law ratio 1.05 (telemetry off) / 1.07 (on), limit 3: PASS.
+- T0 flag-off: 0 differences in 28,000 decisions (`scripts/ops/horse-flag-off-check.sh --set full`, head c68a8f3e4270 after the merge of origin/main 40217974d9e2, against that base): PASS. Cost law ratio 1.05 (telemetry off) / 1.07 (on), limit 3: PASS.
 - T1 direction: 97 of 97 changes fold to call; 0 river changes: PASS.
 - T2 over-call on the memory-on replay: PLO5 FAIL as written (his-flop-wager and other-player's-flop-wager 0.7-1.1 pot cells, and PLO5 pooled, go below the pure-bluff break-even by more than 2 SE where the served engine was not). PLO4: no cell crosses (thin). The checked-flop cell closes in both games.
 - T3 real added calls: PASS (PLO5 +55.66 +/- 36.86, n 30; checked-flop sub-cell +30.31 +/- 21.01, n 20); PLO4 THIN (n 2).
