@@ -34,6 +34,8 @@ subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-popular-games-get-
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-opens-its-next-table-postgres.py')],check=True)
 # 20261201054411: the cluster tick never breaks a table inside its human wait (Dan 2026-11-29). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-the-tick-never-breaks-a-table-inside-its-human-wait-postgres.py')],check=True)
+# 20261201152918: a new table holds its slot for thirty minutes (Dan 2026-12-01). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-new-table-holds-its-slot-for-thirty-minutes-postgres.py')],check=True)
 try:
  run([PG/'initdb','-D',w/'d','-U','postgres','-A','trust','--no-locale','-E','UTF8'])
  run([PG/'pg_ctl','-D',w/'d','-l',w/'pg.log','-o',f"-h '' -k {sock}",'-w','start'])
@@ -386,5 +388,7 @@ finally:
  shutil.rmtree(w)
 # Also verify 20261125040442 single-pass census & fast-path close (incident 1e532243).
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-hourly-cash-census-single-pass-postgres.py')],check=True)
+# 20261201153659: a Lightning pool fills its fullest table first (Dan 2026-12-01). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-fills-its-fullest-table-first-postgres.py')],check=True)
 # Also verify 20261129220330: a table never breaks within 30-60 minutes of its last human (Dan 2026-11-29).
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-table-keeps-its-last-human-postgres.py')],check=True)
