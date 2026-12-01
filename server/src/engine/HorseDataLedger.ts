@@ -1593,12 +1593,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'omahaFlopTurnBluffIsLinePriced',
-    "PLO-OWNER lead-11 lane bluff job B 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up flop and turn, nothing to call; default off (read === true). The V38 EV engine's fold share to every bet size is m x s / (P + s) with m his own fold-to-bet record over the person population -> people's heads-up answers by line, pot type and size (HorseOmahaV38PeopleFoldTables.json, people only) -> 1, instead of the pooled foldOverMdf chain (HorseOmahaV38PeopleFold.ts).",
+    "PLO-OWNER lead-11 lane bluff job B 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up flop and turn, nothing to call; default off (read === true). The V38 EV engine's fold share to every bet size is m x s / (P + s) with m his own fold-to-bet record over the person population -> people's heads-up answers by line, pot type and size (HorseOmahaV38PeopleFoldTables.json, people only) -> 1, instead of the pooled foldOverMdf chain, and the called branch carries the value of his best zero-equity later barrel (turn and river) at people-measured folds: the LINE price (job C, HorseOmahaV38PeopleFold.ts).",
     'V94'
   ),
   receipt(
     'omaha_flop_turn_line_priced',
-    'HorseLogic.decidePostflop (V38 EV block, HorseOmahaV38PeopleFold)',
+    'HorseLogic.decidePostflop (V38 EV block, HorseOmahaV38PeopleFold, omahaFlopTurnBluffIsLinePriced)',
     'a heads-up PLO4/PLO5 cash flop or turn bet decision with nothing to call priced on the people-measured fold share (omahaFlopTurnBluffIsLinePriced)',
     'V94'
   ),
