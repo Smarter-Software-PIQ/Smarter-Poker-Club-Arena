@@ -676,6 +676,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'a first-in raise below the strongest 20% of the two-card strength order becomes a fold: a measured class-by-spot cell used directly as the action (fit and held-out real chips by structure class, spot and depth band), not an EV against a stated range at this decision'
   ),
+  omahaReraisedFlopFoldField: exempt('scope', 'decides where a rule applies, never the action'),
   omahaOptionGameScope: exempt('scope', 'decides where a rule applies, never the action'),
   omahaOverpairNoOopBarrelVsValueLeader: blanket(
     ['omahaNoCategoricalRules'],
