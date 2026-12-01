@@ -1666,6 +1666,35 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaRaisedOwnBetReadsRaiserRecord',
+    "PLO-OWNER lead-12 worker FACERAISE 2026-12-01 (plo-lead7-01TLQer8/l12-faceraise/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true). Heads-up on the flop or the turn, the Horse made the street's first wager and faces exactly one raise: a fold the rules arrive at is priced once more by the street's facing-bet verdict against the raiser's range, the strongest W x rho of holdings, rho = his own public raise rate facing a first wager of that size band on that street (decision HUD f|t.rBet.band) shrunk toward people's measured cell (street x size band x board high card), W fitted on people's shown raises; the Horse calls only where the verdict calls at the narrow side of that measurement (one SE). Fold -> call only, never a raise; identity never enters. HorseOmahaRaisedOwnBetRecord.ts",
+    'V94'
+  ),
+  receipt(
+    'omaha_raised_own_bet_record_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRaisedOwnBetRecord)',
+    "a heads-up flop/turn fold facing a raise of the Horse's own first wager was priced against the raiser's own raise record of that size and the verdict called at the narrow side of the record: the Horse called (omahaRaisedOwnBetReadsRaiserRecord)",
+    'V94'
+  ),
+  receipt(
+    'omaha_raised_own_bet_record_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRaisedOwnBetRecord)',
+    "a heads-up flop/turn fold facing a raise of the Horse's own first wager was priced against the raiser's own raise record and the verdict folded: the fold stands (omahaRaisedOwnBetReadsRaiserRecord)",
+    'V94'
+  ),
+  receipt(
+    'omaha_raised_own_bet_record_inside_error',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRaisedOwnBetRecord)',
+    "a heads-up flop/turn fold facing a raise of the Horse's own first wager called at the raiser's measured range but not at its narrow side (one SE of his record and of the range width): the fold stands (omahaRaisedOwnBetReadsRaiserRecord)",
+    'V94'
+  ),
+  receipt(
+    'omaha_raised_own_bet_record_own_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRaisedOwnBetRecord)',
+    "the call above read the raiser's own lifetime raise record (n > 0), not people's cell alone (omahaRaisedOwnBetReadsRaiserRecord)",
+    'V94'
+  ),
+  flag(
     'omahaBarrelPlanRollIsPriced',
     'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
     'V94'
@@ -11625,6 +11654,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+  // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
+  omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix
   omahaTurnFacingBetPriorIsLineSplit: { prefixes: ['omaha_turn_line_prior_'] },
   // the multiway river people prior names its own receipts in their descriptions; declared by prefix

@@ -421,6 +421,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'no heads-up flop or turn bluff is drawn by a fixed frequency or a persona dial: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
   },
+  omahaRaisedOwnBetReadsRaiserRecord: {
+    kind: 'priced',
+    range:
+      "the raiser's range: the strongest W x rho of holdings, rho = his own public raise rate facing a first wager of this size band on this street shrunk toward PEOPLE's measured cell (street x size band x board high card), W fitted on people's shown raises",
+    equity:
+      "the street's facing-bet verdict: the hand's sampled share against that range (flop: its measured raise range; turn: the value region)",
+    realization:
+      "the street verdict's own realization (flop: the measured flop-call realization; turn: the engine's turn factor)",
+    price:
+      'a fold becomes a call only where the verdict calls at the narrow side of the measurement (rho and W each one SE lower); never a raise',
+  },
   omahaBarrelPlanRollIsPriced: {
     kind: 'priced',
     range:
@@ -1122,6 +1133,14 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'input',
     'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
   ),
+  omaha_raised_own_bet_record_call: {
+    kind: 'priced',
+    range: "the raiser's own raise record of this size over people's cell (W x rho of holdings)",
+    equity: "the street's facing-bet verdict against that range",
+    realization: "the street verdict's own realization",
+    price:
+      'the call where the verdict calls at the narrow side of the measurement (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
   omaha_bluff_roll_priced_scare_blocker_plan: {
     kind: 'priced',
     range: 'no new range: the V38 EV engine prices the turn bet against the check',

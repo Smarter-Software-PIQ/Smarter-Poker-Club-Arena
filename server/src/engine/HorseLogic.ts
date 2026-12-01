@@ -262,6 +262,7 @@ import { omahaPairedRiverPricedOver } from './HorseOmahaPairedRiverPriced.js';
 import { omahaTurnStabSpot } from './HorseOmahaTurnStabDefence.js';
 import { omahaFlopFacingBetEvRule } from './HorseOmahaFlopFacingBetEvRule.js';
 import { omahaReraisedFlopFoldRule } from './HorseOmahaReraisedFlopFoldPriced.js';
+import { omahaRaisedOwnBetRule } from './HorseOmahaRaisedOwnBetRecord.js';
 import {
   omahaPricedFacingAnyOn,
   omahaPricedFacingVerdict,
@@ -4087,6 +4088,16 @@ export interface HorseDecideOpts {
    * (HorseOmahaReraisedFlopFoldPriced.ts).
    */
   omahaReraisedFlopFoldIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-12 worker FACERAISE 2026-12-01 (default OFF, read === true). PLO4/PLO5 cash, heads-up, the flop or the
+   * turn: the Horse made the street's first wager and faces exactly one raise. A fold the rules arrive at is priced
+   * once more by the street's facing-bet verdict against the raiser's range = the strongest W x rho of holdings, rho =
+   * his own public raise rate facing a first wager of that size band on that street (HUD `${f|t}.rBet.${band}`)
+   * shrunk toward people's measured cell (street x size band x board high card), W fitted on people's shown raises;
+   * the call is taken only where the verdict calls at the narrow side of that measurement (one SE). Fold -> call only;
+   * never a raise (HorseOmahaRaisedOwnBetRecord.ts).
+   */
+  omahaRaisedOwnBetReadsRaiserRecord?: boolean;
   /**
    * PLO-OWNER lead-11 lane TURN 2026-11-29 (default OFF, read === true). PLO4/PLO5 cash, heads-up, a turn BET after a
    * flop that CHECKED THROUGH, only inside omahaPeoplePriorCountsHiddenBets' price (whose people cell for this bet is
@@ -15162,6 +15173,45 @@ function omahaReraisedFlopFoldAfterRules(
 }
 
 function omahaFacingBetEvRule(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  const ruled = omahaFacingBetEvRuleBeforeRaisedOwnBet(decision, player, gs, opts);
+  // omahaRaisedOwnBetReadsRaiserRecord (default off): heads-up on the flop or the turn, a fold facing a raise of the
+  // Horse's own first wager is priced once more against the raiser's own raise record of that size (his public HUD
+  // rate over people's cell); where the street's verdict calls at the record's narrow side, the Horse calls
+  // (HorseOmahaRaisedOwnBetRecord.ts). Fold -> call only; never a raise.
+  if (
+    opts.omahaRaisedOwnBetReadsRaiserRecord !== true ||
+    ruled.action !== 'fold' ||
+    (gs.stage !== 'flop' && gs.stage !== 'turn')
+  )
+    return ruled;
+  const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
+  return omahaRaisedOwnBetRule(ruled, player, gs, {
+    telemetry: telemetryOn(opts),
+    rake: isTournamentMode(gs)
+      ? 0
+      : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
+    inPosition,
+    turnVerdict: (spot) =>
+      omahaFacingBetEvVerdict(
+        spot,
+        player.cards ?? [],
+        gs.communityCards ?? [],
+        player.knownDeadCards ?? [],
+        null,
+        {
+          rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
+          realization: realizationFactor({ street: 'turn', inPosition }),
+        }
+      ),
+  });
+}
+
+function omahaFacingBetEvRuleBeforeRaisedOwnBet(
   decision: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,

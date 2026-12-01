@@ -817,3 +817,39 @@ export const gradeOpenerPolicy =
       return { action: 'check' };
     };
   };
+
+export interface GradeRaiserSpec {
+  base: HorseDecideOpts;
+  /** raisesmall: pot-raises every first flop/turn wager under 0.4 pot it faces; raisesmalllow: the same on boards whose
+   *  high card is nine or lower only; raisevalue: pot-raises a first flop/turn wager under 0.4 pot only with value
+   *  (beaten by under VALUE of holdings, default 0.12) */
+  kind: 'raisesmall' | 'raisesmalllow' | 'raisevalue';
+  value?: number;
+}
+/**
+ * THE SMALL-BET RAISER (PLO-OWNER lead-12 FACERAISE 2026-12-01): the exploit of a Horse that folds too often when its
+ * own small bet is raised. Facing the street's FIRST wager on the flop or the turn, under 0.4 pot, it raises the pot by
+ * its kind; facing anything else, and after its raise, it is the production Horse. Same decisions in every world.
+ */
+export const gradeRaiserPolicy =
+  (o: GradeRaiserSpec): GradeSeatPolicyFactory =>
+  () => {
+    const VALUE = o.value ?? 0.12;
+    return (s) => {
+      if (
+        (s.stage !== 'flop' && s.stage !== 'turn') ||
+        !(s.toCall > 0) ||
+        H.streetRaises(s) !== 1 ||
+        !s.legalActions.some((a) => a === 'raise' || a === 'all_in')
+      )
+        return horse(s, o.base);
+      const before = Math.max(1e-9, s.pot - s.toCall);
+      if (!(s.toCall / before < 0.4)) return horse(s, o.base);
+      if (o.kind === 'raisesmalllow') {
+        const hi = Math.max(...s.board.map((c) => '23456789TJQKA'.indexOf(String(c.rank))));
+        if (hi > 7) return horse(s, o.base);
+      }
+      if (o.kind === 'raisevalue' && !(omahaBeaten(s) < VALUE)) return horse(s, o.base);
+      return H.potWager(s, 1);
+    };
+  };
