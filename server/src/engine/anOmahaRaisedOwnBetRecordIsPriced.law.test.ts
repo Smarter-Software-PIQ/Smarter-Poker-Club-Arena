@@ -19,9 +19,28 @@ import { describe, expect, it } from 'vitest';
 import { flopCapKey } from './HorseOmahaFlopPressureCap.test-support.js';
 import {
   loadRaisedOwnBetNodes,
-  raisedOwnBetDecide,
-  raisedOwnBetPacket,
+  raisedOwnBetDecide as decideWith,
+  raisedOwnBetPacket as packetWith,
+  type RaisedOwnBetNode,
 } from './HorseOmahaRaisedOwnBetRecord.test-support.js';
+import { HUD_PACKET_VERSION, installDecisionHud } from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
+import type { HorseGameStateV2 } from './HorseLogic.js';
+import type { SeatPlayer } from '../types.js';
+
+const V = { v: HUD_PACKET_VERSION, pv: HUD_PROFILE_VERSION };
+const raisedOwnBetPacket = (
+  n: RaisedOwnBetNode,
+  hud?: Record<string, [number, number]>,
+  id?: string
+) => packetWith(n, V, hud ?? n.hud, id);
+const raisedOwnBetDecide = (
+  n: RaisedOwnBetNode,
+  opts: Record<string, unknown>,
+  packet: unknown = raisedOwnBetPacket(n),
+  telemetry = true,
+  state: { gs: HorseGameStateV2; player: SeatPlayer } = n
+) => decideWith(n, opts, installDecisionHud, packet, telemetry, state);
 import { omahaRaisedOwnBetSpotOf } from './HorseOmahaRaisedOwnBetRecord.js';
 
 const OPTION = 'omahaRaisedOwnBetReadsRaiserRecord';

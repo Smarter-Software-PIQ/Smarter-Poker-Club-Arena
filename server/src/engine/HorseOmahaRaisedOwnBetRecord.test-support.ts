@@ -12,8 +12,6 @@ import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import type { SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { HUD_PACKET_VERSION, installDecisionHud } from './opponentHud/OpponentHud.js';
-import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 import { flopCapDecide } from './HorseOmahaFlopPressureCap.test-support.js';
 
 export interface RaisedOwnBetNode {
@@ -37,35 +35,39 @@ export function loadRaisedOwnBetNodes(): RaisedOwnBetNode[] {
     .map((l) => JSON.parse(l) as RaisedOwnBetNode);
 }
 
-/** The decision HUD packet production attaches, holding the raiser's counts (keyed by the state's own user id). */
+/** The decision HUD packet production attaches, holding the raiser's counts (keyed by the state's own user id);
+ *  `versions` are the packet and profile versions (the tests pass the HUD's own constants: this file does not import the
+ *  HUD, which only its decision readers may). */
 export function raisedOwnBetPacket(
   n: RaisedOwnBetNode,
+  versions: { v: number; pv: number },
   hud: Record<string, [number, number]> = n.hud,
   id?: string
 ) {
   const raiser = n.gs.players.find((p) => p.seat === n.raiserSeat);
   const family = (n.player.cards ?? []).length === 5 ? 'plo5' : 'plo4';
   return {
-    v: HUD_PACKET_VERSION,
+    v: versions.v,
     family,
-    pv: HUD_PROFILE_VERSION,
+    pv: versions.pv,
     pri: {},
     opp: { [id ?? raiser?.user_id ?? 'none']: { hands: 1, eff: hud, rc: {} } },
   };
 }
 
-/** The engine's own decide on the node with the raiser's packet installed (as the worker installs it). */
+/** The engine's own decide on the node with a packet installed by the given installer (as the worker installs it). */
 export function raisedOwnBetDecide(
   n: RaisedOwnBetNode,
   opts: Record<string, unknown>,
-  packet: unknown = raisedOwnBetPacket(n),
+  install: (packet: unknown) => void,
+  packet: unknown,
   telemetry = true,
   state: { gs: HorseGameStateV2; player: SeatPlayer } = n
 ) {
-  installDecisionHud(packet);
+  install(packet);
   try {
     return flopCapDecide(state.player, state.gs, { ...n.opts, ...opts }, 1, telemetry);
   } finally {
-    installDecisionHud(null);
+    install(null);
   }
 }

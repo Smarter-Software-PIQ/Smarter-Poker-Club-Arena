@@ -47,7 +47,6 @@ import {
   type OmahaFacingBetEvRead,
   type OmahaFacingBetEvSpot,
 } from './HorseOmahaFacingBetEv.js';
-import { hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
 import { OMAHA_RERAISED_FLOP_FOLD_RIVERS } from './HorseOmahaReraisedFlopFoldPriced.js';
 
 export type OmahaRaisedOwnBetBand = 's' | 'm' | 'l';
@@ -179,7 +178,8 @@ export function omahaRaisedOwnBetSpotOf(
 export function omahaRaisedOwnBetNonValue(
   spot: NonNullable<ReturnType<typeof omahaRaisedOwnBetSpotOf>>,
   raiseFrac: number,
-  telemetry: boolean
+  telemetry: boolean,
+  hud: OmahaRaisedOwnBetHud
 ): {
   q: number;
   rho: number;
@@ -199,7 +199,7 @@ export function omahaRaisedOwnBetNonValue(
   let k = 0;
   let shownCap: number | null = null;
   if (spot.raiserId) {
-    const r = hudStat(
+    const r = hud.stat(
       spot.raiserId,
       spot.game,
       `${spot.street === 'flop' ? 'f' : 't'}.rBet.${spot.band}`,
@@ -210,7 +210,7 @@ export function omahaRaisedOwnBetNonValue(
     n = fin(r.n) ? r.n : 0;
     k = fin(r.k) ? r.k : 0;
     // his own SHOWN raises of this size: the value share shown (shrunk toward people's by its n); a cap on q
-    const v = hudStatIn(
+    const v = hud.statIn(
       spot.raiserId,
       spot.game,
       'x.valueShare',
@@ -230,9 +230,29 @@ export function omahaRaisedOwnBetNonValue(
   return { q: Math.max(0, Math.min(1, q)), rho, rhoNarrow, n, rhoPeople, qPeople, shownCap };
 }
 
+/** The two decision-HUD reads the price needs, handed in by HorseLogic (the HUD's decision reader). */
+export interface OmahaRaisedOwnBetHud {
+  stat: (
+    opponentId: string,
+    family: 'plo4' | 'plo5',
+    stat: string,
+    prior?: number | null,
+    receipt?: boolean
+  ) => { p: number | null; n: number; k: number };
+  statIn: (
+    opponentId: string,
+    family: 'plo4' | 'plo5',
+    alias: 'x.valueShare',
+    ctx: { street: 'flop' | 'turn'; line: 'raise'; size: 'small' | 'big' },
+    prior?: number | null,
+    receipt?: boolean
+  ) => { p: number | null; n: number };
+}
+
 /** What HorseLogic hands the rule: its own pricing inputs (the verdicts' context). */
 export interface OmahaRaisedOwnBetRuleDeps {
   telemetry: boolean;
+  hud: OmahaRaisedOwnBetHud;
   rake: number;
   inPosition: boolean;
   /** the turn facing-bet verdict on a given spot (HorseLogic's own context: rake, realization); null if it cannot */
@@ -266,7 +286,7 @@ export function omahaRaisedOwnBetRule(
     if (!s || !s.isRaise || (turnSpot && turnSpot.street !== 'turn')) return decision;
     // a call for the whole stack stays with the rules (the option never commits all the chips)
     if (s.allIn) return decision;
-    const nv = omahaRaisedOwnBetNonValue(spot, s.potFrac, deps.telemetry);
+    const nv = omahaRaisedOwnBetNonValue(spot, s.potFrac, deps.telemetry, deps.hud);
     // the priced bound: the bluff-catcher indifference share of this call
     const indifference = s.paid / Math.max(1e-9, s.paid + s.winnable);
     const q = Math.min(nv.q, indifference);

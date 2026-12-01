@@ -8,8 +8,20 @@ import { describe, expect, it } from 'vitest';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
   loadRaisedOwnBetNodes,
-  raisedOwnBetDecide,
+  raisedOwnBetDecide as decideWith,
+  raisedOwnBetPacket,
+  type RaisedOwnBetNode,
 } from './HorseOmahaRaisedOwnBetRecord.test-support.js';
+import { HUD_PACKET_VERSION, installDecisionHud } from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
+
+const V = { v: HUD_PACKET_VERSION, pv: HUD_PROFILE_VERSION };
+const raisedOwnBetDecide = (
+  n: RaisedOwnBetNode,
+  opts: Record<string, unknown>,
+  _p: unknown,
+  telemetry: boolean
+) => decideWith(n, opts, installDecisionHud, raisedOwnBetPacket(n, V), telemetry);
 
 const RATIO = 3;
 const OPTION = 'omahaRaisedOwnBetReadsRaiserRecord';
