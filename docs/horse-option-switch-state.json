@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-01T10:55:00.000Z",
-  "auditMax": 244,
+  "asOfUtc": "2026-12-01T11:10:00.000Z",
+  "auditMax": 245,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -102,6 +102,11 @@
       "state": "off",
       "auditId": 160,
       "changedAt": "2026-11-20T16:00:15.506Z"
+    },
+    "omahaAcesFoldReraisesWhenCommitted": {
+      "state": "shadow",
+      "auditId": 245,
+      "changedAt": "2026-12-01T11:06:29.643Z"
     },
     "omahaAcesReraiseWhenCommitted": {
       "state": "on",
