@@ -145,6 +145,34 @@ describe('LAW: the persona and plan rolls are priced (PLO4/PLO5 cash)', () => {
         );
   });
 
+  it('game scope 5 (horse.omahaGameScope.omahaBarrelPlanRollIsPriced = 5): PLO4 untouched, PLO5 acts', () => {
+    const S5 = { ...B, omahaOptionGameScope: { omahaBarrelPlanRollIsPriced: 5 } };
+    let plo4 = 0;
+    let plo5 = 0;
+    for (const n of r6Turn)
+      for (const seed of SEEDS)
+        for (const plan of [true, false]) {
+          const on = barrelPlanRollDecide(n, S5, seed, plan);
+          if (n.gv === 'plo4') {
+            plo4++;
+            expect(decisionKey(on.decision)).toBe(
+              decisionKey(barrelPlanRollDecide(n, BASE, seed, plan).decision)
+            );
+            expect([...on.fired].some((k) => k.startsWith('omaha_bluff_roll_priced_'))).toBe(false);
+            expect(
+              on.fired.has('omaha_option_game_scope_omahaBarrelPlanRollIsPriced_off_in_plo4_seen')
+            ).toBe(true);
+          } else {
+            plo5++;
+            expect(decisionKey(on.decision)).toBe(
+              decisionKey(barrelPlanRollDecide(n, B, seed, plan).decision)
+            );
+          }
+        }
+    expect(plo4).toBeGreaterThan(0);
+    expect(plo5).toBeGreaterThan(0);
+  });
+
   it('outside PLO4/PLO5 cash (a tournament) it is inert', () => {
     for (const n of nodes.slice(0, 50)) {
       const t = { ...n, gs: { ...structuredClone(n.gs), gameMode: 'tournament' } as typeof n.gs };
