@@ -841,7 +841,7 @@ recover_on_exit() {
   trap - EXIT ERR HUP INT TERM
   set +e
   if [ "$rc" -ne 0 ]; then diagnostic_refusal exit "$rc" 0 UNKNOWN; fi
-  exit_started="$(date +%s)"
+  exit_started="$(date +%s)"; if declare -F freeze_drain_histogram_on_exit >/dev/null; then freeze_drain_histogram_on_exit "$rc" || true; fi
   # A run that is leaving no longer waits at the certificate; an older target
   # must not keep standing aside for it while systemd schedules a retry.
   rm -f -- "$AWAITING_CERTIFICATE_FILE"
@@ -888,7 +888,7 @@ recover_on_exit() {
   fi
   # After the engine lock is released: waiting for the thaw must not keep the
   # supervisor or a successor release out of the lock for minutes.
-  release_lightning_hold "$rc" $(( exit_started + 300 )); if declare -F freeze_drain_histogram_on_exit >/dev/null; then freeze_drain_histogram_on_exit "$rc" || true; fi
+  release_lightning_hold "$rc" $(( exit_started + 300 ))
   exit "$rc"
 }
 trap recover_on_exit EXIT
@@ -4168,7 +4168,7 @@ while :; do
   else
     ADMISSION_MIN_BREAK_MS="$BREAK_ADMISSION_MIN_BREAK_MS"
   fi
-  [ "$LEGACY_CHECKPOINT_REQUIRED" = 1 ] || freeze_drain_histogram_poll
+  [ "$LEGACY_CHECKPOINT_REQUIRED" = 1 ] || ! declare -F freeze_drain_histogram_poll >/dev/null || freeze_drain_histogram_poll
   set +e
   BREAK_REMAINING_MS="$(maintenance_certificate "$ADMISSION_MIN_BREAK_MS")"
   CERTIFICATE_RC=$?
@@ -4471,7 +4471,7 @@ FLOOR_NO_ACTION
   set -e
   if [ "$PREPARE_RC" -eq 0 ]; then
     TOKEN="$PREPARE_OUTPUT"
-    freeze_drain_histogram_emit false || true
+    ! declare -F freeze_drain_histogram_emit >/dev/null || freeze_drain_histogram_emit false || true
     break
   fi
 
