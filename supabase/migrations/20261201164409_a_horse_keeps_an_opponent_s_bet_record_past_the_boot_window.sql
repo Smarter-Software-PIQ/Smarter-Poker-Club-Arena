@@ -70,6 +70,22 @@ BEGIN
 END;
 $$;
 
+-- @probe-for: public.fn_horse_own_record_append
+DO $probe$
+DECLARE
+  v_n integer;
+BEGIN
+  v_n := public.fn_horse_own_record_append(jsonb_build_array(jsonb_build_object(
+    'hand_key', 'probe:own-record:1', 'family', 'plo5', 'accepted_at', now(), 'speed', 'table',
+    'version', 1, 'increments', jsonb_build_object('o', jsonb_build_array()))));
+  IF v_n <> 1 THEN
+    RAISE EXCEPTION 'fn_horse_own_record_append probe stored % rows, expected 1', v_n;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.fn_horse_own_record_page(
   p_from timestamptz, p_through timestamptz, p_after_at timestamptz, p_after_key text, p_limit integer)
 RETURNS TABLE (hand_key text, family text, accepted_at timestamptz, speed text, version smallint, increments jsonb)
