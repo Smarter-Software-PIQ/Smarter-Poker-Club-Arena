@@ -734,7 +734,7 @@ jobs:
     # turn touched no copy and tested nothing (incident 076ff467, 2026-11-20).
     outputs:
       turn: ${{ steps.turn.outputs.acquired }}
-      deferred: ${{ (steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}
+      deferred: ${{ (steps.dedupe.outputs.deferred == '1' || steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}
       sha: ${{ steps.due.outputs.sha || steps.late_retarget.outputs.sha || needs.plan.outputs.sha }}
       control_sha: ${{ steps.late_retarget.outputs.control_sha || needs.plan.outputs.control_sha }}
     timeout-minutes: 180
@@ -781,6 +781,7 @@ jobs:
             scripts/ci/ubuntu-apt-mirror.py
             scripts/ci/ubuntu-apt-mirrors.txt
             scripts/dr
+            scripts/release/backup-dedupe-check.py
             scripts/release/copy-age.py
             scripts/release/step-down-past-held-migration.py
             scripts/verification-harness/leaderboard-native-function-batch.mjs
@@ -788,8 +789,33 @@ jobs:
             server/scripts/engine-release-installed-migrations.py
             server/standby
             supabase/migrations
+      - name: Dedupe keep-serving dispatch against active push run
+        id: dedupe
+        if: github.event_name == 'workflow_dispatch' && inputs.after_cycle != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+          AFTER_CYCLE: ${{ inputs.after_cycle }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ ! -f scripts/release/backup-dedupe-check.py ] || ! [[ "${SHA:-}" =~ ^[0-9a-f]{40}$ ]] || [ -z "${GITHUB_REPOSITORY:-}" ]; then
+            exit 0
+          fi
+          verdict=$(python3 -B scripts/release/backup-dedupe-check.py \
+            --repo "$GITHUB_REPOSITORY" --sha "$SHA" --event "$EVENT" \
+            --after-cycle "$AFTER_CYCLE" --current-run-id "$RUN_ID" --format env 2>/dev/null) || verdict=''
+          dup=$(printf '%s\n' "$verdict" | sed -n 's/^duplicate=//p' | head -1)
+          active_run=$(printf '%s\n' "$verdict" | sed -n 's/^active_run_id=//p' | head -1)
+          if [ "$dup" = true ]; then
+            echo "DEFERRED: keep-serving dispatch for cycle $AFTER_CYCLE ($SHA) deduplicated against active push run ${active_run:-unknown}; exiting cleanly without queuing on ca-backup."
+            { echo "### Backup Engine"; echo ""; echo "- DEFERRED \`$SHA\` (cycle \`$AFTER_CYCLE\`): active \`push\` run \`${active_run:-unknown}\` is already certifying this exact SHA; host not queued, no status written."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+            echo "deferred=1" >> "$GITHUB_OUTPUT"
+          fi
       - name: Acquire exclusive Backup host turn
         id: turn
+        if: steps.dedupe.outputs.deferred != '1'
         env:
           SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -1391,25 +1417,11 @@ jobs:
           [ "$MODE" = force ] && due=true
           [ "$contents_due" = true ] && due=true
           [ "$EVENT" = schedule ] && [ "$copy_day" != "$today" ] && due=true
-          # A RIG CHANGE IS CERTIFIED ON A FRESH COPY (2026-11-29). #12405 changed
-          # what a restore does at 10:12 Chicago. Its own certification reused the
-          # copy restored at 04:26, so the changed restore never ran; it first ran
-          # at 14:42 on the only build that could ship at 16:00, and it had broken
-          # the copy's auth service. When the newest commit that touches the rig
-          # (server/standby or this workflow) is newer than the copy, the copy is
-          # restored now, so a broken rig shows on the first certification after
-          # the change, hours before a cutoff, instead of on the next candidate
-          # that happens to need a restore. This sits above the standing-success
-          # hand-back below on purpose: a certificate earned on the old rig does
-          # not prove the new one. An unreadable time changes nothing (10.86).
-          rig_changed=$(git log -1 --format=%ct "$CONTROL" -- server/standby .github/workflows/backup-engine.yml 2>/dev/null) || rig_changed=''
-          copy_restored=$(date -u -d "$stamp" +%s 2>/dev/null) || copy_restored=''
-          if [ "$due" = false ] && [ "${FREEZE_BASELINE:-}" != 1 ] && [[ "$rig_changed" =~ ^[0-9]+$ ]] && [[ "$copy_restored" =~ ^[0-9]+$ ]] \
-             && [ "$copy_restored" -gt 0 ] && [ "$rig_changed" -gt "$copy_restored" ]; then
-            due=true
-            echo "RIG CHANGED: the Backup rig (server/standby or backup-engine.yml) changed at $(date -u -d "@$rig_changed" +%FT%TZ), after this copy was restored ($stamp); restoring a fresh copy so the changed rig is proven before it judges a build."
-            { echo "### Backup Engine"; echo ""; echo "- RIG CHANGED after the copy was restored ($stamp): fresh restore forced."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-          fi
+          # A RIG CHANGE IS CERTIFIED ON A FRESH COPY (2026-11-29, 2026-12-01):
+          # decided in scripts/release/copy-age.py, above the standing-success
+          # hand-back on purpose. restored-by is the commit whose run restored.
+          restored_by=$(ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 "root@$STANDBY_HOST" 'cat /var/lib/club-arena-standby/restored-by' 2>/dev/null || true)
+          due=$(python3 -B scripts/release/copy-age.py rig "$due" "$stamp" "${FREEZE_BASELINE:-}" "$CONTROL" "${GITHUB_SHA:-}" "$restored_by" || echo "$due")
           # O10/O37b/FM3/FM4: standing success matching current comparable digest and live serving hands host back.
           if [ "$due" = false ] && [ "$MODE" != force ] && [ "${FREEZE_BASELINE:-}" != 1 ] \
              && { [ "$EVENT" = schedule ] || [ "$EVENT" = push ] || [ "$is_keep_serving" = 1 ]; } \
@@ -1435,7 +1447,7 @@ jobs:
             fi
           fi
           # A STALE COPY IS NEVER REHEARSED (2026-12-01).
-          due=$(python3 -B scripts/release/copy-age.py "$due" "$stamp" "${FREEZE_BASELINE:-}" || echo "$due")
+          due=$(python3 -B scripts/release/copy-age.py age "$due" "$stamp" "${FREEZE_BASELINE:-}" || echo "$due")
           newest=$(git log -1 --format=%cI origin/main -- supabase/migrations 2>/dev/null || echo unknown)
           echo "productionInstalledSet=$(printf '%s\n' "$verdict" | sed -n 's/^production=//p') contentsDue=$contents_due due=$due"
           sed -n 's/^reason=/contents: /p' due-reason.txt
@@ -1526,6 +1538,10 @@ jobs:
           ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 "root@$STANDBY_HOST" 'set -e; cd /var/lib/club-arena-standby; rm -rf seed; tar -xzf bundle.tgz;
             git -C /opt/club-arena fetch -q origin; git -C /opt/club-arena show origin/main:server/standby/standby-engine.sh > /usr/local/sbin/standby-engine; chmod +x /usr/local/sbin/standby-engine; mkdir -p /usr/local/share/club-arena-standby; git -C /opt/club-arena show origin/main:server/standby/schema-evidence.py > /usr/local/share/club-arena-standby/schema-evidence.py; git -C /opt/club-arena show origin/main:server/standby/standby-owners.sql > /usr/local/share/club-arena-standby/owners.sql; git -C /opt/club-arena show origin/main:server/standby/standby-placeholders.sql > /usr/local/share/club-arena-standby/placeholders.sql && git -C /opt/club-arena show origin/main:server/standby/standby-trials.sh > /usr/local/share/club-arena-standby/standby-trials.sh && git -C /opt/club-arena show origin/main:server/standby/qualify-tournament-freeze-fixes.py > /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py;
             BACKUP_COW_SNAPSHOT=1 standby-engine restore schema.dump; BACKUP_COW_SNAPSHOT=1 standby-engine seed seed'
+          # The copy records which commit's run restored it, so a later run can
+          # tell a copy restored by an older Backup workflow (copy-age.py rig).
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 "root@$STANDBY_HOST" "printf '%s\n' $GITHUB_SHA > /var/lib/club-arena-standby/restored-by"
 
       # A BOOKING MADE WHILE THIS RUN WAITED STILL GOES FIRST (2026-11-21).
       # The plan step asks backup-candidate-priority.py once, at plan time.
@@ -1681,6 +1697,8 @@ jobs:
             scripts/ci/read-engine-prequalification.py
             scripts/release/step-down-past-held-migration.py
             scripts/release/draft-revert-bad-commit.py
+            scripts/release/resolve-prestaged-image.py
+            scripts/release/soak-duration-for-commit.py
             server/scripts
             server/standby/schema-evidence.py
           sparse-checkout-cone-mode: false
@@ -1708,12 +1726,18 @@ jobs:
         run: |
           set -uo pipefail
           PRESTAGED_IMAGE_REF=''
-          if [[ "${SHA:-}" =~ ^[0-9a-f]{40}$ ]] && [[ "${CONTROL_SHA:-}" =~ ^[0-9a-f]{40}$ ]] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
-            pq_json=$(python3 -B scripts/ci/read-engine-prequalification.py \
-              --repo "$GITHUB_REPOSITORY" --target "$SHA" --control "$CONTROL_SHA" \
-              --cutoff "$(date +%s)" 2>/dev/null) || pq_json=''
-            if [ -n "$pq_json" ]; then
-              PRESTAGED_IMAGE_REF=$(PQ_JSON="$pq_json" SHA="$SHA" REPO="$GITHUB_REPOSITORY" python3 -B - <<'PY' 2>/dev/null || echo ''
+          if [[ "${SHA:-}" =~ ^[0-9a-f]{40}$ ]] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+            if [ -f scripts/release/resolve-prestaged-image.py ]; then
+              PRESTAGED_IMAGE_REF=$(python3 -B scripts/release/resolve-prestaged-image.py \
+                --repo "$GITHUB_REPOSITORY" --sha "$SHA" --format ref 2>/dev/null) || PRESTAGED_IMAGE_REF=''
+              [[ "$PRESTAGED_IMAGE_REF" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || PRESTAGED_IMAGE_REF=''
+            fi
+            if [ -z "$PRESTAGED_IMAGE_REF" ] && [[ "${CONTROL_SHA:-}" =~ ^[0-9a-f]{40}$ ]]; then
+              pq_json=$(python3 -B scripts/ci/read-engine-prequalification.py \
+                --repo "$GITHUB_REPOSITORY" --target "$SHA" --control "$CONTROL_SHA" \
+                --cutoff "$(date +%s)" 2>/dev/null) || pq_json=''
+              if [ -n "$pq_json" ]; then
+                PRESTAGED_IMAGE_REF=$(PQ_JSON="$pq_json" SHA="$SHA" REPO="$GITHUB_REPOSITORY" python3 -B - <<'PY' 2>/dev/null || echo ''
           import json, os, re
           REF_RE = re.compile(r"^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$")
           DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -1739,7 +1763,8 @@ jobs:
           if ref:
               print(ref)
           PY
-              )
+                )
+              fi
             fi
           fi
           [[ "$PRESTAGED_IMAGE_REF" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || PRESTAGED_IMAGE_REF=''
@@ -1881,9 +1906,20 @@ jobs:
             echo "3rd-SHA fallback pin: keeping certified ancestor $BACKUP_FALLBACK_SHA during Backup disk reclaim."
           fi
           [[ "${PRESTAGED_IMAGE_REF:-}" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || PRESTAGED_IMAGE_REF=''
+          LIVE_SERVING="$fb_serving"
+          SOAK_SECONDS=900
+          if [ -f scripts/release/soak-duration-for-commit.py ] && [[ "$LIVE_SERVING" =~ ^[0-9a-f]{40}$ ]] && [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            soak_cand=$(python3 -B scripts/release/soak-duration-for-commit.py \
+              --repo . --base "$LIVE_SERVING" --head "$SHA" --format seconds 2>/dev/null) || soak_cand=''
+            case "$soak_cand" in
+              300|900) SOAK_SECONDS="$soak_cand" ;;
+              *) SOAK_SECONDS=900 ;;
+            esac
+          fi
+          echo "Soak duration for $SHA (vs serving ${LIVE_SERVING:-unknown}): ${SOAK_SECONDS}s"
           : > certificate.out
           ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "root@$STANDBY_HOST" \
-            "git -C /opt/club-arena fetch -q origin && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-engine.sh > /usr/local/sbin/standby-engine && chmod +x /usr/local/sbin/standby-engine && mkdir -p /usr/local/share/club-arena-standby && git -C /opt/club-arena show $CONTROL_SHA:server/standby/schema-evidence.py > /usr/local/share/club-arena-standby/schema-evidence.py && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-owners.sql > /usr/local/share/club-arena-standby/owners.sql && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-placeholders.sql > /usr/local/share/club-arena-standby/placeholders.sql && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-trials.sh > /usr/local/share/club-arena-standby/standby-trials.sh && git -C /opt/club-arena show $CONTROL_SHA:server/standby/qualify-tournament-freeze-fixes.py > /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py && git -C /opt/club-arena show $CONTROL_SHA:server/standby/player-reconnect.mjs > /usr/local/share/club-arena-standby/player-reconnect.mjs && BACKUP_FALLBACK_SHA='${BACKUP_FALLBACK_SHA:-}' PRESTAGED_IMAGE_REF='${PRESTAGED_IMAGE_REF:-}' BACKUP_COW_SNAPSHOT=1 standby-engine certify $SHA 900" \
+            "git -C /opt/club-arena fetch -q origin && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-engine.sh > /usr/local/sbin/standby-engine && chmod +x /usr/local/sbin/standby-engine && mkdir -p /usr/local/share/club-arena-standby && git -C /opt/club-arena show $CONTROL_SHA:server/standby/schema-evidence.py > /usr/local/share/club-arena-standby/schema-evidence.py && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-owners.sql > /usr/local/share/club-arena-standby/owners.sql && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-placeholders.sql > /usr/local/share/club-arena-standby/placeholders.sql && git -C /opt/club-arena show $CONTROL_SHA:server/standby/standby-trials.sh > /usr/local/share/club-arena-standby/standby-trials.sh && git -C /opt/club-arena show $CONTROL_SHA:server/standby/qualify-tournament-freeze-fixes.py > /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py && git -C /opt/club-arena show $CONTROL_SHA:server/standby/player-reconnect.mjs > /usr/local/share/club-arena-standby/player-reconnect.mjs && ((git -C /opt/club-arena show $CONTROL_SHA:scripts/release/check-host-posture.sh > /usr/local/share/club-arena-standby/check-host-posture.sh.tmp && chmod +x /usr/local/share/club-arena-standby/check-host-posture.sh.tmp && mv -f /usr/local/share/club-arena-standby/check-host-posture.sh.tmp /usr/local/share/club-arena-standby/check-host-posture.sh) || rm -f /usr/local/share/club-arena-standby/check-host-posture.sh.tmp) && BACKUP_FALLBACK_SHA='${BACKUP_FALLBACK_SHA:-}' PRESTAGED_IMAGE_REF='${PRESTAGED_IMAGE_REF:-}' BACKUP_COW_SNAPSHOT=1 standby-engine certify $SHA \"${SOAK_SECONDS:-900}\"" \
             > certificate.out 2>&1 &
           ssh_pid=$!
           yielded=0
