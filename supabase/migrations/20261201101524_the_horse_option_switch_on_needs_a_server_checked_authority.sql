@@ -260,20 +260,28 @@ END
 $function$;
 
 -- Probes (tests/a-migration-proves-its-functions-before-commit.law.test.ts): each runs the new bodies before COMMIT in
--- a subtransaction that is always undone. Fixture option: omahaAcesFoldReraisesWhenCommitted (states off, shadow,
--- on_shadow, on; registered by every serving release since 2026-11-30). Fixture files are text built here, never a
--- repo file; their sha256 are computed here.
+-- a subtransaction that is always undone. Fixture option: omahaAcesFoldReraisesWhenCommitted where it is registered
+-- (production), else a probe-only option registered inside the probe (a schema-only rehearsal has no whitelist rows).
+-- Fixture files are text built here, never a repo file; their sha256 are computed here.
 
 -- @probe-for: public.fn_ca_horse_option_switch_record_authority
 DO $probe$
 DECLARE
   v_opt  text := 'omahaAcesFoldReraisesWhenCommitted';
-  v_path text := 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md';
+  v_path text;
   v_met  text := E'# probe\n\n**State: OFF.** Probe file. **Evidence MET** (probe).\n\n## Next\n\nEvidence NOT MET below the status paragraph is not read.\n';
   v_not  text := E'# probe\n\nProbe file. **Evidence NOT MET**: the grades are pending.\n';
   v_none text := E'# probe\n\nProbe file with no claim.\n\nEvidence MET only in a later paragraph.\n';
   v_out  jsonb;
 BEGIN
+  -- the fixture option: a registered PLO option where the whitelist has rows (production); on a schema-only rehearsal
+  -- (no whitelist rows, no fresh serving registry) a probe-only option registered here, undone with the probe
+  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
+    v_opt := 'probeFixtureAuthorityCheck';
+    PERFORM public.fn_ca_horse_option_register(v_opt, 'plain', false, 'shadow',
+      '20261201101524_the_horse_option_switch_on_needs_a_server_checked_authority');
+  END IF;
+  v_path := 'docs/horse-option-authority.d/' || v_opt || '.md';
   v_out := public.fn_ca_horse_option_switch_record_authority(v_opt, v_path, v_met, 'migration-probe');
   IF v_out ->> 'evidence_sha256' <> encode(sha256(convert_to(v_met, 'UTF8')), 'hex') THEN
     RAISE EXCEPTION 'probe: the recorded sha256 is not the sha256 of the text (%)', v_out;
@@ -316,11 +324,19 @@ END $probe$;
 DO $probe$
 DECLARE
   v_opt  text := 'omahaAcesFoldReraisesWhenCommitted';
-  v_path text := 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md';
+  v_path text;
   v_met  text := E'# probe\n\nProbe file. **Evidence MET** (probe, set).\n';
   v_sha  text;
   v_note text;
 BEGIN
+  -- the fixture option: a registered PLO option where the whitelist has rows (production); on a schema-only rehearsal
+  -- (no whitelist rows, no fresh serving registry) a probe-only option registered here, undone with the probe
+  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
+    v_opt := 'probeFixtureAuthorityCheck';
+    PERFORM public.fn_ca_horse_option_register(v_opt, 'plain', false, 'shadow',
+      '20261201101524_the_horse_option_switch_on_needs_a_server_checked_authority');
+  END IF;
+  v_path := 'docs/horse-option-authority.d/' || v_opt || '.md';
   v_sha  := encode(sha256(convert_to(v_met, 'UTF8')), 'hex');
   v_note := 'authority: ' || v_opt || ' ' || v_path || ' sha256 ' || v_sha;
   -- the evidence row of today's rule (an ACCEPT); without the authority check an on write is REFUSED, as a direct
@@ -361,7 +377,7 @@ BEGIN
       PERFORM public.fn_ca_horse_option_switch_set(v_opt, 'on', 'migration-probe', v_note);
       RAISE EXCEPTION 'probe: a PLO5-only MET admitted an on write with no published scope';
     EXCEPTION WHEN raise_exception THEN
-      IF SQLERRM NOT LIKE '%only inside the games its evidence is MET for (PLO5)%horse.omahaGameScope.omahaAcesFoldReraisesWhenCommitted%' THEN RAISE; END IF;
+      IF SQLERRM NOT LIKE '%only inside the games its evidence is MET for (PLO5)%horse.omahaGameScope.%' THEN RAISE; END IF;
     END;
   END IF;
   -- a check older than 2 hours does not admit a NEW authority
