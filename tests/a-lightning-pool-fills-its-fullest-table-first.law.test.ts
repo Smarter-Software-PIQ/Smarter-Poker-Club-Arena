@@ -51,7 +51,9 @@ describe('a Lightning pool fills its fullest table first', () => {
   });
 
   it('the join door searches a pool fullest first, before the must-move order', () => {
-    const order = between(MIGRATION, 'repl constant text := $r$', '$r$;');
+    const joinBlock = between(MIGRATION, 'DO $join$', 'END $join$;');
+    const order = between(joinBlock, 'repl constant text := $r$', '$r$;');
+    expect(order.indexOf("WHEN g.cluster_mode = 'lightning'")).toBeGreaterThan(-1);
     expect(order.indexOf("WHEN g.cluster_mode = 'lightning'")).toBeLessThan(
       order.indexOf("(tb.role = 'feeder' AND NOT v_never_moves) ASC")
     );
