@@ -31,4 +31,6 @@ PLO4/PLO5 cash (tables and Lightning, one board, high only, no bomb pot), heads-
 
 ## Replay
 
-- Replay: NOT RUN (grading in progress, 2026-12-01)
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer fb71286dad8; source placed verdict-only; arm D vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 1; unchanged 2696; unjudged 1; set PLO-hand-audit-2026-11-20-to-24; scorer fb71286dad8; source placed verdict-only; arm D vs off; replayed 2697 of 2697
+- Note (2026-12-01): 1 node changed, unjudged; the evidence is the memory-on real-node replay (lane BUILD.md G4).

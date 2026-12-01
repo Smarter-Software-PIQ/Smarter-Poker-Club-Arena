@@ -48,19 +48,6 @@ export type OmahaBluffRollSite = (typeof OMAHA_BLUFF_ROLL_SITES)[number];
 export const OMAHA_BARREL_PLAN_ROLL_SITES: ReadonlySet<OmahaBluffRollSite> =
   new Set<OmahaBluffRollSite>(['v86_probe', 'combo_draw_pump', 'barrel_plan']);
 
-/** Any option that makes a roll yield is on. Off: false, and nothing else is read. */
-export function omahaAnyBluffRollIsPricedOn(opts: {
-  omahaRiverBluffRollIsPriced?: boolean;
-  omahaFlopTurnBluffRollIsPriced?: boolean;
-  omahaBarrelPlanRollIsPriced?: boolean;
-}): boolean {
-  return (
-    opts.omahaRiverBluffRollIsPriced === true ||
-    opts.omahaFlopTurnBluffRollIsPriced === true ||
-    opts.omahaBarrelPlanRollIsPriced === true
-  );
-}
-
 /** Which option owns a site on this street: the river sites and the river barrel plan are the river option's. */
 export function omahaBluffRollSiteIsOn(
   opts: {

@@ -382,7 +382,6 @@ import {
   type OmahaFlopDrawRaiseRollVerdict,
 } from './HorseOmahaFlopDrawRaiseRoll.js';
 import {
-  omahaAnyBluffRollIsPricedOn,
   omahaBluffRollIsPricedApplies,
   omahaBluffRollOpponents,
   omahaBluffRollSiteIsOn,
@@ -26234,7 +26233,12 @@ export class HorseLogic {
     // PLO-OWNER lead-11 lane bluff 2026-11-29 (omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced, default
     // off): an unpriced bluff roll at `site` yields to the priced decision (HorseOmahaBluffRollIsPriced.ts). Off: false.
     const bluffRollYields = (site: OmahaBluffRollSite): boolean => {
-      if (!omahaAnyBluffRollIsPricedOn(opts)) return false;
+      if (
+        opts.omahaRiverBluffRollIsPriced !== true &&
+        opts.omahaFlopTurnBluffRollIsPriced !== true &&
+        opts.omahaBarrelPlanRollIsPriced !== true
+      )
+        return false;
       if (!omahaBluffRollSiteIsOn(opts, site, gs.stage)) return false;
       if (!omahaBluffRollIsPricedApplies(player, gs)) return false;
       if (
