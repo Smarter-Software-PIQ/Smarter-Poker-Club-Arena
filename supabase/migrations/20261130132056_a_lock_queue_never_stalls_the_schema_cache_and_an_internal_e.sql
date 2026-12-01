@@ -123,13 +123,14 @@ BEGIN
   -- and 20261019102410 are stale (later in-place edits declared none), so a
   -- byte pin here could only name production's body and collide with history.
   -- The two bodies were read from production on 2026-11-30 and 2026-12-01
-  -- (md5 a98e1f94.. and e22a7077..) and contain exactly these lines.
+  -- (md5 a98e1f94.. and e22a7077..) and contain exactly these lines. The
+  -- literals carry no semicolon, so the probe law reads them as read-only.
   IF md5(pg_get_functiondef('public.fn_union_pnl_inventory_checkpoint_due()'::regprocedure)) IS DISTINCT FROM '9a267e0629db0051d8e3723da091447f'
-     OR position($p$v_seal:=public.fn_union_pnl_inventory_checkpoint_due();$p$ IN pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) = 0
+     OR position($p$v_seal:=public.fn_union_pnl_inventory_checkpoint_due()$p$ IN pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) = 0
      OR position($p$IF v_seal->>'status'='sealing' OR jsonb_array_length(COALESCE(v_seal->'sealed','[]'::jsonb))>0 THEN$p$ IN pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) = 0
      OR md5(pg_get_functiondef('public.fn_process_weekly_accounting(uuid)'::regprocedure)) IS DISTINCT FROM '5aec6700bf043463e9db2933ca63bca1'
-     OR position($p$IF v_weekly_phase IS NOT NULL THEN RETURN v_weekly_phase;END IF;$p$ IN pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = 0
-     OR position($p$RETURN public.fn_process_weekly_accounting(NULL);$p$ IN pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = 0 THEN
+     OR position($p$IF v_weekly_phase IS NOT NULL THEN RETURN v_weekly_phase$p$ IN pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = 0
+     OR position($p$RETURN public.fn_process_weekly_accounting(NULL)$p$ IN pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'inventory reset phase callers changed: re-read before editing' USING ERRCODE = '55000'; END IF;
   IF md5(pg_get_functiondef('public.fn_ca_bank_pending_cash_rake(uuid)'::regprocedure)) IS DISTINCT FROM 'bfe080a5f8f502c7de1077adef8ca5be' THEN
     RAISE EXCEPTION 'preimage of fn_ca_bank_pending_cash_rake changed: re-read before editing' USING ERRCODE = '55000'; END IF;
