@@ -424,13 +424,13 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaRaisedOwnBetReadsRaiserRecord: {
     kind: 'priced',
     range:
-      "the raiser's range: the strongest W x rho of holdings, rho = his own public raise rate facing a first wager of this size band on this street shrunk toward PEOPLE's measured cell (street x size band x board high card), W fitted on people's shown raises",
+      "the raiser's range: the verdict's own value region and a non-value share q = 1 - min(rho, (1 - q_people) x rho_people) / rho, rho = his own public raise rate facing a first wager of this size band on this street (narrow side) shrunk toward PEOPLE's measured cell (street x size band x board high card), q_people = people's shown non-value share of such raises; q bounded by his own shown raises and by the call's bluff-catcher indifference share",
     equity:
       "the street's facing-bet verdict: the hand's sampled share against that range (flop: its measured raise range; turn: the value region)",
     realization:
       "the street verdict's own realization (flop: the measured flop-call realization; turn: the engine's turn factor)",
     price:
-      'a fold becomes a call only where the verdict calls at the narrow side of the measurement (rho and W each one SE lower); never a raise',
+      'a fold becomes a call only where the verdict calls with q read at the narrow side of his record; never a raise and never a whole-stack call',
   },
   omahaBarrelPlanRollIsPriced: {
     kind: 'priced',
@@ -1135,7 +1135,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   ),
   omaha_raised_own_bet_record_call: {
     kind: 'priced',
-    range: "the raiser's own raise record of this size over people's cell (W x rho of holdings)",
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
     equity: "the street's facing-bet verdict against that range",
     realization: "the street verdict's own realization",
     price:

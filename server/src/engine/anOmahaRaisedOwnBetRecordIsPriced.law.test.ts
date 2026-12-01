@@ -5,8 +5,8 @@
  * After a small heads-up Horse bet is raised the Horses fold 69.2% (n 406) against a zero-equity break-even of 52.7%,
  * and fold as often to a player who raises one bet in five as to one who raises one in twenty. With the option on, a
  * heads-up flop/turn fold facing a raise of the Horse's own first wager is priced by the street's verdict against the
- * raiser's range from his own public raise rate at that size (shrunk toward people's cell), at the narrow side of
- * that measurement.
+ * raiser's non-value share from his own public raise rate at that size (narrow side, shrunk toward people's cell),
+ * bounded by his shown raise record and by the call's bluff-catcher indifference share.
  *
  * The laws, on real recorded decisions through the engine's own decide (tables and Lightning, fast and second look):
  * the option turns folds into calls; every change is a fold that becomes a call, never a raise, never a new fold; off
@@ -27,7 +27,6 @@ import { omahaRaisedOwnBetSpotOf } from './HorseOmahaRaisedOwnBetRecord.js';
 const OPTION = 'omahaRaisedOwnBetReadsRaiserRecord';
 const CALL = 'omaha_raised_own_bet_record_call';
 const FOLD = 'omaha_raised_own_bet_record_fold';
-const INSIDE = 'omaha_raised_own_bet_record_inside_error';
 const LOOKS = { fast: {}, second: { deepEquity: 6 } } as const;
 const MIN_CHANGED = 8;
 
@@ -56,13 +55,22 @@ describe('LAW: a raise of the Horse own bet is priced on the raiser own record',
     expect(nodes.some((n) => n.tag.startsWith('turn.'))).toBe(true);
   });
 
-  it('on, real folds become calls through the engine decide, in the fast look and the second look, flop and turn', () => {
+  it('on, real folds become calls through the engine decide, in the fast look and the second look; the turn is priced', () => {
     for (const look of Object.keys(LOOKS))
       expect(runs.filter((r) => r.look === look && changed(r)).length).toBeGreaterThanOrEqual(
         MIN_CHANGED
       );
-    expect(runs.some((r) => r.n.gs.stage === 'turn' && changed(r))).toBe(true);
     expect(runs.some((r) => r.n.gs.stage === 'flop' && changed(r))).toBe(true);
+    // the turn is priced too (people's turn raises are rarely non-value, so the turn fold mostly stands): the verdict
+    // is reached on real turn folds and answers with its own receipt
+    expect(
+      runs.some(
+        (r) =>
+          r.n.gs.stage === 'turn' &&
+          r.off.decision.action === 'fold' &&
+          (r.on.fired.has(FOLD) || r.on.fired.has(CALL))
+      )
+    ).toBe(true);
     expect(runs.some((r) => r.n.tag.includes('.lightning.') && changed(r))).toBe(true);
   });
 
@@ -70,12 +78,14 @@ describe('LAW: a raise of the Horse own bet is priced on the raiser own record',
     for (const r of runs) {
       if (!changed(r)) continue;
       expect(r.off.decision.action).toBe('fold');
-      expect(['call', 'all_in']).toContain(r.on.decision.action);
+      // a call short of the whole stack: never a raise, never a whole-stack call
+      expect(r.on.decision.action).toBe('call');
+      expect(r.n.player.stack).toBeGreaterThan((r.n.gs.toCall ?? 0) + 0.005);
       expect(r.on.fired.has(CALL)).toBe(true);
     }
     for (const r of runs.filter((x) => x.off.decision.action !== 'fold')) {
       expect(flopCapKey(r.on.decision)).toBe(flopCapKey(r.off.decision));
-      expect(r.on.fired.has(CALL) || r.on.fired.has(FOLD) || r.on.fired.has(INSIDE)).toBe(false);
+      expect(r.on.fired.has(CALL) || r.on.fired.has(FOLD)).toBe(false);
     }
   });
 
@@ -83,8 +93,7 @@ describe('LAW: a raise of the Horse own bet is priced on the raiser own record',
     for (const r of runs) {
       const f = raisedOwnBetDecide(r.n, { ...r.extra, [OPTION]: false });
       expect(flopCapKey(f.decision)).toBe(flopCapKey(r.off.decision));
-      for (const x of [f, r.off])
-        expect(x.fired.has(CALL) || x.fired.has(FOLD) || x.fired.has(INSIDE)).toBe(false);
+      for (const x of [f, r.off]) expect(x.fired.has(CALL) || x.fired.has(FOLD)).toBe(false);
     }
   });
 

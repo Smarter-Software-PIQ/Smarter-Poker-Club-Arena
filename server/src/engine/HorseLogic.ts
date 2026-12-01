@@ -4090,12 +4090,11 @@ export interface HorseDecideOpts {
   omahaReraisedFlopFoldIsPriced?: boolean;
   /**
    * PLO-OWNER lead-12 worker FACERAISE 2026-12-01 (default OFF, read === true). PLO4/PLO5 cash, heads-up, the flop or the
-   * turn: the Horse made the street's first wager and faces exactly one raise. A fold the rules arrive at is priced
-   * once more by the street's facing-bet verdict against the raiser's range = the strongest W x rho of holdings, rho =
-   * his own public raise rate facing a first wager of that size band on that street (HUD `${f|t}.rBet.${band}`)
-   * shrunk toward people's measured cell (street x size band x board high card), W fitted on people's shown raises;
-   * the call is taken only where the verdict calls at the narrow side of that measurement (one SE). Fold -> call only;
-   * never a raise (HorseOmahaRaisedOwnBetRecord.ts).
+   * turn: the Horse made the street's first wager and faces exactly one raise (a call short of its whole stack). A fold
+   * the rules arrive at is priced once more by the street's facing-bet verdict with the raiser's non-value share q from
+   * his own public raise rate at that size (HUD `${f|t}.rBet.${band}`, narrow side, shrunk toward people's cell): his
+   * raises beyond people's value-raise rate are non-value; q bounded by his own shown raise record and by the call's
+   * bluff-catcher indifference share. Fold -> call only; never a raise (HorseOmahaRaisedOwnBetRecord.ts).
    */
   omahaRaisedOwnBetReadsRaiserRecord?: boolean;
   /**
@@ -15196,13 +15195,13 @@ function omahaFacingBetEvRule(
       ? 0
       : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
     inPosition,
-    turnVerdict: (spot) =>
+    turnVerdict: (spot, read) =>
       omahaFacingBetEvVerdict(
         spot,
         player.cards ?? [],
         gs.communityCards ?? [],
         player.knownDeadCards ?? [],
-        null,
+        read,
         {
           rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
           realization: realizationFactor({ street: 'turn', inPosition }),

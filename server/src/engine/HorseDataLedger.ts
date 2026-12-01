@@ -1667,7 +1667,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'omahaRaisedOwnBetReadsRaiserRecord',
-    "PLO-OWNER lead-12 worker FACERAISE 2026-12-01 (plo-lead7-01TLQer8/l12-faceraise/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true). Heads-up on the flop or the turn, the Horse made the street's first wager and faces exactly one raise: a fold the rules arrive at is priced once more by the street's facing-bet verdict against the raiser's range, the strongest W x rho of holdings, rho = his own public raise rate facing a first wager of that size band on that street (decision HUD f|t.rBet.band) shrunk toward people's measured cell (street x size band x board high card), W fitted on people's shown raises; the Horse calls only where the verdict calls at the narrow side of that measurement (one SE). Fold -> call only, never a raise; identity never enters. HorseOmahaRaisedOwnBetRecord.ts",
+    "PLO-OWNER lead-12 worker FACERAISE 2026-12-01 (plo-lead7-01TLQer8/l12-faceraise/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true). Heads-up on the flop or the turn, the Horse made the street's first wager and faces exactly one raise, the call short of its whole stack: a fold the rules arrive at is priced once more by the street's facing-bet verdict with the raiser's non-value share q = 1 - min(rho, (1 - q_people) x rho_people) / rho, rho = his own public raise rate facing a first wager of that size band on that street (decision HUD f|t.rBet.band) at its narrow side, shrunk toward people's measured cell (street x size band x board high card), q_people = people's shown non-value share of such raises; q bounded by his own shown raise record and by the call's bluff-catcher indifference share. Fold -> call only, never a raise; identity never enters. HorseOmahaRaisedOwnBetRecord.ts",
     'V94'
   ),
   receipt(
@@ -1683,9 +1683,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
-    'omaha_raised_own_bet_record_inside_error',
+    'omaha_raised_own_bet_record_indifference_bound',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaRaisedOwnBetRecord)',
-    "a heads-up flop/turn fold facing a raise of the Horse's own first wager called at the raiser's measured range but not at its narrow side (one SE of his record and of the range width): the fold stands (omahaRaisedOwnBetReadsRaiserRecord)",
+    "the call above priced the raiser's non-value share at the bluff-catcher indifference share of the call (paid / (paid + winnable)), below what his record alone gives (omahaRaisedOwnBetReadsRaiserRecord)",
     'V94'
   ),
   receipt(

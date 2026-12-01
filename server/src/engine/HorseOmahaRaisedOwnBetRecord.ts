@@ -1,34 +1,37 @@
 /**
  * THE RAISE OF THE HORSE'S OWN BET, PRICED ON THE RAISER'S OWN RECORD (omahaRaisedOwnBetReadsRaiserRecord; PLO-OWNER
- * lead-12 worker FACERAISE, 2026-12-01; default OFF, read `=== true`).
+ * lead-12 worker FACERAISE, 2026-12-01; default OFF, read `=== true`). Version 2 (lead-12 ruling 1:45 PM CST Dec 1).
  *
  * WHY (plo-lead7-01TLQer8/l12-faceraise/BUILD.md, out/job1-tables.md, out/be-street.md; 30 days of PLO4/PLO5 cash with
  * people, public actions and shown cards only). People raise a Horse's first flop/turn wager 7.3% of the time; one
  * frequent player raises it 11.3%, and 18.9% when the bet is under 0.4 pot (people 9.1%). After a SMALL heads-up
  * Horse bet is raised the Horse folds 69.2% (n 406) against a zero-equity break-even of 52.7% (z +7.2); against
- * everybody else 65.9% against 49.1% (z +4.7): every raise of a small Horse bet profits before its cards are seen,
- * whoever makes it. The Horse folds the same share to a frequent raiser as to a rare one (56.8% vs 57.1%): the
- * decisions that fold (the V40 pressure cap on the flop, the turn facing-bet verdict) price the raise with one stated
- * raise row, never with how often THIS raiser raises a bet of this size.
+ * everybody else 65.9% against 49.1% (z +4.7). The Horse folds the same share to a frequent raiser as to a rare one
+ * (56.8% vs 57.1%): the folding decisions price the raise with one stated row for every raiser.
  *
  * WHAT. PLO4/PLO5 cash, one board, high only, no bomb pot; the flop or the turn; HEADS-UP; the Horse made the
- * street's first wager and faces exactly one raise. When the decision every rule arrived at is a FOLD, the fold is
- * priced once more by the street's own facing-bet verdict (flop: omahaFlopFacingBetEvVerdict with its measured raise
- * range; turn: omahaFacingBetEvVerdict) against ONE raising range: the strongest W x rho of holdings, where
- *   rho  = the raiser's own lifetime public raise rate facing a first wager of the Horse's size band on this street
- *          (decision HUD statistic `${f|t}.rBet.${band}`), shrunk with the statistic's own k toward
- *   prior = people's measured raise rate in the same street x size band x board high-card class, heads-up
- *          (OMAHA_RAISED_OWN_BET_PEOPLE_RAISE; every person, 30 days; the anchor reader of the HUD replaces it when
- *          the equilibrium anchor is on),
- *   W    = the width of a raising range over its raise rate, fitted on people's SHOWN raises (mean beaten share of
- *          random holdings x 2 / rho; flop 4.41 +/- 0.38, turn 3.07 +/- 0.42; showdown-biased toward strength, so W
- *          is if anything too narrow).
- * The call is taken only where the verdict calls at the range one standard error toward the NARROW side (rho and W
- * each lowered by their own SE): inside the measurement error the fold the rules made stands. No constant margin,
- * no clamp of its own (the range share is bounded to [0.02, 0.95] as the sampler's top region is), no size rule.
- * It never turns a call into a fold and never makes a raise (the owner's nut-only turn raise and the out-of-position
- * draw raise rules are untouched). Identity never enters: the same arithmetic for every raiser, people's cells are
- * pooled over every person, his record is his own public record, no unshown card is read.
+ * street's first wager and faces exactly one raise, and the call does not commit its whole stack. When the decision
+ * every rule arrived at is a FOLD, the fold is priced once more by the street's own facing-bet verdict (flop:
+ * omahaFlopFacingBetEvVerdict; turn: omahaFacingBetEvVerdict) with the verdict's own value region and ONE non-value
+ * share q of the raiser's range, the same arithmetic for every raiser:
+ *   rho_p = people's raise rate facing a first wager of this street x size band x board high card (every person,
+ *           30 days; OMAHA_RAISED_OWN_BET_PEOPLE_RAISE),
+ *   q_p   = people's SHOWN non-value share (one pair or worse) of such raises, street x size band
+ *           (OMAHA_RAISED_OWN_BET_PEOPLE_NON_VALUE),
+ *   rho   = HIS lifetime public raise rate there (decision HUD `${f|t}.rBet.${band}`), shrunk toward rho_p with the
+ *           statistic's own k (weight n / (n + k)); no record = rho_p exactly; read at its narrow side (one SE lower),
+ *   q     = 1 - min(rho, (1 - q_p) x rho_p) / rho: his value raises are taken to come at people's value rate, so the
+ *           raises beyond people's rate are the non-value part (at rho = rho_p, q = q_p; a rarer raiser, fewer);
+ *   bounds (both priced, never a limit on any Horse action): q is at most HIS shown non-value share of his raises
+ *           (decision HUD `x.valueShare` raise line of this size, shrunk toward q_p by its n) when he has shown raises,
+ *           and at most the bluff-catcher indifference share of this call, paid / (paid + winnable): beyond that share a
+ *           hand with no equity against his value raises would call, which is the break-even of a pure bluff.
+ * Where the verdict calls with that q, the Horse calls; otherwise the fold stands. It never turns a call into a fold,
+ * never makes a raise, and never commits the whole stack (a call for all the chips stays with the rules). Identity never
+ * enters: his record is his own public record, read the same way for every raiser; no unshown card is read.
+ *
+ * Version 1 (range = the strongest W x rho of holdings) failed its over-call bar (A4(i)): for a raiser who raises one
+ * bet in five the range grew to 0.8-0.9 of all holdings and priced weak hands as calls. It never shipped.
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
@@ -39,8 +42,12 @@ import {
   omahaFlopFacingBetEvSpot,
   omahaFlopFacingBetEvVerdict,
 } from './HorseOmahaFlopFacingBetEv.js';
-import { omahaFacingBetEvSpot, type OmahaFacingBetEvSpot } from './HorseOmahaFacingBetEv.js';
-import { hudStat } from './opponentHud/OpponentHud.js';
+import {
+  omahaFacingBetEvSpot,
+  type OmahaFacingBetEvRead,
+  type OmahaFacingBetEvSpot,
+} from './HorseOmahaFacingBetEv.js';
+import { hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
 import { OMAHA_RERAISED_FLOP_FOLD_RIVERS } from './HorseOmahaReraisedFlopFoldPriced.js';
 
 export type OmahaRaisedOwnBetBand = 's' | 'm' | 'l';
@@ -91,10 +98,17 @@ export const OMAHA_RAISED_OWN_BET_PEOPLE_RAISE: Readonly<
     l: { low: [15, 224], mid: [13, 359], high: [65, 1309] },
   },
 });
-/** W and its SE per street (l12-faceraise/out/wfit.md). */
-export const OMAHA_RAISED_OWN_BET_RANGE_WIDTH: Readonly<
-  Record<'flop' | 'turn', readonly [number, number]>
-> = Object.freeze({ flop: [4.41, 0.38], turn: [3.07, 0.42] });
+/**
+ * PEOPLE'S SHOWN NON-VALUE SHARE of a raise of the street's first wager heads-up, [non-value, shown], every person, PLO4
+ * and PLO5 pooled, 2026-11-01 .. 2026-12-01 15Z (l12-faceraise/out/qcells.md; shown hands only, one pair or worse on the
+ * raise street). Showdown-biased toward strength (a raise that wins uncontested is never seen): q_p is if anything low.
+ */
+export const OMAHA_RAISED_OWN_BET_PEOPLE_NON_VALUE: Readonly<
+  Record<'flop' | 'turn', Readonly<Record<OmahaRaisedOwnBetBand, readonly [number, number]>>>
+> = Object.freeze({
+  flop: { s: [28, 65], m: [25, 90], l: [5, 20] },
+  turn: { s: [4, 27], m: [4, 36], l: [3, 49] },
+});
 
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const wager = (a: unknown) => a === 'bet' || a === 'raise' || a === 'all_in';
@@ -161,38 +175,59 @@ export function omahaRaisedOwnBetSpotOf(
   };
 }
 
-/** rho for the raiser (his record over people's cell) with its SE, and the raising range share at the narrow side. */
-export function omahaRaisedOwnBetRange(
+/** The raiser's non-value share q (his record over people's cells), before the per-call indifference bound. */
+export function omahaRaisedOwnBetNonValue(
   spot: NonNullable<ReturnType<typeof omahaRaisedOwnBetSpotOf>>,
+  raiseFrac: number,
   telemetry: boolean
-): { rho: number; se: number; n: number; prior: number; share: number; shareNarrow: number } {
+): {
+  q: number;
+  rho: number;
+  rhoNarrow: number;
+  n: number;
+  rhoPeople: number;
+  qPeople: number;
+  shownCap: number | null;
+} {
   const [raises, faced] = OMAHA_RAISED_OWN_BET_PEOPLE_RAISE[spot.street][spot.band][spot.board];
-  const prior = raises / faced;
-  const priorSe = Math.sqrt((prior * (1 - prior)) / faced);
-  const stat = `${spot.street === 'flop' ? 'f' : 't'}.rBet.${spot.band}`;
-  let rho = prior;
+  const rhoPeople = raises / faced;
+  const priorSe = Math.sqrt((rhoPeople * (1 - rhoPeople)) / faced);
+  const [nv, shown] = OMAHA_RAISED_OWN_BET_PEOPLE_NON_VALUE[spot.street][spot.band];
+  const qPeople = nv / shown;
+  let rho = rhoPeople;
   let n = 0;
   let k = 0;
+  let shownCap: number | null = null;
   if (spot.raiserId) {
-    const r = hudStat(spot.raiserId, spot.game, stat, prior, telemetry);
+    const r = hudStat(
+      spot.raiserId,
+      spot.game,
+      `${spot.street === 'flop' ? 'f' : 't'}.rBet.${spot.band}`,
+      rhoPeople,
+      telemetry
+    );
     if (fin(r.p)) rho = Math.max(0, Math.min(1, r.p));
     n = fin(r.n) ? r.n : 0;
     k = fin(r.k) ? r.k : 0;
+    // his own SHOWN raises of this size: the value share shown (shrunk toward people's by its n); a cap on q
+    const v = hudStatIn(
+      spot.raiserId,
+      spot.game,
+      'x.valueShare',
+      { street: spot.street, line: 'raise', size: raiseFrac > 0.7 ? 'big' : 'small' },
+      1 - qPeople,
+      telemetry
+    );
+    if (fin(v.p) && fin(v.n) && v.n > 0) shownCap = Math.max(0, Math.min(1, 1 - v.p));
   }
-  // the shrunk rate's SE: his binomial part over n + k, people's cell SE through the prior's weight k / (n + k)
   const w = n + k > 0 ? k / (n + k) : 1;
   const own = n + k > 0 ? Math.sqrt((rho * (1 - rho)) / (n + k)) : 0;
   const se = Math.sqrt(own * own + (w * priorSe) ** 2);
-  const [W, seW] = OMAHA_RAISED_OWN_BET_RANGE_WIDTH[spot.street];
-  const bound = (x: number) => Math.max(0.02, Math.min(0.95, x));
-  return {
-    rho,
-    se,
-    n,
-    prior,
-    share: bound(W * rho),
-    shareNarrow: bound(Math.max(0, W - seW) * Math.max(0, rho - se)),
-  };
+  const rhoNarrow = Math.max(0, rho - se);
+  const valueRate = (1 - qPeople) * rhoPeople;
+  let q = rhoNarrow > 0 ? 1 - Math.min(rhoNarrow, valueRate) / rhoNarrow : 0;
+  if (shownCap !== null) q = Math.min(q, shownCap);
+  return { q: Math.max(0, Math.min(1, q)), rho, rhoNarrow, n, rhoPeople, qPeople, shownCap };
 }
 
 /** What HorseLogic hands the rule: its own pricing inputs (the verdicts' context). */
@@ -201,7 +236,10 @@ export interface OmahaRaisedOwnBetRuleDeps {
   rake: number;
   inPosition: boolean;
   /** the turn facing-bet verdict on a given spot (HorseLogic's own context: rake, realization); null if it cannot */
-  turnVerdict: (spot: OmahaFacingBetEvSpot) => { call: boolean; ev: number } | null;
+  turnVerdict: (
+    spot: OmahaFacingBetEvSpot,
+    read: OmahaFacingBetEvRead
+  ) => { call: boolean; ev: number } | null;
 }
 
 /**
@@ -218,62 +256,51 @@ export function omahaRaisedOwnBetRule(
   try {
     const spot = omahaRaisedOwnBetSpotOf(player, gs);
     if (!spot) return decision;
-    const range = omahaRaisedOwnBetRange(spot, deps.telemetry);
     const hole = player.cards ?? [];
     const board = gs.communityCards ?? [];
     const dead = player.knownDeadCards ?? [];
-    let paid = 0;
-    let allIn = false;
-    const callsAt = (share: number): boolean | null => {
-      if (spot.street === 'flop') {
-        const s = omahaFlopFacingBetEvSpot(player, gs);
-        if (!s || !s.isRaise) return null;
-        paid = s.paid;
-        allIn = s.allIn;
-        const v = omahaFlopFacingBetEvVerdict(
-          { ...s, valueShare: share, priorBluff: 0 },
-          hole,
-          board,
-          dead,
-          null,
-          {
-            rake: deps.rake,
-            inPosition: deps.inPosition,
-            measuredRaiseRange: true,
-            // the verdict runs once more on top of the decision every rule already made: the smaller river sample
-            // measured for that use (OMAHA_RERAISED_FLOP_FOLD_RIVERS: 3 rivers per turn card, mean equity difference
-            // 0.017 from the full count on 445 audited heads-up flop decisions) keeps it inside the cost law
-            riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
-          }
-        );
-        return v ? v.call : null;
-      }
-      const s = omahaFacingBetEvSpot(player, gs);
-      if (!s || !s.isRaise || s.street !== 'turn') return null;
-      paid = s.paid;
-      allIn = s.allIn;
-      const v = deps.turnVerdict({ ...s, valueShare: share, priorBluff: 0 });
-      return v ? v.call : null;
-    };
-    const narrow = callsAt(range.shareNarrow);
-    if (narrow === null) return decision;
-    if (!narrow) {
-      if (deps.telemetry) {
-        const central = range.shareNarrow < range.share ? callsAt(range.share) : false;
-        noteFire(
-          central ? 'omaha_raised_own_bet_record_inside_error' : 'omaha_raised_own_bet_record_fold'
-        );
-      }
+    // the street's own spot (its raise row's value region, the call's chips)
+    const flopSpot = spot.street === 'flop' ? omahaFlopFacingBetEvSpot(player, gs) : null;
+    const turnSpot = spot.street === 'turn' ? omahaFacingBetEvSpot(player, gs) : null;
+    const s = flopSpot ?? turnSpot;
+    if (!s || !s.isRaise || (turnSpot && turnSpot.street !== 'turn')) return decision;
+    // a call for the whole stack stays with the rules (the option never commits all the chips)
+    if (s.allIn) return decision;
+    const nv = omahaRaisedOwnBetNonValue(spot, s.potFrac, deps.telemetry);
+    // the priced bound: the bluff-catcher indifference share of this call
+    const indifference = s.paid / Math.max(1e-9, s.paid + s.winnable);
+    const q = Math.min(nv.q, indifference);
+    const read = {
+      measured: false,
+      betCheckedToRatio: null,
+      pricedShare: q,
+    } as OmahaFacingBetEvRead;
+    let calls: boolean | null = null;
+    if (flopSpot) {
+      const v = omahaFlopFacingBetEvVerdict(flopSpot, hole, board, dead, read, {
+        rake: deps.rake,
+        inPosition: deps.inPosition,
+        // the verdict runs once more on top of the decision every rule already made: the smaller river sample
+        // measured for that use (OMAHA_RERAISED_FLOP_FOLD_RIVERS: 3 rivers per turn card, mean equity difference
+        // 0.017 from the full count on 445 audited heads-up flop decisions) keeps it inside the cost law
+        riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
+      });
+      calls = v ? v.call : null;
+    } else if (turnSpot) {
+      const v = deps.turnVerdict(turnSpot, read);
+      calls = v ? v.call : null;
+    }
+    if (calls === null) return decision;
+    if (!calls) {
+      if (deps.telemetry) noteFire('omaha_raised_own_bet_record_fold');
       return decision;
     }
     if (deps.telemetry) {
       noteFire('omaha_raised_own_bet_record_call');
-      if (range.n > 0) noteFire('omaha_raised_own_bet_record_own_read');
+      if (nv.n > 0) noteFire('omaha_raised_own_bet_record_own_read');
+      if (q < nv.q) noteFire('omaha_raised_own_bet_record_indifference_bound');
     }
-    const called: HorseDecision = allIn
-      ? { ...decision, action: 'all_in' }
-      : { ...decision, action: 'call', amount: paid };
-    if (allIn) delete called.amount;
+    const called: HorseDecision = { ...decision, action: 'call', amount: s.paid };
     delete called.continuationGuard;
     return called;
   } catch {
