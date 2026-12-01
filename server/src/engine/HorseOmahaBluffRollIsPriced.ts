@@ -53,6 +53,7 @@ export function omahaBluffRollSiteIsOn(
   opts: {
     omahaRiverBluffRollIsPriced?: boolean;
     omahaFlopTurnBluffRollIsPriced?: boolean;
+    omahaRiverBluffIsPricedOnPeopleFolds?: boolean;
     omahaBarrelPlanRollIsPriced?: boolean;
   },
   site: OmahaBluffRollSite,
@@ -63,7 +64,13 @@ export function omahaBluffRollSiteIsOn(
     site === 'multiway_river_table' ||
     site === 'river_ladder' ||
     (site === 'barrel_plan' && street === 'river');
-  if (river) return opts.omahaRiverBluffRollIsPriced === true;
+  // PAIR (PLO-OWNER lead-12 ruling 2026-12-01): the river roll option acts only with its math leg
+  // omahaRiverBluffIsPricedOnPeopleFolds on (graded as a pair; R alone FAILED its cards: "never R without C").
+  if (river)
+    return (
+      opts.omahaRiverBluffRollIsPriced === true &&
+      opts.omahaRiverBluffIsPricedOnPeopleFolds === true
+    );
   return (
     opts.omahaFlopTurnBluffRollIsPriced === true ||
     (opts.omahaBarrelPlanRollIsPriced === true && OMAHA_BARREL_PLAN_ROLL_SITES.has(site))
