@@ -41,6 +41,7 @@ import {
 } from './HorseOmahaFlopFacingBetEv.js';
 import { omahaFacingBetEvSpot, type OmahaFacingBetEvSpot } from './HorseOmahaFacingBetEv.js';
 import { hudStat } from './opponentHud/OpponentHud.js';
+import { OMAHA_RERAISED_FLOP_FOLD_RIVERS } from './HorseOmahaReraisedFlopFoldPriced.js';
 
 export type OmahaRaisedOwnBetBand = 's' | 'm' | 'l';
 export type OmahaRaisedOwnBetBoard = 'low' | 'mid' | 'high';
@@ -239,6 +240,10 @@ export function omahaRaisedOwnBetRule(
             rake: deps.rake,
             inPosition: deps.inPosition,
             measuredRaiseRange: true,
+            // the verdict runs once more on top of the decision every rule already made: the smaller river sample
+            // measured for that use (OMAHA_RERAISED_FLOP_FOLD_RIVERS: 3 rivers per turn card, mean equity difference
+            // 0.017 from the full count on 445 audited heads-up flop decisions) keeps it inside the cost law
+            riversPerTurn: OMAHA_RERAISED_FLOP_FOLD_RIVERS,
           }
         );
         return v ? v.call : null;
