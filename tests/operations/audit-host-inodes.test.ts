@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
-
-const { DatabaseSync } = createRequire(import.meta.url)(
-  'node:sqlite'
-) as typeof import('node:sqlite');
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const ROOT = resolve(__dirname, '..', '..');
 const SCRIPT = join(ROOT, 'scripts', 'ops', 'audit-host-inodes.sh');
@@ -52,19 +47,22 @@ echo "/dev/sda1 ${total} ${used} ${free} ${pct}% /"
       for (const shard of opts.shards) {
         const shardDir = join(journalDir, shard.name);
         mkdirSync(shardDir, { recursive: true });
-        const db = new DatabaseSync(join(shardDir, 'horse-journal-archive.sqlite'));
-        db.exec(
-          `CREATE TABLE archive_meta(id INTEGER PRIMARY KEY, legacy_sha TEXT, bytes INTEGER, segments INTEGER, records INTEGER, max_bytes INTEGER, max_segments INTEGER);`
+        execFileSync(
+          'python3',
+          [
+            '-B',
+            '-c',
+            'import sqlite3, sys; db=sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE archive_meta(id INTEGER PRIMARY KEY, legacy_sha TEXT, bytes INTEGER, segments INTEGER, records INTEGER, max_bytes INTEGER, max_segments INTEGER)"); db.execute("INSERT INTO archive_meta VALUES(1, ?, ?, ?, ?, ?, ?)", (sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7]))); db.commit(); db.close()',
+            join(shardDir, 'horse-journal-archive.sqlite'),
+            'a'.repeat(64),
+            String(shard.bytes),
+            String(shard.segments),
+            String(shard.records),
+            String(4 * 1024 ** 3),
+            String(shard.maxSegments ?? 2_000_000),
+          ],
+          { encoding: 'utf8' }
         );
-        db.prepare('INSERT INTO archive_meta VALUES(1, ?, ?, ?, ?, ?, ?)').run(
-          'a'.repeat(64),
-          shard.bytes,
-          shard.segments,
-          shard.records,
-          4 * 1024 ** 3,
-          shard.maxSegments ?? 2_000_000
-        );
-        db.close();
       }
     }
 
