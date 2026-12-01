@@ -76,6 +76,10 @@ Result: the test removes almost nothing. The n-derived error is small against th
 
 v2 is NOT MET for PLO5 heads-up and multiway. It ships dark like v1.
 
+## Cause As Found, And The Open Gap (lead-12, 2026-12-01 3:16 PM CST)
+
+The fold leak in re-raised flops is real on matched realised chips. Re-pricing those folds with the current value-share and realization model over-calls (PLO5 heads-up fold 19.0% against a 40.7% break-even; value-only flop bettor at six-max -7.60 +/- 5.57 bb/100), and an error gate built from the cells' n cannot see model error. Next design (open gap, root-cause record P16): fit the value share and the realization of the folded classes on realised chips, people only, then re-price; it waits for the audit noise-correction verdict of December 3.
+
 ## Prior anchor
 
 - Baseline: equilibrium. The balanced non-value share of a flop wager for the price (`omahaFlopBalancedShare`: 1 - (1 - b)^3 with the turn and river to come, b from `omahaEquilibriumAnchor`) weighs 30 pseudo-bets behind people's re-raised flop cell and is the whole share where a cell is unmeasured.

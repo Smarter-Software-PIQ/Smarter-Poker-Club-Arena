@@ -422,6 +422,13 @@ Revert tests: the #12345 unit fix reverted fails "an average person's record lea
 7. `tests/the-root-cause-record-names-live-guards.law.test.ts`: this file keeps the method, names only test files that exist, and keeps a section for every option it lists.
 8. Second change (2026-12-01): `server/src/benchmark/MemoryOnRealNodeReplay.test.ts` with the committed memory-on replay (P6); `server/src/engine/everyOmahaRandomBetDrawIsDeclared.law.test.ts` (rolled bluff sites); the imports law refuses a variable path in grade and replay tooling (P5); the lane precheck runs the new laws and compiles at 8 GB.
 
+### P16. Re-pricing re-raised flop folds with the current flop verdict over-calls (omahaReraisedFlopFoldIsPriced v1 #12472, v2)
+
+- Symptom: the fold leak in re-raised PLO flops is real on matched realised chips (WOO96: one pair at 0.45-0.60 audit equity, calls +67.1 +/- 26.1 bb n 109; two pair +94.4 +/- 45.1 n 26). Re-pricing those folds with the flop facing-bet verdict over-calls: PLO5 heads-up fold 33.3% -> 19.0% against a 40.7% break-even on the memory-on replay; value-only flop bettor at six-max -7.60 +/- 5.57 bb/100 (86 divergent).
+- Why: the verdict's value shares are stated, not fitted, and its realization is fitted on the Horses' own calls (circular, see omahaFlopFacingBetEv); its call is right on average where the edge is wide and wrong at the margin. v2 gated the call on an error built from the n of every measured input (people cell, realization fit, equity sample); those n are large, so the gate removed almost nothing (428 of 448 changes kept; 7 of the 8 audit-best-fold calls remained). An n-derived error gate cannot see model error.
+- Guard: the option ships dark (Evidence NOT MET, both games, both fields); `anOmahaReraisedFlopFoldIsPriced.law.test.ts` pins fold -> call only and the v2 error test.
+- Open: fit the value share and the realization for the folded classes (one pair, two pair in re-raised flop pots) on realised chips, people only, then re-price. It waits for the audit noise-correction verdict (December 3).
+
 ## Gaps Still Open
 
 1. P6: a grade may still choose memory off in a lane script; requiring a `meta.memory: on` line in a grade is the lane grading law.
@@ -436,5 +443,6 @@ Revert tests: the #12345 unit fix reverted fails "an average person's record lea
 10. P13: the two-street price is a model (today's equity carried to the next street); the priced judgement is information until the lead rules a bar on it.
 11. P14: the evidence-status law sees a switch write only after a records PR refreshes the snapshot (same root as P8).
 12. P15: verdict class totals stay selected on the price's own error until a noise-corrected gap passes an unseen grading set; quote matched realised numbers only.
+13. P16: the re-raised flop fold leak needs the value share and realization of the folded classes fitted on realised chips (people only) before any re-pricing; waits for the audit noise-correction verdict (December 3).
 
 The lane precheck (`plo-lead7-01TLQer8/lead7-precheck.sh`, outside the repository; no repository equivalent exists) was changed on 2026-12-01: tsc runs at `NODE_OPTIONS=--max-old-space-size=8192`, the gate laws include `aRuntimeSourceImportsOnlyEmittedJson`, `everyOmahaRandomBetDrawIsDeclared` and `MemoryOnRealNodeReplay` (each only where present in the tree), and a new step runs the repository hardening laws (lane scratch, imports, this record, tests-are-portable).
