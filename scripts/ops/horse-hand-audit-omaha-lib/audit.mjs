@@ -151,17 +151,25 @@ export function runAudit(
         tocall_bb: d.toCall / h.bb,
         origin: d.origin,
         air: null,
+        // what the decision realised from here on (public results only: won minus what the Horse put in after it), in
+        // bb: the audit's EV unit, so a price can be checked against realised chips cell by cell
+        realised_bb: (pl.won - (pl.inv - d.totalInBefore)) / h.bb,
       };
       if (d.toCall > 0 && d.street !== 'preflop' && d.facing) {
         const sp = oppSpec(h, d.facing, di, pop);
         const cell = sp.kind === 'hist' ? tables[sp.table]?.[sp.key] : null;
         if (cell) row.air = cell.hist[6] + cell.hist[7];
       }
-      if (!h.bomb && !h.rit && h.shown.has(d.u)) {
-        const g = gradeDecision(h, di, tables, pop, opts);
+      // The hero's cards: shown at showdown, else (opt-in hoc column) the deciding Horse's OWN dealt cards, added for
+      // this decision only, so no other seat's unshown cards ever enter a price or the hindsight.
+      const ownOnly = !h.shown.has(d.u) && (h.own?.has(d.u) ?? false);
+      if (!h.bomb && !h.rit && (h.shown.has(d.u) || ownOnly)) {
+        const hg = ownOnly ? { ...h, shown: new Map(h.shown).set(d.u, h.own.get(d.u)) } : h;
+        const g = gradeDecision(hg, di, tables, pop, opts);
         if (g) {
           Object.assign(row, {
             tier: 'A',
+            cards_from: ownOnly ? 'own' : 'shown',
             verdict: g.verdict,
             cost_bb: g.verdict === 'MISTAKE' ? g.cost : 0,
             raw_gap_bb: g.cost,
@@ -187,7 +195,23 @@ export function runAudit(
             hero_pf_q: g.heroPf,
             act_taken: g.actTaken,
             options: g.options.map((o) => `${o.a}:${o.ev.toFixed(2)}`).join(' '),
-            size_band: g.sizeBand ? `${g.sizeBand.min.toFixed(2)}-${g.sizeBand.max.toFixed(2)}` : '',
+            size_band: g.sizeBand
+              ? `${g.sizeBand.min.toFixed(2)}-${g.sizeBand.max.toFixed(2)}`
+              : '',
+            // the two-street price beside the one-street one (grade.mjs `two`); the one-street columns are unchanged
+            ...(g.two
+              ? {
+                  verdict2: g.two.verdict,
+                  cost2_bb: g.two.verdict === 'MISTAKE' ? g.two.cost : 0,
+                  raw_gap2_bb: g.two.cost,
+                  best2: g.two.best,
+                  ev_taken2_bb: g.two.evTaken,
+                  ev_best2_bb: g.two.evBest,
+                  mtype2: g.two.mtype ?? '',
+                  mclass2: g.two.mclass ?? '',
+                  options2: g.two.options.map((o) => `${o.a}:${o.ev.toFixed(2)}`).join(' '),
+                }
+              : {}),
           });
           hr.tierA++;
           if (g.verdict === 'MISTAKE') {
