@@ -1,6 +1,6 @@
 // MEASURED EQUITY REALISATION, used ONLY for its standard error (2026-12-01, PLO-OWNER lead-12 worker SCORER2, job C).
 // Job B priced the audit with the measured realisation and FAILED its grading (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md
-// P14): no price reads the value R below. The noise-corrected gap (grade.mjs `nc`) reads only `se`: how uncertain the
+// P15): no price reads the value R below. The noise-corrected gap (grade.mjs `nc`) reads only `se`: how uncertain the
 // realisation a branch assumes is, measured from realised chips.
 //
 // The one-street price assumes the share of its equity a hand realises (grade.mjs REALISE). This module measures it

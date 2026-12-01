@@ -2,7 +2,7 @@
 /**
  * Fits scripts/ops/horse-hand-audit-omaha-lib/realisation-se.json: the equity realisation of every price branch measured
  * from REALISED chips and its standard error (horse-hand-audit-omaha-lib/realisation.mjs). The PLO hand audit reads only
- * the standard error (the noise-corrected gap, grade.mjs `nc`); no price reads the realisation value (job B, P14).
+ * the standard error (the noise-corrected gap, grade.mjs `nc`); no price reads the realisation value (job B, P15).
  *
  *   node scripts/ops/omaha-audit-realisation-fit.mjs --rows <saved audit rows .json> --window "<text>" [--out <file>]
  *

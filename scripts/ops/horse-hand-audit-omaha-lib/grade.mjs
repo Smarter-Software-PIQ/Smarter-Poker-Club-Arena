@@ -729,7 +729,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   }
   // ── NOISE-CORRECTED GAP (2026-12-01, SCORER2 job C) ──────────────────────────────────────────────────────────
   // A verdict class is a SELECTED set: a decision enters it when the best of four or five priced options beats the
-  // taken action by more than the tolerance, so its members were chosen partly on the price's own error (job B, P14 in
+  // taken action by more than the tolerance, so its members were chosen partly on the price's own error (job B, P15 in
   // docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md). `nc` reduces each priced gap by its own standard error before the
   // tolerance test: gapNc = gap - sqrt(SE(best)^2 + SE(taken)^2), the two options' errors taken as independent. An
   // option's SE combines (as independent terms) the equity sampling SE of the equity it reads (rangeEquity's own se),
