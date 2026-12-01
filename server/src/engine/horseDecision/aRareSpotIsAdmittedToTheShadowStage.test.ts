@@ -242,6 +242,12 @@ const comparable = (fast: FastHorseDecisionResult) => {
   }).replace(UUID, '<epoch>');
 };
 const count = (fs: string[], k: string) => fs.filter((x) => x === k).length;
+/** The index of the last answer sent in an event stream. */
+const lastAnswerOf = (events: string[]): number => {
+  for (let i = events.length - 1; i >= 0; i--)
+    if (events[i]!.startsWith('send:FAST_RESULT')) return i;
+  return -1;
+};
 
 afterEach(() => {
   HorseMind.setDecisionScope(null);
@@ -383,7 +389,7 @@ describe('an eligible pick survives a backlog (scripted brain)', () => {
     expect(count(r.features, K('changed'))).toBe(3);
     expect(count(r.features, 'option_shadow_skipped_backlog_seen')).toBe(0);
     // every re-decision comes after the last answer: nothing ran while a request waited
-    const lastAnswer = r.events.findLastIndex((e) => e.startsWith('send:FAST_RESULT'));
+    const lastAnswer = lastAnswerOf(r.events);
     expect(r.events.slice(0, lastAnswer).filter((e) => e === 'decide')).toHaveLength(3);
     expect(r.events.slice(lastAnswer).filter((e) => e === 'decide')).toHaveLength(3);
     const none = await run(requests, brain, null, { optionShadowStage: TABLE_ELIGIBLE });
@@ -583,9 +589,9 @@ function acesRequest(i: number, requestId: number): FastHorseDecisionRequest {
   const gs = {
     ...gs0,
     contestablePot: calculateContestablePot(
-      (gs0 as { players: never }).players,
+      (gs0 as unknown as { players: never }).players,
       st.hero.user_id,
-      (gs0 as { toCall: number }).toCall
+      (gs0 as unknown as { toCall: number }).toCall
     ),
   } as unknown as FastHorseDecisionRequest['gameState'];
   return fastRequest(
@@ -728,7 +734,7 @@ describe('the three real commit-zone aces folds (Horse-only PLO5 cash, productio
       const e = await run(aces, production, states);
       elig.push(...e.responseMs);
       // THE LATENCY LAW: with work queued, no re-decision runs before the last answer; every one of them after it
-      const lastAnswer = e.events.findLastIndex((x) => x.startsWith('send:FAST_RESULT'));
+      const lastAnswer = lastAnswerOf(e.events);
       expect(e.events.slice(0, lastAnswer).filter((x) => x === 'decide')).toHaveLength(aces.length);
       expect(e.events.slice(lastAnswer).filter((x) => x === 'decide')).toHaveLength(aces.length);
     }
