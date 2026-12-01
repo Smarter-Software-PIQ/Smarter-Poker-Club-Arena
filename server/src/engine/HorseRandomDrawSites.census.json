@@ -292,10 +292,10 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "thinFreq",
+      "anchor": "-",
       "text": "if (vulnerable || fastRandom() < thinFreq) {",
       "cls": "value-class",
-      "note": "a value / protection / trap mix of a hand that is not a bluff (value-class roll of the R audit)"
+      "note": "a value / protection / trap mix of a hand that is not a bluff (value-class roll of the R audit). Memory-on replay lead-12 VALUE (l12-value/out/v7-table.md): PLO5 FLOP the rolled bet lost to the check vs people -33.35 +/- 14.67 bb (n 242/94, IPW). Yields under omahaThinValueBetIsPricedOnContinuingRange (heads-up PLO4/PLO5 cash flop/turn, default OFF, game-scoped; lead-12 VALUE2): the roll and its size roll give way to the price (HorseOmahaThinValueContinuingRange.ts); multiway and the river still roll"
     },
     {
       "file": "HorseLogic.ts",

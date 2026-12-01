@@ -1546,6 +1546,13 @@
       "prefixes": ["omaha_bluff_roll_priced_"],
       "unlessOn": []
     },
+    "omahaThinValueBetIsPricedOnContinuingRange": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_thin_value_priced_"],
+      "unlessOn": []
+    },
     "omahaFourWayPlusRiverBluffIsPricedOnBlockers": {
       "releaseDefault": "off",
       "source": "ledger",
