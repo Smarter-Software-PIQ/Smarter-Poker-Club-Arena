@@ -260,8 +260,8 @@ END
 $function$;
 
 -- Probes (tests/a-migration-proves-its-functions-before-commit.law.test.ts): each runs the new bodies before COMMIT in
--- a subtransaction that is always undone. Fixture option: omahaAcesFoldReraisesWhenCommitted where it is registered
--- (production), else a probe-only option registered inside the probe (a schema-only rehearsal has no whitelist rows).
+-- a subtransaction that is always undone. Fixture option: omahaAcesFoldReraisesWhenCommitted (registered in production;
+-- on a schema-only rehearsal with no whitelist rows each probe runs its function's first refusal and stops).
 -- Fixture files are text built here, never a repo file; their sha256 are computed here.
 
 -- @probe-for: public.fn_ca_horse_option_switch_record_authority
@@ -274,14 +274,18 @@ DECLARE
   v_none text := E'# probe\n\nProbe file with no claim.\n\nEvidence MET only in a later paragraph.\n';
   v_out  jsonb;
 BEGIN
-  -- the fixture option: a registered PLO option where the whitelist has rows (production); on a schema-only rehearsal
-  -- (no whitelist rows, no fresh serving registry) a probe-only option registered here, undone with the probe
-  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
-    v_opt := 'probeFixtureAuthorityCheck';
-    PERFORM public.fn_ca_horse_option_register(v_opt, 'plain', false, 'shadow',
-      '20261201101524_the_horse_option_switch_on_needs_a_server_checked_authority');
-  END IF;
+  -- the fixture option is a registered PLO option. On a schema-only rehearsal (no whitelist rows) the new body still
+  -- runs: it refuses the unregistered option first, and the probe ends there (this file never writes the whitelist)
   v_path := 'docs/horse-option-authority.d/' || v_opt || '.md';
+  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
+    BEGIN
+      PERFORM public.fn_ca_horse_option_switch_record_authority(v_opt, v_path, E'# x\n\n**Evidence MET**\n', 'migration-probe');
+      RAISE EXCEPTION 'probe: an unregistered option was recorded';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'not a switchable option:%' THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION 'probe-unwind';
+  END IF;
   v_out := public.fn_ca_horse_option_switch_record_authority(v_opt, v_path, v_met, 'migration-probe');
   IF v_out ->> 'evidence_sha256' <> encode(sha256(convert_to(v_met, 'UTF8')), 'hex') THEN
     RAISE EXCEPTION 'probe: the recorded sha256 is not the sha256 of the text (%)', v_out;
@@ -329,14 +333,18 @@ DECLARE
   v_sha  text;
   v_note text;
 BEGIN
-  -- the fixture option: a registered PLO option where the whitelist has rows (production); on a schema-only rehearsal
-  -- (no whitelist rows, no fresh serving registry) a probe-only option registered here, undone with the probe
-  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
-    v_opt := 'probeFixtureAuthorityCheck';
-    PERFORM public.fn_ca_horse_option_register(v_opt, 'plain', false, 'shadow',
-      '20261201101524_the_horse_option_switch_on_needs_a_server_checked_authority');
-  END IF;
+  -- the fixture option is a registered PLO option. On a schema-only rehearsal (no whitelist rows) the new body still
+  -- runs: it refuses the unregistered option first, and the probe ends there (this file never writes the whitelist)
   v_path := 'docs/horse-option-authority.d/' || v_opt || '.md';
+  IF public.fn_ca_horse_option_switch_states(v_opt) IS NULL THEN
+    BEGIN
+      PERFORM public.fn_ca_horse_option_switch_set(v_opt, 'on', 'migration-probe', 'authority: ' || v_opt || ' ' || v_path || ' sha256 ' || repeat('a', 64));
+      RAISE EXCEPTION 'probe: an unregistered option was switched';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE 'not a switchable option:%' THEN RAISE; END IF;
+    END;
+    RAISE EXCEPTION 'probe-unwind';
+  END IF;
   v_sha  := encode(sha256(convert_to(v_met, 'UTF8')), 'hex');
   v_note := 'authority: ' || v_opt || ' ' || v_path || ' sha256 ' || v_sha;
   -- the evidence row of today's rule (an ACCEPT); without the authority check an on write is REFUSED, as a direct
