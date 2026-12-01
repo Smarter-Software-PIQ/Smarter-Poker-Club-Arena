@@ -57,6 +57,9 @@ import {
   formatSwitchChangeLogLine,
   formatSwitchStateSnapshot,
   parseAuthorityDocEvidence,
+  parseAuthorityDocEvidenceGames,
+  liveGamesOf,
+  ACTIVE_RUNTIME_SETTINGS_SQL,
   parseCliArgs,
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
@@ -399,9 +402,28 @@ async function runPreflightCore(option, targetState, flags, deps) {
     evidenceRecorded = evRows.length > 0;
   }
   const releaseDefaultOn = resolveReleaseDefaultOn(safeOpt, deps.readFile);
-  const authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
+  let authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
     ? resolveAuthorityEvidence(flags, deps.readFileBuffer)
     : null;
+  // PER-GAME evidence (2026-12-01): "Evidence MET for PLO5; Evidence NOT MET for PLO4" admits the write only when the
+  // published game scope keeps the option inside the MET games (the database applies the same rule).
+  if (authorityEvidence !== null && authorityEvidence !== 'unreadable') {
+    let perGame = null;
+    try {
+      perGame = parseAuthorityDocEvidenceGames(
+        deps.readFileBuffer(flags.authority).toString('utf8')
+      );
+    } catch {
+      perGame = null;
+    }
+    if (perGame && perGame.evidence === 'met' && perGame.games) {
+      const settings = deps.queryDb(ACTIVE_RUNTIME_SETTINGS_SQL)[0]?.settings ?? {};
+      const live = liveGamesOf(safeOpt, typeof settings === 'string' ? JSON.parse(settings) : settings);
+      authorityEvidence = live.games.every((g) => perGame.games.includes(g))
+        ? 'met'
+        : `scope_wider:${live.key}:PLO${perGame.games.join(' and PLO')}:PLO${live.games.join(' and PLO')}`;
+    }
+  }
 
   const result = evaluatePreflight({
     option: safeOpt,

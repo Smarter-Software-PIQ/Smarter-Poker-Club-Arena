@@ -50,14 +50,17 @@ CREATE TABLE IF NOT EXISTS public.ca_horse_option_switch_authority_check (
   evidence_path    text        NOT NULL,
   evidence_sha256  text        NOT NULL CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'),
   status_paragraph text        NOT NULL,
+  met_games        int[],
   checked_by       text        NOT NULL,
   checked_at       timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ca_horse_option_switch_authority_check_option_sha
   ON public.ca_horse_option_switch_authority_check (option, evidence_sha256, checked_at DESC);
 ALTER TABLE public.ca_horse_option_switch_authority_check ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ca_horse_option_switch_authority_check FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON SEQUENCE public.ca_horse_option_switch_authority_check_id_seq FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ca_horse_option_switch_authority_check FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON SEQUENCE public.ca_horse_option_switch_authority_check_id_seq FROM PUBLIC, anon, authenticated, service_role;
+-- the tool reads the checks back; only the SECURITY DEFINER function writes them
+GRANT SELECT ON TABLE public.ca_horse_option_switch_authority_check TO service_role;
 
 -- The status paragraph of an authority file, read as parseAuthorityDocEvidence reads it.
 CREATE OR REPLACE FUNCTION public.fn_ca_horse_option_switch_record_authority(
@@ -75,6 +78,10 @@ DECLARE
   v_status text := '';
   v_sha    text;
   v_id     bigint;
+  v_plain  text;
+  v_met    int[];
+  v_not    int[];
+  v_games  int[];
 BEGIN
   IF v_states IS NULL THEN
     RAISE EXCEPTION 'not a switchable option: %', coalesce(p_option, '(null)');
@@ -105,18 +112,39 @@ BEGIN
     v_status := v_status || CASE WHEN v_status = '' THEN '' ELSE ' ' END || v_lines[v_i];
     v_i := v_i + 1;
   END LOOP;
-  IF v_status ~ '\mEvidence NOT MET\M' THEN
+  -- PER-GAME STATUS (lead-12 ruling 2026-12-01): "Evidence MET for PLO5; Evidence NOT MET for PLO4" is a claim per
+  -- game. The games of a "... MET for <games>" or "... NOT MET for <games>" phrase are the PLO4 / PLO5 named up to
+  -- the next '.' or ';', markdown '*' and parentheses removed. A plain "Evidence NOT MET" refuses; a plain "Evidence MET" covers
+  -- every game (met_games NULL); otherwise met_games = the MET games less the NOT MET games, checked against the
+  -- published game scope at the set function.
+  v_plain := regexp_replace(regexp_replace(v_status, '\*', '', 'g'), '\([^()]*\)', '', 'g');
+  SELECT coalesce(array_agg(DISTINCT x.g ORDER BY x.g), '{}') INTO v_met
+  FROM (SELECT (regexp_matches(m.s, 'PLO([45])', 'g'))[1]::int AS g
+        FROM (SELECT (regexp_matches(v_plain, 'Evidence MET for ([^.;]*)', 'g'))[1] AS s) m) x;
+  SELECT coalesce(array_agg(DISTINCT x.g ORDER BY x.g), '{}') INTO v_not
+  FROM (SELECT (regexp_matches(m.s, 'PLO([45])', 'g'))[1]::int AS g
+        FROM (SELECT (regexp_matches(v_plain, 'Evidence NOT MET for ([^.;]*)', 'g'))[1] AS s) m) x;
+  IF v_plain ~ '\mEvidence NOT MET\M(?! for PLO[45])' THEN
     RAISE EXCEPTION 'the authority file of option % states "Evidence NOT MET" in its status paragraph: it does not authorize an on write (land the evidence in the file first)', p_option;
   END IF;
-  IF v_status !~ '\mEvidence MET\M' THEN
+  IF v_plain ~ '\mEvidence MET\M(?! for PLO[45])' AND cardinality(v_not) = 0 THEN
+    v_games := NULL;
+  ELSIF cardinality(v_met) > 0 THEN
+    SELECT coalesce(array_agg(g ORDER BY g), '{}') INTO v_games FROM unnest(v_met) g WHERE NOT (g = ANY (v_not));
+    IF cardinality(v_games) = 0 THEN
+      RAISE EXCEPTION 'the authority file of option % states "Evidence MET" for no game it does not also state NOT MET for', p_option;
+    END IF;
+    IF v_games @> ARRAY[4, 5] THEN v_games := NULL; END IF;
+  ELSE
     RAISE EXCEPTION 'the authority file of option % does not state "Evidence MET" in its status paragraph', p_option;
   END IF;
   v_sha := encode(sha256(convert_to(p_text, 'UTF8')), 'hex');
   INSERT INTO public.ca_horse_option_switch_authority_check
-    (option, evidence_path, evidence_sha256, status_paragraph, checked_by)
-  VALUES (p_option, p_path, v_sha, left(v_status, 2000), p_actor)
+    (option, evidence_path, evidence_sha256, status_paragraph, met_games, checked_by)
+  VALUES (p_option, p_path, v_sha, left(v_status, 2000), v_games, p_actor)
   RETURNING id INTO v_id;
-  RETURN jsonb_build_object('id', v_id, 'option', p_option, 'evidence_sha256', v_sha, 'evidence', 'met');
+  RETURN jsonb_build_object('id', v_id, 'option', p_option, 'evidence_sha256', v_sha, 'evidence', 'met',
+                            'met_games', to_jsonb(v_games));
 END
 $function$;
 
@@ -133,6 +161,10 @@ DECLARE
   v_at      timestamptz := now();
   v_refusal text;
   v_cited   text;
+  v_check   record;
+  v_live    int[];
+  v_key     text;
+  v_scope   text;
 BEGIN
   IF v_states IS NULL THEN
     RAISE EXCEPTION 'not a switchable option: %', coalesce(p_option, '(null)');
@@ -168,16 +200,40 @@ BEGIN
   -- (20261201101524). Exempt: restoring an authority an earlier on / on_shadow row of this option already cited.
   IF p_state = ANY (ARRAY['on', 'on_shadow']) AND NOT ('canary' = ANY (v_states)) THEN
     v_cited := substring(p_note FROM 'sha256 ([0-9a-f]{64})');
-    IF NOT EXISTS (
-         SELECT 1 FROM public.ca_horse_option_switch_authority_check c
-         WHERE c.option = p_option AND c.evidence_sha256 = v_cited
-           AND c.checked_at >= v_at - interval '2 hours')
+    SELECT c.met_games, c.checked_at INTO v_check
+    FROM public.ca_horse_option_switch_authority_check c
+    WHERE c.option = p_option AND c.evidence_sha256 = v_cited
+      AND c.checked_at >= v_at - interval '2 hours'
+    ORDER BY c.checked_at DESC LIMIT 1;
+    IF v_check.checked_at IS NULL
        AND NOT EXISTS (
          SELECT 1 FROM public.ca_horse_style_switch_audit a
          WHERE a.option = p_option AND a.new_state IN ('on', 'on_shadow')
            AND substring(a.note FROM 'sha256 ([0-9a-f]{64})') = v_cited) THEN
       RAISE EXCEPTION 'option % may be set % only after the database has read its cited authority file (sha256 %) within the last 2 hours and found "Evidence MET" in its status paragraph. Fix: run node scripts/ops/horse-option-switch.mjs set % % (it hands the file to the database itself), or record_authority first: select public.fn_ca_horse_option_switch_record_authority(''%'', ''docs/horse-option-authority.d/%.md'', <the whole file text>, <actor>). A rollback that restores an authority an earlier on row cited needs no new check.',
         p_option, p_state, v_cited, p_option, p_state, p_option, p_option;
+    END IF;
+    -- a per-game MET admits the write only where the published game scope keeps the option inside the MET games
+    IF v_check.checked_at IS NOT NULL AND v_check.met_games IS NOT NULL THEN
+      IF p_option = 'vpipFloorLimpOnlyTenHandWindow' THEN
+        v_key := 'horse.vpipFloorTenHandWindowGame.plo4 / .plo5';
+        SELECT coalesce(array_agg(g ORDER BY g), '{}') INTO v_live
+        FROM unnest(ARRAY[4, 5]) g
+        WHERE (SELECT v.settings ->> ('horse.vpipFloorTenHandWindowGame.plo' || g)
+               FROM public.ca_engine_runtime_settings_active a
+               JOIN public.ca_engine_runtime_settings_versions v ON v.version = a.version LIMIT 1) = '1';
+        IF cardinality(v_live) = 0 THEN v_live := ARRAY[4, 5]; END IF;
+      ELSE
+        v_key := 'horse.omahaGameScope.' || p_option;
+        SELECT v.settings ->> v_key INTO v_scope
+        FROM public.ca_engine_runtime_settings_active a
+        JOIN public.ca_engine_runtime_settings_versions v ON v.version = a.version LIMIT 1;
+        v_live := CASE coalesce(v_scope, '0') WHEN '4' THEN ARRAY[4] WHEN '5' THEN ARRAY[5] ELSE ARRAY[4, 5] END;
+      END IF;
+      IF NOT (v_live <@ v_check.met_games) THEN
+        RAISE EXCEPTION 'option % may be set % only inside the games its evidence is MET for (PLO%): the published runtime setting % lets it act in PLO%. Publish that scope first (scripts/runtime-settings-publish.ts), then switch.',
+          p_option, p_state, array_to_string(v_check.met_games, ' and PLO'), v_key, array_to_string(v_live, ' and PLO');
+      END IF;
     END IF;
   END IF;
   -- the serving engine must register the option and this state, or the row resets that engine (reset trap)
@@ -234,6 +290,17 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM NOT LIKE '%does not state "Evidence MET"%' THEN RAISE; END IF;
   END;
+  -- per game: MET for PLO5 and NOT MET for PLO4 records PLO5 only; MET for both games records every game
+  v_out := public.fn_ca_horse_option_switch_record_authority(v_opt, v_path,
+    E'# probe\n\n**Evidence MET for PLO5; Evidence NOT MET for PLO4 (probe).**\n', 'migration-probe');
+  IF (v_out -> 'met_games') <> '[5]'::jsonb THEN
+    RAISE EXCEPTION 'probe: a PLO5-only status did not record PLO5 alone (%)', v_out;
+  END IF;
+  v_out := public.fn_ca_horse_option_switch_record_authority(v_opt, v_path,
+    E'# probe\n\n**Evidence MET for PLO5 (2026-11-28) and for PLO4 (re-graded).**\n', 'migration-probe');
+  IF (v_out -> 'met_games') <> 'null'::jsonb THEN
+    RAISE EXCEPTION 'probe: a both-games status did not record every game (%)', v_out;
+  END IF;
   BEGIN
     PERFORM public.fn_ca_horse_option_switch_record_authority(v_opt, 'docs/other.md', v_met, 'migration-probe');
     RAISE EXCEPTION 'probe: a file at another path was recorded';
@@ -279,6 +346,23 @@ BEGIN
   PERFORM public.fn_ca_horse_option_switch_set(v_opt, 'on', 'migration-probe', v_note);
   IF (SELECT state FROM public.ca_horse_style_switch WHERE option = v_opt) <> 'on' THEN
     RAISE EXCEPTION 'probe: restoring an authority an earlier on row cited was refused';
+  END IF;
+  -- a PLO5-only MET does not admit an on write while the published scope lets the option act in PLO4 too (the fixture
+  -- option has no horse.omahaGameScope key in the active settings: both games)
+  v_met  := E'# probe\n\n**Evidence MET for PLO5; Evidence NOT MET for PLO4 (probe, set).**\n';
+  v_sha  := encode(sha256(convert_to(v_met, 'UTF8')), 'hex');
+  v_note := 'authority: ' || v_opt || ' ' || v_path || ' sha256 ' || v_sha;
+  PERFORM public.fn_ca_horse_option_switch_record_evidence(v_opt, v_path, v_sha, 'evidence', 'migration probe', NULL, 'migration-probe');
+  PERFORM public.fn_ca_horse_option_switch_record_authority(v_opt, v_path, v_met, 'migration-probe');
+  IF (SELECT v.settings ->> ('horse.omahaGameScope.' || v_opt)
+      FROM public.ca_engine_runtime_settings_active a
+      JOIN public.ca_engine_runtime_settings_versions v ON v.version = a.version LIMIT 1) IS NULL THEN
+    BEGIN
+      PERFORM public.fn_ca_horse_option_switch_set(v_opt, 'on', 'migration-probe', v_note);
+      RAISE EXCEPTION 'probe: a PLO5-only MET admitted an on write with no published scope';
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE '%only inside the games its evidence is MET for (PLO5)%horse.omahaGameScope.omahaAcesFoldReraisesWhenCommitted%' THEN RAISE; END IF;
+    END;
   END IF;
   -- a check older than 2 hours does not admit a NEW authority
   v_met  := v_met || E'\nchanged\n';

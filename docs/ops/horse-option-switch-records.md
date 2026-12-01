@@ -63,6 +63,12 @@ The fix is in the database, so no writer can skip it (migration
 - `set` here hands the file's exact bytes (base64) to the database before the write, and an executed `set`
   always runs `records` (`--no-records-pr` is refused).
 
+Per game (lead-12 ruling 2026-12-01). A status paragraph may claim per game ("Evidence MET for PLO5; Evidence NOT
+MET for PLO4"). The database and this tool read the MET games less the NOT MET games and admit the on write only
+when the published runtime game scope (`horse.omahaGameScope.<option>`, or the ten-hand game list for
+`vpipFloorLimpOnlyTenHandWindow`) keeps the option inside them; otherwise the refusal names the scope key to
+publish first. The claim must be in the status paragraph (the first paragraph under the title).
+
 Consequence. An option kept on by a lead ruling while its file says NOT MET stays on, but any future on write
 for it needs its file to say "Evidence MET" first. A shadow-arbitrated ON therefore needs a docs PR carrying
 the live evidence, merged so the serving tree has the file, before the switch.
