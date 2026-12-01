@@ -185,10 +185,7 @@ describe('LAW: a re-raised-pot flop fold is priced against people', () => {
     const logic = readFileSync(join(__dirname, 'HorseLogic.ts'), 'utf8');
     const i = logic.indexOf('opts.omahaReraisedFlopFoldIsPriced !== true');
     expect(i).toBeGreaterThan(0);
-    const site = logic.slice(
-      i,
-      logic.indexOf('function omahaFacingBetEvRuleBeforeReraisedFlop(', i)
-    );
+    const site = logic.slice(i, logic.indexOf('\n}\n', i));
     expect(site).not.toMatch(/is_human|isHuman|is_bot|isBot|is_horse|isHorse|user_id|username/);
   });
 });
