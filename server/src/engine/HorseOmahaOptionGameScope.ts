@@ -170,6 +170,9 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaRiverBluffRollIsPriced',
   'omahaFlopTurnBluffRollIsPriced',
   'omahaRiverBluffIsPricedOnPeopleFolds',
+  // PLO-OWNER lead-12 lane random 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaBarrelPlanRollIsPriced',
+  'omahaFlopDrawRaiseRollIsPriced',
   'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
   'omahaRiverTripsBoardBoatIsNotNutClass',
   'omahaFlopRaiseIsPriced',

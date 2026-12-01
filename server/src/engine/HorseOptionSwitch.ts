@@ -510,6 +510,10 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaRiverBluffRollIsPriced',
   'omahaFlopTurnBluffRollIsPriced',
   'omahaRiverBluffIsPricedOnPeopleFolds',
+  // 2026-12-01 PLO-OWNER lead-12 lane random: the persona and plan rolls alone, and the flop semi-bluff raise rolls, yield
+  // to the priced decision (ship dark)
+  'omahaBarrelPlanRollIsPriced',
+  'omahaFlopDrawRaiseRollIsPriced',
   // 2026-11-26 PLO-OWNER lead-7 (lead decision on job 5): a river full house on a trips board that quads or a
   // straight flush can beat may call, never raise (ships dark)
   'omahaRiverTripsBoardBoatIsNotNutClass',

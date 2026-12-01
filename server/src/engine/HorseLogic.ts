@@ -377,6 +377,12 @@ import {
   withoutOmahaCategoricalRules,
 } from './HorseOmahaNoCategoricalRules.js';
 import {
+  omahaFlopDrawRaiseRollPriced,
+  type OmahaFlopDrawRaiseRollSite,
+  type OmahaFlopDrawRaiseRollVerdict,
+} from './HorseOmahaFlopDrawRaiseRoll.js';
+import {
+  omahaAnyBluffRollIsPricedOn,
   omahaBluffRollIsPricedApplies,
   omahaBluffRollOpponents,
   omahaBluffRollSiteIsOn,
@@ -4203,6 +4209,21 @@ export interface HorseDecideOpts {
    * (HorseOmahaBluffRollIsPriced.ts).
    */
   omahaFlopTurnBluffRollIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-12 lane random 2026-12-01 (default off, read `=== true`): the persona and plan rolls alone, heads-up on
+   * the flop and the turn: the V86 persona probes, the V86 nut combo-draw pump and the V7 barrel-plan continuation and
+   * give-up rolls do not roll and the V38 EV engine prices the bet against the check; the V38 turn scare-card blocker
+   * read no longer depends on the randomly drawn plan. The flop/turn frequency table is not this option's
+   * (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).
+   */
+  omahaBarrelPlanRollIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-12 lane random 2026-12-01 (default off, read `=== true`): heads-up on the PLO4/PLO5 cash flop facing a
+   * wager, the three semi-bluff raise rolls (the raise table, the generic / V53 semi-bluff raise, the V86 nut combo pump)
+   * do not roll: the raise is made only where the flop raise price puts it above the call and the fold by more than the
+   * error (HorseOmahaFlopDrawRaiseRoll.ts). The owner bar on draw raises still runs after it.
+   */
+  omahaFlopDrawRaiseRollIsPriced?: boolean;
   /**
    * EMERG lane STAB-DEFENCE-5 2026-11-21 (default off, read `=== true`): the two river bet rules above price the
    * opponent's answer with the population curve moved by his own lifetime PUBLIC fold record at a river's first
@@ -26213,8 +26234,7 @@ export class HorseLogic {
     // PLO-OWNER lead-11 lane bluff 2026-11-29 (omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced, default
     // off): an unpriced bluff roll at `site` yields to the priced decision (HorseOmahaBluffRollIsPriced.ts). Off: false.
     const bluffRollYields = (site: OmahaBluffRollSite): boolean => {
-      if (opts.omahaRiverBluffRollIsPriced !== true && opts.omahaFlopTurnBluffRollIsPriced !== true)
-        return false;
+      if (!omahaAnyBluffRollIsPricedOn(opts)) return false;
       if (!omahaBluffRollSiteIsOn(opts, site, gs.stage)) return false;
       if (!omahaBluffRollIsPricedApplies(player, gs)) return false;
       if (
@@ -28145,6 +28165,58 @@ export class HorseLogic {
       if (tele15 && site === 'v86') noteFire('omaha_no_draw_raise_v86_pump');
       return true;
     };
+    // omahaFlopDrawRaiseRollIsPriced (PLO-OWNER lead-12 lane random 2026-12-01, default off): at the three semi-bluff
+    // raise sites the roll is still drawn (the stream stays aligned) but does not decide; the flop raise price does
+    // (HorseOmahaFlopDrawRaiseRoll.ts). Off or out of its spot: null, and the roll decides as before.
+    let drawRaiseRoll12: OmahaFlopDrawRaiseRollVerdict | null | undefined;
+    const drawRaiseRollPriced = (
+      site: OmahaFlopDrawRaiseRollSite
+    ): OmahaFlopDrawRaiseRollVerdict | null => {
+      if (opts.omahaFlopDrawRaiseRollIsPriced !== true) return null;
+      if (drawRaiseRoll12 === undefined) {
+        const bettor12 = (gs.players ?? []).find(
+          (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out
+        );
+        const his12 = bettor12 && Number.isFinite(bettor12.bet) ? bettor12.bet : 0;
+        const mine12 = Number.isFinite(player.bet) ? player.bet : 0;
+        drawRaiseRoll12 = omahaFlopDrawRaiseRollPriced(
+          true,
+          player,
+          gs,
+          omahaPricedDeps(player, gs).rake,
+          realizationFactor({
+            street: 'flop',
+            inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
+          }),
+          (d) => this.legalize(d, player, gs, vi),
+          opts.mind !== false && bettor12 && mine12 <= 0
+            ? omahaBetReadOwnCellOf(
+                bettor12.user_id,
+                String(gs.gameVariant ?? ''),
+                'flop',
+                his12 / Math.max((gs.pot ?? 0) - his12, 1e-9),
+                false
+              )
+            : null
+        );
+      }
+      const v12 = drawRaiseRoll12;
+      if (v12 && tele15)
+        noteFire(
+          `omaha_flop_draw_raise_roll_priced_${site}_${v12.raiseTo !== null ? 'raise' : v12.kind === 'priced' ? 'no_raise' : 'unpriced'}`
+        );
+      return v12;
+    };
+    /** The site's go: the price where it decides, else the roll as drawn. */
+    const drawRaiseRollGo = (site: OmahaFlopDrawRaiseRollSite, rolled: boolean): boolean => {
+      const v12 = drawRaiseRollPriced(site);
+      return v12 ? v12.raiseTo !== null : rolled;
+    };
+    /** The raise-to before the sizing multiplier: the priced size where the price raised, else the site's own. */
+    const drawRaiseRollTo = (own: number): number =>
+      drawRaiseRoll12 && drawRaiseRoll12.raiseTo !== null
+        ? drawRaiseRoll12.raiseTo / Math.max(params.sizingMultiplier, 1e-9)
+        : own;
     const v74NoDrawRaise = (): boolean => {
       if ((opts.v74OmahaSemiBluffNeedsDraw ?? true) === false) return false;
       const d = drawInfo40();
@@ -31913,14 +31985,22 @@ export class HorseLogic {
         (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2 || vi.isFixedLimit) &&
         !isRiver
       ) {
+        // omahaBarrelPlanRollIsPriced: in its heads-up scope the read does not depend on the randomly drawn plan.
+        const planReadPriced38 =
+          opts.omahaBarrelPlanRollIsPriced === true &&
+          barrelPlan === true &&
+          omahaBluffRollIsPricedApplies(player, gs) &&
+          omahaBluffRollOpponents(player, gs) === 1;
         const turnScareBlocker86 =
           v86 &&
-          barrelPlan !== true &&
+          (barrelPlan !== true || planReadPriced38) &&
           (opts.flopTurnBluffBaseline ?? true) !== false &&
           street === 'turn' &&
           scare.any &&
           !pairedBoard &&
           hasVariantBlocker(player.cards, board, vi);
+        if (planReadPriced38 && turnScareBlocker86 && tele15)
+          noteFire('omaha_bluff_roll_priced_scare_blocker_plan');
         let effOpp38 = 0;
         const models38: EvOpponentModel[] = [];
         for (const o of opponents) {
@@ -34977,8 +35057,10 @@ export class HorseLogic {
             pFr = Math.max(pFr, ploPersona?.comboDrawAggro ?? 0.85, 0.85);
           }
         }
-        if (fastRandom() < pFr && !drawRaiseBarred('ft')) {
-          const raiseToFr = currentBet + (pot + toCall) * (0.75 + fastRandom() * 0.25);
+        if (drawRaiseRollGo('ft', fastRandom() < pFr) && !drawRaiseBarred('ft')) {
+          const raiseToFr = drawRaiseRollTo(
+            currentBet + (pot + toCall) * (0.75 + fastRandom() * 0.25)
+          );
           if (
             !multiBoard36 &&
             this.v78CommitsWithoutJam(
@@ -35107,16 +35189,19 @@ export class HorseLogic {
       potFrac <= (pressure53 ? 1.0 : 0.85) &&
       // V74: in Omaha a semi-bluff raise needs a draw (see the option note).
       !v74NoDrawRaise() &&
-      fastRandom() <
-        Math.min(
-          pressure53 ? 0.6 : 1,
-          params.bluffFreq *
-            params.aggression *
-            bluffScale *
-            0.5 *
-            omahaDrawMod() *
-            (pressure53 ? pressure53.semiBluffMul : 1)
-        ) &&
+      drawRaiseRollGo(
+        'semibluff',
+        fastRandom() <
+          Math.min(
+            pressure53 ? 0.6 : 1,
+            params.bluffFreq *
+              params.aggression *
+              bluffScale *
+              0.5 *
+              omahaDrawMod() *
+              (pressure53 ? pressure53.semiBluffMul : 1)
+          )
+      ) &&
       !drawRaiseBarred('v53')
     ) {
       if (tele15 && pressure53) noteFire('v53_pressure_semibluff_raise');
@@ -35128,7 +35213,7 @@ export class HorseLogic {
       // re-rolled the dice — the exact incoherence the V7 plan layer exists
       // to remove, on the lines where a coherent story matters most.
       planBarrel(equity);
-      const raiseToAmt = currentBet + (pot + toCall) * (0.8 + fastRandom() * 0.3);
+      const raiseToAmt = drawRaiseRollTo(currentBet + (pot + toCall) * (0.8 + fastRandom() * 0.3));
       // V78: a semi-bluff raise that commits 40%+ of the stack without
       // being all-in cannot fold to the re-shove it invites; price the hand
       // as a call or a fold instead. Every roll is consumed in its original
@@ -36093,11 +36178,12 @@ export class HorseLogic {
           : (ploPersona?.comboDrawAggro ?? 0.65);
         if (
           (nutComboPump86 || plo8ScoopPump86) &&
-          v86Hash01(v86SeedKey, 8632) < pumpAggro86 &&
+          drawRaiseRollGo('pump', v86Hash01(v86SeedKey, 8632) < pumpAggro86) &&
           !drawRaiseBarred('v86')
         ) {
-          const raiseTo86 =
-            currentBet + (pot + toCall) * (0.85 + v86Hash01(v86SeedKey, 8633) * 0.15);
+          const raiseTo86 = drawRaiseRollTo(
+            currentBet + (pot + toCall) * (0.85 + v86Hash01(v86SeedKey, 8633) * 0.15)
+          );
           if (
             !this.v78CommitsWithoutJam(
               raiseTo86 * params.sizingMultiplier,
