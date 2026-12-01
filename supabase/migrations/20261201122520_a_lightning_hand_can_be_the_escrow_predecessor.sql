@@ -58,6 +58,7 @@
 --
 -- PREVENTION of the double funding itself is 20261130134439 (PR 12452).
 --
+-- @rehearsal-schema-only-exempt: certifies one live hand and re-proves the 12 live escrow certificates; an empty schema has neither row
 -- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_union_pnl_prove_posthand_escrow(uuid,bigint)'::regprocedure)) = '3d1b78a47ee7bfadb0565abadecf04b0' AND EXISTS(SELECT 1 FROM smarter_private.posthand_escrow_certificates c WHERE c.table_id='85c580c7-d099-45b0-8b35-aa94aecc155d' AND c.hand_number=61255040 AND c.original_sha256='31ed7336044bd69a1e50681ef2ebb9d161c33e37090f918a277bcdbe76247a08' AND md5((c.original->'proof')::text)='8c53a782cb7c8730ef3e626dd1c83308'))
 
 BEGIN;
