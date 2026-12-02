@@ -17,6 +17,7 @@ import {
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import { snapshotEventLoopDelay } from './observability/eventLoopMonitor.js';
+import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
   completeF06Custody,
@@ -4745,6 +4746,9 @@ export class GameServer {
     // hand_history reveals from outside. Insert-only; a failure is reported
     // by MaintenanceBreak and never delays the resume.
     recordOutcome: async (o) => {
+      if (o.thawOk) {
+        playerExperienceTelemetry.observeThawStarted(o.breakEndedAtMs);
+      }
       try {
         const { error } = await supabase.from('engine_maintenance_break_log').insert({
           break_started_at: new Date(o.breakStartedAtMs).toISOString(),
@@ -6461,6 +6465,15 @@ export class GameServer {
       }
     }
 
+    const maintenanceSnapshot = this.maintenanceBreak.snapshot();
+    const resumeWaves = maintenanceSnapshot.resumeWaves as
+      | { startedAt?: unknown }
+      | null
+      | undefined;
+    if (typeof resumeWaves?.startedAt === 'number' && Number.isFinite(resumeWaves.startedAt)) {
+      playerExperienceTelemetry.observeThawStarted(resumeWaves.startedAt);
+    }
+
     return {
       // ── Phase 5.1.4: spec-compliant top-level fields (master plan §8.1.4)
       //   status: 'ok' while the dealer loop is running, 'degraded' otherwise
@@ -6643,7 +6656,8 @@ export class GameServer {
        * break left to finish inside it" - a state the engine DECLARES rather
        * than a race the workflow observes.
        */
-      maintenance: { ...this.maintenanceBreak.snapshot(), dbClockSkewMs: this.lastDbSkewMs },
+      maintenance: { ...maintenanceSnapshot, dbClockSkewMs: this.lastDbSkewMs },
+      playerExperience: playerExperienceTelemetry.snapshot(now),
       weeklyPayout: (() => {
         const state = this.weeklyPayoutPause.snapshot();
         if (!state) return null;
