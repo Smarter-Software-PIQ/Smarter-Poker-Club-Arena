@@ -1081,22 +1081,35 @@ PY_SNAP_DONE
 # == $sha, tags as $IMAGE_REPO:$sha for cmd_build reuse, and fails open (return 0)
 # on any error so local docker build always remains available.
 cmd_pull_prestaged() {
-  local sha="${1:-}" ref="${2:-}"
+  local sha="${1:-}" ref="${2:-}" token=''
+  # Drain non-TTY stdin up front (capturing only line 1 in a local variable and
+  # discarding any trailing bytes) so early returns on invalid sha/ref or an
+  # already-cached image never close a piped writer unread and trigger SIGPIPE
+  # (exit 141) under set -o pipefail.
+  if [ ! -t 0 ]; then
+    IFS= read -r token || true
+    cat >/dev/null 2>&1 || true
+  fi
   if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+    unset token
     log "pull-prestaged: invalid sha ($sha); failing open"
     return 0
   fi
   if [[ ! "$ref" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || [[ "$ref" == *".."* ]]; then
+    unset token
     log "pull-prestaged: invalid ref format ($ref); failing open"
     return 0
   fi
   if docker image inspect "$IMAGE_REPO:$sha" >/dev/null 2>&1; then
+    unset token
     log "pull-prestaged: $IMAGE_REPO:$sha already present locally"
     return 0
   fi
-  local token=''
-  IFS= read -r token || true
+  if [ -t 0 ]; then
+    IFS= read -r token || true
+  fi
   if [ -z "$token" ]; then
+    unset token
     log "pull-prestaged: empty token on stdin; failing open"
     return 0
   fi
@@ -1126,6 +1139,7 @@ cmd_pull_prestaged() {
     fi
     log "pull-prestaged: cached $ref as $IMAGE_REPO:$sha (revision=$sha)"
   ) || true
+  unset token
   return 0
 }
 

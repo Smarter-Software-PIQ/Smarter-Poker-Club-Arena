@@ -2856,6 +2856,36 @@ describe('ephemeral stdin-auth cmd_pull_prestaged in standby-engine.sh', () => {
       expect(result.stdout).toContain('failing open');
     }
   );
+
+  it('drains piped stdin under set -o pipefail on early returns (invalid-sha and already-present) without SIGPIPE 141', () => {
+    const validSha = 'a'.repeat(40);
+    const validRef = `ghcr.io/smarter-software-piq/club-arena-engine@sha256:${'b'.repeat(64)}`;
+    const result = standbyShell(`
+      set -o pipefail
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      docker() {
+        if [ "$1" = image ] && [ "$2" = inspect ]; then
+          return 0
+        fi
+        return 1
+      }
+      # Generate >128 KiB (> Linux 64 KiB pipe buffer) so an unread close deterministically
+      # triggers SIGPIPE (141) under set -o pipefail!
+      big_pipe() {
+        python3 -B -c 'import sys; sys.stdout.write("ghs_token\\n" + ("x" * 200000) + "\\n")'
+      }
+      rc_invalid=0
+      big_pipe | cmd_pull_prestaged "not-a-sha" "${validRef}" || rc_invalid=$?
+      echo "RC_INVALID=$rc_invalid"
+
+      rc_present=0
+      big_pipe | cmd_pull_prestaged "${validSha}" "${validRef}" || rc_present=$?
+      echo "RC_PRESENT=$rc_present"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('RC_INVALID=0');
+    expect(result.stdout).toContain('RC_PRESENT=0');
+  });
 });
 
 describe('Docker log rotation codified for all standby Supabase and engine containers', () => {
