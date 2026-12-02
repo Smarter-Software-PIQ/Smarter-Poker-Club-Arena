@@ -2,6 +2,7 @@ import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import ClubDataReturnLink from '../components/club/ClubDataReturnLink';
 import { lastDaysRange, nextChicagoDay } from '../lib/clubDataDay';
 import { useFlooredRefresh } from '../lib/flooredRefresh';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  MEMBER MANAGEMENT - one member, everything about them
@@ -1645,6 +1646,8 @@ function NotesEditor({
   const [remarkUnsaved, setRemarkUnsaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
+  const hasDirtyNote = nicknameUnsaved || remarkUnsaved || saving || saveUnconfirmed;
+  useEffect(() => (hasDirtyNote ? holdUnsavedWork() : undefined), [hasDirtyNote]);
 
   // The saved values, so a blur that changed nothing does not write anything.
   const savedRef = useRef({
@@ -1886,6 +1889,8 @@ export function RoleSection({
   const [editingRakeback, setEditingRakeback] = useState(false);
   const [editingCredit, setEditingCredit] = useState(false);
   const [confirmRole, setConfirmRole] = useState<ClubRole | null>(null);
+  const hasActiveRoleChange = confirmRole !== null || promoting;
+  useEffect(() => (hasActiveRoleChange ? holdUnsavedWork() : undefined), [hasActiveRoleChange]);
   const roleConfirmationRef = useRef<HTMLDivElement>(null);
   const roleButtonsRef = useRef(new Map<ClubRole, HTMLButtonElement>());
   const cancelledRoleRef = useRef<ClubRole | null>(null);
