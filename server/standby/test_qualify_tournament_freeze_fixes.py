@@ -502,6 +502,92 @@ class QualificationBuildCachingAndParallelProbes(unittest.TestCase):
         self.assertIn("report['restoredFunctionAfter'] = readback()", src)
         self.assertIn("report['runningAfter'] = identity(args.sha)", src)
 
+    def test_vcpu_worker_budget_caps_native_probes_for_live_standby_headroom(self):
+        # 8-vCPU ca-backup host: Node (--cpus 2) + MAX_NATIVE_PROBE_WORKERS (2 x --cpus 2)
+        # = 6 vCPUs peak, preserving 2 full vCPUs headroom for the live standby engine.
+        self.assertEqual(
+            qualification.MAX_NATIVE_PROBE_WORKERS,
+            2,
+            'MAX_NATIVE_PROBE_WORKERS must be capped at 2 during Node + Native overlap to keep 2 vCPUs headroom on 8-vCPU ca-backup',
+        )
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text(encoding='utf-8')
+        self.assertIn("'--cpus', '2'", src)
+        peak_vcpus = 2 + (qualification.MAX_NATIVE_PROBE_WORKERS * 2)
+        self.assertLessEqual(peak_vcpus, 6, f'peak qualification vCPUs {peak_vcpus} leaves <2 vCPUs headroom on 8-vCPU host')
+
+    def test_fail_fast_terminates_active_popen_subprocesses_immediately(self):
+        import threading
+        import time
+
+        self.assertTrue(hasattr(qualification, 'ACTIVE_PROCS'))
+        self.assertTrue(hasattr(qualification, 'cancel_active_subprocesses'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build_log = Path(tmp) / 'native-build.log'
+            marker_file = Path(tmp) / 'started.marker'
+            # Simulate a 30s docker build Popen that would otherwise block pool.shutdown(wait=True).
+            build_script = (
+                f'from pathlib import Path; import time; '
+                f'Path({str(marker_file)!r}).write_text("started"); '
+                f'time.sleep(30)'
+            )
+            cancel_ev = threading.Event()
+
+            def native_long_build():
+                qualification.run(['python3', '-c', build_script], log=build_log)
+
+            def node_fast_fail():
+                deadline = time.monotonic() + 5.0
+                while not marker_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(marker_file.exists(), 'simulated docker build subprocess never started')
+                raise RuntimeError('node track failed during sibling build')
+
+            t0 = time.monotonic()
+            with patch.object(qualification, 'DEADLINE', time.monotonic() + 60), \
+                 patch.object(qualification, 'COMMANDS', []), \
+                 patch.object(qualification.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+                with self.assertRaisesRegex(RuntimeError, 'node track failed during sibling build'):
+                    qualification.run_qualification_tracks(
+                        node_fast_fail,
+                        native_long_build,
+                        ['freeze-node-z', 'freeze-hand-z'],
+                        cancel_ev,
+                    )
+            elapsed = time.monotonic() - t0
+            self.assertLess(
+                elapsed,
+                3.0,
+                f'fail-fast blocked {elapsed:.2f}s waiting on active Popen subprocess instead of terminating it immediately',
+            )
+            self.assertTrue(cancel_ev.is_set())
+            with qualification.ACTIVE_PROCS_LOCK:
+                self.assertEqual(len(qualification.ACTIVE_PROCS), 0, 'ACTIVE_PROCS leaked after cancellation')
+
+    def test_sigterm_ignored_during_finally_cleanup_and_archive_omits_dockerignored_dirs(self):
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text()
+        main_src = src[src.index('def main():'):]
+        finally_idx = main_src.index('\n    finally:\n')
+        finally_block = main_src[finally_idx:]
+        ign_idx = finally_block.index('signal.signal(signal.SIGTERM, signal.SIG_IGN)')
+        rm_idx = finally_block.index("subprocess.run(['docker', 'rm', '-f', container]")
+        img_idx = finally_block.index("subprocess.run(['docker', 'image', 'rm', tag]")
+        rmtree_idx = finally_block.index('shutil.rmtree(scratch, ignore_errors=True)')
+        restore_idx = finally_block.index('signal.signal(signal.SIGTERM, prev_sigterm)')
+        self.assertLess(ign_idx, rm_idx)
+        self.assertLess(rm_idx, restore_idx)
+        self.assertLess(img_idx, restore_idx)
+        self.assertLess(rmtree_idx, restore_idx)
+
+        self.assertTrue(
+            hasattr(qualification, 'ARCHIVE_PATHS'),
+            'qualify-tournament-freeze-fixes.py must declare ARCHIVE_PATHS without dockerignored trees',
+        )
+        for omitted in ('src', 'docs', '.github'):
+            self.assertNotIn(omitted, qualification.ARCHIVE_PATHS)
+        for required in ('server', 'scripts', 'supabase', 'tests', 'package.json', 'package-lock.json', 'tsconfig.json'):
+            self.assertIn(required, qualification.ARCHIVE_PATHS)
+
 
 if __name__ == '__main__':
     unittest.main()

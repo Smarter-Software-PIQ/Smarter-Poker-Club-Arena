@@ -1447,6 +1447,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaTurnBetPriorIsPotTypeSplit',
+    "PLO-OWNER lead-12 worker RR-TURN 2026-12-01 (plo-lead7-01TLQer8/l12-rrturn/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. A turn BET (never a raise) in a RE-RAISED pot (two or more preflop raises), heads-up inside omahaFacingBetPriorIsPeopleMeasured's price and multiway inside omahaTurnFacingBetPriorIsLineSplit's: the bettor is priced on people's shown turn bets of re-raised pots of his flop line and size (heads-up 0.7 pot and over: .461 non-value n 217 against .312 in single-raised pots and .391 pooled), shrunk toward the line-pooled re-raised cell, with his pot-blind record read against people's share in the record's own unit (the learner's barrel or all-bets cell and size bucket: big barrels .393 against the .434 it was read against); on a paired turn the non-boat realization is the measured share of people's called turn bets with no river wager (re-raised .464 n 97) instead of 0.42. Hidden bets are never counted. It only turns a fold into a call. Identity never enters. HorseOmahaTurnPotPrior.ts",
+    'V94'
+  ),
+  flag(
     'omahaMultiwayCallNeedsNutShare',
     "PLO-OWNER lead-6 2026-11-24 (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4; multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside the joint field price, the field holds flush draws at the measured share of callers and a better same-category hand of the field is priced into the call (an input to the price, never a rule; default OFF; PLO-OWNER lead-6 2026-11-24). HorseOmahaPricedJointSample.ts",
     'V94'
@@ -1594,6 +1599,29 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'omahaRiverBluffRollIsPriced',
     'PLO-OWNER lead-11 lane bluff 2026-11-29 (plo-lead7-01TLQer8/l11-bluff/BUILD.md; owner order Nov 29: in qualified spots a bluff is never random). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, river, nothing to call; default off (read === true). The unpriced river bluff rolls (the heads-up river frequency table with its leads, the multiway river table, the V7 barrel-plan rolls, the V17 river probe, the generic river ladder) do not roll; the Horse checks and the final check meets the priced river bluff rules (HorseOmahaBluffRollIsPriced.ts).',
+    'V94'
+  ),
+  flag(
+    'omahaRaiseFoldIsPeopleMeasured',
+    "PLO-OWNER lead-12 lane value 2026-12-01 (plo-lead7-01TLQer8/l12-value/BUILD.md). PLO4/PLO5 cash, facing a wager; default off (read === true). Every Omaha raise price folds the answerer with PEOPLE's measured fold to a postflop raise for the raise's cell (street, heads-up or multiway, pot type, size over the pot raise, position; HorseOmahaPeopleRaiseFold.data.ts, 1,340 answers of people Oct 27 - Dec 1) shrunk level by level to the equilibrium share, instead of the equilibrium X / (P + A + X) (flop raise price), 1 - price (turn/river raise price) or the fixed-scale fold to a bet (sampled raise price). A price only: the owner rules on non-nut turn/river raises and out-of-position draw raises run after it unchanged.",
+    'V94'
+  ),
+  receipt(
+    'omaha_raise_fold_people_measured_flop',
+    'HorseLogic (wager_rules, omahaFlopRaisePricedRule, HorseOmahaPeopleRaiseFold)',
+    "a heads-up PLO4/PLO5 cash flop raise priced with people's measured fold to a raise (omahaRaiseFoldIsPeopleMeasured)",
+    'V94'
+  ),
+  receipt(
+    'omaha_raise_fold_people_measured_turn_river',
+    'HorseOmahaPricedWiring.raiseVerdictOf (omahaPricedRaise, HorseOmahaPeopleRaiseFold)',
+    "a PLO4/PLO5 cash turn or river raise priced with people's measured fold to a raise (omahaRaiseFoldIsPeopleMeasured)",
+    'V94'
+  ),
+  receipt(
+    'omaha_raise_fold_people_measured_sampled',
+    'HorseOmahaPricedWiring (omahaPricedSampledRaise, HorseOmahaPeopleRaiseFold)',
+    "a PLO4/PLO5 cash flop or turn sampled raise priced with people's measured fold to a raise (omahaRaiseFoldIsPeopleMeasured)",
     'V94'
   ),
   flag(
@@ -6699,6 +6727,42 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_turn_pot_prior_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    "the re-raised pot turn bet read people's re-raised-pot turn cell of the bettor's flop line and size (omahaTurnBetPriorIsPotTypeSplit)",
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_pot_prior_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    'the facing-bet verdict carried the re-raised pot turn read (omahaTurnBetPriorIsPotTypeSplit)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_pot_prior_multiway',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    'the re-raised pot turn read priced a multiway turn bet (omahaTurnBetPriorIsPotTypeSplit)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_pot_prior_record_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    "the re-raised pot turn read moved the cell by the bettor's own record in its own unit (omahaTurnBetPriorIsPotTypeSplit)",
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_pot_paired_realization_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    'on a paired turn the re-raised pot turn read offered the measured river check-down share as the non-boat realization (omahaTurnBetPriorIsPotTypeSplit)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_pot_prior_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
+    'the re-raised pot turn read turned the served fold into a call (omahaTurnBetPriorIsPotTypeSplit)',
+    'V94'
+  ),
+  receipt(
     'omaha_turn_checked_flop_record_read',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaBetRead.omahaBetReadOwnCheckedCellOf)',
     "the heads-up turn bet after a checked-through flop read the bettor's own checked-through record against people's checked-flop cell (omahaTurnCheckedFlopRecordIsLineCell)",
@@ -11541,6 +11605,8 @@ const NO_OWN_RECEIPT = (what: string): { readonly none: string } => ({
 export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
 > = Object.freeze({
+  // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
+  omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
   // the street flag acts only through the math core; its receipts are the core's, legitimate while the core is on
   omahaMathCorePlo5Flop: { prefixes: ['omaha_math_core_'], unlessOn: ['omahaMathCore'] },
   horseActionTimeIsPublicOnly: NO_OWN_RECEIPT(
@@ -11634,6 +11700,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaGiveUpPricedTurnCallIsAtIndifference: { prefixes: ['omaha_give_up_indifference_'] },
   // the checked-flop turn record names its own receipts in their descriptions; declared by prefix
   omahaTurnCheckedFlopRecordIsLineCell: { prefixes: ['omaha_turn_checked_flop_record_'] },
+  // the re-raised pot turn cell names its own receipts in their descriptions; declared by prefix
+  omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix

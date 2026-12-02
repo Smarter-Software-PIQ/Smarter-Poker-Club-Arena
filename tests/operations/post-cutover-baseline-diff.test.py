@@ -543,6 +543,153 @@ class PostCutoverBaselineDiffTest(unittest.TestCase):
                 healthy_snapshot(playerExperience={"reconnectP95Ms": -5}),
             )
 
+    def test_park_timeouts_restart_aware_and_pre_missing_never_hide_post_cutover_regressions(self):
+        # Process restarted across cutover (pre=20 on old process, post=5 on new process):
+        # Naive subtraction would compute 5 - 20 = -15 <= 2 (false OK!).
+        # Restart-aware evaluation MUST evaluate post=5 directly (> 2) -> regressed=True!
+        for restart_override in (
+            {"instanceId": "new-instance-2"},
+            {"pid": 99999},
+            {"releaseSha": "b" * 40},
+            {"engineStartedAt": "2026-11-28T10:01:00.000Z"},
+            {"uptime": 900},
+        ):
+            with self.subTest(restart_override=restart_override):
+                pre = healthy_snapshot(
+                    instanceId="old-instance-1",
+                    pid=11111,
+                    uptime=43200,
+                    eventDbBulkhead={"parkTimeoutsTotal": 20},
+                )
+                post_kwargs = {
+                    "instanceId": "old-instance-1",
+                    "pid": 11111,
+                    "uptime": 43200,
+                    "eventDbBulkhead": {"parkTimeoutsTotal": 5},
+                }
+                post_kwargs.update(restart_override)
+                post = healthy_snapshot(**post_kwargs)
+                receipt = MOD.compare_snapshots(pre, post)
+                self.assertEqual(receipt["exitCode"], 2)
+                self.assertEqual(receipt["verdict"], "warning")
+                reg = next(
+                    r for r in receipt["regressions"] if r["name"] == "eventDbBulkhead.parkTimeoutsTotal"
+                )
+                self.assertTrue(reg["regressed"])
+                self.assertEqual(reg["status"], "regressed")
+                self.assertEqual(reg["evaluationMode"], "post_restart_absolute")
+                self.assertEqual(reg["delta"], 5)
+
+        # Restart with post=2 (<= default max_delta 2) -> OK!
+        restarted_ok = MOD.compare_snapshots(
+            healthy_snapshot(instanceId="old-1", eventDbBulkhead={"parkTimeoutsTotal": 20}),
+            healthy_snapshot(instanceId="new-2", eventDbBulkhead={"parkTimeoutsTotal": 2}),
+        )
+        self.assertEqual(restarted_ok["exitCode"], 0)
+        ok_reg = next(
+            r for r in restarted_ok["regressions"] if r["name"] == "eventDbBulkhead.parkTimeoutsTotal"
+        )
+        self.assertFalse(ok_reg["regressed"])
+        self.assertEqual(ok_reg["evaluationMode"], "post_restart_absolute")
+        self.assertEqual(ok_reg["delta"], 2)
+
+        # pre_val is None while post_val=5 -> MUST flag regressed=True (never silently unavailable!)
+        pre_none_bad = MOD.compare_snapshots(
+            healthy_snapshot(),
+            healthy_snapshot(eventDbBulkhead={"parkTimeoutsTotal": 5}),
+        )
+        self.assertEqual(pre_none_bad["exitCode"], 2)
+        pre_none_reg = next(
+            r for r in pre_none_bad["regressions"] if r["name"] == "eventDbBulkhead.parkTimeoutsTotal"
+        )
+        self.assertTrue(pre_none_reg["regressed"])
+        self.assertEqual(pre_none_reg["status"], "regressed")
+        self.assertEqual(pre_none_reg["evaluationMode"], "post_restart_absolute")
+
+        # pre_val is None while post_val=0 -> healthy!
+        pre_none_ok = MOD.compare_snapshots(
+            healthy_snapshot(),
+            healthy_snapshot(eventDbBulkhead={"parkTimeoutsTotal": 0}),
+        )
+        self.assertEqual(pre_none_ok["exitCode"], 0)
+
+    def test_cross_contract_gameserver_produces_every_consumed_health_metric_path(self):
+        game_server_src = (ROOT / "server" / "src" / "GameServer.ts").read_text(encoding="utf-8")
+        pe_src = (
+            ROOT / "server" / "src" / "observability" / "PlayerExperienceTelemetry.ts"
+        ).read_text(encoding="utf-8")
+        for path in MOD.CONSUMED_HEALTH_METRIC_PATHS:
+            top = path[0]
+            if top in ("blockedSettlementCount", "settlementStatus"):
+                self.assertIn("settlementHealthSnapshot(", game_server_src)
+            else:
+                self.assertIn(top, game_server_src, f"GameServer.ts missing top-level /health producer {top}")
+            if top == "playerExperience" and len(path) > 1:
+                self.assertIn(path[1], pe_src, f"PlayerExperienceTelemetry.ts missing {path[1]}")
+
+    def test_warmup_mode_defers_reconnect_and_ws_disconnect_and_exposes_pe_thresholds(self):
+        pre = healthy_snapshot(
+            playerExperience={
+                "reconnectP95Ms": 400.0,
+                "firstHandAfterThawMs": 2500.0,
+                "wsDisconnectRatePct": 0.5,
+            }
+        )
+        post_storm = healthy_snapshot(
+            playerExperience={
+                "reconnectP95Ms": 6200.0,      # reconnect storm at :00-:03
+                "firstHandAfterThawMs": 2800.0,  # healthy
+                "wsDisconnectRatePct": 7.5,    # reconnect storm at :00-:03
+            }
+        )
+        # Steady-state flags both reconnectP95Ms and wsDisconnectRatePct.
+        steady = MOD.compare_snapshots(pre, post_storm)
+        self.assertEqual(steady["exitCode"], 2)
+        self.assertEqual(steady["verdict"], "warning")
+        self.assertTrue(any("playerExperience.reconnectP95Ms" in w for w in steady["warnings"]))
+        self.assertTrue(any("playerExperience.wsDisconnectRatePct" in w for w in steady["warnings"]))
+
+        # Warmup mode defers reconnectP95Ms & wsDisconnectRatePct -> healthy (exit 0).
+        warmup = MOD.compare_snapshots(pre, post_storm, warmup_mode=True)
+        self.assertEqual(warmup["exitCode"], 0)
+        self.assertEqual(warmup["verdict"], "healthy")
+        self.assertEqual(warmup["warnings"], [])
+        pe_by_name = {m["name"]: m for m in warmup["playerExperience"]}
+        self.assertEqual(pe_by_name["playerExperience.reconnectP95Ms"]["status"], "warmup_deferred")
+        self.assertEqual(pe_by_name["playerExperience.reconnectP95Ms"]["steadyStateStatus"], "regressed")
+        self.assertFalse(pe_by_name["playerExperience.reconnectP95Ms"]["regressed"])
+        self.assertEqual(pe_by_name["playerExperience.wsDisconnectRatePct"]["status"], "warmup_deferred")
+        self.assertEqual(pe_by_name["playerExperience.wsDisconnectRatePct"]["steadyStateStatus"], "regressed")
+        self.assertFalse(pe_by_name["playerExperience.wsDisconnectRatePct"]["regressed"])
+        self.assertEqual(pe_by_name["playerExperience.firstHandAfterThawMs"]["status"], "ok")
+
+        # Warmup mode MUST still enforce firstHandAfterThawMs strictly!
+        post_slow_thaw = healthy_snapshot(
+            playerExperience={
+                "reconnectP95Ms": 6200.0,
+                "firstHandAfterThawMs": 12500.0,
+                "wsDisconnectRatePct": 7.5,
+            }
+        )
+        warmup_slow_thaw = MOD.compare_snapshots(pre, post_slow_thaw, warmup_mode=True)
+        self.assertEqual(warmup_slow_thaw["exitCode"], 2)
+        self.assertEqual(warmup_slow_thaw["verdict"], "warning")
+        self.assertEqual(len(warmup_slow_thaw["warnings"]), 1)
+        self.assertIn("playerExperience.firstHandAfterThawMs", warmup_slow_thaw["warnings"][0])
+
+        # receipt["thresholds"] MUST expose playerExperience thresholds.
+        pe_thresholds = warmup["thresholds"].get("playerExperience")
+        self.assertIsInstance(pe_thresholds, dict)
+        self.assertEqual(pe_thresholds["reconnectP95Pct"], MOD.DEFAULT_RECONNECT_P95_PCT)
+        self.assertEqual(pe_thresholds["reconnectP95FloorMs"], MOD.DEFAULT_RECONNECT_P95_FLOOR_MS)
+        self.assertEqual(pe_thresholds["reconnectP95MaxMs"], MOD.DEFAULT_RECONNECT_P95_MAX_MS)
+        self.assertEqual(pe_thresholds["firstHandAfterThawPct"], MOD.DEFAULT_FIRST_HAND_AFTER_THAW_PCT)
+        self.assertEqual(pe_thresholds["firstHandAfterThawFloorMs"], MOD.DEFAULT_FIRST_HAND_AFTER_THAW_FLOOR_MS)
+        self.assertEqual(pe_thresholds["firstHandAfterThawMaxMs"], MOD.DEFAULT_FIRST_HAND_AFTER_THAW_MAX_MS)
+        self.assertEqual(pe_thresholds["wsDisconnectRatePct"], MOD.DEFAULT_WS_DISCONNECT_RATE_PCT)
+        self.assertEqual(pe_thresholds["wsDisconnectRateFloorPct"], MOD.DEFAULT_WS_DISCONNECT_RATE_FLOOR_PCT)
+        self.assertEqual(pe_thresholds["wsDisconnectRateMaxPct"], MOD.DEFAULT_WS_DISCONNECT_RATE_MAX_PCT)
+
 
 if __name__ == "__main__":
     unittest.main()
