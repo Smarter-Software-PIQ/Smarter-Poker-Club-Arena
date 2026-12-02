@@ -30,4 +30,6 @@ See `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, section omahaOpenerFacingThre
 
 ## Grades
 
+- Replay: NOT RUN (the repository audited sets hold no preflop decision; B8 was scored on the lane's own-card hand audit of the same 1,778 nodes, below)
+
 Pending (one grade, bars B1 to B10 as written).

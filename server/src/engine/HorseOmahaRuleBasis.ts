@@ -1120,6 +1120,15 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_limp_reraise_limped: RERAISED_POT_PRICED,
   omaha_limp_reraise_open_kept: RERAISED_POT_PRICED,
   omaha_limp_reraise_reraised: RERAISED_POT_PRICED,
+  omaha_opener_three_bet_realised_changed: {
+    kind: 'priced',
+    range:
+      "the 3-bettor's own measured re-raise width (his record over the population mean); his fold share to a 4-bet from his own answers over the PEOPLE prior",
+    equity: "the Horse's exact cards against that range, seeded deterministic sampler",
+    realization:
+      "the anchor realization model plus the realised-chip residual of the branch's own matched class (HorseOmahaOpenerThreeBetRealisedPrice.data.ts), only inside the branch's observed support",
+    price: 'the largest of fold (0), call and the pot-size 4-bet in chips',
+  },
   omaha_aces_committed_fold_reraise: {
     kind: 'priced',
     range:
