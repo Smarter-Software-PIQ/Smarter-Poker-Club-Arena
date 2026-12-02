@@ -6465,8 +6465,7 @@ export class GameServer {
       }
     }
 
-    const maintenanceSnapshot = this.maintenanceBreak.snapshot();
-    const resumeWaves = maintenanceSnapshot.resumeWaves as
+    const resumeWaves = this.maintenanceBreak.snapshot().resumeWaves as
       | { startedAt?: unknown }
       | null
       | undefined;
@@ -6656,7 +6655,7 @@ export class GameServer {
        * break left to finish inside it" - a state the engine DECLARES rather
        * than a race the workflow observes.
        */
-      maintenance: { ...maintenanceSnapshot, dbClockSkewMs: this.lastDbSkewMs },
+      maintenance: { ...this.maintenanceBreak.snapshot(), dbClockSkewMs: this.lastDbSkewMs },
       playerExperience: playerExperienceTelemetry.snapshot(now),
       weeklyPayout: (() => {
         const state = this.weeklyPayoutPause.snapshot();

@@ -694,14 +694,12 @@ export class EngineWebSocketServer {
             }
             const userId = auth.userId;
             this.wss.handleUpgrade(req, socket, head, (ws) => {
-              this.onUpgradedMux(
-                ws,
-                userId,
-                muxClientIp,
-                muxToken,
-                clientDevicePlatform(url),
-                upgradeStartedAt
-              );
+              this.onUpgradedMux(ws, userId, muxClientIp, muxToken, clientDevicePlatform(url));
+              if (this.connections.has(ws)) {
+                playerExperienceTelemetry.recordReconnectLatency(
+                  Math.max(0, performance.now() - upgradeStartedAt)
+                );
+              }
             });
           })
           .catch(() => {
@@ -837,9 +835,13 @@ export class EngineWebSocketServer {
               tableId,
               clientIp,
               token,
-              clientDevicePlatform(url),
-              upgradeStartedAt
+              clientDevicePlatform(url)
             );
+            if (this.connections.has(ws)) {
+              playerExperienceTelemetry.recordReconnectLatency(
+                Math.max(0, performance.now() - upgradeStartedAt)
+              );
+            }
           });
         })
         .catch(() => {
@@ -1061,13 +1063,10 @@ export class EngineWebSocketServer {
     tableId: string,
     clientIp: string | null = null,
     token = '',
-    platform: ClientDevicePlatform | null = null,
-    upgradeStartedAt?: number
+    platform: ClientDevicePlatform | null = null
   ): void {
     if (this.refuseIfOverSocketCap(ws, userId)) return;
-    playerExperienceTelemetry.recordWsConnected(
-      upgradeStartedAt !== undefined ? Math.max(0, performance.now() - upgradeStartedAt) : undefined
-    );
+    playerExperienceTelemetry.recordWsConnected();
     const conn: ConnectionState = {
       platform,
       id: randomUUID(),
@@ -1145,13 +1144,10 @@ export class EngineWebSocketServer {
     userId: string,
     clientIp: string | null,
     token = '',
-    platform: ClientDevicePlatform | null = null,
-    upgradeStartedAt?: number
+    platform: ClientDevicePlatform | null = null
   ): void {
     if (this.refuseIfOverSocketCap(ws, userId)) return;
-    playerExperienceTelemetry.recordWsConnected(
-      upgradeStartedAt !== undefined ? Math.max(0, performance.now() - upgradeStartedAt) : undefined
-    );
+    playerExperienceTelemetry.recordWsConnected();
     const conn: ConnectionState = {
       platform,
       id: randomUUID(),

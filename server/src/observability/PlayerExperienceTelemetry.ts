@@ -105,16 +105,25 @@ export class PlayerExperienceTelemetry {
     const idx = this.ensureBucket(nowMs);
     this.bucketOpened[idx] += 1;
     this.activeWsConnections += 1;
-    if (
-      typeof handshakeDurationMs === 'number' &&
-      Number.isFinite(handshakeDurationMs) &&
-      handshakeDurationMs >= 0
-    ) {
-      this.reconnectDurationsMs[this.reconnectCursor] = handshakeDurationMs;
-      this.reconnectTimestampsMs[this.reconnectCursor] = nowMs;
-      this.reconnectCursor = (this.reconnectCursor + 1) % RECONNECT_SAMPLE_CAPACITY;
-      if (this.reconnectFilled < RECONNECT_SAMPLE_CAPACITY) this.reconnectFilled += 1;
+    if (handshakeDurationMs !== undefined) {
+      this.recordReconnectLatency(handshakeDurationMs, nowMs);
     }
+  }
+
+  /** Record a WebSocket connect/reconnect handshake duration in ms without double-counting connection opens. */
+  recordReconnectLatency(handshakeDurationMs: number, nowMs: number = Date.now()): void {
+    if (
+      !Number.isFinite(nowMs) ||
+      typeof handshakeDurationMs !== 'number' ||
+      !Number.isFinite(handshakeDurationMs) ||
+      handshakeDurationMs < 0
+    ) {
+      return;
+    }
+    this.reconnectDurationsMs[this.reconnectCursor] = handshakeDurationMs;
+    this.reconnectTimestampsMs[this.reconnectCursor] = nowMs;
+    this.reconnectCursor = (this.reconnectCursor + 1) % RECONNECT_SAMPLE_CAPACITY;
+    if (this.reconnectFilled < RECONNECT_SAMPLE_CAPACITY) this.reconnectFilled += 1;
   }
 
   /** Record a WebSocket close/error event with its close code or explicit abnormal flag. */
