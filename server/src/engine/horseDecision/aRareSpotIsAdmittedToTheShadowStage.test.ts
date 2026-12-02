@@ -36,6 +36,7 @@ import type {
   HorseDecisionWorkerResponse,
 } from './protocol.js';
 import { buildHorseDecisionKey } from './protocol.js';
+import { measureRelativeCost } from '../../testing/relativeCost.js';
 import {
   HorseDecisionWorkerRuntime,
   type HorseDecisionWorkerDependencies,
@@ -689,37 +690,42 @@ describe('the three real commit-zone aces folds (Horse-only PLO5 cash, productio
 
   it('cost: the eligibility check against the decision itself on the real nodes (relative), and response times', async () => {
     const aces = [0, 1, 2].map((i) => acesRequest(i, i + 1));
-    const reps = 2000;
-    const t0 = performance.now();
-    for (let k = 0; k < reps; k++)
-      for (const req of aces)
-        optionShadowStageEligibleOf(
-          Object.keys(OPTION_SHADOW_STAGE),
-          req.player,
-          req.gameState,
-          { action: 'fold' },
-          OPTION_SHADOW_STAGE
-        );
-    const checkMs = (performance.now() - t0) / (reps * aces.length);
     const states = liveStates();
-    const timed: number[] = [];
-    for (const req of aces) {
-      const t = performance.now();
-      HorseLogic.decide(
-        req.player as never,
-        req.gameState as never,
-        req.style as never,
-        req.mods as never,
-        {}
-      );
-      timed.push(performance.now() - t);
-    }
-    const decideMs = timed.reduce((a, b) => a + b, 0) / timed.length;
-    console.log(
-      `eligibility check over every staged option: ${(checkMs * 1000).toFixed(1)} us per decision; production decide on the same nodes ${decideMs.toFixed(2)} ms (ratio ${(checkMs / decideMs).toFixed(4)})`
+    // The eligibility check over every staged option is the subject; the production decision on the
+    // same nodes is the reference. Both run in this process in alternating rounds and only the
+    // quotient is held (measureRelativeCost): a busy runner slows both sides alike, a real
+    // regression in the check moves the quotient. No bound on milliseconds read from the clock.
+    const CHECKS_PER_DECISION = 20;
+    const cost = measureRelativeCost(
+      () => {
+        for (let k = 0; k < CHECKS_PER_DECISION; k++)
+          for (const req of aces)
+            optionShadowStageEligibleOf(
+              Object.keys(OPTION_SHADOW_STAGE),
+              req.player,
+              req.gameState,
+              { action: 'fold' },
+              OPTION_SHADOW_STAGE
+            );
+      },
+      () => {
+        for (const req of aces)
+          HorseLogic.decide(
+            req.player as never,
+            req.gameState as never,
+            req.style as never,
+            req.mods as never,
+            {}
+          );
+      },
+      { warmupRounds: 3, rounds: 15 }
     );
-    // relative bound (no wall-clock limit): the check is under 5% of the decision it follows
-    expect(checkMs).toBeLessThan(decideMs * 0.05);
+    const perCheckRatio = cost.ratio / CHECKS_PER_DECISION;
+    console.log(
+      `eligibility check over every staged option: ${((cost.subjectMs / (CHECKS_PER_DECISION * aces.length)) * 1000).toFixed(1)} us per decision; production decide on the same nodes ${(cost.referenceMs / aces.length).toFixed(2)} ms (ratio ${perCheckRatio.toFixed(4)}, fastest of ${cost.rounds} rounds)`
+    );
+    // the check is under 5% of the decision it follows (quotient of measureRelativeCost)
+    expect(perCheckRatio).toBeLessThan(0.05);
     // response times with and without the eligible picks, work queued behind every decision
     burst.on = true;
     const plain: number[] = [];
