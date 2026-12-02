@@ -94,7 +94,7 @@ function secondsUntil(endsAtMs: number | null | undefined): number {
 
 /**
  * Formats average stack in big blinds, truncated to 1 decimal place (never
- * rounded up), or an em dash when the average stack or big blind is unknown.
+ * rounded up), or a double hyphen when the average stack or big blind is unknown.
  */
 export function formatAverageStackBB(averageStack: number, bigBlind: number | null): string {
   if (
@@ -104,7 +104,7 @@ export function formatAverageStackBB(averageStack: number, bigBlind: number | nu
     !Number.isFinite(averageStack) ||
     averageStack <= 0
   ) {
-    return '—';
+    return '--';
   }
   const tenths = Math.trunc((averageStack * 10) / bigBlind);
   return `${(tenths / 10).toFixed(1)} BB`;

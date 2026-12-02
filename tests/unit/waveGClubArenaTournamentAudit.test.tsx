@@ -317,10 +317,10 @@ describe('TournamentClock upgrades and currentLevelIsAnIndex compliance', () => 
     expect(formatAverageStackBB(2450, 100)).toBe('24.5 BB');
     expect(formatAverageStackBB(2459, 100)).toBe('24.5 BB');
     expect(formatAverageStackBB(2000, 100)).toBe('20.0 BB');
-    expect(formatAverageStackBB(1000, 0)).toBe('—');
-    expect(formatAverageStackBB(1000, null)).toBe('—');
-    expect(formatAverageStackBB(0, 100)).toBe('—');
-    expect(formatAverageStackBB(Number.NaN, 100)).toBe('—');
+    expect(formatAverageStackBB(1000, 0)).toBe('--');
+    expect(formatAverageStackBB(1000, null)).toBe('--');
+    expect(formatAverageStackBB(0, 100)).toBe('--');
+    expect(formatAverageStackBB(Number.NaN, 100)).toBe('--');
   });
 
   it('isBigBlindAnteLevel identifies BBA levels cleanly', () => {
