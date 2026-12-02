@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / 'supabase/migrations/20261118071741_rathole_floor_is_per_game_not_per_stakes.sql'
 RETURN_EXIT_MIGRATION = ROOT / 'supabase/migrations/20261202003520_rejoin_floor_follows_returning_players_actual_exit_stack.sql'
 VPIP_HARDEN_MIGRATION = ROOT / 'supabase/migrations/20261202060953_rejoin_floor_preserves_prior_exit_across_vpip_eviction.sql'
+SESSION_OPEN_CLOSE_MIGRATION = ROOT / 'supabase/migrations/20261202214535_cash_session_open_uses_game_scope_and_close_serializes_rejoi.sql'
+EFFECTIVE_BUYIN_MIGRATION = ROOT / 'supabase/migrations/20261202214919_cash_effective_buyin_returns_floor_expiry.sql'
 pg = Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
 cluster = Path(tempfile.mkdtemp(prefix='rathole-per-game-'))
 socket = cluster / 's'
@@ -44,14 +46,25 @@ def query(sql):
 
 SCHEMA = '''
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
+CREATE SCHEMA auth;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+  SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid;
+$$;
+CREATE TABLE public.cash_games(id uuid PRIMARY KEY, ruleset_snapshot jsonb);
 CREATE TABLE public.tables(
   id uuid PRIMARY KEY, club_id uuid, game_variant text, small_blind numeric, big_blind numeric,
   tournament_id uuid, cluster_id uuid, seat_game_scope text, min_buy_in numeric, max_buy_in numeric);
 CREATE TABLE public.cash_player_session(
-  id uuid DEFAULT gen_random_uuid(), player_id uuid, scope_type text, scope_id uuid,
+  id uuid DEFAULT gen_random_uuid(), player_id uuid, club_id uuid, scope_type text, scope_id uuid,
+  table_id uuid, cluster_id uuid, variant text, sb numeric, bb numeric,
   opened_at timestamptz DEFAULT clock_timestamp(), baseline numeric,
+  stay_clock_ms integer DEFAULT 600000, rejoin_window_ms integer DEFAULT 7200000,
+  stay_remaining_ms integer DEFAULT 600000, stay_running boolean DEFAULT false,
+  stay_last_tick_at timestamptz DEFAULT clock_timestamp(), start_basis numeric,
   closed_at timestamptz, closed_reason text, final_stack numeric,
   final_stack_captured_at timestamptz, financial_capture_status text, close_table_id uuid);
+CREATE UNIQUE INDEX cash_player_session_one_open
+  ON public.cash_player_session (player_id, scope_type, scope_id) WHERE closed_at IS NULL;
 CREATE TABLE public.cash_rejoin_constraints(
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), player_id uuid, club_id uuid, variant text,
   sb numeric, bb numeric, required_stack numeric CHECK (required_stack > 0), left_at timestamptz,
@@ -269,6 +282,178 @@ SELECT fn_cash_session_close({DUP_RET},{CLASSIC_MAIN},7.88,'voluntary');
 SELECT test_assert(fn_cash_rejoin_floor({DUP_RET},{CLASSIC_FEEDER}) = 7.88, 'duplicate unexpired rows retire cleanly when satisfied');
 '''
 
+# Sibling & floor-expiry proof (2026-12-02):
+# 1. Seed the exact pre-20261202214535 fn_cash_session_open and pre-20261202214919
+#    fn_cash_effective_buyin, reproduce Classic start_basis leaking into Lightning
+#    at the same stakes and missing floor_expires_at.
+# 2. Apply 20261202214535 & 20261202214919 (verifying exact production preimage MD5s!).
+# 3. Prove per-game start_basis isolation, floor_expires_at / floor_remaining_seconds,
+#    and advisory-serialized fn_cash_session_close.
+SIBLING_PLAYER = "'00000000-0000-0000-0000-000000000aaa'"
+
+PRE_SIBLING_STUBS = f'''
+CREATE OR REPLACE FUNCTION public.fn_cash_session_open(p_user_id uuid, p_table_id uuid, p_buy_in numeric)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_t record; v_id uuid; v_stay integer := 600000; v_rejoin integer := 7200000; v_snap jsonb;
+  v_prev record; v_basis numeric;
+BEGIN
+  SELECT t.id, t.club_id, t.game_variant, t.small_blind, t.big_blind, t.tournament_id, t.cluster_id,
+         t.max_buy_in
+    INTO v_t FROM public.tables t WHERE t.id = p_table_id;
+  IF NOT FOUND OR v_t.tournament_id IS NOT NULL THEN RETURN NULL; END IF;
+
+  -- A game's snapshot may RAISE the two clocks (never lower: CHECK floors on
+  -- the session row and the create function both refuse it).
+  IF v_t.cluster_id IS NOT NULL THEN
+    SELECT g.ruleset_snapshot INTO v_snap FROM public.cash_games g WHERE g.id = v_t.cluster_id;
+    IF v_snap IS NOT NULL THEN
+      v_stay   := GREATEST(600000,  coalesce((v_snap->>'stay_clock_min')::integer, 10) * 60000);
+      v_rejoin := GREATEST(7200000, coalesce((v_snap->>'rejoin_window_min')::integer, 120) * 60000);
+    END IF;
+  END IF;
+
+  IF p_buy_in IS NOT NULL THEN
+    UPDATE public.cash_player_session
+       SET closed_at = clock_timestamp(), closed_reason = 'stale_on_reopen'
+     WHERE player_id = p_user_id AND scope_type = 'table' AND scope_id = p_table_id
+       AND closed_at IS NULL;
+  END IF;
+
+  -- START BASIS (20261111174148): the opening buy-in, never above the table
+  -- maximum. A re-entry inside the rejoin window (the rathole rule brings the
+  -- whole stack back) keeps the basis of the session it re-enters from. Only
+  -- the basis is carried: an obligation lives on the session row, which a
+  -- seat move keeps, and a session that closed (a bust, a closure, a forced
+  -- removal, an honoured departure) closed with it.
+  SELECT s.* INTO v_prev FROM public.cash_player_session s
+   WHERE s.player_id = p_user_id AND s.club_id IS NOT DISTINCT FROM v_t.club_id
+     AND s.variant IS NOT DISTINCT FROM v_t.game_variant
+     AND s.sb IS NOT DISTINCT FROM v_t.small_blind AND s.bb IS NOT DISTINCT FROM v_t.big_blind
+     AND s.closed_at IS NOT NULL
+     AND s.closed_at > clock_timestamp() - make_interval(secs => coalesce(s.rejoin_window_ms, 7200000) / 1000.0)
+   ORDER BY s.closed_at DESC LIMIT 1;
+  v_basis := GREATEST(COALESCE(p_buy_in, 0), 0);
+  IF coalesce(v_t.max_buy_in, 0) > 0 THEN v_basis := least(v_basis, v_t.max_buy_in); END IF;
+  IF v_prev.id IS NOT NULL AND v_prev.start_basis IS NOT NULL THEN v_basis := v_prev.start_basis; END IF;
+
+  INSERT INTO public.cash_player_session
+    (player_id, club_id, scope_type, scope_id, table_id, cluster_id, variant, sb, bb, baseline,
+     stay_clock_ms, rejoin_window_ms, stay_remaining_ms, stay_running, stay_last_tick_at, opened_at,
+     start_basis)
+  VALUES
+    (p_user_id, v_t.club_id, 'table', p_table_id, p_table_id, v_t.cluster_id, v_t.game_variant,
+     v_t.small_blind, v_t.big_blind, GREATEST(COALESCE(p_buy_in, 0), 0),
+     v_stay, v_rejoin, v_stay, false, clock_timestamp(), clock_timestamp(),
+     v_basis)
+  ON CONFLICT (player_id, scope_type, scope_id) WHERE closed_at IS NULL DO NOTHING
+  RETURNING id INTO v_id;
+
+  IF v_id IS NULL THEN
+    SELECT id INTO v_id FROM public.cash_player_session
+     WHERE player_id = p_user_id AND scope_type = 'table' AND scope_id = p_table_id
+       AND closed_at IS NULL;
+  END IF;
+  RETURN v_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.fn_cash_effective_buyin(p_table_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_min numeric; v_max numeric; v_bb numeric; v_floor numeric; v_eff numeric;
+  v_barred_secs integer;
+BEGIN
+  SELECT t.min_buy_in, t.max_buy_in, t.big_blind INTO v_min, v_max, v_bb
+    FROM public.tables t WHERE t.id = p_table_id;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'table_not_found');
+  END IF;
+  IF COALESCE(v_min, 0) <= 0 THEN v_min := COALESCE(v_bb, 0) * 40; END IF;
+  IF COALESCE(v_max, 0) <= 0 THEN v_max := COALESCE(v_bb, 0) * 200; END IF;
+  v_eff := v_min;
+  IF v_uid IS NOT NULL THEN
+    BEGIN
+      v_floor := public.fn_cash_rejoin_floor(v_uid, p_table_id);
+    EXCEPTION WHEN check_violation THEN
+      IF SQLERRM LIKE 'VPIP_BARRED:%' THEN
+        v_barred_secs := nullif(regexp_replace(SQLERRM, '^VPIP_BARRED:', ''), '')::integer;
+      ELSE
+        RAISE;
+      END IF;
+    END;
+    IF v_floor IS NOT NULL THEN
+      v_eff := GREATEST(v_min, v_floor);
+      v_max := GREATEST(v_max, v_eff);
+    END IF;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'min', v_eff, 'max', v_max,
+                            'table_min', v_min, 'floor_applied', v_floor IS NOT NULL AND v_eff > v_min,
+                            'barred_seconds', v_barred_secs);
+END;
+$function$;
+
+-- Pre-fix repro: Classic start_basis=300 leaks into Lightning at same stakes,
+-- and fn_cash_effective_buyin omits floor_expires_at.
+SELECT fn_cash_session_open({SIBLING_PLAYER},{CLASSIC_FEEDER},300);
+SELECT fn_cash_session_close({SIBLING_PLAYER},{CLASSIC_FEEDER},350,'voluntary');
+SELECT fn_cash_session_open({SIBLING_PLAYER},{LIGHTNING},120);
+SELECT test_assert(
+  (SELECT start_basis FROM cash_player_session WHERE player_id={SIBLING_PLAYER} AND scope_id={LIGHTNING} AND closed_at IS NULL) = 300,
+  'pre-200200 reproduces Classic start_basis leaking into Lightning at same stakes'
+);
+SELECT set_config('request.jwt.claim.sub', {SIBLING_PLAYER}, false);
+SELECT test_assert(
+  NOT (fn_cash_effective_buyin({CLASSIC_MAIN}) ? 'floor_expires_at'),
+  'pre-200300 fn_cash_effective_buyin omits floor_expires_at'
+);
+'''
+
+POST_SIBLING_ASSERTIONS = f'''
+DELETE FROM cash_player_session WHERE player_id = {SIBLING_PLAYER};
+DELETE FROM cash_rejoin_constraints WHERE player_id = {SIBLING_PLAYER};
+
+-- Classic 300 -> close at 350 -> open Lightning at 120: start_basis stays 120 (isolated per game).
+SELECT fn_cash_session_open({SIBLING_PLAYER},{CLASSIC_FEEDER},300);
+SELECT fn_cash_session_close({SIBLING_PLAYER},{CLASSIC_FEEDER},350,'voluntary');
+SELECT fn_cash_session_open({SIBLING_PLAYER},{LIGHTNING},120);
+SELECT test_assert(
+  (SELECT start_basis FROM cash_player_session WHERE player_id={SIBLING_PLAYER} AND scope_id={LIGHTNING} AND closed_at IS NULL) = 120,
+  'post-200200 Classic start_basis does not leak into Lightning at same stakes'
+);
+-- Rejoining the same Classic game (main table in same cluster) preserves start_basis=300.
+SELECT fn_cash_session_open({SIBLING_PLAYER},{CLASSIC_MAIN},350);
+SELECT test_assert(
+  (SELECT start_basis FROM cash_player_session WHERE player_id={SIBLING_PLAYER} AND scope_id={CLASSIC_MAIN} AND closed_at IS NULL) = 300,
+  'post-200200 rejoining same Classic game preserves start_basis=300'
+);
+
+-- fn_cash_effective_buyin returns floor_expires_at and positive floor_remaining_seconds on Classic,
+-- and null floor_expires_at on Lightning (no floor applied).
+SELECT set_config('request.jwt.claim.sub', {SIBLING_PLAYER}, false);
+SELECT test_assert(
+  (fn_cash_effective_buyin({CLASSIC_MAIN})->>'floor_applied')::boolean = true
+  AND (fn_cash_effective_buyin({CLASSIC_MAIN})->>'floor_expires_at') IS NOT NULL
+  AND (fn_cash_effective_buyin({CLASSIC_MAIN})->>'floor_remaining_seconds')::integer > 7000,
+  'post-200300 fn_cash_effective_buyin returns floor_expires_at and remaining seconds when floored'
+);
+SELECT test_assert(
+  (fn_cash_effective_buyin({LIGHTNING})->>'floor_applied')::boolean = false
+  AND (fn_cash_effective_buyin({LIGHTNING})->>'floor_expires_at') IS NULL
+  AND (fn_cash_effective_buyin({LIGHTNING})->>'floor_remaining_seconds') IS NULL,
+  'post-200300 fn_cash_effective_buyin returns null expiry when no floor applies'
+);
+'''
+
 try:
     shared = Path(run([pg / 'pg_config', '--sharedir']).strip())
     run([pg / 'initdb', '-L', shared, '-D', cluster / 'data', '-U', 'postgres', '-A', 'trust', '--no-locale', '-E', 'UTF8'])
@@ -283,6 +468,10 @@ try:
     query(VPIP_PRE_FIX_REPRO)
     query(VPIP_HARDEN_MIGRATION.read_text())
     query(VPIP_POST_FIX_ASSERTIONS)
-    print('rathole floor per game + returning exit stack + vpip_evicted hardening: every assertion held on native PostgreSQL')
+    query(PRE_SIBLING_STUBS)
+    query(SESSION_OPEN_CLOSE_MIGRATION.read_text())
+    query(EFFECTIVE_BUYIN_MIGRATION.read_text())
+    query(POST_SIBLING_ASSERTIONS)
+    print('rathole floor per game + returning exit stack + vpip_evicted + session open/expiry hardening: every assertion held on native PostgreSQL')
 finally:
     subprocess.run([str(pg / 'pg_ctl'), '-D', str(cluster / 'data'), '-m', 'immediate', 'stop'], capture_output=True)
