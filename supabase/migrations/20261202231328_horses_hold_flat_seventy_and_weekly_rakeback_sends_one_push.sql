@@ -128,6 +128,17 @@ BEGIN
  END LOOP;
 END $function$;
 
+-- Runs the new body once (no rounds are pending outside Monday's payout, so it
+-- reads and returns; on a Monday it prepares and then unwinds them).
+-- @probe-for: smarter_private.prepare_weekly_rakeback_credit_notices
+DO $probe$
+BEGIN
+  PERFORM smarter_private.prepare_weekly_rakeback_credit_notices();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $verify$
 BEGIN
  IF position('HORSES ARE A FLAT SEVENTY' in pg_get_functiondef('public.fn_member_rakeback_explicit_guard()'::regprocedure)) = 0 THEN
