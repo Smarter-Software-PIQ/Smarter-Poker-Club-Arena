@@ -12,7 +12,6 @@
     "stageReservationLookbackMinutes": 100,
     "selectionMinutesBeforeSlot": 30,
     "preparationWindowMinutes": 20,
-    "backupYieldSecondsBeforeSelection": 4500,
     "migrationDeferMinutesBeforeSlot": 150,
     "migrationClearMinutesAfterSlot": 10,
     "receiverAdmissionLeadSeconds": 180,

@@ -80,15 +80,15 @@ export function renderTimetable(t) {
   );
   lines.push('');
   lines.push(
-    '| Slot | Slot UTC (CST / CDT) | Stage reservation opens | Ordinary migrations held (Club Arena dispatcher) | Backup obsolete push runs yield from | Selection: protected main bound | Preparation window ends | Receiver admission closes | Last-hand drain | Break | Migrations install again |'
+    '| Slot | Slot UTC (CST / CDT) | Stage reservation opens | Ordinary migrations held (Club Arena dispatcher) | Selection: protected main bound | Preparation window ends | Receiver admission closes | Last-hand drain | Break | Migrations install again |'
   );
-  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+  lines.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const s of t.slots) {
     const S = s * 60;
     const sel = S - c.selectionMinutesBeforeSlot;
     const [hFrom, hUntil] = heldSpan(t, s);
     lines.push(
-      `| ${hhmm(S)} | ${utc(S, t.utcOffsetHours.CST)} / ${utc(S, t.utcOffsetHours.CDT)} | ${hhmm(sel - c.stageReservationLookbackMinutes)} | ${hhmm(hFrom)}-${hhmm(hUntil)} | ${hhmm(sel - c.backupYieldSecondsBeforeSelection / 60)} | ${hhmm(sel)} | ${hhmm(sel + c.preparationWindowMinutes)} | ${hhmm(S - c.receiverAdmissionLeadSeconds / 60)} | ${hhmm(S - c.lastHandLeadMinutes)} | ${hhmm(S)}-${hhmm(S + c.breakMinutes)} | ${hhmm(hUntil)} |`
+      `| ${hhmm(S)} | ${utc(S, t.utcOffsetHours.CST)} / ${utc(S, t.utcOffsetHours.CDT)} | ${hhmm(sel - c.stageReservationLookbackMinutes)} | ${hhmm(hFrom)}-${hhmm(hUntil)} | ${hhmm(sel)} | ${hhmm(sel + c.preparationWindowMinutes)} | ${hhmm(S - c.receiverAdmissionLeadSeconds / 60)} | ${hhmm(S - c.lastHandLeadMinutes)} | ${hhmm(S)}-${hhmm(S + c.breakMinutes)} | ${hhmm(hUntil)} |`
     );
   }
   lines.push('');
@@ -104,13 +104,6 @@ export function renderTimetable(t) {
         t.daily.stageReservationLookbackHours +
         ' h before 03:30)',
       '`.github/workflows/stage-engine-release.yml` `LOOKBACK`',
-    ],
-    [
-      -(sel + c.backupYieldSecondsBeforeSelection / 60),
-      'A Backup push run that is already obsolete may yield its soak (newer push waiting and its candidate or migrations diverged)',
-      '`.github/workflows/backup-engine.yml` `secs_to_cutoff -ge ' +
-        c.backupYieldSecondsBeforeSelection +
-        '`',
     ],
     [
       -c.migrationDeferMinutesBeforeSlot,
@@ -162,6 +155,10 @@ export function renderTimetable(t) {
   for (const [off, what, src] of rows) {
     lines.push(`| S${off < 0 ? '' : '+'}${off} min | ${what} | ${src} |`);
   }
+  lines.push('');
+  lines.push(
+    'A Backup push run that is already obsolete yields its soak at any point in the cycle, with no time threshold: it yields once a newer push run is waiting and its candidate or migrations have diverged from protected main (`.github/workflows/backup-engine.yml`, O1 mid-soak check; the fixed 75-minute threshold was retired on main by #12493, #12518 and #12537).'
+  );
   lines.push('');
   lines.push('### 3. Every hour (UTC minute of the hour)');
   lines.push('');

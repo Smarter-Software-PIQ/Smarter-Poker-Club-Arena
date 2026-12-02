@@ -46,6 +46,7 @@ const POLICY = JSON.parse(read('server/src/maintenance/maintenanceSchedulePolicy
 const DISPATCH = read('scripts/ci/merged-migration-dispatch.mjs');
 const STAGE = read('.github/workflows/stage-engine-release.yml');
 const BACKUP = read('.github/workflows/backup-engine.yml');
+const BACKUP_HELPERS = read('scripts/release/backup-step-helpers.py');
 const SWITCH = read('scripts/ops/horse-option-switch-lib.mjs');
 const APPLIER = read('scripts/ci/apply-recorded-migration.mjs');
 const BREAK = read('server/src/maintenance/MaintenanceBreak.ts');
@@ -108,10 +109,13 @@ describe('the cutover timetable matches the gates', () => {
   });
 
   it('Backup: the obsolete-run yield before the cutoff and the nightly refresh schedule', () => {
-    expect(num(BACKUP, /"\$secs_to_cutoff" -ge (\d+) \]/, 'Backup yield')).toBe(
-      T.cycle.backupYieldSecondsBeforeSelection
-    );
-    expect(num(BACKUP, /cutoff = start - (\d+)\n/, 'Backup cutoff') / 60).toBe(
+    // The obsolete-run yield has no time threshold since #12493/#12518/#12537:
+    // it needs a newer waiting push run and a diverged tree. A threshold coming
+    // back would need a timetable row again, so its absence is pinned here.
+    expect(BACKUP).not.toMatch(/"\$secs_to_cutoff" -ge \d+/);
+    expect(BACKUP).toMatch(/\[ "\$newer_waiting" -gt 0 \] \|\| continue/);
+    expect(T.cycle).not.toHaveProperty('backupYieldSecondsBeforeSelection');
+    expect(num(BACKUP_HELPERS, /cutoff = start - (\d+)\n/, 'Backup cutoff') / 60).toBe(
       T.cycle.selectionMinutesBeforeSlot
     );
     const crons = [...BACKUP.matchAll(/- cron: '([0-9,]+) (\d+) \* \* \*'/g)];
@@ -233,7 +237,7 @@ describe('the cutover timetable matches the gates', () => {
     // Spot-check the rendering against the arithmetic a lane would do by hand.
     const table = renderTimetable(T);
     expect(table).toContain(
-      '| 10:00 | 16:00 / 15:00 | 07:50 | 07:30-10:10 | 08:15 | 09:30 | 09:50 | 09:57 | 09:58 | 10:00-10:05 | 10:10 |'
+      '| 10:00 | 16:00 / 15:00 | 07:50 | 07:30-10:10 | 09:30 | 09:50 | 09:57 | 09:58 | 10:00-10:05 | 10:10 |'
     );
     expect(table).toContain('| 04:00 | 10:00 / 09:00 | 01:50 | 22:30-04:15 |');
   });
