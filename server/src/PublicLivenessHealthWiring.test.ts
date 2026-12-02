@@ -108,8 +108,9 @@ describe('public progress is bounded inside the real health snapshot', () => {
   });
 
   it('cross-contract law: emits EVERY metric path consumed by scripts/release/post-cutover-baseline-diff.py on /health', async () => {
+    const now = Date.UTC(2026, 11, 1, 12, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
     const server = new GameServer();
-    const now = Date.now();
 
     // Feed real first-party player-experience signals through the production producers:
     // WS connect/close + thaw resumeWaves.startedAt + TableStateHub hand_started.
