@@ -1,4 +1,5 @@
 -- @live-proof: (SELECT count(*)=1 FROM smarter_private.hand_submission_source_corrections WHERE proof->>'proof_version'='20261202031500')
+-- @rehearsal-schema-only-exempt: certifies pinned live cash submission 071d2885 after 20261202003458 installs; empty schema dump lacks live hand_submissions and table_seats rows
 -- 20261202031500_promo_integrity_nonparticipant_stranded_cash_hand_settles_once.sql
 --
 -- WHAT WAS WRONG (incidents 7cba5bcb & 8d60fbac, 2026-12-01)

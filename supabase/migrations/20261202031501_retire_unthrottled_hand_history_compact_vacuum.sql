@@ -41,17 +41,6 @@ BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
 
-DO $guard$
-BEGIN
-  IF EXISTS (
-    SELECT 1 FROM supabase_migrations.schema_migrations
-     WHERE version = '20261202031501'
-  ) THEN
-    RAISE EXCEPTION 'retire_hand_history_compact_vacuum_history_replay';
-  END IF;
-END
-$guard$;
-
 UPDATE public.hand_history_compaction_policy
    SET enabled     = false,
        resume_page = NULL,
@@ -74,9 +63,9 @@ BEGIN
     RAISE EXCEPTION 'hand_history_compact_jobs_still_scheduled';
   END IF;
 
-  IF NOT EXISTS (
+  IF EXISTS (
     SELECT 1 FROM public.hand_history_compaction_policy
-     WHERE id = true AND enabled = false AND resume_page IS NULL
+     WHERE id = true AND (enabled IS DISTINCT FROM false OR resume_page IS NOT NULL)
   ) THEN
     RAISE EXCEPTION 'hand_history_compaction_policy_not_disabled';
   END IF;
