@@ -793,8 +793,12 @@ export default function CreateTournamentModal({
     setBigBlindAnte(template.useBba);
     setSynchronizedBreaks(template.synchronizedBreaks);
 
+    const templateRakeRate = rakeRateFor({
+      variant: template.prizeStyle === 'regular' ? 'mtt_freezeout' : template.prizeStyle,
+      maxPlayers: fieldCap,
+    });
     if (template.prizeStyle === 'mystery_bounty') {
-      const nextSplit = splitBuyIn(template.defaultBuyIn);
+      const nextSplit = splitBuyIn(template.defaultBuyIn, templateRakeRate);
       const nextHalf = Math.max(
         0,
         Math.min(Math.floor(nextSplit.total / 2), Math.trunc(nextSplit.prize))
@@ -803,7 +807,7 @@ export default function CreateTournamentModal({
       setMysteryProfile('classic');
       setGenerateSatellites(false);
     } else if (template.prizeStyle === 'bounty' || template.prizeStyle === 'progressive_bounty') {
-      const nextSplit = splitBuyIn(template.defaultBuyIn);
+      const nextSplit = splitBuyIn(template.defaultBuyIn, templateRakeRate);
       const defaultBounty = Math.max(
         1,
         Math.min(Math.trunc(template.defaultBuyIn / 2), Math.trunc(nextSplit.prize))
