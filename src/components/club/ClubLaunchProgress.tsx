@@ -13,7 +13,8 @@ import {
 import { reportError } from '../../utils/errorReporter';
 import { compactChips } from '../../utils/format';
 import { titleCase } from '../../utils/titleCase';
-import { SpadeConsole } from '../console/SpadeConsole';
+import '../lobby/ArenaWorkspace.css';
+import '../ops/ArenaOps.css';
 import './ClubLaunchProgress.css';
 
 export interface ClubLaunchTask {
@@ -393,117 +394,132 @@ export default function ClubLaunchProgress({
       : `Prepare For Play · ${progressLine}`;
 
   return (
-    <SpadeConsole
-      as="section"
-      className="club-launch"
+    <section
+      className="arena-workspace arena-ops-embedded club-launch"
       aria-labelledby="club-launch-title"
-      eyebrow="New Club Opening Checklist"
-      /* The name is a database row, not a literal the Title Case gates can
-         read, so it is cased where it is printed (skill 2, 2026-09-14). */
-      title={`Open ${titleCase(clubName)}`}
-      titleId="club-launch-title"
-      subtitle={subtitle}
-      pill={`${percent}%`}
-      pillInk={percent >= 75 ? 'green' : percent >= 40 ? 'gold' : 'blue'}
-      crest="diamond"
-      foot="foot"
     >
-      <div className="club-launch__command-row">
-        <div
-          className="club-launch__bank"
-          aria-label={
-            openingBank == null
-              ? 'Club Bank Balance Unavailable'
-              : `${compactChips(openingBank)} Club Bank Chips`
-          }
-        >
-          <span>Opening Club Bank</span>
-          <strong>{openingBank == null ? 'Unavailable' : compactChips(openingBank)}</strong>
-          <small>{openingBank == null ? 'Balance Not Verified' : 'Chips Ready'}</small>
+      <div className="arena-case arena-ops-case club-launch__case">
+        <p className="arena-ops-eyebrow">New Club Opening Checklist</p>
+        <div className="club-launch__title-row">
+          {/* The name is a database row, not a literal the Title Case gates can
+             read, so it is cased where it is printed (skill 2, 2026-09-14). */}
+          <h2 id="club-launch-title" className="arena-section-title">
+            {`Open ${titleCase(clubName)}`}
+          </h2>
+          <p className="arena-ops-copy club-launch__subtitle">{subtitle}</p>
+          <span
+            className={`club-launch__pill ${
+              percent >= 75
+                ? 'club-launch__pill--live'
+                : percent >= 40
+                  ? 'club-launch__pill--attention'
+                  : ''
+            }`}
+          >
+            {`${percent}%`}
+          </span>
         </div>
-        <button
-          type="button"
-          className="club-launch__toggle"
-          aria-expanded={expanded}
-          aria-controls="club-launch-steps"
-          onClick={() => setExpanded((value) => !value)}
-        >
-          {expanded ? 'Hide Steps' : 'Show Steps'}
-        </button>
-      </div>
 
-      <div
-        className="club-launch__meter"
-        role="progressbar"
-        aria-label="Club Setup Progress"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percent}
-      >
-        <span style={{ width: `${percent}%` }} />
-      </div>
-
-      {expanded && (
-        <div className="club-launch__steps" id="club-launch-steps">
-          {resolvedTasks.map((task, index) => (
-            <article
-              key={task.id}
-              className={`club-launch__step ${task.complete ? 'is-complete' : task.skipped ? 'is-skipped' : ''}`}
+        <div className="club-launch__command-row">
+          <div
+            className="arena-meter club-launch__bank"
+            aria-label={
+              openingBank == null
+                ? 'Club Bank Balance Unavailable'
+                : `${compactChips(openingBank)} Club Bank Chips`
+            }
+          >
+            <span>Opening Club Bank</span>
+            <strong>{openingBank == null ? 'Unavailable' : compactChips(openingBank)}</strong>
+            <small>{openingBank == null ? 'Balance Not Verified' : 'Chips Ready'}</small>
+          </div>
+          <div className="arena-switch arena-ops-keys club-launch__toggle-wrap">
+            <button
+              type="button"
+              className="club-launch__toggle"
+              aria-expanded={expanded}
+              aria-controls="club-launch-steps"
+              onClick={() => setExpanded((value) => !value)}
             >
-              <span className="club-launch__step-number" aria-hidden="true">
-                {task.complete ? 'Done' : task.skipped ? 'Skip' : String(index + 1)}
-              </span>
-              <div className="club-launch__step-copy">
-                <strong>{task.label}</strong>
-                <span>
-                  {task.complete
-                    ? 'Complete'
-                    : task.skipped
-                      ? 'Skipped'
-                      : task.optional
-                        ? task.detail
-                        : `Required · ${task.detail}`}
-                </span>
-              </div>
-              <div className="club-launch__step-actions">
-                {task.optional && !task.complete && !task.skipped && (
-                  <button
-                    type="button"
-                    className="is-skip"
-                    aria-label={`Skip ${task.label}`}
-                    onClick={() => skip(task.id)}
-                  >
-                    Skip
-                  </button>
-                )}
-                {task.skipped && (
-                  <button
-                    type="button"
-                    className="is-skip"
-                    aria-label={`Undo Skip ${task.label}`}
-                    onClick={() => undoSkip(task.id)}
-                  >
-                    Undo Skip
-                  </button>
-                )}
-                {/* A skipped step keeps its real action: skipping is "not
-                    now", never "locked out". */}
-                <button
-                  type="button"
-                  onClick={task.onAction}
-                  disabled={task.complete || task.disabled}
-                >
-                  {task.complete
-                    ? 'Done'
-                    : task.disabled
-                      ? task.disabledLabel || 'Owner Required'
-                      : task.actionLabel}
-                </button>
-              </div>
-            </article>
-          ))}
+              {expanded ? 'Hide Steps' : 'Show Steps'}
+            </button>
+          </div>
         </div>
-      )}
-    </SpadeConsole>
+
+        <div
+          className="club-launch__meter"
+          role="progressbar"
+          aria-label="Club Setup Progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+        >
+          <span style={{ width: `${percent}%` }} />
+        </div>
+
+        {expanded && (
+          <div className="club-launch__steps" id="club-launch-steps">
+            {resolvedTasks.map((task, index) => (
+              <article
+                key={task.id}
+                className={`arena-ledger-row club-launch__step ${task.complete ? 'is-complete' : task.skipped ? 'is-skipped' : ''}`}
+              >
+                <span className="club-launch__step-number" aria-hidden="true">
+                  {task.complete ? 'Done' : task.skipped ? 'Skip' : String(index + 1)}
+                </span>
+                <div className="club-launch__step-copy">
+                  <strong>{task.label}</strong>
+                  <span>
+                    {task.complete
+                      ? 'Complete'
+                      : task.skipped
+                        ? 'Skipped'
+                        : task.optional
+                          ? task.detail
+                          : `Required · ${task.detail}`}
+                  </span>
+                </div>
+                <div className="arena-switch arena-ops-keys club-launch__step-actions">
+                  {task.optional && !task.complete && !task.skipped && (
+                    <button
+                      type="button"
+                      className="is-skip"
+                      aria-label={`Skip ${task.label}`}
+                      onClick={() => skip(task.id)}
+                    >
+                      Skip
+                    </button>
+                  )}
+                  {task.skipped && (
+                    <button
+                      type="button"
+                      className="is-skip"
+                      aria-label={`Undo Skip ${task.label}`}
+                      onClick={() => undoSkip(task.id)}
+                    >
+                      Undo Skip
+                    </button>
+                  )}
+                  {/* A skipped step keeps its real action: skipping is "not
+                      now", never "locked out". */}
+                  <button
+                    type="button"
+                    className={!task.complete && !task.disabled ? 'arena-ops-primary' : undefined}
+                    onClick={task.onAction}
+                    disabled={task.complete || task.disabled}
+                  >
+                    {task.complete
+                      ? 'Done'
+                      : task.disabled
+                        ? task.disabledLabel || 'Owner Required'
+                        : task.actionLabel}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

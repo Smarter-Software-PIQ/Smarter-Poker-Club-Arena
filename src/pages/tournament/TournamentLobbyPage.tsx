@@ -36,7 +36,6 @@ import { useToast } from '../../components/common/Toast';
 
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { featuredNow, hasStarted } from '../../lib/featuredOnItsDay';
-import styles from './TournamentLobbyPage.module.css';
 
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
@@ -46,8 +45,10 @@ import { totalBuyIn, formatBuyInShort } from '../../utils/buyIn';
 import { useTournamentRegistration } from '../../hooks/useTournamentRegistration';
 import { useTournamentStartHold } from '../../hooks/useTournamentStartHold';
 import MidwayMttServerUpdateModal from '../../components/tournament/MidwayMttServerUpdateModal';
-import CasinoSurfaceHeader from '../../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import '../../components/ops/ArenaOps.css';
 import { ClubPageSection as SpadeConsole } from '../../components/club/ClubPageSection';
+import styles from './TournamentLobbyPage.module.css';
 import { useTournamentStageViews } from '../../hooks/useTournamentStageView';
 import { dayCompleteLabel, nextDayStartsLabel } from '../../utils/multiDaySchedule';
 import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
@@ -850,24 +851,30 @@ function TournamentLobbyBoard() {
   const runningCount = tournaments.filter((t) => t.status === 'RUNNING').length;
 
   return (
-    <div className={styles.page} data-arena-surface="play">
-      <CasinoSurfaceHeader
+    <main className={`${styles.page} arena-workspace`}>
+      <ArenaWorkspaceHeader
+        area="dashboard"
         title="Tournament Command"
-        description="Discover Scheduled Fields, Inspect Live Events, And Enter Registration Through The Existing Tournament Service And Server-Authoritative Buy-In Flow."
-        status="TOURNAMENT NETWORK // LIVE"
-        metrics={[
-          { label: 'Upcoming', value: upcomingCount, tone: 'attention' },
-          { label: 'Live Now', value: runningCount, tone: 'live' },
-        ]}
+        summary="Discover Scheduled Fields, Inspect Live Events, And Enter Registration Through The Existing Tournament Service And Server-Authoritative Buy-In Flow."
       />
-      {/* ── THE BOARD (#ClubArenaConsole, 2026-09-20). The casino header above
-          is the route family's pinned anchor and already carries the three
-          counts, so the quick-stats strip that repeated them is gone. What a
-          player does here - search, and narrow by state and by format - sits
-          on the spade master: the search field is the one drawn control (the
-          art paints no field), and every filter is a lit word on the glass,
-          the chosen one white, the rest muted. Nothing is a pill. */}
+
+      <dl
+        className={`arena-ops-readings ${styles.summary}`}
+        aria-label="Tournament Command Live Summary"
+      >
+        <div className="arena-meter" data-tone="attention">
+          <dt>Upcoming</dt>
+          <dd>{upcomingCount}</dd>
+        </div>
+        <div className="arena-meter" data-tone="live">
+          <dt>Live Now</dt>
+          <dd>{runningCount}</dd>
+        </div>
+      </dl>
+
+      {/* ── THE BOARD (#SmarterDesign, Batch L1, 2026-11-28) ───────────────── */}
       <SpadeConsole
+        arena
         as="section"
         className={styles.board}
         eyebrow="Tournament Lobby"
@@ -877,7 +884,7 @@ function TournamentLobbyBoard() {
         foot="foot"
       >
         <label className={styles.searchField} htmlFor="tournament-lobby-search">
-          <span className="sc-label sc-ink--blue">Search</span>
+          <span className="arena-ops-eyebrow">Search</span>
           <input
             id="tournament-lobby-search"
             type="search"
@@ -888,16 +895,14 @@ function TournamentLobbyBoard() {
           />
         </label>
 
-        <nav className={styles.filters} aria-label="Filter By State">
+        <nav className={`arena-switch ${styles.filters}`} aria-label="Filter By State">
           {(['all', 'upcoming', 'REGISTERING', 'RUNNING', 'COMPLETED'] as TournamentStatus[]).map(
             (status) => (
               <button
                 key={status}
                 type="button"
                 aria-pressed={statusFilter === status}
-                className={`${styles.filter} ${
-                  statusFilter === status ? 'sc-ink--white' : 'sc-ink--muted'
-                }`}
+                className={styles.filter}
                 onClick={() => setStatusFilter(status as TournamentStatus)}
               >
                 {status === 'all'
@@ -914,7 +919,10 @@ function TournamentLobbyBoard() {
           )}
         </nav>
 
-        <nav className={styles.filters} aria-label="Filter By Format">
+        <nav
+          className={`arena-switch ${styles.filters} ${styles.formatFilters}`}
+          aria-label="Filter By Format"
+        >
           {(
             ['all', 'mtt', 'sng', 'spin', 'bounty', 'pko', 'mystery'] as TournamentTypeFilter[]
           ).map((tf) => (
@@ -922,7 +930,7 @@ function TournamentLobbyBoard() {
               key={tf}
               type="button"
               aria-pressed={typeFilter === tf}
-              className={`${styles.filter} ${typeFilter === tf ? 'sc-ink--white' : 'sc-ink--muted'}`}
+              className={styles.filter}
               onClick={() => setTypeFilter(tf as TournamentTypeFilter)}
             >
               {tf === 'all'
@@ -953,27 +961,25 @@ function TournamentLobbyBoard() {
           </div>
         ) : loadError ? (
           <SpadeConsole
+            arena
             as="section"
             className={styles.board}
             eyebrow="Tournament Lobby"
             title="Tournament List Unavailable"
             foot="foot"
           >
-            <p className={`sc-copy sc-copy--center ${styles.emptyCopy}`}>
+            <p className={`arena-ops-copy ${styles.emptyCopy}`}>
               The Tournament List Could Not Be Loaded
             </p>
-            <p className={styles.emptyWay}>
-              <button
-                type="button"
-                className={`${styles.link} sc-ink--blue`}
-                onClick={() => loadTournaments()}
-              >
+            <div className={`arena-switch arena-ops-keys ${styles.emptyWay}`}>
+              <button type="button" className="arena-ops-primary" onClick={() => loadTournaments()}>
                 Retry
               </button>
-            </p>
+            </div>
           </SpadeConsole>
         ) : filteredTournaments.length === 0 ? (
           <SpadeConsole
+            arena
             as="section"
             className={styles.board}
             eyebrow="Tournament Lobby"
@@ -982,21 +988,17 @@ function TournamentLobbyBoard() {
             pillInk="muted"
             foot="foot"
           >
-            <p className={`sc-copy sc-copy--center ${styles.emptyCopy}`}>No Tournaments Found</p>
+            <p className={`arena-ops-copy ${styles.emptyCopy}`}>No Tournaments Found</p>
             {clubId && !isInUnion && (
               /* 2026-08-27: this linked to /clubs/:id/create-tournament, a
                  route that has never existed — the button 404'd into the
                  catch-all. The create-table picker is the real entry: its
-                 SNG/MTT tabs build tournaments. One action, so it is a lit
-                 word on the glass, never a lone plate. */
-              <p className={styles.emptyWay}>
-                <Link
-                  to={`/clubs/${clubId}/create-table`}
-                  className={`${styles.link} sc-ink--blue`}
-                >
+                 SNG/MTT tabs build tournaments. */
+              <div className={`arena-switch arena-ops-keys ${styles.emptyWay}`}>
+                <Link to={`/clubs/${clubId}/create-table`} className="arena-ops-primary">
                   Create Tournament
                 </Link>
-              </p>
+              </div>
             )}
           </SpadeConsole>
         ) : (
@@ -1008,14 +1010,11 @@ function TournamentLobbyBoard() {
                   window ends and the next begins, and the bare number beside
                   it read as "Now 1" with nothing to say what the 1 counted. */}
               <div className={styles.groupHeader}>
-                <h2
-                  id={`tl-window-${group.order}`}
-                  className={`${styles.groupLabel} sc-label sc-ink--blue`}
-                >
+                <h2 id={`tl-window-${group.order}`} className={styles.groupLabel}>
                   {group.label}
                 </h2>
                 <span
-                  className={`${styles.groupCount} sc-label sc-ink--muted`}
+                  className={styles.groupCount}
                   aria-label={`${group.tournaments.length} ${
                     group.tournaments.length === 1 ? 'Tournament' : 'Tournaments'
                   }`}
@@ -1029,6 +1028,7 @@ function TournamentLobbyBoard() {
                 <div key={tournament.id} className={styles.fadeInUp}>
                   <TournamentLobbyCard
                     unframed
+                    arena
                     tournament={{
                       id: tournament.id,
                       format_contract: tournament.format_contract,
@@ -1132,6 +1132,6 @@ function TournamentLobbyBoard() {
         message={mttStartHold.popupMessage}
         onClose={() => setShowMttUpdateModal(false)}
       />
-    </div>
+    </main>
   );
 }

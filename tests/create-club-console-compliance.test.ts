@@ -47,8 +47,8 @@ const ENGRAVED_RULE = /^(?:inset )?0 1px 0 rgb\(255 255 255 \/ (?:[0-9]|1[0-2])%
 const createConsoleJsx = sliceBetween(createClub, '<SpadeConsole', '</SpadeConsole>');
 
 describe('#ClubArenaConsole Create A Club compliance', () => {
-  it('uses the approved painted console chassis for every direct creation surface', () => {
-    for (const surface of [createClub, openingWizard, launchProgress]) {
+  it('uses the approved painted console chassis for creation popups and #SmarterDesign for the embedded launch checklist', () => {
+    for (const surface of [createClub, openingWizard]) {
       expect(surface).toContain('import { SpadeConsole }');
       expect(surface).toContain('<SpadeConsole');
     }
@@ -61,7 +61,12 @@ describe('#ClubArenaConsole Create A Club compliance', () => {
     expect(createConsoleJsx).toContain('plates={{');
     expect(createClubCss).not.toMatch(/url\(/);
     expect(openingWizard).toContain('crest="club"');
-    expect(launchProgress).toContain('crest="diamond"');
+
+    // ClubLaunchProgress is a routed page section inside ClubHomePage (Batch L1):
+    // it wears the #SmarterDesign arena workspace case instead of SpadeConsole.
+    expect(launchProgress).toContain('arena-workspace');
+    expect(launchProgress).toContain('arena-case');
+    expect(launchProgress).not.toContain('<SpadeConsole');
   });
 
   it('never builds the chassis, frames, or action plates from generic CSS effects', () => {

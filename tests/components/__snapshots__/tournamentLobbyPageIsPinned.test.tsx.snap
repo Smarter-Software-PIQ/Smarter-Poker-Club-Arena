@@ -1,0 +1,131 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`TournamentLobbyPage is pinned before its frames move (L1) > empty standalone club lobby preserves Nothing Scheduled and Create Tournament link 1`] = `
+{
+  "controls": [
+    "a||Create Tournament|",
+    "button|button|All Types|aria-pressed=true",
+    "button|button|All|aria-pressed=false",
+    "button|button|Bounty|aria-pressed=false",
+    "button|button|Completed|aria-pressed=false",
+    "button|button|Live|aria-pressed=false",
+    "button|button|MTT|aria-pressed=false",
+    "button|button|Mystery|aria-pressed=false",
+    "button|button|PKO|aria-pressed=false",
+    "button|button|Registering|aria-pressed=false",
+    "button|button|SNG|aria-pressed=false",
+    "button|button|Spin|aria-pressed=false",
+    "button|button|Upcoming|aria-pressed=true",
+    "input|search||value=",
+  ],
+  "money": {
+    "figures": [
+      "0",
+      "0",
+      "0",
+      "0",
+    ],
+    "hooks": [
+      "data-tone=attention",
+      "data-tone=live",
+      "data-discover=true",
+    ],
+  },
+  "regions": [
+    "dl||Tournament Command Live Summary",
+    "nav||Filter By State",
+    "nav||Filter By Format",
+  ],
+  "text": "Upcoming | 0 | Live Now | 0 | Tournament Lobby | Find Your Game | 0 | Search | Tournament Lobby | Nothing Scheduled | 0 | No Tournaments Found",
+}
+`;
+
+exports[`TournamentLobbyPage is pinned before its frames move (L1) > error state preserves Tournament List Unavailable and Retry control 1`] = `
+{
+  "controls": [
+    "button|button|All Types|aria-pressed=true",
+    "button|button|All|aria-pressed=false",
+    "button|button|Bounty|aria-pressed=false",
+    "button|button|Completed|aria-pressed=false",
+    "button|button|Live|aria-pressed=false",
+    "button|button|MTT|aria-pressed=false",
+    "button|button|Mystery|aria-pressed=false",
+    "button|button|PKO|aria-pressed=false",
+    "button|button|Registering|aria-pressed=false",
+    "button|button|Retry|",
+    "button|button|SNG|aria-pressed=false",
+    "button|button|Spin|aria-pressed=false",
+    "button|button|Upcoming|aria-pressed=true",
+    "input|search||value=",
+  ],
+  "money": {
+    "figures": [
+      "0",
+      "0",
+      "0",
+    ],
+    "hooks": [
+      "data-tone=attention",
+      "data-tone=live",
+    ],
+  },
+  "regions": [
+    "dl||Tournament Command Live Summary",
+    "nav||Filter By State",
+    "nav||Filter By Format",
+  ],
+  "text": "Upcoming | 0 | Live Now | 0 | Tournament Lobby | Find Your Game | 0 | Search | Tournament Lobby | Tournament List Unavailable | The Tournament List Could Not Be Loaded",
+}
+`;
+
+exports[`TournamentLobbyPage is pinned before its frames move (L1) > populated lobby preserves metrics, filters, and tournament card figures 1`] = `
+{
+  "controls": [
+    "button|button|All Types|aria-pressed=true",
+    "button|button|All|aria-pressed=false",
+    "button|button|Bounty|aria-pressed=false",
+    "button|button|Completed|aria-pressed=false",
+    "button|button|Details|",
+    "button|button|Live|aria-pressed=false",
+    "button|button|MTT|aria-pressed=false",
+    "button|button|Mystery|aria-pressed=false",
+    "button|button|PKO|aria-pressed=false",
+    "button|button|Register (110)|",
+    "button|button|Registering|aria-pressed=false",
+    "button|button|SNG|aria-pressed=false",
+    "button|button|Spin|aria-pressed=false",
+    "button|button|Upcoming|aria-pressed=true",
+    "input|search||value=",
+  ],
+  "money": {
+    "figures": [
+      "1",
+      "0",
+      "1",
+      "Next Hour (30 Min - 2 Hours)",
+      "1",
+      "5,000 Guaranteed",
+      "110",
+      "5,200",
+      "48",
+      "20,000",
+      "· 100 BB",
+      "0.16666666666666666 Min",
+      "Through Lvl 6",
+      "Register (110)",
+    ],
+    "hooks": [
+      "data-tone=attention",
+      "data-tone=live",
+      "data-unframed=true",
+    ],
+  },
+  "regions": [
+    "dl||Tournament Command Live Summary",
+    "nav||Filter By State",
+    "nav||Filter By Format",
+    "span||1 Tournament",
+  ],
+  "text": "Upcoming | 1 | Live Now | 0 | Tournament Lobby | Find Your Game | 1 | Search | Next Hour (30 Min - 2 Hours) | 1 | MTT | Kings Sunday Major | 5,000 Guaranteed | Open | Hyper Turbo | Freezeout | Buy-In | 110 | Prize Pool | 5,200 | GTD | Entries | 48 | Starting Chips | 20,000 | · 100 BB | Game | nlh | Structure | Hyper Turbo | Levels | 0.16666666666666666 Min | Late Reg | Through Lvl 6 | Seats | Open Entry",
+}
+`;

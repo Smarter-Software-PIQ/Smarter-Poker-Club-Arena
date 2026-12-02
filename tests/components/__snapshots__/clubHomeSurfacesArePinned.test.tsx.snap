@@ -1,0 +1,121 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ArenaAccessBoundary: Access Not Verified state 1`] = `
+{
+  "controls": [
+    "button|button|Back To Clubs|",
+    "button|button|Retry|",
+  ],
+  "money": {
+    "figures": [],
+    "hooks": [],
+  },
+  "regions": [
+    "section|alert|",
+  ],
+  "text": "Poker Arena | Access Not Verified | Unavailable | We Could Not Verify Arena Access. Please Retry. If This Continues, Contact Support.",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ArenaAccessBoundary: Arena Not Found state 1`] = `
+{
+  "controls": [],
+  "money": {
+    "figures": [],
+    "hooks": [],
+  },
+  "regions": [],
+  "text": "Poker Arena | Arena Not Found | Closed | That Link Does Not Lead To A Club On This Platform Any More.",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ArenaAccessBoundary: Diamond Arena operator shell state 1`] = `
+{
+  "controls": [],
+  "money": {
+    "figures": [],
+    "hooks": [
+      "data-testid=diamond-custody-stub",
+      "data-testid=diamond-wallet-stub",
+    ],
+  },
+  "regions": [
+    "section||Diamond Arena",
+  ],
+  "text": "Welcome To | Diamond Arena | Soon | You Are Already A Member. | Diamond Games Are Not Open For Play Yet. | Diamond Custody Balance | Diamond Arena Wallet",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ArenaAccessBoundary: Join This Club To Enter state 1`] = `
+{
+  "controls": [
+    "button|button|Join This Club|",
+  ],
+  "money": {
+    "figures": [],
+    "hooks": [],
+  },
+  "regions": [],
+  "text": "Poker Arena | Join This Club To Enter | Members | This Club's Tables, Tournaments And Diamond Games Are Open To Its Members. Joining Takes One Tap.",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ClubLaunchProgress: active checklist state with 100K bank and progressbar 1`] = `
+{
+  "controls": [
+    "button|button|Add Tagline|",
+    "button|button|Done|disabled",
+    "button|button|Hide Steps|aria-expanded=true",
+    "button|button|Skip Add Club Tagline|",
+  ],
+  "money": {
+    "figures": [
+      "Prepare For Play · 1 Of 2 Steps Complete",
+      "50%",
+      "100,000",
+      "2",
+    ],
+    "hooks": [],
+  },
+  "regions": [
+    "div||100,000 Club Bank Chips",
+    "div|progressbar|Club Setup Progress",
+    "button||Skip Add Club Tagline",
+  ],
+  "text": "New Club Opening Checklist | Open Kings Club | Prepare For Play · 1 Of 2 Steps Complete | 50% | Opening Club Bank | 100,000 | Chips Ready | Done | Set Club Picture | Complete | 2 | Add Club Tagline | One Line Under Your Club Name",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ClubWelcomePackage: provisioned package receipt state 1`] = `
+{
+  "controls": [
+    "button|button|Remove All Preloaded Games And Start From Zero|",
+  ],
+  "money": {
+    "figures": [
+      "Classic 0.5/1 Games",
+      "1 Preloaded",
+      "Daily 25 Chip Freezeout · 7 PM UTC",
+    ],
+    "hooks": [],
+  },
+  "regions": [],
+  "text": "Club Opening | Opening Welcome Package | Server Confirmed Club Setup | Welcome | Package Receipt | Bad Beat Jackpot | Enabled | Spins | Enabled | Diamond Spins | Owner Acceptance Required | Classic 0.5/1 Games | 1 Preloaded | Daily 25 Chip Freezeout · 7 PM UTC | Preloaded | Diamond Spins Can Open Only After The Club Owner Accepts The Wallet Agreement And Profit-Burn Notice. Acceptance Is Never Automatic. | Diamond Agreement Control",
+}
+`;
+
+exports[`ClubHomePage boundary, welcome, and launch surfaces are pinned (L1) > ClubWelcomePackage: read-failed state 1`] = `
+{
+  "controls": [
+    "button|button|Retry Status|",
+  ],
+  "money": {
+    "figures": [],
+    "hooks": [],
+  },
+  "regions": [
+    "p|alert|",
+  ],
+  "text": "Club Opening | Opening Welcome Package | Server Confirmed Club Setup | Welcome | Package Receipt | Welcome Package Status Is Unavailable. Removal Is Locked",
+}
+`;

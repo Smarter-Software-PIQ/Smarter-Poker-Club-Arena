@@ -14,6 +14,8 @@ import { titleCase } from '../../utils/titleCase';
 import { uuid } from '../../utils/uuid';
 import { SpadeConsole } from '../console/SpadeConsole';
 import DiamondSpinsOwnerTerms from '../games/DiamondSpinsOwnerTerms';
+import '../lobby/ArenaWorkspace.css';
+import '../ops/ArenaOps.css';
 import './ClubWelcomePackage.css';
 
 interface Props {
@@ -285,100 +287,106 @@ export default function ClubWelcomePackage({ clubId, clubName, onStateChange }: 
   if (!readFailed && (!state || !state.eligible || state.status === 'not_eligible')) return null;
 
   return (
-    <SpadeConsole
-      as="section"
-      className="club-welcome"
-      aria-labelledby="club-welcome-title"
-      eyebrow="Club Opening"
-      title="Opening Welcome Package"
-      titleId="club-welcome-title"
-      subtitle="Server Confirmed Club Setup"
-      pill="Welcome"
-      pillInk="blue"
-      crest="diamond"
-      foot="foot"
-    >
-      <div className="club-welcome__heading">
-        <span>Package Receipt</span>
-        {readFailed && (
-          <button type="button" onClick={() => void read()}>
-            Retry Status
-          </button>
-        )}
-      </div>
+    <div className="arena-workspace arena-ops-embedded club-welcome-wrap">
+      <section
+        className="arena-case arena-ops-case club-welcome"
+        aria-labelledby="club-welcome-title"
+      >
+        <p className="arena-ops-eyebrow">Club Opening</p>
+        <div className="club-welcome__title-row">
+          <h2 id="club-welcome-title" className="arena-section-title">
+            Opening Welcome Package
+          </h2>
+          <p className="arena-ops-copy club-welcome__subtitle">Server Confirmed Club Setup</p>
+          <span className="club-welcome__pill">Welcome</span>
+        </div>
 
-      {readFailed ? (
-        <p className="club-welcome__notice" role="alert">
-          Welcome Package Status Is Unavailable. Removal Is Locked
-        </p>
-      ) : state?.status === 'not_configured' ? (
-        <p className="club-welcome__notice">Welcome Package Configuration Is Not Available Yet</p>
-      ) : state?.status === 'reset' || removedAt ? (
-        <p className="club-welcome__notice is-complete">Preloaded Games Removed</p>
-      ) : (
-        <>
-          <div className="club-welcome__rows">
-            <div>
-              <span>Bad Beat Jackpot</span>
-              <strong>{state?.economics?.bbjEnabled ? 'Enabled' : 'Not Enabled'}</strong>
+        <div className="club-welcome__heading">
+          <span>Package Receipt</span>
+          {readFailed && (
+            <div className="arena-switch arena-ops-keys club-welcome__retry">
+              <button type="button" className="arena-ops-primary" onClick={() => void read()}>
+                Retry Status
+              </button>
             </div>
-            <div>
-              <span>Spins</span>
-              <strong>{state?.economics?.spinsEnabled ? 'Enabled' : 'Not Enabled'}</strong>
-            </div>
-            <div>
-              <span>Diamond Spins</span>
-              <strong className="is-acceptance">
-                {diamondAccepted
-                  ? 'Accepted'
-                  : state?.economics?.diamondSpinsStatus === 'owner_acceptance_required'
-                    ? 'Owner Acceptance Required'
-                    : 'Not Enabled'}
-              </strong>
-            </div>
-            <div>
-              <span>Classic 0.5/1 Games</span>
-              <strong>
-                {cashGameCount > 0 ? `${compactChips(cashGameCount)} Preloaded` : 'Not Preloaded'}
-              </strong>
-            </div>
-            <div>
-              <span>Daily 25 Chip Freezeout · 7 PM UTC</span>
-              <strong>{tournamentCount > 0 ? 'Preloaded' : 'Not Preloaded'}</strong>
-            </div>
-          </div>
-          <div className="club-welcome__diamond-terms">
-            <p className="sc-copy">
-              Diamond Spins Can Open Only After The Club Owner Accepts The Wallet Agreement And
-              Profit-Burn Notice. Acceptance Is Never Automatic.
-            </p>
-            <DiamondSpinsOwnerTerms clubId={clubId} onStatusChange={setDiamondAccepted} />
-          </div>
-          {mayRemove && (
-            <button
-              type="button"
-              className="club-welcome__remove"
-              onClick={() => setResetOpen(true)}
-            >
-              Remove All Preloaded Games And Start From Zero
-            </button>
           )}
-        </>
-      )}
+        </div>
 
-      {resetOpen && (
-        <WelcomePackageResetDialog
-          clubId={clubId}
-          clubName={clubName}
-          operationIdRef={resetOperationIdRef}
-          onClose={() => setResetOpen(false)}
-          onRemoved={(completedAt) => {
-            setRemovedAt(completedAt);
-            setResetOpen(false);
-            void read();
-          }}
-        />
-      )}
-    </SpadeConsole>
+        {readFailed ? (
+          <p className="club-welcome__notice" role="alert">
+            Welcome Package Status Is Unavailable. Removal Is Locked
+          </p>
+        ) : state?.status === 'not_configured' ? (
+          <p className="club-welcome__notice">Welcome Package Configuration Is Not Available Yet</p>
+        ) : state?.status === 'reset' || removedAt ? (
+          <p className="club-welcome__notice is-complete">Preloaded Games Removed</p>
+        ) : (
+          <>
+            <div className="club-welcome__rows">
+              <div className="arena-ledger-row club-welcome__row">
+                <span>Bad Beat Jackpot</span>
+                <strong>{state?.economics?.bbjEnabled ? 'Enabled' : 'Not Enabled'}</strong>
+              </div>
+              <div className="arena-ledger-row club-welcome__row">
+                <span>Spins</span>
+                <strong>{state?.economics?.spinsEnabled ? 'Enabled' : 'Not Enabled'}</strong>
+              </div>
+              <div className="arena-ledger-row club-welcome__row">
+                <span>Diamond Spins</span>
+                <strong className="is-acceptance">
+                  {diamondAccepted
+                    ? 'Accepted'
+                    : state?.economics?.diamondSpinsStatus === 'owner_acceptance_required'
+                      ? 'Owner Acceptance Required'
+                      : 'Not Enabled'}
+                </strong>
+              </div>
+              <div className="arena-ledger-row club-welcome__row">
+                <span>Classic 0.5/1 Games</span>
+                <strong>
+                  {cashGameCount > 0 ? `${compactChips(cashGameCount)} Preloaded` : 'Not Preloaded'}
+                </strong>
+              </div>
+              <div className="arena-ledger-row club-welcome__row">
+                <span>Daily 25 Chip Freezeout · 7 PM UTC</span>
+                <strong>{tournamentCount > 0 ? 'Preloaded' : 'Not Preloaded'}</strong>
+              </div>
+            </div>
+            <div className="club-welcome__diamond-terms">
+              <p className="arena-ops-copy">
+                Diamond Spins Can Open Only After The Club Owner Accepts The Wallet Agreement And
+                Profit-Burn Notice. Acceptance Is Never Automatic.
+              </p>
+              <DiamondSpinsOwnerTerms clubId={clubId} onStatusChange={setDiamondAccepted} />
+            </div>
+            {mayRemove && (
+              <div className="arena-switch arena-ops-keys club-welcome__remove-row">
+                <button
+                  type="button"
+                  className="club-welcome__remove"
+                  onClick={() => setResetOpen(true)}
+                >
+                  Remove All Preloaded Games And Start From Zero
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {resetOpen && (
+          <WelcomePackageResetDialog
+            clubId={clubId}
+            clubName={clubName}
+            operationIdRef={resetOperationIdRef}
+            onClose={() => setResetOpen(false)}
+            onRemoved={(completedAt) => {
+              setRemovedAt(completedAt);
+              setResetOpen(false);
+              void read();
+            }}
+          />
+        )}
+      </section>
+    </div>
   );
 }

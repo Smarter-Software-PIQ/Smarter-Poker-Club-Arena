@@ -1,214 +1,172 @@
-/**
- * ═══════════════════════════════════════════════════════════════════════════════
- *  TOURNAMENT LOBBY PAGE - on the spade console (#ClubArenaConsole, 2026-09-20)
- * ═══════════════════════════════════════════════════════════════════════════════
- *
- * PAINT WHAT NEVER CHANGES. PRINT WHAT DOES. The route family's pinned anchor
- * (CasinoSurfaceHeader, cinematicRouteFamilies) stays at the top and carries
- * the three counts. Below it the page used to be a "Premium Dark Theme": a
- * gradient page, a quick-stats strip repeating the header's counts, a rounded
- * search box, two rows of filled filter pills and purple group bars with count
- * bubbles. Dan, on that shape: "I'M NOT A BIG FAN OF THESE CARDS ... I'D MUCH
- * RATHER SEE THEM LOOK MORE LIKE [the plain console]."
- *
- * So the board is Dan's approved spade master: the search field is the one
- * drawn control (the art paints no field), every filter is a lit word on the
- * black glass (the chosen one white, the rest muted), and each time window is
- * an engraved rule with its label and count printed on it. The cards below
- * are TournamentLobbyCard, already on the console. The page itself is black.
- * Sizes are cqw against the console; no :hover (no-hover-effects law); no
- * border-radius and no gradient anywhere on this file.
- */
+/* ═══════════════════════════════════════════════════════════════════════════
+   TOURNAMENT LOBBY PAGE IN #SMARTERDESIGN (Batch L1, 2026-11-28)
+   All chrome frames, tiles, switches and ledger rows come from
+   ArenaWorkspace.css and ArenaOps.css. Every rule below is scoped under
+   .page:global(.arena-workspace), with no gradients, no corner radii, no
+   painted shadows and no :hover.
+   ═══════════════════════════════════════════════════════════════════════════ */
 
-.page.page {
+.page:global(.arena-workspace) {
   min-height: 100vh;
-  min-height: 100dvh; /* the visible viewport on a phone; vh above is the toolbar-hidden one */
-  /* Black, doubled and important: PlayCircuitSurfaces.css paints every
-     `[data-arena-surface='play']` page with a blue radial gradient, and the
-     spade console sits on black (SKILL.md: the harness shoots on black
-     because that is where the art lives). The anchor header keeps its own
-     art; the page around it does not get a wash. */
-  background: #000 !important;
-  color: #fff;
+  min-height: 100dvh;
   width: 100%;
   max-width: 100vw;
-  /* clip, not hidden - see src/styles/design-system.css on body. `hidden` on
-     one axis computes the other to `auto`, which makes this a scroll container,
-     and WebKit then resolves the fixed ClubBottomNav against IT instead of the
-     viewport. The bar leaves the bottom of the screen and rides up the page. */
+  box-sizing: border-box;
+  padding: 7px 6px calc(var(--bottom-nav-clearance, 96px) + env(safe-area-inset-bottom, 0px));
+  background: #050d17;
+  color: #f1f5fc;
+  color-scheme: dark;
+  /* clip, not hidden - see src/styles/design-system.css on body. */
   overflow-x: hidden;
   overflow-x: clip;
-  padding-bottom: 2rem;
 }
 
-/* ── The board: search and the two filter rows, on the console ─────────── */
-
-.board {
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
+.page:global(.arena-workspace) > * {
+  box-sizing: border-box;
+  width: min(1000px, 100%);
+  margin-inline: auto;
 }
 
-.searchField {
+.page:global(.arena-workspace) .summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 7px auto;
+}
+
+.page:global(.arena-workspace) .board {
+  margin: 7px auto;
+}
+
+.page:global(.arena-workspace) .searchField {
   display: grid;
-  gap: 4.8px;
-  padding: 4px 2px 0;
+  gap: 4px;
 }
 
-/* The one drawn control. Two engraved rules and lit type; no box, no radius,
-   no fill. The !important lines beat the global input skin in club-engine.css,
-   which paints a rounded navy field on every input it can reach, and the
-   Play Circuit skin (`[data-arena-surface='play'] :is(input, select)`) that
-   frames and fills every input on this route family. Three classes deep so
-   it outranks both. */
-.page .searchField .searchInput {
+.page:global(.arena-workspace) .searchInput {
+  box-sizing: border-box;
   display: block;
   width: 100%;
+  min-height: 44px;
   margin: 0;
-  padding: 10.4px 4px;
-  border: 0 !important;
-  border-top: 1px solid #000 !important;
-  border-bottom: 1px solid #000 !important;
-  border-radius: 0 !important;
-  background: transparent !important;
-  background-image: none !important;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 9%),
-    0 1px 0 rgb(255 255 255 / 9%) !important;
-  color: #e6e9ee !important;
+  padding: 10px 12px;
+  border: 1px solid #476079;
+  border-radius: 0;
+  background: #040d17;
+  color: #f1f5fc;
   font:
-    700 15.2px/1.2 'Roboto Condensed',
-    Inter,
+    600 16px/1.25 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
     sans-serif;
-  letter-spacing: 0.04em;
-  outline: none;
   appearance: none;
   -webkit-appearance: none;
 }
 
-.page .searchField .searchInput::placeholder {
-  color: #7f8b99;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-size: 12px;
+.page:global(.arena-workspace) .searchInput::placeholder {
+  color: #9fbacc;
 }
 
-.page .searchField .searchInput:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 1.6px;
+.page:global(.arena-workspace) .searchInput:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
 }
 
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6.4px 20px;
-  padding: 8px 2px 4px;
-  border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
-}
-
-/* A filter is a lit word, never a pill: no fill, no frame, no radius. The
-   Play Circuit skin rounds every button on this route family; refused. */
-.page .filters .filter {
-  appearance: none;
+.page:global(.arena-workspace) .filters {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
   margin: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font:
-    800 12px/1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+}
+
+.page:global(.arena-workspace) .formatFilters {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.page:global(.arena-workspace) .filter {
+  min-height: 44px;
   cursor: pointer;
-  border-radius: 0 !important;
+  touch-action: manipulation;
 }
 
-.page .filters .filter:active {
-  filter: brightness(1.3);
+.page:global(.arena-workspace) .filter:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
 }
 
-.page .filters .filter:focus-visible,
-.link:focus-visible {
-  outline: 2px solid #8fd4ff;
-  outline-offset: 1.6px;
+@media (max-width: 680px) {
+  .page:global(.arena-workspace) .filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .page:global(.arena-workspace) .formatFilters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
-/* ── The list ─────────────────────────────────────────────────────────────── */
-
-.tournamentList {
-  width: 100%;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 1rem 0 1.5rem;
+.page:global(.arena-workspace) .tournamentList {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: 10px;
+  padding: 4px 0 8px;
 }
 
-/* A time window is an engraved rule (a black cut with a lit edge above it)
-   with the window's name on the left and its count on the right, in the
-   master's own inks. It was a purple bar with a count bubble. */
-.groupHeader {
+.page:global(.arena-workspace) .groupHeader {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 1rem;
-  margin: 0 4% 0.6rem;
-  padding: 0.55rem 0.25rem 0.45rem;
-  border-top: 1px solid #000;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 8%);
+  gap: 12px;
+  margin: 6px 2px 6px;
+  padding: 8px 4px 4px;
+  border-top: 1px solid #253e57;
 }
 
-/* The window's name. It is an <h2> so a screen reader can move between the
-   time windows; it was a <span>.
-   `line-height` is declared because of that swap and for no other reason:
-   globals.css and club-engine.css both give h1-h6 `line-height: 1.2`, while a
-   span here inherited the body's 1.6, so promoting the element would have
-   shortened this row. It does not today - `.groupCount` beside it is still a
-   span at 1.6 and the row is `align-items: baseline`, so the sibling holds the
-   height open - but that is luck, not a rule, and it would end the first time
-   the count moved or got its own line-height. Pinned so the promotion is inert
-   by construction. Everything else the heading would bring is already pinned:
-   `.sc-label` owns the size, weight, letter-spacing and case, `sc-ink--blue`
-   owns the colour, and `* { margin: 0 }` in globals.css kills the UA margin. */
-.groupLabel {
+.page:global(.arena-workspace) .groupLabel {
+  margin: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #74dfff;
+  font-family: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 800;
   line-height: 1.6;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.groupCount {
+.page:global(.arena-workspace) .groupCount {
   flex: 0 0 auto;
+  color: #9fbacc;
+  font:
+    700 12px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* ── Empty: on the console, with its one way out as a lit word ───────────── */
-
-.emptyCopy {
-  padding: 8px 2px;
-}
-
-.emptyWay {
-  margin: 0;
-  padding: 4px 2px 8px;
+.page:global(.arena-workspace) .emptyCopy {
   text-align: center;
+  padding: 4px 0;
 }
 
-.link {
-  font:
-    800 12px/1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+.page:global(.arena-workspace) .emptyWay {
+  justify-content: center;
+  margin: 2px 0 0;
+}
+
+.page:global(.arena-workspace) .emptyWay > :is(button, a) {
+  flex: 0 1 240px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   text-decoration: none;
 }
 
-/* ── Entrance ───────────────────────────────────────────────────────────── */
+.page:global(.arena-workspace) .skeletonGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
 
 @keyframes fadeInUp {
   from {
@@ -221,44 +179,52 @@
   }
 }
 
-.fadeInUp {
-  animation: fadeInUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+.page:global(.arena-workspace) .fadeInUp {
+  animation: fadeInUp 0.28s ease forwards;
+  margin-bottom: 8px;
 }
 
-/* The loading skeleton's grid. Without it the four CardSkeletons stacked in a
-   single column, so the skeleton did not resemble the grid it stands in for
-   and the layout jumped when the real cards arrived. */
-.skeletonGrid {
+.page:global(.arena-workspace) .fadeInUp:last-child {
+  margin-bottom: 0;
+}
+
+.page:global(.arena-workspace) :global(.tlc-arena-head) {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1rem;
-  padding: 1rem 4%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #253e57;
 }
 
-/* Announced, never drawn: the console paints no status line, and the count
-   already shows on the pill for anyone who can see it. */
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+.page:global(.arena-workspace) :global(.tlc-arena-head > .arena-section-title) {
+  grid-column: 1;
+  grid-row: 1;
+  min-height: 0;
+  margin: 0;
   padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
+  border-bottom: 0;
 }
 
-.page.page {
-  width: min(100%, 1200px);
-  margin-inline: auto;
-  padding: 20px 20px var(--bottom-nav-clearance, 112px);
+.page:global(.arena-workspace) :global(.tlc-arena-sub) {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
-.board {
-  max-width: none;
+
+.page:global(.arena-workspace) :global(.tlc-arena-pill) {
+  grid-column: 2;
+  grid-row: 1;
+  font:
+    800 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-@media (max-width: 620px) {
-  .page.page {
-    padding-inline: 16px;
-  }
+
+.page:global(.arena-workspace) .tournamentList :global(.sc-label) {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-shadow: none;
 }
