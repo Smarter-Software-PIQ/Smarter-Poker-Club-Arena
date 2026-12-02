@@ -476,6 +476,7 @@ export default function MysteryBountyPanel({
             visibleTiers.map((t) => {
               const exhausted = t.remaining === 0;
               const winners = wonByTier.get(`${t.tier}:${t.amountCents}`) ?? [];
+              const origCount = safeCount(t.original).toLocaleString('en-US');
               return (
                 <div
                   key={`${t.tier}:${t.amountCents}`}
@@ -497,8 +498,7 @@ export default function MysteryBountyPanel({
                               : 'sc-ink--silver'
                       }`}
                     >
-                      {formatCents(t.amountCents, unitCents)} x
-                      {safeCount(t.original).toLocaleString('en-US')}
+                      {formatCents(t.amountCents, unitCents)} x{origCount}
                     </span>
                     <span
                       className={`${styles.tierName}${painted('sc-label sc-ink--blue')} mbp-live`}
