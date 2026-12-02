@@ -540,10 +540,10 @@ describe('Source invariants for ClubWorkspaceContext, ClubMembersPage, and Playe
     expect(src).toContain('alreadyVerified ? verifiedPlatformStaffRef.current : false');
   });
 
-  it('ClubMembersPage only schedules club-roster refresh on recovery and uses routeClub for Applicants', () => {
+  it('ClubMembersPage resets realtime/offline refs on scope switch and uses routeClub for Applicants', () => {
     const src = readFileSync(join(ROOT, 'src/pages/ClubMembersPage.tsx'), 'utf8');
-    expect(src).toContain('const recovered = recordDegradedRef.current;');
-    expect(src).toContain('if (recovered) scheduleStructuralRefresh();');
+    expect(src).toContain('offlineInterruptedReadRef.current = false;');
+    expect(src).toContain('member.can_view_financials &&');
     expect(src).toContain('/clubs/${routeClub}/applicants');
     expect(src).not.toContain('/clubs/${routeClubId}/applicants');
   });

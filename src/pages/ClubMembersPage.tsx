@@ -1000,10 +1000,9 @@ export default function ClubMembersPage() {
       }
       if (status !== 'SUBSCRIBED') return;
       setRecordConnecting(false);
-      const recovered = recordDegradedRef.current;
       recordDegradedRef.current = false;
       setRecordDegraded(false);
-      if (recovered) scheduleStructuralRefresh();
+      scheduleStructuralRefresh();
     },
     onSubscriptionError: () => {
       setRecordConnecting(false);
