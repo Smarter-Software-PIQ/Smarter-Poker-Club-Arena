@@ -48,7 +48,14 @@ export function useDiamondWalletSummary(
 
   useEffect(() => {
     if (!userId) return;
-    return masterBus.subscribeDebounced('BALANCE_UPDATED', () => void load(), 1200);
+    return masterBus.subscribeDebounced(
+      'BALANCE_UPDATED',
+      () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        void load();
+      },
+      1200
+    );
   }, [userId, load]);
 
   return { summary, load };
