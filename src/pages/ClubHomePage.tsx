@@ -2,6 +2,7 @@ import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTou
 import { copyText } from '../lib/share';
 import { useClubSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
+import LobbyMenu from '../components/lobby/LobbyMenu';
 import LobbyFilterLabel from '../components/lobby/LobbyFilterLabel';
 import LobbyGameSections from '../components/lobby/LobbyGameSections';
 import {
@@ -163,6 +164,7 @@ import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
 import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
+import '../components/lobby/LobbyStreamlinedControls.css';
 import { isFixedLimitVariant } from '../lib/bettingStructure';
 
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
@@ -624,14 +626,16 @@ export function mergeFastRows<T extends { id?: string | number }>(
 const GAME_TYPE_TABS: { key: GameType; label: string }[] = [
   /* LOBBY V2: All Games is a real tab now — the line-based table renders a
      combined column set for it, so it no longer needs to be hidden. */
-  { key: 'ALL', label: 'ALL' },
-  { key: 'MTT', label: "MTT'S" },
+  /* STREAMLINED DECK (owner design, December 2, 2026): the tab strip reads
+     in ordinary title case, and the first cash tab says what it holds. */
+  { key: 'ALL', label: 'All Games' },
+  { key: 'MTT', label: 'MTTs' },
   { key: 'HOLDEM', label: 'NLH' },
   { key: 'OMAHA', label: 'PLO' },
-  { key: 'LIMIT', label: 'LIMIT' },
-  { key: 'SPIN', label: 'SPINS' },
-  { key: 'SNG', label: "SIT N GO'S" },
-  { key: 'SATELLITE', label: 'SATELLITES' },
+  { key: 'LIMIT', label: 'Limit' },
+  { key: 'SPIN', label: 'Spins' },
+  { key: 'SNG', label: 'Sit & Go' },
+  { key: 'SATELLITE', label: 'Satellites' },
 ];
 
 /**
@@ -680,6 +684,59 @@ const CREATE_TABLE_GAME_FOR_TAB: Partial<Record<GameType, string>> = {
   OMAHA: 'plo4',
   LIMIT: 'flh',
 };
+
+/** What the closed Sort key reads: one or two words, like the owner design. */
+function sortKeyShortLabel(key: SortKey, cash: boolean): string {
+  switch (key) {
+    case 'stakes_high':
+      return cash ? 'Stakes' : 'Buy-In';
+    case 'stakes_low':
+      return cash ? 'Stakes, Low First' : 'Buy-In, Low First';
+    case 'players':
+      return 'Players';
+    case 'starting_soon':
+      return 'Start Time';
+    default:
+      return 'Recommended';
+  }
+}
+
+function IconFilterSliders() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      <path
+        d="M3 6h9M18 6h3M3 12h3M12 12h9M3 18h11M20 18h1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <circle cx="15" cy="6" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="9" cy="12" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+      <circle cx="17" cy="18" r="2.4" fill="none" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+function IconFavoriteStar({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      className="lobby-controls__favorites-star"
+      viewBox="0 0 24 24"
+      width="18"
+      height="18"
+      aria-hidden="true"
+    >
+      <path
+        d="M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z"
+        fill={filled ? 'currentColor' : 'none'}
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: 'recommended', label: 'Recommended' },
@@ -5041,7 +5098,9 @@ function ClubHomePageContent({
     /* The Favorites control lives in the sticky rail and is hidden on ALL - so leaving the filter applied there stripped the board to two
        tables with no control anywhere on screen to undo it, and only a reload
        cleared it. A filter with no switch is not a filter, it is a fault. */
-    if (favoritesOnly && gameType !== 'ALL') {
+    /* December 2, 2026: the streamlined deck carries Favorites on every tab,
+       ALL included, so the filter has its switch wherever it applies. */
+    if (favoritesOnly) {
       cash = cash.filter((e) => favoriteGameIds.has(e.id) || e.id === linkedGameId);
       tourns = tourns.filter((e) => favoriteGameIds.has(e.id) || e.id === linkedGameId);
     }
@@ -5776,6 +5835,25 @@ function ClubHomePageContent({
     </button>
   ) : null;
 
+  /* One word for "no status chosen", per family (owner design, December 2,
+     2026): the old deck showed two keys that both read All. */
+  const allStatusesLabel = gameSection === 'tournaments' ? 'All Statuses' : 'All Tables';
+
+  const favoritesButton = currentUserId ? (
+    <button
+      type="button"
+      className="lobby-controls__favorites"
+      aria-pressed={favoritesOnly}
+      onClick={() => {
+        haptic.selection();
+        selectFavoritesOnly(!favoritesOnly);
+      }}
+    >
+      <IconFavoriteStar filled={favoritesOnly} />
+      <LobbyFilterLabel>Favorites</LobbyFilterLabel>
+    </button>
+  ) : null;
+
   const filterAndSortButton = (
     <button
       className={`game-bar__filter-btn ${(() => {
@@ -5792,7 +5870,7 @@ function ClubHomePageContent({
         setFiltersOpen(true);
       }}
     >
-      <IconSort />
+      {gameType === 'ALL' ? <IconSort /> : <IconFilterSliders />}
       <LobbyFilterLabel>{gameType === 'ALL' ? 'Sort' : 'Filters'}</LobbyFilterLabel>
     </button>
   );
@@ -6046,7 +6124,11 @@ function ClubHomePageContent({
               </div>
             }
             controls={
-              <section className="lobby-controls" aria-label="Browse Games">
+              <section
+                className="lobby-controls"
+                data-layout="streamlined"
+                aria-label="Browse Games"
+              >
                 <div className="lobby-controls__heading">
                   <strong className="lobby-controls__title">Find Your Game</strong>
                 </div>
@@ -6068,18 +6150,6 @@ function ClubHomePageContent({
                     selectGameType(matching ? gameType : section === 'cash' ? 'ALL' : 'MTT');
                   }}
                 />
-                {gameSection && currentUserId && gameType !== 'ALL' && (
-                  <div className="lobby-controls__favorites-row">
-                    <button
-                      type="button"
-                      className="lobby-controls__favorites"
-                      aria-pressed={favoritesOnly}
-                      onClick={() => selectFavoritesOnly(!favoritesOnly)}
-                    >
-                      <LobbyFilterLabel>Favorites</LobbyFilterLabel>
-                    </button>
-                  </div>
-                )}
                 {gameSection && (
                   <div id="lobby-game-section-controls">
                     {canCreateClubGames && (
@@ -6111,7 +6181,7 @@ function ClubHomePageContent({
                               selectGameType(tab.key);
                             }}
                           >
-                            <LobbyFilterLabel>{tab.label}</LobbyFilterLabel>
+                            <span className="game-bar__type-label">{tab.label}</span>
                           </button>
                         ))}
                       </div>
@@ -6136,34 +6206,59 @@ function ClubHomePageContent({
                             className="quickprefs__row quickprefs__row--status"
                             aria-label="Game Status"
                           >
-                            {ALL_STATUS_FILTERS.map((status) => (
-                              <button
-                                key={status.key}
-                                type="button"
-                                className={`quickprefs__chip ${(gameSection === 'cash' ? cashStatusFilter : allStatusFilter) === status.key ? 'is-on' : ''}`}
-                                aria-pressed={
-                                  (gameSection === 'cash' ? cashStatusFilter : allStatusFilter) ===
-                                  status.key
-                                }
-                                onClick={() => {
-                                  haptic.selection();
-                                  setAllStatusFilter(status.key);
-                                }}
-                              >
-                                <LobbyFilterLabel>{status.label}</LobbyFilterLabel>
-                              </button>
-                            ))}
-                            {showsCash && (
-                              <button
-                                type="button"
-                                className={`quickprefs__chip ${includeFixedLimit ? 'is-on' : ''}`}
-                                aria-pressed={includeFixedLimit}
-                                onClick={() => setIncludeFixedLimit((included) => !included)}
-                              >
-                                <LobbyFilterLabel>Include Limit</LobbyFilterLabel>
-                              </button>
-                            )}
-                            {showEmptyTablesButton}
+                            <LobbyMenu
+                              ariaLabel="Game Status"
+                              triggerClassName="lobby-status-menu__trigger"
+                              active={
+                                (gameSection === 'cash' ? cashStatusFilter : allStatusFilter) !==
+                                'ALL'
+                              }
+                              label={
+                                (gameSection === 'cash' ? cashStatusFilter : allStatusFilter) ===
+                                'ALL'
+                                  ? allStatusesLabel
+                                  : (ALL_STATUS_FILTERS.find(
+                                      (status) =>
+                                        status.key ===
+                                        (gameSection === 'cash'
+                                          ? cashStatusFilter
+                                          : allStatusFilter)
+                                    )?.label ?? allStatusesLabel)
+                              }
+                            >
+                              {ALL_STATUS_FILTERS.map((status) => (
+                                <button
+                                  key={status.key}
+                                  type="button"
+                                  className={`quickprefs__chip ${(gameSection === 'cash' ? cashStatusFilter : allStatusFilter) === status.key ? 'is-on' : ''}`}
+                                  aria-pressed={
+                                    (gameSection === 'cash'
+                                      ? cashStatusFilter
+                                      : allStatusFilter) === status.key
+                                  }
+                                  onClick={() => {
+                                    haptic.selection();
+                                    setAllStatusFilter(status.key);
+                                  }}
+                                >
+                                  <LobbyFilterLabel>
+                                    {status.key === 'ALL' ? allStatusesLabel : status.label}
+                                  </LobbyFilterLabel>
+                                </button>
+                              ))}
+                              {showsCash && (
+                                <button
+                                  type="button"
+                                  className={`quickprefs__chip ${includeFixedLimit ? 'is-on' : ''}`}
+                                  aria-pressed={includeFixedLimit}
+                                  onClick={() => setIncludeFixedLimit((included) => !included)}
+                                >
+                                  <LobbyFilterLabel>Include Limit</LobbyFilterLabel>
+                                </button>
+                              )}
+                              {showEmptyTablesButton}
+                            </LobbyMenu>
+                            {favoritesButton}
                             {filterAndSortButton}
                           </div>
                         </div>
@@ -6180,23 +6275,36 @@ function ClubHomePageContent({
                                 className="quickprefs__row quickprefs__row--status"
                                 aria-label="Game Status"
                               >
-                                <button
-                                  type="button"
-                                  className={`quickprefs__chip ${qVal.statuses.length === 0 ? 'is-on' : ''}`}
-                                  aria-pressed={qVal.statuses.length === 0}
-                                  onClick={() => {
-                                    haptic.selection();
-                                    const next: FilterStore = {
-                                      ...advFilters,
-                                      [gameType]: { ...qVal, statuses: [] },
-                                    };
-                                    setAdvFilters(next);
-                                    if (resolvedClubId) persistAdvFilters(resolvedClubId, next);
-                                  }}
+                                <LobbyMenu
+                                  ariaLabel="Game Status"
+                                  triggerClassName="lobby-status-menu__trigger"
+                                  active={qVal.statuses.length > 0}
+                                  label={
+                                    qVal.statuses.length === 0
+                                      ? allStatusesLabel
+                                      : qVal.statuses.length === 1
+                                        ? (qSpec.statuses.find((sf) => sf.key === qVal.statuses[0])
+                                            ?.label ?? allStatusesLabel)
+                                        : `${qVal.statuses.length} Statuses`
+                                  }
                                 >
-                                  <LobbyFilterLabel>All</LobbyFilterLabel>
-                                </button>
-                                {/* AUDIT 2026-08-21: these chips used to be a hand-written list
+                                  <button
+                                    type="button"
+                                    className={`quickprefs__chip ${qVal.statuses.length === 0 ? 'is-on' : ''}`}
+                                    aria-pressed={qVal.statuses.length === 0}
+                                    onClick={() => {
+                                      haptic.selection();
+                                      const next: FilterStore = {
+                                        ...advFilters,
+                                        [gameType]: { ...qVal, statuses: [] },
+                                      };
+                                      setAdvFilters(next);
+                                      if (resolvedClubId) persistAdvFilters(resolvedClubId, next);
+                                    }}
+                                  >
+                                    <LobbyFilterLabel>{allStatusesLabel}</LobbyFilterLabel>
+                                  </button>
+                                  {/* AUDIT 2026-08-21: these chips used to be a hand-written list
                     chosen by showsCash, which disagreed with the sheet on the
                     same screen - Spin-It offered Full/Empty/Open Seats inside
                     Advanced Filters and Running/Registering out here. Both now
@@ -6206,33 +6314,36 @@ function ClubHomePageContent({
                     They also write the SAVED filter now rather than the local
                     sub-filter state, which is what makes them agree with the
                     sheet after a reload instead of resetting. */}
-                                {qSpec.statuses.map((sf) => {
-                                  const on = qVal.statuses.includes(sf.key);
-                                  return (
-                                    <button
-                                      key={sf.key}
-                                      className={`quickprefs__chip ${on ? 'is-on' : ''}`}
-                                      aria-pressed={on}
-                                      onClick={() => {
-                                        haptic.selection();
-                                        const next: FilterStore = {
-                                          ...advFilters,
-                                          [gameType]: {
-                                            ...qVal,
-                                            statuses: on
-                                              ? qVal.statuses.filter((k) => k !== sf.key)
-                                              : [...qVal.statuses, sf.key],
-                                          },
-                                        };
-                                        setAdvFilters(next);
-                                        if (resolvedClubId) persistAdvFilters(resolvedClubId, next);
-                                      }}
-                                    >
-                                      <LobbyFilterLabel>{sf.label}</LobbyFilterLabel>
-                                    </button>
-                                  );
-                                })}
-                                {showEmptyTablesButton}
+                                  {qSpec.statuses.map((sf) => {
+                                    const on = qVal.statuses.includes(sf.key);
+                                    return (
+                                      <button
+                                        key={sf.key}
+                                        className={`quickprefs__chip ${on ? 'is-on' : ''}`}
+                                        aria-pressed={on}
+                                        onClick={() => {
+                                          haptic.selection();
+                                          const next: FilterStore = {
+                                            ...advFilters,
+                                            [gameType]: {
+                                              ...qVal,
+                                              statuses: on
+                                                ? qVal.statuses.filter((k) => k !== sf.key)
+                                                : [...qVal.statuses, sf.key],
+                                            },
+                                          };
+                                          setAdvFilters(next);
+                                          if (resolvedClubId)
+                                            persistAdvFilters(resolvedClubId, next);
+                                        }}
+                                      >
+                                        <LobbyFilterLabel>{sf.label}</LobbyFilterLabel>
+                                      </button>
+                                    );
+                                  })}
+                                  {showEmptyTablesButton}
+                                </LobbyMenu>
+                                {favoritesButton}
                                 {filterAndSortButton}
                               </div>
                             </div>
@@ -6254,6 +6365,44 @@ function ClubHomePageContent({
             to order. So the sheet opens in sortOnly mode instead: the game
             type row and every filter section are gone, Sort By is all that is
             left, and the button reads Sort. Every other tab is unchanged. */}
+                    </div>
+                    <div className="lobby-sortline">
+                      <strong className="lobby-sortline__title">
+                        {gameSection === 'cash' ? 'Cash Games' : 'Tournaments'}
+                      </strong>
+                      <span className="lobby-sortline__rule" aria-hidden="true" />
+                      <LobbyMenu
+                        ariaLabel="Sort Games"
+                        triggerClassName="lobby-sortline__trigger"
+                        align="end"
+                        closeOnSelect
+                        label={
+                          <>
+                            <span className="lobby-sortline__prefix">Sort:</span>{' '}
+                            <span className="lobby-sortline__value">
+                              {sortKeyShortLabel(sortKey, showsCash)}
+                            </span>
+                          </>
+                        }
+                      >
+                        {(showsCash || gameType === 'SPIN' || gameType === 'SNG'
+                          ? SORT_OPTIONS.filter((option) => option.key !== 'starting_soon')
+                          : SORT_OPTIONS
+                        ).map((option) => (
+                          <button
+                            key={option.key}
+                            type="button"
+                            className={`quickprefs__chip ${sortKey === option.key ? 'is-on' : ''}`}
+                            aria-pressed={sortKey === option.key}
+                            onClick={() => {
+                              haptic.selection();
+                              selectSortKey(option.key);
+                            }}
+                          >
+                            <span className="lobby-menu__item-label">{option.label}</span>
+                          </button>
+                        ))}
+                      </LobbyMenu>
                     </div>
                   </div>
                 )}
@@ -6301,7 +6450,7 @@ function ClubHomePageContent({
             <StickyLobbyFilters
               gameLabel={GAME_TYPE_TABS.find((tab) => tab.key === gameType)?.label ?? 'Games'}
               favoritesOnly={favoritesOnly}
-              showFavorites={Boolean(currentUserId) && gameType !== 'ALL'}
+              showFavorites={Boolean(currentUserId)}
               sortOnly={gameType === 'ALL'}
               onBrowse={(button) => {
                 button

@@ -1,0 +1,695 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   STREAMLINED CHROME DECK (owner design, December 2, 2026)
+
+   Dan chose one layout for the lobby's selector deck, cash and tournaments
+   alike, and asked for it cloned:
+
+     1. Cash Games / Tournaments is ONE connected chrome selector; the open
+        family is the lit blue half.
+     2. Game types are a tab strip: plain title-case words on one dark bar,
+        hairline dividers, the open tab blue with a blue underline.
+     3. One row of three chrome keys: the status dropdown (All Tables or
+        All Statuses), Favorites and Filters.
+     4. A title line under the deck: the family's name, a hairline, and the
+        Sort dropdown.
+
+   Everything here is scoped to `.lobby-controls[data-layout='streamlined']`
+   and loads after ClubLobbyCommandTop.css and ClubHomeMobilePremium.css, so
+   the older painted-key rules stay in those sheets untouched and this sheet
+   is the whole of the new deck. The older deck rules reach these controls
+   through `#lobby-game-section-controls`, so every selector here carries
+   ``: it matches always and lifts the rule above an ID selector
+   without renaming the ID the sticky rail observes. No :hover anywhere
+   (tests/no-hover-effects.law.test.ts); press feedback is on :active.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) {
+  --sd-blue: #45adff;
+  --sd-blue-soft: #8fd0ff;
+  --sd-ink: #f4f7fb;
+  --sd-chrome: linear-gradient(
+    180deg,
+    #f4f7fa 0%,
+    #8b96a3 30%,
+    #3d454f 52%,
+    #c9d1da 78%,
+    #6c7682 100%
+  );
+  --sd-glass: linear-gradient(180deg, #11151b 0%, #05070a 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 10px 8px 8px;
+}
+
+/* The deck's name stays for screen readers and for the sticky rail's Browse
+   target; the design shows no title above the selector. */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-controls__heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  #lobby-game-section-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* ── 1. The connected selector ─────────────────────────────────────────── */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-game-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  min-height: 56px;
+  margin: 0;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background:
+    var(--sd-glass) padding-box,
+    var(--sd-chrome) border-box;
+  box-shadow:
+    0 0 0 1px #000,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__button {
+  position: relative;
+  aspect-ratio: auto;
+  width: 100%;
+  min-height: 46px;
+  height: 46px;
+  padding: 0 6px;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--sd-ink);
+  filter: none;
+  overflow: visible;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__button[aria-expanded='true'] {
+  border-color: #7cc6ff;
+  background:
+    radial-gradient(ellipse at 50% 120%, rgba(69, 173, 255, 0.55), transparent 70%),
+    linear-gradient(180deg, #123a63 0%, #0a2443 55%, #0d3157 100%);
+  box-shadow:
+    0 0 12px rgba(69, 173, 255, 0.75),
+    inset 0 0 10px rgba(124, 198, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: var(--sd-blue-soft);
+  filter: none;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__button:active {
+  filter: brightness(1.15);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__well {
+  position: static;
+  inset: auto;
+  transform: none;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__well
+  > span {
+  font-family: 'Roboto Condensed', sans-serif;
+  font-size: calc(clamp(17px, 5.4vw, 22px) * var(--fit, 1));
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-game-sections__button[aria-expanded='true']
+  .lobby-game-sections__well
+  > span {
+  text-shadow: 0 0 12px rgba(69, 173, 255, 0.8);
+}
+
+/* ── 2. The game type tab strip ────────────────────────────────────────── */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar__types {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-columns: none;
+  gap: 0;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #3b434d;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #0d1014 0%, #030405 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 1px 0 rgba(0, 0, 0, 0.9);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type {
+  position: relative;
+  container-type: normal;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  height: 46px;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--sd-ink);
+  filter: none;
+  transform: none;
+  text-decoration: none;
+  text-shadow: none;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type::before {
+  content: '';
+  position: absolute;
+  display: block;
+  top: 9px;
+  bottom: 9px;
+  left: 0;
+  width: 1px;
+  height: auto;
+  border: 0;
+  opacity: 1;
+  background: #343b44;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type:first-child::before {
+  content: none;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type::after {
+  content: '';
+  position: absolute;
+  display: block;
+  top: auto;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  width: auto;
+  height: 3px;
+  border: 0;
+  opacity: 1;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type.is-active {
+  background: linear-gradient(180deg, transparent 40%, rgba(69, 173, 255, 0.16) 100%);
+  color: var(--sd-blue);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type.is-active::after {
+  background: var(--sd-blue);
+  box-shadow: 0 0 10px 1px rgba(69, 173, 255, 0.9);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__types
+  .game-bar__type:active {
+  background: rgba(69, 173, 255, 0.12);
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar__type-label {
+  font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: clamp(14px, 4.4vw, 18px);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.1;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+/* ── 3. The three chrome keys ──────────────────────────────────────────── */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-refinements,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .quickprefs {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .quickprefs__row--status {
+  display: grid;
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr) minmax(0, 0.92fr);
+  gap: 7px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-menu {
+  position: relative;
+  min-width: 0;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-status-menu__trigger,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-controls__favorites,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .quickprefs__row--status
+  > .game-bar__filter-btn {
+  position: relative;
+  container-type: normal;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  height: 44px;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0 5px;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  background:
+    var(--sd-glass) padding-box,
+    var(--sd-chrome) border-box;
+  box-shadow:
+    0 0 0 1px #000,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  color: var(--sd-ink);
+  filter: none;
+  transform: none;
+  font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: clamp(13px, 3.9vw, 17px);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  text-transform: none;
+  white-space: nowrap;
+  text-decoration: none;
+  text-shadow: none;
+  cursor: pointer;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-filter-label__text,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar__type-label {
+  text-decoration: none;
+  text-shadow: none;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-status-menu__trigger.is-set,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-status-menu__trigger[aria-expanded='true'],
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-controls__favorites[aria-pressed='true'],
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .quickprefs__row--status
+  > .game-bar__filter-btn.is-set {
+  color: var(--sd-blue);
+  box-shadow:
+    0 0 0 1px #000,
+    inset 0 0 0 1px rgba(124, 198, 255, 0.5),
+    0 0 10px rgba(69, 173, 255, 0.55);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-status-menu__trigger:active,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-controls__favorites:active,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__filter-btn:active {
+  filter: brightness(1.2);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .quickprefs__row--status
+  svg {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* Live labels sit in the key's own flow here, not over a painted face. */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-filter-label {
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  transform: none;
+  display: block;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-filter-label__text {
+  font: inherit;
+  font-size: calc(1em * var(--fit, 1));
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-menu__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-menu__caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  border-top: 7px solid currentColor;
+  border-right: 5.5px solid transparent;
+  border-left: 5.5px solid transparent;
+}
+
+/* The list under a key. */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-menu__list {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  box-sizing: border-box;
+  min-width: max(100%, 216px);
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background:
+    linear-gradient(180deg, #131820 0%, #06080b 100%) padding-box,
+    var(--sd-chrome) border-box;
+  box-shadow:
+    0 0 0 1px #000,
+    0 14px 28px rgba(0, 0, 0, 0.85);
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-menu__list[hidden] {
+  display: none;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu--end
+  .lobby-menu__list {
+  right: 0;
+  left: auto;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip {
+  position: relative;
+  container-type: normal;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  height: 44px;
+  aspect-ratio: auto;
+  margin: 0;
+  padding: 0 12px 0 34px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  box-shadow: none;
+  color: var(--sd-ink);
+  filter: none;
+  transform: none;
+  font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1;
+  text-align: left;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip
+  + .quickprefs__chip {
+  border-top: 1px solid #262c34;
+  border-radius: 0;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  width: 6px;
+  height: 11px;
+  border: solid transparent;
+  border-width: 0 2.5px 2.5px 0;
+  transform: translateY(-65%) rotate(45deg);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip.is-on {
+  color: var(--sd-blue);
+  background: rgba(69, 173, 255, 0.1);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip.is-on::before {
+  border-color: var(--sd-blue);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip:active {
+  background: rgba(69, 173, 255, 0.18);
+}
+
+/* ── 4. The title line and Sort ────────────────────────────────────────── */
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 6px 0 10px;
+  border-top: 1px solid #23282f;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--sd-ink);
+  font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: clamp(16px, 4.8vw, 19px);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-align: left;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline__rule {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  background: #3b434d;
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-sortline
+  .lobby-menu {
+  flex: none;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline__trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px 0 12px;
+  border: 0;
+  background: none;
+  color: var(--sd-ink);
+  font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: clamp(14px, 4.3vw, 17px);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline__value {
+  color: var(--sd-blue);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-sortline__trigger:active {
+  filter: brightness(1.25);
+}
+
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__trigger:focus-visible,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-controls__favorites:focus-visible,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .game-bar__type:focus-visible,
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  .lobby-menu__list
+  .quickprefs__chip:focus-visible {
+  outline: 2px solid var(--sd-blue);
+  outline-offset: -3px;
+}
+
+/* On a phone the Sort key under the deck is the board's order control, so the
+   column heading strip is kept for assistive technology only. */
+@media (max-width: 900px) {
+  .club-home:has(.lobby-controls[data-layout='streamlined'])
+    .arena-lobby-card-list
+    .compact-lobby
+    thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* A key's list hangs below the deck, so the deck's own clipping is lifted
+   only while a list is open. */
+.club-home .club-lobby-command-top:has(.lobby-menu[data-open='true']),
+.club-home
+  .club-lobby-command-top
+  .club-lobby-command-top__controls:has(.lobby-menu[data-open='true']) {
+  overflow: visible;
+}
+
+.club-home .club-lobby-command-top__controls:has(.lobby-menu[data-open='true']) {
+  z-index: 45;
+}
+
+/* Every row of the deck is exactly as wide as the selector above it. */
+.club-home
+  .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2)
+  #lobby-game-section-controls,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .game-bar__types,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-refinements,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .quickprefs,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .quickprefs__row--status,
+.club-home .lobby-controls[data-layout='streamlined']:not(#sd):not(#sd2) .lobby-sortline {
+  align-self: stretch;
+  justify-self: stretch;
+  width: 100%;
+  max-width: none;
+  margin-right: 0;
+  margin-left: 0;
+}
