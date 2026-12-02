@@ -484,6 +484,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-29 PLO-OWNER lead-11 lane TURN: the heads-up checked-flop turn bettor's own record read in the checked-flop
   // line its people cell measures (ships dark)
   'omahaTurnCheckedFlopRecordIsLineCell',
+  // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN: a re-raised pot's turn bet priced on people's re-raised-pot turn bets
+  // of the bettor's flop line, his record in its own unit; fold -> call only (ships dark)
+  'omahaTurnBetPriorIsPotTypeSplit',
   // 2026-11-28 PLO-OWNER lead-10: heads-up single-raised flop facing one bet, the call-or-fold check reads the
   // people-priced equity instead of min(sampler, priced) (ships dark)
   'omahaFlopFacingBetEquityIsPeoplePriced',
@@ -515,6 +518,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaRiverBluffIsPricedOnPeopleFolds',
   // 2026-11-29 PLO-OWNER lead-11 lane bluff job B: V38's heads-up flop/turn fold model on people's measured answers
   'omahaFlopTurnBluffIsLinePriced',
+  // 2026-12-01 PLO-OWNER lead-12 lane value: people's measured fold to a raise in every Omaha raise price (ships dark)
+  'omahaRaiseFoldIsPeopleMeasured',
   // 2026-12-01 PLO-OWNER lead-12 lane random: the persona and plan rolls alone yield to the priced decision (ships dark)
   'omahaBarrelPlanRollIsPriced',
   // 2026-11-26 PLO-OWNER lead-7 (lead decision on job 5): a river full house on a trips board that quads or a

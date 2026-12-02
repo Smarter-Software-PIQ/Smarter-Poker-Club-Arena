@@ -77,6 +77,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
     'engine/anOmahaGiveUpIndifferenceCallIsFast.law.test.ts',
   // the checked-flop turn record (2026-11-29): one flop-pot scan and one record cell read in place of another
   omahaTurnCheckedFlopRecordIsLineCell: 'engine/anOmahaTurnCheckedFlopRecordIsFast.law.test.ts',
+  // the re-raised pot's turn cell (2026-12-01): one preflop scan, one cell and one record read, and one more verdict
+  // count only where the served verdict folds a re-raised pot's turn bet
+  omahaTurnBetPriorIsPotTypeSplit: 'engine/anOmahaTurnPotPriorIsFast.law.test.ts',
   // the people-priced flop facing-bet equity (2026-11-28): one scope check and a scan of the flop actions on the
   // number the priced flop pressure cap has already computed
   omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
@@ -118,6 +121,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaRiverBluffIsPricedOnPeopleFolds: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   // V38's people-measured fold model (2026-11-29): one cell lookup and one product per priced bet size
   omahaFlopTurnBluffIsLinePriced: 'engine/anOmahaV38PeopleFoldIsFast.law.test.ts',
+  // 2026-12-01 lane value: one people cell lookup (six levels) per priced raise size
+  omahaRaiseFoldIsPeopleMeasured: 'engine/anOmahaRaiseFoldIsPeopleMeasuredIsFast.law.test.ts',
   omahaFourWayPlusRiverBluffIsPricedOnBlockers:
     'engine/anOmahaMultiwayRiverBluffIsFast.law.test.ts',
   // his check read inside the two river bet rules (river-station, 2026-11-26): on against the river rules alone

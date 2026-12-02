@@ -8,9 +8,11 @@ const SCRIPT = join(ROOT, 'scripts', 'ops', 'audit-host-inodes.sh');
 const TMP_BASE = join(ROOT, 'node_modules', '.tmp');
 
 interface StubOptions {
+  dfStyle?: 'gnu' | 'bsd';
   totalInodes?: number;
   usedInodes?: number;
   inodePct?: number;
+  diskCapacityPct?: number;
   shards?: Array<{
     name: string;
     segments: number;
@@ -34,7 +36,13 @@ function runAuditWithStubs(opts: StubOptions, extraArgs: string[] = []) {
     const used = opts.usedInodes ?? 5_280_000;
     const free = Math.max(0, total - used);
     const pct = opts.inodePct ?? Math.round((used * 100) / total);
-    const dfScript = `#!/usr/bin/env bash
+    const dfScript =
+      opts.dfStyle === 'bsd'
+        ? `#!/usr/bin/env bash
+echo "Filesystem     512-blocks       Used Available Capacity iused      ifree %iused  Mounted on"
+echo "/dev/disk3s1s1 1942700360 1554160288 388540072    ${opts.diskCapacityPct ?? 80}%  ${used} ${free}    ${pct}%   /"
+`
+        : `#!/usr/bin/env bash
 echo "Filesystem Inodes IUsed IFree IUse% Mounted on"
 echo "/dev/sda1 ${total} ${used} ${free} ${pct}% /"
 `;
@@ -176,11 +184,127 @@ describe('scripts/ops/audit-host-inodes.sh', () => {
     }
   });
 
+  it('parses macOS/BSD 9-column df -Pi inode columns accurately instead of 512-byte disk blocks', () => {
+    // Disk Capacity is 88% (would trigger critical if misparsed!), while actual %iused is 12% (healthy).
+    const { status, parsed } = runAuditWithStubs(
+      {
+        dfStyle: 'bsd',
+        totalInodes: 1_809_777_686,
+        usedInodes: 458_726,
+        inodePct: 0,
+        diskCapacityPct: 88,
+      },
+      ['--daily-growth', '500000']
+    );
+    expect(status, JSON.stringify(parsed)).toBe(0);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.severity).toBe('ok');
+    expect(parsed.filesystem).toMatchObject({
+      filesystem: '/dev/disk3s1s1',
+      usedInodes: 458_726,
+      freeInodes: 1_809_318_960,
+      totalInodes: 1_809_777_686,
+      usedPct: 0,
+    });
+  });
+
+  it('rejects inverted or out-of-range --warn-pct / --abort-pct thresholds (exit 3)', () => {
+    for (const args of [
+      ['--local', '--warn-pct', '95', '--abort-pct', '80'],
+      ['--local', '--warn-pct', '85', '--abort-pct', '85'],
+      ['--local', '--warn-pct', '70', '--abort-pct', '101'],
+      ['--local', '--warn-pct', '70', '--abort-pct', '500'],
+      ['--local', '--warn-pct', '0', '--abort-pct', '85'],
+    ]) {
+      const res = spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8' });
+      expect(res.status, `args=${args.join(' ')} stdout=${res.stdout}`).toBe(3);
+      const parsed = JSON.parse(res.stdout);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.exitCode).toBe(3);
+    }
+  });
+
   it('strictly uses only fail-closed ca-engine/ca-backup SSH aliases with zero raw IPs or mutations', () => {
     const src = readFileSync(SCRIPT, 'utf8');
     expect(src).toContain('ssh ca-engine');
     expect(src).toContain('ssh ca-backup');
     expect(src).not.toMatch(/5\.161\.252\.33|5\.161\.236\.0/);
     expect(src).not.toMatch(/BatchMode\s*=\s*no|IdentitiesOnly\s*=\s*no/);
+  });
+
+  it('fails closed (exit 3 with valid error JSON) when remote SSH stdout is non-JSON', () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const dir = mkdtempSync(join(TMP_BASE, 'audit-inodes-ssh-'));
+    const binDir = join(dir, 'bin');
+    try {
+      mkdirSync(binDir, { recursive: true });
+      writeFileSync(
+        join(binDir, 'ssh'),
+        '#!/usr/bin/env bash\necho "Welcome to Ubuntu MOTD banner (not JSON)"\nexit 0\n',
+        'utf8'
+      );
+      chmodSync(join(binDir, 'ssh'), 0o755);
+      const res = spawnSync('bash', [SCRIPT, '--host', 'ca-engine'], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        },
+      });
+      expect(res.status).toBe(3);
+      const parsed = JSON.parse(res.stdout);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.exitCode).toBe(3);
+      expect(parsed.severity).toBe('error');
+      expect(parsed.error).toMatch(/valid JSON/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accounts for non-shard subdirectories and loose files inside horse-decisions/', () => {
+    mkdirSync(TMP_BASE, { recursive: true });
+    const dir = mkdtempSync(join(TMP_BASE, 'audit-inodes-nonshard-'));
+    const binDir = join(dir, 'bin');
+    const dataDir = join(dir, 'club-arena-data');
+    try {
+      mkdirSync(binDir, { recursive: true });
+      const hdDir = join(dataDir, 'horse-decisions');
+      const liveDir = join(hdDir, 'live-unarchived');
+      mkdirSync(liveDir, { recursive: true });
+      for (let i = 0; i < 7; i++) {
+        writeFileSync(join(liveDir, `seg-${i}.json`), '{}', 'utf8');
+      }
+      for (let i = 0; i < 3; i++) {
+        writeFileSync(join(hdDir, `loose-${i}.tmp`), 'x', 'utf8');
+      }
+      writeFileSync(
+        join(binDir, 'df'),
+        '#!/usr/bin/env bash\necho "Filesystem Inodes IUsed IFree IUse% Mounted on"\necho "/dev/sda1 22000000 1000000 21000000 5% /"\n',
+        'utf8'
+      );
+      chmodSync(join(binDir, 'df'), 0o755);
+      const res = spawnSync('bash', [SCRIPT, '--local', '--data-dir', dataDir], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${binDir}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+        },
+      });
+      expect(res.status, res.stdout + res.stderr).toBe(0);
+      const parsed = JSON.parse(res.stdout);
+      const liveConsumer = parsed.topConsumers.find((c: { path: string }) =>
+        c.path.endsWith('horse-decisions/live-unarchived')
+      );
+      expect(liveConsumer).toBeDefined();
+      expect(liveConsumer.inodes).toBe(7);
+      const looseConsumer = parsed.topConsumers.find((c: { path: string }) =>
+        c.path.endsWith('horse-decisions')
+      );
+      expect(looseConsumer).toBeDefined();
+      expect(looseConsumer.inodes).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -1,5 +1,6 @@
 import {
   HORSE_JOURNAL_BATCH_COALESCE_BYTES,
+  HORSE_JOURNAL_MAX_BATCH_COALESCE_MS,
   runtimeHorseJournalArchiveOptions,
   runtimeHorseJournalBatchCoalesceMs,
   runtimeHorseJournalWriterArchiveOptions,
@@ -452,6 +453,17 @@ export class HorseDecisionJournalPublisher {
       onStartFailed?: () => void;
     } = {}
   ) {
+    if (options.batchCoalesceMs !== undefined) {
+      if (
+        !Number.isSafeInteger(options.batchCoalesceMs) ||
+        options.batchCoalesceMs < 0 ||
+        options.batchCoalesceMs > HORSE_JOURNAL_MAX_BATCH_COALESCE_MS
+      ) {
+        throw new RangeError(
+          `batchCoalesceMs must be a safe integer between 0 and ${HORSE_JOURNAL_MAX_BATCH_COALESCE_MS}`
+        );
+      }
+    }
     this.lastProgress = this.now();
     this.attach(worker);
     this.watchdog = this.startWatchdog();
@@ -979,7 +991,7 @@ export class HorseDecisionJournalPublisher {
     }
     for (let i = 0; i < this.inFlight; i++) {
       const head = this.queue.shift()!;
-      this.queuedBytes -= Buffer.byteLength(JSON.stringify(head));
+      this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));
       this.count(message.receipts[i].status);
       // Phase 15.1: a plan receipt is durable accepted intent only from here,
       // the writer's exact fsynced ACK; enqueue never counts.

@@ -17,6 +17,7 @@ import {
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
 import { snapshotEventLoopDelay } from './observability/eventLoopMonitor.js';
+import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
   completeF06Custody,
@@ -4745,6 +4746,9 @@ export class GameServer {
     // hand_history reveals from outside. Insert-only; a failure is reported
     // by MaintenanceBreak and never delays the resume.
     recordOutcome: async (o) => {
+      if (o.thawOk) {
+        playerExperienceTelemetry.observeThawStarted(o.breakEndedAtMs);
+      }
       try {
         const { error } = await supabase.from('engine_maintenance_break_log').insert({
           break_started_at: new Date(o.breakStartedAtMs).toISOString(),
@@ -6644,6 +6648,7 @@ export class GameServer {
        * than a race the workflow observes.
        */
       maintenance: { ...this.maintenanceBreak.snapshot(), dbClockSkewMs: this.lastDbSkewMs },
+      playerExperience: playerExperienceTelemetry.snapshot(now),
       weeklyPayout: (() => {
         const state = this.weeklyPayoutPause.snapshot();
         if (!state) return null;

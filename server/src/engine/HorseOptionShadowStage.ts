@@ -322,6 +322,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
   }),
+  omahaTurnBetPriorIsPotTypeSplit: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+    // PAIR (lead-12 2026-12-01): it acts only inside #12116's price (heads-up) and B's (multiway)
+    companions: Object.freeze(['omahaFacingBetPriorIsPeopleMeasured']),
+  }),
   omahaTurnFacingBetPriorIsLineSplit: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
@@ -382,6 +388,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   omahaFlopTurnBluffIsLinePriced: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn']),
+  }),
+  // PLO-OWNER lead-12 lane value 2026-12-01: the raise prices facing a wager (flop, turn, river)
+  omahaRaiseFoldIsPeopleMeasured: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
   }),
   omahaRiverBluffIsPricedOnPeopleFolds: Object.freeze({
     games: Object.freeze([4, 5] as const),

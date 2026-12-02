@@ -195,6 +195,12 @@ import {
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
 import { noteCashSeatCommitted } from '../cluster/cashSeatCommittedSignal.js';
+import {
+  clearSeatMoveDestinationRefusal,
+  isSeatMoveDestinationRefused,
+  noteSeatMoveDestinationRefused,
+  setOperatorFloorParkedDestination,
+} from '../cluster/destinationRefusalCooldown.js';
 import { ChipContinuityTracker } from './ChipContinuity.js';
 import { SeatArrivalDisplay } from './SeatArrivalDisplay.js';
 import {
@@ -683,6 +689,13 @@ export abstract class ServerTableEngineBase {
    * stop does not make the stopped custody untransferable (2026-10-01).
    */
   private terminalTeardownDrained = false;
+  /**
+   * True only after performStop() has joined every owned writer and rejected
+   * with "Stopped Original Hand Custody Is Unproven" before releasing process
+   * ownership. Because teardownPromise is memoized, no same-generation retry
+   * of stop() can ever resolve or release process ownership.
+   */
+  private stoppedWithUnprovenOriginalHandCustody = false;
   /** True only after this object has owned the process-global table resources. */
   private claimedProcessOwnership: boolean = false;
   /** One causal hand-off from an asynchronously failed dealer to its owner. */
@@ -1197,6 +1210,12 @@ export abstract class ServerTableEngineBase {
     this.operatorFloorHoldRead = Boolean(data.hold);
     this.operatorCloseRequest = data.close ?? null;
     const paused = Boolean(this.operatorClosureOnlyId || data.hold || this.operatorCloseRequest);
+    const entryParked = Boolean(
+      this.operatorClosureOnlyId || this.operatorCloseRequest || data.hold?.mode === 'park'
+    );
+    if (!this.isTournamentTable()) {
+      setOperatorFloorParkedDestination(this.tableId, entryParked, this.tableInfo?.cluster_id);
+    }
     const wasPaused = this.operatorFloorPaused;
     this.operatorFloorPaused = paused;
     if (paused !== wasPaused && (paused || (!this.isNextHandPaused() && !this.handForHandPaused))) {
@@ -5607,6 +5626,7 @@ export abstract class ServerTableEngineBase {
       }
     }
     if (originalCustodyUnproven) {
+      this.stoppedWithUnprovenOriginalHandCustody = true;
       throw new AggregateError(
         [...failures, new Error('Stopped Original Hand Custody Is Unproven')],
         `Table engine ${this.tableId} retains unproven original hand custody`
@@ -6207,40 +6227,60 @@ export abstract class ServerTableEngineBase {
     this.reconcileSeatMoveHolds(pending);
     // A vacancy may be planned during the between-hand rest, after settlement
     // already read its moves. Feed it here before another feeder hand starts.
+    // Use the single shared runnability predicate (`isSeatMoveRunnableNow`)
+    // across mainMoves, post-exec defer checks, skipAnnounce, and
+    // executePendingSeatMoves so heldDepartures, variety/drain holds, and
+    // cooling-down destinations never defer deals behind the 3-second sleep.
     const mainMoves = pending.filter(
       (move) =>
         seatMoveIsDue(move, { announcedOnly: true, mustMoveOnly: true }) &&
+        this.isSeatMoveRunnableNow(move) &&
         this.seatedPlayers.some(
           (seat) =>
             seat.user_id === move.player_id && seat.occupancy_id === move.source_occupancy_id
         )
     );
+    const refusedMoveIds = new Set<string>();
     if (mainMoves.length > 0) {
       // The outer read/deal budget cannot cancel an issued transfer. Keep this
       // boundary until its actual result settles, including after a timeout.
       const release = await this.acquireSeatBoundary();
       try {
         if (!this.lifecycleCanMutate()) return false;
-        await this.executePendingSeatMoves({ announcedOnly: true, mustMoveOnly: true }, pending);
+        await this.executePendingSeatMoves(
+          { announcedOnly: true, mustMoveOnly: true },
+          pending,
+          undefined,
+          refusedMoveIds
+        );
         if (!this.lifecycleCanMutate()) return false;
       } finally {
         release();
       }
-      // A frozen or unresolved transfer must not be sent into another hand.
-      // The next normal boundary read resolves a terminal refusal as well.
+      // A frozen, held, or transiently unresolved transfer must not be sent
+      // into another hand. Terminally refused moves where the executor already
+      // cancelled the row and the player keeps their chair — or sibling moves
+      // that are no longer runnable after this batch — do not defer the next
+      // deal behind the 3-second sleep.
       if (
-        mainMoves.some((move) =>
-          this.seatedPlayers.some(
-            (seat) =>
-              seat.user_id === move.player_id && seat.occupancy_id === move.source_occupancy_id
-          )
+        mainMoves.some(
+          (move) =>
+            !refusedMoveIds.has(move.move_id) &&
+            this.isSeatMoveRunnableNow(move) &&
+            this.seatedPlayers.some(
+              (seat) =>
+                seat.user_id === move.player_id && seat.occupancy_id === move.source_occupancy_id
+            )
         )
       )
         return false;
     }
+    const skipAnnounce = (m: PendingSeatMove) =>
+      refusedMoveIds.has(m.move_id) || !this.isSeatMoveRunnableNow(m);
     const fresh: string[] = [];
     for (const m of pending) {
       if (
+        skipAnnounce(m) ||
         !this.seatedPlayers.some(
           (p) => p.user_id === m.player_id && p.occupancy_id === m.source_occupancy_id
         )
@@ -6408,11 +6448,33 @@ export abstract class ServerTableEngineBase {
     }
   }
 
+  private isMustMoveDestinationCoolingDown(move: PendingSeatMove): boolean {
+    return (
+      move.swap_move_id == null &&
+      move.reason === 'must_move' &&
+      isSeatMoveDestinationRefused(move.to_table_id)
+    );
+  }
+
+  /**
+   * Single shared runnability predicate for pending seat moves, used by both
+   * `announcePendingSeatMoves()` and `executePendingSeatMoves()` so the two
+   * phases can never disagree on whether a move is eligible to run right now.
+   */
+  private isSeatMoveRunnableNow(move: PendingSeatMove): boolean {
+    return (
+      !this.heldDepartures?.has(move.source_occupancy_id) &&
+      !feederStartWaitsForVariety(move) &&
+      !this.isMustMoveDestinationCoolingDown(move)
+    );
+  }
+
   protected async executePendingSeatMoves(
     opts: ExecuteSeatMovesOptions = { announcedOnly: false },
     /** Read at this boundary by the caller; `null` is a read that FAILED. */
     prefetched?: readonly PendingSeatMove[] | null,
-    diagnostic?: LeavePendingAttempt
+    diagnostic?: LeavePendingAttempt,
+    refusedMoveIds?: Set<string>
   ): Promise<string[]> {
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id) return [];
     // 2026-11-18: a Horse's feeder-start move onto an EMPTY extra table waits
@@ -6434,11 +6496,17 @@ export abstract class ServerTableEngineBase {
     // cashed out by the next-hand sweep and is never moved to another table.
     // Hold reconciliation above still sees the complete list.
     const movable = pending.filter((m) => !this.heldDepartures?.has(m.source_occupancy_id));
+    // Enforce the single shared runnability predicate (`isSeatMoveRunnableNow`)
+    // across both `announcePendingSeatMoves()` and `executePendingSeatMoves()`.
+    const runOpts: ExecuteSeatMovesOptions = {
+      ...opts,
+      waits: (move) => !this.isSeatMoveRunnableNow(move),
+    };
     // Stage the hand-boundary state BEFORE the transaction. The destination
     // may observe its committed seat before this RPC response returns, including
     // idle moves that never passed through a hand-start announcement.
     for (const m of movable) {
-      if (!seatMoveIsDue(m, opts)) continue;
+      if (!seatMoveIsDue(m, runOpts)) continue;
       this.depositPresenceForMove(m.player_id, m.to_table_id, m.move_id, m.source_occupancy_id);
     }
     let outcome: SeatMoveOutcome;
@@ -6447,7 +6515,7 @@ export abstract class ServerTableEngineBase {
       outcome = await executePendingSeatMoves(
         this.tableId,
         {
-          ...opts,
+          ...runOpts,
           shouldContinue: () => this.lifecycleCanMutate(),
         },
         movable,
@@ -6467,6 +6535,7 @@ export abstract class ServerTableEngineBase {
     // instead of dealing the roster it read under the rest. A swap partner
     // arrived HERE. See seatBoundarySignals.
     for (const landed of done) {
+      clearSeatMoveDestinationRefusal(landed.to_table_id);
       noteSeatArrival(landed.to_table_id);
       if (landed.partner) noteSeatArrival(this.tableId);
     }
@@ -6484,6 +6553,19 @@ export abstract class ServerTableEngineBase {
     // keep the chair they are in; this says so, once, for the one player it
     // is about. The row is already terminal, so it cannot repeat.
     for (const r of refused) {
+      refusedMoveIds?.add(r.move_id);
+      if (r.reason === 'destination_refused') {
+        const refusedMove = movable.find((m) => m.move_id === r.move_id);
+        // Only one-way moves attribute destination_refused unambiguously to
+        // `to_table_id`; a two-table swap can be refused at `this.tableId`.
+        if (refusedMove && refusedMove.swap_move_id == null) {
+          noteSeatMoveDestinationRefused(
+            refusedMove.to_table_id,
+            this.tableInfo?.cluster_id,
+            r.reason
+          );
+        }
+      }
       this.announcedSeatMoves.delete(r.move_id);
       this.heldForSwap.delete(r.player_id);
       this.hub?.emitEvent(this.tableId, {
@@ -8525,6 +8607,19 @@ export abstract class ServerTableEngineBase {
   hasReleasedProcessOwnership(): boolean {
     return (
       !this.claimedProcessOwnership || !ServerTableEngineBase.isCurrentEngineFor(this.tableId, this)
+    );
+  }
+
+  /**
+   * True only after performStop() has joined all owned writers and rejected
+   * with unproven original hand custody before releasing process ownership.
+   */
+  retainsUnprovenOriginalHandCustodyAfterStop(): boolean {
+    return (
+      this.stoppedWithUnprovenOriginalHandCustody &&
+      this.terminal &&
+      !this.running &&
+      !this.hasReleasedProcessOwnership()
     );
   }
 
@@ -11385,7 +11480,35 @@ export abstract class ServerTableEngineBase {
     }
     // Acceptance deletes the private original. Its deterministic child debit
     // must have an answer first, so a crash can never lose its only replay source.
-    await Promise.all(this.timeBankAccountingPending);
+    while (this.timeBankAccountingPending.size > 0) {
+      await Promise.all(this.timeBankAccountingPending);
+    }
+    // ASK A LOST MID-HAND DEBIT AGAIN BEFORE FAILING HAND COMPLETION (2026-12-02).
+    // Incident 153d749a (table 6d0887b5, Hand #61733053): a mid-hand TIME_BANK_STOPPED
+    // debit hit supabase_timeout 21s before HAND_COMPLETE even though Postgres had
+    // committed it. Unlike persistPresenceForRestart('parked'),
+    // persistStoppedTimeBankCustody, and restoreContinuationAccounting, this gate
+    // never re-asked unresolvedTimeBankDebits by its idempotent request id, so it
+    // immediately threw Completion Bank Debit Is Unproven and froze the table.
+    // Freshly issued completion debits (childReceipts) that just failed are not
+    // re-asked here so original retention still preserves their replay proof.
+    if (
+      this.unresolvedTimeBankDebits.size > 0 &&
+      ![...childReceipts].some((id) => this.unresolvedTimeBankDebits.has(id))
+    ) {
+      const hadInFlightResolution = this.timeBankDebitResolution !== null;
+      await this.resolveUnconfirmedTimeBankDebits();
+      // If a resolution pass was already in flight when a newer mid-hand debit
+      // timed out, that earlier pass did not iterate the newer entry. Run one
+      // fresh bounded pass over any remaining prior unresolved debits.
+      if (
+        hadInFlightResolution &&
+        this.unresolvedTimeBankDebits.size > 0 &&
+        ![...childReceipts].some((id) => this.unresolvedTimeBankDebits.has(id))
+      ) {
+        await this.resolveUnconfirmedTimeBankDebits();
+      }
+    }
     if (
       this.timeBankAccountingUnconfirmed ||
       [...childReceipts].some((id) => this.unresolvedTimeBankDebits.has(id))
