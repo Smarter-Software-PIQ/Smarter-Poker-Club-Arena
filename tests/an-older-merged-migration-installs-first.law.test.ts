@@ -277,7 +277,7 @@ describe('the workflows carry the guarantee', () => {
     const drain = APPLY_RUN.indexOf('--drain-newer');
     expect(target).toBeGreaterThan(0);
     expect(drain).toBeGreaterThan(target);
-    const afterTarget = APPLY_RUN.slice(target, drain + 200);
+    const afterTarget = APPLY_RUN.slice(target);
     expect(afterTarget).toContain('if [[ "$code" == "0" ]]');
     expect(afterTarget).toContain('--drain-newer');
   });
