@@ -1,4 +1,5 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
+import { omahaTurnPotKeyOf, omahaTurnPotPairedRealization } from './HorseOmahaTurnPotPrior.js';
 import { omahaRiverFrequencySpotOf } from './HorseOmahaRiverFrequencyPrior.js';
 import { omahaRiverLineSpotOf } from './HorseOmahaRiverLineFrequencyPrior.js';
 import {
@@ -4106,6 +4107,15 @@ export interface HorseDecideOpts {
    * scaled an average person's non-value share down by about a fifth as his record grew. Nothing else changes.
    */
   omahaTurnCheckedFlopRecordIsLineCell?: boolean;
+  /**
+   * PLO-OWNER lead-12 worker RR-TURN 2026-12-01 (default OFF, read === true). PLO4/PLO5 cash, a person's or anyone's
+   * turn BET in a RE-RAISED pot (two or more preflop raises), heads-up (inside omahaFacingBetPriorIsPeopleMeasured's
+   * price) and multiway (inside omahaTurnFacingBetPriorIsLineSplit's price): the bettor is priced on people's shown
+   * turn bets of re-raised pots of his flop line and size (HorseOmahaTurnPotPrior), his own pot-blind record read in
+   * its own unit, and on a paired turn the non-boat realization is the measured check-down share instead of 0.42. It
+   * only turns a fold into a call: where the served price calls, nothing changes.
+   */
+  omahaTurnBetPriorIsPotTypeSplit?: boolean;
   /** PLO Strategy lane 2026-11-19 (owner 2026-11-16: every decision from the
    * hand and its equity against the opponent's perceived range for that
    * action, line and board and his measured tendencies; how far the Horse
@@ -4219,6 +4229,13 @@ export interface HorseDecideOpts {
    * equity estimate's error (HorseOmahaFlopRaisePriced.ts). It never makes a raise out of a call or a fold.
    */
   omahaFlopRaiseIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-12 lane value 2026-12-01 (default OFF, read `=== true`): every Omaha raise price (the heads-up flop
+   * raise price, the turn/river raise price, the sampled flop/turn raise price) folds the answerer with people's
+   * measured fold-to-raise share for the raise's cell (HorseOmahaPeopleRaiseFold.ts) instead of the equilibrium or
+   * fixed-scale share. A price only: the owner rules on non-nut and out-of-position draw raises still run after it.
+   */
+  omahaRaiseFoldIsPeopleMeasured?: boolean;
   /**
    * PLO-OWNER lead-11 lane bluff 2026-11-29 (default off, read `=== true`): PLO4/PLO5 cash, one board, high only, no
    * bomb pot, river, nothing to call: the unpriced river bluff rolls (the heads-up river frequency table with its leads,
@@ -15297,6 +15314,13 @@ function omahaFacingBetEvRule(
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
       }
       if (ev.checkedFlopRecord === true && evCall) noteFire('omaha_turn_checked_flop_record_call');
+      if (ev.turnPot) {
+        noteFire('omaha_turn_pot_prior_priced');
+        if (ev.turnPot.multiway) noteFire('omaha_turn_pot_prior_multiway');
+        if (ev.turnPot.shown > 0) noteFire('omaha_turn_pot_prior_record_read');
+        if (ev.turnPot.paired) noteFire('omaha_turn_pot_paired_realization_read');
+        if (ev.turnPot.called && evCall) noteFire('omaha_turn_pot_prior_call');
+      }
       if (ev.verdict.giveUp !== undefined) {
         noteFire('omaha_hidden_give_up_priced');
         if (evCall) noteFire('omaha_hidden_give_up_priced_call');
@@ -15357,17 +15381,20 @@ function omahaFacingBetEvRule(
     // this change is named, so the hand records which option acted (HorseHandOptionReceipts). The most specific input
     // first; one receipt per change keeps the receipt chain exact.
     if (tele) {
-      const by = ev.riverFreqCalled
-        ? 'omaha_river_frequency_prior_called'
-        : ev.lineSplit?.changed
-          ? 'omaha_turn_line_prior_changed'
-          : ev.riverMultiway?.changed
-            ? 'omaha_mw_river_people_prior_changed'
-            : ev.verdict.giveUp !== undefined && evCall
-              ? 'omaha_hidden_give_up_priced_call'
-              : ev.anchored?.changed
-                ? 'omaha_people_prior_changed'
-                : null;
+      const by =
+        ev.turnPot?.called && evCall
+          ? 'omaha_turn_pot_prior_call'
+          : ev.riverFreqCalled
+            ? 'omaha_river_frequency_prior_called'
+            : ev.lineSplit?.changed
+              ? 'omaha_turn_line_prior_changed'
+              : ev.riverMultiway?.changed
+                ? 'omaha_mw_river_people_prior_changed'
+                : ev.verdict.giveUp !== undefined && evCall
+                  ? 'omaha_hidden_give_up_priced_call'
+                  : ev.anchored?.changed
+                    ? 'omaha_people_prior_changed'
+                    : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
     return changedTo;
@@ -15401,6 +15428,9 @@ type OmahaFacingBetEvAnswer = {
   lineSplit?: { checked: boolean; multiway: boolean; shown: number; changed: boolean };
   /** omahaTurnCheckedFlopRecordIsLineCell: the bettor's checked-through record priced this turn bet */
   checkedFlopRecord?: true;
+  /** omahaTurnBetPriorIsPotTypeSplit: the re-raised pot's turn cell was read (shown: his record read; paired: the
+   *  measured paired-turn realization entered; called: it turned the served fold into a call) */
+  turnPot?: { multiway: boolean; shown: number; paired: boolean; called: boolean };
   /** omahaRiverBetPriorReadsHisFrequency: his river frequency turned the fold into the call */
   riverFreqCalled?: true;
 };
@@ -15468,6 +15498,8 @@ let omahaFacingBetEvCountMemo: {
   giveUpIndifference: boolean;
   /** omahaTurnCheckedFlopRecordIsLineCell */
   checkedFlopRecord: boolean;
+  /** omahaTurnBetPriorIsPotTypeSplit */
+  turnPotSplit: boolean;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -15709,6 +15741,13 @@ function omahaFacingBetEvCount(
     opts.omahaRiverBetPriorIsPotTypeSplit === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaTurnBetPriorIsPotTypeSplit (default off): a re-raised pot's turn bet, inside #12116's heads-up price and B's
+  // multiway price (each part acts only where its parent prices the bet)
+  const turnPotSplit =
+    opts.omahaTurnBetPriorIsPotTypeSplit === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverBetPriorReadsHisFrequency (default off): his river frequency inside #12116's heads-up river price
   const riverFreq =
     opts.omahaRiverBetPriorReadsHisFrequency === true &&
@@ -15778,6 +15817,7 @@ function omahaFacingBetEvCount(
     memo.turnLineHidden === turnLineHidden &&
     memo.giveUpIndifference === giveUpIndifference &&
     memo.checkedFlopRecord === checkedFlopRecord &&
+    memo.turnPotSplit === turnPotSplit &&
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
@@ -15920,6 +15960,60 @@ function omahaFacingBetEvCount(
     // by the bettor's own shown bets (HorseOmahaFacingBetPeoplePrior); a raise reads the people raise cell only.
     let riverFreqRead: typeof read | null = null;
     let riverLineRead: typeof read | null = null;
+    // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's turn read, used below only where it turns the
+    // served fold into a call
+    let turnPotRead: typeof read | null = null;
+    let turnPotMeta: { multiway: boolean; shown: number } | null = null;
+    const turnPotKey =
+      turnPotSplit && spot.street === 'turn' && spot.isRaise !== true
+        ? omahaTurnPotKeyOf(
+            String(gs.gameVariant ?? ''),
+            'turn',
+            false,
+            gs.actionHistory,
+            spot.bettorSeat
+          )
+        : null;
+    const turnPotOf = (multiway: boolean): void => {
+      if (!turnPotKey) return;
+      try {
+        const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
+        const variant = String(gs.gameVariant ?? '').toLowerCase();
+        const anchored = omahaPeoplePriorShare({
+          street: 'turn',
+          potFrac: spot.potFrac,
+          isRaise: false,
+          multiway,
+          paid: spot.paid,
+          winnable: spot.winnable,
+          rake: omahaFacingBetDeduction(player, gs, opts),
+          twoStreet: !spot.final && spot.bettorCanBarrelRiver !== false,
+          // his record in the learner's own key: his barrels when he made the first bet of the flop
+          record:
+            mind && bettor
+              ? omahaBetReadOwnCellOf(
+                  bettor.user_id,
+                  variant,
+                  'turn',
+                  spot.potFrac,
+                  turnPotKey.barrel
+                )
+              : null,
+          turnPot: turnPotKey,
+        });
+        if (!anchored) return;
+        turnPotRead = {
+          ...OMAHA_EV_UNKNOWN_READ,
+          pricedShare: anchored.share,
+          pricedRegions: null,
+        };
+        turnPotMeta = { multiway, shown: anchored.shown };
+        if (telemetryOn(opts)) noteFire('omaha_turn_pot_prior_read');
+      } catch {
+        turnPotRead = null;
+        turnPotMeta = null;
+      }
+    };
     let checkedFlopRecordRead = false;
     if (equilibriumAnchor && spot.callers + spot.allIns + spot.behind === 0) {
       try {
@@ -16007,6 +16101,8 @@ function omahaFacingBetEvCount(
               : {}),
           };
           equilibriumAnchored = anchored;
+          // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's heads-up turn read
+          turnPotOf(false);
           // omahaRiverBetPriorReadsHisFrequency (default off): the same price with his river frequency as the prior
           // mean of his record; used below only where it turns this read's fold into a call
           if (
@@ -16109,6 +16205,8 @@ function omahaFacingBetEvCount(
             pricedRegions: anchored.regions,
           };
           lineSplitPriced = { checked: line === 'checked', multiway, shown: anchored.shown };
+          // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's multiway turn read
+          if (multiway) turnPotOf(true);
         }
       } catch {
         lineSplitPriced = null;
@@ -16183,7 +16281,8 @@ function omahaFacingBetEvCount(
     const verdictOf = (
       s: typeof spot,
       r: typeof read,
-      withoutPeopleField = false
+      withoutPeopleField = false,
+      pairedTurnRealization?: number
     ): ReturnType<typeof omahaFacingBetEvVerdict> =>
       omahaFacingBetEvVerdict(
         s,
@@ -16193,6 +16292,7 @@ function omahaFacingBetEvCount(
         r,
         {
           rake: isTournamentMode(gs) ? 0 : omahaFacingBetDeduction(player, gs, opts),
+          ...(pairedTurnRealization !== undefined ? { pairedTurnRealization } : {}),
           riskPremium: omahaTournamentIcmPremium(player, gs, spot.paid),
           realization:
             modeTurnRealization ??
@@ -16242,6 +16342,29 @@ function omahaFacingBetEvCount(
         verdict = withFreq;
         riverFreqCalled = true;
         if (telemetryOn(opts)) noteFire('omaha_river_frequency_prior_called');
+      }
+    }
+    // omahaTurnBetPriorIsPotTypeSplit (default off): fold -> call only, with the re-raised pot's turn read and, on a
+    // paired turn, the measured check-down realization
+    let turnPotAnswer: {
+      multiway: boolean;
+      shown: number;
+      paired: boolean;
+      called: boolean;
+    } | null = null;
+    if (turnPotRead && turnPotMeta && verdict) {
+      const meta = turnPotMeta as { multiway: boolean; shown: number };
+      // the measured check-down share, offered only on a paired turn (where the verdict's paired-turn branch can act)
+      const turnBoard = (gs.communityCards ?? []).slice(0, 4);
+      const paired =
+        turnBoard.length === 4 && new Set(turnBoard.map((c) => c.rank)).size < 4
+          ? omahaTurnPotPairedRealization()
+          : null;
+      const withPot = verdictOf(spot, turnPotRead, false, paired ?? undefined);
+      const called = !verdict.call && withPot?.call === true;
+      turnPotAnswer = { ...meta, paired: paired !== null, called };
+      if (called && withPot) {
+        verdict = withPot;
       }
     }
     // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): fold -> call only
@@ -16448,6 +16571,7 @@ function omahaFacingBetEvCount(
     if (answer && lineSplitPriced)
       answer = { ...answer, lineSplit: { ...lineSplitPriced, changed: lineSplitChanged } };
     if (answer && checkedFlopRecordRead) answer = { ...answer, checkedFlopRecord: true };
+    if (answer && turnPotAnswer) answer = { ...answer, turnPot: turnPotAnswer };
     if (answer && riverFreqCalled) answer = { ...answer, riverFreqCalled: true };
   }
   omahaFacingBetEvCountMemo = {
@@ -16475,6 +16599,7 @@ function omahaFacingBetEvCount(
     turnLineHidden,
     giveUpIndifference,
     checkedFlopRecord,
+    turnPotSplit,
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,
@@ -21954,8 +22079,15 @@ export class HorseLogic {
                   )
                 : null;
             })()
+          : null,
+        // PLO-OWNER lead-12 lane value 2026-12-01 (omahaRaiseFoldIsPeopleMeasured, default off): his fold share to the
+        // raise from people's measured answers (HorseOmahaPeopleRaiseFold.ts) instead of the equilibrium share.
+        flopRaiseOn && opts.omahaRaiseFoldIsPeopleMeasured === true
+          ? { heroActsLast: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []) }
           : null
       );
+      if (flopRaiseOn && opts.omahaRaiseFoldIsPeopleMeasured === true && flopRaise.verdict && tele)
+        noteFire('omaha_raise_fold_people_measured_flop');
       if (flopRaise.changed && tele) {
         if (flopRaise.changed === 'resized') {
           noteFire('omaha_flop_raise_priced_resized');

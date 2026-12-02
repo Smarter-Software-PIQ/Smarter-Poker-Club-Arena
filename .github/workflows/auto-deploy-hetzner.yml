@@ -944,6 +944,119 @@ jobs:
             exit "$([ "$POSTURE_RC" -ne 0 ] && echo "$POSTURE_RC" || echo 1)"
           fi
 
+      - name: Pre-freeze offline container boot smoke on ca-engine
+        id: offline_boot_smoke
+        if: steps.prepare.outputs.superseded_by == ''
+        env:
+          PREPARED_IMAGE: ${{ needs.preflight.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          SMOKE_REMAINING=$((RELEASE_DISPATCH_DEADLINE_EPOCH - $(date +%s)))
+          [ "$SMOKE_REMAINING" -gt 5 ] \
+            || { echo '::error::offline container boot smoke exhausted the absolute deploy budget'; exit 70; }
+          SMOKE_TIMEOUT=$((SMOKE_REMAINING - 5))
+          [ "$SMOKE_TIMEOUT" -le 45 ] || SMOKE_TIMEOUT=45
+          read -r -d '' SMOKE_JS <<'NODE' || true
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const cp = require('node:child_process');
+          const { createRequire } = require('node:module');
+          const appDir = process.env.SMOKE_APP_DIR || '/app';
+          const pkgPath = path.join(appDir, 'package.json');
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+            throw new Error('package.json did not parse as a JSON object');
+          }
+          const entry = path.join(appDir, 'dist', 'index.js');
+          const st = fs.statSync(entry);
+          if (!st.isFile() || st.size <= 0) {
+            throw new Error('compiled dist/index.js missing or empty');
+          }
+          cp.execFileSync(process.execPath, ['--check', entry], { stdio: 'pipe' });
+          const req = createRequire(pkgPath);
+          const candidates = [
+            path.join(appDir, 'native', 'build', 'public_hist215_wtl.node'),
+            path.join(appDir, 'native', 'legacy-census', 'legacy-census.node'),
+          ];
+          const addonsLoaded = [];
+          for (const addon of candidates) {
+            if (!fs.existsSync(addon)) {
+              throw new Error(`required native addon missing: ${addon}`);
+            }
+            const loaded = req(addon);
+            if (!loaded || typeof loaded !== 'object') {
+              throw new Error(`native addon returned invalid exports: ${addon}`);
+            }
+            addonsLoaded.push(path.basename(addon));
+          }
+          console.log(JSON.stringify({
+            ok: true,
+            node: process.version,
+            platform: process.platform,
+            arch: process.arch,
+            abi: process.versions.modules,
+            entrypoint: entry,
+            entrypointBytes: st.size,
+            addonsLoaded,
+          }));
+          NODE
+          SMOKE_JS_B64="$(printf '%s' "$SMOKE_JS" | base64 -w 0)"
+          [[ "$SMOKE_JS_B64" =~ ^[A-Za-z0-9+/]*={0,2}$ ]]
+          SMOKE_OUT="$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.json"
+          SMOKE_ERR="$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.err"
+          set +e
+          timeout --signal=TERM --kill-after=5s "${SMOKE_TIMEOUT}s" \
+            "$HSSH" "RUN_KEY='$RUN_KEY' PREPARED_IMAGE='$PREPARED_IMAGE' SMOKE_JS_B64='$SMOKE_JS_B64' bash -se" <<'REMOTE' > "$SMOKE_OUT" 2> "$SMOKE_ERR"
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] \
+            || { echo 'offline boot smoke missing valid run key' >&2; exit 1; }
+          STAGE="/var/lib/club-arena/control-staging/$RUN_KEY"
+          PREPARED_IMAGE_REF="$PREPARED_IMAGE"
+          if [ -r "$STAGE/prepared-image" ]; then
+            PREPARED_IMAGE_REF="$(sed -n '3p' "$STAGE/prepared-image" || echo "$PREPARED_IMAGE")"
+          fi
+          [[ "$PREPARED_IMAGE_REF" =~ ^sha256:[0-9a-f]{64}$ ]] \
+            || { echo 'offline boot smoke missing immutable prepared image digest' >&2; exit 1; }
+          SMOKE_CODE="$(printf '%s' "$SMOKE_JS_B64" | base64 -d)"
+          trap 'docker rm -f "club-arena-boot-smoke-$RUN_KEY" >/dev/null 2>&1 || true' EXIT
+          trap 'exit 143' HUP TERM
+          timeout --signal=TERM --kill-after=5s 30s \
+            docker run --rm --name "club-arena-boot-smoke-$RUN_KEY" --network=none --read-only --memory=512m --pids-limit=128 \
+            -e NODE_OPTIONS=--max-old-space-size=256 \
+            -e UV_THREADPOOL_SIZE=2 \
+            --entrypoint node "$PREPARED_IMAGE_REF" -e "$SMOKE_CODE"
+          REMOTE
+          SMOKE_RC=$?
+          set -e
+          cat "$SMOKE_OUT" || true
+          [ ! -s "$SMOKE_ERR" ] || cat "$SMOKE_ERR" >&2
+          SMOKE_OK=false
+          if [ "$SMOKE_RC" -eq 0 ] && [ -s "$SMOKE_OUT" ] && jq -e '.ok == true' "$SMOKE_OUT" >/dev/null 2>&1; then
+            SMOKE_OK=true
+          fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo '### Pre-Freeze Offline Container Boot Smoke (Read-Only)'
+              echo ''
+              if [ "$SMOKE_OK" = true ]; then
+                jq -r '
+                  "- **Verdict:** `PASS`",
+                  "- **Runtime:** `" + (.node // "unknown") + "` (`" + (.platform // "?") + "/" + (.arch // "?") + "`, ABI `" + ((.abi // "?")|tostring) + "`)",
+                  "- **Entrypoint:** `" + (.entrypoint // "unknown") + "` (`" + ((.entrypointBytes // 0)|tostring) + "` bytes, `--check` OK)",
+                  "- **Native addons loaded:** `" + (if ((.addonsLoaded // [])|length) > 0 then (.addonsLoaded | join(", ")) else "none present" end) + "`"
+                ' "$SMOKE_OUT"
+              else
+                echo "- **Verdict:** \`FAIL (exit ${SMOKE_RC})\`"
+                echo '- **Action:** Refused before activation floor / maintenance announcement.'
+              fi
+              echo ''
+            } >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          if [ "$SMOKE_OK" != true ]; then
+            echo "::error title=Offline Container Boot Smoke Refused::Staged image failed read-only offline boot smoke on ca-engine (exit $SMOKE_RC); refusing cutover before freeze notice."
+            exit "$([ "$SMOKE_RC" -ne 0 ] && echo "$SMOKE_RC" || echo 1)"
+          fi
+
       - name: Capture pre-cutover /health baseline snapshot
         id: pre_cutover_health
         if: steps.prepare.outputs.superseded_by == ''
@@ -1395,6 +1508,62 @@ jobs:
           receipt="$(timeout 8s "$HSSH" "cat /var/lib/club-arena/engine-release-results/$RUN_KEY.json" | jq -ce --arg run "$RUN_KEY" --arg sha "$SHA" 'select(.runId==$run and .sha==$sha and .result=="sealed") | {runId,sha,result,instanceId,startedAt,completionRuntime:{instanceId:.completionRuntime.instanceId}}')"
           echo "receipt=$receipt" >> "$GITHUB_OUTPUT"
 
+      - name: Surface freeze-drain histogram in job summary
+        id: freeze_drain_summary
+        if: always() && steps.release.outcome != 'skipped'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
+          HIST_LINE=''
+          LOG_FILE="${RUNNER_TEMP:-}/engine-release-${RUN_KEY:-}.log"
+          if [ -r "$LOG_FILE" ]; then
+            HIST_LINE="$(grep '\[engine-release-transaction\] freezeDrainHistogram: ' "$LOG_FILE" 2>/dev/null | tail -1 || true)"
+          fi
+          if [ -z "$HIST_LINE" ] && [ -n "${HSSH:-}" ] && [ -x "$HSSH" ] && [[ "${RUN_KEY:-}" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]; then
+            HIST_LINE="$(timeout --signal=TERM --kill-after=2s 10s "$HSSH" "journalctl -u 'club-arena-engine-release-v1@$RUN_KEY.service' --no-pager -o cat -n 400 2>/dev/null | grep '\\[engine-release-transaction\\] freezeDrainHistogram: ' | tail -1 || true" 2>/dev/null || true)"
+          fi
+          [ -n "$HIST_LINE" ] || exit 0
+          SUMMARY_LINE="$(python3 -B - "$HIST_LINE" <<'PY' 2>/dev/null || true
+          import json, sys
+          raw = sys.argv[1].strip()
+          marker = "freezeDrainHistogram: "
+          idx = raw.find(marker)
+          if idx < 0:
+              raise SystemExit(0)
+          try:
+              data = json.loads(raw[idx + len(marker):])
+          except Exception:
+              raise SystemExit(0)
+          if not isinstance(data, dict):
+              raise SystemExit(0)
+          top = data.get("topSlowest") if isinstance(data.get("topSlowest"), list) else []
+          top_durs = sorted(
+              int(r["drainSeconds"]) for r in top
+              if isinstance(r, dict) and isinstance(r.get("drainSeconds"), (int, float)) and not isinstance(r.get("drainSeconds"), bool)
+          )
+          def pick_num(key, fallback):
+              v = data.get(key)
+              if isinstance(v, (int, float)) and not isinstance(v, bool):
+                  return int(v)
+              return fallback
+          def pct(arr, p):
+              if not arr:
+                  return 0
+              return arr[max(0, min(len(arr) - 1, (len(arr) * p + 99) // 100 - 1))]
+          samples = pick_num("totalTablesTracked", len(top_durs))
+          p50 = pick_num("p50DrainSeconds", pct(top_durs, 50))
+          p95 = pick_num("p95DrainSeconds", pct(top_durs, 95))
+          max_s = pick_num("maxDrainSeconds", top_durs[-1] if top_durs else pick_num("totalDrainSeconds", 0))
+          blockers = pick_num("remainingBlockers", sum(1 for r in top if isinstance(r, dict) and r.get("drained") is False))
+          suffix = " (timed out)" if data.get("timedOut") is True else ""
+          print(f"- **Freeze-Drain Histogram:** p50=`{p50}s`, p95=`{p95}s`, max=`{max_s}s`, samples=`{samples}`, remaining blockers=`{blockers}`{suffix}")
+          PY
+          )"
+          if [ -n "$SUMMARY_LINE" ]; then
+            printf '\n%s\n' "$SUMMARY_LINE" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
       - name: Remove exact staging and ephemeral SSH material
         if: always()
         env:
@@ -1407,6 +1576,8 @@ jobs:
               "$RUNNER_TEMP/engine-release-$RUN_KEY.log" \
               "$RUNNER_TEMP/engine-public-health-$RUN_KEY.json" \
               "$RUNNER_TEMP/host-posture-$RUN_KEY.json" \
+              "$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.json" \
+              "$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.err" \
               "$RUNNER_TEMP/pre-cutover-health-$RUN_KEY.json" \
               "$RUNNER_TEMP/post-cutover-health-$RUN_KEY.json" \
               "$RUNNER_TEMP/canary-$RUN_KEY.json" \
@@ -1461,6 +1632,7 @@ jobs:
             stage=${{ steps.stage.outcome }}
             prepare=${{ steps.prepare.outcome }}
             host_posture=${{ steps.host_posture.outcome }}
+            offline_boot_smoke=${{ steps.offline_boot_smoke.outcome }}
             floor=${{ steps.floor.outcome }}
             release=${{ steps.release.outcome }}
             verify=${{ steps.verify.outcome }}

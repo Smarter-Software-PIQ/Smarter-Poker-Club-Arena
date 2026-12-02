@@ -5137,6 +5137,7 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
           { omahaRiverBluffIsPricedOnPeopleFolds: true },
         ],
         ['omaha_flop_turn_bluff_is_line_priced', { omahaFlopTurnBluffIsLinePriced: true }],
+        ['omaha_raise_fold_is_people_measured', { omahaRaiseFoldIsPeopleMeasured: true }],
       ] as const
     ).map(([name, on]) => ({
       name: `${variant}_${name}`,
@@ -5344,6 +5345,27 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaFacingBetPriorIsPeopleMeasured: true,
       omahaPeoplePriorCountsHiddenBets: true,
       omahaHiddenBetsArePricedAsGiveUps: true,
+    },
+  })),
+  // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN (default OFF, PLO4/PLO5 cash): a re-raised pot's turn bet priced on
+  // people's re-raised-pot turn bets of the bettor's flop line; fold -> call only.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_bet_prior_is_pot_type_split`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnFacingBetPriorIsLineSplit: true,
+      omahaTurnBetPriorIsPotTypeSplit: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnFacingBetPriorIsLineSplit: true,
     },
   })),
   // 2026-11-29 PLO-OWNER lead-11 lane TURN (default OFF, PLO4/PLO5 cash): the heads-up checked-flop turn bettor's own

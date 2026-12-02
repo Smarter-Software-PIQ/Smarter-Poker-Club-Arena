@@ -295,6 +295,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaBareOverpairContinuationIsPeoplePriced: FACING_BET_EV,
   omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
+  omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
@@ -393,6 +394,16 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
       "his card-removed fold share in the priced river rules: his own record -> people's population -> equilibrium",
     price:
       'no bluff is drawn by a random number: a river bluff is made only where a priced rule beats the check by more than its error',
+  },
+  omahaRaiseFoldIsPeopleMeasured: {
+    kind: 'priced',
+    range: "no new range: each raise price keeps the bettor's range it already reads",
+    equity:
+      "the Horse's equity against the part of his range that continues, as each raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where the price reads one -> PEOPLE's measured answers to postflop raises by street, heads-up or multiway, pot type, size over the pot raise and position (HorseOmahaPeopleRaiseFold.data.ts, people only) -> the equilibrium share",
+    price:
+      'the flop raise price, the turn/river raise price and the sampled raise price, each on that fold share',
   },
   omahaFlopTurnBluffIsLinePriced: {
     kind: 'priced',
@@ -1081,6 +1092,12 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_give_up_indifference_call: FACING_BET_EV,
   omaha_turn_checked_flop_record_read: FACING_BET_EV,
   omaha_turn_checked_flop_record_call: FACING_BET_EV,
+  omaha_turn_pot_prior_read: FACING_BET_EV,
+  omaha_turn_pot_prior_priced: FACING_BET_EV,
+  omaha_turn_pot_prior_multiway: FACING_BET_EV,
+  omaha_turn_pot_prior_record_read: FACING_BET_EV,
+  omaha_turn_pot_paired_realization_read: FACING_BET_EV,
+  omaha_turn_pot_prior_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
@@ -1168,6 +1185,33 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     realization: "the street verdict's own realization",
     price:
       'the call where the verdict calls at the narrow side of the measurement (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
+  omaha_raise_fold_people_measured_flop: {
+    kind: 'priced',
+    range: "no new range: the heads-up flop raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the heads-up flop raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the heads-up flop raise price on that fold share',
+  },
+  omaha_raise_fold_people_measured_turn_river: {
+    kind: 'priced',
+    range: "no new range: the turn/river raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the turn/river raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the turn/river raise price on that fold share',
+  },
+  omaha_raise_fold_people_measured_sampled: {
+    kind: 'priced',
+    range: "no new range: the sampled flop/turn raise price keeps the bettor's range it reads",
+    equity:
+      "the Horse's equity against the continuing part of his range, as the sampled flop/turn raise price computes it",
+    realization:
+      "his fold share to each raise: his own fold-to-raise record where read -> PEOPLE's measured answers to postflop raises for the raise's cell -> the equilibrium share (omahaRaiseFoldIsPeopleMeasured)",
+    price: 'the sampled flop/turn raise price on that fold share',
   },
   omaha_bluff_roll_priced_scare_blocker_plan: {
     kind: 'priced',
