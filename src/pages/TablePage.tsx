@@ -20701,7 +20701,9 @@ function LiveTablePage({
         const handNo = Number(d?.hand_number ?? 0);
         if (handNo > 0 && lastSettlementNoticeHandRef.current === handNo) break;
         if (handNo > 0) lastSettlementNoticeHandRef.current = handNo;
-        toast.info('Hand Settlement Is Being Verified. Your Chips Are Protected.');
+        toast.info(
+          `Hand Settlement Is Being Verified. Your ${seatUnits(tableStateRef.current.arenaAsset)} Are Protected.`
+        );
         break;
       }
 

@@ -300,17 +300,6 @@
   text-transform: none;
 }
 
-.sc__pill--interactive {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  font: inherit;
-  z-index: 2;
-  -webkit-tap-highlight-color: transparent;
-}
-
 /* ── THE X (Dan 2026-09-23) ───────────────────────────────────────────────
    A lit glyph in the head's clear top-right glass, in each family's measured
    `close` zone (SpadeConsole.tsx). No box, no rim, no fill: the control is a
@@ -998,4 +987,16 @@ input.sc-check__box:disabled {
 }
 .sc.sc--sd.sc--sd > .sc__body .rules-modal__tabs {
   gap: 4px;
+}
+
+/* Interactive header pill (Muted / Sound On). Kept last in this sheet. */
+.sc__pill--interactive {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+  z-index: 2;
+  -webkit-tap-highlight-color: transparent;
 }
