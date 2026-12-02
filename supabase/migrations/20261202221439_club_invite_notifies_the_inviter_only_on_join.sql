@@ -164,6 +164,28 @@ BEGIN
   );
 END $$;
 
+-- Runs the new body once and undoes it. The change here is a removal, so the
+-- probe proves the body still executes: a signed-in caller with a code no link
+-- holds is answered invalid_code before anything is written.
+-- @probe-for: public.fn_club_invite_claim
+DO $probe$
+DECLARE
+  v_code text := 'ZZZZZZZ';
+  v_out  jsonb;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.club_invite_links WHERE code = v_code) THEN
+    PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', current_setting('request.jwt.claim.sub'))::text, true);
+    v_out := public.fn_club_invite_claim(v_code, NULL, NULL);
+    IF v_out->>'code' IS DISTINCT FROM 'invalid_code' THEN
+      RAISE EXCEPTION 'fn_club_invite_claim probe: expected invalid_code, got %', v_out;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.fn_club_invite_mark_verified(p_user_id uuid)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER
@@ -216,6 +238,18 @@ BEGIN
   RETURN v_count;
 END $$;
 
+-- An account that does not exist verifies nothing: the body runs and returns 0.
+-- @probe-for: public.fn_club_invite_mark_verified
+DO $probe$
+BEGIN
+  IF public.fn_club_invite_mark_verified(gen_random_uuid()) <> 0 THEN
+    RAISE EXCEPTION 'fn_club_invite_mark_verified probe: an unknown account verified an invite';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE OR REPLACE FUNCTION public.fn_club_invite_notify(
   p_user_id uuid, p_type text, p_title text, p_message text, p_action_url text, p_data jsonb
 ) RETURNS void
@@ -245,6 +279,22 @@ EXCEPTION WHEN OTHERS THEN
   -- A notification is never allowed to undo a signup, a verification or a join.
   RAISE WARNING 'fn_club_invite_notify(%) failed: %', p_type, SQLERRM;
 END $$;
+
+-- Reaches the changed code: both retired types are refused and write no row.
+-- @probe-for: public.fn_club_invite_notify
+DO $probe$
+DECLARE
+  v_user uuid := gen_random_uuid();
+BEGIN
+  PERFORM public.fn_club_invite_notify(v_user, 'club_invite_signup', 'x', 'x', '/x', '{}'::jsonb);
+  PERFORM public.fn_club_invite_notify(v_user, 'club_invite_verified', 'x', 'x', '/x', '{}'::jsonb);
+  IF EXISTS (SELECT 1 FROM public.notifications WHERE user_id = v_user) THEN
+    RAISE EXCEPTION 'fn_club_invite_notify probe: a retired invite notice was written';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- Grants restated exactly as installed (CREATE OR REPLACE keeps them; this is
 -- for a rebuild and for the DEFINER authorization gate). A player claims for
