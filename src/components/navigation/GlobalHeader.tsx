@@ -4,7 +4,15 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from 'react';
+import {
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useCallback,
+  Suspense,
+  type CSSProperties,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { MEDIA_BASE } from '../../utils/mediaBase';
 import { sizedStorageUrl } from '../../utils/avatarGenerator';
@@ -36,12 +44,32 @@ const APPROVED_HEADER_ASSET = `${BASE}images/global-header/`;
 const DEFAULT_AVATAR = `${BASE}default-avatar.png`;
 
 // Immutable November 29, 2026 leather & chrome header assets (exact parity with
-// World Hub ApprovedHeaderSurface / approvedHeaderSkin.js).
+// World Hub ApprovedHeaderSurface / approvedHeaderSkin.js). Wired through
+// MEDIA_BASE CSS custom properties so web sub-path, native root, R2 CDN
+// offload, and esbuild browser fixtures all resolve identically.
+const APPROVED_HEADER_ASSETS = {
+  leatherAvif: `${APPROVED_HEADER_ASSET}quilted-leather.810f7aa62d.avif`,
+  leatherWebp: `${APPROVED_HEADER_ASSET}quilted-leather.370c7d78b5.webp`,
+  leftAvif: `${APPROVED_HEADER_ASSET}left-controls-atlas.47901110d3.avif`,
+  leftWebp: `${APPROVED_HEADER_ASSET}left-controls-atlas.5e029390d4.webp`,
+  rightAvif: `${APPROVED_HEADER_ASSET}right-icons-atlas.a496f231f1.avif`,
+  rightWebp: `${APPROVED_HEADER_ASSET}right-icons-atlas.636628fb65.webp`,
+} as const;
+
 const APPROVED_HEADER_PRELOADS = [
-  `${APPROVED_HEADER_ASSET}quilted-leather.810f7aa62d.avif`,
-  `${APPROVED_HEADER_ASSET}left-controls-atlas.47901110d3.avif`,
-  `${APPROVED_HEADER_ASSET}right-icons-atlas.a496f231f1.avif`,
+  APPROVED_HEADER_ASSETS.leatherAvif,
+  APPROVED_HEADER_ASSETS.leftAvif,
+  APPROVED_HEADER_ASSETS.rightAvif,
 ] as const;
+
+const HEADER_FRAME_ASSET_VARS = {
+  '--ca-header-leather-webp': `url("${APPROVED_HEADER_ASSETS.leatherWebp}")`,
+  '--ca-header-leather-image': `image-set(url("${APPROVED_HEADER_ASSETS.leatherAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.leatherWebp}") type("image/webp"))`,
+  '--ca-header-left-webp': `url("${APPROVED_HEADER_ASSETS.leftWebp}")`,
+  '--ca-header-left-image': `image-set(url("${APPROVED_HEADER_ASSETS.leftAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.leftWebp}") type("image/webp"))`,
+  '--ca-header-right-webp': `url("${APPROVED_HEADER_ASSETS.rightWebp}")`,
+  '--ca-header-right-image': `image-set(url("${APPROVED_HEADER_ASSETS.rightAvif}") type("image/avif"), url("${APPROVED_HEADER_ASSETS.rightWebp}") type("image/webp"))`,
+} as CSSProperties;
 
 /*
  * Dan 2026-08-19: "the club arena needs a back button and hub button inside the
@@ -400,7 +428,11 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
             controls and the wordmark on one row at every viewport width with
             no icon captions, a single 1px chrome avatar rim, and conditional
             VIP (5-slot) vs standard (4-slot) right actions. */}
-        <div className={styles.frame} data-membership={isVipActive ? 'vip' : 'standard'}>
+        <div
+          className={styles.frame}
+          style={HEADER_FRAME_ASSET_VARS}
+          data-membership={isVipActive ? 'vip' : 'standard'}
+        >
           <div className={styles.headerLeft}>
             <button
               type="button"

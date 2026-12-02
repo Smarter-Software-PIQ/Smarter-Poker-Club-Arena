@@ -83,7 +83,7 @@
   border: 3px solid transparent;
   border-radius: clamp(14px, 2vw, 30px);
   background:
-    url('/images/global-header/quilted-leather.370c7d78b5.webp') center / 360px 360px padding-box,
+    var(--ca-header-leather-webp) center / 360px 360px padding-box,
     linear-gradient(
         180deg,
         #fff 0%,
@@ -100,24 +100,26 @@
     inset 0 0 0 1px #13181b,
     inset 0 0 0 3px #6a6e70,
     inset 0 0 0 4px #000;
-  background-image:
-    image-set(
-      url('/images/global-header/quilted-leather.810f7aa62d.avif') type('image/avif'),
-      url('/images/global-header/quilted-leather.370c7d78b5.webp') type('image/webp')
-    ),
-    linear-gradient(
-      180deg,
-      #fff 0%,
-      #8c9195 8%,
-      #202427 18%,
-      #dce0e3 32%,
-      #3b4043 52%,
-      #fff 82%,
-      #6c7479 91%,
-      #e0e4e7 100%
-    );
   color: #fff;
   line-height: 1;
+}
+
+@supports (background-image: image-set(url('data:,') type('image/avif'))) {
+  .frame {
+    background-image:
+      var(--ca-header-leather-image),
+      linear-gradient(
+        180deg,
+        #fff 0%,
+        #8c9195 8%,
+        #202427 18%,
+        #dce0e3 32%,
+        #3b4043 52%,
+        #fff 82%,
+        #6c7479 91%,
+        #e0e4e7 100%
+      );
+  }
 }
 
 .frame[data-membership='vip'] {
@@ -251,20 +253,26 @@
   opacity: 0.76;
 }
 
-/* Left navigation & center wordmark sprite atlas (left-controls-atlas). */
+/* Left navigation & center wordmark sprite atlas (left-controls-atlas).
+   Asset URLs arrive from GlobalHeader.tsx via MEDIA_BASE CSS custom properties
+   so web, native, R2 CDN offload, and esbuild browser fixtures all resolve
+   without hardcoded root CSS url() references. */
 .navArt,
 .brandArt {
   display: block;
   width: 100%;
   height: auto;
   background-repeat: no-repeat;
-  background-image: url('/images/global-header/left-controls-atlas.5e029390d4.webp');
-  background-image: image-set(
-    url('/images/global-header/left-controls-atlas.47901110d3.avif') type('image/avif'),
-    url('/images/global-header/left-controls-atlas.5e029390d4.webp') type('image/webp')
-  );
+  background-image: var(--ca-header-left-webp);
   pointer-events: none;
   user-select: none;
+}
+
+@supports (background-image: image-set(url('data:,') type('image/avif'))) {
+  .navArt,
+  .brandArt {
+    background-image: var(--ca-header-left-image);
+  }
 }
 
 .navArtMenu {
@@ -303,14 +311,16 @@
   max-width: 112px;
   aspect-ratio: 1;
   background-repeat: no-repeat;
-  background-image: url('/images/global-header/right-icons-atlas.636628fb65.webp');
-  background-image: image-set(
-    url('/images/global-header/right-icons-atlas.a496f231f1.avif') type('image/avif'),
-    url('/images/global-header/right-icons-atlas.636628fb65.webp') type('image/webp')
-  );
+  background-image: var(--ca-header-right-webp);
   background-size: 266.666667% 266.666667%;
   pointer-events: none;
   user-select: none;
+}
+
+@supports (background-image: image-set(url('data:,') type('image/avif'))) {
+  .actionIcon {
+    background-image: var(--ca-header-right-image);
+  }
 }
 
 .actionIconWallet {

@@ -136,12 +136,22 @@ describe('LAW: Club Arena global header uses the approved Nov 29 leather & chrom
     expect(TSX).toContain('data-header-skin="leather-chrome-20261129"');
     expect(TSX).toContain("data-membership={isVipActive ? 'vip' : 'standard'}");
     expect(TSX.match(/<img\b/g)).toHaveLength(1);
-    expect(CSS).toContain('quilted-leather.810f7aa62d.avif');
-    expect(CSS).toContain('quilted-leather.370c7d78b5.webp');
-    expect(CSS).toContain('left-controls-atlas.47901110d3.avif');
-    expect(CSS).toContain('left-controls-atlas.5e029390d4.webp');
-    expect(CSS).toContain('right-icons-atlas.a496f231f1.avif');
-    expect(CSS).toContain('right-icons-atlas.636628fb65.webp');
+    expect(TSX).toContain('quilted-leather.810f7aa62d.avif');
+    expect(TSX).toContain('quilted-leather.370c7d78b5.webp');
+    expect(TSX).toContain('left-controls-atlas.47901110d3.avif');
+    expect(TSX).toContain('left-controls-atlas.5e029390d4.webp');
+    expect(TSX).toContain('right-icons-atlas.a496f231f1.avif');
+    expect(TSX).toContain('right-icons-atlas.636628fb65.webp');
+    // Asset URLs must flow via MEDIA_BASE CSS custom properties (never bare
+    // url('/images/global-header/...') in CSS) so esbuild browser fixtures,
+    // native root builds, and R2 VITE_MEDIA_BASE all resolve cleanly.
+    expect(CSS).not.toMatch(/url\(\s*['"]?\/images\/global-header\//);
+    expect(CSS).toContain('var(--ca-header-leather-webp)');
+    expect(CSS).toContain('var(--ca-header-leather-image)');
+    expect(CSS).toContain('var(--ca-header-left-webp)');
+    expect(CSS).toContain('var(--ca-header-left-image)');
+    expect(CSS).toContain('var(--ca-header-right-webp)');
+    expect(CSS).toContain('var(--ca-header-right-image)');
   });
 
   it('keeps single-row responsive CSS Grid geometry, centered brand shine, and conditional VIP action count', () => {

@@ -66,8 +66,12 @@ describe('Phase 6 Club Entry visual and performance contracts', () => {
       const bytes = readFileSync(fullPath);
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(sha);
       expect(bytes.length).toBeLessThanOrEqual(64 * 1024);
-      expect(headerCss).toContain(rel.replace(/^public\//, ''));
+      expect(header).toContain(rel.replace(/^public\/images\/global-header\//, ''));
     }
+    expect(headerCss).toContain('var(--ca-header-leather-webp)');
+    expect(headerCss).toContain('var(--ca-header-left-webp)');
+    expect(headerCss).toContain('var(--ca-header-right-webp)');
+    expect(headerCss).not.toMatch(/url\(\s*['"]?\/images\/global-header\//);
     expect(read('scripts/optimize-dist-media.mjs')).toContain(
       "{ prefix: 'images/global-header/', maxDim: 0 }"
     );

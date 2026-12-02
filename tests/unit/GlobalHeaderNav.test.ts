@@ -131,14 +131,21 @@ describe('no handler is left wired to nothing', () => {
 
 describe('approved Nov 29 leather & chrome assets and optimizer protection', () => {
   it.each(Object.entries(CANONICAL_ASSETS))(
-    '%s exists, matches World Hub SHA-256, and is referenced by GlobalHeader.module.css',
+    '%s exists, matches World Hub SHA-256, and is wired through MEDIA_BASE in GlobalHeader.tsx',
     (file, expectedHash) => {
       const rel = `../../public/images/global-header/${file}`;
       expect(exists(rel), `missing public/images/global-header/${file}`).toBe(true);
       expect(createHash('sha256').update(readBytes(rel)).digest('hex')).toBe(expectedHash);
-      expect(CSS_CODE).toContain(`/images/global-header/${file}`);
+      expect(TSX_CODE).toContain(`\${APPROVED_HEADER_ASSET}${file}`);
     }
   );
+
+  it('wires header atlas URLs via CSS custom properties instead of bare root CSS url() literals', () => {
+    expect(CSS_CODE).not.toMatch(/url\(\s*['"]?\/images\/global-header\//);
+    expect(CSS_CODE).toContain('var(--ca-header-leather-webp)');
+    expect(CSS_CODE).toContain('var(--ca-header-left-webp)');
+    expect(CSS_CODE).toContain('var(--ca-header-right-webp)');
+  });
 
   it('keeps images/global-header/ locked against lossy post-build re-encoding', () => {
     expect(OPTIMIZER).toContain("{ prefix: 'images/global-header/', maxDim: 0 }");

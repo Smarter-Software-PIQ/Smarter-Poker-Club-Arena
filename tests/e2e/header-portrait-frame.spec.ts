@@ -40,13 +40,15 @@ const leftAvif = `data:image/avif;base64,${readB64('public/images/global-header/
 const rightWebp = `data:image/webp;base64,${readB64('public/images/global-header/right-icons-atlas.636628fb65.webp')}`;
 const rightAvif = `data:image/avif;base64,${readB64('public/images/global-header/right-icons-atlas.a496f231f1.avif')}`;
 
-const css = rawCss
-  .replaceAll('/images/global-header/quilted-leather.370c7d78b5.webp', leatherWebp)
-  .replaceAll('/images/global-header/quilted-leather.810f7aa62d.avif', leatherAvif)
-  .replaceAll('/images/global-header/left-controls-atlas.5e029390d4.webp', leftWebp)
-  .replaceAll('/images/global-header/left-controls-atlas.47901110d3.avif', leftAvif)
-  .replaceAll('/images/global-header/right-icons-atlas.636628fb65.webp', rightWebp)
-  .replaceAll('/images/global-header/right-icons-atlas.a496f231f1.avif', rightAvif);
+const css = rawCss;
+const frameVars = [
+  `--ca-header-leather-webp: url('${leatherWebp}')`,
+  `--ca-header-leather-image: image-set(url('${leatherAvif}') type('image/avif'), url('${leatherWebp}') type('image/webp'))`,
+  `--ca-header-left-webp: url('${leftWebp}')`,
+  `--ca-header-left-image: image-set(url('${leftAvif}') type('image/avif'), url('${leftWebp}') type('image/webp'))`,
+  `--ca-header-right-webp: url('${rightWebp}')`,
+  `--ca-header-right-image: image-set(url('${rightAvif}') type('image/avif'), url('${rightWebp}') type('image/webp'))`,
+].join('; ');
 
 // Non-square 360x378 pure red stand-in portrait to also prove PR #3472's
 // square aspect-ratio: 1 lock overrides natural aspect ratios cleanly.
@@ -64,7 +66,7 @@ function buildHtml(isVip: boolean) {
   </head>
   <body>
     <header class="header" data-artwork="approved-global-header" data-header-skin="leather-chrome-20261129">
-      <div class="frame" data-membership="${isVip ? 'vip' : 'standard'}">
+      <div class="frame" style="${frameVars}" data-membership="${isVip ? 'vip' : 'standard'}">
         <div class="headerLeft">
           <button type="button" class="artButton" data-menu-symbol="hamburger" aria-label="Open Menu">
             <span class="navArt navArtMenu" aria-hidden="true"></span>
