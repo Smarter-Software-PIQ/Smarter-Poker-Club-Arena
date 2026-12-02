@@ -6,13 +6,13 @@ CREATE TABLE public.profiles(id uuid PRIMARY KEY, is_vip boolean DEFAULT false, 
 CREATE TABLE public.diamond_transactions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, type text NOT NULL, amount integer NOT NULL, balance_after integer, description text, reference_id text, created_at timestamptz DEFAULT now(), transaction_type text, source text, metadata jsonb, counterparty text, issuance_class text);
 CREATE TABLE public.vip_diamond_purchase_requests(reference_id text PRIMARY KEY, user_id uuid NOT NULL, request_hash text NOT NULL, response jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
 -- F: the fixture. Admin mint 2,009, VIP Monthly for 2,000, unspent 9 burned.
--- Relative to now() like P and X below so the 30-day VIP fixture does not
--- expire on 2026-12-02T08:17:15Z and break Accounting shard 2.
+-- Keep timestamps relative to now() (just like P and X below) so this fixture
+-- never expires 30 days after authoring (hardcoded 2026-12-02T08:17:15Z expired).
 INSERT INTO public.profiles VALUES ('f0000000-0000-4000-8000-000000000001', true, 'monthly', now() + interval '20 days', 0, now());
 INSERT INTO public.diamond_transactions(user_id,type,amount,balance_after,reference_id,created_at,transaction_type,source,counterparty,issuance_class) VALUES
- ('f0000000-0000-4000-8000-000000000001','earn',2009,2009,'mint-f',now() - interval '10 days' - interval '1 minute','mint','the_mint','issuance','admin'),
+ ('f0000000-0000-4000-8000-000000000001','earn',2009,2009,'mint-f',now() - interval '10 days 1 minute','mint','the_mint','issuance','admin'),
  ('f0000000-0000-4000-8000-000000000001','vip_membership',-2000,9,'vip-f',now() - interval '10 days','vip_membership',NULL,'revenue:vip_membership','spend'),
- ('f0000000-0000-4000-8000-000000000001','spend',-9,0,'burn-f',now() - interval '10 days' + interval '70 minutes','burn','the_mint','retired','admin');
+ ('f0000000-0000-4000-8000-000000000001','spend',-9,0,'burn-f',now() - interval '9 days 23 hours','burn','the_mint','retired','admin');
 INSERT INTO public.vip_diamond_purchase_requests VALUES ('vip-f','f0000000-0000-4000-8000-000000000001','h',jsonb_build_object('tier','monthly','is_vip',true,'success',true,'expires_at',now() + interval '20 days'),now() - interval '10 days');
 UPDATE public.profiles SET vip_expires_at = (SELECT (response->>'expires_at')::timestamptz FROM public.vip_diamond_purchase_requests WHERE reference_id='vip-f') WHERE id='f0000000-0000-4000-8000-000000000001';
 -- P: a real player who bought diamonds and then VIP. Never voidable here.
