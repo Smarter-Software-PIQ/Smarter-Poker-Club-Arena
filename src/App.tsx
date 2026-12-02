@@ -8,13 +8,13 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
  * Root application with routing, auth guards, and global providers
  */
 
-import { Suspense, lazy, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
 // LIGHTNING PHASE 8: lazy, so the Lightning component tree stays out of the
 // entry chunk every player downloads before first paint (entry-chunk gate).
-const LightningSessionSummaryHost = lazy(() =>
+const LightningSessionSummaryHost = lazyWithRetry(() =>
   import('./components/lightning/LightningSessionSummary').then((m) => ({
     default: m.LightningSessionSummaryHost,
   }))
@@ -2445,17 +2445,17 @@ function FullApp() {
                 <Route
                   path="dev/club-ui"
                   element={
-                    clubButtonsPreviewEnabled ? (
-                      <PageErrorBoundary pageName="Club Wallet Preview">
-                        <ClubWalletPreviewPage />
-                      </PageErrorBoundary>
-                    ) : (
-                      <AuthGuard>
+                    <AuthGuard>
+                      {clubButtonsPreviewEnabled ? (
+                        <PageErrorBoundary pageName="Club Wallet Preview">
+                          <ClubWalletPreviewPage />
+                        </PageErrorBoundary>
+                      ) : (
                         <PageErrorBoundary pageName="ClubButtons UI Laboratory">
                           <ClubButtonsShowcasePage />
                         </PageErrorBoundary>
-                      </AuthGuard>
-                    )
+                      )}
+                    </AuthGuard>
                   }
                 />
                 <Route
@@ -2588,9 +2588,11 @@ function FullApp() {
                   path="analytics"
                   element={
                     <AuthGuard>
-                      <PageErrorBoundary pageName="Analytics Dashboard">
-                        <AnalyticsDashboard />
-                      </PageErrorBoundary>
+                      <PlatformStaffGuard>
+                        <PageErrorBoundary pageName="Analytics Dashboard">
+                          <AnalyticsDashboard />
+                        </PageErrorBoundary>
+                      </PlatformStaffGuard>
                     </AuthGuard>
                   }
                 />
