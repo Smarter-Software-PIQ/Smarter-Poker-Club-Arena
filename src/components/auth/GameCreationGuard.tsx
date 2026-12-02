@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ErrorState, PermissionState } from '../common/EmptyState';
 import PageSkeleton from '../common/PageSkeleton';
-import { useAuthUser } from '../../hooks/useAuthUser';
+import { useUserStore } from '../../stores/useUserStore';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import {
   canUseStandaloneClubCreationRoute,
@@ -18,7 +18,7 @@ import { fetchGameCreationAccess } from '../../services/GameAccessService';
  */
 export default function GameCreationGuard({ children }: { children: ReactNode }) {
   const { clubId } = useParams<{ clubId: string }>();
-  const { user, isHydrating } = useAuthUser();
+  const user = useUserStore((s) => s.user);
   const navigate = useNavigate();
   const scopeKey = `${user?.id ?? ''}:${clubId ?? ''}`;
   const [attempt, setAttempt] = useState(0);
@@ -29,7 +29,7 @@ export default function GameCreationGuard({ children }: { children: ReactNode })
   } | null>(null);
 
   useEffect(() => {
-    if (isHydrating || !user?.id || !clubId) return;
+    if (!user?.id || !clubId) return;
     const controller = new AbortController();
     let cancelled = false;
 
@@ -55,9 +55,8 @@ export default function GameCreationGuard({ children }: { children: ReactNode })
       cancelled = true;
       controller.abort();
     };
-  }, [clubId, user?.id, isHydrating, scopeKey, attempt]);
+  }, [clubId, user?.id, scopeKey, attempt]);
 
-  if (isHydrating) return <PageSkeleton variant="default" />;
   if (!user?.id || !clubId) {
     return (
       <PermissionState
@@ -70,15 +69,16 @@ export default function GameCreationGuard({ children }: { children: ReactNode })
   if (verdict.error) {
     return <ErrorState message={verdict.error} onRetry={() => setAttempt((n) => n + 1)} />;
   }
-  if (!verdict.access) return <PageSkeleton variant="default" />;
+  const access = verdict.access;
+  if (!access) return <PageSkeleton variant="default" />;
 
-  if (!canUseStandaloneClubCreationRoute(verdict.access)) {
+  if (!canUseStandaloneClubCreationRoute(access)) {
     return (
       <PermissionState
         description={
-          verdict.access.allowed && verdict.access.unionId
+          access.allowed && access.unionId
             ? 'This Club Is Managed By A Union. Create Games From The Union Console.'
-            : gameCreationDeniedMessage(verdict.access)
+            : gameCreationDeniedMessage(access)
         }
         onBack={() => navigate(`/clubs/${clubId}`, { replace: true })}
       />

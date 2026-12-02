@@ -780,7 +780,8 @@ function PlayerWalletAccount({
   // authoritative refetch. So this page keeps live updates, gets them without
   // re-subscribing, and every OTHER page gains them too.
 
-  // ── Bus Listeners (visible tab only; hidden tabs catch up via useVisibilityRefresh) ──
+  // ── Bus Listeners ──
+  // Visible tab only; hidden tabs catch up via useVisibilityRefresh.
   useEffect(() => {
     if (!user?.id) return;
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';

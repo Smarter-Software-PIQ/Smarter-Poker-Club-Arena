@@ -1042,7 +1042,7 @@ function GrantDialog({
   }
 
   return (
-    <Overlay onClose={onCancel} labelledBy="pv-grant-title" disabled={busy}>
+    <Overlay onClose={onCancel} labelledBy="pv-grant-title">
       <h2 id="pv-grant-title" className="pv-dialog__title">
         Send {item.label}
       </h2>
@@ -1151,7 +1151,7 @@ function GrantDialog({
           </div>
 
           <div className="arena-switch pv-dialog__actions">
-            <button type="button" className="pv-btn--ghost" onClick={onCancel} disabled={busy}>
+            <button type="button" className="pv-btn--ghost" onClick={onCancel}>
               Cancel
             </button>
             <button

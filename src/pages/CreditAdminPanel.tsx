@@ -360,9 +360,16 @@ function CreditAdminPanelForScope() {
     };
     // public.agents is intentionally excluded from supabase_realtime (see
     // 20260919141903); cross-component sync relies on MasterBus + visibility.
+    const subscribeBus = (
+      eventName: 'CREDIT_UPDATED' | 'AGENT_UPDATED',
+      handler: (ev?: { payload?: unknown }) => void
+    ) =>
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe(eventName, handler)
+        : masterBus.subscribeDebounced(eventName, handler, 0);
     const unsubs = [
-      masterBus.subscribe('CREDIT_UPDATED', schedule),
-      masterBus.subscribe('AGENT_UPDATED', schedule),
+      subscribeBus('CREDIT_UPDATED', schedule),
+      subscribeBus('AGENT_UPDATED', schedule),
     ];
     return () => {
       if (timer) clearTimeout(timer);

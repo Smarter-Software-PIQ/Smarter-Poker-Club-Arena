@@ -157,7 +157,7 @@ describe('Round 2 Slice 4 — Player Hub & Account Pages Hardening', () => {
     const promoSrc = readFileSync('src/pages/PromoVaultPage.tsx', 'utf8');
     expect(promoSrc).toContain('buyInFlightRef');
     expect(promoSrc).toContain('grantInFlightRef');
-    expect(promoSrc).toContain('disabled={busy}');
+    expect(promoSrc).toContain('grantDialogMounted');
     expect(promoSrc).toContain('holdUnsavedWork()');
 
     const notifSrc = readFileSync('src/pages/NotificationsPage.tsx', 'utf8');

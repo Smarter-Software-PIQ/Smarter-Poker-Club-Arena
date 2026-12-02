@@ -399,7 +399,11 @@ export default function ClubFinancialsPage() {
       'CLUB_UPDATED',
       'TRANSACTION_LOGGED',
     ] as const;
-    const unsubs = events.map((eventName) => masterBus.subscribe(eventName, scheduleRefresh));
+    const unsubs = events.map((eventName) =>
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe(eventName, scheduleRefresh)
+        : masterBus.subscribeDebounced(eventName, scheduleRefresh, 0)
+    );
     return () => {
       if (timer) clearTimeout(timer);
       unsubs.forEach((off) => off());

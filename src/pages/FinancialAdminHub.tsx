@@ -530,8 +530,15 @@ export default function FinancialAdminHub() {
         scheduleBackground();
       }
     };
-    const unsubBalance = masterBus.subscribe('BALANCE_UPDATED', scheduleBackground);
-    const unsubAlert = masterBus.subscribe('FINANCIAL_ALERT', scheduleBackground);
+    const subscribeBus = (
+      eventName: 'BALANCE_UPDATED' | 'FINANCIAL_ALERT',
+      handler: (ev?: { payload?: unknown }) => void
+    ) =>
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe(eventName, handler)
+        : masterBus.subscribeDebounced(eventName, handler, 0);
+    const unsubBalance = subscribeBus('BALANCE_UPDATED', scheduleBackground);
+    const unsubAlert = subscribeBus('FINANCIAL_ALERT', scheduleBackground);
 
     const channelKey = `financial-admin-hub-disputes:${scopePlatformWide ? 'platform' : (scopeClubId ?? 'none')}`;
     const channel = masterBus.getOrCreateChannel(channelKey);

@@ -109,16 +109,16 @@ function acquireBroadcastTopic(
     boundEvents: new Set(),
     channel: null,
     lastStatus: null,
-    subscribeEvent(eventName: string) {
-      if (owner.boundEvents.has(eventName)) return;
-      owner.boundEvents.add(eventName);
+    subscribeEvent(event: string) {
+      if (owner.boundEvents.has(event)) return;
+      owner.boundEvents.add(event);
       const ch = owner.channel;
       if (!ch) return;
       const gen = subscriptionGeneration;
-      ch.on('broadcast', { event: eventName }, (payload: unknown) => {
+      ch.on('broadcast', { event }, (payload: unknown) => {
         if (!alive || gen !== subscriptionGeneration) return;
         for (const sub of owner.subscribers) {
-          if (sub.event === eventName && !sub.isSupersededByEngine()) {
+          if (sub.event === event && !sub.isSupersededByEngine()) {
             sub.onPayload(payload);
           }
         }

@@ -392,26 +392,6 @@ export default function PublicProfilePage() {
     );
   }
 
-  if (loadError && !profile) {
-    return (
-      <div className={`${styles.publicProfilePage} arena-workspace`}>
-        <ArenaWorkspaceHeader
-          area="settings"
-          title="Player Profile"
-          summary={PUBLIC_PROFILE_SUMMARY}
-        />
-        <div className={`${styles.publicProfileEmpty} arena-case arena-ops-case`} role="alert">
-          <h2 className={`${styles.emptyTitle} arena-section-title`}>{loadError}</h2>
-          <div className={`${styles.emptyActions} arena-switch arena-ops-primary`}>
-            <button type="button" className={styles.actionBtn} onClick={() => void loadProfile()}>
-              Retry
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   if (!profile) {
     return (
       <div className={`${styles.publicProfilePage} arena-workspace`}>
@@ -420,15 +400,32 @@ export default function PublicProfilePage() {
           title="Player Profile"
           summary={PUBLIC_PROFILE_SUMMARY}
         />
-        <div className={`${styles.publicProfileEmpty} arena-case arena-ops-case`}>
-          <span className={styles.emptyIcon} aria-hidden="true">
-            ◉
-          </span>
-          <h2 className={`${styles.emptyTitle} arena-section-title`}>Player Not Found</h2>
+        <div
+          className={`${styles.publicProfileEmpty} arena-case arena-ops-case`}
+          role={loadError ? 'alert' : undefined}
+        >
+          {!loadError && (
+            <span className={styles.emptyIcon} aria-hidden="true">
+              ◉
+            </span>
+          )}
+          <h2 className={`${styles.emptyTitle} arena-section-title`}>
+            {loadError || 'Player Not Found'}
+          </h2>
           <div className={`${styles.emptyActions} arena-switch arena-ops-primary`}>
-            <button type="button" className={styles.actionBtn} onClick={() => navigate('/search')}>
-              Find Players
-            </button>
+            {loadError ? (
+              <button type="button" className={styles.actionBtn} onClick={() => void loadProfile()}>
+                Retry
+              </button>
+            ) : (
+              <button
+                type="button"
+                className={styles.actionBtn}
+                onClick={() => navigate('/search')}
+              >
+                Find Players
+              </button>
+            )}
           </div>
         </div>
       </div>

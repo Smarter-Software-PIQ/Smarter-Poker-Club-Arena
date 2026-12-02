@@ -319,7 +319,7 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
     }
   }, [storeAuthenticated, storeUser, isLoading, isAuthenticated]);
 
-  const redirectBackPath = location.pathname + location.search + location.hash;
+  const back = location.pathname + location.search + location.hash;
   const needsWebSignInRedirect =
     !isLoading && !isAuthenticated && publicFallback === undefined && !IS_NATIVE_BUILD;
 
@@ -328,8 +328,8 @@ export function AuthGuard({ children, publicFallback, loadingFallback }: AuthGua
     // WEB, HARDENED: Always redirect to the canonical World Hub login page
     // inside an effect rather than render so discarded React concurrent renders
     // cannot navigate away from the SPA.
-    window.location.href = signInUrl(redirectBackPath);
-  }, [needsWebSignInRedirect, redirectBackPath]);
+    window.location.href = signInUrl(back);
+  }, [needsWebSignInRedirect, back]);
 
   // Show loading state
   if (isLoading) {
