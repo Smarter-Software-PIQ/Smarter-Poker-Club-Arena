@@ -71,7 +71,8 @@
   transition: all 0.15s ease;
 }
 
-.bsb-quick-btn:hover {
+.bsb-quick-btn:active,
+.bsb-quick-btn:focus-visible {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.22);
 }
@@ -110,7 +111,8 @@
   transition: all 0.15s ease;
 }
 
-.bsb-duration-btn:hover {
+.bsb-duration-btn:active,
+.bsb-duration-btn:focus-visible {
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(255, 255, 255, 0.2);
 }

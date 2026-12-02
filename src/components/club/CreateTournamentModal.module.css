@@ -196,7 +196,7 @@
     background-color 140ms ease,
     box-shadow 140ms ease;
 }
-.modal .templatePill.templatePill:hover {
+.modal .templatePill.templatePill:active {
   border-color: rgb(69 173 255 / 72%) !important;
   background: #0c1826 !important;
 }
