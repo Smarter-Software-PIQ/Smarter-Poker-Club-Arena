@@ -294,6 +294,7 @@ function AgentDashboardContent() {
   const requestQuietRefreshRef = useRef<() => void>(() => {});
   useVisibilityRefresh(() => requestQuietRefreshRef.current());
   const SWR_TTL_MS = 5 * 60 * 1000; // 5-minute cache TTL
+  const resolvedClubKeyRef = useRef<string | null>(null);
   const resolvedClubIdRef = useRef<string | null>(null);
   // Promo grant payment identity (launch audit 2026-10-09, S-04): minted once
   // per attempt, retained across a failure so a retry replays the same
@@ -315,9 +316,12 @@ function AgentDashboardContent() {
     return () => clearTimeout(t);
   }, [error]);
 
-  // Reset UUID cache when club changes
+  // Reset UUID cache only when club changes away from the target already resolved
   useEffect(() => {
-    resolvedClubIdRef.current = null;
+    if (clubId !== resolvedClubKeyRef.current) {
+      resolvedClubKeyRef.current = null;
+      resolvedClubIdRef.current = null;
+    }
   }, [clubId]);
 
   const dashLoadingRef = useRef(false);
@@ -355,9 +359,13 @@ function AgentDashboardContent() {
           return;
         }
 
-        // Use cached UUID when available to avoid redundant async lookups
-        const uuid = resolvedClubIdRef.current || (await resolveClubUUID(targetClubId));
-        if (!resolvedClubIdRef.current) resolvedClubIdRef.current = uuid;
+        // Use cached UUID only when it belongs to this exact targetClubId
+        const uuid =
+          resolvedClubKeyRef.current === targetClubId && resolvedClubIdRef.current
+            ? resolvedClubIdRef.current
+            : await resolveClubUUID(targetClubId);
+        resolvedClubKeyRef.current = targetClubId;
+        resolvedClubIdRef.current = uuid;
 
         // Get current user's role
         const { data: membership, error: membershipError } = await retryFetch(
