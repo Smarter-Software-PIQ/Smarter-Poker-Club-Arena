@@ -18,8 +18,8 @@
 --
 -- 3. Yet hand-history-compact-vacuum continued running unconditionally every 10 minutes
 --    with Postgres manual vacuum_cost_delay = 0 ms (100% unthrottled I/O, unlike
---    autovacuum which already vacuums public.hand_history continuously — 28,442 runs,
---    n_dead_tup = 0 — at autovacuum_vacuum_cost_delay = 2 ms). On the 56 GB table
+--    autovacuum which already vacuums public.hand_history continuously (28,442 runs,
+--    n_dead_tup = 0) at autovacuum_vacuum_cost_delay = 2 ms). On the 56 GB table
 --    (16 GB heap, 10 GB indexes, 30 GB TOAST), each unthrottled manual VACUUM took
 --    5,075-33,123 ms (33.1 seconds at 03:02:00 UTC), causing simultaneous 2.8-4.2 s
 --    CashNextHandStart.breach stalls across 4-5 cash tables at :32:03, :42:03..05,
