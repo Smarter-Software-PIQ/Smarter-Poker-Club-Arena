@@ -44,10 +44,13 @@ SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '8s';
 SET LOCAL search_path = public;
 
-DO $guard$BEGIN
+DO $guard$DECLARE v_recorded boolean:=false;BEGIN
  IF current_user NOT IN ('postgres','supabase_admin') OR session_user NOT IN ('postgres','supabase_admin') OR NULLIF(current_setting('request.jwt.claims',true),'') IS NOT NULL THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_operator_refused' USING ERRCODE='42501';END IF;
  IF COALESCE(public.fn_platform_frozen(),false) IS TRUE OR public.fn_active_maintenance_release_boundary() IS NOT NULL THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_freeze_refused';END IF;
- IF EXISTS(SELECT FROM supabase_migrations.schema_migrations WHERE version='20261202003510') THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_history_replay';END IF;
+ IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+  EXECUTE 'SELECT EXISTS(SELECT 1 FROM supabase_migrations.schema_migrations WHERE version=''20261202003510'')' INTO v_recorded;
+  IF v_recorded THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_history_replay';END IF;
+ END IF;
  IF position('jsonb_array_elements(p_stacks) el WHERE (el->>''user_id'')::uuid=c.user_id' IN (SELECT pg_get_functiondef(f.oid) FROM pg_proc f WHERE f.oid='public.fn_ca_promo_integrity_accept_hand(uuid,uuid,jsonb,jsonb,jsonb,numeric)'::regprocedure))=0 THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_fix_missing';END IF;
  IF to_regprocedure('smarter_private.promo_integrity_nonparticipant_source_correction_proof(uuid)') IS NOT NULL THEN RAISE EXCEPTION 'promo_integrity_nonparticipant_proof_exists';END IF;
 END $guard$;
