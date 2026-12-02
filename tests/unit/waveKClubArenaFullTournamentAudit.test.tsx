@@ -205,7 +205,7 @@ function scanCodeForDollarCopy(rel: string, source: string): string[] {
     }
     if (text !== null && DOLLARISH_PATTERN.test(text) && !isAllowed(n, text)) {
       const { line } = sf.getLineAndCharacterOfPosition(n.getStart(sf));
-      out.push(`${rel}:${line + 1}: ${text.replace(/\s+/g, ' ').trim().slice(0, 120)}`);
+      out.push(`${rel}:${line + 1}: ${text.replace(/\s+/g, ' ').trim()}`);
     }
     ts.forEachChild(n, visit);
   };
@@ -929,7 +929,7 @@ describe('Wave K static hygiene and regression laws', () => {
       );
       scannable.split('\n').forEach((line, idx) => {
         if (EM_DASH_PATTERN.test(line)) {
-          offenders.push(`${rel}:${idx + 1}: ${line.trim().slice(0, 120)}`);
+          offenders.push(`${rel}:${idx + 1}: ${line.trim()}`);
         }
       });
     }
@@ -946,7 +946,7 @@ describe('Wave K static hygiene and regression laws', () => {
       const css = maskCssComments(readFileSync(resolve(ROOT, rel), 'utf8'));
       css.split('\n').forEach((line, idx) => {
         if (/content\s*:[^;]*(?:\$|\\0{0,4}24(?![0-9a-fA-F]))/.test(line)) {
-          offenders.push(`${rel}:${idx + 1}: ${line.trim().slice(0, 120)}`);
+          offenders.push(`${rel}:${idx + 1}: ${line.trim()}`);
         }
       });
     }

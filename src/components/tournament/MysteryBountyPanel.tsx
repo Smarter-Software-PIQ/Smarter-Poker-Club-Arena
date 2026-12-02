@@ -638,7 +638,6 @@ export default function MysteryBountyPanel({
                 <button
                   type="button"
                   key={row.userId}
-                  aria-pressed={selectedUserId === row.userId}
                   className={`${rowCls(styles.lbRow)} ${row.userId === currentUserId ? `${styles.lbRowMe} mbp-lb-me` : ''}`}
                   onClick={() =>
                     setSelectedUserId((prev) => (prev === row.userId ? null : row.userId))
