@@ -28,14 +28,34 @@ describe('server scripts are type-checked', () => {
   });
 
   it('is run by the Server Engine job right after the server compile', () => {
-    const at = ci.indexOf('- name: TypeScript Check (server)\n        run: npx tsc --noEmit\n');
+    // The step may carry an env block (2026-11-26: the heap it needs) between its name and its run line.
+    // 2026-12-02 (Wave G): `Build the exact server tree` runs `npm run build` (`... && tsc` on
+    // server/tsconfig.json), eliminating the duplicate `npx tsc --noEmit` on Shard 2.
+    const serverPkg = JSON.parse(readFileSync(join(ROOT, 'server', 'package.json'), 'utf8')) as {
+      scripts?: Record<string, string>;
+    };
+    expect(serverPkg.scripts?.build).toMatch(/&&\s*tsc(?:\s|$)/);
+    const at = ci.indexOf(
+      '- name: Build the exact server tree (as engine prequalification does)\n'
+    );
     expect(at).toBeGreaterThan(0);
+    expect(
+      sliceBetween(
+        ci.slice(at),
+        '- name: Build the exact server tree (as engine prequalification does)\n',
+        '\n      - name: '
+      )
+    ).toContain('run: npm run build');
     const next = ci.indexOf('- name: TypeScript Check (server scripts)', at);
     expect(next).toBeGreaterThan(at);
     // The step itself: from its name to the next step.
-    const step = sliceBetween(ci.slice(next), '- name: TypeScript Check (server scripts)', '\n      - name: ');
+    const step = sliceBetween(
+      ci.slice(next),
+      '- name: TypeScript Check (server scripts)',
+      '\n      - name: '
+    );
     expect(step).toContain('run: npx tsc -p tsconfig.scripts.json --noEmit');
     // Inside the same job: no other job heading between the two steps.
-    expect(ci.slice(at, next)).not.toMatch(/\n  [a-z_]+:\n/);
+    expect(ci.slice(at, next)).not.toMatch(/\n {2}[a-z_]+:\n/);
   });
 });

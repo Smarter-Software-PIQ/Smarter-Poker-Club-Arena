@@ -70,7 +70,7 @@ jobs:
             | grep -E '^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$' > changed.txt || true
           if [ -s changed.txt ]; then echo "rehearse=true" >> "$GITHUB_OUTPUT"; else echo "rehearse=false" >> "$GITHUB_OUTPUT"; fi
           cat changed.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: window-rehearsal-changed
           path: changed.txt
@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -120,17 +120,25 @@ jobs:
             /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
             -c 'select version from supabase_migrations.schema_migrations order by 1' > "$RUNNER_TEMP/out/installed.txt"
           [ "$(grep -cE '^[0-9]{14}$' "$RUNNER_TEMP/out/installed.txt")" -gt 100 ]
+          # Non-sensitive table cardinality metadata (zero player data) so the
+          # throwaway rehearsal planner sees production row scale.
+          PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=15s' \
+            /usr/lib/postgresql/17/bin/psql "$DATABASE_URL" -X -Atq \
+            -c "SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.schemaname, t.relname), '[]'::json) FROM (SELECT s.schemaname, s.relname, GREATEST(COALESCE(c.reltuples, 0)::bigint, s.n_live_tup)::bigint AS est_rows, pg_relation_size(s.relid)::bigint AS rel_bytes, GREATEST(COALESCE(c.relpages, 0), 0)::bigint AS rel_pages FROM pg_stat_user_tables s JOIN pg_catalog.pg_class c ON c.oid = s.relid WHERE s.schemaname IN ('public', 'smarter_private')) t" \
+            > "$RUNNER_TEMP/out/table-stats.json"
+          [ -s "$RUNNER_TEMP/out/table-stats.json" ]
           # Same flags and bound as the Backup engine's nightly export.
           PGOPTIONS='-c default_transaction_read_only=on' LD_LIBRARY_PATH="$PG_LIB" timeout 270 "$PG_DUMP" "$DATABASE_URL" \
             --schema-only --no-owner --lock-wait-timeout=2000 -Fc \
             -n public -n ca_archive -n discovery_private -n operational_source_intake -n ops -n ops_rollback -n smarter_private -n zz_archive \
             -f "$RUNNER_TEMP/out/schema.dump"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: window-rehearsal-schema
           path: |
             ${{ runner.temp }}/out/schema.dump
             ${{ runner.temp }}/out/installed.txt
+            ${{ runner.temp }}/out/table-stats.json
           if-no-files-found: error
           retention-days: 1
 
@@ -150,7 +158,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -172,7 +180,7 @@ jobs:
           [ "$(wc -l < "$RUNNER_TEMP/guards/guards-catalog.tsv")" -gt 100 ]
           [ -s "$RUNNER_TEMP/guards/guards-event-triggers.tsv" ]
           [ "$(grep -cE '^[0-9]{14}' "$RUNNER_TEMP/guards/installed-names.tsv")" -gt 100 ]
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: ddl-guards-capture
           path: ${{ runner.temp }}/guards
@@ -198,18 +206,18 @@ jobs:
           exit 1
       - name: Checkout the default branch (rehearsal tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
@@ -228,9 +236,6 @@ jobs:
             [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
             gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
           done < "$RUNNER_TEMP/in/changed.txt"
-      # Which uninstalled files are pending rather than history: the git half
-      # of window-queue-rehearsal.mjs isPending (a late merge with an old stamp
-      # is pending however old the stamp).
       - name: Which migrations reached main recently
         if: needs.scope.outputs.rehearse == 'true'
         run: bash scripts/ci/migrations-added-recently.sh 14 > "$RUNNER_TEMP/recently-added.txt"
@@ -241,9 +246,12 @@ jobs:
         if: needs.scope.outputs.rehearse == 'true'
         env:
           REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
+          # supabase_admin answers on the socket only with the copy's password (restore-schema-for-rehearsal.sh).
+          REHEARSAL_ADMIN_PSQL: docker exec -i -e PGPASSWORD=rehearsal-only window-rehearsal-db psql -U supabase_admin -d postgres
           MIG_DIR: ${{ runner.temp }}/mig
           INSTALLED: ${{ runner.temp }}/in/installed.txt
           CHANGED: ${{ runner.temp }}/in/changed.txt
+          TABLE_STATS: ${{ runner.temp }}/in/table-stats.json
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/evidence
         run: bash scripts/ci/rehearse-window-queue.sh
@@ -256,8 +264,11 @@ jobs:
           REHEARSAL_PSQL: docker exec -i window-rehearsal-db psql -U postgres -d postgres
           MIG_DIR: ${{ runner.temp }}/mig
           CHANGED: ${{ runner.temp }}/in/changed.txt
+          # Production's own installed versions: a file production already holds
+          # is never applied again and defines nothing new (#12438).
+          INSTALLED: ${{ runner.temp }}/in/installed.txt
         run: bash scripts/ci/plpgsql-check-changed.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-evidence
@@ -300,23 +311,23 @@ jobs:
           exit 1
       - name: Checkout the default branch (check tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: ddl-guards-capture
@@ -335,6 +346,12 @@ jobs:
             [[ "$path" =~ ^supabase/migrations/[0-9]{14}_[a-z0-9_]+\.sql$ ]] || continue
             gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$path?ref=$HEAD_SHA" > "$RUNNER_TEMP/mig/${path#supabase/migrations/}"
           done < "$RUNNER_TEMP/in/changed.txt"
+      - name: Changed migrations preserve N-1 serving-engine compatibility
+        if: needs.scope.outputs.rehearse == 'true'
+        env:
+          MIG_DIR: ${{ runner.temp }}/mig
+          CHANGED: ${{ runner.temp }}/in/changed.txt
+        run: node scripts/ci/check-migration-n-minus-1-compat.mjs --mig-dir "$MIG_DIR" --changed "$CHANGED" --repo .
       # Which uninstalled files are pending rather than history: the git half
       # of window-queue-rehearsal.mjs isPending (a late merge with an old stamp
       # is pending however old the stamp).
@@ -358,7 +375,7 @@ jobs:
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/guard-evidence
         run: node scripts/ci/migration-guards-before-merge.mjs rehearse
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: migration-guards-evidence

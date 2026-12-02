@@ -193,9 +193,11 @@ describe('the post-seal Backup certifies the next candidate (O24)', () => {
     // No plan, no host: refresh and certify both require a planned sha.
     expect(refresh.if).toContain("needs.plan.outputs.sha != ''");
     expect(certifyJob.if).toContain("needs.plan.outputs.sha != ''");
-    // The selector admits a retargeted control from push runs only, so a
+    // The selector admits a retargeted control from push/schedule runs only, so a
     // dispatch run never retargets: its control stays its own commit.
-    expect(stepOf(refresh, 'late_retarget').if).toMatch(/^github\.event_name == 'push' && /);
+    expect(stepOf(refresh, 'late_retarget').if).toMatch(
+      /^\(github\.event_name == 'push' \|\| github\.event_name == 'schedule'\) && /
+    );
     expect(planJob.outputs.control_sha).toBe('${{ steps.plan.outputs.control_sha || github.sha }}');
     expect(run(next)).not.toContain('control_sha=');
     // No timer, no chained trigger: the receiver's one existing event starts it.
@@ -320,7 +322,47 @@ describe('the post-seal Backup certifies the next candidate (O24)', () => {
       expect(planned.out).toContain('freeze_baseline=1');
     });
 
-    it.each(['claimed', 'done', 'served', 'refused', 'unselectable'])(
+    it.each(['claimed', 'done'])(
+      '`%s`: re-certifies the baseline after the seal, without a new claim status (2026-11-26, 187d1ee1b4cf)',
+      (state) => {
+        // 45565107439 (07:03Z 2026-11-25) read `claimed` for 187d1ee1b4cf,
+        // whose certification spanned the 07:00Z seal and rehearsed against
+        // the outgoing engine; it printed NOTHING TO CERTIFY and the build was
+        // unselectable for good.
+        const r = runNext({ githubSha: c5, baseline: `state=${state}\nbaseline=${c3}` });
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stdout).not.toContain('NOTHING TO CERTIFY AFTER THE SEAL');
+        expect(r.stdout).toContain(
+          `FREEZE BASELINE RE-CERTIFIED AFTER THE SEAL: ${c3} answers ${state}`
+        );
+        expect(r.out).toContain(`sha=${c3}\n`);
+        expect(r.out).toContain('freeze_baseline=1');
+        // post_seal=1 makes the refresh job judge the standing certificate's
+        // rehearsal against the sealed build before it soaks anything.
+        expect(r.out).toContain('post_seal=1');
+        // Never a second claim over the standing claim or success.
+        expect(r.calls).not.toContain('/statuses/');
+        const planned = runPlan({ SEALED_SHA: SEALED, NEXT_SHA: c3, NEXT_FREEZE_BASELINE: '1' });
+        expect(planned.out).toContain(`sha=${c3}\n`);
+        expect(planned.out).toContain('refresh=force');
+        expect(planned.out).toContain('freeze_baseline=1');
+      }
+    );
+
+    it.each(['claimed', 'done'])(
+      '`%s` for a baseline that is not ahead of the sealed build certifies nothing',
+      (state) => {
+        for (const baseline of [SEALED, c0]) {
+          const r = runNext({ githubSha: c5, baseline: `state=${state}\nbaseline=${baseline}` });
+          expect(r.status, r.stderr).toBe(0);
+          expect(r.stdout).toContain('NOTHING TO CERTIFY AFTER THE SEAL');
+          expect(r.out).toBe('sha=\n');
+          expect(r.calls).not.toContain('/statuses/');
+        }
+      }
+    );
+
+    it.each(['served', 'refused', 'unselectable'])(
       '`%s`: certifies nothing, takes no host and never writes over the baseline claim',
       (state) => {
         const r = runNext({ githubSha: c5, baseline: `state=${state}\nbaseline=${c3}` });
@@ -450,10 +492,12 @@ git() { echo "2026-11-24T07:00:00Z"; }
         { encoding: 'utf8' }
       );
       expect(parsed.stdout.trim()).toBe('1500');
-      // One read, no loop around it: the wait cannot be repeated.
-      expect(run(due).match(/engine-release-installed-migrations\.py refresh-due/g)).toHaveLength(
-        1
-      );
+      // One waiting read, no loop around it: the wait cannot be repeated. The
+      // second read (O29, 2026-11-26) judges the copy for a stepped-down commit
+      // and carries no --wait at all.
+      const reads = run(due).split('engine-release-installed-migrations.py refresh-due').slice(1);
+      expect(reads).toHaveLength(2);
+      expect(reads.map((text) => text.split(') ||')[0].includes('--wait'))).toEqual([true, false]);
     });
 
     it('still uninstalled after the wait: hands the host back as a push run does, no status, no soak', () => {
@@ -493,6 +537,29 @@ git() { echo "2026-11-24T07:00:00Z"; }
       expect(certifyJob.if).toContain("needs.refresh.outputs.deferred != '1'");
       // The other order: a push run behind this one reads its success and stops.
       expect(stepOf(refresh, 'late_inherit').run).toContain('if [ "$self_state" = success ]; then');
+    });
+
+    it('a freeze baseline planned again after the seal: rehearsed against the sealed build hands the host back, the previous engine certifies, and it waits for nothing (2026-11-26)', () => {
+      const env = { FREEZE_BASELINE: '1', SHA: c3 };
+      const line = `success|https://github.example/o/r/actions/runs/555|Certified on the Backup Engine; installed migrations ${digest}`;
+      const kept = runDue(installed, env, { line, zip: zipOf(SEALED) });
+      expect(kept.status, kept.stderr).toBe(0);
+      expect(kept.stdout).toContain(
+        `ALREADY CERTIFIED: ${c3} already carries backup-engine/certified = success from run 555`
+      );
+      expect(kept.out).toContain('deferred=1');
+      expect(kept.calls).toContain('LEASE_RELEASED');
+      expect(kept.calls).not.toContain('--wait 1500');
+      const spanned = runDue(installed, env, { line, zip: zipOf(c0) });
+      expect(spanned.status, spanned.stderr).toBe(0);
+      expect(spanned.stdout).not.toContain('ALREADY CERTIFIED');
+      expect(spanned.out).toContain('due=true');
+      expect(spanned.out).not.toContain('deferred=1');
+      expect(spanned.calls).not.toContain('LEASE_RELEASED');
+      expect(spanned.calls).not.toContain('--wait 1500');
+      // The freeze baseline keeps its O7 exemption.
+      const pending = runDue(`due=true\nproduction=${'a'.repeat(64)}\npending=20261124160000`, env);
+      expect(pending.stdout).not.toContain('DEFERRED:');
     });
 
     it.each([
@@ -578,6 +645,30 @@ gh() {
       expect(r.out).not.toContain('acquired=1');
       expect(r.calls).not.toContain('/statuses/');
     });
+    // O27 (2026-11-26, run 45883490551): a keep-serving next-candidate run
+    // certifies main for the next cycle exactly like a post-seal run, so it
+    // yields to a newer push run the same way instead of waiting out the
+    // 120-minute ceiling and ending red with an `error` status.
+    it('a waiting keep-serving run yields to a newer active push run without the lease or a status', () => {
+      const r = runTurn({ EVENT: 'workflow_dispatch', POST_SEAL: '', KEEP_SERVING: '1' });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain('SUPERSEDED: 1 newer active push run(s)');
+      expect(r.out).toContain('superseded=1');
+      expect(r.out).not.toContain('acquired=1');
+      expect(r.calls).not.toContain('/statuses/');
+    });
+    it('a manual dispatch without after_cycle still waits for its turn', () => {
+      const r = runTurn({ EVENT: 'workflow_dispatch', POST_SEAL: '', KEEP_SERVING: '' });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.out).toContain('acquired=1');
+      expect(r.stdout).not.toContain('SUPERSEDED');
+    });
+    it('KEEP_SERVING is set only for a workflow_dispatch with after_cycle and no sha, on both gated steps', () => {
+      const expr =
+        "${{ github.event_name == 'workflow_dispatch' && inputs.after_cycle != '' && inputs.sha == '' && '1' || '' }}";
+      expect(turn.env.KEEP_SERVING).toBe(expr);
+      expect(certify.env.KEEP_SERVING).toBe(expr);
+    });
     it.each([
       ['the sealed-build fallback', { POST_SEAL: '' }],
       ["tonight's freeze baseline", { POST_SEAL: '', FREEZE_BASELINE: '1' }],
@@ -589,7 +680,7 @@ gh() {
     });
     it('the mid-soak yield (O1/O16) judges a next-candidate run by the push rule', () => {
       const gate =
-        'if { [ "${EVENT:-}" = push ] || [ "${POST_SEAL:-}" = 1 ]; } && [ "${FREEZE_BASELINE:-}" != 1 ] && [ "${PLAN_PRIORITY:-}" != booking ] && [[ "${RUN_ID:-}" =~ ^[0-9]+$ ]]; then';
+        'if { [ "${EVENT:-}" = push ] || [ "${EVENT:-}" = schedule ] || [ "${POST_SEAL:-}" = 1 ] || [ "${KEEP_SERVING:-}" = 1 ]; } && [ "${FREEZE_BASELINE:-}" != 1 ] && [ "${PLAN_PRIORITY:-}" != booking ] && [[ "${RUN_ID:-}" =~ ^[0-9]+$ ]]; then';
       expect(run(certify)).toContain(gate + '\n  while kill -0 "$ssh_pid" 2>/dev/null; do');
       expect(run(turn)).toContain(gate);
     });

@@ -5,6 +5,8 @@ import { requireFixtureNativeResult } from '../../scripts/ci/fixture-native-gate
 const verified = {
   eventName: 'pull_request',
   compileResult: 'success',
+  chipJournalResult: 'success',
+  fleetThroughputResult: 'success',
   diffResult: 'success',
   fixtureChanged: 'true',
   nativeResult: 'success',
@@ -54,16 +56,36 @@ test('missing or failed classification cannot turn skipped native work green', (
   }
 });
 
-test('successful native work cannot hide skipped or failed compilation', () => {
+test('successful native work cannot hide skipped or failed compilation or runtime probes', () => {
   for (const compileResult of ['skipped', 'failure', 'timed_out', '', undefined]) {
     assert.throws(
       () => requireFixtureNativeResult({ ...verified, compileResult }),
       /FIXTURE_GATE_COMPILATION_REQUIRED/
     );
   }
-  // Cancelled compilation is superseded, not failed, and never green.
+  for (const chipJournalResult of ['skipped', 'failure', 'timed_out', '', undefined]) {
+    assert.throws(
+      () => requireFixtureNativeResult({ ...verified, chipJournalResult }),
+      /FIXTURE_GATE_CHIP_JOURNAL_REQUIRED/
+    );
+  }
+  for (const fleetThroughputResult of ['skipped', 'failure', 'timed_out', '', undefined]) {
+    assert.throws(
+      () => requireFixtureNativeResult({ ...verified, fleetThroughputResult }),
+      /FIXTURE_GATE_FLEET_THROUGHPUT_REQUIRED/
+    );
+  }
+  // Cancelled compilation or either runtime probe is superseded, not failed, and never green.
   assert.throws(
     () => requireFixtureNativeResult({ ...verified, compileResult: 'cancelled' }),
+    /FIXTURE_GATE_NO_VERDICT_CANCELLED/
+  );
+  assert.throws(
+    () => requireFixtureNativeResult({ ...verified, chipJournalResult: 'cancelled' }),
+    /FIXTURE_GATE_NO_VERDICT_CANCELLED/
+  );
+  assert.throws(
+    () => requireFixtureNativeResult({ ...verified, fleetThroughputResult: 'cancelled' }),
     /FIXTURE_GATE_NO_VERDICT_CANCELLED/
   );
   // A real failure beside a cancellation is still reported as the failure.
@@ -75,6 +97,24 @@ test('successful native work cannot hide skipped or failed compilation', () => {
         nativeResult: 'failure',
       }),
     /FIXTURE_GATE_COMPILATION_REQUIRED/
+  );
+  assert.throws(
+    () =>
+      requireFixtureNativeResult({
+        ...verified,
+        chipJournalResult: 'cancelled',
+        nativeResult: 'failure',
+      }),
+    /FIXTURE_GATE_CHIP_JOURNAL_REQUIRED/
+  );
+  assert.throws(
+    () =>
+      requireFixtureNativeResult({
+        ...verified,
+        fleetThroughputResult: 'cancelled',
+        nativeResult: 'failure',
+      }),
+    /FIXTURE_GATE_FLEET_THROUGHPUT_REQUIRED/
   );
 });
 

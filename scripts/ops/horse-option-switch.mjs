@@ -40,11 +40,14 @@ import {
   assertSafeOptionName,
   assertSafeState,
   buildEvidenceLookupSql,
+  buildPerOptionStageCountersSql,
   buildPickupTelemetrySql,
   buildReadbackSql,
   buildRegistryRefusalSql,
+  buildWhitelistStatesSql,
   buildStatusQueries,
   buildSwitchNote,
+  buildRecordAuthoritySql,
   buildSwitchSetSql,
   buildSwitchStateSnapshotSql,
   checkMaintenanceAndCutoverHold,
@@ -54,9 +57,13 @@ import {
   formatSwitchChangeLogLine,
   formatSwitchStateSnapshot,
   parseAuthorityDocEvidence,
+  parseAuthorityDocEvidenceGames,
+  liveGamesOf,
+  ACTIVE_RUNTIME_SETTINGS_SQL,
   parseCliArgs,
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
+  perOptionStageCountersServing,
   snapshotFromRows,
 } from './horse-option-switch-lib.mjs';
 
@@ -74,9 +81,11 @@ export const USAGE = `Usage:
   set also rewrites that file after a verified write (--state-file <path>, or --no-state-file to skip)
   node scripts/ops/horse-option-switch.mjs records [--dry-run] [--json]
       open ONE PR that brings that file and every disagreeing authority-doc State line in step with
-      the live rows (read-only query; worktree of origin/main under $CA_RECORDS_ROOT or $TMPDIR)
-  set opens that records PR itself after every verified write (--no-records-pr to skip); a lane that
-  writes through its own wrapper runs the records subcommand after its read-back
+      the live rows (read-only query; worktree of origin/main under $CA_RECORDS_ROOT; on the Mac it defaults to the
+      folder that holds this checkout when that is on an external volume, and refuses otherwise)
+  set opens that records PR itself after every verified write (records always run on an executed write)
+  set on / on_shadow first has the database read the authority file (fn_ca_horse_option_switch_record_authority,
+  20261201101524): the database refuses an on write whose cited file it has not found "Evidence MET" in
   node scripts/ops/horse-option-switch.mjs verify-pickup <option> <off|shadow|on_shadow|on> [--baseline <n>] [--min-workers <n>] [--alarm-baseline <json>]
 
 Legal states: ${LEGAL_STATES.join(', ')}
@@ -339,6 +348,28 @@ async function handleStatus(flags, deps) {
   return { exitCode: 0, data: summary };
 }
 
+/**
+ * The option's states in the database whitelist: an array, null when the option is not registered, or
+ * undefined when the database has no whitelist function (before 20261125234502) or the read failed.
+ */
+export function readWhitelistStates(queryDb, option) {
+  let rows;
+  try {
+    rows = queryDb(buildWhitelistStatesSql(option));
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(rows) || rows.length === 0 || !('states' in (rows[0] ?? {}))) return undefined;
+  const s = rows[0].states;
+  if (s === null) return null;
+  if (Array.isArray(s)) return s.map(String);
+  if (typeof s === 'string') {
+    const m = /^\{(.*)\}$/.exec(s.trim());
+    if (m) return m[1] === '' ? [] : m[1].split(',').map((x) => x.replace(/^"|"$/g, ''));
+  }
+  return undefined;
+}
+
 async function runPreflightCore(option, targetState, flags, deps) {
   const safeOpt = assertSafeOptionName(option);
   const safeState = assertSafeState(targetState);
@@ -350,8 +381,16 @@ async function runPreflightCore(option, targetState, flags, deps) {
   const servingRegistries = deps.queryDb(queries.servingRegistries);
   const refusalRows = deps.queryDb(buildRegistryRefusalSql(safeOpt, safeState));
   const registryRefusal = refusalRows[0]?.refusal ?? null;
+  const whitelistStates = readWhitelistStates(deps.queryDb, safeOpt);
   const dbMaintenance = loadDbMaintenance(deps.queryDb);
   const recentConfigAlarms = deps.queryDb(queries.recentConfigAlarms);
+  // ROWS IN SHADOW AT ONCE (2026-11-27): a second or third row only once every serving release counts per option
+  const perOptionStageCounters = SHADOW_STATES.includes(safeState)
+    ? perOptionStageCountersServing(
+        servingRegistries,
+        deps.queryDb(buildPerOptionStageCountersSql())
+      )
+    : false;
   const engineHealth = await deps.fetchHealth(flags.healthUrl);
   const ownerWindowsConfig = loadOwnerWindows(flags.windowsFile, deps.readFile);
   const inboxText = loadInboxText(flags.inboxFile, deps.readFile);
@@ -363,9 +402,28 @@ async function runPreflightCore(option, targetState, flags, deps) {
     evidenceRecorded = evRows.length > 0;
   }
   const releaseDefaultOn = resolveReleaseDefaultOn(safeOpt, deps.readFile);
-  const authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
+  let authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
     ? resolveAuthorityEvidence(flags, deps.readFileBuffer)
     : null;
+  // PER-GAME evidence (2026-12-01): "Evidence MET for PLO5; Evidence NOT MET for PLO4" admits the write only when the
+  // published game scope keeps the option inside the MET games (the database applies the same rule).
+  if (authorityEvidence !== null && authorityEvidence !== 'unreadable') {
+    let perGame = null;
+    try {
+      perGame = parseAuthorityDocEvidenceGames(
+        deps.readFileBuffer(flags.authority).toString('utf8')
+      );
+    } catch {
+      perGame = null;
+    }
+    if (perGame && perGame.evidence === 'met' && perGame.games) {
+      const settings = deps.queryDb(ACTIVE_RUNTIME_SETTINGS_SQL)[0]?.settings ?? {};
+      const live = liveGamesOf(safeOpt, typeof settings === 'string' ? JSON.parse(settings) : settings);
+      authorityEvidence = live.games.every((g) => perGame.games.includes(g))
+        ? 'met'
+        : `scope_wider:${live.key}:PLO${perGame.games.join(' and PLO')}:PLO${live.games.join(' and PLO')}`;
+    }
+  }
 
   const result = evaluatePreflight({
     option: safeOpt,
@@ -391,6 +449,8 @@ async function runPreflightCore(option, targetState, flags, deps) {
     requireInbox: flags.requireInbox,
     recentConfigAlarms,
     authorityEvidence,
+    whitelistStates,
+    perOptionStageCounters,
   });
 
   return {
@@ -450,6 +510,13 @@ async function handleSet(positionals, flags, deps) {
   if (!flags.reason) {
     throw new Error('set requires --reason "<why>"');
   }
+  // 2026-12-01 (PLO-OWNER lead-12): 34 switch writes went unrecorded in docs/horse-option-switch-state.json because
+  // wrappers skipped the records step. An executed write always runs it.
+  if (flags.noRecordsPr && !flags.dryRun) {
+    throw new Error(
+      'set no longer takes --no-records-pr: an executed write always runs the records step (2026-12-01)'
+    );
+  }
 
   const { nowUtc, resolvedEvidenceSha, result } = await runPreflightCore(
     option,
@@ -497,6 +564,25 @@ async function handleSet(positionals, flags, deps) {
     note,
   });
 
+  // 20261201101524: an on / on_shadow write of a non-style option needs the database to have read the cited
+  // authority file and found "Evidence MET" in it. A rollback restores an authority an earlier on row cited,
+  // which the database admits without a new check.
+  let authoritySql = null;
+  if (
+    ['on', 'on_shadow'].includes(targetState) &&
+    !result.isStyleOption &&
+    !flags.rollback &&
+    flags.authority
+  ) {
+    const bytes = deps.readFileBuffer(flags.authority);
+    authoritySql = buildRecordAuthoritySql({
+      option,
+      path: flags.authority,
+      bytes,
+      changedBy: flags.changedBy,
+    });
+  }
+
   if (flags.dryRun) {
     const payload = {
       command: 'set',
@@ -507,6 +593,7 @@ async function handleSet(positionals, flags, deps) {
       targetState,
       changedBy: flags.changedBy,
       note,
+      authoritySql,
       sql,
     };
     if (flags.json) {
@@ -516,6 +603,9 @@ async function handleSet(positionals, flags, deps) {
         [
           `== SET DRY-RUN (${option}: ${payload.fromState} -> ${targetState})`,
           `   note: ${note}`,
+          ...(authoritySql
+            ? [`   authority check first: fn_ca_horse_option_switch_record_authority (${flags.authority})`]
+            : []),
           `   sql:  ${sql}`,
           '   No write was executed (--dry-run).',
         ].join('\n')
@@ -531,6 +621,8 @@ async function handleSet(positionals, flags, deps) {
   const preBaseline = Number(preTelemetry.find((r) => r.feature === seenFeature)?.fires ?? 0);
   const preAlarmBaseline = extractAlarmBaseline(preTelemetry);
 
+  // The database reads the authority file first (refuses a file that does not state "Evidence MET").
+  if (authoritySql) deps.queryDb(authoritySql);
   // Execute the switch write via supabase db query --linked (service-role SECURITY DEFINER RPC).
   deps.queryDb(sql);
 
@@ -583,7 +675,7 @@ async function handleSet(positionals, flags, deps) {
   // Records PR (2026-11-24): the live rows, not anyone's memory, decide the records change. Runs only
   // here, after the write was read back; dry runs and refused writes returned above.
   let records = null;
-  if (deps.openRecordsPr && !flags.noRecordsPr) {
+  if (deps.openRecordsPr) {
     try {
       records = await runRecords(
         deps,

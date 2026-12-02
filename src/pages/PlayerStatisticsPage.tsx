@@ -5,6 +5,8 @@ import {
   nextChicagoDay as nextMemberDay,
 } from '../lib/clubDataDay';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
+import { useFlooredRefresh } from '../lib/flooredRefresh';
+import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  PLAYER STATISTICS - one member, one variant, one span of days
@@ -61,6 +63,8 @@ import ClubRosterService, {
   type MemberStatistics,
 } from '../services/ClubRosterService';
 import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import type { TutorialStep } from '../components/help/PageHelp';
 import './PlayerStatisticsPage.css';
 
@@ -128,6 +132,16 @@ export default function PlayerStatisticsPage() {
   const userId = routeUserId || undefined;
 
   const navigate = useNavigate();
+  const returnFromStatistics = () => {
+    if (window.history.state?.idx > 0 || !clubId || !userId) {
+      navigate(-1);
+      return;
+    }
+    const query = searchParams.toString();
+    const record = `/clubs/${encodeURIComponent(clubId)}/members/${encodeURIComponent(userId)}`;
+    navigate(query ? `${record}?${query}` : record, { replace: true });
+  };
+
   const toast = useToast();
   const { user } = useAuthUser();
   const isMountedRef = useIsMounted();
@@ -208,16 +222,37 @@ export default function PlayerStatisticsPage() {
   const resolvedClubId = resolvedScope?.key === scopeKey ? resolvedScope.uuid : null;
   const readingRef = useRef(false);
   const queuedRefreshRef = useRef(false);
+  // A silent, coalesced re-read of the figures on screen (current filters).
   const refreshRef = useRef<() => void>(() => {});
+  /* Every AUTOMATIC re-read (a record_changed on either private channel, a
+     rejoin, focus, a tab return, the network coming back) waits for Dan's
+     180-second floor and never runs while the tab is hidden. Measured on
+     production 2026-11-29: 59 statistics reads in 20 seconds on an owner's
+     own record. A real access change still re-checks at once (below). */
+  const automaticRefresh = useFlooredRefresh(() => refreshRef.current());
+
+  const deferredAuthorityRefreshRef = useRef(false);
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
 
   useEffect(() => {
+    const params = searchParamsRef.current;
+    const nextRange = readMemberRangeSearch(params);
+    setLinkedWindow(params.has('range') ? nextRange : null);
+    setLinkedCustom(
+      params.has('range') && nextRange.mode === 'custom'
+        ? { from: nextRange.range.from!, to: nextRange.range.to! }
+        : null
+    );
     setStats(null);
     setResolvedScope(null);
     queuedRefreshRef.current = false;
+    deferredAuthorityRefreshRef.current = false;
     setKnownVariants([]);
     setVariant(null);
     setNotFound(false);
-  }, [clubId, userId, user?.id]);
+    automaticRefresh.cancel();
+  }, [clubId, userId, user?.id, automaticRefresh]);
 
   const load = useCallback(
     async (
@@ -226,6 +261,9 @@ export default function PlayerStatisticsPage() {
       getIsMounted?: () => boolean,
       background = false
     ) => {
+      // Any read, explicit or automatic, restarts the floor and answers every
+      // automatic signal that arrived before it.
+      automaticRefresh.markRead();
       statsAbortRef.current?.abort();
       const controller = new AbortController();
       statsAbortRef.current = controller;
@@ -312,7 +350,8 @@ export default function PlayerStatisticsPage() {
         }
       }
     },
-    [clubId, userId, user?.id, isMountedRef, toast, scopeKey]
+    // scopeKey carries the viewer: a separate user?.id was redundant.
+    [clubId, userId, isMountedRef, toast, scopeKey, automaticRefresh]
   );
 
   useEffect(() => {
@@ -326,8 +365,14 @@ export default function PlayerStatisticsPage() {
 
   // One current read plus one queued reconciliation: event bursts cannot keep
   // aborting the RPC, and current filters/drafts remain owned by the controls.
+  // A hidden tab reads nothing: defer until the tab becomes visible.
   refreshRef.current = () => {
     if (!isMountedRef.current || !clubId || !userId || !user?.id) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      deferredAuthorityRefreshRef.current = true;
+      return;
+    }
+    deferredAuthorityRefreshRef.current = false;
     const days = relativeDays(rangeMode);
     if (days !== null) {
       const current = lastDaysRange(days);
@@ -346,58 +391,114 @@ export default function PlayerStatisticsPage() {
   const sameMemberAndViewer = user?.id?.toLowerCase() === userId?.toLowerCase();
   const recordTopic =
     resolvedClubId && userId && isUUID(userId)
-      ? `member-record:${resolvedClubId}:${userId.toLowerCase()}`
+      ? `member-record:${resolvedClubId.toLowerCase()}:${userId.toLowerCase()}`
       : null;
   useMasterBusBroadcastChannel({
     channelName: recordTopic,
     event: 'record_changed',
     private: true,
     enabled: !!recordTopic && !!user?.id,
-    onPayload: () => refreshRef.current(),
+    onPayload: () => automaticRefresh.request(),
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') refreshRef.current();
+      if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    onSubscriptionError: () => refreshRef.current(),
+    onSubscriptionError: () => automaticRefresh.request(),
   });
-  // A viewer's own role/removal can withdraw access before the target changes.
+  // The viewer's own record channel carries every hand below the viewer too,
+  // so it is floored like the member's. A real access change arrives on the
+  // bus below and re-checks at once.
   useMasterBusBroadcastChannel({
     channelName:
       resolvedClubId && user?.id && !sameMemberAndViewer
-        ? `member-record:${resolvedClubId}:${user.id.toLowerCase()}`
+        ? `member-record:${resolvedClubId.toLowerCase()}:${user.id.toLowerCase()}`
         : null,
     event: 'record_changed',
     private: true,
     enabled: !!resolvedClubId && !!user?.id && !sameMemberAndViewer,
-    onPayload: () => refreshRef.current(),
+    onPayload: () => automaticRefresh.request(),
     onSubscriptionStatus: (status) => {
-      if (status === 'SUBSCRIBED') refreshRef.current();
+      if (status === 'SUBSCRIBED') automaticRefresh.request();
     },
-    onSubscriptionError: () => refreshRef.current(),
+    onSubscriptionError: () => automaticRefresh.request(),
+  });
+
+  // A viewer who loses access stops seeing private figures promptly: a role
+  // change or leaving the club reads at once, through the same one-in-flight,
+  // one-queued refresh (deferred while hidden until tab return).
+  useMasterBusSubscriptions(['MEMBER_ROLE_CHANGED', 'CLUB_LEFT'], (payload) => {
+    const change = payload as { clubId?: string } | null;
+    if (!resolvedClubId || (change?.clubId && change.clubId !== resolvedClubId)) return;
+    refreshRef.current();
+  });
+  // So does a real access change for this viewer. A recheck (tab return,
+  // network return, account rejoin) knows of no change and waits for the floor.
+  useMasterBusSubscriptions(['GAME_MANAGEMENT_ACCESS_CHANGED'], (payload) => {
+    const change = payload as {
+      clubId?: string;
+      userId?: string;
+      scope?: string;
+      scopeId?: string;
+      recheck?: true;
+      members?: true;
+    } | null;
+    if (!resolvedClubId) return;
+    if (change?.userId && change.userId !== user?.id) return;
+    if (change?.clubId && change.clubId !== resolvedClubId) return;
+    if (change?.scope === 'club' && change.scopeId && change.scopeId !== resolvedClubId) return;
+    // A change among the players below the viewer may be this player moving
+    // out of reach: it re-reads at once when visible (deferred until visible if
+    // hidden).
+    if (change?.recheck && !change.members) automaticRefresh.request();
+    else refreshRef.current();
   });
 
   useEffect(() => {
-    const refresh = () => refreshRef.current();
+    const request = () => automaticRefresh.request();
     const visible = () => {
-      if (!document.hidden) refresh();
+      if (document.visibilityState === 'hidden') return;
+      if (deferredAuthorityRefreshRef.current) {
+        deferredAuthorityRefreshRef.current = false;
+        refreshRef.current();
+        return;
+      }
+      request();
     };
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', refresh);
+    window.addEventListener('focus', request);
+    window.addEventListener('online', request);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', request);
+      window.removeEventListener('online', request);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, []);
+  }, [automaticRefresh]);
 
-  // Relative windows advance on the Chicago calendar boundary, even on idle pages.
+  // Relative windows advance on the Chicago calendar boundary, even on idle
+  // pages. Moving the window is an explicit change and reads at once; a
+  // hidden tab moves it at its next visible moment.
   useEffect(() => {
-    if (relativeDays(rangeMode) === null) return;
+    const days = relativeDays(rangeMode);
+    if (days === null) return;
+    let waiting = false;
+    const roll = () => {
+      if (document.visibilityState === 'hidden') {
+        if (!waiting) document.addEventListener('visibilitychange', roll);
+        waiting = true;
+        return;
+      }
+      document.removeEventListener('visibilitychange', roll);
+      waiting = false;
+      const current = lastDaysRange(days);
+      if (current.from !== range.from || current.to !== range.to) setRange(current);
+    };
     const now = new Date();
     const nextDay = nextMemberDay(now);
-    const timer = window.setTimeout(() => refreshRef.current(), nextDay - now.getTime() + 25);
-    return () => window.clearTimeout(timer);
-  }, [rangeMode, range.from, range.to]);
+    const timer = window.setTimeout(roll, nextDay - now.getTime() + 25);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', roll);
+    };
+  }, [rangeMode, range.from, range.to, setRange]);
 
   /* ── Range ──────────────────────────────────────────────────────────────── */
 
@@ -430,27 +531,44 @@ export default function PlayerStatisticsPage() {
   /* ── Render ─────────────────────────────────────────────────────────────── */
 
   return (
-    <div className="player-stats-page" aria-busy={loading}>
-      <PageBar
-        title="Player Performance"
-        titleId="ps-page-title"
-        summary="Read Playing Style, Volume, And Club Results Across Any Recorded Game Window. Every Figure Is Measured From Verified Hands."
-        steps={PERFORMANCE_TOUR}
-        className="ps-page-bar"
-      >
-        <ClubDataReturnLink />
-        <button type="button" className="ps-back" onClick={() => navigate(-1)} aria-label="Go Back">
+    <div className="player-stats-page arena-workspace" aria-busy={loading}>
+      {/* #SmarterDesign (Dan 2026-11-27): the back key sits above the arena
+          mast; the mast carries the title and the chrome "?", whose panel
+          holds the page description and the tour. */}
+      <div className="ps-backbar arena-switch">
+        <button
+          type="button"
+          className="ps-back"
+          onClick={returnFromStatistics}
+          aria-label="Go Back"
+        >
           ‹
         </button>
+      </div>
+      <ArenaWorkspaceHeader
+        area="stats"
+        title="Player Performance"
+        id="ps-page-title"
+        summary="Read Playing Style, Volume, And Club Results Across Any Recorded Game Window. Every Figure Is Measured From Verified Hands."
+        steps={PERFORMANCE_TOUR}
+      />
+      <PageBar titleAs={false} showHelp={false} title="Player Performance" className="ps-page-bar">
+        <ClubDataReturnLink />
       </PageBar>
 
-      <section className="ps-controls" aria-labelledby="ps-controls-title">
+      <section
+        className="ps-controls arena-case arena-ops-case"
+        aria-labelledby="ps-controls-title"
+      >
         <div className="ps-controls__heading">
-          <h2 id="ps-controls-title">Instrument Controls</h2>
+          <h2 id="ps-controls-title" className="arena-section-title">
+            Instrument Controls
+          </h2>
         </div>
         <label className="ps-variant">
           <span className="ps-variant__label">Game</span>
           <select
+            className="arena-ops-well"
             value={variant ?? ''}
             onChange={(e) => setVariant(e.target.value === '' ? null : e.target.value)}
           >
@@ -463,7 +581,11 @@ export default function PlayerStatisticsPage() {
           </select>
         </label>
 
-        <div className="ps-range__tabs" role="group" aria-label="Statistics Date Range">
+        <div
+          className="ps-range__tabs arena-switch"
+          role="group"
+          aria-label="Statistics Date Range"
+        >
           {(Object.keys(RANGE_LABEL) as StatsRange[]).map((mode) => (
             <button
               key={mode}
@@ -482,6 +604,7 @@ export default function PlayerStatisticsPage() {
             <label className="ps-date">
               <span>From</span>
               <input
+                className="arena-ops-well"
                 type="date"
                 value={customFrom}
                 max={customTo || undefined}
@@ -491,6 +614,7 @@ export default function PlayerStatisticsPage() {
             <label className="ps-date">
               <span>To</span>
               <input
+                className="arena-ops-well"
                 type="date"
                 value={customTo}
                 min={customFrom || undefined}
@@ -527,7 +651,7 @@ export default function PlayerStatisticsPage() {
         )}
         {stats?.authorized && (
           <details className="ps-metric-guide" aria-label="Performance Metric Definitions">
-            <summary>Metric Definitions</summary>
+            <summary className="arena-ledger-row">Metric Definitions</summary>
             <p>
               All Figures Use Recorded Hands For This Club, The Displayed Chicago Dates And Game.
               Older Activity May No Longer Be Retained.
@@ -555,7 +679,7 @@ export default function PlayerStatisticsPage() {
       </section>
 
       {loadFailed && stats && (
-        <div className="ps-stale" role="alert">
+        <div className="ps-stale arena-case arena-ops-case" role="alert">
           <div>
             <span className="ps-empty__status">Statistics Connection Interrupted</span>
             <p className="ps-stale__body">
@@ -575,7 +699,7 @@ export default function PlayerStatisticsPage() {
       {loading && !stats ? (
         <PageSkeleton variant="stats" />
       ) : loadFailed && !stats ? (
-        <div className="ps-empty" role="alert">
+        <div className="ps-empty arena-case arena-ops-case" role="alert">
           <span className="ps-empty__status">Statistics Connection Interrupted</span>
           <p className="ps-empty__heading">Could Not Load Statistics</p>
           <p className="ps-empty__body">
@@ -603,8 +727,8 @@ export default function PlayerStatisticsPage() {
         />
       ) : (
         <div className={loading ? 'ps-cards ps-cards--busy' : 'ps-cards'} aria-busy={loading}>
-          <section className="ps-card">
-            <h2 className="ps-card__title">Playing Style</h2>
+          <section className="ps-card arena-case arena-ops-case">
+            <h2 className="ps-card__title arena-section-title">Playing Style</h2>
             <StatRow label="VPIP" value={pct(stats.vpip)} />
             <StatRow label="PFR" value={pct(stats.pfr)} />
             {/* Per hand dealt, and labelled so. The old figure divided 3-bets
@@ -632,8 +756,8 @@ export default function PlayerStatisticsPage() {
             />
           </section>
 
-          <section className="ps-card">
-            <h2 className="ps-card__title">Volume</h2>
+          <section className="ps-card arena-case arena-ops-case">
+            <h2 className="ps-card__title arena-section-title">Volume</h2>
             {/* total_games, total_hands and winner were three labels on two
                 numbers: hands twice, and hands won as "Winner". */}
             <StatRow label="Hands" value={count(stats.hands)} />
@@ -641,8 +765,8 @@ export default function PlayerStatisticsPage() {
             <StatRow label="Win Rate" value={pct(stats.win_rate)} />
           </section>
 
-          <section className="ps-card">
-            <h2 className="ps-card__title">Club Result</h2>
+          <section className="ps-card arena-case arena-ops-case">
+            <h2 className="ps-card__title arena-section-title">Club Result</h2>
             <StatRow
               label="Net"
               value={stats.net === null ? 'Unavailable' : winLossChips(stats.net)}
@@ -677,7 +801,7 @@ function StatRow({
   const tone = signed == null || signed === 0 ? '' : signed > 0 ? ' ps-stat--up' : ' ps-stat--down';
 
   return (
-    <div className={`ps-stat${tone}`}>
+    <div className={`ps-stat arena-ledger-row${tone}`}>
       <span className="ps-stat__label">{label}</span>
       <span className="ps-stat__value">{value}</span>
     </div>
@@ -686,7 +810,7 @@ function StatRow({
 
 function EmptyStats({ heading, body }: { heading: string; body: string }) {
   return (
-    <div className="ps-empty">
+    <div className="ps-empty arena-case arena-ops-case">
       <span className="ps-empty__status">Awaiting Hand Ledger</span>
       <p className="ps-empty__heading">{heading}</p>
       <p className="ps-empty__body">{body}</p>

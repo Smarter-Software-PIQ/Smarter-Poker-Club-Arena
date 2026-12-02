@@ -37,6 +37,13 @@ import {
   type StreetReadCounters,
 } from './HorseOmahaStreetRead.js';
 import { omahaReadByStreetNow, type OmahaReadByStreetMeans } from './HorseOmahaReadByStreetMode.js';
+import {
+  addOpenerResponseEvidence,
+  copyOpenerResponse,
+  openerResponseCarriedFor,
+  openerResponseHandIncrements,
+  type OpenerResponseCounters,
+} from './HorseOpenerAnswersThreeBet.js';
 import { copyReraiseResponse, type ReraiseResponseCounters } from './HorseOmahaReraiseResponse.js';
 import { copyFlopShown, type FlopShownCounters } from './HorseOmahaFlopShown.js';
 import {
@@ -1013,6 +1020,13 @@ export interface HorseMindSandbox {
    *  the default-off omahaSampledRaiseIsPricedAtEverySize on (HorseOmahaReadByStreetRule). Absent when the read
    *  carried none. */
   pooledStreetPrice?: Map<string, StreetPriceCounters>;
+  /** HOW AN OPENER ANSWERS A 3-BET (2026-11-24, HorseOpenerAnswersThreeBet): for each pooled EXACT row in `exploit`
+   *  of an nlh, plo4 or plo5 game that carries a well-formed record (horse_exact_profiles.opener_response), a detached
+   *  copy of it. Travels with the decision's own state and its read frame (v21). Answered by
+   *  HorseMind.openerResponseOf; read only by default-OFF options. Absent when the read carried none. A benchmark
+   *  sandbox with HorseMind.setLearnsOpenerResponseInSandbox on also adds each completed hand to it, as the
+   *  accepted-hand learner adds it to the durable row. */
+  pooledOpenerResponse?: Map<string, OpenerResponseCounters>;
 }
 
 /** What HorseMind.omahaStreetReadOf answers for one opponent: his carried counters and, per street, the label a
@@ -1399,7 +1413,7 @@ export interface OmahaLifetimeStreetRecordProvider {
    */
   firstWagerFoldRecord?(
     opponentId: string,
-    game: 'plo4' | 'plo5',
+    game: 'plo4' | 'plo5' | 'nlh',
     street: 'turn' | 'river',
     players: 'hu' | 'mw',
     size: 'small' | 'big'
@@ -1414,6 +1428,15 @@ export interface OmahaLifetimeStreetRecordProvider {
     street: 'turn' | 'river',
     players: 'hu' | 'mw'
   ): { stabs: number; sizeSum: number } | null;
+  /**
+   * his first actions on the street with no wager yet on it AND no wager on the previous street (opps) and the first
+   * wagers among them (bets); players and pot types pooled (OPPONENT-HUD's <t|r>.probe). Optional: absent = no record.
+   */
+  checkedLineWagerRecord?(
+    opponentId: string,
+    game: 'plo4' | 'plo5',
+    street: 'turn' | 'river'
+  ): { bets: number; opps: number } | null;
 }
 /** The in-memory provider (tests and benches; production gets OPPONENT-HUD's). Counts only. */
 export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecordProvider {
@@ -1442,6 +1465,23 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
   }
   private readonly folds = new Map<string, { folds: number; opps: number }>();
   private readonly sizes = new Map<string, { stabs: number; sizeSum: number }>();
+  private readonly lines = new Map<string, { bets: number; opps: number }>();
+  /** one opportunity of the checked-line record (the previous street checked through, this street unopened) */
+  noteCheckedLine(opponentId: string, game: string, street: string, madeFirstWager: boolean): void {
+    const key = `${opponentId}|${game}|${street}`;
+    const c = this.lines.get(key) ?? { bets: 0, opps: 0 };
+    c.opps += 1;
+    if (madeFirstWager) c.bets += 1;
+    this.lines.set(key, c);
+  }
+  checkedLineWagerRecord(
+    opponentId: string,
+    game: 'plo4' | 'plo5',
+    street: 'turn' | 'river'
+  ): { bets: number; opps: number } | null {
+    const c = this.lines.get(`${opponentId}|${game}|${street}`);
+    return c ? { bets: c.bets, opps: c.opps } : null;
+  }
   noteFirstWagerAnswer(
     opponentId: string,
     game: string,
@@ -1472,7 +1512,7 @@ export class OmahaLifetimeStreetRecordMemory implements OmahaLifetimeStreetRecor
   }
   firstWagerFoldRecord(
     opponentId: string,
-    game: 'plo4' | 'plo5',
+    game: 'plo4' | 'plo5' | 'nlh',
     street: 'turn' | 'river',
     players: 'hu' | 'mw',
     size: 'small' | 'big'
@@ -1634,6 +1674,10 @@ export class HorseMind {
   private static pooledFlopShown: Map<string, FlopShownCounters> | null = null;
   /** The sandbox's fold-to-raise price records (HorseMindSandbox.pooledStreetPrice) while one is installed. */
   private static pooledStreetPrice: Map<string, StreetPriceCounters> | null = null;
+  /** The sandbox's opener response records (HorseMindSandbox.pooledOpenerResponse) while one is installed. */
+  private static pooledOpenerResponse: Map<string, OpenerResponseCounters> | null = null;
+  /** Benchmark only (default off): a sandbox learns the opener response record from its own completed hands. */
+  private static learnsOpenerResponseInSandbox = false;
   private static decisionVariant: string | null = null;
   /** The betting structure of the decision in flight, as the game state
    *  states it (HorseLogic.prepareOriginalReads); null when the caller gave
@@ -3350,6 +3394,35 @@ export class HorseMind {
   }
 
   /**
+   * HOW AN OPENER ANSWERS A 3-BET (2026-11-24, HorseOpenerAnswersThreeBet): the record the decision in flight carries
+   * for one opponent (a detached copy of horse_exact_profiles.opener_response as the pooled public row brought it into
+   * this decision's own state, HorseMindSandbox.pooledOpenerResponse), for an nlh, plo4 or plo5 decision. Null
+   * otherwise and when the decision carried no record for him: unknown stays unknown, and the caller reads the
+   * baseline. Public actions only. Pure: no fires, no writes, no random draws.
+   */
+  static openerResponseOf(userId: string): OpenerResponseCounters | null {
+    const scope = this.decisionScope;
+    if (!scope) return null;
+    const variant = memoryVariant(this.decisionVariant);
+    if (!variant || !openerResponseCarriedFor(variant)) return null;
+    const size = scope.split(':')[1] as MemorySize;
+    const row = this.pooledOpenerResponse?.get(
+      opponentMemoryKey(userId, variant, this.decisionMode, size)
+    );
+    return row ? copyOpenerResponse(row) : null;
+  }
+
+  /**
+   * BENCHMARK ONLY (default off; no production caller): while on, a sandbox installed by runInSandbox keeps an opener
+   * response map and adds each completed hand of a carried game to it (observeHandComplete), exactly as the
+   * accepted-hand learner adds it to the durable row and the pooled read would bring it back. Lets a league grade a
+   * reader of the record without a database. Never touches live state.
+   */
+  static setLearnsOpenerResponseInSandbox(on: boolean): void {
+    this.learnsOpenerResponseInSandbox = on === true;
+  }
+
+  /**
    * THE PRICE BEHIND A FOLD-TO-RAISE CELL (2026-11-19, HorseOmahaStreetReadPrice): for one opponent, per street,
    * the mean price of the raises he faced after betting or raising (`price` = sum / opp: what he had to add over
    * the pot he was offered) and how many aged priced raises stand behind it, from the durable record of his exact
@@ -3457,6 +3530,34 @@ export class HorseMind {
     }
   }
   /**
+   * CHECKED-LINE RECORD (omahaRiverCheckedTurnBetReadsHisLineFrequency): one opponent's lifetime public count of his
+   * first wagers on an unopened turn / river after the previous street checked through, and of his opportunities,
+   * from the provider above (players and pot types pooled). Counts, not a label: the consumer shrinks them. Null with
+   * no provider, no record, outside PLO4 / PLO5 turn and river, or on any provider error. Pure. One function for
+   * every opponent.
+   */
+  static omahaCheckedLineRecordOf(
+    userId: string,
+    variant: string,
+    street: string
+  ): { bets: number; opps: number } | null {
+    const provider = this.omahaLifetimeStreetRecords;
+    if (!provider?.checkedLineWagerRecord) return null;
+    const game = String(variant ?? '').toLowerCase();
+    if ((game !== 'plo4' && game !== 'plo5') || (street !== 'turn' && street !== 'river'))
+      return null;
+    try {
+      const r = provider.checkedLineWagerRecord(userId, game, street);
+      if (!r) return null;
+      const bets = Number(r.bets);
+      const opps = Number(r.opps);
+      if (!Number.isFinite(bets) || !Number.isFinite(opps) || !(opps > 0) || bets < 0) return null;
+      return { bets: Math.min(bets, opps), opps };
+    } catch {
+      return null;
+    }
+  }
+  /**
    * STRONG-HAND CHECK RECORDS (omahaStrongHandCheckIsPriced): one opponent's lifetime public answers to a street's
    * first wager, by size cell, and his stab sizes, from the same provider. Counts only; the consumer shrinks them.
    * Null fields with no provider, no record, outside PLO4 / PLO5 turn and river, or on any provider error. Pure.
@@ -3502,6 +3603,60 @@ export class HorseMind {
       stabSize = null;
     }
     return { foldSmall: fold('small'), foldBig: fold('big'), stabSize };
+  }
+  /**
+   * HOLD'EM RIVER FIRST-WAGER RECORD (holdemRiverBluffIsPricedOnPeople, default off): one opponent's lifetime public
+   * first answers to a heads-up NLH river first wager, by size cell (small = at most 0.7 pot, big = above it), from the
+   * same provider (OPPONENT-HUD's r.fb.sm.hu / r.fb.bg.hu). Counts only; the consumer shrinks them. Null fields with
+   * no provider, no record, or on any provider error. Pure. One function for every opponent.
+   */
+  static holdemRiverFirstWagerFoldRecordOf(userId: string): {
+    foldSmall: { folds: number; opps: number } | null;
+    foldBig: { folds: number; opps: number } | null;
+  } {
+    const provider = this.omahaLifetimeStreetRecords;
+    if (!provider) return { foldSmall: null, foldBig: null };
+    const fold = (size: 'small' | 'big') => {
+      try {
+        const r = provider.firstWagerFoldRecord?.(userId, 'nlh', 'river', 'hu', size);
+        if (!r) return null;
+        const folds = Number(r.folds);
+        const opps = Number(r.opps);
+        if (!Number.isFinite(folds) || !Number.isFinite(opps) || !(opps > 0) || folds < 0)
+          return null;
+        return { folds: Math.min(folds, opps), opps };
+      } catch {
+        return null;
+      }
+    };
+    return { foldSmall: fold('small'), foldBig: fold('big') };
+  }
+  /**
+   * HOLD'EM TURN FIRST-WAGER RECORD (holdemTurnBluffIsPricedOnPeople, default off): one opponent's lifetime public
+   * first answers to a heads-up NLH turn first wager, by size cell (small = at most 0.7 pot, big = above it), from the
+   * same provider (OPPONENT-HUD's t.fb.sm.hu / t.fb.bg.hu). Counts only; the consumer shrinks them. Null fields with
+   * no provider, no record, or on any provider error. Pure. One function for every opponent.
+   */
+  static holdemTurnFirstWagerFoldRecordOf(userId: string): {
+    foldSmall: { folds: number; opps: number } | null;
+    foldBig: { folds: number; opps: number } | null;
+  } {
+    const provider = this.omahaLifetimeStreetRecords;
+    if (!provider) return { foldSmall: null, foldBig: null };
+    const fold = (size: 'small' | 'big') => {
+      try {
+        const r = provider.firstWagerFoldRecord?.(userId, 'nlh', 'turn', 'hu', size);
+        if (!r) return null;
+        const folds = Number(r.folds);
+        const opps = Number(r.opps);
+        if (!Number.isFinite(folds) || !Number.isFinite(opps) || !(opps > 0) || folds < 0)
+          return null;
+        return { folds: Math.min(folds, opps), opps };
+      } catch {
+        return null;
+      }
+    };
+    return { foldSmall: fold('small'), foldBig: fold('big') };
   }
   /** His bet rate on the decision's street (omahaReadIsByStreetAndTexture on), or `pooledRate` itself. */
   private static omahaReadByStreetBetRate(userId: string, pooledRate: number): number {
@@ -4392,6 +4547,10 @@ export class HorseMind {
             const rowStreetPrice = row ? this.pooledStreetPrice?.get(key) : undefined;
             if (rowStreetPrice)
               (view.pooledStreetPrice ??= new Map()).set(key, copyStreetPrice(rowStreetPrice));
+            // And the same opener response record (exact rows only; donors never carry one).
+            const rowOpener = row ? this.pooledOpenerResponse?.get(key) : undefined;
+            if (rowOpener)
+              (view.pooledOpenerResponse ??= new Map()).set(key, copyOpenerResponse(rowOpener));
             // And the same completeness cap (exact row).
             if (row && this.pooledProfileIncomplete?.has(key))
               (view.pooledProfileIncomplete ??= new Map()).set(key, true);
@@ -4495,6 +4654,7 @@ export class HorseMind {
       pooledReraiseResponse: this.pooledReraiseResponse,
       pooledFlopShown: this.pooledFlopShown,
       pooledStreetPrice: this.pooledStreetPrice,
+      pooledOpenerResponse: this.pooledOpenerResponse,
     };
     this.stats = sandbox.stats;
     this.donorStaleness = sandbox.donorStaleness ?? null;
@@ -4505,6 +4665,9 @@ export class HorseMind {
     this.pooledReraiseResponse = sandbox.pooledReraiseResponse ?? null;
     this.pooledFlopShown = sandbox.pooledFlopShown ?? null;
     this.pooledStreetPrice = sandbox.pooledStreetPrice ?? null;
+    if (this.learnsOpenerResponseInSandbox && !sandbox.pooledOpenerResponse)
+      sandbox.pooledOpenerResponse = new Map();
+    this.pooledOpenerResponse = sandbox.pooledOpenerResponse ?? null;
     // A sandbox built before the exploit layer (or by a caller that only
     // knows the older fields) reads as "no exploit memory", never as live.
     this.exploitCounters = sandbox.exploit ?? new Map();
@@ -4570,6 +4733,7 @@ export class HorseMind {
       this.pooledReraiseResponse = live.pooledReraiseResponse;
       this.pooledFlopShown = live.pooledFlopShown;
       this.pooledStreetPrice = live.pooledStreetPrice;
+      this.pooledOpenerResponse = live.pooledOpenerResponse;
       this.scoped = live.scoped;
       this.dirtyScoped = live.dirtyScoped;
       this.exploitCounters = live.exploit;
@@ -6249,6 +6413,23 @@ export class HorseMind {
    * settlement path; idempotent per handKey. Best-effort by contract — a
    * malformed history must never throw into settlement.
    */
+  private static learnOpenerResponseInSandbox(
+    actions: ReadonlyArray<{ userId?: string; action: string; origin?: string; stage: string }>,
+    scope: ReadScope,
+    variantName: string | undefined,
+    mode: MemoryMode | undefined
+  ): void {
+    const variant = memoryVariant(variantName);
+    const map = this.pooledOpenerResponse;
+    if (!variant || !openerResponseCarriedFor(variant) || !map || !mode) return;
+    const size = scope.split(':')[1] as MemorySize;
+    for (const [id, inc] of openerResponseHandIncrements(actions)) {
+      const key = opponentMemoryKey(id, variant, mode, size);
+      const next = addOpenerResponseEvidence(map.get(key), inc);
+      if (next) map.set(key, next);
+    }
+  }
+
   static observeHandComplete(
     handKey: string,
     actions:
@@ -6292,6 +6473,14 @@ export class HorseMind {
       if (this.handFlags.has(flag)) return;
       this.handFlags.add(flag);
       evictOldest(this.handFlags, MAX_HAND_FLAGS);
+      // Benchmark only (setLearnsOpenerResponseInSandbox): the sandbox's opener response record learns this hand.
+      if (
+        this.learnsOpenerResponseInSandbox &&
+        this.sandboxDepth > 0 &&
+        this.pooledOpenerResponse &&
+        scope
+      )
+        this.learnOpenerResponseInSandbox(actions, scope, riverCallContext?.variant, styleMode);
 
       const bb = bigBlind > 0 ? bigBlind : 1;
       // FIXED-LIMIT RIVER BETS ARE SHOWDOWN VALUE EVIDENCE (switch above).
@@ -6571,6 +6760,16 @@ export class HorseMind {
   }
 
   /** Fold-to-c-bet frequency (0..1), or null below a 10-opportunity sample. */
+  /** His fold-to-c-bet counts (folds, opportunities) as the stats hold them, or null when never seen
+   *  (omahaFlopTurnBluffIsLinePriced reads them on a heads-up flop c-bet). */
+  static foldToCbetCountsOf(id: string): { folds: number; opps: number } | null {
+    const s = this.readStats(id);
+    if (!s || !(s.cbetOpps > 0)) return null;
+    const opps = Number(s.cbetOpps);
+    const folds = Math.max(0, Math.min(opps, Number(s.cbetFolds ?? 0)));
+    return Number.isFinite(opps) && Number.isFinite(folds) ? { folds, opps } : null;
+  }
+
   static foldToCbetOf(id: string): number | null {
     const s = this.readStats(id);
     if (!s || s.cbetOpps < 10) return null;

@@ -21,14 +21,21 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
 
 ## Data and the shown-cards-only rule
 
-- One SELECT per 6-hour chunk through `supabase db query --linked`, each behind `SET TRANSACTION READ ONLY` and a
-  120 s statement timeout (the same route as `person-vs-horse-results.mjs`).
+- SELECTs through `supabase db query --linked`, each behind `SET TRANSACTION READ ONLY` and a 120 s statement timeout
+  (the same route as `person-vs-horse-results.mjs`). Since 2026-11-26 each 6-hour chunk is read in keyset pages of at
+  most 1,000 hands (`scripts/ops/horse-audit-paged-read.mjs`; a page that times out is asked again at half the size,
+  down to 50), so `--all` over a day no longer runs one statement past the timeout (it failed with exit 70).
 - **Hole cards leave the database only through the hand's showdown list**: the `hc` column is built by walking
   `hand_history.showdown` and reading `hole_cards -> user_id` only for entries whose `mucked` flag is false. Winner rows are
   selected without their hand cards. The parser checks the rule a second time (`shownCards`). A unit test fails the build if
   `hole_cards` is read anywhere else in the SQL or if a mucked player's cards are used.
 - Consequence: a decision is graded exactly only when that Horse's cards were shown. Every fold, every uncontested bet and
   every mucked hand is graded at range level. No single fold can ever be called a mistake.
+- **Opt-in `--horse-own-cards` (2026-12-01)**: a Horse decision whose cards were not shown (preflop folds included) is
+  graded exactly with that Horse's OWN dealt cards (the private Horse dealt-cards table of migration 20261120014240, read
+  through `scripts/ops/horse-audit-own-cards.mjs`: Horses only, `profiles.is_horse` re-joined, read-only route). The cards
+  are the hero's cards in its own decision only; they never become shown cards, so no other seat is priced or given
+  hindsight with them. Rows carry `cards_from` = `own` or `shown`. Law: `tests/horse-audit-own-cards-are-horses-only.law.test.ts`.
 - Money per hand is recomputed from the action log (bet/raise/all-in are raise-to levels, calls and posts are increments,
   returns subtracted, antes dead, uncalled bets inferred and settled by pot_size). Never from `ca_hand_player_stat`.
 
@@ -52,6 +59,15 @@ Exit codes: **0** ok; **1** a HARD leak versus people (mistake type x street) is
   below fold or call) or are an in-position river check of a hand with at least 50% equity when called. **OPPORTUNITY**
   gaps (bets and raises not made) are an upper bound of the one-street model and are never added to chips lost.
 - Hindsight equity against the opponents' actual shown hands is reported alongside, labelled hindsight.
+- Owner-rule check "non-nut raise turn/river" (changed 2026-11-26): the test is the engine's own nut class
+  (`nutClass` in `omaha.mjs`, a port of `omahaNutClassNow` / `omahaRiverRaiseLicense`, held to the engine by a test on
+  400 seeded holdings): the exact nuts, or a full house or better no bigger full house beats (quads over it do not
+  count), the nut flush on an unpaired board, the nut straight on an unpaired board with no possible flush. A raise
+  with a nut-class hand that is not the exact nuts is counted apart ("Counted apart, not breaches"; `note`,
+  `nut_class` in decisions.csv), not as a breach. Before, the audit asked for the exact nuts and so reported every top
+  full house on a paired board the engine raises by decision.
+- A raise or all-in over opponents who are all already all in is graded as a call: nobody can put in another chip and
+  the rest comes back (it was priced as a raise against a caller).
 
 ## Tier B: range (cards not shown)
 

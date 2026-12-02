@@ -144,6 +144,16 @@ export function buildRegistryRefusalSql(option, state) {
   return `SELECT public.fn_ca_horse_option_registry_refusal(${sqlLiteral(safeOpt)}, ${sqlLiteral(safeState)}) AS refusal;`;
 }
 
+/**
+ * The states the database itself lets the option take: public.fn_ca_horse_option_switch_states reads the
+ * option's row in public.ca_horse_option_whitelist (20261125234502) and is what the switch table's row trigger
+ * enforces. NULL for an option that is not registered.
+ */
+export function buildWhitelistStatesSql(option) {
+  const safeOpt = assertSafeOptionName(option);
+  return `SELECT public.fn_ca_horse_option_switch_states(${sqlLiteral(safeOpt)}) AS states;`;
+}
+
 export function buildStatusQueries() {
   return {
     switchRows:
@@ -175,6 +185,30 @@ export function buildSwitchSetSql({ option, targetState, changedBy, note }) {
   const safeActor = assertSafeActor(changedBy);
   const safeNote = assertSafeNote(note);
   return `SELECT public.fn_ca_horse_option_switch_set(${sqlLiteral(safeOpt)}, ${sqlLiteral(safeState)}, ${sqlLiteral(safeActor)}, ${sqlLiteral(safeNote)}) AS result;`;
+}
+
+/**
+ * The authority check the database makes before an on / on_shadow write (20261201101524,
+ * fn_ca_horse_option_switch_record_authority): the WHOLE authority file is handed over as its exact bytes
+ * (base64, so no quoting can change one byte), the database computes its sha256 itself and refuses unless the
+ * status paragraph states "Evidence MET". The path must be the option's own file.
+ */
+export function authorityDocPathOf(option) {
+  return `docs/horse-option-authority.d/${assertSafeOptionName(option)}.md`;
+}
+export function buildRecordAuthoritySql({ option, path, bytes, changedBy }) {
+  const safeOpt = assertSafeOptionName(option);
+  const safeActor = assertSafeActor(changedBy);
+  const want = authorityDocPathOf(safeOpt);
+  const norm = String(path ?? '').replace(/^\.\//, '');
+  if (norm !== want) {
+    throw new Error(`the authority file of ${safeOpt} is ${want} (got ${String(path)})`);
+  }
+  if (!bytes || typeof bytes.length !== 'number' || bytes.length === 0) {
+    throw new Error(`the authority file ${want} is empty or unreadable`);
+  }
+  const b64 = Buffer.from(bytes).toString('base64');
+  return `SELECT public.fn_ca_horse_option_switch_record_authority(${sqlLiteral(safeOpt)}, ${sqlLiteral(want)}, convert_from(decode(${sqlLiteral(b64)}, 'base64'), 'UTF8'), ${sqlLiteral(safeActor)}) AS result;`;
 }
 
 export function buildReadbackSql(option) {
@@ -330,6 +364,68 @@ export function checkNestedChildDependency(option, targetState, currentRows) {
   return { ok: true };
 }
 
+/**
+ * PAIRED OPTIONS (PLO-OWNER lead-12 ruling 2026-12-01). Each child was graded only with its parent(s) on and, since
+ * 2026-12-01, acts in code only with them on (HorseLogic / HorseOmahaBluffRollIsPriced). The switch keeps the order:
+ * a child goes shadow only when every parent is shadow, on_shadow or on, and on / on_shadow only when every parent is
+ * on or on_shadow; a parent goes down (to off, or from on to shadow) only after every child that needs it is down.
+ */
+export const PAIRED_OPTION_PARENTS = Object.freeze({
+  omahaTurnFacingBetPriorIsLineSplit: Object.freeze(['omahaPeoplePriorCountsHiddenBets']),
+  omahaHiddenBetsArePricedAsGiveUps: Object.freeze([
+    'omahaPeoplePriorCountsHiddenBets',
+    'omahaTurnFacingBetPriorIsLineSplit',
+  ]),
+  omahaRiverBluffRollIsPriced: Object.freeze(['omahaRiverBluffIsPricedOnPeopleFolds']),
+  omahaAcesFoldReraisesWhenCommitted: Object.freeze(['omahaAcesReraiseWhenCommitted']),
+  // lead-12 RR-TURN 2026-12-01: heads-up it acts inside #12116's price (multiway inside B's, which needs A)
+  omahaTurnBetPriorIsPotTypeSplit: Object.freeze(['omahaFacingBetPriorIsPeopleMeasured']),
+});
+const ACTING = ['on', 'on_shadow'];
+export function checkPairedOptionOrder(option, targetState, currentRows) {
+  const state = new Map((currentRows ?? []).map((r) => [r.option, r.state]));
+  const of = (o) => state.get(o) ?? 'off';
+  const parents = PAIRED_OPTION_PARENTS[option] ?? [];
+  const parentOk = ACTING.includes(targetState)
+    ? (p) => ACTING.includes(of(p))
+    : targetState === 'shadow'
+      ? (p) => ['shadow', ...ACTING].includes(of(p))
+      : () => true;
+  const missing = parents.filter((p) => !parentOk(p));
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      code: 'PAIRED_PARENT_NOT_READY',
+      reason: `"${option}" acts only with ${parents.join(' and ')} on; it cannot go ${targetState} while ${missing
+        .map((p) => `${p}=${of(p)}`)
+        .join(', ')}. Order: switch ${missing.join(', then ')} first, then ${option}.`,
+    };
+  }
+  // the parent side: going down while a child that needs it is still up
+  const children = Object.entries(PAIRED_OPTION_PARENTS)
+    .filter(([, ps]) => ps.includes(option))
+    .map(([c]) => c);
+  const down =
+    targetState === 'off'
+      ? (c) => of(c) !== 'off'
+      : targetState === 'shadow'
+        ? (c) => ACTING.includes(of(c))
+        : () => false;
+  const blocking = children.filter(down);
+  if (blocking.length > 0) {
+    return {
+      ok: false,
+      code: 'PAIRED_CHILD_STILL_UP',
+      reason: `"${option}" cannot go ${targetState} while ${blocking
+        .map((c) => `${c}=${of(c)}`)
+        .join(
+          ', '
+        )} still needs it. Order: switch ${blocking.join(', then ')} ${targetState === 'off' ? 'off' : 'down'} first, then ${option}.`,
+    };
+  }
+  return { ok: true };
+}
+
 export function checkServingRegistry({ option, targetState, registryRefusal, servingRegistries }) {
   if (
     registryRefusal !== null &&
@@ -381,22 +477,87 @@ export function checkServingRegistry({ option, targetState, registryRefusal, ser
   };
 }
 
+/**
+ * ROWS IN SHADOW AT ONCE (2026-11-27, PLO-OWNER lead-8 lane acttool). The engine re-decides at most ONE option in
+ * shadow per decision (optionShadowPick over the options in the decision's game and street), so its cost, the
+ * per-minute budget, the Horse-only cap and each option's breaker do not grow with the number of rows; the old limit
+ * of one row globally existed because the stage's skip / breaker / latency counters were shared. Since the release
+ * that counts them per option (OPTION_SHADOW_STAGE_MAX_ROWS in server/src/engine/HorseOptionShadowStage.ts, mirrored
+ * here and held equal by tests/unit/horseOptionSwitchCli.test.ts) up to MAX_CONCURRENT_SHADOW_ROWS non-style rows
+ * may be in shadow or on_shadow at once, and only when every serving release has been SEEN counting per-option stage
+ * time (perOptionStageCounters, buildPerOptionStageCountersSql). A style option (it takes canary: the style read's
+ * own shadow), a row of one, or no proof keeps the old rule: no other row in shadow.
+ */
+export const MAX_CONCURRENT_SHADOW_ROWS = 3;
+
+/** Per serving release: staged re-decisions timed per option in the last 30 minutes (latency scope ..._opt_<option>). */
+export function buildPerOptionStageCountersSql() {
+  return `SELECT r.source_release AS release_sha, count(*)::bigint AS n
+FROM public.horse_brain_flush_receipts r, LATERAL jsonb_array_elements(r.latency) e
+WHERE r.collected_at > now() - interval '30 minutes'
+  AND jsonb_typeof(r.latency) = 'array'
+  AND e->>'scope' LIKE 'option\\_shadow\\_stage\\_redecide\\_opt\\_%' ESCAPE '\\'
+GROUP BY r.source_release;`;
+}
+
+/** True when every fresh serving release has been seen counting per-option stage time (rows of the SQL above). */
+export function perOptionStageCountersServing(servingRegistries, counterRows) {
+  const fresh = Array.isArray(servingRegistries) ? servingRegistries : [];
+  if (fresh.length === 0) return false;
+  const seen = new Map(
+    (Array.isArray(counterRows) ? counterRows : []).map((r) => [String(r.release_sha), Number(r.n)])
+  );
+  return fresh.every((r) => (seen.get(String(r.release_sha)) ?? 0) > 0);
+}
+
+/** The style options (they take canary) named by the serving registries. */
+export function styleOptionsOfRegistries(servingRegistries) {
+  const out = new Set();
+  for (const row of Array.isArray(servingRegistries) ? servingRegistries : []) {
+    const reg = row && row.registry && typeof row.registry === 'object' ? row.registry : {};
+    for (const [name, states] of Object.entries(reg))
+      if (Array.isArray(states) && states.includes('canary')) out.add(name);
+  }
+  return out;
+}
+
 export function checkShadowConcurrency({
   option,
   targetState,
   currentRows,
   releaseDefaultOn = false,
+  perOptionStageCounters = false,
+  styleOptions = new Set(),
+  isStyleOption = false,
 }) {
   const rows = Array.isArray(currentRows) ? currentRows : [];
   const currentRow = rows.find((r) => r.option === option) ?? null;
 
   if (SHADOW_STATES.includes(targetState)) {
     const activeShadow = rows.filter((r) => SHADOW_STATES.includes(r.state));
-    if (activeShadow.length > 0) {
+    const style = (name) => (styleOptions instanceof Set ? styleOptions.has(name) : false);
+    const others = activeShadow.filter((r) => r.option !== option);
+    const several =
+      perOptionStageCounters === true &&
+      !isStyleOption &&
+      !style(option) &&
+      !others.some((r) => style(r.option));
+    if (!several && activeShadow.length > 0) {
       return {
         ok: false,
         code: 'SHADOW_CONCURRENCY_VIOLATION',
-        reason: `Active shadow/on_shadow row(s) already exist across lanes (must be 0 before entering ${targetState}): ${activeShadow
+        reason: `Active shadow/on_shadow row(s) already exist across lanes (must be 0 before entering ${targetState}${
+          perOptionStageCounters === true
+            ? ': a style option is involved'
+            : ': the serving release is not yet seen counting per-option stage time'
+        }): ${activeShadow.map((r) => `${r.option}=${r.state}`).join(', ')}`,
+      };
+    }
+    if (several && others.length + 1 > MAX_CONCURRENT_SHADOW_ROWS) {
+      return {
+        ok: false,
+        code: 'SHADOW_CONCURRENCY_VIOLATION',
+        reason: `${others.length} other shadow/on_shadow row(s) already (at most ${MAX_CONCURRENT_SHADOW_ROWS} at once): ${others
           .map((r) => `${r.option}=${r.state}`)
           .join(', ')}`,
       };
@@ -942,6 +1103,8 @@ export function evaluatePreflight(input) {
     requireInbox = false,
     recentConfigAlarms = [],
     authorityEvidence = null,
+    whitelistStates = undefined,
+    perOptionStageCounters = false,
   } = input;
 
   const failures = [];
@@ -969,6 +1132,9 @@ export function evaluatePreflight(input) {
   // 3. Nested priced child dependency guard
   const nested = checkNestedChildDependency(option, targetState, currentRows);
   if (!nested.ok) failures.push(nested);
+  // 3b. Paired options (2026-12-01): child up only after its parents, parent down only after its children
+  const paired = checkPairedOptionOrder(option, targetState, currentRows);
+  if (!paired.ok) failures.push(paired);
 
   // 4. Serving registry & fn_ca_horse_option_registry_refusal guard
   const regCheck = checkServingRegistry({
@@ -986,6 +1152,9 @@ export function evaluatePreflight(input) {
     targetState,
     currentRows,
     releaseDefaultOn,
+    perOptionStageCounters,
+    styleOptions: styleOptionsOfRegistries(servingRegistries),
+    isStyleOption,
   });
   if (!shadowCheck.ok) failures.push(shadowCheck);
 
@@ -1072,13 +1241,39 @@ export function evaluatePreflight(input) {
       failures.push({
         code: 'AUTHORITY_EVIDENCE_NOT_MET',
         reason:
-          authorityEvidence === 'not_met'
+          typeof authorityEvidence === 'string' && authorityEvidence.startsWith('scope_wider:')
+            ? `The authority file for "${option}" states "Evidence MET" for ${authorityEvidence.split(':')[2]} only, but the published runtime setting ${authorityEvidence.split(':')[1]} lets it act in ${authorityEvidence.split(':')[3]}: publish that scope first (scripts/runtime-settings-publish.ts), then switch`
+            : authorityEvidence === 'not_met'
             ? `The authority file for "${option}" states "Evidence NOT MET"; it cannot be switched ${targetState} until its status paragraph states "Evidence MET" (with a passing replay row)`
             : authorityEvidence === 'unreadable'
               ? `The authority file for "${option}" could not be read; state "${targetState}" needs a file whose status paragraph states "Evidence MET"`
               : `The authority file for "${option}" does not state "Evidence MET" in its status paragraph; state "${targetState}" needs it`,
       });
     }
+  }
+
+  // 12. The database's own whitelist (public.ca_horse_option_whitelist, read through
+  // fn_ca_horse_option_switch_states, the same answer the switch table's row trigger enforces). The serving
+  // engine's registry (check 4) and this whitelist are kept by different hands since list-once
+  // (20261125234502): an option can be registered in one and not the other, or held off-only in one. Without
+  // this check a preflight passes and the write is refused by the database after the pre-notice and the
+  // VERIFIER-10 confirmation were spent on it. `undefined` = not read (a database before list-once).
+  if (whitelistStates === null) {
+    failures.push({
+      code: 'OPTION_NOT_WHITELISTED',
+      reason: `"${option}" is not registered in public.ca_horse_option_whitelist; register it with a migration from gen-horse-option-switch-sql.ts --register before any switch row`,
+    });
+  } else if (Array.isArray(whitelistStates) && !whitelistStates.includes(targetState)) {
+    failures.push({
+      code: 'STATE_NOT_IN_WHITELIST',
+      reason: `public.ca_horse_option_whitelist lets "${option}" take only ${whitelistStates.join(', ') || '(nothing)'}; "${targetState}" would be refused by the switch table`,
+    });
+  } else if (whitelistStates === undefined) {
+    warnings.push({
+      code: 'WHITELIST_NOT_READ',
+      reason:
+        'public.fn_ca_horse_option_switch_states was not read; the database whitelist was not checked',
+    });
   }
 
   return {
@@ -1561,6 +1756,58 @@ export function parseAuthorityDocEvidence(text) {
   return 'none';
 }
 
+/**
+ * The evidence claim PER GAME (lead-12 ruling 2026-12-01; the same reading as fn_ca_horse_option_switch_record_authority
+ * of 20261201101524). The games of a "... MET for <games>" or "... NOT MET for <games>" phrase are the PLO4 / PLO5
+ * named up to the next '.' or ';', markdown '*' and parentheses removed. A plain "Evidence NOT MET" is not met; a plain "Evidence
+ * MET" covers every game (games null); otherwise games = MET games less NOT MET games (null when both).
+ * Returns { evidence: 'met' | 'not_met' | 'none', games: null | number[] }.
+ */
+export function parseAuthorityDocEvidenceGames(text) {
+  const lines = String(text ?? '').split('\n');
+  let i = lines.findIndex((l) => l.startsWith('# '));
+  if (i < 0) return { evidence: 'none', games: null };
+  i++;
+  while (i < lines.length && /^\s*$/.test(lines[i])) i++;
+  const out = [];
+  while (i < lines.length && !/^\s*$/.test(lines[i]) && !lines[i].startsWith('#')) out.push(lines[i++]);
+  let plain = out.join(' ').replace(/\*/g, '');
+  for (let prev = null; prev !== plain; ) {
+    prev = plain;
+    plain = plain.replace(/\([^()]*\)/g, '');
+  }
+  const gamesOf = (re) => {
+    const g = new Set();
+    for (const m of plain.matchAll(re)) for (const x of m[1].matchAll(/PLO([45])/g)) g.add(Number(x[1]));
+    return g;
+  };
+  const met = gamesOf(/Evidence MET for ([^.;]*)/g);
+  const not = gamesOf(/Evidence NOT MET for ([^.;]*)/g);
+  if (/\bEvidence NOT MET\b(?! for PLO[45])/.test(plain)) return { evidence: 'not_met', games: null };
+  if (/\bEvidence MET\b(?! for PLO[45])/.test(plain) && not.size === 0) return { evidence: 'met', games: null };
+  if (met.size > 0) {
+    const games = [...met].filter((g) => !not.has(g)).sort();
+    if (games.length === 0) return { evidence: 'not_met', games: null };
+    return { evidence: 'met', games: games.length === 2 ? null : games };
+  }
+  return { evidence: 'none', games: null };
+}
+
+/** The games the published runtime settings let an option act in (the database's reading in 20261201101524). */
+export function liveGamesOf(option, settings) {
+  const s = settings ?? {};
+  if (option === 'vpipFloorLimpOnlyTenHandWindow') {
+    const g = [4, 5].filter((n) => String(s[`horse.vpipFloorTenHandWindowGame.plo${n}`]) === '1');
+    return { key: 'horse.vpipFloorTenHandWindowGame.plo4 / .plo5', games: g.length ? g : [4, 5] };
+  }
+  const key = `horse.omahaGameScope.${option}`;
+  const v = String(s[key] ?? '0');
+  return { key, games: v === '4' ? [4] : v === '5' ? [5] : [4, 5] };
+}
+
+export const ACTIVE_RUNTIME_SETTINGS_SQL =
+  'SELECT v.settings FROM public.ca_engine_runtime_settings_active a JOIN public.ca_engine_runtime_settings_versions v ON v.version = a.version LIMIT 1;';
+
 export function parseAuthorityDocState(text) {
   const m = /\*\*State:\s*([^*]+?)\s*\*\*/.exec(String(text ?? ''));
   if (!m) return null;
@@ -1668,4 +1915,40 @@ export function findAuthorityDocStateDrift({ snapshot, docs }) {
       drift.push({ option, docState: parsed.state, docStateText: parsed.raw, liveState: live });
   }
   return drift.sort((a, b) => a.option.localeCompare(b.option));
+}
+
+/**
+ * Acting authority docs written before the gate read the status paragraph (20261201101524, 2026-12-01): each has a
+ * live `on` row and a status paragraph (the first paragraph under the `# ` title) that states no "Evidence MET" /
+ * "Evidence NOT MET". Read 2026-12-01 against the live rows (audit max 251). Rewriting their evidence is a verdict,
+ * not a records fix, so they are listed and this list may only shrink
+ * (tests/an-acting-option-states-its-evidence.law.test.ts holds it to that).
+ */
+export const AUTHORITY_DOCS_WRITTEN_BEFORE_THE_EVIDENCE_STATUS = Object.freeze([
+  'omahaBlanketRowsOffInPlo45Cash',
+  'omahaOpponentLifetimeHud',
+  'omahaValueSizeIsUnreadable',
+  'vpipFloorLimpOnly',
+]);
+
+/**
+ * Every authority doc whose option ACTS or is staged (snapshot row shadow, on_shadow or on) while its status
+ * paragraph states no evidence (parseAuthorityDocEvidence 'none') or its State token says OFF. The gate reads only
+ * the status paragraph (fn_ca_horse_option_switch_record_authority, 20261201101524), so such a doc is refused at its
+ * ON write however true its evidence is further down (omahaRiverBluffRollIsPriced, 2026-12-01: "Evidence MET ... as
+ * the pair" sat in the second paragraph under "**State: OFF**" while the option was in shadow). Options with no doc
+ * are not judged here.
+ */
+export function findActingAuthorityDocsWithoutEvidence({ snapshot, docs }) {
+  const rows = snapshot?.rows ?? {};
+  const out = [];
+  for (const [option, text] of Object.entries(docs ?? {})) {
+    const live = rows[option]?.state;
+    if (!['shadow', 'on_shadow', 'on'].includes(live)) continue;
+    const evidence = parseAuthorityDocEvidence(text);
+    const state = parseAuthorityDocState(text);
+    if (evidence !== 'none' && state?.state !== 'off') continue;
+    out.push({ option, liveState: live, evidence, docStateText: state ? state.raw : null });
+  }
+  return out.sort((a, b) => a.option.localeCompare(b.option));
 }

@@ -246,6 +246,7 @@ import { hubMarketplaceDestination } from '../utils/hubMarketplace';
 import { cachedAuthUserId, hydrateIdentity, persistIdentity } from '../lib/cachedIdentity';
 import { formatGameTitle, formatTournamentTitle } from '../utils/formatGameTitle';
 import { customCashGameName } from '../utils/customCashGameName';
+import { titleCaseName } from '../utils/titleCase';
 import { totalBuyIn } from '../utils/buyIn';
 import { tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
 import {
@@ -801,10 +802,18 @@ import {
 } from '../lib/tournamentDockStore';
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
 import { HandDetailModal } from '../components/table/HandDetailModal';
+import LogThisHandControl from '../components/handdetail/LogThisHandControl';
+import { normalizeCanonicalUuid } from '../services/SavedHandsService';
+import {
+  handHistorySavedEventIdentity,
+  resolveNextLastCompletedHand,
+  type LastCompletedHandState,
+} from '../lib/lastCompletedHandGate';
 import { reportClientWarning, reportError } from '../utils/errorReporter';
 import {
   resolveSnapshotActionContext,
   resolveTurnChangeActionContext,
+  resolveTurnChangeTimerState,
   startMissingDecisionPoller,
   submitTableDecision,
   tableDecisionIsReady,
@@ -1788,6 +1797,14 @@ function LiveTablePage({
      keeping those cards asks this, never the seat index or the deal cue. See
      src/lib/heroCardCustody.ts. */
   const heroCardsHandRef = useRef(0);
+  const heroDealtHandsRef = useRef<{ scope: string; hands: Set<number> }>({
+    scope: '',
+    hands: new Set(),
+  });
+  const recordHeroDealtHandRef = useRef<(handNumber: number) => void>(() => {});
+  const heroAtTableRef = useRef(false);
+  const lightningObserverRef = useRef(false);
+  const lastProcessedHandSavedEventRef = useRef<{ event: unknown; key: string } | null>(null);
   const lightningClubId = lightningRoom?.meta?.clubId ?? null;
   const navigate = useNavigate();
   const location = useLocation();
@@ -2689,6 +2706,7 @@ function LiveTablePage({
     return foldRevealRef.current;
   }, [engineSnapshot, lightningRoom]);
   const lightningObserver = isLightningObserverSnapshot(engineSnapshot);
+  lightningObserverRef.current = lightningObserver;
   const [lightningAnchorFunded, setLightningAnchorFunded] = useState(false);
   useEffect(() => setLightningAnchorFunded(false), [tableId, userId]);
   // A funded physical anchor survives an empty/stale public hand roster.
@@ -3190,6 +3208,14 @@ function LiveTablePage({
         /* Dan 2026-10-14: an all-in / showdown snapshot carries the hero's
            cards in DEALT order. Keep the row in its display order. */
         if (sp.isHero && sp.holeCards && sp.holeCards.length > 0) {
+          if (
+            !lightningObserver &&
+            Number.isSafeInteger(cardHoldNextHand) &&
+            cardHoldNextHand > 0 &&
+            typeof recordHeroDealtHandRef !== 'undefined'
+          ) {
+            recordHeroDealtHandRef.current(cardHoldNextHand);
+          }
           // A reload may recover the shown hand through this snapshot alone.
           // Retain its dealt order before preserving/sorting the hero's row.
           if (sp.holeCards.every((card) => card != null)) {
@@ -5226,18 +5252,9 @@ function LiveTablePage({
      (utils/bustRebuyDeadline). Kept when the window closes, so a frame of
      that bust arriving late is still recognised as old. */
   const bustRebuyServerDeadlineRef = useRef<number | null>(null);
-  const [bustRebuySecondsLeft, setBustRebuySecondsLeft] = useState<number | null>(null);
-  useEffect(() => {
-    if (bustRebuyDeadlineAt === null) {
-      setBustRebuySecondsLeft(null);
-      return;
-    }
-    const tick = () =>
-      setBustRebuySecondsLeft(Math.max(0, Math.ceil((bustRebuyDeadlineAt - Date.now()) / 1000)));
-    tick();
-    const timer = setInterval(tick, 250);
-    return () => clearInterval(timer);
-  }, [bustRebuyDeadlineAt]);
+  /* The seconds left are counted by the rebuy sheet itself (SecondsUntil in
+     TableModalsLayer), not here: a quarter-second clock in this component
+     re-rendered the whole table for every second of the window. */
   /* Lightning transition phase 2: the allowed maximum for a busted Lightning
      player's rebuy, as the database answered it (readLightningTopUp). Set
      only while that prompt is the one open; null at every other table. */
@@ -9710,8 +9727,8 @@ function LiveTablePage({
        house default, now says nothing. `boardCount` remains the source, so a
        club that configures three still gets told. */
     const boards = bombPotRules?.boardCount ?? 0;
-    const prefix = boards >= 3 ? 'TRIPLE BOARD ' : '';
-    if (bombPotActive) return { text: `${prefix}BOMB POT`, state: 'live' };
+    const prefix = boards >= 3 ? 'Triple Board ' : '';
+    if (bombPotActive) return { text: `${prefix}Bomb Pot`, state: 'live' };
     /* WHY THE BOMB HAS NOT COME (2026-08-29). A due bomb waits for
        bomb_pot_min_players, and the engine held it in silence - the pill said
        BOMB POT NEXT HAND and the table then dealt ordinary hands, forever,
@@ -9719,18 +9736,18 @@ function LiveTablePage({
        truest thing the badge can say when it applies. */
     if (tableState.bombPotWaitingFor != null)
       return {
-        text: `BOMB POT WAITING FOR ${tableState.bombPotWaitingFor} PLAYERS`,
+        text: `Bomb Pot Waiting For ${tableState.bombPotWaitingFor} Players`,
         state: 'eta',
       };
     /* URGENCY IS NOT A STEADY STATE (2026-08-29): on a bomb_pot_only table the
        scheduler reports 1 forever, so 'next' - the pulsing state - must not be
        reachable here, or the badge pulses for the whole session. */
     if (bombPotRules?.triggerMode === 'bomb_pot_only')
-      return { text: `${prefix}BOMB POT ONLY`, state: 'eta' };
+      return { text: `${prefix}Bomb Pot Only`, state: 'eta' };
     if (bombClockLabel != null)
       return bombClockLabel === 'NEXT HAND'
-        ? { text: `${prefix}BOMB POT NEXT HAND`, state: 'next' }
-        : { text: `BOMB POT IN ${bombClockLabel}`, state: 'eta' };
+        ? { text: `${prefix}Bomb Pot Next Hand`, state: 'next' }
+        : { text: `Bomb Pot In ${bombClockLabel}`, state: 'eta' };
     /* THE ANNOUNCE WINDOW IS A HOST DECISION, AND IT WAS BEING TALKED OVER
        (2026-09-06). `bombClockLabel` returns null for TWO different reasons:
        this table has no timed bomb at all, or it has one and the host's
@@ -9741,11 +9758,11 @@ function LiveTablePage({
        matters more now that the line is permanent. A timed bomb inside its
        quiet window says nothing. */
     if (tableState.bombPotNextAt != null) return null;
-    if (tableState.bombPotIn === 1) return { text: `${prefix}BOMB POT NEXT HAND`, state: 'next' };
+    if (tableState.bombPotIn === 1) return { text: `${prefix}Bomb Pot Next Hand`, state: 'next' };
     /* Hands, said so (Dan 2026-09-05: inside the last three minutes a timed
        bomb is "IN 1-5 HANDS" and the clock is gone). */
     if (tableState.bombPotIn != null)
-      return { text: `BOMB POT IN ${tableState.bombPotIn} HANDS`, state: 'eta' };
+      return { text: `Bomb Pot In ${tableState.bombPotIn} Hands`, state: 'eta' };
     return null;
   }, [
     bombPotActive,
@@ -10541,6 +10558,12 @@ function LiveTablePage({
   const registerRabbitHotkey = useCallback((handler: (() => void) | null) => {
     rabbitHotkeyRef.current = handler;
   }, []);
+  /** Shift+L: the HUD quick-bookmark handler while a completed canonical hand UUID exists. */
+  const logLastHandHotkeyRef = useRef<(() => void) | null>(null);
+  const registerLogLastHandHotkey = useCallback((handler: (() => void) | null) => {
+    logLastHandHotkeyRef.current = handler;
+  }, []);
+  const [lastCompletedHand, setLastCompletedHand] = useState<LastCompletedHandState | null>(null);
   /** Takes the Rabbit Hunt button down when the server's offer TTL runs out. */
   const rabbitExpiryTimerRef = useRef<number | null>(null);
   /**
@@ -11361,6 +11384,19 @@ function LiveTablePage({
   const tableHistoryGameMode = tableState.isTournament ? 'tournament' : 'cash';
   const handHistoryScopeRef = useRef('');
   handHistoryScopeRef.current = `${userId}:${tableId}:${lightningRoom?.poolSessionId ?? ''}:${tableHistoryGameMode}`;
+  recordHeroDealtHandRef.current = (handNumber: number) => {
+    if (!Number.isSafeInteger(handNumber) || handNumber <= 0) return;
+    const scope = handHistoryScopeRef.current;
+    if (heroDealtHandsRef.current.scope !== scope) {
+      heroDealtHandsRef.current = { scope, hands: new Set([handNumber]) };
+      return;
+    }
+    heroDealtHandsRef.current.hands.add(handNumber);
+    if (heroDealtHandsRef.current.hands.size > 64) {
+      const oldest = heroDealtHandsRef.current.hands.values().next().value;
+      if (oldest !== undefined) heroDealtHandsRef.current.hands.delete(oldest);
+    }
+  };
   const handHistoryStateRef = useRef<'idle' | 'loading' | 'ready' | 'failed'>('idle');
   handHistoryStateRef.current = handHistoryState;
   /* Saved-hand ids that arrived WHILE the page fetch was in flight. The fetch
@@ -14128,6 +14164,9 @@ function LiveTablePage({
         /* Stamped for every accepted delivery, audible or not: this is what
            HAND_STARTED and the snapshot hold ask (heroCardCustody.ts). */
         heroCardsHandRef.current = dealtHandNumber;
+        if (typeof recordHeroDealtHandRef !== 'undefined') {
+          recordHeroDealtHandRef.current(dealtHandNumber);
+        }
         if (
           heroDealSoundHandRef.current !== dealtHandNumber &&
           lightningHoldsHeroDealSound({
@@ -14536,6 +14575,13 @@ function LiveTablePage({
               const recoveredHand = Number(data.hand_number);
               if (Number.isSafeInteger(recoveredHand) && recoveredHand > 0)
                 heroCardsHandRef.current = recoveredHand;
+              if (
+                Number.isSafeInteger(recoveredHand) &&
+                recoveredHand > 0 &&
+                typeof recordHeroDealtHandRef !== 'undefined'
+              ) {
+                recordHeroDealtHandRef.current(recoveredHand);
+              }
             }
             cardsApplied = true;
             heroCardsRecoveredRef.current = true;
@@ -14838,6 +14884,36 @@ function LiveTablePage({
         if (savedId) {
           handHistoryFetchedAtRef.current = null;
           setLastHandId(savedId);
+          if (eventType === 'hand_history_saved') {
+            const rawSavedEvent = handState as Record<string, unknown>;
+            const savedEventKey = handHistorySavedEventIdentity(rawSavedEvent);
+            const alreadyProcessed =
+              lastProcessedHandSavedEventRef.current?.event === handState ||
+              (savedEventKey.length > 0 &&
+                lastProcessedHandSavedEventRef.current?.key === savedEventKey);
+            lastProcessedHandSavedEventRef.current = { event: handState, key: savedEventKey };
+            const currentScope = handHistoryScopeRef.current;
+            const dealtHands =
+              heroDealtHandsRef.current.scope === currentScope
+                ? heroDealtHandsRef.current.hands
+                : new Set<number>();
+            setLastCompletedHand((prev) =>
+              resolveNextLastCompletedHand({
+                event: rawSavedEvent,
+                alreadyProcessed,
+                userId,
+                tableId,
+                poolSessionId: lightningRoomRef.current?.poolSessionId ?? null,
+                currentScope,
+                heroAtTable: heroAtTableRef.current,
+                lightningObserver: lightningObserverRef.current,
+                heroDealtHands: dealtHands,
+                heroCardsHandNumber: heroCardsHandRef.current,
+                heroHandOutcome: heroHandOutcomeRef.current,
+                previous: prev,
+              })
+            );
+          }
           // Phase 1: the Previous Hand list takes the hand as it lands.
           void takeSavedHandRef.current(savedId);
         }
@@ -19605,22 +19681,8 @@ function LiveTablePage({
 
   useMasterBusSubscription('ACTION_TIMER_STARTED', (payload: any) => {
     if (payload.tableId !== tableId) return;
-    setTableState((prev) => ({
-      ...prev,
-      actionTimerDeadline: payload.deadline,
-      /**
-       * Dan 2026-08-18: the countdown ring drained far faster than the real
-       * 15s clock. SeatSlot computes the ring duration as
-       * (deadline - startTime), but this handler only ever wrote the
-       * DEADLINE — actionTimerStartTime stayed undefined/stale, so the
-       * animation duration collapsed. Record the start alongside it: prefer
-       * the server's own value, else derive it from the deadline and the
-       * table's action clock so the ring always spans the true turn length.
-       */
-      /* The engine's own duration before the table's: a bomb pot turn is 25s
-         (Dan 2026-10-17), and deriving its start from the table's 15s clock
-         would draw a ring that empties ten seconds before the real deadline. */
-      actionTimerStartTime:
+    setTableState((prev) => {
+      const nextStartTime =
         payload.startTime ??
         payload.startedAt ??
         (typeof payload.deadline === 'number'
@@ -19628,9 +19690,31 @@ function LiveTablePage({
             (typeof payload.durationMs === 'number' && payload.durationMs > 0
               ? payload.durationMs
               : actionTimeSeconds * 1000)
-          : Date.now()),
-      actionTimerPlayerId: payload.playerId,
-    }));
+          : serverNow());
+      const sameTurn =
+        payload.playerId === prev.actionTimerPlayerId &&
+        typeof prev.actionTimerStartTime === 'number' &&
+        Math.abs(nextStartTime - prev.actionTimerStartTime) <= 50;
+      return {
+        ...prev,
+        actionTimerDeadline: payload.deadline,
+        /**
+         * Dan 2026-08-18: the countdown ring drained far faster than the real
+         * 15s clock. SeatSlot computes the ring duration as
+         * (deadline - startTime), but this handler only ever wrote the
+         * DEADLINE — actionTimerStartTime stayed undefined/stale, so the
+         * animation duration collapsed. Record the start alongside it: prefer
+         * the server's own value, else derive it from the deadline and the
+         * table's action clock so the ring always spans the true turn length.
+         */
+        /* The engine's own duration before the table's: a bomb pot turn is 25s
+           (Dan 2026-10-17), and deriving its start from the table's 15s clock
+           would draw a ring that empties ten seconds before the real deadline. */
+        actionTimerStartTime: nextStartTime,
+        actionTimerPlayerId: payload.playerId,
+        isTimeBankActive: sameTurn ? prev.isTimeBankActive : false,
+      };
+    });
   });
 
   useMasterBusSubscription('ACTION_TIMER_EXPIRED', (payload: any) => {
@@ -19640,6 +19724,7 @@ function LiveTablePage({
       actionTimerDeadline: undefined,
       actionTimerStartTime: undefined,
       actionTimerPlayerId: undefined,
+      isTimeBankActive: false,
     }));
   });
 
@@ -21638,18 +21723,22 @@ function LiveTablePage({
               eventTimestampMs: timestampMs,
               previousTurnStartTimeMs: prev.actionTimerStartTime,
             });
+            const resolvedTimer = resolveTurnChangeTimerState({
+              newSeat,
+              previousCurrentSeat: prev.currentPlayerSeat,
+              eventDeadlineMs: deadlineMs,
+              eventTimestampMs: timestampMs,
+              previousDeadlineMs: prev.actionTimerDeadline,
+              previousTurnStartTimeMs: prev.actionTimerStartTime,
+              previousIsTimeBankActive: Boolean(prev.isTimeBankActive),
+            });
             return {
               ...prev,
               currentPlayerSeat: newSeat,
               actionContext: resolvedActionContext,
-              actionTimerDeadline:
-                Number.isFinite(deadlineMs) && deadlineMs > 0
-                  ? deadlineMs
-                  : prev.actionTimerDeadline,
-              actionTimerStartTime:
-                Number.isFinite(timestampMs) && timestampMs > 0
-                  ? timestampMs
-                  : prev.actionTimerStartTime,
+              actionTimerDeadline: resolvedTimer.actionTimerDeadline,
+              actionTimerStartTime: resolvedTimer.actionTimerStartTime,
+              isTimeBankActive: resolvedTimer.isTimeBankActive,
             };
           });
           // Bible V8 §5.4: medium haptic when it's hero's turn
@@ -24586,6 +24675,36 @@ function LiveTablePage({
     lightningRoom: !!lightningRoom,
     heroSeat: tableState.heroSeat,
   });
+  heroAtTableRef.current = heroAtTable;
+
+  // Canonical UUID of the player's last COMPLETED participated hand at this table
+  // (never mid-hand, never synthetic, never spectator/observer/sat-out, never another
+  // table's or account's hand).
+  const lastCompletedHandId = useMemo(() => {
+    if (!heroAtTable || lightningObserver || !userId || userId === 'guest') return null;
+    const currentScope = `${userId}:${tableId}:${lightningRoom?.poolSessionId ?? ''}:${tableHistoryGameMode}`;
+    if (lastCompletedHand && lastCompletedHand.scope === currentScope) {
+      return normalizeCanonicalUuid(lastCompletedHand.handId);
+    }
+    if (
+      handHistoryViewerRef.current === userId &&
+      loadedHandHistoryScopeRef.current === currentScope &&
+      handHistory.length > 0
+    ) {
+      const latestHeroHand = handHistory.find((h) => h.players.some((p) => p.id === userId));
+      return normalizeCanonicalUuid(latestHeroHand?.id);
+    }
+    return null;
+  }, [
+    heroAtTable,
+    lightningObserver,
+    userId,
+    tableId,
+    lightningRoom?.poolSessionId,
+    tableHistoryGameMode,
+    lastCompletedHand,
+    handHistory,
+  ]);
   // Spectators use the desktop reference's unprojected oval on phones.
   const tablePerspectiveTaper = heroAtTable ? undefined : 0;
   /* The face of the hero's waiting chair between Lightning hands, worked out
@@ -28189,7 +28308,15 @@ function LiveTablePage({
       showLeaveConfirm ||
       bustRebuyOpen ||
       showRebuyModal ||
-      postOrWaitOpen,
+      postOrWaitOpen ||
+      showHandDetail ||
+      showHandReplay ||
+      showShareHand ||
+      showTimeBankStore ||
+      showSessionHUD ||
+      showGameRules ||
+      showIdentityModal ||
+      showHandRevealModal,
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -28210,6 +28337,8 @@ function LiveTablePage({
     /* P4 2026-09-05: B = Rabbit Hunt. The tile registers its handler only
        while an offer is up, so this is a no-op the rest of the time. */
     onRabbitHunt: () => rabbitHotkeyRef.current?.(),
+    /* Shift+L: Log the last completed canonical hand to World Hub Personal Assistant. */
+    onLogLastHand: () => logLastHandHotkeyRef.current?.(),
     /* LIGHTNING PHASE 12: present only in a Lightning room whose platform row
        offers hotkeys (the ref is null everywhere else). */
     onLightningFold: lightningRoom ? () => lightningHotkeysRef.current.fold?.() : undefined,
@@ -30356,10 +30485,13 @@ function LiveTablePage({
           /* Dan 2026-11-09: "the action slider menu that pops up when click
              raise, allows the time bank to appear and bleed through." This
              corner is inside the open overlay's band, and nothing in it is
-             usable while a bet is being sized, so it stands down entirely. */
-          raisePanelOpen ? null : (
-            <div className="hud-ul-column hud-bl-row">
-              {/* Dan 2026-08-21: "the previous hand should be in the bottom left
+             usable while a bet is being sized, so the corner tiles stand down
+             while LogThisHandControl stays mounted-but-hidden via CSS so an
+             in-flight POST /api/poker/saved-hands is never aborted. */
+          <div className="hud-ul-column hud-bl-row">
+            {raisePanelOpen ? null : (
+              <>
+                {/* Dan 2026-08-21: "the previous hand should be in the bottom left
                 corner, the time bank icon should be on top of it." Stacked in
                 that exact order — alarm clock above, previous-hand card below.
 
@@ -30431,86 +30563,100 @@ function LiveTablePage({
                 eat the Rabbit Hunt window: ActionPanel owns that body class and
                 removes it on unmount, and ActionPanel only mounts while the
                 hero is to act in a live hand. No hand, no class. */}
-              {hudSlotControl === 'timebank' && (
-                <TimebankCounter
-                  /* null = not loaded yet. The tile renders a dash rather
-                   than asserting a number, which is what showed a wrong 4. */
-                  count={timeBanksRemaining}
-                  low={!timeBankUnlimited && (timeBanksRemaining ?? 99) <= 1}
-                  unlimited={timeBankUnlimited}
-                  /* AUDIT 2026-08-25: the tile's accessible label and tooltip say
-                   "N seconds each", and that number was the component's hard
-                   default of 20 because nothing was ever passed. Meanwhile
-                   `timeBankGrantedSeconds` held the figure the ENGINE actually
-                   granted (TIME_BANK_ACTIVATED payload) and was read nowhere.
-                   Wired: a table configured for anything other than 20 no
-                   longer tells a screen-reader user the wrong number. */
-                  bankSeconds={timeBankGrantedSeconds}
-                  /* Dan 2026-08-21, item 3: out of banks → the buy sheet, not
-                   the (empty) time-bank panel.
+                {hudSlotControl === 'timebank' && (
+                  <TimebankCounter
+                    /* null = not loaded yet. The tile renders a dash rather
+                     than asserting a number, which is what showed a wrong 4. */
+                    count={timeBanksRemaining}
+                    low={!timeBankUnlimited && (timeBanksRemaining ?? 99) <= 1}
+                    unlimited={timeBankUnlimited}
+                    /* AUDIT 2026-08-25: the tile's accessible label and tooltip say
+                     "N seconds each", and that number was the component's hard
+                     default of 20 because nothing was ever passed. Meanwhile
+                     `timeBankGrantedSeconds` held the figure the ENGINE actually
+                     granted (TIME_BANK_ACTIVATED payload) and was read nowhere.
+                     Wired: a table configured for anything other than 20 no
+                     longer tells a screen-reader user the wrong number. */
+                    bankSeconds={timeBankGrantedSeconds}
+                    /* Dan 2026-08-21, item 3: out of banks → the buy sheet, not
+                     the (empty) time-bank panel.
 
-                   2026-08-24: the OTHER half of that ternary was a dead tap.
-                   It called `setShowTimeBank(true)`, and `showTimeBank` was
-                   written in seven places and READ IN NONE — the floating panel
-                   it used to open was deleted (see the tombstone above the
-                   control strip) and the state outlived it. The state itself
-                   was removed on 2026-08-25. So a player WITH
-                   banks left tapped the counter and nothing happened at all,
-                   which is worse than being sent somewhere. Both arms now open
-                   the store, where the balance is shown and more can be
-                   bought. */
-                  onClick={timeBankUnlimited ? undefined : () => setShowTimeBankStore(true)}
+                     2026-08-24: the OTHER half of that ternary was a dead tap.
+                     It called `setShowTimeBank(true)`, and `showTimeBank` was
+                     written in seven places and READ IN NONE — the floating panel
+                     it used to open was deleted (see the tombstone above the
+                     control strip) and the state outlived it. The state itself
+                     was removed on 2026-08-25. So a player WITH
+                     banks left tapped the counter and nothing happened at all,
+                     which is worse than being sent somewhere. Both arms now open
+                     the store, where the balance is shown and more can be
+                     bought. */
+                    onClick={timeBankUnlimited ? undefined : () => setShowTimeBankStore(true)}
+                  />
+                )}
+                {/* The same slot, same tile, once the hand is over. It cannot
+                  render beside the time bank: `hudSlotControl` yields one value,
+                  and 'timebank' wins. */}
+                {hudSlotControl === 'rabbit' && (
+                  <RabbitHunt
+                    key={rabbitHandNumberRef.current}
+                    isAvailable={isRabbitAvailable}
+                    cardsAvailable={rabbitCardsAvailable}
+                    rabbitDiamondCost={rabbitDiamondCost}
+                    userId={userId === 'guest' ? null : userId}
+                    onReveal={handleRabbitReveal}
+                    registerHotkey={registerRabbitHotkey}
+                    autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
+                  />
+                )}
+                <PreviousHandCard
+                  handNumber={reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null}
+                  canReviewHistory={Boolean(userId && userId !== 'guest')}
+                  result={prevHandResult?.result ?? 0}
+                  didWin={prevHandResult?.didWin ?? false}
+                  didFold={prevHandResult?.didFold ?? false}
+                  handDescription={prevHandResult?.handDescription}
+                  onTap={() => {
+                    if (reviewedLightningDeal) {
+                      setPinnedLightningDeal(reviewedLightningDeal);
+                      setPinnedLightningDealStatus('pending');
+                    }
+                    setShowHandDetail(true);
+                  }}
+                  onShareHand={() => {
+                    // The modal renders only when a hand has been captured. Say so
+                    // instead of no-opping — tapping a menu item and getting
+                    // nothing at all is how this looked before today.
+                    const recording = shareRecording.current;
+                    if (recording.pendingHand() == null && !recording.sealed()) {
+                      toast?.info?.('Play a hand to the end, then share it.');
+                      return;
+                    }
+                    offerShareWhenRecorded(null, () => {
+                      const hand = recording.sealed();
+                      if (!hand) return;
+                      setSharedHandId(null);
+                      setSharedHandData(hand);
+                      setShowShareHand(true);
+                    });
+                  }}
+                />
+              </>
+            )}
+            {heroAtTable &&
+              !lightningObserver &&
+              Boolean(lastCompletedHandId) &&
+              Boolean(userId) &&
+              userId !== 'guest' && (
+                <LogThisHandControl
+                  variant="hud"
+                  handId={lastCompletedHandId}
+                  accountId={userId}
+                  registerHotkey={registerLogLastHandHotkey}
+                  hidden={raisePanelOpen}
                 />
               )}
-              {/* The same slot, same tile, once the hand is over. It cannot
-                render beside the time bank: `hudSlotControl` yields one value,
-                and 'timebank' wins. */}
-              {hudSlotControl === 'rabbit' && (
-                <RabbitHunt
-                  key={rabbitHandNumberRef.current}
-                  isAvailable={isRabbitAvailable}
-                  cardsAvailable={rabbitCardsAvailable}
-                  rabbitDiamondCost={rabbitDiamondCost}
-                  userId={userId === 'guest' ? null : userId}
-                  onReveal={handleRabbitReveal}
-                  registerHotkey={registerRabbitHotkey}
-                  autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
-                />
-              )}
-              <PreviousHandCard
-                handNumber={reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null}
-                canReviewHistory={Boolean(userId && userId !== 'guest')}
-                result={prevHandResult?.result ?? 0}
-                didWin={prevHandResult?.didWin ?? false}
-                didFold={prevHandResult?.didFold ?? false}
-                handDescription={prevHandResult?.handDescription}
-                onTap={() => {
-                  if (reviewedLightningDeal) {
-                    setPinnedLightningDeal(reviewedLightningDeal);
-                    setPinnedLightningDealStatus('pending');
-                  }
-                  setShowHandDetail(true);
-                }}
-                onShareHand={() => {
-                  // The modal renders only when a hand has been captured. Say so
-                  // instead of no-opping — tapping a menu item and getting
-                  // nothing at all is how this looked before today.
-                  const recording = shareRecording.current;
-                  if (recording.pendingHand() == null && !recording.sealed()) {
-                    toast?.info?.('Play a hand to the end, then share it.');
-                    return;
-                  }
-                  offerShareWhenRecorded(null, () => {
-                    const hand = recording.sealed();
-                    if (!hand) return;
-                    setSharedHandId(null);
-                    setSharedHandData(hand);
-                    setShowShareHand(true);
-                  });
-                }}
-              />
-            </div>
-          )
+          </div>
         }
       />
       {/* ═══════════════════════════════════════════════════════════════════════
@@ -30733,12 +30879,16 @@ function LiveTablePage({
                         )}
                         <span className="table-brand__line table-brand__line--identity">
                           <span className="table-brand__club">
-                            <span className="table-brand__club-name">{tableState.clubName}</span>
+                            <span className="table-brand__club-name">
+                              {titleCaseName(tableState.clubName)}
+                            </span>
                             {tableState.unionName && (
                               <>
                                 {' '}
                                 {tableState.clubName ? ' - ' : ''}
-                                <span className="table-brand__union">{tableState.unionName}</span>
+                                <span className="table-brand__union">
+                                  {titleCaseName(tableState.unionName)}
+                                </span>
                               </>
                             )}
                           </span>
@@ -30820,13 +30970,15 @@ function LiveTablePage({
                                     now, and the one breakable space on the row sits between
                                     the two names, so a row too long for one line breaks
                                     club / union and never inside either. */}
-                            <span className="table-brand__club-name">{tableState.clubName}</span>
+                            <span className="table-brand__club-name">
+                              {titleCaseName(tableState.clubName)}
+                            </span>
                             {tableState.unionName && (
                               <>
                                 {tableState.clubName ? ' ' : ''}
                                 <span className="table-brand__union">
                                   {tableState.clubName ? '· ' : ''}
-                                  {tableState.unionName}
+                                  {titleCaseName(tableState.unionName)}
                                 </span>
                               </>
                             )}
@@ -30875,7 +31027,7 @@ function LiveTablePage({
                       {customCashGameName(tableState.tableName) && (
                         <span className="table-brand__line table-brand__line--level">
                           <MastheadGameLine className="table-brand__game">
-                            {customCashGameName(tableState.tableName)}
+                            {titleCaseName(customCashGameName(tableState.tableName))}
                           </MastheadGameLine>
                         </span>
                       )}
@@ -34315,7 +34467,7 @@ function LiveTablePage({
         bustRebuyOpen={bustRebuyOpen && !isAutoRebuyEnabled}
         bustWalletBalance={bustWalletBalance}
         bustRebuyProcessing={bustRebuyProcessing}
-        bustRebuySecondsLeft={bustRebuySecondsLeft}
+        bustRebuyDeadlineAt={bustRebuyDeadlineAt}
         onCancelBustRebuy={cancelBustRebuy}
         onRetryBustBalance={retryBustBalance}
         onConfirmBustRebuy={confirmBustRebuy}

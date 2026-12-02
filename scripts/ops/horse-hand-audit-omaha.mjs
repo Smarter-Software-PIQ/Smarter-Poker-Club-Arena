@@ -21,6 +21,7 @@ import {
   parseSupabaseJsonOutput,
   resolveLinkedSupabaseWorkdir,
 } from './holdem-blanket-scoreboard-lib.mjs';
+import { PAGE_ROWS, readPaged } from './horse-audit-paged-read.mjs';
 import { auditSql } from './horse-hand-audit-omaha-lib/sql.mjs';
 import { runAudit, tsOf } from './horse-hand-audit-omaha-lib/audit.mjs';
 import { parseHand } from './horse-hand-audit-omaha-lib/hand.mjs';
@@ -67,7 +68,10 @@ Options:
   --json                Print the summary as JSON
   --csv <dir>           Write decisions.csv, hands.csv and nodes.csv into <dir>
   --from-json <file>    Grade saved query rows (a JSON array of hand rows) instead of querying
-  --save-json <file>    Save the queried rows (shown cards only, as selected) for a later --from-json
+  --save-json <file>    Save the queried rows (shown cards only, plus the Horses' own cards with --horse-own-cards)
+  --horse-own-cards     Also grade decisions whose Horse did not show (preflop folds included) with that Horse's OWN
+                        dealt cards (the private table of migration 20261120014240, Horses only, read-only route; the cards are
+                        the hero's in its own decision only, never an opponent's): column cards_from = own
   --tables <file>       Measured range tables (default the bundled copy)
   --sql                 Print the read-only SQL of the first chunk and exit
   --supabase-workdir <dir>  Override the linked Supabase workdir
@@ -89,6 +93,7 @@ export function parseArgs(argv) {
     json: false,
     csv: null,
     splitAt: null,
+    horseOwnCards: false,
   };
   const need = (i, a) => {
     if (i >= argv.length || String(argv[i]).startsWith('--')) throw new Error(`${a} needs a value`);
@@ -101,6 +106,7 @@ export function parseArgs(argv) {
     else if (a === '--sql') o.sql = true;
     else if (a === '--people-only') o.peopleOnly = true;
     else if (a === '--all') o.peopleOnly = false;
+    else if (a === '--horse-own-cards') o.horseOwnCards = true;
     else if (a === '--since') o.since = parseInstant(a, need(++i, a));
     else if (a === '--until') o.until = parseInstant(a, need(++i, a));
     else if (a === '--split-at') o.splitAt = parseInstant(a, need(++i, a));
@@ -223,8 +229,16 @@ export function runCli(argv, deps = {}) {
     return EXIT_USAGE;
   }
   try {
-    const sqlOf = ([a, b]) =>
-      auditSql({ from: a, to: b, games: o.games, peopleOnly: o.peopleOnly });
+    const sqlOf = ([a, b], after = null, limit = PAGE_ROWS) =>
+      auditSql({
+        from: a,
+        to: b,
+        games: o.games,
+        peopleOnly: o.peopleOnly,
+        after,
+        limit,
+        horseOwnCards: o.horseOwnCards === true,
+      });
     if (o.sql) {
       stdout(assertReadOnlySql(sqlOf(chunks(win.since, win.until)[0])));
       return EXIT_OK;
@@ -239,9 +253,13 @@ export function runCli(argv, deps = {}) {
       });
     } else {
       const q = deps.query ?? queryReadOnly;
-      rows = chunks(win.since, win.until).flatMap((c) =>
-        q(sqlOf(c), { supabaseWorkdir: o.supabaseWorkdir })
-      );
+      // keyset pages of at most PAGE_ROWS hands inside each chunk (horse-audit-paged-read.mjs)
+      rows = readPaged({
+        chunks: chunks(win.since, win.until),
+        sqlFor: sqlOf,
+        query: (sql) => q(sql, { supabaseWorkdir: o.supabaseWorkdir }),
+        keyOf: (r) => ({ ts: r.created_at, id: r.id }),
+      });
       if (o.saveJson) writeFileSync(o.saveJson, JSON.stringify(rows));
     }
     const out = buildAudit(rows, {

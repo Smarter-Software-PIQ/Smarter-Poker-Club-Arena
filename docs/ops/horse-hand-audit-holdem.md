@@ -20,22 +20,43 @@ node scripts/ops/horse-hand-audit-holdem.mjs --save-json raw.json ; ... --from-j
 ```
 
 Flags: `--since/--until` (default the last 24 hours), `--mode cash|tournament|all`, `--people-only` (default) or
-`--all` (Horse-only tables too), `--split-at` (compare after against before; default: against the same length of time
-immediately before `--since`), `--json`, `--csv <dir>` (decisions.csv, hands.csv), `--from-json`, `--save-json`.
+`--all` (Horse-only tables too), `--split-at` (compare after against before; default: against the earlier windows
+pooled), `--compare-windows <n>` (how many earlier windows of the same length to pool, default 3, at most 28 days read
+in all), `--json`, `--csv <dir>` (decisions.csv, hands.csv), `--from-json`, `--save-json`.
 
-Exit codes: 0 clean; 1 a leak node is measurably worse than in the comparison window (same node, at least 30 spots
-each side, two-proportion z of at least 2 in the leaking direction); 2 fewer than 50 person-hands in the range;
+Exit codes: 0 clean; 1 a leak node is measurably worse than before; 2 fewer than 50 person-hands in the range;
 64 wrong argument; 70 failed read.
+
+"Measurably worse" (`compareWindows`, changed 2026-11-26 after a false alarm): the same node, at least 30 spots now
+and at least 30 in the earlier windows **pooled** (three windows of the same length by default, never the single
+window before: one low day is not a baseline), and a two-proportion z in the leaking direction above a bar
+**corrected for the number of nodes compared in the run** (`horse-audit-multiple-tests.mjs`: the one-sided tail of
+z 2 divided by the number of comparisons; 47 nodes need z 3.30). Each flagged row prints its z, the bar, and every
+earlier window's own rate. The earlier windows are only counted, not graded, and the price model is still measured
+on the audited window and the one before it, so reading more history changes no grade. An all-in-or-fold event's
+nodes are kept apart from regular tournaments (`tournament all-in-or-fold | ...`): the small blind facing a jam
+folds 84% there against 63% in regular events, so a day with more of it is not a change.
 
 ## Security and the shown-cards rule
 
 - Every statement is one `WITH ... SELECT` (checked by `assertReadOnlySql`), sent behind
-  `SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '60s';`, through `supabase db query --linked`, one
-  six-hour chunk at a time. Nothing is written.
+  `SET TRANSACTION READ ONLY; SET LOCAL statement_timeout = '60s';`, through `supabase db query --linked`. Nothing
+  is written.
+- Bounded reads (2026-11-26): inside each six-hour chunk the hands are read in keyset pages of at most 1,000
+  (`ORDER BY created_at, id LIMIT n`, each page starting after the last (created_at, id) read;
+  `scripts/ops/horse-audit-paged-read.mjs`). A page that still runs past the timeout or meets a gateway error is
+  asked again at half the size, down to 50. Before this, one statement read a whole chunk: a six-hour chunk of NLH
+  tournaments (about 21,000 hands) ran past the timeout, so `--mode tournament` over a few hours and `--mode all`
+  over about a day failed with exit 70. The rows read are the same rows, in the same created_at order (ties by id).
 - Hole cards are read ONLY through the showdown list: `hole_cards -> (s->>'user_id')` for showdown seats whose
   `mucked` is the literal `false`. The SQL never selects `players[].cards`, `winners[].hand` or `summary`, and never
   iterates `hole_cards` itself. A unit test fails the build if that changes. Unshown cards (folded hands, mucked
-  hands, uncalled bets) are never read for people or for Horses.
+  hands, uncalled bets) are never read for people; a Horse's own unshown cards are read only with the opt-in below.
+- **Opt-in `--horse-own-cards` (2026-12-01)**: the exact tier also covers Horse decisions whose cards were not shown
+  (preflop folds included), with that Horse's OWN dealt cards (the private Horse dealt-cards table of migration
+  20261120014240, through `scripts/ops/horse-audit-own-cards.mjs`: Horses only, `profiles.is_horse` re-joined, same
+  read-only route). They are the hero's cards in its own decision only, never an opponent's range, equity or
+  hindsight. Rows carry `cards_from` = `own` or `shown`. Law: `tests/horse-audit-own-cards-are-horses-only.law.test.ts`.
 - Consequence: a decision can be graded exactly only when the cards it needs were shown; everything else is graded at
   range level, by node.
 

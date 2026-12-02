@@ -1,5 +1,11 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import {
+  SWITCH_STATE_FILE,
+  buildSwitchStateSnapshotSql,
+  formatSwitchStateSnapshot,
+  snapshotFromRows,
+} from './horse-option-switch-lib.mjs';
 
 export const DEFAULT_HEALTH_URL = 'https://engine.smarter.poker/health';
 export const DEFAULT_COMPARE_HOURS = 1;
@@ -56,10 +62,12 @@ export function parseCliArgs(argv) {
   let healthUrl = DEFAULT_HEALTH_URL;
   let maxRegistryAgeSec = DEFAULT_MAX_REGISTRY_AGE_SEC;
   let supabaseWorkdir = null;
+  let dbUrlEnv = null;
   let json = false;
   let strictLatency = false;
   let exploitSplitAt = null;
   let strictExploit = false;
+  let strictRecords = false;
   let help = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -72,6 +80,8 @@ export function parseCliArgs(argv) {
       strictLatency = true;
     } else if (arg === '--strict-exploit') {
       strictExploit = true;
+    } else if (arg === '--strict-records') {
+      strictRecords = true;
     } else if (arg === '--exploit-split-at') {
       const next = args[++i];
       if (!next)
@@ -109,6 +119,14 @@ export function parseCliArgs(argv) {
         throw new Error('--max-registry-age-sec must be a positive number');
       }
       maxRegistryAgeSec = next;
+    } else if (arg === '--db-url-env') {
+      const next = args[++i];
+      if (!next || !/^[A-Z_][A-Z0-9_]*$/.test(next)) {
+        throw new Error(
+          '--db-url-env requires the NAME of an environment variable holding a database URL'
+        );
+      }
+      dbUrlEnv = next;
     } else if (arg === '--supabase-workdir') {
       const next = args[++i];
       if (!next) throw new Error('--supabase-workdir requires a path argument');
@@ -126,10 +144,12 @@ export function parseCliArgs(argv) {
     healthUrl,
     maxRegistryAgeSec,
     supabaseWorkdir,
+    dbUrlEnv,
     json,
     strictLatency,
     exploitSplitAt,
     strictExploit,
+    strictRecords,
     help,
   };
 }
@@ -182,6 +202,74 @@ export function evaluateExploitReport(result, { strict = false, splitAt, since, 
   return strict
     ? { ...base, status: 'fail', failures: [msg] }
     : { ...base, status: 'unknown', warnings: [msg] };
+}
+
+/**
+ * Check: the committed switch snapshot (docs/horse-option-switch-state.json in this checkout) holds the rows
+ * production holds. A write made through a private wrapper opens no records PR, so the snapshot went stale
+ * three times on 2026-11-24..26 (audits #197/#198, #199/#200) and was only noticed when someone happened to run
+ * `horse-option-switch.mjs records --dry-run`. The audit already reads the switch table after every cutover, so
+ * it says so here. A row in shadow is a watch in progress and is reported as such. Drift never fails the audit
+ * unless --strict-records: the engine is not affected by it, the records are.
+ */
+export function evaluateSwitchRecords({ committedText, liveRows, strict = false } = {}) {
+  const base = { name: 'switch_records', failures: [], warnings: [] };
+  let committed;
+  try {
+    committed = JSON.parse(String(committedText ?? ''));
+  } catch {
+    committed = null;
+  }
+  if (!committed || typeof committed !== 'object' || !committed.rows) {
+    return {
+      ...base,
+      status: 'unknown',
+      warnings: [`${SWITCH_STATE_FILE} could not be read in this checkout`],
+      details: null,
+    };
+  }
+  const live = snapshotFromRows(liveRows, null);
+  const strip = (s) => formatSwitchStateSnapshot({ ...s, asOfUtc: null });
+  const differing = [];
+  for (const option of new Set([...Object.keys(committed.rows), ...Object.keys(live.rows)])) {
+    const c = committed.rows[option]?.state ?? 'default';
+    const l = live.rows[option]?.state ?? 'default';
+    if (c !== l) differing.push({ option, committed: c, live: l });
+  }
+  differing.sort((x, y) => x.option.localeCompare(y.option));
+  const inShadow = Object.entries(live.rows)
+    .filter(([, r]) => r.state === 'shadow' || r.state === 'on_shadow')
+    .map(([option]) => option)
+    .sort();
+  const details = {
+    committedAuditMax: committed.auditMax ?? null,
+    liveAuditMax: live.auditMax,
+    differing,
+    inShadow,
+  };
+  if (strip(committed) === strip(live)) return { ...base, status: 'pass', details };
+  const msg =
+    `${SWITCH_STATE_FILE} holds audit max ${details.committedAuditMax ?? '?'}, production ${details.liveAuditMax ?? '?'}` +
+    (differing.length > 0
+      ? `; rows differ: ${differing.map((d) => `${d.option} ${d.committed} -> ${d.live}`).join(', ')}`
+      : '; the states agree, an audit id or time differs') +
+    (inShadow.length > 0
+      ? ` (${inShadow.join(', ')} in shadow: a watch in progress, record it when it settles)`
+      : '') +
+    '. Run: node scripts/ops/horse-option-switch.mjs records';
+  return strict
+    ? { ...base, status: 'fail', failures: [msg], details }
+    : { ...base, status: 'warn', warnings: [msg], details };
+}
+
+/**
+ * Pure. One read-only audit query as psql runs it against a database URL: the rows come back as one JSON array,
+ * the shape `supabase db query -o json` gives. The inner query is checked by assertReadOnlySql first, and the
+ * caller runs it with default_transaction_read_only=on, so a URL with write rights still cannot write.
+ */
+export function buildPsqlJsonSql(sql) {
+  const inner = assertReadOnlySql(sql).trim();
+  return assertReadOnlySql(`SELECT coalesce(json_agg(q), '[]'::json) FROM (${inner}) q`);
 }
 
 export function resolveLinkedSupabaseWorkdir({
@@ -483,6 +571,115 @@ export function evaluateLiveHealth(health, httpStatus = 200, { strictLatency = f
     }
   }
 
+  const rawGap =
+    health.nextHandGap &&
+    typeof health.nextHandGap === 'object' &&
+    !Array.isArray(health.nextHandGap)
+      ? health.nextHandGap
+      : null;
+  let nextHandGapDetails = null;
+  if (rawGap) {
+    const samples = Number(rawGap.samples ?? 0);
+    const restMs = Number(rawGap.restMs);
+    const slackMs = Number(rawGap.slackMs);
+    const p50Ms = rawGap.p50Ms != null ? Number(rawGap.p50Ms) : null;
+    const p90Ms = rawGap.p90Ms != null ? Number(rawGap.p90Ms) : null;
+    const maxMs = rawGap.maxMs != null ? Number(rawGap.maxMs) : null;
+    const over = Number(rawGap.over ?? 0);
+    const overPct =
+      Number.isFinite(samples) && samples > 0 && Number.isFinite(over)
+        ? Number(((over / samples) * 100).toFixed(2))
+        : 0;
+    const budgetMs = Number.isFinite(restMs) && Number.isFinite(slackMs) ? restMs + slackMs : null;
+    nextHandGapDetails = {
+      samples: Number.isFinite(samples) ? samples : 0,
+      restMs: Number.isFinite(restMs) ? restMs : null,
+      slackMs: Number.isFinite(slackMs) ? slackMs : null,
+      budgetMs,
+      p50Ms: p50Ms !== null && Number.isFinite(p50Ms) ? p50Ms : null,
+      p90Ms: p90Ms !== null && Number.isFinite(p90Ms) ? p90Ms : null,
+      maxMs: maxMs !== null && Number.isFinite(maxMs) ? maxMs : null,
+      over: Number.isFinite(over) ? over : 0,
+      overPct,
+    };
+    if (nextHandGapDetails.samples >= 20) {
+      if (
+        nextHandGapDetails.p90Ms !== null &&
+        nextHandGapDetails.budgetMs !== null &&
+        nextHandGapDetails.p90Ms > nextHandGapDetails.budgetMs
+      ) {
+        const msg =
+          `live /health nextHandGap p90=${nextHandGapDetails.p90Ms}ms exceeds budget ${nextHandGapDetails.budgetMs}ms` +
+          ` (samples=${nextHandGapDetails.samples}, over=${nextHandGapDetails.over}, max=${nextHandGapDetails.maxMs ?? '?'}ms)`;
+        warnings.push(msg);
+        if (strictLatency) failures.push(msg);
+      }
+      if (nextHandGapDetails.overPct > 5) {
+        const msg =
+          `live /health nextHandGap over-budget rate ${nextHandGapDetails.overPct}% exceeds 5%` +
+          ` (${nextHandGapDetails.over}/${nextHandGapDetails.samples}, p90=${nextHandGapDetails.p90Ms ?? '?'}ms)`;
+        warnings.push(msg);
+        if (strictLatency) failures.push(msg);
+      }
+    }
+  }
+
+  const rawBulkhead =
+    health.eventDbBulkhead &&
+    typeof health.eventDbBulkhead === 'object' &&
+    !Array.isArray(health.eventDbBulkhead)
+      ? health.eventDbBulkhead
+      : null;
+  let eventDbBulkheadDetails = null;
+  if (rawBulkhead) {
+    const events = Array.isArray(rawBulkhead.events) ? rawBulkhead.events : [];
+    const parkTimeoutsTotal = Number(rawBulkhead.parkTimeoutsTotal ?? 0);
+    const refusedFullTotal = Number(rawBulkhead.refusedFullTotal ?? 0);
+    const parkedTotal = Number(rawBulkhead.parkedTotal ?? 0);
+    const totalInFlight = Number(rawBulkhead.totalInFlight ?? 0);
+    let throttledEvents = 0;
+    let idleThrottledEvents = 0;
+    for (const ev of events) {
+      const limit = Number(ev?.limit);
+      if (Number.isFinite(limit) && limit < 24) {
+        throttledEvents++;
+        if (
+          Number(ev?.inFlight ?? 0) === 0 &&
+          Number(ev?.cooling ?? 0) === 0 &&
+          Number(ev?.parked ?? 0) === 0
+        ) {
+          idleThrottledEvents++;
+        }
+      }
+    }
+    eventDbBulkheadDetails = {
+      open: Boolean(rawBulkhead.open),
+      totalInFlight: Number.isFinite(totalInFlight) ? totalInFlight : 0,
+      parkedTotal: Number.isFinite(parkedTotal) ? parkedTotal : 0,
+      parkTimeoutsTotal: Number.isFinite(parkTimeoutsTotal) ? parkTimeoutsTotal : 0,
+      refusedFullTotal: Number.isFinite(refusedFullTotal) ? refusedFullTotal : 0,
+      throttledEvents,
+      idleThrottledEvents,
+    };
+    if (eventDbBulkheadDetails.parkTimeoutsTotal > 0) {
+      const msg = `live /health eventDbBulkhead.parkTimeoutsTotal=${eventDbBulkheadDetails.parkTimeoutsTotal} (expected 0)`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+    if (eventDbBulkheadDetails.refusedFullTotal > 0) {
+      const msg = `live /health eventDbBulkhead.refusedFullTotal=${eventDbBulkheadDetails.refusedFullTotal} (expected 0)`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+    if (eventDbBulkheadDetails.idleThrottledEvents > 0) {
+      const msg =
+        `live /health eventDbBulkhead has ${eventDbBulkheadDetails.idleThrottledEvents} idle throttled event(s)` +
+        ` (throttled=${eventDbBulkheadDetails.throttledEvents}, parkedTotal=${eventDbBulkheadDetails.parkedTotal})`;
+      warnings.push(msg);
+      if (strictLatency) failures.push(msg);
+    }
+  }
+
   return {
     name: 'live_health',
     status: failures.length === 0 ? 'pass' : 'fail',
@@ -500,6 +697,8 @@ export function evaluateLiveHealth(health, httpStatus = 200, { strictLatency = f
       resumeWavesComplete,
       liveHorseDecision: liveHorseDecisionDetails,
       liveHealthLatency,
+      nextHandGap: nextHandGapDetails,
+      eventDbBulkhead: eventDbBulkheadDetails,
     },
   };
 }
@@ -805,6 +1004,7 @@ export async function runPostCutoverAudit(options, deps) {
     strictLatency = false,
     exploitSplitAt = null,
     strictExploit = false,
+    strictRecords = false,
   } = options;
   validateCompareHours(compareHours);
   const validatedExpectShas = expectShas.map((s) => validateHexSha(s, 'expectSha'));
@@ -981,6 +1181,27 @@ export async function runPostCutoverAudit(options, deps) {
     }
     checks.push(evaluateExploitReport(result, { strict: strictExploit, ...window }));
   }
+  // 8. The committed switch records against the live rows (only when the caller can read the committed file;
+  // read-only, a warning unless strict)
+  if (typeof deps.readCommittedSwitchState === 'function') {
+    let recordsCheck;
+    try {
+      const committedText = deps.readCommittedSwitchState();
+      const liveRows = await queryDb(buildSwitchStateSnapshotSql().trim().replace(/;$/, ''));
+      recordsCheck = evaluateSwitchRecords({ committedText, liveRows, strict: strictRecords });
+    } catch (err) {
+      recordsCheck = {
+        name: 'switch_records',
+        status: 'unknown',
+        failures: [],
+        warnings: [
+          `the switch records could not be compared: ${err instanceof Error ? err.message : String(err)}`,
+        ],
+        details: null,
+      };
+    }
+    checks.push(recordsCheck);
+  }
   const failedChecks = checks.filter((c) => c.status === 'fail');
   const overallStatus = failedChecks.length === 0 ? 'PASS' : 'FAIL';
 
@@ -1025,6 +1246,18 @@ export function formatAuditReportText(report) {
         const hl = d.liveHealthLatency;
         lines.push(
           `          live /health 5m latency: total=${hl.totalDecisions} >100ms=${hl.over100msCount} (${hl.over100msPct}%) max=${hl.maxMs}ms topHotNode=${hl.topHotNode ?? 'none'} starvationAlert=${hl.starvationAlert}`
+        );
+      }
+      if (d.nextHandGap) {
+        const g = d.nextHandGap;
+        lines.push(
+          `          live /health nextHandGap: samples=${g.samples} p50=${g.p50Ms ?? '?'}ms p90=${g.p90Ms ?? '?'}ms max=${g.maxMs ?? '?'}ms over=${g.over} (${g.overPct}%) budget=${g.budgetMs ?? '?'}ms`
+        );
+      }
+      if (d.eventDbBulkhead) {
+        const b = d.eventDbBulkhead;
+        lines.push(
+          `          live /health eventDbBulkhead: inFlight=${b.totalInFlight} parkedTotal=${b.parkedTotal} timeouts=${b.parkTimeoutsTotal} refused=${b.refusedFullTotal} throttled=${b.throttledEvents} (idle=${b.idleThrottledEvents})`
         );
       }
     } else if (check.name === 'serving_registry_freshness' && check.details?.matchedRow) {

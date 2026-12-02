@@ -65,6 +65,7 @@ import {
 } from './HorseGameWaitlistYield.js';
 import {
   cashTableFill,
+  horseCashMaximum,
   isNightParkedTable,
   isRetiringTable,
   pruneSeatChangeMemo,
@@ -108,7 +109,7 @@ import {
 } from './HorsePloRoster.js';
 import { horseSitOutPlan } from './HorseSitOutChoice.js';
 import { holdemPersonaFor, ploPersonaFor } from '../engine/HorsePersona.js';
-import { varietyDrainingTable } from './HorseVarietyFirst.js';
+import { varietyDrainingTables } from './HorseVarietyFirst.js';
 
 const CYCLE_MS = 90_000; // examine the floor every 90s
 const GLOBAL_DEPARTURES_PER_CYCLE = 4;
@@ -1492,7 +1493,7 @@ export class HorseSessionRotator {
     /* AN EXTRA TABLE YIELDS TO AN OWED MAIN (2026-11-24). The fleet names at
        most one Horse-only extra table (HorseVarietyFirst.varietyDrainTable)
        while a game with no table is owed a start the cap cannot fit. It seats
-       nobody there; here its Horses go home, ONE per cycle, through the same
+       nobody there; here its Horses go home through the same
        ordinary door as the end of a shift: engine.leaveTable (cashed out at
        the end of the hand), never while a stay clock or owed hands in profit
        hold the seat, never the hand after a big pot. Never a Horse still holding
@@ -1501,18 +1502,29 @@ export class HorseSessionRotator {
        stops it at once: this pass walks nobody out from beside a person. A
        table the cluster tick is already breaking is not walked out of (owner
        2026-11-07, HorseUnionCashPlan.horseCashPlanTablesAwaitingBreak): the
-       break moves its Horses, in order, like people. */
-    const drainTableId = varietyDrainingTable(Date.now());
-    if (drainTableId) {
+       break moves its Horses, in order, like people.
+
+       EVERY HORSE THAT CAN GO, GOES IN THE SAME CYCLE (2026-11-25). A leave is
+       cashed out by the leave_pending sweep in prepareNextHand, on the path to
+       the next deal, so every departure lengthens the gap before the next hand
+       (production, cash fold hands: p95 6.8 s with a departure, 4.8 s without).
+       One Horse per cycle made a released table pay that five or six times in
+       a row, and the Backup's hand-gap judge refused a build whose five slowest
+       hands were all on the released feeder (Backup 45753629342, 692e3a49).
+       Standing up every Horse not in the hand at once puts their leaves in one
+       sweep; the ones in the hand follow next cycle, the table is then empty
+       and deals no further hand, so a released table costs at most one or two
+       slow gaps and empties in about three minutes instead of nine to fifteen. */
+    for (const drainTableId of varietyDrainingTables(Date.now())) {
       const drainSeats = byTable.get(drainTableId) ?? [];
       const engine = this.getEngine(drainTableId);
       const horsesOnly =
         drainSeats.length > 0 &&
         (drainSeats[0] as any)?.tables?.lifecycle !== 'breaking' &&
         drainSeats.every((x) => horseIds.has(String(x.user_id ?? '')));
-      const goer =
+      const goers =
         horsesOnly && engine
-          ? drainSeats.find((x) => {
+          ? drainSeats.filter((x) => {
               const uid = String(x.user_id ?? '');
               return (
                 !HorseSessionRotator.isLeaving(x) &&
@@ -1523,8 +1535,9 @@ export class HorseSessionRotator {
                 engine.liveInHand?.(uid) !== true
               );
             })
-          : undefined;
-      if (goer && engine) {
+          : [];
+      for (const goer of goers) {
+        if (!engine) break;
         const uid = String(goer.user_id);
         try {
           const result = await engine.leaveTable(uid);
@@ -1540,6 +1553,52 @@ export class HorseSessionRotator {
           }
         } catch (err) {
           reportError(err, 'HorseSessionRotator.varietyDrainLeave');
+        }
+      }
+      /* THE LAST HORSE AT A RELEASED TABLE IS ALONE (2026-11-26). Measured on
+         the 4 PM CST seal: the released PLO6 Classic Feeder held its slot for
+         26 minutes with one Horse seated alone. It was ahead and owed eight
+         hands in profit, so the sweep above passed it over, and alone it
+         could never be dealt a hand to play them; only the lone-table rule
+         (ten minutes without a hand) stood it up. A released table takes no
+         new player, so nobody is coming: the last Horse there leaves through
+         the lone-table door now, confirming its count (alone, there is nobody
+         to have hit and run from; the engine still ends the hold only if
+         nobody else is left). Never a Horse holding cards, never one inside a
+         stay clock the door named. */
+      if (horsesOnly && engine && this.lifecycleIsCurrent(generation)) {
+        const staying = drainSeats.filter((x) => {
+          const uid = String(x.user_id ?? '');
+          return (
+            !HorseSessionRotator.isLeaving(x) &&
+            !rosterLeft.has(`${drainTableId}:${uid}`) &&
+            !departedThisCycle.has(`${drainTableId}:${uid}`)
+          );
+        });
+        const last = staying.length === 1 ? String(staying[0].user_id ?? '') : '';
+        if (
+          last &&
+          engine.liveInHand?.(last) !== true &&
+          !this.isLeaveHeld(drainTableId, last, Date.now(), false)
+        ) {
+          try {
+            const result = await engine.leaveTable(
+              last,
+              ...this.confirmIfOwed(drainTableId, last, engine)
+            );
+            if (!this.lifecycleIsCurrent(generation)) return;
+            this.noteLeaveResult(drainTableId, last, result);
+            if (result.success) {
+              departedThisCycle.add(`${drainTableId}:${last}`);
+              this.breaks.delete(HorseSessionRotator.breakKey(drainTableId, last));
+              console.log(
+                `[SessionRotator] horse=${last.slice(0, 8)} leaving table=${drainTableId.slice(0, 8)} ` +
+                  `- the last Horse at a released table (alone, its count confirmed)`
+              );
+            }
+          } catch (err) {
+            reportError(err, 'HorseSessionRotator.varietyDrainLastLeave');
+          }
         }
       }
     }
@@ -1637,7 +1696,14 @@ export class HorseSessionRotator {
       // whatever the table said: a 0.50 game with a 200 minimum priced its
       // reload, its swing and its session verdict off 50.
       const tableMin = Number(t?.min_buy_in) > 0 ? Number(t.min_buy_in) : bb * 40;
-      const tableMax = Number(t?.max_buy_in) > 0 ? Number(t.max_buy_in) : bb * 200;
+      /* A limit table with no configured maximum tops up to its own buy-in
+         unit, not to a no-limit 200 big blinds (owner 2026-11-29). The unit
+         is that table's configured minimum, so the reference below, which is
+         clamped between the two, is the unit as well. */
+      const tableMax = horseCashMaximum(
+        t,
+        Number(t?.max_buy_in) > 0 ? Number(t.max_buy_in) : bb * 200
+      );
       const buyIn = referenceBuyIn(bb, tableMin, tableMax);
       for (const seat of tableSeats) {
         if (!this.lifecycleIsCurrent(generation)) return;
@@ -1837,7 +1903,10 @@ export class HorseSessionRotator {
 
       const bb = Number(tableRow?.big_blind) || 2;
       const tableMin = Number(tableRow?.min_buy_in) > 0 ? Number(tableRow.min_buy_in) : bb * 40;
-      const tableMax = Number(tableRow?.max_buy_in) > 0 ? Number(tableRow.max_buy_in) : bb * 200;
+      const tableMax = horseCashMaximum(
+        tableRow,
+        Number(tableRow?.max_buy_in) > 0 ? Number(tableRow.max_buy_in) : bb * 200
+      );
       const buyIn = referenceBuyIn(bb, tableMin, tableMax);
 
       /* Who may be asked to leave this table at all: a horse, not already on

@@ -12,7 +12,12 @@
  *
  * SHOWN-CARDS RULE: the SQL reads hole cards only through the showdown list, only for seats whose `mucked` is the
  * literal false, and never selects players[].cards, winners[].hand or summary (see buildHandsSql and its test).
+ * HORSE OWN CARDS (opt-in, --horse-own-cards): 'hoc' carries the HORSES' own dealt cards (./horse-audit-own-cards.mjs,
+ * Horses only, is_horse re-joined); a Horse's own cards are the hero's cards in the exact grade of its OWN decisions
+ * only (gradeExactHand), never an opponent's range, equity or hindsight.
  */
+import { keysetSql } from './horse-audit-paged-read.mjs';
+import { horseOwnCardsSql, ownCardsOf } from './horse-audit-own-cards.mjs';
 import {
   COMBO_A,
   COMBO_B,
@@ -51,6 +56,11 @@ export const STATEMENT_TIMEOUT_SECONDS = 60;
 export const DEFAULT_RANGE_HOURS = 24;
 export const MAX_RANGE_DAYS = 14;
 export const CHUNK_HOURS = 6;
+/** Earlier windows (each as long as the audited one) the leak nodes are compared against, pooled. */
+export const DEFAULT_COMPARE_WINDOWS = 3;
+export const MAX_COMPARE_WINDOWS = 7;
+/** The comparison never reads further back than this in total (audited range included). */
+export const MAX_READ_DAYS = 2 * MAX_RANGE_DAYS;
 export const MIN_PERSON_HANDS = 50;
 export const MIN_NODE_N = 15;
 export const STREETS = ['preflop', 'flop', 'turn', 'river'];
@@ -167,17 +177,31 @@ export function resolvePlan(o, nowMs) {
   const splitAt = o.splitAt ?? null;
   if (splitAt !== null && !(splitAt > since && splitAt < until))
     throw new Error('--split-at must lie inside --since/--until');
-  // Comparison window: before --split-at when given, else the same length immediately before --since.
-  const compare =
-    splitAt !== null ? { since, until: splitAt } : { since: since - (until - since), until: since };
+  // Comparison: before --split-at when given; else the `compareWindows` windows of the same length immediately
+  // before --since, pooled (never the single window before: one low day made a false alarm on 2026-11-26).
+  const len = until - since;
+  const asked = o.compareWindows ?? DEFAULT_COMPARE_WINDOWS;
+  if (!Number.isInteger(asked) || asked < 1 || asked > MAX_COMPARE_WINDOWS)
+    throw new Error(`--compare-windows must be a whole number from 1 to ${MAX_COMPARE_WINDOWS}`);
+  const k = Math.max(1, Math.min(asked, Math.floor((MAX_READ_DAYS * 86400_000) / len) - 1));
+  const priors =
+    splitAt !== null
+      ? [{ since, until: splitAt }]
+      : Array.from({ length: k }, (_, i) => ({
+          since: since - (i + 1) * len,
+          until: since - i * len,
+        }));
+  const compare = { since: priors.at(-1).since, until: priors[0].until };
   const current = splitAt !== null ? { since: splitAt, until } : { since, until };
   return {
     since: Math.min(since, compare.since),
     until,
     mode: o.mode,
     peopleOnly: o.peopleOnly !== false,
+    horseOwnCards: o.horseOwnCards === true,
     splitAt,
     compare,
+    priors,
     current,
   };
 }
@@ -190,7 +214,27 @@ export function chunks(since, until, hours = CHUNK_HOURS) {
 const iso = (ms) => new Date(ms).toISOString();
 
 /** The one read-only SELECT for one time chunk. Hole cards only through the showdown list, never for mucked seats. */
-export function buildHandsSql({ since, until, mode, peopleOnly, showdownOnly = false }) {
+/**
+ * A player's profile id as a uuid the profiles primary key can be looked up by (2026-11-26). The join was
+ * `pr.id::text = p->>'userId'`, which no index serves: every player of every hand scanned profiles (about 4 million
+ * buffer reads and 6.7 s for one 1,500-hand tournament page, against 0.9 s this way). A userId that is not a
+ * lower-case uuid matched no profile before (id::text is lower case) and matches none now (NULL).
+ */
+export const PLAYER_PROFILE_ID = (v) =>
+  `(CASE WHEN ${v}->>'userId' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN (${v}->>'userId')::uuid END)`;
+
+export function buildHandsSql({
+  since,
+  until,
+  mode,
+  peopleOnly,
+  showdownOnly = false,
+  after = null,
+  limit = null,
+  horseOwnCards = false,
+}) {
+  // a keyset page (horse-audit-paged-read.mjs) when a limit is given: rows after the cursor, at most `limit`
+  const page = limit === null ? null : keysetSql(after, { limit });
   const modeSql =
     mode === 'cash'
       ? 'AND h.tournament_id IS NULL'
@@ -198,7 +242,7 @@ export function buildHandsSql({ since, until, mode, peopleOnly, showdownOnly = f
         ? 'AND h.tournament_id IS NOT NULL'
         : '';
   const peopleSql = peopleOnly
-    ? `AND EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) p JOIN public.profiles pr ON pr.id::text = p->>'userId' WHERE pr.is_horse IS NOT TRUE)`
+    ? `AND EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) p JOIN public.profiles pr ON pr.id = ${PLAYER_PROFILE_ID('p')} WHERE pr.is_horse IS NOT TRUE)`
     : '';
   return `WITH hh AS (
   SELECT h.id, h.created_at, h.tournament_id, h.big_blind, h.small_blind, h.button_seat, h.board, h.engine_build,
@@ -210,6 +254,7 @@ export function buildHandsSql({ since, until, mode, peopleOnly, showdownOnly = f
     ${modeSql}
     ${peopleSql}
     ${showdownOnly ? "AND jsonb_array_length(coalesce(h.showdown, '[]'::jsonb)) >= 2" : ''}
+    ${page ? `${page.where}\n  ${page.order}` : ''}
 )
 SELECT jsonb_build_object(
   'id', hh.id, 'ts', hh.created_at, 'tid', hh.tournament_id, 'bb', hh.big_blind, 'sb', hh.small_blind,
@@ -217,12 +262,14 @@ SELECT jsonb_build_object(
   'tt', t.tournament_type, 'tmax', t.max_players, 'tbuy', coalesce(t.buy_in_amount, 0) + coalesce(t.buy_in_fee, 0),
   'taof', t.all_in_or_fold, 'tname', t.name,
   'pl', (SELECT jsonb_agg(jsonb_build_array((p->>'seat')::int, p->>'userId', p->>'username', (p->>'stack')::float8, coalesce(pr.is_horse, false)))
-         FROM jsonb_array_elements(hh.players) p LEFT JOIN public.profiles pr ON pr.id::text = p->>'userId'),
+         FROM jsonb_array_elements(hh.players) p LEFT JOIN public.profiles pr ON pr.id = ${PLAYER_PROFILE_ID('p')}),
   'sd', (SELECT jsonb_agg(jsonb_build_array((s->>'seat')::int, s->>'user_id', s->>'mucked'))
          FROM jsonb_array_elements(coalesce(hh.showdown, '[]'::jsonb)) s),
   'shown', (SELECT jsonb_object_agg(s->>'user_id', hh.hole_cards -> (s->>'user_id'))
             FROM jsonb_array_elements(coalesce(hh.showdown, '[]'::jsonb)) s
-            WHERE s->>'mucked' = 'false' AND hh.hole_cards ? (s->>'user_id')),
+            WHERE s->>'mucked' = 'false' AND hh.hole_cards ? (s->>'user_id')),${
+              horseOwnCards === true ? `\n  'hoc', ${horseOwnCardsSql('hh')},` : ''
+            }
   'win', (SELECT jsonb_agg(jsonb_build_array(w->>'userId', (w->>'amount')::float8))
           FROM jsonb_array_elements(coalesce(hh.winners, '[]'::jsonb)) w),
   'pots', (SELECT jsonb_agg(jsonb_build_array((x->>'amount')::float8, x->'eligible'))
@@ -235,7 +282,7 @@ SELECT jsonb_build_object(
            FROM jsonb_array_elements(hh.actions) WITH ORDINALITY q(a, o))
 ) AS hand
 FROM hh LEFT JOIN public.tournaments t ON t.id = hh.tournament_id
-ORDER BY hh.created_at`;
+ORDER BY hh.created_at${page ? ', hh.id' : ''}`;
 }
 
 /** People's entries, finishing places and prizes in the given tournaments (ids from the window's hands; no cards). */
@@ -257,7 +304,7 @@ WHERE tp.tournament_id = ANY('{${ids.join(',')}}'::uuid[])`;
   SELECT DISTINCT h.tournament_id FROM public.hand_history h
   WHERE h.created_at >= '${iso(since)}'::timestamptz AND h.created_at < '${iso(until)}'::timestamptz
     AND h.game_variant = 'nlh' AND h.tournament_id IS NOT NULL
-    AND EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) p JOIN public.profiles pr ON pr.id::text = p->>'userId' WHERE pr.is_horse IS NOT TRUE)
+    AND EXISTS (SELECT 1 FROM jsonb_array_elements(h.players) p JOIN public.profiles pr ON pr.id = ${PLAYER_PROFILE_ID('p')} WHERE pr.is_horse IS NOT TRUE)
 )
 SELECT jsonb_build_object('tid', tp.tournament_id, 'uid', tp.user_id, 'name', tp.username, 'status', tp.status,
   'pos', tp.position, 'prize', tp.prize, 'rebuys', tp.rebuys, 'tt', t.tournament_type, 'tmax', t.max_players,
@@ -322,6 +369,13 @@ export function parseHand(raw) {
     bbj: Number(h.bbj) || 0,
     seats,
     shown,
+    // the Horses' own dealt cards (opt-in 'hoc'; Horse seats only): the hero's cards in its own exact grade, nothing else
+    own: ownCardsOf(
+      h.hoc,
+      new Set([...seats.values()].filter((s) => s.horse).map((s) => s.uid)),
+      parseCard,
+      [2]
+    ),
     tname: h.tname || null,
     tid: h.tid || null,
     tbuy: Number(h.tbuy) || 0,
@@ -1263,8 +1317,10 @@ export function mistakeType(H, d, taken, best, info) {
  */
 export function gradeExactHand(model, H) {
   const heroSeats = [...H.seats.values()]
-    .filter((s) => s.horse && H.shown.has(s.uid))
+    .filter((s) => s.horse && (H.shown.has(s.uid) || (H.own?.has(s.uid) ?? false)))
     .map((s) => s.seat);
+  // the hero's cards: shown at showdown, else that Horse's OWN dealt cards; opponents stay shown-only below
+  const heroHole = (uid) => H.shown.get(uid) ?? H.own?.get(uid);
   if (!heroSeats.length) return [];
   const rows = [];
   const tables = {};
@@ -1307,7 +1363,7 @@ export function gradeExactHand(model, H) {
     if (!S) break;
     const me = H.seats.get(d.seat);
     if (heroSeats.includes(d.seat) && d.opp.length > 0) {
-      const hole = H.shown.get(me.uid);
+      const hole = heroHole(me.uid);
       const combo = comboIndex(hole[0], hole[1]);
       const E = eqVec(d.street, combo);
       const dead = [
@@ -1420,6 +1476,7 @@ export function gradeExactHand(model, H) {
           horse: me.name,
           d,
           tier: 'exact',
+          cardsFrom: H.shown.has(me.uid) ? 'shown' : 'own',
           verdict,
           type: mtype,
           cost: verdict === 'MISTAKE' ? gap : 0,
@@ -1469,6 +1526,9 @@ export function nodeOf(H, d) {
       : d.opp.some((o) => !H.seats.get(o.seat)?.horse);
   return {
     fc: fmtClass(H.fmt),
+    // an all-in-or-fold event is a different game for every node (the small blind facing a jam folds 84% there
+    // against 63% in regular tournaments): its nodes are counted apart, so a day with more of it is not a change
+    aof: H.fmt === 'mtt-aof',
     street: d.street,
     node: d.node === 'checkedTo' ? 'checkedTo' : d.node,
     line,
@@ -1479,9 +1539,10 @@ export function nodeOf(H, d) {
     opp: oppPerson ? 'person' : 'horse',
   };
 }
+const fcKey = (n) => (n.aof ? `${n.fc} all-in-or-fold` : n.fc);
 export const nodeKey = (n) =>
   [
-    n.fc,
+    fcKey(n),
     n.street,
     n.node,
     n.line,
@@ -1494,9 +1555,9 @@ export const nodeKey = (n) =>
 /** Coarser parent used when a node has too few spots: preflop drops the stack bucket, postflop drops line and position. */
 export const parentKey = (n) =>
   n.street === 'preflop'
-    ? [n.fc, n.street, n.node, '*', n.pos, n.size, n.hu, '*', n.opp].join(' | ')
+    ? [fcKey(n), n.street, n.node, '*', n.pos, n.size, n.hu, '*', n.opp].join(' | ')
     : [
-        n.fc,
+        fcKey(n),
         n.street,
         n.node,
         '*',

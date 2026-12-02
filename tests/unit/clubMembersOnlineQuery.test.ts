@@ -50,6 +50,12 @@ const CSS = readFileSync(resolve(__dirname, '../../src/pages/ClubMembersPage.css
 const CSS_RULES = CSS.replace(/\/\*[\s\S]*?\*\//g, ' ');
 const SERVICE = readFileSync(resolve(__dirname, '../../src/services/ClubRosterService.ts'), 'utf8');
 const CACHE = readFileSync(resolve(__dirname, '../../src/lib/rosterCache.ts'), 'utf8');
+// The floor timer and the search state live in their own units (2026-12-01).
+const FLOOR = readFileSync(resolve(__dirname, '../../src/lib/rosterRefreshFloor.ts'), 'utf8');
+const SEARCH = readFileSync(
+  resolve(__dirname, '../../src/hooks/useCommittedRosterSearch.ts'),
+  'utf8'
+);
 const VIRTUAL = readFileSync(resolve(__dirname, '../../src/hooks/useVirtualScroll.ts'), 'utf8');
 const MIGRATION = readFileSync(
   resolve(__dirname, '../../supabase/migrations/20260823_03_club_members_overview.sql'),
@@ -185,7 +191,7 @@ describe('Players tab #smarterCasinoRealism presentation', () => {
     expect(PAGE).not.toContain('Club Players');
     expect(PAGE).toContain('<PageBar');
     expect(PAGE).toContain("label: 'Total Members'");
-    expect(PAGE).toContain('Find Any Member, Read Their Live Club Status');
+    expect(PAGE).toMatch(/<ArenaWorkspaceHeader\s+area="members"/);
   });
 
   it('does not put a blur compositor on every roster row', () => {
@@ -197,20 +203,26 @@ describe('Players tab #smarterCasinoRealism presentation', () => {
 
 describe('Players tab large-roster performance and cache integrity', () => {
   it('debounces server search so typing stays responsive', () => {
-    expect(PAGE_CODE).toContain('useDebounce(searchQuery, 260)');
+    expect(SEARCH).toContain('useDebounce(searchQuery, ROSTER_SEARCH_DEBOUNCE_MS)');
+    expect(SEARCH).toContain('export const ROSTER_SEARCH_DEBOUNCE_MS = 260;');
+    expect(PAGE_CODE).toContain('useCommittedRosterSearch(searchQuery, hydratedSearch)');
     expect(PAGE_CODE).toContain('search: debouncedSearch');
   });
 
   it('uses server cursor pages rather than presenting a truncated roster as complete', () => {
     expect(PAGE_CODE).toContain('next_cursor');
-    expect(PAGE_CODE).toContain('hasMore && virtual.endIndex');
+    expect(PAGE_CODE).toMatch(/hasMore &&\s*virtual\.endIndex/);
     expect(PRIVACY_MIGRATION).toContain("'next_cursor'");
     expect(PRIVACY_MIGRATION).toContain('LIMIT v_limit + 1');
   });
 
   it('keeps export locked until the server grants export capability', () => {
-    expect(PAGE).toContain('summary.capabilities.can_export');
-    expect(PAGE).toContain('ClubRosterService.exportRoster');
+    const EXPORT_PAGE = readFileSync(
+      resolve(__dirname, '../../src/pages/club/ClubRosterExportPage.tsx'),
+      'utf8'
+    );
+    expect(EXPORT_PAGE).toContain('summary.capabilities.can_export');
+    expect(EXPORT_PAGE).toContain('ClubRosterService.exportRoster');
     expect(PRIVACY_MIGRATION).toContain("'export_club_roster'");
   });
 
@@ -230,10 +242,10 @@ describe('Players tab large-roster performance and cache integrity', () => {
   it('cancels superseded requests and cools down structural invalidations', () => {
     expect(PAGE_CODE).toContain('abortRef.current?.abort()');
     expect(PAGE_CODE).toContain('controller.signal.aborted');
-    expect(PAGE_CODE).toContain('refreshTimerRef.current');
     expect(PAGE_CODE).toContain('const LIVE_REFRESH_DEBOUNCE_MS = 1200;');
-    expect(PAGE_CODE).toContain('liveRosterRefreshPolicy.minIntervalMs - sinceLastRead');
-    expect(PAGE_CODE).toContain('}, delay);');
+    expect(PAGE_CODE).toContain('settleMs: LIVE_REFRESH_DEBOUNCE_MS');
+    expect(FLOOR).toContain('policy.minIntervalMs - (now() - lastReadStartedAt)');
+    expect(FLOOR).toContain('timer = setTimeout(fire, Math.max(settleMs, untilFloor()));');
   });
 
   it('resets the render window when search, filter or sort context changes', () => {

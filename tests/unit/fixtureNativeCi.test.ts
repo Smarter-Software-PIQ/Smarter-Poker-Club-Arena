@@ -30,10 +30,10 @@ import {
 } from '../../scripts/ci/classify-ci-changes.mjs';
 
 const root = resolve(__dirname, '../..');
-// accounting_postgres runs as seven matrix shards (2026-09-26,
+// accounting_postgres runs as nine matrix shards (2026-12-02,
 // tests/ci-tells-the-truth-faster.law.test.ts). A suite step's only condition
 // is the one shard that runs it: never a bypass, never a failure suppression.
-const ONLY_ITS_SHARD = /^matrix\.shard == [1-7]$/;
+const ONLY_ITS_SHARD = /^matrix\.shard == [1-9]$/;
 const ci = parse(readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'));
 const native = parse(
   readFileSync(join(root, '.github/workflows/component-fixture-native-smoke.yml'), 'utf8')
@@ -1266,7 +1266,13 @@ describe('required CI owns native fixture verification', () => {
 
   it('binds the required result to compilation and the native dependency without serializing compilation', () => {
     expect(ci.jobs.typecheck.name).toBe('TypeScript Check');
-    expect(ci.jobs.typecheck.needs).toEqual(['typecheck_compile', 'changes', 'fixture_native']);
+    expect(ci.jobs.typecheck.needs).toEqual([
+      'typecheck_compile',
+      'typecheck_chip_journal',
+      'typecheck_fleet_throughput',
+      'changes',
+      'fixture_native',
+    ]);
     expect(ci.jobs.typecheck.if).toBe(
       "always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
@@ -1274,6 +1280,12 @@ describe('required CI owns native fixture verification', () => {
     expect(ci.jobs.typecheck_compile.if).toBe(
       "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
     );
+    for (const probeJob of ['typecheck_chip_journal', 'typecheck_fleet_throughput'] as const) {
+      expect(ci.jobs[probeJob].needs).toBeUndefined();
+      expect(ci.jobs[probeJob].if).toBe(
+        "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+      );
+    }
     expect(ci.jobs.typecheck.steps[0].with.ref).toBe(
       '${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}'
     );
@@ -2195,8 +2207,8 @@ describe('restored provider accounting qualification', () => {
     'docs/accounting/notes.md',
     'supabase/accounting-notes/readme.md',
     'scripts/ci/build-weekly-accounting-activation.py.backup',
-    'tests/fixtures/full-weekly-accounting-other/regression.sql',
-    'tests/fixtures/unrelated-game/regression.sql',
+    'tests/fixtures/full-weekly-accounting-other/README.md',
+    'tests/fixtures/unrelated-game/notes.txt',
   ])('does not widen accounting execution to unrelated path %s', (path) => {
     expect(classifyChangedPaths([path]).server).toBe(false);
   });
@@ -2363,7 +2375,7 @@ describe('restored provider accounting qualification', () => {
         .split('          # The hosted image')[0]
         .split('# The hosted image')[0]
         .replaceAll('/usr/', temp + '/');
-      for (const shard of [1, 2, 3, 4, 5, 6, 7]) {
+      for (const shard of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
         const output = execFileSync(
           '/bin/bash',
           ['-c', prefix + '\nprintf "INSTALL:%s" "${pg_ci_build_packages[*]-}"'],
@@ -2388,7 +2400,7 @@ describe('restored provider accounting qualification', () => {
       }
       expect(() =>
         execFileSync('/bin/bash', ['-c', prefix], {
-          env: { ...process.env, PATH: '', PG_CI_SHARD: '8' },
+          env: { ...process.env, PATH: '', PG_CI_SHARD: '11' },
           stdio: 'pipe',
         })
       ).toThrow();
@@ -2546,7 +2558,7 @@ describe('instruction-only verification preserves source contracts without repla
 });
 
 it('the actual replay condition executes for missing output and non-instruction diffs', () => {
-  const condition = ci.jobs.typecheck_compile.steps.find(
+  const condition = ci.jobs.typecheck_chip_journal.steps.find(
     (step: { name: string }) =>
       step.name === 'Chip journal transactions survive failures and replays'
   ).if;
@@ -2562,18 +2574,27 @@ it('the actual replay condition executes for missing output and non-instruction 
       ).toBe(value !== 'true' && presentation !== 'true');
     }
   }
-  const classifier = ci.jobs.typecheck_compile.steps.find(
-    (step: { id: string }) => step.id === 'compile_scope'
-  );
-  expect(classifier.run).toBe(
-    'node scripts/ci/classify-ci-changes.mjs\nnode scripts/ci/ui-test-selection.mjs scope\n'
-  );
-  expect(classifier.env.CI_HEAD_SHA).toBe('${{ github.sha }}');
-  expect(classifier['continue-on-error']).toBeUndefined();
-  expect(ci.jobs.typecheck_compile.needs).toBeUndefined();
-  expect(ci.jobs.typecheck_compile.if).toBe(
-    "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
-  );
+  for (const jobName of [
+    'typecheck_compile',
+    'typecheck_chip_journal',
+    'typecheck_fleet_throughput',
+  ] as const) {
+    const classifier = ci.jobs[jobName].steps.find(
+      (step: { id: string }) => step.id === 'compile_scope'
+    );
+    expect(classifier.run).toBe(
+      'node scripts/ci/classify-ci-changes.mjs\nnode scripts/ci/ui-test-selection.mjs scope\n'
+    );
+    expect(classifier.env.CI_HEAD_SHA).toBe('${{ github.sha }}');
+    expect(classifier['continue-on-error']).toBeUndefined();
+    expect(ci.jobs[jobName].needs).toBeUndefined();
+    expect(ci.jobs[jobName].if).toBe(
+      "(github.event_name == 'pull_request' || github.event_name == 'merge_group')"
+    );
+  }
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_compile');
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_chip_journal');
+  expect(ci.jobs.typecheck.needs).toContain('typecheck_fleet_throughput');
 });
 
 it('paid terminal qualification uses the actual engine rule manifest', async () => {

@@ -33,6 +33,8 @@ const DESCRIBE = {
   'raised a draw out of position':
     'raised out of position with one pair or less and a draw, priced below calling or folding',
   'raise without price': 'raised where calling or folding priced higher',
+  'raise too small':
+    'raised a hand worth raising below the pot raise, where the pot raise priced higher (one size-independent fold rate: model upper bound)',
   'bluffed without price':
     'bet with low equity when called where the measured fold rate did not pay for it',
   'bet too thin (check better)': 'bet a medium hand where checking priced higher',
@@ -207,6 +209,21 @@ export function aggregate({ hands, decisions, nodes, splitAt = null }) {
     ),
   ].map(([k, rs]) => ({
     breach: k,
+    n: rs.length,
+    vsPerson: rs.filter((r) => r.opp_person === 'y').length,
+    costBb: sum(rs, (r) => r.cost_bb),
+    examples: rs.slice(0, 8).map((r) => r.hand_id),
+    // every hand, so the daily audit can tell a hand an earlier overlapping run already listed
+    hands: [...new Set(rs.map((r) => r.hand_id))],
+  }));
+  // graded apart, not breaches: e.g. a turn/river raise with a nut-class hand that is not the exact nuts
+  out.notes = [
+    ...grp(
+      A.filter((r) => r.note),
+      (r) => r.note
+    ),
+  ].map(([k, rs]) => ({
+    note: k,
     n: rs.length,
     vsPerson: rs.filter((r) => r.opp_person === 'y').length,
     costBb: sum(rs, (r) => r.cost_bb),

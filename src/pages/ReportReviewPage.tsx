@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useParams } from 'react-router-dom';
 import ClubIntegrityHeader from '../components/club/ClubIntegrityHeader';
+import { ArenaState } from '../components/ops/ArenaOps';
 import { useToast } from '../components/common/Toast';
 import { ClubPageSection as SpadeConsole } from '../components/club/ClubPageSection';
 import { useAuthUser } from '../hooks/useAuthUser';
@@ -19,6 +20,7 @@ import { reportError } from '../utils/errorReporter';
 import { sanitizeInput } from '../utils/sanitizeInput';
 import { titleCase } from '../utils/titleCase';
 import { useFocusTrap } from '../hooks/useFocusTrap';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { masterBus } from '../core/MasterBus';
 import './ReportReviewPage.css';
 
@@ -74,6 +76,8 @@ export default function ReportReviewPage() {
   const [selectedReport, setSelectedReport] = useState<SelectedReport | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   const [processing, setProcessing] = useState(false);
+  const hasReviewDraft = Boolean(adminNotes.trim() || processing);
+  useEffect(() => (hasReviewDraft ? holdUnsavedWork() : undefined), [hasReviewDraft]);
   const mountedRef = useRef(false);
   const loadRequestRef = useRef(0);
   const actionRequestRef = useRef(0);
@@ -114,81 +118,74 @@ export default function ReportReviewPage() {
     setProcessing(false);
   }, [viewKey, clubId]);
 
-  const loadReports = useCallback(async () => {
-    if (!clubId) return;
-    const requestedViewKey = `${clubId}:${user?.id ?? 'signed-out'}:${filter}`;
-    const requestId = ++loadRequestRef.current;
-    const isCurrent = () =>
-      mountedRef.current &&
-      requestId === loadRequestRef.current &&
-      requestedViewKey === currentViewKeyRef.current;
-    setLoading(true);
-    setLoadError(false);
-    try {
-      /* SCOPED TO THIS CLUB (20260905194441). The RPC returns only reports
-           the caller may moderate - that gate is unchanged - but it took no
-           club argument, so this page pooled every club an operator runs under
-           whichever club header they happened to open, and the three counts
-           above described the pool. `clubId` was previously used only as an
-           `if` gate before this call. */
-      const resolvedForReports = await resolveClubUUIDStrict(clubId);
-      if (!isCurrent()) return;
-      const { data, error } = await supabase.rpc('fn_list_player_reports', {
-        p_status: filter,
-        p_club_id: resolvedForReports,
-      });
-      if (!isCurrent()) return;
-      if (error) throw error;
-      listRevisionRef.current += 1;
-      setReports((data as PlayerReport[]) || []);
-      setListScope({ viewKey: requestedViewKey, clubUuid: resolvedForReports });
-      setLoadedViewKey(requestedViewKey);
-    } catch (error) {
-      if (!isCurrent()) return;
-      listRevisionRef.current += 1;
-      setReports([]);
-      setListScope(null);
-      setLoadedViewKey(requestedViewKey);
-      setLoadError(true);
-      reportError(error, 'ReportReviewPage.Failed_to_load_reports');
-      toast.error('Failed to load reports');
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-  }, [filter, toast, clubId, user?.id]);
+  const loadReports = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!clubId) return;
+      const requestedViewKey = `${clubId}:${user?.id ?? 'signed-out'}:${filter}`;
+      const requestId = ++loadRequestRef.current;
+      const isSilent = options?.silent === true;
+      const isCurrent = () =>
+        mountedRef.current &&
+        requestId === loadRequestRef.current &&
+        requestedViewKey === currentViewKeyRef.current;
+      if (!isSilent) {
+        setLoading(true);
+        setLoadError(false);
+      }
+      try {
+        /* SCOPED TO THIS CLUB (20260905194441). The RPC returns only reports
+             the caller may moderate - that gate is unchanged - but it took no
+             club argument, so this page pooled every club an operator runs under
+             whichever club header they happened to open, and the three counts
+             above described the pool. `clubId` was previously used only as an
+             `if` gate before this call. */
+        const resolvedForReports = await resolveClubUUIDStrict(clubId);
+        if (!isCurrent()) return;
+        const { data, error } = await supabase.rpc('fn_list_player_reports', {
+          p_status: filter,
+          p_club_id: resolvedForReports,
+        });
+        if (!isCurrent()) return;
+        if (error) throw error;
+        listRevisionRef.current += 1;
+        setReports((data as PlayerReport[]) || []);
+        setListScope({ viewKey: requestedViewKey, clubUuid: resolvedForReports });
+        setLoadedViewKey(requestedViewKey);
+        setLoadError(false);
+      } catch (error) {
+        if (!isCurrent()) return;
+        reportError(error, 'ReportReviewPage.Failed_to_load_reports');
+        if (!isSilent) {
+          listRevisionRef.current += 1;
+          setReports([]);
+          setListScope(null);
+          setLoadedViewKey(requestedViewKey);
+          setLoadError(true);
+          toast.error('Failed to load reports');
+        }
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
+    },
+    [filter, toast, clubId, user?.id]
+  );
 
   useEffect(() => {
     if (clubId) void loadReports();
   }, [clubId, loadReports]);
 
-  /**
-   * POLLING, BECAUSE THE SUBSCRIPTION HERE WAS NEVER LIVE.
-   *
-   * This block used to open a postgres_changes channel on `user_reports`. Two
-   * separate reasons it could not deliver anything:
-   *
-   *   1. `user_reports` is not in the `supabase_realtime` publication, so no
-   *      change on it is ever decoded into a realtime message at all.
-   *   2. Realtime applies RLS to what it sends, and the SELECT policy on that
-   *      table is reporter, reported, or service_role. A moderator matches
-   *      none of the three, so even if the table were published they would
-   *      receive nothing.
-   *
-   * Adding the table to the publication is the wrong fix on this estate:
-   * realtime is already the single largest consumer of the database at 17.5%
-   * of all query time, with 114 tables published against 65 live
-   * subscriptions. A moderation queue does not need sub-second delivery, so
-   * this polls while the tab is visible and refreshes on focus instead - and
-   * the list is authoritative after every action because each action reloads
-   * it.
-   */
   useEffect(() => {
     if (!clubId) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void loadReports({ silent: true });
+    };
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void loadReports();
+      if (document.visibilityState === 'visible') void loadReports({ silent: true });
     }, REPORT_POLL_MS);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [clubId, loadReports]);
 
@@ -331,9 +328,8 @@ export default function ReportReviewPage() {
   const actionedCount = visibleReports.filter((report) => report.status === 'actioned').length;
 
   return (
-    <div className="report-review-page">
+    <div className="report-review-page arena-workspace">
       <ClubIntegrityHeader
-        compact
         clubId={clubId}
         active="reports"
         title="Player Report Review"
@@ -347,18 +343,19 @@ export default function ReportReviewPage() {
 
       <section className="report-workspace">
         <SpadeConsole
+          arena
           className="report-console"
-          family="spade"
-          crest="spade"
           eyebrow="Integrity Casework"
           title="Conduct Reports"
           pill={titleCase(filter)}
-          pillInk={loadError ? 'red' : pendingCount > 0 ? 'gold' : 'blue'}
-          foot="foot"
         >
           <div className="case-toolbar">
-            <p className="case-kicker">Moderation Queue</p>
-            <div className="filter-tabs" role="tablist" aria-label="Filter Reports By Status">
+            <p className="arena-ops-eyebrow">Moderation Queue</p>
+            <div
+              className="filter-tabs arena-switch"
+              role="tablist"
+              aria-label="Filter Reports By Status"
+            >
               {REPORT_FILTERS.map((item) => (
                 <button
                   key={item}
@@ -368,7 +365,6 @@ export default function ReportReviewPage() {
                   aria-selected={filter === item}
                   aria-controls="report-case-panel"
                   tabIndex={filter === item ? 0 : -1}
-                  className={`filter-tab ${filter === item ? 'active' : ''}`}
                   onClick={() => setFilter(item)}
                   onKeyDown={(event) => handleFilterKeyDown(event, item)}
                 >
@@ -380,29 +376,28 @@ export default function ReportReviewPage() {
 
           <div id="report-case-panel" role="tabpanel" aria-labelledby={`report-filter-${filter}`}>
             {!viewIsCurrent || loading ? (
-              <div
-                className="report-state sc-copy sc-copy--center"
-                role="status"
-                aria-live="polite"
-              >
-                <strong className="sc-label sc-ink--blue">Loading Report Queue</strong>
-                <p>Confirming The Current Club And Moderation Scope.</p>
-              </div>
+              <ArenaState
+                tone="loading"
+                title="Loading Report Queue"
+                message="Confirming The Current Club And Moderation Scope."
+              />
             ) : loadError ? (
-              <div className="report-state report-error sc-copy sc-copy--center" role="alert">
-                <strong className="sc-label sc-ink--red">Report Queue Unavailable</strong>
-                <p>
-                  The Live Moderation Feed Could Not Be Loaded. Existing Case Data Was Not Changed.
-                </p>
-                <button type="button" onClick={() => void loadReports()}>
-                  Retry Report Feed
-                </button>
-              </div>
+              <ArenaState
+                tone="error"
+                title="Report Queue Unavailable"
+                message="The Live Moderation Feed Could Not Be Loaded. Existing Case Data Was Not Changed."
+                actions={
+                  <button type="button" onClick={() => void loadReports()}>
+                    Retry Report Feed
+                  </button>
+                }
+              />
             ) : visibleReports.length === 0 ? (
-              <div className="report-state sc-copy sc-copy--center">
-                <strong className="sc-label sc-ink--blue">Queue Clear</strong>
-                <p>No {filter === 'pending' ? 'Pending ' : ''}Reports Match This View.</p>
-              </div>
+              <ArenaState
+                tone="empty"
+                title="Queue Clear"
+                message={`No ${filter === 'pending' ? 'Pending ' : ''}Reports Match This View.`}
+              />
             ) : (
               <div className="reports-list">
                 {/* fn_list_player_reports takes the newest 100 and offers no
@@ -418,14 +413,12 @@ export default function ReportReviewPage() {
                   <button
                     key={report.id}
                     type="button"
-                    className="report-card"
+                    className="report-card arena-ledger-row"
                     aria-haspopup="dialog"
                     onClick={() => openReport(report)}
                   >
                     <span className="report-header">
-                      <span className="reason-label sc-ink--silver">
-                        {titleCase(report.reason)}
-                      </span>
+                      <span className="reason-label">{titleCase(report.reason)}</span>
                       <span className={`status-badge status-${report.status}`}>
                         {titleCase(report.status)}
                       </span>
@@ -461,19 +454,16 @@ export default function ReportReviewPage() {
         >
           <div className="report-dialog-shell" ref={dialogShellRef}>
             <SpadeConsole
+              arena
               className="report-dialog-console"
-              family="riveted"
-              crest="flat"
               eyebrow="Conduct Case"
               title="Report Details"
               titleId="report-dialog-title"
               pill={titleCase(selectedReport.report.status)}
-              pillInk={selectedReport.report.status === 'pending' ? 'gold' : 'blue'}
               role="dialog"
               aria-modal="true"
               aria-labelledby="report-dialog-title"
               onClose={closeReport}
-              foot={selectedReport.report.status === 'pending' ? 'plates' : 'foot'}
               plates={
                 selectedReport.report.status === 'pending'
                   ? {
@@ -484,7 +474,6 @@ export default function ReportReviewPage() {
                       },
                       primary: {
                         label: 'Take Action',
-                        ink: 'red',
                         disabled: processing,
                         onClick: () => handleAction(selectedReport.report.id, 'actioned'),
                       },
@@ -525,6 +514,7 @@ export default function ReportReviewPage() {
                       <label htmlFor="report-admin-notes">Decision Notes</label>
                       <textarea
                         id="report-admin-notes"
+                        className="arena-ops-well"
                         value={adminNotes}
                         onChange={(event) => setAdminNotes(event.target.value)}
                         placeholder="Record The Evidence And Decision Rationale"

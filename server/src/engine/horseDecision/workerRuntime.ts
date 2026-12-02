@@ -3,6 +3,7 @@ import { installDecisionHud } from '../opponentHud/OpponentHud.js';
 import { installOmahaTurn4bHudProviders } from '../opponentHud/OmahaTurn4bHudProviders.js';
 import { warmOmahaMathCore } from '../omahaMathCore/OmahaMathCoreWarmUp.js';
 import { omahaBetReadLearn } from '../HorseOmahaBetRead.js';
+import { holdemBetReadLearn } from '../HorseHoldemBetRead.js';
 import { HorseDeepDiveCapture } from '../HorseDeepDiveReceipt.js';
 import { HORSE_REQUEST_MAX_PLANS } from './requestRetentionBudget.js';
 import { horseHybridDecisionMatches } from '../HorseHybridProfile.js';
@@ -319,7 +320,12 @@ import {
   optionShadowStageIsHoldem,
   OptionShadowStageGuard,
   optionShadowStageInScope,
+  optionShadowStageIsLightning,
+  optionShadowStageChargedMs,
+  optionShadowStageOptionSkipKeys,
+  optionShadowStagePloDirectionKeys,
   optionShadowStageWallOnlySlow,
+  OPTION_SHADOW_STAGE_SLOW_MS,
   type OptionShadowStageTable,
 } from '../HorseOptionShadowStage.js';
 import {
@@ -598,8 +604,6 @@ export async function startOwnedServices(shard?: {
     // horseDecisionWorkerEnv). Refuse readiness rather than decide with it.
     assertDecisionWorkerRunsFullSample();
     const step = bootStepTimer(shard?.index ?? 0);
-    const opponentSchema = await step('opponent_memory_schema', () => horseOpponentMemorySchema());
-    noteFire(`horse_opponent_memory_schema_${opponentSchema}`);
     // Persistence starts before hydration, matching the production invariant:
     // a slow read may never prevent newly learned rows from becoming flushable.
     startHorseMindPersistence();
@@ -610,18 +614,14 @@ export async function startOwnedServices(shard?: {
     equityGovernor.startSampling();
     startSolverPolicyArtifactLoader();
 
-    if (opponentSchema === 'installed') HorseMind.enableDurableOpponentMemory();
-    /* THE MIND'S OWN CHAIN NO LONGER HOLDS THE OTHER LOADS (2026-10-24).
-       The durable mind read (pairs, scoped, stats) used to be awaited on its
-       own before anything else started, and its pair read alone is twenty
-       serial PostgREST pages (156 ms mean each in pg_stat_statements). Only
-       the replay depends on it - it needs the last flush mark, and it must
-       follow the import so it never double-counts - so that ordering is kept
-       as one chain. The exploit replay, the chart, open-node and V31 stores
-       touch none of the stats/pairs/scoped maps (the exploit replay writes
-       only the exploit counters, through mergeSandboxExploit), so they start
-       at the same instant instead of after it. READY is still withheld until
-       every one of them has finished, exactly as before. */
+    /* THE MIND'S OWN CHAIN NO LONGER HOLDS THE OTHER LOADS (2026-10-24, Wave H).
+       The durable mind read (pairs, scoped, stats) and its preceding
+       opponent_memory_schema probe used to hold independent solver/bootstrap
+       loads behind them. Only the mind hydration + replay chain depends on
+       opponent_memory_schema, so that ordering is kept as one chain while the
+       pooled public bootstrap, exploit replay, chart, open-node and V31 stores
+       start immediately beside it. READY is still withheld until every one of
+       them has finished, exactly as before. */
     const bootLoads = await Promise.allSettled([
       step('pooled_public_profiles', async () => {
         publicProfileBootstrap = await readHorsePooledPublicBootstrap();
@@ -637,9 +637,13 @@ export async function startOwnedServices(shard?: {
             : 'horse_pooled_public_bootstrap_unavailable'
         );
       }),
-      step('horse_mind_db', () => hydrateHorseMindFromDb()).then((lastFlush) =>
-        step('horse_mind_replay', () => hydrateHorseMind(lastFlush))
-      ),
+      step('opponent_memory_schema', () => horseOpponentMemorySchema()).then((opponentSchema) => {
+        noteFire(`horse_opponent_memory_schema_${opponentSchema}`);
+        if (opponentSchema === 'installed') HorseMind.enableDurableOpponentMemory();
+        return step('horse_mind_db', () => hydrateHorseMindFromDb()).then((lastFlush) =>
+          step('horse_mind_replay', () => hydrateHorseMind(lastFlush))
+        );
+      }),
       // 2026-10-22: the maniac read survives the daily reset - replay the
       // recent human hands into the decayed exploit counters before READY.
       step('exploit_reads', async () => {
@@ -770,6 +774,19 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
     // omahaBetReadIsModeSplit: the hand's public memory domain speed (table / Lightning) files it into that mode's
     // rows too; absent, the pooled rows only
     speed: styleSpeedOf(request) ?? null,
+  });
+  // holdemRiverFacingBetPriorIsPeopleMeasured's learner (HorseHoldemBetRead): NLH cash one-board hands only, what a
+  // heads-up river first bet was shown to be; memory only, idempotent per hand; it never throws and changes no
+  // decision while the option is off.
+  holdemBetReadLearn({
+    handKey: request.handKey,
+    variant: request.riverCallContext?.variant ?? '',
+    mode: styleMemoryModeOf(request) ?? 'tournament',
+    actions: (request.actions ?? []) as never,
+    board: request.betReadBoard ?? null,
+    shown: new Map(Object.entries(request.betReadShown ?? {})),
+    showdown: request.showdown ?? null,
+    boardCount: request.riverCallContext?.boardCount ?? 1,
   });
 }
 
@@ -1026,6 +1043,9 @@ export class HorseDecisionWorkerRuntime {
       frame: HorseDecisionReadFrame | null;
       snapshot: FastHorseDecisionRequest;
       observerReads?: HorseObserverReadReceipt | null;
+      /** SHADOW STAGE (2026-12-01): the option this decision handed to the stage and the fast answer it compares
+       * against, so the second look can count when its answer moved off that answer (telemetry only). */
+      staged?: { option: string; fast: { action: string; amount?: number } } | null;
     }
   >();
   private static readonly MAX_SECOND_LOOK_READS = 128;
@@ -3673,6 +3693,13 @@ export class HorseDecisionWorkerRuntime {
       frame: ambiguous ? null : readFrame,
       snapshot: request,
       observerReads: this.observerReads.receipt(request),
+      staged:
+        stagedPick && fastOpts && captured.value.policyFallback !== 'brain_exception'
+          ? {
+              option: shadowPick!,
+              fast: { action: captured.value.action, amount: captured.value.amount },
+            }
+          : null,
     });
     const computeMs = Math.max(0, this.deps.now() - startedAt);
     this.deps.noteDecision(request.gameState.gameVariant || 'nlh', computeMs);
@@ -4072,6 +4099,31 @@ export class HorseDecisionWorkerRuntime {
     }
   }
 
+  /** Whether a person was dealt into a staged decision's hand (after the answer; unreadable seats: Horse-only). */
+  private stagedPersonDealt(task: OptionShadowStageDeferred): boolean {
+    try {
+      return optionShadowPersonPresence(
+        task.gameState as unknown as Parameters<typeof optionShadowPersonPresence>[0],
+        task.request.player.user_id
+      ).personDealt;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * SHADOW STAGE BACKLOG PERSON SPLIT (2026-12-01, PLO-OWNER lead-12 lane aces2): a staged pick dropped because work
+   * was waiting is counted with its person-present subset, shared (option_shadow_skipped_backlog_person_seen) and per
+   * option (option_shadow_<option>_stage_skipped_backlog_person_seen). Runs after the answer; telemetry only.
+   */
+  private noteStagedBacklogSkip(task: OptionShadowStageDeferred): void {
+    const person = this.stagedPersonDealt(task);
+    this.deps.noteFeature('option_shadow_skipped_backlog_seen');
+    if (person) this.deps.noteFeature('option_shadow_skipped_backlog_person_seen');
+    for (const key of optionShadowStageOptionSkipKeys(task.option, 'backlog', person))
+      this.deps.noteFeature(key);
+  }
+
   /**
    * SHADOW STAGE (2026-11-20): called when a job has ended. The staged pick its decision handed over is dropped at
    * once if any work is waiting; otherwise it is put on the lane behind one event-loop turn, so a request that
@@ -4082,7 +4134,10 @@ export class HorseDecisionWorkerRuntime {
     this.optionShadowStageDeferred = null;
     if (!task) return;
     if (this.stopped || !this.accepting || this.pendingRequestIds.size > 0) {
-      this.deps.noteFeature('option_shadow_skipped_backlog_seen');
+      // PER-OPTION STAGE COUNTERS (2026-11-27): the same skip under the option it concerns. BACKLOG PERSON SPLIT
+      // (2026-12-01): the answer is already sent, so the seats are read here and a person-present skip is counted
+      // as such (before, every backlog skip was counted Horse-only, so _person_ read 0 by construction).
+      this.noteStagedBacklogSkip(task);
       return;
     }
     this.operation = this.operation
@@ -4115,7 +4170,7 @@ export class HorseDecisionWorkerRuntime {
       this.pendingRequestIds.size > 0 ||
       this.laneJobs !== task.lane
     ) {
-      this.deps.noteFeature('option_shadow_skipped_backlog_seen');
+      this.noteStagedBacklogSkip(task);
       return;
     }
     // PEOPLE FIRST (2026-11-21): after the answer, so reading the seats here costs the decision nothing
@@ -4131,6 +4186,9 @@ export class HorseDecisionWorkerRuntime {
     const skipped = (reason: string): void => {
       this.deps.noteFeature(`option_shadow_skipped_${reason}_seen`);
       if (personDealt) this.deps.noteFeature(`option_shadow_skipped_${reason}_person_seen`);
+      // PER-OPTION STAGE COUNTERS (2026-11-27): the same skip under the option it concerns
+      for (const key of optionShadowStageOptionSkipKeys(task.option, reason, personDealt))
+        this.deps.noteFeature(key);
     };
     // HOLD'EM SHADOW (2026-11-24): the decision's stage game, after the answer (it reads what the scope read)
     let game: ReturnType<typeof optionShadowStageGameOf> = null;
@@ -4152,9 +4210,11 @@ export class HorseDecisionWorkerRuntime {
     let admitted: 'within' | 'person_over' | null = null;
     if (scaleMoved) skipped('scale');
     else if (this.optionShadowStageGuard.disabled(task.option)) skipped('stage_disabled');
-    else if (!personDealt && !this.optionShadowStageGuard.admitHorseOnly(this.deps.now()))
+    else if (!personDealt && !this.optionShadowStageGuard.admitHorseOnly(this.deps.now())) {
       this.deps.noteFeature('option_shadow_skipped_stage_horse_only_seen');
-    else if ((admitted = this.optionShadowBudget.admit(this.deps.now(), personDealt)) === null)
+      for (const key of optionShadowStageOptionSkipKeys(task.option, 'horse_only', false))
+        this.deps.noteFeature(key);
+    } else if ((admitted = this.optionShadowBudget.admit(this.deps.now(), personDealt)) === null)
       skipped('rate');
     else {
       if (admitted === 'person_over') this.deps.noteFeature('option_shadow_rate_person_over_seen');
@@ -4178,6 +4238,20 @@ export class HorseDecisionWorkerRuntime {
             // HOLD'EM SHADOW (2026-11-24): in a hold'em game a changed receipt also counts what it would change
             if (optionShadowStageIsHoldem(game))
               for (const key of optionShadowStageDirectionKeys(receipt)) this.deps.noteFeature(key);
+            // PLO DIRECTION (2026-11-27): a changed PLO receipt counts its direction and its street x size cell; a
+            // Lightning decision counts every one of its receipt's counters again under fmt_l_ (table = all minus
+            // fmt_l_), so a read shows Lightning re-decisions apart
+            else if (game === 4 || game === 5) {
+              const ploKeys = optionShadowStagePloDirectionKeys(
+                receipt,
+                task.player,
+                task.gameState
+              );
+              for (const key of ploKeys) this.deps.noteFeature(key);
+              if (optionShadowStageIsLightning(task.gameState))
+                for (const key of [...optionShadowCounterKeys(receipt), ...ploKeys])
+                  this.deps.noteFeature(`fmt_l_${key}`);
+            }
             this.deps.onStagedOptionShadowReceipt?.(task.request, receipt);
             if (!(this.deps.journalEnabled?.() ?? true)) return;
             if (this.stagedOptionShadowReceipts.length >= STAGED_RECEIPTS_HELD) {
@@ -4207,8 +4281,19 @@ export class HorseDecisionWorkerRuntime {
           this.deps.noteDecision('option_shadow_stage_redecide_cpu', timed.threadCpuMs);
         if (optionShadowStageWallOnlySlow(timed.wallMs, timed.threadCpuMs))
           this.deps.noteFeature('option_shadow_stage_wall_only_slow_seen');
-        if (this.optionShadowStageGuard.note(task.option, timed.wallMs, timed.threadCpuMs))
+        // PER-OPTION STAGE COUNTERS (2026-11-27): its time, a slow charge and a trip under the option itself
+        this.deps.noteDecision(`option_shadow_stage_redecide_opt_${task.option}`, timed.wallMs);
+        if (
+          !(
+            optionShadowStageChargedMs(timed.wallMs, timed.threadCpuMs) <=
+            OPTION_SHADOW_STAGE_SLOW_MS
+          )
+        )
+          this.deps.noteFeature(`option_shadow_${task.option}_stage_slow_seen`);
+        if (this.optionShadowStageGuard.note(task.option, timed.wallMs, timed.threadCpuMs)) {
           this.deps.noteFeature('option_shadow_stage_self_disabled_seen');
+          this.deps.noteFeature(`option_shadow_${task.option}_stage_self_disabled_seen`);
+        }
       }
     }
   }
@@ -4290,6 +4375,31 @@ export class HorseDecisionWorkerRuntime {
       if (ms > STYLE_SHADOW_REDECIDE_BUDGET_MS)
         this.deps.noteFeature('style_shadow_redecide_over_budget_seen');
     }
+  }
+
+  private noteStagedSecondLookMove(
+    staged: { option: string; fast: { action: string; amount?: number } },
+    request: DeepHorseDecisionRequest,
+    decision: { action: string; amount?: number | null }
+  ): void {
+    const from = staged.fast.action;
+    const to = decision.action;
+    const a = Number.isFinite(staged.fast.amount) ? (staged.fast.amount as number) : null;
+    const b = Number.isFinite(decision.amount) ? (decision.amount as number) : null;
+    const sized = from === to && (a === null || b === null ? a !== b : Math.abs(a - b) > 0.005);
+    if (from === to && !sized) return;
+    let person = false;
+    try {
+      person = optionShadowPersonPresence(
+        request.gameState as unknown as Parameters<typeof optionShadowPersonPresence>[0],
+        request.player.user_id
+      ).personDealt;
+    } catch {
+      /* unreadable seats: Horse-only */
+    }
+    const key = `option_shadow_${staged.option}_second_look_moved_${from === to ? 'size' : `${from}_to_${to}`}`;
+    this.deps.noteFeature(`${key}_seen`);
+    if (person) this.deps.noteFeature(`${key}_person_seen`);
   }
 
   private executeDeep(request: DeepHorseDecisionRequest): HorseLifecycleOutcome {
@@ -4556,6 +4666,16 @@ export class HorseDecisionWorkerRuntime {
       phase14Authority: this.phase14AuthorityReceipts(request),
       ...(deepOptionReceipts ? { optionReceipts: deepOptionReceipts } : {}),
     });
+    // SHADOW STAGE SECOND-LOOK MOVE (2026-12-01, PLO-OWNER lead-12 lane aces2): the staged re-decision compares
+    // against the FAST answer; when this second look answered differently, the table may act on this answer instead,
+    // so the stage's same/changed verdict was taken against an answer that may not be the one acted. Counted after
+    // the answer is sent, telemetry only: option_shadow_<option>_second_look_moved_<from>_to_<to>_seen (+ _person_).
+    try {
+      const staged = retained.staged;
+      if (staged) this.noteStagedSecondLookMove(staged, request, decision);
+    } catch {
+      this.deps.noteFeature('option_shadow_second_look_compare_failed_seen');
+    }
     return decision.policyFallback === 'brain_exception' ? 'exception' : 'success';
   }
 

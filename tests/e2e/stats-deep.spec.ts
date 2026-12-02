@@ -325,15 +325,28 @@ test.describe('Player Stats production experience', () => {
           tournament: data.overall?.tourney_hands,
         });
     });
+    /* The Cash Games read happened in beforeEach, before this listener
+       existed, and a return to Cash Games later in the journey is served from
+       the page's in-memory range memo (src/lib/statsCache.ts) without a new
+       read: #12026 (62a80b3d7) stopped clearing that memo on every background
+       event. Reload so the published cash read is observed on the network. */
+    await page.reload();
+    await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(() => receipts.some((r) => r.mode === 'cash' && r.tournament === 0), {
+        timeout: 60_000,
+      })
+      .toBe(true);
     const modes = page.getByRole('group', { name: 'Statistics Game Mode', exact: true });
     await modes.getByRole('button', { name: 'Tournaments', exact: true }).click();
-    await expect(page.getByRole('tab', { name: 'Tournaments', exact: true })).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: 'Tournaments', exact: true })).toBeVisible();
+    await expect(page.getByRole('tablist', { name: 'Statistics Sections' })).toHaveCount(0);
     await expect
       .poll(() => receipts.some((r) => r.mode === 'tournament' && r.cash === 0))
       .toBe(true);
     await expect(page.getByRole('tab', { name: 'Analysis', exact: true })).toHaveCount(0);
     await expectStatsPanelLayout(page.getByRole('tabpanel', { name: 'Tournaments', exact: true }));
-    const review = page.getByRole('button', { name: 'Review Tournament Hands', exact: true });
+    const review = page.getByRole('button', { name: 'Review Hands', exact: true });
     if (await review.count()) {
       await review.click();
       await expect.poll(() => new URL(page.url()).searchParams.get('gameMode')).toBe('tournament');

@@ -53,8 +53,49 @@ def cutoff(day):
                                 ZoneInfo('America/Chicago')).timestamp())
 
 
-def backup(repo, sha, limit, status):
+def refusal_of(status, limit, repo=None):
+    """Why a commit's newest Backup status cannot be a candidate, before any
+    certificate is read; None when it is a SUCCESS written by the cutoff or
+    when the commit carries no Backup status at all (counted, not listed).
+
+    FM5 (2026-11-28): O1/O35 mid-soak yield deliberately writes NO failure or
+    error commit status, leaving the run's initial `pending` status on the
+    commit. When the newest status is `pending` and cites a GitHub Actions run
+    in `repo`, check that run's live status (fail-open to `pending` when
+    unreadable): a completed run is reported as `stale-pending` rather than
+    actively soaking."""
+    if not status:
+        return None
+    state = str(status.get('state') or 'UNKNOWN').lower()
+    if state != 'success':
+        if state == 'pending' and repo:
+            url = status.get('targetUrl') or status.get('target_url') or ''
+            match = re.fullmatch(r'https://github\.com/' + re.escape(repo) + r'/actions/runs/(\d+)', url)
+            if match:
+                run_id = match[1]
+                try:
+                    run = api(f'repos/{repo}/actions/runs/{run_id}')
+                except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                    run = None
+                if isinstance(run, dict) and run.get('status') == 'completed':
+                    return f'Backup certificate is stale-pending (run {run_id} completed without verdict)'
+        said = ' '.join(str(status.get('description') or '').split())[:200]
+        return f'Backup certificate is {state}' + (f': {said}' if said else '')
+    if epoch(status['createdAt']) > limit:
+        return f'certified after the selection cutoff ({status["createdAt"]})'
+    return None
+
+
+def backup(repo, sha, limit, status, refused=None, serving=None):
+    """The certified evidence of sha, or None. When None is returned for a
+    commit that does carry a Backup status, the reason is appended to
+    `refused` (THE SELECTOR NAMES WHAT IT REFUSED, 2026-11-26)."""
+    note = refused.append if isinstance(refused, list) else (lambda _reason: None)
     if not status or status['state'] != 'SUCCESS' or epoch(status['createdAt']) > limit:
+        if isinstance(refused, list):
+            reason = refusal_of(status, limit, repo=repo)
+            if reason:
+                note(reason)
         return None
     match = re.fullmatch(r'https://github\.com/' + re.escape(repo) + r'/actions/runs/(\d+)',
                          status['targetUrl'] or '')
@@ -63,11 +104,18 @@ def backup(repo, sha, limit, status):
     run = api(f'repos/{repo}/actions/runs/{match[1]}')
     if (run['path'] != '.github/workflows/backup-engine.yml' or run['head_branch'] != 'main'
             or run['conclusion'] != 'success' or epoch(run['updated_at']) > limit):
+        if run['path'] != '.github/workflows/backup-engine.yml' or run['head_branch'] != 'main':
+            note(f'Backup status names run {run["id"]}, which is not a main Backup Engine run')
+        elif run['conclusion'] != 'success':
+            note(f'Backup run {run["id"]} concluded {run["conclusion"] or "without a conclusion"}')
+        else:
+            note(f'Backup run {run["id"]} finished after the selection cutoff ({run["updated_at"]})')
         return None
     artifacts = api(f'repos/{repo}/actions/runs/{run["id"]}/artifacts?per_page=100')
     name = f'backup-certificate-{sha}-{run["run_attempt"]}'
     matches = [a for a in artifacts['artifacts'] if a['name'] == name and not a['expired']]
     if not matches:
+        note(f'Backup run {run["id"]} retains no unexpired certificate {name}')
         return None
     if len(matches) != 1 or matches[0]['size_in_bytes'] > CONTENT_LIMIT:
         raise ValueError('unexpected Backup evidence bundle')
@@ -82,13 +130,13 @@ def backup(repo, sha, limit, status):
     control = compat['controlSha']
     workflow = '.github/workflows/backup-engine.yml'
     if control != producer and (
-            run.get('event') != 'push' or control != sha or not re.fullmatch('[0-9a-f]{40}', sha)
+            run.get('event') not in ('push', 'schedule') or control != sha or not re.fullmatch('[0-9a-f]{40}', sha)
             or git('merge-base', producer, control) != producer
             or git('diff', '--name-only', producer, control, '--', workflow)):
         raise ValueError('Backup retarget conflicts with protected producer provenance')
     db, seed = cert['database'], cert['seed']
     if (cert['sha'] != sha or cert['verdict'] != 'pass' or cert['reasons']
-            or cert['fatalLogLines'] != 0 or cert['soakSeconds'] < 1800
+            or cert['fatalLogLines'] != 0 or not _soak_floor_is_valid(cert)
             or epoch(cert['certifiedAt']) > limit or compat['targetSha'] != sha
             or db['restoreValidated'] is not True
             or db['restoreErrors'] != 0 or seed['tablesFailed'] != 0
@@ -96,13 +144,115 @@ def backup(repo, sha, limit, status):
             or not re.fullmatch('[0-9a-f]{64}', db['dumpSha256'])
             or not re.fullmatch('[0-9a-f]{64}', db['ownersSha256'])):
         raise ValueError('successful Backup run conflicts with certificate contents')
-    return {'runId': run['id'], 'attempt': run['run_attempt'], 'artifactId': matches[0]['id'], 'producerSha': producer,
-            'rehearsedServingSha': cert.get('rehearsedServingSha'),
-            'playerReconnectedBothDirections': cert.get('playerReconnectedBothDirections'),
-            'rollbackAdoptionSeconds': cert.get('rollbackAdoptionSeconds'),
-            'forwardAdoptionSeconds': cert.get('forwardAdoptionSeconds'),
-            'certifiedAt': cert['certifiedAt'], 'database': db, 'seed': seed, 'compatibility': compat,
-            'schemaEvidence': schema_evidence}
+    result = {'runId': run['id'], 'attempt': run['run_attempt'], 'artifactId': matches[0]['id'], 'producerSha': producer,
+              'rehearsedServingSha': cert.get('rehearsedServingSha'),
+              'soakSeconds': cert['soakSeconds'],
+              'playerReconnectedBothDirections': cert.get('playerReconnectedBothDirections'),
+              'rollbackAdoptionSeconds': cert.get('rollbackAdoptionSeconds'),
+              'forwardAdoptionSeconds': cert.get('forwardAdoptionSeconds'),
+              'certifiedAt': cert['certifiedAt'], 'database': db, 'seed': seed, 'compatibility': compat,
+              'schemaEvidence': schema_evidence}
+    if 'memoryGrowthCheck' in cert:
+        result['memoryGrowthCheck'] = cert['memoryGrowthCheck']
+    return result
+
+
+SOAK_SECONDS = 900
+CONTROL_ONLY_SOAK_SECONDS = 300
+UNJUDGED_SOAK_SECONDS = 1800
+
+
+def _soak_floor_is_valid(cert):
+    """Structural soak validity independent of current live serving release.
+
+    A certificate with 300 <= soakSeconds < 900 and a passing memoryGrowthCheck
+    is structurally valid; whether it is reusable against the current live
+    serving release is judged in select() (deferring on serving drift rather
+    than raising ValueError and blocking the entire cycle).
+    """
+    soak = cert['soakSeconds']
+    if type(soak) is not int:
+        return False
+    if 'memoryGrowthCheck' not in cert:
+        return soak >= UNJUDGED_SOAK_SECONDS
+    check = cert['memoryGrowthCheck']
+    if not (isinstance(check, dict) and check.get('status') == 'pass'):
+        return False
+    return soak >= CONTROL_ONLY_SOAK_SECONDS
+
+
+def _is_runtime_build_or_migration_path(path):
+    """Fail-closed matcher aligned with scripts/release/soak-duration-for-commit.py."""
+    while path.startswith('./'):
+        path = path[2:]
+    return (
+        path.startswith('server/src/')
+        or path.startswith('server/native/')
+        or path.startswith('server/release-evidence/')
+        or path.startswith('server/scripts/native/')
+        or path.startswith('server/scripts/legacy-')
+        or path == 'server/scripts/build-public-hist215-native.mjs'
+        or path in (
+            'server/Dockerfile',
+            'server/.dockerignore',
+            'server/package.json',
+            'server/package-lock.json',
+        )
+        or path.startswith('server/tsconfig')
+        or path.startswith('supabase/migrations/')
+    )
+
+
+def _zero_server_runtime_diff(base, head):
+    """True only when base..head is readable and touches zero runtime/build/migration paths."""
+    if not (isinstance(base, str) and isinstance(head, str)
+            and re.fullmatch('[0-9a-f]{40}', base) and re.fullmatch('[0-9a-f]{40}', head)):
+        return False
+    try:
+        if git('merge-base', base, head) != base:
+            return False
+        raw = command('git', '--no-replace-objects', 'diff', '--no-renames', '--name-only', '-z', f'{base}..{head}')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    changed = [
+        entry.decode('utf-8', 'surrogateescape')
+        for entry in raw.split(b'\x00')
+        if entry
+    ]
+    return not any(_is_runtime_build_or_migration_path(p) for p in changed)
+
+
+def soak_is_sufficient(cert, serving=None):
+    """A 900 s soak counts only with a passing memory growth check; control-only
+    zero-server-diff commits may soak for 300 s when serving is supplied and verified.
+
+    Since 2026-11-26 `standby-engine certify` soaks for SOAK_SECONDS and writes
+    `memoryGrowthCheck` (server/standby/standby-engine.sh
+    judge_soak_memory_growth). A certificate that carries the check must show
+    status `pass`, whatever its soak length. A certificate without the key was
+    made by the earlier script, which judged no memory: it stays selectable
+    only with that script's full UNJUDGED_SOAK_SECONDS soak.
+
+    Wave D (2026-12-01): when `serving` is supplied and `rehearsedServingSha == serving`
+    and `serving..cert['sha']` touches ZERO runtime, native, build, dependency, or
+    migration files (fail-closed on any git error), a 300 s soak with a passing
+    `memoryGrowthCheck` is sufficient.
+    """
+    soak = cert['soakSeconds']
+    if type(soak) is not int:
+        return False
+    if 'memoryGrowthCheck' not in cert:
+        return soak >= UNJUDGED_SOAK_SECONDS
+    check = cert['memoryGrowthCheck']
+    if not (isinstance(check, dict) and check.get('status') == 'pass'):
+        return False
+    if soak >= SOAK_SECONDS:
+        return True
+    if (soak >= CONTROL_ONLY_SOAK_SECONDS and serving
+            and cert.get('rehearsedServingSha') == serving
+            and _zero_server_runtime_diff(serving, cert.get('sha'))):
+        return True
+    return False
 
 
 EVIDENCE_FILE = 'schema-evidence.json'
@@ -164,12 +314,16 @@ def current_schema(control, evidence, serving=None, target=None, production=None
     # A version neither the target's nor control's tree ships (World Hub shares
     # the history table) is compared on neither side; unreadable compares all (O23).
     tree = module.tree_versions('.', target, control) if target else None
-    ok, why = module.judge(evidence['schemaEvidence'], db, production, required, tree)
+    # A version whose file in control's tree is engine-inert (only horse option
+    # whitelist registrations, which no engine reads) is compared on neither
+    # side either; unreadable leaves nothing out (O33).
+    inert = module.inert_versions('.', control, *([target] if target else []))
+    ok, why = module.judge(evidence['schemaEvidence'], db, production, required, tree, inert)
     return ok, why, diagnostics
 
 
 def statuses(repo, shas):
-    fields = ' '.join(f'c{i}:object(oid:"{sha}"){{... on Commit{{status{{contexts{{context state createdAt targetUrl}}}}}}}}'
+    fields = ' '.join(f'c{i}:object(oid:"{sha}"){{... on Commit{{status{{contexts{{context state description createdAt targetUrl}}}}}}}}'
                       for i, sha in enumerate(shas))
     owner, name = repo.split('/')
     query = 'query($o:String!,$n:String!){repository(owner:$o,name:$n){' + fields + '}}'
@@ -223,9 +377,35 @@ def select(args, report):
         return cache['rows']
     for offset in range(0, len(commits), 30):
         for sha, status in statuses(args.repo, commits[offset:offset + 30]):
-            evidence = backup(args.repo, sha, report['cutoffEpoch'], status)
+            # THE SELECTOR NAMES WHAT IT REFUSED (2026-11-26). A commit whose
+            # newest backup-engine/certified status is not a usable SUCCESS was
+            # skipped without a word, so the cutover log of 2026-11-25 never
+            # said that 58227a1b, 6aa61507 and 4d88b3bf were refused by the
+            # Backup, nor why. It is listed in refusedCandidates with its
+            # reason; a commit with no Backup status at all is only counted.
+            refused = []
+            evidence = backup(args.repo, sha, report['cutoffEpoch'], status, refused, args.serving)
             if evidence is None:
+                if refused:
+                    report.setdefault('refusedCandidates', []).append({'sha': sha, 'reason': refused[0]})
+                elif not status:
+                    report['uncertifiedCommits'] = report.get('uncertifiedCommits', 0) + 1
                 continue
+            soak_seconds = evidence.get('soakSeconds')
+            if type(soak_seconds) is int and soak_seconds < SOAK_SECONDS:
+                cert = {
+                    'sha': sha,
+                    'soakSeconds': soak_seconds,
+                    'rehearsedServingSha': evidence.get('rehearsedServingSha'),
+                }
+                if 'memoryGrowthCheck' in evidence:
+                    cert['memoryGrowthCheck'] = evidence['memoryGrowthCheck']
+                if not soak_is_sufficient(cert, serving=args.serving):
+                    report['deferredCandidates'].append({
+                        'sha': sha,
+                        'reason': 'control-only 300s soak not reusable against current serving release',
+                    })
+                    continue
             rollback = evidence.get('rollbackAdoptionSeconds')
             forward = evidence.get('forwardAdoptionSeconds')
             if (evidence.get('playerReconnectedBothDirections') is not True
@@ -334,6 +514,7 @@ def main():
     if not all((args.control, args.serving, args.date or args.owner_window, args.output)):
         parser.error('selection requires --control, --serving, --date and --output')
     report = {'schema': 1, 'outcome': 'keep-serving', 'targetSha': None, 'deferredCandidates': [],
+              'refusedCandidates': [], 'uncertifiedCommits': 0,
               'servingSha': args.serving, 'stageSha': args.stage or args.control, 'controlSha': None, 'cutoffEpoch': cutoff(args.date) if args.date else None}
     try:
         if not re.fullmatch('[0-9a-f]{40}', args.control):

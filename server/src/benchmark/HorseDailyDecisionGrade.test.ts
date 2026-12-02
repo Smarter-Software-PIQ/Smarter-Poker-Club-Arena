@@ -4,8 +4,8 @@ import {
   chicagoStamp,
   classTable,
   clusteredStat,
+  aboveWatchBar,
   compareReports,
-  flagged,
   gameTable,
   gradeHand as gradeHandWith,
   horseHandClass,
@@ -452,12 +452,20 @@ describe('statistics', () => {
     expect(clusteredStat([])).toMatchObject({ n: 0, se: null });
   });
 
-  it('flags only a mean beyond 1 SE at n >= 10', () => {
-    expect(flagged({ n: 10, clusters: 10, total: 30, mean: 3, se: 2 })).toBe(true);
-    expect(flagged({ n: 9, clusters: 9, total: 27, mean: 3, se: 2 })).toBe(false);
-    expect(flagged({ n: 10, clusters: 10, total: 30, mean: 3, se: 3 })).toBe(false);
-    expect(flagged({ n: 10, clusters: 1, total: 30, mean: 3, se: null })).toBe(false);
-    expect(flagged({ n: 50, clusters: 50, total: -100, mean: -2, se: 0.5 })).toBe(false);
+  it('keeps the earlier bar (a mean beyond 1 SE at n >= 10) as the watch bar, not the flag', () => {
+    // 2026-11-28: this bar was the flag until it flagged 5 to 15 rows a day by chance alone.
+    // The flag rule is pinned in HorseDailyDecisionGradeFlagRule.test.ts.
+    expect(aboveWatchBar({ n: 10, clusters: 10, mean: 3, se: 2 })).toBe(true);
+    expect(aboveWatchBar({ n: 9, clusters: 9, mean: 3, se: 2 })).toBe(false);
+    expect(aboveWatchBar({ n: 10, clusters: 10, mean: 3, se: 3 })).toBe(false);
+    expect(aboveWatchBar({ n: 10, clusters: 1, mean: 3, se: null })).toBe(false);
+    expect(aboveWatchBar({ n: 50, clusters: 50, mean: -2, se: 0.5 })).toBe(false);
+    // one row beyond 1 SE on its own day: shown as watch, never as a flag
+    const [row] = classTable(
+      Array.from({ length: 12 }, (_, i) => d(`w${i}`, i % 2 ? 9 : -3, `p${i % 4}`))
+    );
+    expect(row.mean - row.se!).toBeGreaterThan(0);
+    expect(row).toMatchObject({ flagged: false, watch: true, onePerson: false });
   });
 
   const d = (
@@ -495,13 +503,36 @@ describe('statistics', () => {
       'plo5 table | turn | facing 67-100% pot | fold | pair',
     ]);
     expect(rows[0]).toMatchObject({ n: 1, flagged: false });
-    expect(rows[1]).toMatchObject({ n: 12, flagged: true, topPersonShare: 1 });
+    // every one of the 12 is against vera: a read on vera, reported as "one person", not flagged
+    expect(rows[1]).toMatchObject({ n: 12, flagged: false, onePerson: true, topPersonShare: 1 });
     expect(mostFrequentPerson(ds)).toEqual({ alias: 'vera', n: 12, share: 12 / 14 });
     expect(classTable(ds, rollupKey).map((r) => [r.key, r.n])).toEqual([
       ['plo5 Lightning | turn | call', 1],
       ['plo5 table | turn | call', 12],
       ['plo5 table | turn | fold', 1],
     ]);
+  });
+
+  it('a class over 80% against one person flags only if it still flags without that person', () => {
+    // 2026-11-27: PLO5 preflop facing-open calls flagged four days running at 92% WooWoo.
+    const onePerson = Array.from({ length: 20 }, (_, i) => d(`p${i}`, 4 + (i % 3), 'vera'));
+    const [lone] = classTable(onePerson);
+    expect(lone.mean - lone.se!).toBeGreaterThan(0); // the old rule's flag test is met
+    expect(lone).toMatchObject({ flagged: false, onePerson: true, topPersonShare: 1 });
+    // 50 against vera + 10 others (83% one person); the class still flags without vera
+    const still = classTable([
+      ...Array.from({ length: 50 }, (_, i) => d(`v${i}`, 4 + (i % 3), 'vera')),
+      ...Array.from({ length: 10 }, (_, i) => d(`q${i}`, 5 + (i % 3), `other${i}`)),
+    ]);
+    expect(still[0].topPersonShare).toBeGreaterThan(0.8);
+    expect(still[0]).toMatchObject({ flagged: true, onePerson: false });
+    // at 80% or below the rule does not apply: 12 vera + 3 others losing nothing still flags
+    const mixed = classTable([
+      ...onePerson.slice(0, 12),
+      ...Array.from({ length: 3 }, (_, i) => d(`r${i}`, -0.1 * i, `other${i}`)),
+    ]);
+    expect(mixed[0].topPersonShare).toBe(0.8);
+    expect(mixed[0]).toMatchObject({ flagged: true, onePerson: false });
   });
 
   it('reports bb/100 for people and for Horses per game and pool', () => {
@@ -550,7 +581,17 @@ describe('the window, the statements and the option set', () => {
     expect(sql).toContain(
       'where f.hand_id = h.id and p.is_horse is not true and f.invested > 0 and f.was_all_in is true'
     );
-    expect(sql.match(/f\.hole_cards/g)).toHaveLength(2); // the select and its not-null check, once
+    // each read of ca_hand_facts' cards is a select and its not-null check: the all-in read and
+    // (2026-12-01) the chips-in read that is G2's validation truth. No third read.
+    expect(sql.match(/f\.hole_cards/g)).toHaveLength(4);
+    expect(sql).toContain(
+      `where f.hand_id = h.id and p.is_horse is not true and f.invested > 0
+      and f.hole_cards is not null) as chipsin_cards`
+    );
+    expect(sql.match(/from ca_hand_facts f join profiles p on p\.id = f\.user_id/g)).toHaveLength(
+      2
+    );
+    expect(sql.match(/f\.invested > 0/g)).toHaveLength(2);
     const excluded = renderExcludedSql('2026-11-20T19:12:44Z', '2026-11-20T19:27:44Z');
     expect(excluded).toContain("h.game_variant not in ('nlh', 'plo4', 'plo5', 'plo6')");
     expect(excluded).toContain('h.has_human is true');
@@ -648,7 +689,9 @@ describe('the report', () => {
     );
     expect(md).not.toMatch(/\b(h1|t1)\b/);
     const json = JSON.stringify(report);
-    expect(json).not.toMatch(/"cards"|"shown"|"horse_cards"|"allin_cards"|"final_board"|"hand":/);
+    expect(json).not.toMatch(
+      /"cards"|"shown"|"horse_cards"|"allin_cards"|"chipsin_cards"|"final_board"|"hand":/
+    );
   });
 
   it('says what changed against the previous report', () => {

@@ -89,6 +89,42 @@ after its trees; a cutover host that reads fewer trees, or a larger control
 tree whose extra versions production holds, sees a different digest and
 refuses (the current engine keeps running).
 
+AN ENGINE-INERT MIGRATION DOES NOT STALE A COPY (2026-11-26, O33). The
+only candidate certified that day, 13bce958d4c3, was refused at the 13:00
+Chicago selection: "Backup copy lacks installed migration 20261126011318,
+20261126014018, 20261126014434, 20261126064723" (issue #11599). Those four
+merged and installed at about 07:15 Chicago, after the copy was taken, and
+each is nothing but BEGIN, SET LOCAL lock_timeout, one or two
+public.fn_ca_horse_option_register(...) calls with literal arguments, and
+COMMIT. A register call writes one row of public.ca_horse_option_whitelist.
+No engine code reads that table; the engine's only runtime reads that reach it
+(fn_ca_horse_option_switch_effective and fn_ca_horse_style_switch_effective,
+through fn_ca_horse_option_switch_states) use only an option's KIND, which a
+register call never changes for an option that already has a switch row (a
+switch row requires the option registered first, and the whitelist guard keeps
+a kind for ever). A copy lacking such a row certifies the same engine.
+
+So a version whose ONE file in the control tree is engine-inert
+(engine_inert(): every statement, after whole-line "--" comments and blank
+lines are dropped, is exactly BEGIN;, COMMIT;, SET LOCAL lock_timeout = '<n>s';
+or one SELECT of fn_ca_horse_option_register / _allow_shadow / _unlock with
+literal arguments of fixed shapes, at least one call, BEGIN first and COMMIT
+last), and which the exact target's tree does not ship, is
+left out of the comparison on BOTH sides by the selector (judge) and
+refresh-due, like a foreign version, and is reported as "left out as
+engine-inert: <versions>". The certificate's digest is unchanged (the copy's
+set). At cutover, status still accepts production's set when it equals that
+digest, and otherwise accepts it only when removing some non-empty subset of
+the inert versions production holds gives exactly that digest: production is
+the certified copy plus inert versions and nothing else. At most
+INERT_SUBSET_LIMIT (10) such versions are tried; with more, nothing is left
+out anywhere (bounded_inert), so the selector never accepts a copy the cutover
+cannot recognise. "Inert" means only versions the exact target does not ship:
+the candidate's own files are still required by version and name. No control,
+a tree git cannot list or a file it cannot read leaves nothing out as inert.
+tests/an-engine-inert-migration-does-not-stale-a-certificate.law.test.ts
+re-checks the premise (no engine reader of the whitelist) on every change.
+
 Read-only: never writes the database, GitHub or the host.
 """
 import argparse
@@ -121,6 +157,500 @@ FILE = re.compile(r'(\d{14})_([A-Za-z0-9_.-]+)\.sql')
 TREE_FILE = re.compile(r'(\d+)_[^/]*\.sql')
 RECORDINGS = 'scripts/ci/recorded-migrations.manifest.json'
 READY, REFUSED, UNKNOWN = 0, 1, 3
+
+# ---- AN ENGINE-INERT MIGRATION (O33) ----
+# Literal shapes only: an option name, a migration name; neither can hold a
+# quote, a semicolon, a space or an expression.
+_OPTION = r"'[A-Za-z][A-Za-z0-9]{0,62}'"
+_MIGRATION = r"'[0-9]{14}_[a-z0-9]+(?:_[a-z0-9]+)*'"
+INERT_CALLS = (
+    re.compile(r"SELECT public\.fn_ca_horse_option_register\(" + _OPTION + r", '(?:plain|style)', (?:true|false), "
+               r"'(?:none|on_shadow|shadow)', " + _MIGRATION + r"\);"),
+    re.compile(r"SELECT public\.fn_ca_horse_option_allow_shadow\(" + _OPTION + r", '(?:on_shadow|shadow)', "
+               + _MIGRATION + r"\);"),
+    re.compile(r"SELECT public\.fn_ca_horse_option_unlock\(" + _OPTION + r", ARRAY\[" + _MIGRATION
+               + r"(?:, " + _MIGRATION + r")*\], " + _MIGRATION + r"\);"),
+)
+INERT_FRAME = (re.compile(r'BEGIN;'), re.compile(r"SET LOCAL lock_timeout = '[0-9]{1,3}s';"), re.compile(r'COMMIT;'))
+# Narrows the files engine_inert() reads; a file without one of these names cannot be inert.
+INERT_HINT = (
+    r'fn_ca_horse_option_(register|allow_shadow|unlock)\('
+    r'|public\.(training_|social_|ui_|cosmetic_|analytics_|club_announcements\b)'
+)
+
+# ---- STRICTLY NON-ENGINE TABLE MIGRATIONS (Wave B-2, fail-closed) ----
+# Verified non-engine public tables/views (zero engine readers in server/src/,
+# pinned by tests/cutover-release-controls-hardening.law.test.ts).
+_NON_ENGINE_TABLE = r'(?:training_[a-z][a-z0-9_]*|social_[a-z][a-z0-9_]*|ui_[a-z][a-z0-9_]*|cosmetic_[a-z][a-z0-9_]*|analytics_[a-z][a-z0-9_]*|club_announcements)'
+_NON_ENGINE_TABLE_RE = re.compile(r'^' + _NON_ENGINE_TABLE + r'$')
+_ENGINE_DOMAIN_TOKEN_RE = re.compile(
+    r'(?:^|_)(?:hands?|tables?|tournaments?|chips?|wallets?|escrows?|ledgers?|seats?|'
+    r'horses?|rakes?|settlements?|diamonds?|unions?|lightning|bbj|blinds?|pots?|'
+    r'cashouts?|payouts?|buyins?|rebuys?|addons?|maintenance|releases?)(?:_|$)',
+    re.IGNORECASE,
+)
+_FORBIDDEN_SQL_RE = re.compile(
+    r'(?:^DO\b|\bDO\s+(?:LANGUAGE\b|__STR__))'
+    r'|\b(?:FUNCTION|PROCEDURE|TRIGGER|RULE|EXTENSION|PUBLICATION|SUBSCRIPTION|'
+    r'DROP|TRUNCATE|GRANT|REVOKE|COPY|EXECUTE|PREPARE|DEALLOCATE|LISTEN|NOTIFY|'
+    r'UNLISTEN|LOCK|VACUUM|REINDEX|CLUSTER|PERFORM|CALL|'
+    r'RENAME|INHERIT|INHERITS|LIKE|ATTACH|DETACH|PARTITION)\b'
+    r'|\bALTER\s+(?:SYSTEM|DATABASE|ROLE|USER|SCHEMA|DEFAULT\s+PRIVILEGES)\b'
+    r'|\bCREATE\s+(?:ROLE|USER|SCHEMA|TYPE|DOMAIN|SEQUENCE|OPERATOR|AGGREGATE|CAST|FOREIGN)\b'
+    r'|\bSET\s+(?:ROLE|SESSION|SEARCH_PATH|SCHEMA)\b'
+    r'|\bSECURITY\s+DEFINER\b',
+    re.IGNORECASE,
+)
+_NON_ENGINE_STMT_PATTERNS = (
+    re.compile(r'^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?public\.(' + _NON_ENGINE_TABLE + r')\s*\(', re.IGNORECASE),
+    re.compile(r'^ALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?public\.(' + _NON_ENGINE_TABLE + r')\s+', re.IGNORECASE),
+    re.compile(
+        r'^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?'
+        r'[a-z_][a-z0-9_]*\s+ON\s+public\.(' + _NON_ENGINE_TABLE + r')\b',
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r'^CREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+public\.(' + _NON_ENGINE_TABLE + r')\s+AS\s+SELECT\b',
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r'^CREATE\s+POLICY\s+[a-z_][a-z0-9_]*\s+ON\s+public\.(' + _NON_ENGINE_TABLE + r')\b',
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r'^COMMENT\s+ON\s+(?:TABLE|VIEW|INDEX)\s+public\.(' + _NON_ENGINE_TABLE + r')\s+IS\s+__STR__$',
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r'^COMMENT\s+ON\s+COLUMN\s+public\.(' + _NON_ENGINE_TABLE + r')\.[a-z_][a-z0-9_]*\s+IS\s+__STR__$',
+        re.IGNORECASE,
+    ),
+    re.compile(r'^INSERT\s+INTO\s+public\.(' + _NON_ENGINE_TABLE + r')\b', re.IGNORECASE),
+    re.compile(r'^UPDATE\s+public\.(' + _NON_ENGINE_TABLE + r')\s+SET\b', re.IGNORECASE),
+    re.compile(r'^DELETE\s+FROM\s+public\.(' + _NON_ENGINE_TABLE + r')\b', re.IGNORECASE),
+)
+_QUALIFIED_REF_RE = re.compile(r'\b([a-zA-Z_][a-zA-Z0-9_]*)\.([a-zA-Z_][a-zA-Z0-9_]*)\b')
+_TABLE_CLAUSE_RE = re.compile(r'\b(?:FROM|JOIN|REFERENCES|INTO)\s+([a-zA-Z_][a-zA-Z0-9_.]*)', re.IGNORECASE)
+_PAREN_TABLE_CLAUSE_RE = re.compile(r'\b(?:FROM|JOIN|REFERENCES|INTO)\s*\(', re.IGNORECASE)
+_FROM_KW_RE = re.compile(r'\bFROM\b', re.IGNORECASE)
+_FROM_END_RE = re.compile(
+    r'\)|\b(?:WHERE|GROUP|HAVING|ORDER|LIMIT|OFFSET|FETCH|UNION|INTERSECT|EXCEPT|'
+    r'RETURNING|WINDOW|FOR|ON|JOIN|INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|SET|VALUES)\b',
+    re.IGNORECASE,
+)
+_USING_RE = re.compile(r'\bUSING\b', re.IGNORECASE)
+_POLICY_USING_RE = re.compile(r'\bUSING\s*\(', re.IGNORECASE)
+_INDEX_USING_RE = re.compile(r'\bUSING\s+(?:btree|gin|gist|hash|brin|spgist)\s*\(', re.IGNORECASE)
+_CALL_RE = re.compile(r'(?:\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\.\s*)?\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(')
+_STRUCTURAL_TABLE_CALL_PREFIX_RE = re.compile(
+    r'(?:^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?'
+    r'|^INSERT\s+INTO\s+'
+    r'|^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?[a-z_][a-z0-9_]*\s+ON\s+'
+    r'|\bREFERENCES\s+)$',
+    re.IGNORECASE,
+)
+_ALLOWED_UNQUALIFIED_PARENS = frozenset({
+    # SQL clause / DDL / DML grammar keywords that may legally precede '('
+    'values', 'key', 'unique', 'check', 'using', 'conflict', 'where',
+    'and', 'or', 'not', 'in', 'exists', 'any', 'all', 'some', 'filter',
+    'over', 'when', 'then', 'else', 'case', 'as', 'default', 'include',
+    'with', 'set', 'select', 'distinct', 'returning', 'having', 'on',
+    'between', 'btree', 'gin', 'gist', 'hash', 'brin', 'spgist',
+    # Parameterized SQL data types
+    'varchar', 'character', 'varying', 'char', 'bpchar', 'numeric',
+    'decimal', 'timestamp', 'timestamptz', 'time', 'timetz', 'interval',
+    'bit', 'varbit', 'float', 'vector',
+    # Pure built-in SQL / PostgreSQL functions (zero admin, I/O, lock, or state side effects)
+    'now', 'current_timestamp', 'clock_timestamp', 'statement_timestamp',
+    'transaction_timestamp', 'gen_random_uuid', 'uuid_generate_v4',
+    'timezone', 'date_trunc', 'date_part', 'extract', 'make_date',
+    'make_timestamp', 'make_timestamptz', 'make_interval', 'to_timestamp', 'age',
+    'coalesce', 'nullif', 'greatest', 'least', 'cast', 'to_char',
+    'to_number', 'to_date',
+    'lower', 'upper', 'initcap', 'trim', 'btrim', 'ltrim', 'rtrim',
+    'length', 'char_length', 'character_length', 'octet_length', 'bit_length',
+    'substr', 'substring', 'left', 'right', 'concat', 'concat_ws',
+    'replace', 'translate', 'split_part', 'strpos', 'position', 'overlay',
+    'lpad', 'rpad', 'repeat', 'reverse', 'md5', 'encode', 'decode', 'format',
+    'regexp_replace', 'regexp_match', 'regexp_matches',
+    'to_tsvector', 'to_tsquery', 'plainto_tsquery', 'websearch_to_tsquery', 'ts_rank',
+    'abs', 'ceil', 'ceiling', 'floor', 'round', 'trunc', 'mod', 'power',
+    'sqrt', 'sign', 'ln', 'log', 'exp', 'div', 'width_bucket',
+    'json_build_object', 'jsonb_build_object', 'json_build_array',
+    'jsonb_build_array', 'json_object', 'jsonb_object', 'json_typeof',
+    'jsonb_typeof', 'json_array_length', 'jsonb_array_length', 'jsonb_set',
+    'jsonb_strip_nulls', 'to_json', 'to_jsonb', 'jsonb_extract_path',
+    'jsonb_extract_path_text', 'json_extract_path', 'json_extract_path_text',
+    'jsonb_object_keys', 'json_object_keys', 'jsonb_array_elements',
+    'jsonb_array_elements_text',
+    'array_length', 'array_dims', 'array_lower', 'array_upper',
+    'array_position', 'array_positions', 'array_append', 'array_prepend',
+    'array_cat', 'array_remove', 'array_replace', 'array_to_string',
+    'string_to_array', 'cardinality', 'unnest',
+    'count', 'sum', 'avg', 'min', 'max', 'bool_and', 'bool_or', 'every',
+    'array_agg', 'string_agg', 'json_agg', 'jsonb_agg', 'json_object_agg',
+    'jsonb_object_agg', 'row_number', 'rank', 'dense_rank', 'lag', 'lead',
+    'first_value', 'last_value',
+})
+_LOCK_TIMEOUT_RE = re.compile(r"^SET\s+LOCAL\s+lock_timeout\s*=\s*'[0-9]{1,3}s'$", re.IGNORECASE)
+
+
+def _strip_sql_and_split(text):
+    """Strip -- line comments, mask single-quoted strings as __STR__, and split
+    into (raw_stmt, masked_stmt) pairs on top-level semicolons. Returns None on
+    any block comment, dollar-quote, double-quoted identifier, escape-string
+    literal (E'...' / U&'...' / backslash in string), unterminated string, or
+    trailing junk."""
+    if '/*' in text or '*/' in text or '$' in text or '"' in text:
+        return None
+    raw_buf = []
+    masked_buf = []
+    stmts = []
+    in_str = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if in_str:
+            if ch == '\\':
+                return None
+            raw_buf.append(ch)
+            if ch == "'":
+                if i + 1 < n and text[i + 1] == "'":
+                    raw_buf.append("'")
+                    i += 2
+                    continue
+                in_str = False
+            i += 1
+            continue
+        if ch == '-' and i + 1 < n and text[i + 1] == '-':
+            while i < n and text[i] != '\n':
+                i += 1
+            continue
+        if ch == "'":
+            # Reject prefixed/escape string literals (E'...', e'...', U&'...', etc.)
+            # where an identifier character or '&' directly precedes an opening quote.
+            if i > 0 and (text[i - 1].isalnum() or text[i - 1] in '_&'):
+                return None
+            in_str = True
+            raw_buf.append(ch)
+            masked_buf.append('__STR__')
+            i += 1
+            continue
+        if ch == ';':
+            raw_s = ''.join(raw_buf).strip()
+            masked_s = ' '.join(''.join(masked_buf).split())
+            raw_buf.clear()
+            masked_buf.clear()
+            if not masked_s:
+                return None
+            stmts.append((raw_s, masked_s))
+            i += 1
+            continue
+        raw_buf.append(ch)
+        masked_buf.append(ch)
+        i += 1
+    if in_str or ''.join(masked_buf).strip():
+        return None
+    return stmts
+
+
+def _calls_are_allowlisted(masked_s):
+    """Every `ident(` or `schema.ident(` occurrence must be either a structural
+    table-column-list position, an allowlisted auth.* helper, an allowlisted SQL
+    keyword/parameterized type, or a pure built-in SQL/Postgres function."""
+    for m in _CALL_RE.finditer(masked_s):
+        schema = m.group(1).lower() if m.group(1) else None
+        name = m.group(2).lower()
+        prefix = masked_s[:m.start()]
+        if schema == 'auth':
+            if name in ('uid', 'role', 'jwt'):
+                continue
+            if name == 'users' and re.search(r'\bREFERENCES\s+$', prefix, re.IGNORECASE):
+                continue
+            return False
+        if schema == 'public':
+            if (
+                _NON_ENGINE_TABLE_RE.fullmatch(name)
+                and not _ENGINE_DOMAIN_TOKEN_RE.search(name)
+                and _STRUCTURAL_TABLE_CALL_PREFIX_RE.search(prefix)
+            ):
+                continue
+            return False
+        if schema is not None:
+            return False
+        if name not in _ALLOWED_UNQUALIFIED_PARENS:
+            return False
+    return True
+
+
+def _is_horse_option_register_inert(text):
+    """O33: horse-option register/allow_shadow/unlock literal-only migrations."""
+    lines = []
+    for raw in text.split('\n'):
+        line = raw.strip()
+        if not line or line.startswith('--'):
+            continue
+        lines.append(line)
+    if len(lines) < 3 or lines[0] != 'BEGIN;' or lines[-1] != 'COMMIT;':
+        return False
+    calls = 0
+    for line in lines[1:-1]:
+        if any(p.fullmatch(line) for p in INERT_CALLS):
+            calls += 1
+        elif not INERT_FRAME[1].fullmatch(line):
+            return False
+    return calls > 0
+
+
+def _is_non_engine_table_inert(text):
+    """Fail-closed verifier for strictly non-engine public table/view/index/policy
+    migrations. Returns True ONLY when EVERY statement targets a verified
+    non-engine allowlisted table/view, contains zero forbidden DDL/functions/
+    triggers/DO-blocks, and makes zero references to any engine or unknown table."""
+    if re.search(r'^--\s*(?:@install-window:|SUPERSEDED BY\b)', text, re.MULTILINE | re.IGNORECASE):
+        return False
+    stmts = _strip_sql_and_split(text)
+    if not stmts:
+        return False
+    # Optional BEGIN ... COMMIT frame must be balanced if present.
+    body = list(stmts)
+    has_begin = body[0][1].upper() == 'BEGIN'
+    has_commit = body[-1][1].upper() == 'COMMIT'
+    if has_begin != has_commit:
+        return False
+    if has_begin:
+        body = body[1:-1]
+    if not body:
+        return False
+
+    non_frame = 0
+    for raw_s, masked_s in body:
+        upper = masked_s.upper()
+        if upper in ('BEGIN', 'COMMIT'):
+            return False
+        if _LOCK_TIMEOUT_RE.fullmatch(' '.join(raw_s.split())):
+            continue
+        if _FORBIDDEN_SQL_RE.search(masked_s):
+            return False
+        # USING is permitted ONLY in CREATE POLICY ... USING (...) and
+        # CREATE [UNIQUE] INDEX ... USING (btree|gin|gist|hash|brin|spgist) (...).
+        if _USING_RE.search(masked_s):
+            if len(_USING_RE.findall(masked_s)) != 1:
+                return False
+            if upper.startswith('CREATE POLICY '):
+                if not _POLICY_USING_RE.search(masked_s):
+                    return False
+            elif upper.startswith('CREATE INDEX ') or upper.startswith('CREATE UNIQUE INDEX '):
+                if not _INDEX_USING_RE.search(masked_s):
+                    return False
+            else:
+                return False
+        # Reject parenthesized FROM/JOIN/REFERENCES/INTO and comma-separated FROM lists.
+        if _PAREN_TABLE_CLAUSE_RE.search(masked_s):
+            return False
+        for fm in _FROM_KW_RE.finditer(masked_s):
+            tail = masked_s[fm.end():]
+            end = _FROM_END_RE.search(tail)
+            seg = tail[:end.start()] if end else tail
+            if ',' in seg:
+                return False
+        # Strict allowlist for every ident( / schema.ident( call or parameterized type.
+        if not _calls_are_allowlisted(masked_s):
+            return False
+        matched_table = None
+        for pat in _NON_ENGINE_STMT_PATTERNS:
+            m = pat.match(masked_s)
+            if m:
+                matched_table = m.group(1)
+                break
+        if not matched_table or not _NON_ENGINE_TABLE_RE.fullmatch(matched_table):
+            return False
+        if _ENGINE_DOMAIN_TOKEN_RE.search(matched_table):
+            return False
+        # CREATE POLICY must never embed a subquery (FROM/JOIN or parenthesized SELECT).
+        if upper.startswith('CREATE POLICY ') and re.search(r'\b(?:FROM|JOIN)\b|\(\s*SELECT\b', masked_s, re.IGNORECASE):
+            return False
+        # Every schema-qualified reference must be public.<allowed_non_engine>,
+        # auth.users (FK), auth.uid/role/jwt, or <allowed_non_engine>.<col>.
+        for schema, obj in _QUALIFIED_REF_RE.findall(masked_s):
+            s_low, o_low = schema.lower(), obj.lower()
+            if s_low == 'public':
+                if not _NON_ENGINE_TABLE_RE.fullmatch(o_low) or _ENGINE_DOMAIN_TOKEN_RE.search(o_low):
+                    return False
+            elif s_low == 'auth':
+                if o_low not in ('users', 'uid', 'role', 'jwt'):
+                    return False
+            elif _NON_ENGINE_TABLE_RE.fullmatch(s_low) and not _ENGINE_DOMAIN_TOKEN_RE.search(s_low):
+                # Column qualifier on an allowlisted table (e.g. COMMENT ON COLUMN public.t.c)
+                continue
+            else:
+                return False
+        # Every FROM/JOIN/REFERENCES/INTO target must be explicitly public.<allowed> or auth.users.
+        for target in _TABLE_CLAUSE_RE.findall(masked_s):
+            t_low = target.lower()
+            if t_low == 'auth.users':
+                continue
+            if not t_low.startswith('public.'):
+                return False
+            tbl = t_low[len('public.'):]
+            if not _NON_ENGINE_TABLE_RE.fullmatch(tbl) or _ENGINE_DOMAIN_TOKEN_RE.search(tbl):
+                return False
+        non_frame += 1
+    return non_frame > 0
+
+
+def engine_inert(text):
+    """True only when the migration is machine-verified engine-inert: either an
+    O33 horse-option whitelist register migration OR a strictly non-engine
+    allowlisted table/view/index/policy migration with zero engine references.
+    Fail closed on any ambiguity, unknown table/DDL, function, trigger, DO block,
+    block comment, dollar-quoting, or non-text byte."""
+    if not isinstance(text, str) or '\x00' in text:
+        return False
+    return _is_horse_option_register_inert(text) or _is_non_engine_table_inert(text)
+
+
+def _migration_blobs(repo, sha):
+    """{version: [(path, blob), ...]} of the tree's migration files."""
+    blobs = {}
+    for line in git(repo, 'ls-tree', '-r', sha, '--', MIGRATIONS).splitlines():
+        meta, _, path = line.partition('\t')
+        parts = meta.split()
+        match = TREE_FILE.fullmatch(path.rsplit('/', 1)[-1])
+        if len(parts) == 3 and parts[1] == 'blob' and match:
+            blobs.setdefault(match[1], []).append((path, parts[2]))
+    return blobs
+
+
+def inert_versions(repo, control, *others):
+    """Versions whose one file in control's tree is engine_inert() and which
+    none of `others` (the exact target) ships. A certified copy holds what its
+    target ships (the candidate's own files are required by version and name),
+    so only versions merged after the target can be missing from it. Fail safe:
+    no control, an invalid SHA or anything git cannot list or show returns an
+    empty set, which leaves nothing out."""
+    try:
+        for sha in (control, *others):
+            if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+                return frozenset()
+        if control in others:
+            return frozenset()
+        # Reject unknown/unfetched SHAs locally without triggering a slow
+        # promisor remote fetch; real commits exist locally even in
+        # --filter=blob:none / --filter=tree:0 partial clones, while blobs
+        # below still fetch normally through git() / cat-file --batch.
+        unique_shas = list(dict.fromkeys((control, *others)))
+        check = subprocess.run(
+            ['git', '-C', repo, 'cat-file', '--batch-check=%(objecttype)'],
+            input=('\n'.join(unique_shas) + '\n').encode('ascii'),
+            capture_output=True,
+            timeout=15,
+            env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1', 'GIT_NO_LAZY_FETCH': '1'},
+        )
+        if check.returncode or any(
+            line not in ('commit', 'tree', 'tag')
+            for line in check.stdout.decode('ascii', errors='replace').splitlines()
+        ) or len(check.stdout.splitlines()) != len(unique_shas):
+            return frozenset()
+        mine = _migration_blobs(repo, control)
+        theirs = [_migration_blobs(repo, sha) for sha in others]
+        if others:
+            diff_candidates = [
+                (version, entries[0][1])
+                for version, entries in mine.items()
+                if len(entries) == 1 and not any(version in other for other in theirs)
+            ]
+            if not diff_candidates:
+                return frozenset()
+        else:
+            diff_candidates = None
+        if diff_candidates is not None and len(diff_candidates) <= 64:
+            candidates = diff_candidates
+        else:
+            hits = git(repo, 'grep', '-l', '-E', '-e', INERT_HINT, control, '--', MIGRATIONS, ok=(0, 1))
+            candidates = []
+            for hit in hits.splitlines():
+                path = hit.split(':', 1)[1] if hit.startswith(control + ':') else hit
+                match = TREE_FILE.fullmatch(path.rsplit('/', 1)[-1])
+                if not match or len(mine.get(match[1], [])) != 1 or mine[match[1]][0][0] != path:
+                    continue
+                version, blob = match[1], mine[match[1]][0][1]
+                if any(version in other for other in theirs):
+                    continue
+                candidates.append((version, blob))
+        if not candidates:
+            return frozenset()
+        batch_in = ('\n'.join(blob for _, blob in candidates) + '\n').encode('ascii')
+        raw = subprocess.run(
+            ['git', '-C', repo, 'cat-file', '--batch'],
+            input=batch_in,
+            capture_output=True,
+            timeout=30,
+            env={**os.environ, 'GIT_NO_REPLACE_OBJECTS': '1'},
+        )
+        if raw.returncode:
+            return frozenset()
+        buf = raw.stdout
+        pos = 0
+        found = set()
+        for version, expected_blob in candidates:
+            nl = buf.find(b'\n', pos)
+            if nl < 0:
+                return frozenset()
+            header = buf[pos:nl].decode('ascii', errors='strict').split()
+            pos = nl + 1
+            if len(header) != 3 or header[0] != expected_blob or header[1] != 'blob':
+                return frozenset()
+            size = int(header[2])
+            if pos + size + 1 > len(buf) or buf[pos + size:pos + size + 1] != b'\n':
+                return frozenset()
+            content = buf[pos:pos + size]
+            pos += size + 1
+            try:
+                text = content.decode('utf-8')
+            except UnicodeDecodeError:
+                continue
+            if engine_inert(text):
+                found.add(version)
+        if pos != len(buf):
+            return frozenset()
+        return frozenset(found)
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+        return frozenset()
+
+
+INERT_SUBSET_LIMIT = 10
+
+
+def bounded_inert(inert, production):
+    """`inert`, or nothing when production holds more of it than the cutover
+    can try (inert_left_out), so a copy the selector accepts is one the cutover
+    can recognise."""
+    return inert if len([v for v in inert if v in production]) <= INERT_SUBSET_LIMIT else frozenset()
+
+
+def inert_left_out(production, inert, certified):
+    """The engine-inert versions whose removal from production's comparable set
+    gives exactly the certified digest, or None. The certificate names only a
+    digest of the copy's set, so the cutover tries each non-empty subset of the
+    inert versions production holds (at most INERT_SUBSET_LIMIT of them; more
+    leaves nothing out). A match means production is the certified copy's set
+    plus those versions and nothing else, which is what the selector accepted."""
+    held = sorted(v for v in inert if v in production)
+    if not held or len(held) > INERT_SUBSET_LIMIT:
+        return None
+    for mask in range(1, 1 << len(held)):
+        drop = [v for i, v in enumerate(held) if mask >> i & 1]
+        if digest({v: n for v, n in production.items() if v not in drop}) == certified:
+            return drop
+    return None
+
+
+def inert_note(copy, production, inert):
+    """The inert versions on which the copy and production actually differ."""
+    left = sorted(v for v in inert if copy.get(v, ...) != production.get(v, ...))
+    return '; left out as engine-inert: ' + ', '.join(left) if left else ''
 
 
 def evidence_module():
@@ -335,9 +865,10 @@ def tree_versions(repo, *shas):
     return versions
 
 
-def ours(rows, tree):
-    """The rows whose version the tree ships; every row when tree is None."""
-    return dict(rows) if tree is None else {v: n for v, n in rows.items() if v in tree}
+def ours(rows, tree, inert=frozenset()):
+    """The rows whose version the tree ships (every row when tree is None),
+    less engine-inert versions (inert_versions(); none when empty)."""
+    return {v: n for v, n in rows.items() if (tree is None or v in tree) and v not in inert}
 
 
 def foreign_note(rows, tree):
@@ -345,8 +876,8 @@ def foreign_note(rows, tree):
     return f'; {count} version(s) Club Arena never shipped left out' if count else ''
 
 
-def comparable(rows, windows, tree=None):
-    return {v: n for v, n in ours(rows, tree).items() if v not in windows}
+def comparable(rows, windows, tree=None, inert=frozenset()):
+    return {v: n for v, n in ours(rows, tree, inert).items() if v not in windows}
 
 
 def lacking_required(required, installed):
@@ -423,12 +954,13 @@ def bound_evidence(evidence_bytes, evidence_sha, dump_sha=None):
     return evidence
 
 
-def judge(evidence_bytes, database, production, required=None, tree=None):
+def judge(evidence_bytes, database, production, required=None, tree=None, inert=frozenset()):
     """(ok, reason) for the daily selector. Contents decide; nothing else.
     `required` ({version: name}, or a callable returning it) is read only once
     the copy's set and definitions already equal production's. `tree` is
     tree_versions(target, control): versions outside it are compared on
-    neither side; None compares every version."""
+    neither side; None compares every version. `inert` is
+    inert_versions(control, target): compared on neither side (O33)."""
     try:
         if database.get('schemaEvidenceValidated') is not True:
             raise ValueError('the restore did not validate its schema evidence')
@@ -436,9 +968,11 @@ def judge(evidence_bytes, database, production, required=None, tree=None):
         copy = rows_of(evidence['migrations'])
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         return False, f'Backup schema evidence is invalid ({error})'
-    difference = compare(ours(copy, tree), ours(production['migrations'], tree))
+    inert = bounded_inert(inert, production['migrations'])
+    difference = compare(ours(copy, tree, inert), ours(production['migrations'], tree, inert))
+    note = inert_note(copy, production['migrations'], inert)
     if any(difference.values()):
-        return False, 'Backup copy ' + describe(difference)
+        return False, 'Backup copy ' + describe(difference) + note
     changed = differing_functions(evidence['functions'], production['functions'])
     if changed:
         return False, 'Backup copy does not hold production\'s definition of ' + ', '.join(changed[:5])
@@ -447,8 +981,8 @@ def judge(evidence_bytes, database, production, required=None, tree=None):
     lacking = lacking_required(required or {}, copy)
     if lacking:
         return False, 'Backup copy lacks the exact candidate migration(s) ' + ', '.join(lacking[:5])
-    return True, (f'Backup copy holds production\'s installed migrations {digest(ours(copy, tree))[:12]}'
-                  + foreign_note(production['migrations'], tree))
+    return True, (f'Backup copy holds production\'s installed migrations {digest(ours(copy, tree, inert))[:12]}'
+                  + foreign_note(production['migrations'], tree) + note)
 
 
 def recently_added(repo, control, hours=26):
@@ -486,7 +1020,7 @@ def await_installed(versions, read, wait, pause=20, clock=time.time, sleep=time.
         sleep(min(pause, max(1, deadline - clock())))
 
 
-def refresh_due(evidence_bytes, evidence_sha, production, tree=None):
+def refresh_due(evidence_bytes, evidence_sha, production, tree=None, inert=frozenset()):
     """(due, reason). Absent, unbound or different evidence is always due.
     Versions outside `tree` (tree_versions() of --control and --sha) are
     compared on neither side; None compares every version."""
@@ -496,14 +1030,16 @@ def refresh_due(evidence_bytes, evidence_sha, production, tree=None):
         copy = rows_of(evidence['migrations'])
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         return True, f'{error}; production holds {len(production["migrations"])} migrations ({now[:12]})'
-    difference = compare(ours(copy, tree), ours(production['migrations'], tree))
+    inert = bounded_inert(inert, production['migrations'])
+    difference = compare(ours(copy, tree, inert), ours(production['migrations'], tree, inert))
+    note = inert_note(copy, production['migrations'], inert)
     if any(difference.values()):
-        return True, f'the copy ({digest(copy)[:12]}) {describe(difference)}; production holds {now[:12]}'
+        return True, f'the copy ({digest(copy)[:12]}) {describe(difference)}; production holds {now[:12]}{note}'
     changed = differing_functions(evidence['functions'], production['functions'])
     if changed:
         return True, 'the copy does not hold production\'s definition of ' + ', '.join(changed[:5])
     return False, (f'the copy holds production\'s installed set {now[:12]} and its required definitions'
-                   + foreign_note(production['migrations'], tree))
+                   + foreign_note(production['migrations'], tree) + note)
 
 
 def certified_digest(evidence_bytes, certificate, repo, sha, control=None):
@@ -620,6 +1156,7 @@ def status(env_file, repo, sha, certified, attempts=2, pause=1, control=None):
         return REFUSED
     windows = window_versions(repo, sha)
     tree = tree_versions(repo, sha, control) if control else None
+    inert = inert_versions(repo, control, sha) if control else frozenset()
     last = None
     for attempt in range(attempts):
         try:
@@ -633,6 +1170,13 @@ def status(env_file, repo, sha, certified, attempts=2, pause=1, control=None):
         print(f'UNKNOWN - production\'s installed migrations could not be compared: {str(last)[:200]}')
         return UNKNOWN
     now = digest(production)
+    left = inert_left_out(production, inert, certified) if now != certified else None
+    if left:
+        print(f'READY - production holds the certified installed migration set {certified[:12]} plus '
+              f'{len(left)} engine-inert migration(s) installed after certification; left out as engine-inert: '
+              + ', '.join(left)
+              + (f' (this target\'s {len(windows)} break-window file(s) are left to the door check)' if windows else ''))
+        return READY
     if now != certified:
         print(f'REFUSED - production\'s installed migrations ({now[:12]}, {len(production)} rows) are not the '
               f'set the Backup copy was certified with ({certified[:12]}): a migration installed or changed '
@@ -745,7 +1289,10 @@ def main(argv):
         # Club Arena's versions are those its given trees ship (control, --sha).
         given = [s for s in (args.control, args.sha) if s]
         due_tree = tree_versions(args.repo, *given) if given else None
-        due, why = refresh_due(evidence, args.copy_evidence_sha, production, due_tree)
+        # Engine-inert versions are read from control's tree (O33); no control, none.
+        due_inert = inert_versions(args.repo, args.control, *([args.sha] if args.sha else [])) \
+            if args.control else frozenset()
+        due, why = refresh_due(evidence, args.copy_evidence_sha, production, due_tree, due_inert)
         if pending:
             why += f'; still not installed after {args.wait}s: {", ".join(pending[:5])}'
         comparable_sha = args.sha or args.control

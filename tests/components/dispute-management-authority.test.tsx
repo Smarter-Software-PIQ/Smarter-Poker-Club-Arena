@@ -63,6 +63,24 @@ vi.mock('../../src/components/console/SpadeConsole', () => ({
     </section>
   ),
 }));
+// #SmarterDesign (2026-11-27): the docket prints through ClubPageSection's arena
+// case; the same stand-in keeps this test about authority, not the chrome.
+vi.mock('../../src/components/club/ClubPageSection', () => ({
+  ClubPageSection: ({
+    title,
+    titleId,
+    children,
+  }: {
+    title: string;
+    titleId?: string;
+    children: ReactNode;
+  }) => (
+    <section>
+      <h2 id={titleId}>{title}</h2>
+      {children}
+    </section>
+  ),
+}));
 
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
@@ -183,6 +201,19 @@ describe('Dispute Management route authority', () => {
       expect(screen.queryByLabelText('Balance Adjustment Type')).toBeNull();
     }
   );
+
+  it('names the docket heading by its title alone, whatever the open count', async () => {
+    m.getClubDisputes.mockResolvedValue([dispute('open')]);
+
+    mount('/clubs/club-a/disputes');
+    await screen.findByText('By Player One');
+
+    // Post-deploy financial-admin-deep finds the console by this exact name
+    // (run 46128787571); the status pill inside the h2 used to join it.
+    expect(screen.getByRole('heading', { name: 'Club Disputes', exact: true })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Club Disputes', exact: true })).toBeVisible();
+    expect(screen.getByText('1 Open')).toBeVisible();
+  });
 
   it('retains the staff review and debit-credit resolution controls only in club scope', async () => {
     const row = dispute('open');

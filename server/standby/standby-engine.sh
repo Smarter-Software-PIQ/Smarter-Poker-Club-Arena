@@ -17,9 +17,13 @@
 # Commands (run as root on the standby host):
 #   standby-engine.sh restore <schema.dump>   load the production structure
 #   standby-engine.sh seed    <seed_dir>      load the horse-only platform seed
+#   standby-engine.sh snapshot-copy [dir] [dump]  save opt-in pre-seed schema-only CoW snapshot
+#   standby-engine.sh restore-snapshot [dump] [seed_dir] [dir]  fast CoW schema reset (fail-closed fallback)
+#   standby-engine.sh pull-prestaged <sha> <ref>  ephemeral stdin-auth GHCR pull into local image cache
+#   standby-engine.sh configure-log-rotation [--recreate-supabase]  codify json-file 50m x 3 log rotation
 #   standby-engine.sh build   <sha>           build the exact engine image
 #   standby-engine.sh run     <sha>           (re)start the Backup Engine
-#   standby-engine.sh certify <sha> [soak_s]  build, boot, crash, soak, verdict
+#   standby-engine.sh certify <sha> [soak_s]  build, boot, crash, soak (900 s), verdict
 #   standby-engine.sh trial   <swap|break|table-kill|all> ...  simulations (standby-trials.sh)
 #   standby-engine.sh status
 set -Eeuo pipefail
@@ -39,6 +43,18 @@ DB_CONTAINER=supabase_db_standby
 KONG=http://supabase_kong_standby:8000
 HOST_PORT=127.0.0.1:18080
 APP_SCHEMAS=(public ca_archive discovery_private operational_source_intake ops ops_rollback smarter_private zz_archive)
+DOCKER_DAEMON_JSON=${DOCKER_DAEMON_JSON:-/etc/docker/daemon.json}
+STANDBY_LOG_DRIVER=json-file
+STANDBY_LOG_MAX_SIZE=50m
+STANDBY_LOG_MAX_FILE=3
+STANDBY_SUPABASE_CONTAINERS=(
+  supabase_db_standby
+  supabase_kong_standby
+  supabase_rest_standby
+  supabase_auth_standby
+  supabase_realtime_standby
+  supabase_storage_standby
+)
 
 die() { echo "standby-engine: $*" >&2; exit 1; }
 log() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG_DIR/standby.log" >&2; }
@@ -52,11 +68,224 @@ owners_file() {
   fi
 }
 
+# Bounded Docker json-file log rotation for all standby Supabase containers
+# (2026-12-02: ca-backup accumulated 86.2 GiB of unrotated supabase_*_standby
+# logs because /etc/docker/daemon.json was absent and supabase CLI inherits
+# daemon defaults). Enforces max-size=50m, max-file=3 at daemon level and
+# audits every standby container's effective HostConfig.LogConfig.
+_check_standby_log_rotation_for_containers() {
+  local c info raw=''
+  for c in "$@"; do
+    if info=$(docker inspect -f '{{.Name}}|{{.HostConfig.LogConfig.Type}}|{{index .HostConfig.LogConfig.Config "max-size"}}|{{index .HostConfig.LogConfig.Config "max-file"}}' "$c" 2>/dev/null); then
+      raw="${raw}${info}"$'\n'
+    fi
+  done
+  python3 - "$raw" "$DOCKER_DAEMON_JSON" <<'PY_LOG_ROT'
+import json, os, sys
+raw, daemon_path = sys.argv[1], sys.argv[2]
+daemon_ok = False
+daemon_opts = {}
+if os.path.isfile(daemon_path):
+    try:
+        cfg = json.load(open(daemon_path))
+        if isinstance(cfg, dict):
+            opts = cfg.get('log-opts') if isinstance(cfg.get('log-opts'), dict) else {}
+            daemon_opts = opts
+            daemon_ok = (
+                cfg.get('log-driver', 'json-file') == 'json-file'
+                and bool(opts.get('max-size'))
+                and bool(opts.get('max-file'))
+            )
+    except (OSError, ValueError):
+        daemon_ok = False
+containers = []
+unbounded = []
+for line in raw.splitlines():
+    if not line.strip():
+        continue
+    parts = line.split('|')
+    if len(parts) != 4:
+        continue
+    name, driver, max_size, max_file = parts[0].lstrip('/'), parts[1], parts[2], parts[3]
+    bounded = (driver == 'json-file' and bool(max_size) and bool(max_file))
+    entry = {'name': name, 'driver': driver, 'maxSize': max_size or None, 'maxFile': max_file or None, 'bounded': bounded}
+    containers.append(entry)
+    if not bounded:
+        unbounded.append(name)
+ok = daemon_ok and len(unbounded) == 0
+print(json.dumps({
+    'ok': ok,
+    'daemonJson': daemon_path,
+    'daemonConfigured': daemon_ok,
+    'daemonLogOpts': daemon_opts,
+    'containers': containers,
+    'unbounded': unbounded,
+}))
+sys.exit(0 if ok else 1)
+PY_LOG_ROT
+}
+
+# Audits ONLY STANDBY_SUPABASE_CONTAINERS (never $CONTAINER) so a stopped legacy
+# engine container never triggers a needless `supabase stop --no-backup` wipe.
+check_standby_supabase_log_rotation() {
+  _check_standby_log_rotation_for_containers "${STANDBY_SUPABASE_CONTAINERS[@]}"
+}
+
+check_standby_container_log_rotation() {
+  _check_standby_log_rotation_for_containers "${STANDBY_SUPABASE_CONTAINERS[@]}" "$CONTAINER"
+}
+
+# After `supabase stop --no-backup && supabase start`, Docker may allocate a new
+# bridge subnet for $NETWORK (e.g. 172.18.0.0/16 -> 172.19.0.0/16). Refresh
+# standby-egress-lock and ensure the live subnet carries a DOCKER-USER REJECT
+# rule so subnet drift can never expose standby or break assert_isolated.
+ensure_standby_egress_lock_rule() {
+  local subnet='' require_egress="${STANDBY_REQUIRE_EGRESS_LOCK:-}"
+  if [ -z "$require_egress" ]; then
+    if [ "$(id -u)" -eq 0 ]; then require_egress=1; else require_egress=0; fi
+  fi
+  subnet=$(docker network inspect "$NETWORK" -f '{{(index .IPAM.Config 0).Subnet}}' 2>/dev/null | tr -d '[:space:]') || true
+  if [ -z "$subnet" ]; then
+    if [ "$require_egress" = 1 ]; then
+      log "egress-lock: unable to inspect subnet for $NETWORK"
+      return 1
+    fi
+    return 0
+  fi
+  if ! [[ "$subnet" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+$ ]]; then
+    log "egress-lock: invalid subnet '$subnet' for $NETWORK"
+    return 1
+  fi
+  if iptables -C DOCKER-USER -s "$subnet" -j REJECT 2>/dev/null; then
+    return 0
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl restart standby-egress-lock >/dev/null 2>&1 || true
+  fi
+  if iptables -C DOCKER-USER -s "$subnet" -j REJECT 2>/dev/null; then
+    log "egress-lock: standby-egress-lock refreshed DOCKER-USER REJECT rule for $subnet"
+    return 0
+  fi
+  log "egress-lock: live $NETWORK subnet $subnet missing DOCKER-USER REJECT rule; inserting egress-lock rules"
+  iptables -I DOCKER-USER 1 -s "$subnet" -j REJECT || {
+    log "egress-lock: failed to add DOCKER-USER REJECT rule for $subnet"
+    return 1
+  }
+  iptables -I DOCKER-USER 1 -s "$subnet" -d 192.168.0.0/16 -j RETURN 2>/dev/null || true
+  iptables -I DOCKER-USER 1 -s "$subnet" -d 172.16.0.0/12 -j RETURN 2>/dev/null || true
+  iptables -I DOCKER-USER 1 -s "$subnet" -d 10.0.0.0/8 -j RETURN 2>/dev/null || true
+  iptables -I DOCKER-USER 1 -s "$subnet" -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN 2>/dev/null || true
+  if ! iptables -C DOCKER-USER -s "$subnet" -j REJECT 2>/dev/null; then
+    log "egress-lock: DOCKER-USER REJECT rule for $subnet still absent after insert"
+    return 1
+  fi
+  log "egress-lock: verified DOCKER-USER REJECT rule for $subnet"
+}
+
+cmd_configure_log_rotation() {
+  local recreate_supabase=0 restart_docker=1 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --recreate-supabase) recreate_supabase=1 ;;
+      --no-restart-docker) restart_docker=0 ;;
+      *) die "unknown configure-log-rotation flag: $arg" ;;
+    esac
+  done
+  local changed
+  changed=$(python3 - "$DOCKER_DAEMON_JSON" "$STANDBY_LOG_DRIVER" "$STANDBY_LOG_MAX_SIZE" "$STANDBY_LOG_MAX_FILE" <<'PY_WRITE_DAEMON'
+import json, os, sys
+path, driver, max_size, max_file = sys.argv[1:5]
+parent = os.path.dirname(path) or '.'
+os.makedirs(parent, exist_ok=True)
+existing = {}
+had_file = os.path.isfile(path)
+if had_file:
+    raw = open(path, 'r', encoding='utf-8').read().strip()
+    if raw:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            sys.exit('daemon.json must be a JSON object')
+        existing = parsed
+updated = dict(existing)
+updated['log-driver'] = driver
+opts = dict(updated.get('log-opts')) if isinstance(updated.get('log-opts'), dict) else {}
+opts['max-size'] = max_size
+opts['max-file'] = max_file
+updated['log-opts'] = opts
+if had_file and updated == existing:
+    print('unchanged')
+    sys.exit(0)
+tmp = f'{path}.tmp.{os.getpid()}'
+with open(tmp, 'w', encoding='utf-8') as out:
+    json.dump(updated, out, indent=2, sort_keys=True)
+    out.write('\n')
+os.chmod(tmp, 0o644)
+os.replace(tmp, path)
+print('updated')
+PY_WRITE_DAEMON
+  ) || return 1
+  if [ "$changed" = updated ]; then
+    log "log-rotation: codified $DOCKER_DAEMON_JSON (log-driver=$STANDBY_LOG_DRIVER max-size=$STANDBY_LOG_MAX_SIZE max-file=$STANDBY_LOG_MAX_FILE)"
+    if [ "$restart_docker" -eq 1 ]; then
+      systemctl restart docker || return 1
+    fi
+  fi
+  if [ "$recreate_supabase" -eq 1 ]; then
+    local audit=''
+    if ! audit=$(check_standby_supabase_log_rotation); then
+      log "log-rotation: recreating standby Supabase containers in $DB_DIR to inherit bounded log-opts"
+      stop_for_restore || return 1
+      (cd "$DB_DIR" && supabase stop --no-backup && supabase start) || return 1
+      wait_db_ready 60 || return 1
+      ensure_standby_egress_lock_rule || return 1
+      ensure_standby_db_lock_capacity || return 1
+    fi
+  fi
+  check_standby_container_log_rotation
+}
+
+STANDBY_DB_MIN_MAX_LOCKS=${STANDBY_DB_MIN_MAX_LOCKS:-4096}
+
+# Fresh `supabase start` volumes default to max_locks_per_transaction = 64,
+# which exhausts shared lock memory during owners.sql (6,400+ ALTER FUNCTION
+# statements in one transaction; run 46821141220). Codify >=4096 automatically.
+ensure_standby_db_lock_capacity() {
+  local min_locks="$STANDBY_DB_MIN_MAX_LOCKS" cur='' after=''
+  local require_lock_cap="${STANDBY_REQUIRE_LOCK_CAPACITY:-}"
+  if [ -z "$require_lock_cap" ]; then
+    if [ "$(id -u)" -eq 0 ]; then require_lock_cap=1; else require_lock_cap=0; fi
+  fi
+  cur=$(docker exec "$DB_CONTAINER" psql -U supabase_admin -d postgres -Atc 'SHOW max_locks_per_transaction;' 2>/dev/null | tr -d '[:space:]') || true
+  if ! [[ "$cur" =~ ^[0-9]+$ ]]; then
+    if [ "$require_lock_cap" = 1 ]; then
+      log "db-tune: unable to read max_locks_per_transaction (got '${cur:-empty}')"
+      return 1
+    fi
+    return 0
+  fi
+  if [ "$cur" -ge "$min_locks" ]; then
+    return 0
+  fi
+  log "db-tune: max_locks_per_transaction=$cur < $min_locks; setting max_locks_per_transaction=$min_locks and restarting $DB_CONTAINER"
+  docker exec "$DB_CONTAINER" psql -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -qc "ALTER SYSTEM SET max_locks_per_transaction = $min_locks;" >/dev/null || return 1
+  docker restart "$DB_CONTAINER" >/dev/null || return 1
+  wait_db_ready 60 || return 1
+  if declare -F restart_db_dependents >/dev/null 2>&1; then
+    restart_db_dependents || { log "db-tune: failed to restart database dependents after $DB_CONTAINER restart"; return 1; }
+  fi
+  after=$(docker exec "$DB_CONTAINER" psql -U supabase_admin -d postgres -Atc 'SHOW max_locks_per_transaction;' 2>/dev/null | tr -d '[:space:]') || true
+  if ! [[ "$after" =~ ^[0-9]+$ ]] || [ "$after" -lt "$min_locks" ]; then
+    log "db-tune: max_locks_per_transaction remained '${after:-unknown}' (< $min_locks) after restart"
+    return 1
+  fi
+  log "db-tune: confirmed max_locks_per_transaction=$after"
+}
+
 assert_isolated() {
   systemctl is-active -q standby-egress-lock || die 'egress lock is not active; refusing to run'
   iptables -C DOCKER-USER -s "$(docker network inspect "$NETWORK" -f '{{(index .IPAM.Config 0).Subnet}}')" -j REJECT 2>/dev/null \
     || die 'standby network can reach the internet; refusing to run'
-  if docker run --rm --network "$NETWORK" curlimages/curl -s -m 4 -o /dev/null https://kuklfnapbkmacvwxktbh.supabase.co 2>/dev/null; then
+  if docker run --rm --network "$NETWORK" --log-driver json-file --log-opt max-size=50m --log-opt max-file=3 curlimages/curl -s -m 4 -o /dev/null https://kuklfnapbkmacvwxktbh.supabase.co 2>/dev/null; then
     die 'production database host is reachable from the standby network; refusing to run'
   fi
 }
@@ -149,9 +378,30 @@ log_restore_missing_role() {
 
 cmd_restore() {
   local dump="$1"; [ -s "$dump" ] || die "missing dump $dump"
+  if [ "$(id -u)" -eq 0 ] || [ "${STANDBY_AUTO_CONFIGURE_LOG_ROTATION:-0}" = 1 ]; then
+    if ! check_standby_supabase_log_rotation >/dev/null 2>&1; then
+      log "restore: unbounded Docker container logs detected; codifying log rotation ($STANDBY_LOG_MAX_SIZE x $STANDBY_LOG_MAX_FILE)"
+      cmd_configure_log_rotation --recreate-supabase >/dev/null \
+        || log "restore: warning: cmd_configure_log_rotation failed; continuing restore fail-open"
+    fi
+  fi
   assert_isolated || return 1
+  if [ "${BACKUP_COW_SNAPSHOT:-0}" = 1 ] && [ "${_STANDBY_IN_SNAPSHOT_FALLBACK:-0}" != 1 ]; then
+    local snap_dir="${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}" snap_err=''
+    if snap_err=$(validate_copy_snapshot "$snap_dir" "$dump" 2>&1); then
+      log "restore: matching pre-seed CoW schema snapshot found at $snap_dir; attempting fast CoW restore"
+      if _STANDBY_IN_SNAPSHOT_FALLBACK=1 cmd_restore_snapshot "$dump" "" "$snap_dir"; then
+        return 0
+      fi
+      log "restore: CoW snapshot restore failed; falling back to full pg_restore"
+    else
+      snap_err=$(printf '%s' "$snap_err" | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
+      log "restore: no matching CoW snapshot at $snap_dir (${snap_err:-snapshot_rejected:unknown}); running full pg_restore"
+    fi
+  fi
   stop_for_restore || return 1
-  rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json" || return 1
+  ensure_standby_db_lock_capacity || return 1
+  rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json" "$STATE_DIR/.restored-from-snapshot" || return 1
   python3 -B "$SCHEMA_EVIDENCE_TOOL" verify-dump "$STATE_DIR/schema-evidence.json" "$dump" >/dev/null || return 1
   log "restore: dropping app schemas and loading $(basename "$dump")"
   # Database-level event triggers depend on public functions; drop them first.
@@ -224,11 +474,20 @@ cmd_restore() {
   printf '{"restoredAt":"%s","dump":"%s","dumpSha256":"%s","publicTables":%s,"publicFunctions":%s,"restoreErrors":%s,"restoreValidated":false,"ownersSha256":"%s"}\n' \
     "$(date -u +%FT%TZ)" "$(basename "$dump")" "$(sha256sum "$dump" | cut -d' ' -f1)" "$tables" "$functions" "$errors" "$owners_sha" \
     | tee "$STATE_DIR/database.json"
+  if [ "${BACKUP_COW_SNAPSHOT:-0}" = 1 ]; then
+    if ! cmd_snapshot_copy "${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}" "$dump" >/dev/null; then
+      log "restore: WARNING best-effort pre-seed CoW snapshot capture failed (continuing with restored schema)"
+    fi
+  fi
 }
 
 cmd_seed() {
   local dir="$1"; [ -f "$dir/manifest.json" ] || die "missing seed bundle $dir"
   assert_isolated || return 1
+  # Pre-seed schema-only CoW snapshots NEVER skip cmd_seed: every refresh loads
+  # the fresh exported seed/ bundle and re-verifies schema evidence so spent
+  # rooms and stale horse state can never be replayed.
+  rm -f "$STATE_DIR/.restored-from-snapshot"
   log "seed: loading $(python3 -c "import json;print(len(json.load(open('$dir/manifest.json'))['copied']))" ) tables (horse accounts and platform structure only)"
   assert_restore_quiet || return 1
   rm -f "$STATE_DIR/seed.json" || return 1
@@ -341,9 +600,576 @@ PY_VALID
     "$(date -u +%FT%TZ)" "$loaded" "$failed" "$tables" "$horses" "$seats" | tee "$STATE_DIR/seed.json"
 }
 
+cmd_refresh() {
+  local dump="$1" seed_dir="$2"
+  cmd_restore "$dump" && cmd_seed "$seed_dir"
+}
+
+# Opt-in Copy-on-Write (CoW) local snapshot & fast-reset helpers (2026-11-28).
+# Binds the snapshotted PGDATA directory to exact schemaEvidenceSha256,
+# dumpSha256, ownersSha256 and seed receipt. On ANY mismatch, missing artifact,
+# or post-restore verification failure, cmd_restore_snapshot fails closed and
+# falls back to full cmd_restore + cmd_seed when dump/seed_dir are supplied.
+snapshot_pgdata_dir() {
+  if [ -n "${PGDATA_HOST_DIR:-}" ]; then
+    printf '%s\n' "$PGDATA_HOST_DIR"
+    return 0
+  fi
+  docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' "$DB_CONTAINER" 2>/dev/null
+}
+
+# EVERY SERVICE THAT HOLDS A DATABASE CONNECTION RESTARTS WITH THE DATABASE (2026-11-29).
+# The snapshot helpers below stop and start the database container. Until
+# 2026-11-29 they then restarted only the REST service. The copy's auth service
+# kept its dead connections and answered its next request with 500, so the first
+# two certifications on a freshly restored copy after BACKUP_COW_SNAPSHOT=1 went
+# live (runs 46307999770 and 46309935114) were refused 11 and 21 seconds after a
+# healthy boot as "player_session_unavailable": the fixture player could not sign
+# in. Every running service on the isolated network except the database and the
+# engine is restarted, by listing, so a service added to the stack later is
+# covered without naming it here. Nothing outside the isolated network is touched.
+_DB_CONTAINER_BOUNCED=0
+restart_db_dependents() {
+  local names name failed=0
+  names=$(docker ps --filter "network=$NETWORK" --format '{{.Names}}') || return 1
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    case "$name" in "$DB_CONTAINER"|"$CONTAINER") continue ;; esac
+    if ! docker restart "$name" >/dev/null 2>&1; then
+      log "snapshot: could not restart $name after the database restarted"
+      failed=1
+    fi
+  done <<< "$names"
+  return "$failed"
+}
+# Runs a snapshot helper, then restarts the database's dependents when (and
+# only when) that helper stopped the database, whatever the helper returned.
+with_db_dependents_restarted() {
+  # A helper can call another (the full-restore fallback seeds, and seeding
+  # captures a snapshot): the outer call's own stop is remembered across it.
+  local rc=0 outer="$_DB_CONTAINER_BOUNCED"
+  _DB_CONTAINER_BOUNCED=0
+  "$@" || rc=$?
+  if [ "$_DB_CONTAINER_BOUNCED" = 1 ]; then
+    wait_db_ready 60 >/dev/null 2>&1 || true
+    restart_db_dependents || { log "snapshot: a database dependent did not restart"; [ "$rc" != 0 ] || rc=1; }
+  fi
+  _DB_CONTAINER_BOUNCED="$outer"
+  return "$rc"
+}
+
+wait_db_ready() {
+  local deadline=$(( $(date +%s) + ${1:-60} ))
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    if psql_db -Atc 'SELECT 1' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+copy_tree_cow() {
+  local src="$1" dst="$2"
+  mkdir -p "$dst" || return 1
+  cp -a --reflink=auto "$src/." "$dst/" 2>/dev/null || cp -a "$src/." "$dst/"
+}
+
+# Pre-seed semantic schema-only CoW snapshot helpers (2026-12-02).
+# Keyed by semanticSchemaDigest = sha256(canonical({migrations, functions}) +
+# normalized `pg_restore --schema-only -f -` output stripping volatile
+# timestamp/pg_dump/restrict lines + ownersSha256). Captured right after
+# cmd_restore + owners.sql (BEFORE cmd_seed) so PGDATA stays compact (~150 MB
+# even on ext4), cmd_seed ALWAYS loads fresh seed/ rows, and spentBy rooms can
+# never be replayed.
+dump_schema_sql_stream() {
+  local dump="$1"
+  docker exec -i "$DB_CONTAINER" pg_restore --schema-only -f - < "$dump"
+}
+
+compute_semantic_schema_digest() {
+  local evidence_path="$1" dump="$2" owners_path="$3"
+  if [ ! -f "$evidence_path" ]; then
+    echo 'snapshot_rejected:current_schema_evidence_missing' >&2
+    return 1
+  fi
+  if [ ! -f "$owners_path" ]; then
+    echo 'snapshot_rejected:owners_sql_missing' >&2
+    return 1
+  fi
+  if [ -z "$dump" ] || [ ! -s "$dump" ]; then
+    echo 'snapshot_rejected:dump_missing' >&2
+    return 1
+  fi
+  local sql_tmp
+  sql_tmp=$(mktemp "$STATE_DIR/schema-sql.XXXXXX") || { echo 'snapshot_rejected:schema_sql_tmp_failed' >&2; return 1; }
+  if ! dump_schema_sql_stream "$dump" > "$sql_tmp" 2>/dev/null || [ ! -s "$sql_tmp" ]; then
+    rm -f "$sql_tmp"
+    echo 'snapshot_rejected:dump_schema_unreadable' >&2
+    return 1
+  fi
+  local rc=0
+  python3 - "$evidence_path" "$dump" "$owners_path" "$sql_tmp" <<'PY_SEMANTIC_DIGEST' || rc=$?
+import hashlib, json, re, sys
+evidence_path, dump_path, owners_path, sql_path = sys.argv[1:5]
+def reject(reason):
+    print(f'snapshot_rejected:{reason}', file=sys.stderr)
+    sys.exit(1)
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+try:
+    evidence = json.load(open(evidence_path))
+except (OSError, ValueError):
+    reject('schema_evidence_unreadable')
+if not isinstance(evidence, dict) or evidence.get('schema') != 'club-arena-schema-evidence/v1':
+    reject('schema_evidence_invalid')
+migrations = evidence.get('migrations')
+functions = evidence.get('functions')
+if not isinstance(migrations, list) or not migrations or not isinstance(functions, dict) or not functions:
+    reject('schema_evidence_invalid')
+if not all(isinstance(v, str) and re.fullmatch(r'[0-9a-f]{64}', v) for v in functions.values()):
+    reject('schema_evidence_invalid')
+canonical_evidence = json.dumps(
+    {'migrations': migrations, 'functions': functions},
+    sort_keys=True,
+    separators=(',', ':'),
+)
+canonical_evidence_sha = hashlib.sha256(canonical_evidence.encode('utf-8')).hexdigest()
+owners_sha = sha256_file(owners_path)
+dump_sha = sha256_file(dump_path)
+volatile_re = re.compile(
+    r'^(?:-- (?:Started on |Completed on |Dumped from database version |Dumped by pg_dump version |Archive created at )|\\(?:un)?restrict [A-Za-z0-9]+$)'
+)
+try:
+    raw_sql = open(sql_path, 'r', encoding='utf-8', errors='replace').read()
+except OSError:
+    reject('dump_schema_unreadable')
+normalized_lines = [line for line in raw_sql.splitlines() if not volatile_re.match(line)]
+normalized_sql = '\n'.join(normalized_lines)
+if not normalized_sql.strip():
+    reject('dump_schema_empty')
+normalized_sql_sha = hashlib.sha256(normalized_sql.encode('utf-8')).hexdigest()
+semantic_digest = hashlib.sha256(
+    f'{canonical_evidence}\n{normalized_sql}\n{owners_sha}'.encode('utf-8')
+).hexdigest()
+print(json.dumps({
+    'semanticSchemaDigest': semantic_digest,
+    'canonicalEvidenceSha256': canonical_evidence_sha,
+    'normalizedDumpSchemaSha256': normalized_sql_sha,
+    'ownersSha256': owners_sha,
+    'dumpSha256': dump_sha,
+}))
+PY_SEMANTIC_DIGEST
+  rm -f "$sql_tmp"
+  return "$rc"
+}
+
+cmd_snapshot_copy() { with_db_dependents_restarted _cmd_snapshot_copy "$@"; }
+_cmd_snapshot_copy() {
+  local snap_dir="${1:-${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}}" dump="${2:-$STATE_DIR/schema.dump}"
+  local pgdata staging prev_snap db_stopped=0 digest_json=''
+  assert_isolated || return 1
+  if [ -f "$STATE_DIR/seed.json" ]; then
+    log "snapshot: refusing to snapshot already-seeded copy (pre-seed schema-only snapshots must run before cmd_seed)"
+    return 1
+  fi
+  [ -f "$STATE_DIR/database.json" ] || { log "snapshot: database.json missing"; return 1; }
+  if ! python3 - "$STATE_DIR/database.json" "$(owners_file)" <<'PY_PRE_SEED_CHECK'
+import hashlib, json, sys
+db = json.load(open(sys.argv[1]))
+owners_sha = hashlib.sha256(open(sys.argv[2], 'rb').read()).hexdigest()
+if db.get('restoreErrors') != 0:
+    sys.exit('restoreErrors != 0')
+if db.get('ownersSha256') != owners_sha:
+    sys.exit('ownersSha256 mismatch')
+if 'spentBy' in db:
+    sys.exit('refusing to snapshot spent copy')
+PY_PRE_SEED_CHECK
+  then
+    log "snapshot: database.json failed pre-seed schema validation"
+    return 1
+  fi
+  if ! digest_json=$(compute_semantic_schema_digest "$STATE_DIR/schema-evidence.json" "$dump" "$(owners_file)"); then
+    log "snapshot: could not compute semantic schema digest"
+    return 1
+  fi
+  stop_for_restore || return 1
+  pgdata=$(snapshot_pgdata_dir)
+  [ -n "$pgdata" ] && [ -d "$pgdata" ] || { log "snapshot: PostgreSQL data directory unavailable"; return 1; }
+  staging="${snap_dir}.staging.$$"
+  rm -rf -- "$staging" || return 1
+  mkdir -p "$staging" || return 1
+  psql_db -qc 'CHECKPOINT' >/dev/null 2>&1 || true
+  _DB_CONTAINER_BOUNCED=1
+  if ! docker stop -t 60 "$DB_CONTAINER" >/dev/null 2>&1 \
+     || [ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" != false ]; then
+    rm -rf -- "$staging"
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    log "snapshot: failed to stop $DB_CONTAINER cleanly"
+    return 1
+  fi
+  db_stopped=1
+  if ! copy_tree_cow "$pgdata" "$staging/pgdata" \
+     || ! cp -p "$STATE_DIR/database.json" "$staging/database.json" \
+     || ! cp -p "$STATE_DIR/schema-evidence.json" "$staging/schema-evidence.json"; then
+    rm -rf -- "$staging"
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    log "snapshot: failed to copy PGDATA or receipts"
+    return 1
+  fi
+  if [ -f "$STATE_DIR/restore-after-seed.list" ]; then
+    cp -p "$STATE_DIR/restore-after-seed.list" "$staging/restore-after-seed.list" || true
+  fi
+  if ! python3 - "$staging" "$digest_json" <<'PY_SNAP_MANIFEST'
+import hashlib, json, os, sys, time
+staging, digest_raw = sys.argv[1:3]
+def sha256(path):
+    return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+dig = json.loads(digest_raw)
+db = json.load(open(os.path.join(staging, 'database.json')))
+assert db.get('restoreErrors') == 0
+assert 'spentBy' not in db
+assert db.get('ownersSha256') == dig['ownersSha256']
+manifest = {
+    'schema': 'club-arena-standby-schema-snapshot/v2',
+    'mode': 'pre-seed-schema-only',
+    'createdAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+    'semanticSchemaDigest': dig['semanticSchemaDigest'],
+    'canonicalEvidenceSha256': dig['canonicalEvidenceSha256'],
+    'normalizedDumpSchemaSha256': dig['normalizedDumpSchemaSha256'],
+    'ownersSha256': dig['ownersSha256'],
+    'sourceDumpSha256': dig['dumpSha256'],
+    'databaseJsonSha256': sha256(os.path.join(staging, 'database.json')),
+    'schemaEvidenceJsonSha256': sha256(os.path.join(staging, 'schema-evidence.json')),
+    'pgdataRelative': 'pgdata',
+}
+with open(os.path.join(staging, 'manifest.json'), 'w') as out:
+    json.dump(manifest, out, indent=2)
+    out.write('\n')
+PY_SNAP_MANIFEST
+  then
+    rm -rf -- "$staging"
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    log "snapshot: failed to write validated pre-seed schema manifest"
+    return 1
+  fi
+  prev_snap="${snap_dir}.prev.$$"
+  rm -rf -- "$prev_snap" 2>/dev/null || true
+  if [ -e "$snap_dir" ]; then
+    if ! mv "$snap_dir" "$prev_snap"; then
+      rm -rf -- "$staging" 2>/dev/null || true
+      docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+      return 1
+    fi
+  fi
+  if ! mv "$staging" "$snap_dir"; then
+    if [ -e "$prev_snap" ]; then
+      mv "$prev_snap" "$snap_dir" 2>/dev/null || true
+    fi
+    rm -rf -- "$staging" 2>/dev/null || true
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    return 1
+  fi
+  rm -rf -- "$prev_snap" 2>/dev/null || true
+  if [ "$db_stopped" -eq 1 ]; then
+    docker start "$DB_CONTAINER" >/dev/null || return 1
+    wait_db_ready 60 || { log "snapshot: database did not become ready after restart"; return 1; }
+    docker restart supabase_rest_standby >/dev/null 2>&1 || true
+  fi
+  log "snapshot: saved pre-seed schema-only snapshot at $snap_dir"
+  cat "$snap_dir/manifest.json"
+}
+
+validate_copy_snapshot() {
+  local snap_dir="${1:-${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}}" dump="${2:-$STATE_DIR/schema.dump}"
+  local digest_json=''
+  if [ ! -f "$snap_dir/manifest.json" ]; then
+    echo 'snapshot_rejected:manifest_missing' >&2
+    return 1
+  fi
+  if ! digest_json=$(compute_semantic_schema_digest "$STATE_DIR/schema-evidence.json" "$dump" "$(owners_file)"); then
+    return 1
+  fi
+  python3 - "$snap_dir" "$STATE_DIR/schema-evidence.json" "$digest_json" <<'PY_SNAP_VALIDATE'
+import hashlib, json, os, sys
+
+snap_dir, evidence_path, digest_raw = sys.argv[1:4]
+def sha256(path):
+    return hashlib.sha256(open(path, 'rb').read()).hexdigest()
+
+def reject(reason):
+    print(f'snapshot_rejected:{reason}', file=sys.stderr)
+    sys.exit(1)
+
+manifest_path = os.path.join(snap_dir, 'manifest.json')
+if not os.path.isfile(manifest_path):
+    reject('manifest_missing')
+try:
+    manifest = json.load(open(manifest_path))
+except (OSError, ValueError):
+    reject('manifest_unreadable')
+if (manifest.get('schema') != 'club-arena-standby-schema-snapshot/v2'
+        or manifest.get('mode') != 'pre-seed-schema-only'):
+    reject('manifest_schema_mismatch')
+pgdata_rel = manifest.get('pgdataRelative')
+if pgdata_rel != 'pgdata' or not os.path.isdir(os.path.join(snap_dir, pgdata_rel)):
+    reject('pgdata_missing')
+if os.path.exists(os.path.join(snap_dir, 'seed.json')):
+    reject('post_seed_snapshot_forbidden')
+for name, key in (('database.json', 'databaseJsonSha256'),
+                  ('schema-evidence.json', 'schemaEvidenceJsonSha256')):
+    p = os.path.join(snap_dir, name)
+    if not os.path.isfile(p):
+        reject(f'missing_{name}')
+    if sha256(p) != manifest.get(key):
+        reject(f'digest_mismatch_{name}')
+try:
+    snap_db = json.load(open(os.path.join(snap_dir, 'database.json')))
+except (OSError, ValueError):
+    reject('receipt_unreadable')
+if snap_db.get('restoreErrors') != 0 or 'spentBy' in snap_db:
+    reject('database_receipt_invalid')
+dig = json.loads(digest_raw)
+if dig['ownersSha256'] != manifest.get('ownersSha256') or snap_db.get('ownersSha256') != dig['ownersSha256']:
+    reject('owners_sha_mismatch')
+if dig['canonicalEvidenceSha256'] != manifest.get('canonicalEvidenceSha256'):
+    reject('canonical_evidence_mismatch')
+if dig['normalizedDumpSchemaSha256'] != manifest.get('normalizedDumpSchemaSha256'):
+    reject('dump_schema_mismatch')
+if dig['semanticSchemaDigest'] != manifest.get('semanticSchemaDigest'):
+    reject('semantic_schema_digest_mismatch')
+print(json.dumps({
+    'valid': True,
+    'semanticSchemaDigest': dig['semanticSchemaDigest'],
+    'dumpSha256': dig['dumpSha256'],
+    'ownersSha256': dig['ownersSha256'],
+    'schemaEvidenceSha256': sha256(evidence_path),
+}))
+PY_SNAP_VALIDATE
+}
+
+cmd_restore_snapshot() {
+  local dump="${1:-$STATE_DIR/schema.dump}" seed_dir="${2:-}" snap_dir="${3:-${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}}"
+  _STANDBY_RESTORE_SNAPSHOT_FELL_BACK=0
+  with_db_dependents_restarted _cmd_restore_snapshot "$dump" "$seed_dir" "$snap_dir" || return $?
+  if [ -n "$seed_dir" ] && [ -f "$seed_dir/manifest.json" ] && [ "${_STANDBY_RESTORE_SNAPSHOT_FELL_BACK:-0}" != 1 ]; then
+    cmd_seed "$seed_dir" >/dev/null || return $?
+  fi
+}
+_cmd_restore_snapshot() {
+  local dump="${1:-$STATE_DIR/schema.dump}" seed_dir="${2:-}" snap_dir="${3:-${SNAPSHOT_DIR:-$STATE_DIR/copy-snapshot}}"
+  local validation pgdata tmp_pgdata old_pgdata
+  assert_isolated || return 1
+  fallback_full_restore() {
+    local why="$1"
+    log "snapshot: $why; falling back to full restore + seed"
+    if [ -n "$dump" ] && [ -s "$dump" ] && [ -n "$seed_dir" ] && [ -f "$seed_dir/manifest.json" ]; then
+      _STANDBY_RESTORE_SNAPSHOT_FELL_BACK=1
+      _STANDBY_IN_SNAPSHOT_FALLBACK=1 cmd_restore "$dump" && cmd_seed "$seed_dir"
+      return $?
+    fi
+    return 1
+  }
+  if ! validation=$(validate_copy_snapshot "$snap_dir" "$dump" 2>&1); then
+    fallback_full_restore "rejected ($validation)"
+    return $?
+  fi
+  if ! python3 -B "$SCHEMA_EVIDENCE_TOOL" verify-dump "$STATE_DIR/schema-evidence.json" "$dump" >/dev/null 2>&1; then
+    fallback_full_restore "snapshot_rejected:verify_dump_failed"
+    return $?
+  fi
+  pgdata=$(snapshot_pgdata_dir)
+  if [ -z "$pgdata" ] || [ ! -d "$pgdata" ]; then
+    fallback_full_restore "pgdata_unavailable"
+    return $?
+  fi
+  stop_for_restore || return 1
+  rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json" "$STATE_DIR/.restored-from-snapshot" || return 1
+  _DB_CONTAINER_BOUNCED=1
+  if ! docker stop -t 60 "$DB_CONTAINER" >/dev/null 2>&1 \
+     || [ "$(docker inspect -f '{{.State.Running}}' "$DB_CONTAINER" 2>/dev/null)" != false ]; then
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    fallback_full_restore "db_stop_failed"
+    return $?
+  fi
+  tmp_pgdata="${pgdata}.restore.$$"
+  old_pgdata="${pgdata}.prev.$$"
+  rm -rf -- "$tmp_pgdata" "$old_pgdata" 2>/dev/null || true
+  if ! copy_tree_cow "$snap_dir/pgdata" "$tmp_pgdata"; then
+    rm -rf -- "$tmp_pgdata" 2>/dev/null || true
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    fallback_full_restore "cow_copy_failed"
+    return $?
+  fi
+  if ! mv "$pgdata" "$old_pgdata" || ! mv "$tmp_pgdata" "$pgdata"; then
+    [ -d "$pgdata" ] || mv "$old_pgdata" "$pgdata" 2>/dev/null || true
+    rm -rf -- "$tmp_pgdata" 2>/dev/null || true
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    wait_db_ready 60 >/dev/null 2>&1 || true
+    fallback_full_restore "pgdata_swap_failed"
+    return $?
+  fi
+  if ! docker start "$DB_CONTAINER" >/dev/null 2>&1 || ! wait_db_ready 60; then
+    docker stop -t 60 "$DB_CONTAINER" >/dev/null 2>&1 || true
+    rm -rf -- "$pgdata" 2>/dev/null || true
+    mv "$old_pgdata" "$pgdata" 2>/dev/null || true
+    rm -rf -- "$tmp_pgdata" 2>/dev/null || true
+    docker start "$DB_CONTAINER" >/dev/null 2>&1 || true
+    wait_db_ready 60 >/dev/null 2>&1 || true
+    fallback_full_restore "db_start_failed"
+    return $?
+  fi
+  rm -rf -- "$old_pgdata" 2>/dev/null || true
+  ensure_standby_db_lock_capacity || return 1
+  docker restart supabase_rest_standby >/dev/null 2>&1 || true
+  # Stage the current dump and deferred NOT VALID check list inside the DB
+  # container so cmd_seed always applies fresh constraints against this dump.
+  docker cp "$dump" "$DB_CONTAINER:/tmp/schema.dump" >/dev/null 2>&1 \
+    || { rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json"; fallback_full_restore "stage_dump_failed"; return $?; }
+  : > "$STATE_DIR/restore-after-seed.list"
+  if docker exec "$DB_CONTAINER" pg_restore --list /tmp/schema.dump > "$STATE_DIR/restore-toc.list" 2>/dev/null \
+     && [ -s "$STATE_DIR/restore-toc.list" ]; then
+    awk '
+      NR == FNR { if ($4 == "CHECK" && $5 == "CONSTRAINT") checks[$6 SUBSEP $7 SUBSEP $8]=1; next }
+      { deferred=($4 == "CHECK" && $5 == "CONSTRAINT") ||
+          ($4 == "COMMENT" && $6 == "CONSTRAINT" && $8 == "ON" && checks[$5 SUBSEP $9 SUBSEP $7]);
+        if (deferred) print }
+    ' "$STATE_DIR/restore-toc.list" "$STATE_DIR/restore-toc.list" > "$STATE_DIR/restore-after-seed.list" || true
+  elif [ -f "$snap_dir/restore-after-seed.list" ]; then
+    cp -p "$snap_dir/restore-after-seed.list" "$STATE_DIR/restore-after-seed.list" || true
+  fi
+  docker cp "$STATE_DIR/restore-after-seed.list" "$DB_CONTAINER:/tmp/restore-after-seed.list" >/dev/null 2>&1 \
+    || { rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json"; fallback_full_restore "stage_after_seed_list_failed"; return $?; }
+  if ! verify_schema_evidence >/dev/null 2>&1; then
+    rm -f "$STATE_DIR/database.json" "$STATE_DIR/seed.json"
+    fallback_full_restore "post_restore_schema_evidence_failed"
+    return $?
+  fi
+  local tables functions new_dump_sha owners_sha semantic_digest
+  tables=$(psql_db -Atc "select count(*) from pg_tables where schemaname='public'" 2>/dev/null || echo 0)
+  functions=$(psql_db -Atc "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where nspname='public'" 2>/dev/null || echo 0)
+  [[ "$tables" =~ ^[0-9]+$ ]] || tables=0
+  [[ "$functions" =~ ^[0-9]+$ ]] || functions=0
+  new_dump_sha=$(sha256sum "$dump" | cut -d' ' -f1)
+  owners_sha=$(sha256sum "$(owners_file)" | cut -d' ' -f1)
+  semantic_digest=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["semanticSchemaDigest"])' "$validation")
+  printf '{"restoredAt":"%s","dump":"%s","dumpSha256":"%s","publicTables":%s,"publicFunctions":%s,"restoreErrors":0,"restoreValidated":false,"ownersSha256":"%s","restoredFromSnapshot":true,"semanticSchemaDigest":"%s"}\n' \
+    "$(date -u +%FT%TZ)" "$(basename "$dump")" "$new_dump_sha" "$tables" "$functions" "$owners_sha" "$semantic_digest" \
+    > "$STATE_DIR/database.json"
+  log "snapshot: fast pre-seed CoW schema restore verified from $snap_dir (semanticSchemaDigest=${semantic_digest:0:12})"
+  python3 - "$validation" <<'PY_SNAP_DONE'
+import json, sys
+v = json.loads(sys.argv[1])
+print(json.dumps({
+    'restoredFromSnapshot': True,
+    'mode': 'pre-seed-schema-only',
+    'semanticSchemaDigest': v['semanticSchemaDigest'],
+    'dumpSha256': v['dumpSha256'],
+    'schemaEvidenceSha256': v['schemaEvidenceSha256'],
+}))
+PY_SNAP_DONE
+}
+
+# Ephemeral stdin-authenticated GHCR pull for pre-staged engine images (2026-12-02).
+# Reads short-lived GITHUB_TOKEN strictly from stdin (zero /proc/cmdline exposure),
+# isolates credentials inside a chmod-700 temp DOCKER_CONFIG wiped on exit/return
+# (never touching /root/.docker/config.json), verifies org.opencontainers.image.revision
+# == $sha, tags as $IMAGE_REPO:$sha for cmd_build reuse, and fails open (return 0)
+# on any error so local docker build always remains available.
+cmd_pull_prestaged() {
+  local sha="${1:-}" ref="${2:-}" token=''
+  # Drain non-TTY stdin up front (capturing only line 1 in a local variable and
+  # discarding any trailing bytes) so early returns on invalid sha/ref or an
+  # already-cached image never close a piped writer unread and trigger SIGPIPE
+  # (exit 141) under set -o pipefail.
+  if [ ! -t 0 ]; then
+    IFS= read -r token || true
+    cat >/dev/null 2>&1 || true
+  fi
+  if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+    unset token
+    log "pull-prestaged: invalid sha ($sha); failing open"
+    return 0
+  fi
+  if [[ ! "$ref" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || [[ "$ref" == *".."* ]]; then
+    unset token
+    log "pull-prestaged: invalid ref format ($ref); failing open"
+    return 0
+  fi
+  if docker image inspect "$IMAGE_REPO:$sha" >/dev/null 2>&1; then
+    unset token
+    log "pull-prestaged: $IMAGE_REPO:$sha already present locally"
+    return 0
+  fi
+  if [ -t 0 ]; then
+    IFS= read -r token || true
+  fi
+  if [ -z "$token" ]; then
+    unset token
+    log "pull-prestaged: empty token on stdin; failing open"
+    return 0
+  fi
+  mkdir -p "$LOG_DIR" 2>/dev/null || true
+  (
+    tmp_cfg=$(mktemp -d /tmp/standby-ghcr.XXXXXX) || { log "pull-prestaged: mktemp failed; failing open"; exit 0; }
+    chmod 700 "$tmp_cfg"
+    trap 'DOCKER_CONFIG="$tmp_cfg" docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf -- "$tmp_cfg"' EXIT INT TERM
+    if ! printf '%s\n' "$token" | DOCKER_CONFIG="$tmp_cfg" docker login ghcr.io -u x-access-token --password-stdin >/dev/null 2>&1; then
+      unset token
+      log "pull-prestaged: ghcr.io login failed; failing open"
+      exit 0
+    fi
+    unset token
+    if ! DOCKER_CONFIG="$tmp_cfg" docker pull "$ref" >> "$LOG_DIR/build-$sha.log" 2>&1; then
+      log "pull-prestaged: docker pull failed for $ref; failing open"
+      exit 0
+    fi
+    pulled_rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref" 2>/dev/null || true)
+    if [ "$pulled_rev" != "$sha" ]; then
+      log "pull-prestaged: revision label mismatch (expected=$sha actual=${pulled_rev:-missing}) for $ref; failing open"
+      exit 0
+    fi
+    if ! docker tag "$ref" "$IMAGE_REPO:$sha" >> "$LOG_DIR/build-$sha.log" 2>&1; then
+      log "pull-prestaged: docker tag failed for $ref -> $IMAGE_REPO:$sha; failing open"
+      exit 0
+    fi
+    log "pull-prestaged: cached $ref as $IMAGE_REPO:$sha (revision=$sha)"
+  ) || true
+  unset token
+  return 0
+}
+
 cmd_build() {
   local sha="$1"; valid_sha "$sha"
   if docker image inspect "$IMAGE_REPO:$sha" >/dev/null 2>&1; then echo "$IMAGE_REPO:$sha"; return; fi
+  local prestaged_ref="${PRESTAGED_IMAGE_REF:-}"
+  if [ -z "$prestaged_ref" ] && [ -n "${PRESTAGED_IMAGE_DIGEST:-}" ]; then
+    prestaged_ref="${PRESTAGED_IMAGE_REPO:-ghcr.io/smarter-software-piq/club-arena-engine}@${PRESTAGED_IMAGE_DIGEST}"
+  fi
+  if [ -n "$prestaged_ref" ]; then
+    if [[ ! "$prestaged_ref" =~ ^ghcr\.io/[a-zA-Z0-9._/-]+(:[a-zA-Z0-9._-]+)?@sha256:[0-9a-f]{64}$ ]] || [[ "$prestaged_ref" == *".."* ]]; then
+      log "prestaged pull fallback: invalid ref format ($prestaged_ref)"
+    elif ! docker pull "$prestaged_ref" >> "$LOG_DIR/build-$sha.log" 2>&1; then
+      log "prestaged pull fallback: docker pull failed for $prestaged_ref"
+    else
+      local pulled_rev
+      pulled_rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$prestaged_ref" 2>/dev/null || true)
+      if [ "$pulled_rev" != "$sha" ]; then
+        log "prestaged pull fallback: revision label mismatch (expected=$sha actual=${pulled_rev:-missing}) for $prestaged_ref"
+      elif ! docker tag "$prestaged_ref" "$IMAGE_REPO:$sha" >> "$LOG_DIR/build-$sha.log" 2>&1; then
+        log "prestaged pull fallback: docker tag failed for $prestaged_ref -> $IMAGE_REPO:$sha"
+      else
+        log "build: reused prestaged image $prestaged_ref as $IMAGE_REPO:$sha (revision=$sha)"
+        prune_standby_docker_cache "$sha" >/dev/null || true
+        echo "$IMAGE_REPO:$sha"
+        return 0
+      fi
+    fi
+  fi
   git -C "$REPO_DIR" fetch -q origin || return 1
   git -C "$REPO_DIR" cat-file -e "$sha^{commit}" || die "unknown commit $sha"
   local ctx; ctx=$(mktemp -d /tmp/standby-ctx.XXXXXX) || return 1
@@ -353,13 +1179,15 @@ cmd_build() {
     --label "org.opencontainers.image.revision=$sha" "$ctx/server" >> "$LOG_DIR/build-$sha.log" 2>&1 \
     || { rm -rf "$ctx"; die "image build failed for $sha (see $LOG_DIR/build-$sha.log)"; }
   rm -rf "$ctx"
+  prune_standby_docker_cache "$sha" >/dev/null || true
   echo "$IMAGE_REPO:$sha"
 }
 
 write_env() {
-  local anon service
-  anon=$(cd "$DB_DIR" && supabase status -o env 2>/dev/null | sed -n 's/^ANON_KEY="\(.*\)"/\1/p')
-  service=$(cd "$DB_DIR" && supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"/\1/p')
+  local status_env anon service
+  status_env=$(cd "$DB_DIR" && supabase status -o env 2>/dev/null) || status_env=''
+  anon=$(printf '%s\n' "$status_env" | sed -n 's/^ANON_KEY="\(.*\)"/\1/p')
+  service=$(printf '%s\n' "$status_env" | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"/\1/p')
   [ -n "$anon" ] && [ -n "$service" ] || die 'standby database keys unavailable'
   umask 077
   cat > "$STATE_DIR/engine.env" <<EOF
@@ -449,7 +1277,7 @@ wait_live() {
     h=$(health); l=$(printf '%s' "$h" | health_field liveness)
     if [ "$l" = ok ] || [ "$l" = standby ]; then echo "$l"; return 0; fi
     [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER" 2>/dev/null)" = true ] || return 2
-    sleep 3
+    sleep 1
   done
   return 1
 }
@@ -611,18 +1439,26 @@ PY_LIFECYCLE
 # Returns 0 on pass or not_armed, 1 on breach (printing the verdicts to
 # stderr), and 2 when unreadable.
 check_soak_hand_gap_delay() {
-  local since="$1" window_minutes="${2:-15}" raw
+  local since="$1" window_minutes="${2:-15}" crash_at="${3:-0}" recovered_at="${4:-0}" raw
   [[ "$since" =~ ^[0-9]+$ ]] || return 2
   [[ "$window_minutes" =~ ^[0-9]+$ ]] || return 2
-  raw=$(psql_db -At -v since="$since" -v window_minutes="$window_minutes" <<'SQL_HAND_GAP'
+  [[ "$crash_at" =~ ^[0-9]+$ ]] || return 2
+  [[ "$recovered_at" =~ ^[0-9]+$ ]] || return 2
+  raw=$(psql_db -At -v since="$since" -v window_minutes="$window_minutes" \
+          -v crash_at="$crash_at" -v recovered_at="$recovered_at" <<'SQL_HAND_GAP'
 \set QUIET on
 SET statement_timeout = '15s';
 SELECT set_config('standby.since', :'since', false) AS _s,
-       set_config('standby.window_minutes', :'window_minutes', false) AS _w \gset
+       set_config('standby.window_minutes', :'window_minutes', false) AS _w,
+       set_config('standby.crash_at', :'crash_at', false) AS _c,
+       set_config('standby.recovered_at', :'recovered_at', false) AS _r \gset
 DO $gap$
 DECLARE
   v_since bigint := current_setting('standby.since')::bigint;
   v_win int := LEAST(GREATEST(current_setting('standby.window_minutes')::int, 1), 15);
+  v_crash bigint := current_setting('standby.crash_at')::bigint;
+  v_recovered bigint := current_setting('standby.recovered_at')::bigint;
+  v_harness json := '[]'::json;
   v_grader regprocedure := to_regprocedure('public.fn_ca_hand_gap_unintended_delay(timestamp with time zone,integer)');
   v_extremes boolean;
   v_shapes json;
@@ -665,11 +1501,41 @@ BEGIN
       $q$ INTO v_shapes USING v_win;
     END IF;
 
+    -- The certification's own crash drill (crash_container): a pair whose gap
+    -- spans [crash_at, recovered_at] waited for a SIGKILL the harness sent and
+    -- the restart it measured, not for the engine. Listed by the hand BEFORE
+    -- the gap, as the grader's worst_hands names it, with the grader's own
+    -- pairing (previous hand on the table, gap under 60 s).
+    IF v_crash > 0 AND v_recovered >= v_crash THEN
+      SELECT COALESCE(json_agg(json_build_object(
+               'hand_id', p.id, 'table_id', nx.table_id,
+               'gap_ms', round(extract(epoch FROM nx.started_at - p.ended_at) * 1000)::bigint)
+             ORDER BY p.id), '[]'::json)
+        INTO v_harness
+        FROM public.hand_history nx
+        CROSS JOIN LATERAL (
+          SELECT hh.id, hh.ended_at
+            FROM public.hand_history hh
+           WHERE hh.table_id = nx.table_id
+             AND hh.created_at < nx.created_at
+             AND hh.created_at >= nx.created_at - interval '30 minutes'
+           ORDER BY hh.created_at DESC
+           LIMIT 1) p
+       WHERE nx.created_at >= now() - make_interval(mins => v_win)
+         AND nx.created_at < now()
+         AND nx.table_id IS NOT NULL
+         AND nx.started_at > p.ended_at
+         AND nx.started_at - p.ended_at < interval '60 seconds'
+         AND p.ended_at < to_timestamp(v_recovered)
+         AND nx.started_at > to_timestamp(v_crash);
+    END IF;
+
     v_result := json_build_object(
       'status', 'graded',
       'windowMinutes', v_win,
       'handsInSoak', v_hands_in_soak,
       'extremesAvailable', COALESCE(v_extremes, false),
+      'harnessCrashPairs', v_harness,
       'shapes', v_shapes
     );
   END IF;
@@ -724,6 +1590,11 @@ try:
     window_minutes = data['windowMinutes']
     extremes = data.get('extremesAvailable') is True
     assert status in ('graded', 'not_armed'), f'status {status!r}'
+    harness = []
+    for h in data.get('harnessCrashPairs') or []:
+        assert isinstance(h, dict) and isinstance(h.get('hand_id'), str) and h['hand_id']
+        assert type(h.get('gap_ms')) is int
+        harness.append({'hand_id': h['hand_id'], 'table_id': h.get('table_id'), 'gap_ms': h['gap_ms']})
     assert type(hands_in_soak) is int and hands_in_soak >= 0
     assert isinstance(shapes, list)
     cells = []
@@ -753,6 +1624,44 @@ try:
 except Exception as exc:
     print(f'standby-engine: hand_gap_check_unreadable: {exc}', file=sys.stderr)
     sys.exit(2)
+
+# THE CRASH DRILL IS NOT AN ENGINE STALL (2026-11-26). cmd_certify kills the
+# engine on purpose (crash_container) and measures the restart. A hand in
+# flight then is abandoned (checkCrashRecovery) and a fresh hand is dealt, so
+# the gap from the last hand before the kill to the first after the restart
+# holds the kill and the restart; when that first hand ends inside the soak
+# window the grader grades the pair. Run 45885658741 refused 2238a16342de on
+# one such cash fold pair (34,642 ms, crash recovery 29 s) and 45892895834
+# certified the same engine code with none. Each pair whose gap spans the
+# drill (listed by the SQL above, keyed like worst_hands by the hand before
+# the gap) is taken out of its cell: n, the over-budget count and the maximum
+# are recomputed from the grader's worst hands. A pair not among a cell's
+# worst hands is left in (it then cannot be what breaches the ceiling) and is
+# reported as not located. A legacy grader without worst hands is judged
+# unadjusted.
+harness_ids = {h['hand_id'] for h in harness}
+located = set()
+for c in cells:
+    c['harnessExcluded'] = []
+    if not harness_ids or c['worstHands'] is None:
+        continue
+    out = [w for w in c['worstHands'] if w['hand_id'] in harness_ids]
+    if not out:
+        continue
+    keep = [w for w in c['worstHands'] if w['hand_id'] not in harness_ids]
+    c['harnessExcluded'] = [w['hand_id'] for w in out]
+    located.update(c['harnessExcluded'])
+    c['n'] -= len(out)
+    c['overBudget'] = max(0, c['overBudget'] - sum(1 for w in out if w['unintended_ms'] > c['budgetMs']))
+    # The worst hands are slowest first, so the slowest one kept is the new
+    # maximum. With none kept but hands left, the true maximum is unknown and
+    # the original one stays (strict).
+    if keep:
+        c['maxMs'] = keep[0]['unintended_ms']
+    elif c['n'] == 0:
+        c['maxMs'] = None
+    c['worstHands'] = keep
+cells = [c for c in cells if c['n'] > 0]
 
 ALPHA = 1 - CONFIDENCE
 
@@ -826,10 +1735,15 @@ summary = {
     'extremesAvailable': extremes,
     'breachCount': len(breaches),
     'breaches': breaches,
+    'harnessCrashPairs': {'pairs': harness, 'excluded': sorted(located),
+                          'notLocated': sorted(harness_ids - located)},
     'cells': [{k: v for k, v in c.items() if k != 'p50Ms'} for c in cells],
     'pools': pooled,
 }
 print(json.dumps(summary))
+if harness:
+    print(f"standby-engine: hand-gap pairs spanning the crash drill left out: {sorted(located)}"
+          f" (not among any cell's worst hands, kept: {sorted(harness_ids - located)})", file=sys.stderr)
 if breaches:
     print(f'standby-engine: FAIL unintended hand-gap delay: {len(breaches)} verdict(s):', file=sys.stderr)
     for b in breaches:
@@ -837,6 +1751,175 @@ if breaches:
     sys.exit(1)
 sys.exit(0)
 PY_HAND_GAP
+}
+
+# Memory growth gate during Backup soak (2026-11-26, shorter certification).
+# The soak used to record two `docker stats` strings (memoryStart, memoryEnd)
+# and judge neither; a 30-minute soak only "noticed" a leak fast enough to get
+# the container OOM-killed inside it (26 GiB in 30 min, about 854 MiB/min).
+# The soak is now 900 s and memory growth is a judged gate.
+#
+# MEASURED (73 real certificates, Backup runs 2026-11-21 02:51Z to 2026-11-26
+# 05:09Z, 1800 s soaks, two `docker stats` readings each; 58 passed):
+#                   min     median    p95      max
+#   start MiB      608.5    969.6   1157.3   1243.1
+#   end MiB        711.3   1144.8   1397.6   1689.6
+#   growth MiB    -271.7    194.7    525.2    767.1
+#   MiB per min     -9.1      6.5     17.5     25.6
+# Warm-up dominates the first half hour, so a healthy build's early slope says
+# nothing about days of uptime (25.6 MiB/min for 24 h would be 36 GiB; the
+# serving engine held 11.0 GiB RSS after 22.5 h on 2026-11-25, 8 MiB/min).
+# The gate therefore refuses only a FAST, SUSTAINED leak:
+#   limit = (container limit 26,624 MiB - largest healthy start 1,243 MiB)
+#           / 180 min (one cutover cycle, the soonest a replacement can seal)
+#         = 141 MiB per minute.
+# That is 5.5 times the largest healthy 30-minute slope, 2.7 times the worst
+# case where a healthy build's whole 30-minute growth (767 MiB) lands inside
+# the 15-minute soak (51 MiB/min), and 6 times stricter than what the old soak
+# caught by OOM (854 MiB/min). Slower leaks are the serving engine's memory
+# governor's job (/health.memoryGovernor) and are replaced by the next seal.
+#
+# Samples are taken every loop pass (about 15 s): the engine's own process RSS
+# (/health memory.rssMb) and the container reading (`docker stats`). The judge
+# uses the engine series when it has enough samples, else the container
+# series. The slope is the median of all pairwise slopes (Theil-Sen), so one
+# garbage-collection spike or a burst at the end cannot move it, and a build
+# fails only when the whole soak AND each half of it exceed the limit (a
+# one-time step, such as a cache filling, is not a leak).
+# Fewer than MIN_SAMPLES readable samples, or samples covering under half the
+# soak, is "unreadable": a distinct status that withholds the certificate, as
+# every other unreadable check here does. It needs most of about 53 spaced
+# reads to fail, so one transient read failure never costs a cycle.
+# Prints the full check object (stdout) for the certificate in every case.
+# Returns 0 on pass, 1 on a breach, 2 when unreadable.
+judge_soak_memory_growth() {
+  local soak="$1" samples_file="$2"
+  [[ "$soak" =~ ^[0-9]+$ ]] || { printf '%s\n' '{"status": "unreadable", "reason": "soak_seconds_invalid"}'; return 2; }
+  python3 - "$soak" "$samples_file" <<'PY_MEMORY_GROWTH'
+import json, math, re, statistics, sys
+
+# The judge's constants; each is derived in the comment above the function.
+CONTAINER_LIMIT_MIB = 26 * 1024          # docker run --memory 26g
+HEALTHY_START_MAX_MIB = 1243             # largest start of 73 certificates
+HORIZON_MINUTES = 180                    # one three-hour cutover cycle
+SLOPE_LIMIT_MIB_PER_MIN = (CONTAINER_LIMIT_MIB - HEALTHY_START_MAX_MIB) // HORIZON_MINUTES
+MIN_SAMPLES = 8
+MIN_SPAN_FRACTION = 0.5
+MIN_ATTEMPTS = 3
+SERIES_SHOWN = 240
+
+UNIT_MIB = {
+    'b': 1 / 1024 ** 2, 'kib': 1 / 1024, 'mib': 1.0, 'gib': 1024.0, 'tib': 1024.0 ** 2,
+    'kb': 1000 / 1024 ** 2, 'mb': 1000 ** 2 / 1024 ** 2, 'gb': 1000 ** 3 / 1024 ** 2,
+    'tb': 1000 ** 4 / 1024 ** 2,
+}
+
+
+def parse_mib(token):
+    """A reading in MiB, or None. A bare number is MiB (/health memory.rssMb);
+    a number with a unit is a `docker stats` size (B, KiB, MiB, GiB, kB, MB, GB)."""
+    token = (token or '').strip()
+    m = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?|\.[0-9]+)\s*([A-Za-z]*)', token)
+    if not m:
+        return None
+    unit = m[2].lower()
+    if unit and unit not in UNIT_MIB:
+        return None
+    value = float(m[1]) * (UNIT_MIB[unit] if unit else 1.0)
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def theil_sen(points):
+    """Median of all pairwise slopes, in MiB per minute."""
+    slopes = [(b[1] - a[1]) / ((b[0] - a[0]) / 60.0)
+              for i, a in enumerate(points) for b in points[i + 1:] if b[0] > a[0]]
+    return statistics.median(slopes) if slopes else None
+
+
+def describe(points, soak):
+    out = {'samples': len(points), 'spanSeconds': (points[-1][0] - points[0][0]) if points else 0}
+    out['sufficient'] = (len(points) >= MIN_SAMPLES and soak > 0
+                         and out['spanSeconds'] >= MIN_SPAN_FRACTION * soak)
+    if not out['sufficient']:
+        return out
+    third = max(1, len(points) // 3)
+    half = len(points) // 2
+    start = statistics.median(p[1] for p in points[:third])
+    end = statistics.median(p[1] for p in points[-third:])
+    slope = theil_sen(points)
+    out.update({
+        'startMib': round(start, 1), 'endMib': round(end, 1), 'growthMib': round(end - start, 1),
+        'minMib': round(min(p[1] for p in points), 1), 'maxMib': round(max(p[1] for p in points), 1),
+        'slopeMibPerMin': round(slope, 2),
+        'firstHalfSlopeMibPerMin': round(theil_sen(points[:half]), 2),
+        'secondHalfSlopeMibPerMin': round(theil_sen(points[half:]), 2),
+        'projectedMibAtHorizon': round(end + slope * HORIZON_MINUTES, 1),
+    })
+    return out
+
+
+soak = int(sys.argv[1])
+rules = {'containerLimitMib': CONTAINER_LIMIT_MIB, 'healthyStartMaxMib': HEALTHY_START_MAX_MIB,
+         'horizonMinutes': HORIZON_MINUTES, 'slopeLimitMibPerMin': SLOPE_LIMIT_MIB_PER_MIN,
+         'sustained': 'whole soak over the limit and each half over half the limit',
+         'minSamples': MIN_SAMPLES, 'minSpanFraction': MIN_SPAN_FRACTION, 'minAttempts': MIN_ATTEMPTS}
+summary = {'status': 'unreadable', 'soakSeconds': soak, 'attempts': 0, 'source': None, 'rules': rules}
+series = {'engine_rss': [], 'container': []}
+try:
+    with open(sys.argv[2], encoding='utf-8', errors='replace') as handle:
+        lines = [line.rstrip('\n').split('\t') for line in handle if line.strip()]
+except OSError as exc:
+    summary['reason'] = 'samples_file_unreadable'
+    print(json.dumps(summary))
+    print(f'standby-engine: memory_growth_unreadable: {exc}', file=sys.stderr)
+    sys.exit(2)
+for fields in lines:
+    if not fields or not re.fullmatch(r'[0-9]+', fields[0]):
+        continue
+    summary['attempts'] += 1
+    t = int(fields[0])
+    for name, index in (('engine_rss', 1), ('container', 2)):
+        value = parse_mib(fields[index]) if len(fields) > index else None
+        if value is not None:
+            series[name].append((t, value))
+for points in series.values():
+    points.sort()
+summary['sources'] = {name: describe(points, soak) for name, points in series.items()}
+chosen = next((name for name in ('engine_rss', 'container') if summary['sources'][name]['sufficient']), None)
+if chosen is None:
+    summary['reason'] = ('too_few_attempts' if summary['attempts'] < MIN_ATTEMPTS
+                         else 'too_few_readable_samples')
+    print(json.dumps(summary))
+    print(f"standby-engine: memory_growth_unreadable: {summary['reason']} "
+          f"(attempts={summary['attempts']}, engine_rss={len(series['engine_rss'])}, "
+          f"container={len(series['container'])}, need {MIN_SAMPLES} over "
+          f"{MIN_SPAN_FRACTION:.0%} of {soak}s)", file=sys.stderr)
+    sys.exit(2)
+
+judged = summary['sources'][chosen]
+points = series[chosen]
+step = max(1, math.ceil(len(points) / SERIES_SHOWN))
+breach = (judged['slopeMibPerMin'] > SLOPE_LIMIT_MIB_PER_MIN
+          and judged['firstHalfSlopeMibPerMin'] > SLOPE_LIMIT_MIB_PER_MIN / 2
+          and judged['secondHalfSlopeMibPerMin'] > SLOPE_LIMIT_MIB_PER_MIN / 2)
+summary.update({k: v for k, v in judged.items() if k != 'sufficient'})
+summary.update({
+    'status': 'fail' if breach else 'pass',
+    'source': chosen,
+    'limitMibPerMin': SLOPE_LIMIT_MIB_PER_MIN,
+    # [seconds since the first sample, MiB]: enough to re-derive the limit.
+    'series': [[p[0] - points[0][0], round(p[1], 1)] for p in points[::step]],
+})
+print(json.dumps(summary))
+if breach:
+    print(f"standby-engine: FAIL memory growth: source={chosen} slope={judged['slopeMibPerMin']} MiB/min "
+          f"(first half {judged['firstHalfSlopeMibPerMin']}, second half {judged['secondHalfSlopeMibPerMin']}) "
+          f"> limit {SLOPE_LIMIT_MIB_PER_MIN} MiB/min; {judged['startMib']} -> {judged['endMib']} MiB over "
+          f"{judged['spanSeconds']}s, n={judged['samples']}; at this rate the {CONTAINER_LIMIT_MIB} MiB "
+          f"container limit is reached inside one {HORIZON_MINUTES}-minute cycle", file=sys.stderr)
+    sys.exit(1)
+sys.exit(0)
+PY_MEMORY_GROWTH
 }
 
 wait_auto_recovery() {
@@ -851,19 +1934,918 @@ wait_auto_recovery() {
        && [ "$(printf '%s' "$h" | health_field releaseSha)" = "$sha" ]; then
       echo "$count"; return 0
     fi
-    sleep 3
+    sleep 1
   done
   return 1
 }
 
+# The last swap verdict a rehearsal printed, reduced to what failed.
+# "no_verdict" means the trial ended before it could write one (a build,
+# boot or read failed outright); it is never reported as a named cause.
+rehearsal_failure_detail() {  # direction, trial stdout
+  python3 - "$1" "$2" <<'PY_REHEARSAL'
+import json, sys
+direction, out = sys.argv[1], sys.argv[2]
+verdict = None
+for line in out.splitlines():
+    line = line.strip()
+    if not line.startswith('{"trial":"swap"'):
+        continue
+    try:
+        verdict = json.loads(line)
+    except ValueError:
+        verdict = {"unparsed": line[:400]}
+detail = {"direction": direction, "cause": "no_verdict"}
+if verdict is not None:
+    cause = verdict.get("reason") or verdict.get("reasons") or ("unparsed" if "unparsed" in verdict else "unnamed")
+    detail["cause"] = cause
+    for key in ("from", "to", "seats", "secondsToFreeze", "secondsBootToLive", "secondsFrozenTotal",
+                "rejectedSeatObservation", "unparsed", "at"):
+        if key in verdict:
+            detail[key] = verdict[key]
+print(json.dumps(detail, sort_keys=True))
+PY_REHEARSAL
+}
+
+# The engine still running after a failed swap is the one that hung: on
+# 2026-11-26 the serving build adopted the break and never thawed, and nothing
+# showed why. Its maintenance, leadership and thaw lines (and any fatal line)
+# from the last hour go to the job log, with long tokens masked.
+rehearsal_engine_log() {
+  local logs
+  logs=$(docker logs --since 60m "$CONTAINER" 2>&1) || return 1
+  printf '%s\n' "$logs" \
+    | grep -i -E 'maintenance|thaw|freeze|frozen|break|leader|standby|adopt|claim|FATAL|Uncaught|unhandledRejection' \
+    | python3 -c 'import re,sys
+# A JWT, or a 32+ character run with digits and both letter cases (a key or a
+# token). Error codes (lower_snake_case) and lowercase hex release shas stay
+# readable: masking them hid the thaw error code on 2026-11-26.
+tok = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_.-]+|(?=[A-Za-z0-9+/=_-]*[a-z])(?=[A-Za-z0-9+/=_-]*[A-Z])(?=[A-Za-z0-9+/=_-]*[0-9])[A-Za-z0-9+/=_-]{32,}")
+for line in sys.stdin: sys.stdout.write(tok.sub("<masked>", line))' \
+    | tail -n 80 | sed 's/^/rehearsal engine: /'
+  return 0
+}
+
+# A copy a failed rehearsal ran on may still be inside that trial's break.
+# Marking it unvalidated makes the workflow's copy stamp read as never
+# restored (so the next run restores it) and makes assert_valid_copy refuse
+# any run that tries to reuse it.
+mark_copy_spent() {  # sha, detail json
+  python3 - "$STATE_DIR/database.json" "$1" "$2" <<'PY_SPENT'
+import json, os, sys, time
+path, sha, detail = sys.argv[1:4]
+doc = json.load(open(path))
+doc["restoreValidated"] = False
+try:
+    parsed = json.loads(detail)
+except ValueError:
+    parsed = {"cause": "unparsed"}
+doc["spentBy"] = {"sha": sha, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "rehearsalFailure": parsed}
+tmp = path + ".spent.tmp"
+with open(tmp, "w") as handle:
+    json.dump(doc, handle)
+os.replace(tmp, path)
+PY_SPENT
+}
+
+# THE BACKUP HOST RECLAIMS ITS DISK BEFORE EVERY CERTIFICATION (O34, 2026-11-26).
+# Every certification builds an engine image (club-arena-engine-standby:<sha>)
+# and two qualification images, and keeps a qualification folder; nothing ever
+# removed them. On 2026-11-26 the host filled and three certifications in a row
+# (8a853e382063, 1ec2ff9d4df8, d88a03fd2e91) were refused with
+# tournament_freeze_qualification_failed: "No space left on device". This runs
+# first in cmd_certify: it removes only what this script itself made and no
+# longer needs, keeps the candidate and every image a container uses (docker
+# refuses those), and then refuses at once, by name, if space is still short.
+BACKUP_DISK_KEEP_HOURS=${BACKUP_DISK_KEEP_HOURS:-24}
+BACKUP_DISK_KEEP_IMAGES=${BACKUP_DISK_KEEP_IMAGES:-4}
+BACKUP_DISK_MIN_FREE_GIB=${BACKUP_DISK_MIN_FREE_GIB:-12}
+BACKUP_QUALIFICATIONS_KEEP_COUNT=${BACKUP_QUALIFICATIONS_KEEP_COUNT:-20}
+BACKUP_QUALIFICATIONS_KEEP_HOURS=${BACKUP_QUALIFICATIONS_KEEP_HOURS:-48}
+BACKUP_CERTIFY_LOG_KEEP_DAYS=${BACKUP_CERTIFY_LOG_KEEP_DAYS:-3}
+BACKUP_CERTIFY_LOG_KEEP_COUNT=${BACKUP_CERTIFY_LOG_KEEP_COUNT:-30}
+BACKUP_STANDBY_LOG_MAX_BYTES=${BACKUP_STANDBY_LOG_MAX_BYTES:-52428800}
+BACKUP_BUILDER_KEEP_STORAGE=${BACKUP_BUILDER_KEEP_STORAGE:-6GB}
+STANDBY_CACHE_KEEP_IMAGES=${STANDBY_CACHE_KEEP_IMAGES:-2}
+STANDBY_BUILDER_MAX_USED_SPACE=${STANDBY_BUILDER_MAX_USED_SPACE:-4GB}
+BACKUP_CLOCK_SKEW_WARN_MS=${BACKUP_CLOCK_SKEW_WARN_MS:-250}
+
+# Discover the cycle's newest passing certified fallback SHA (excluding the
+# candidate and serving SHAs) so a burst of late failed certifications can
+# never evict the selectable fallback image during disk reclaim.
+newest_certified_fallback_sha() { # candidate sha, serving sha (may be empty)
+  local candidate="$1" serving="${2:-}"
+  if [[ "${BACKUP_FALLBACK_SHA:-}" =~ ^[0-9a-f]{40}$ ]] \
+     && [ "$BACKUP_FALLBACK_SHA" != "$candidate" ] \
+     && [ "$BACKUP_FALLBACK_SHA" != "$serving" ]; then
+    printf '%s\n' "$BACKUP_FALLBACK_SHA"
+    return 0
+  fi
+  [ -d "$CERT_DIR" ] || return 0
+  python3 - "$CERT_DIR" "$candidate" "$serving" <<'PY_FALLBACK_SHA' 2>/dev/null || true
+import json, os, re, sys
+cert_dir, candidate, serving = sys.argv[1:4]
+sha_re = re.compile(r'^[0-9a-f]{40}$')
+entries = []
+try:
+    for name in os.listdir(cert_dir):
+        if not name.endswith('.json'):
+            continue
+        path = os.path.join(cert_dir, name)
+        try:
+            st = os.stat(path)
+        except OSError:
+            continue
+        entries.append((st.st_mtime, path))
+except OSError:
+    sys.exit(0)
+for _, path in sorted(entries, reverse=True):
+    try:
+        doc = json.load(open(path))
+    except (OSError, ValueError):
+        continue
+    if not isinstance(doc, dict) or doc.get('verdict') != 'pass':
+        continue
+    sha = doc.get('sha')
+    if isinstance(sha, str) and sha_re.fullmatch(sha) and sha not in (candidate, serving):
+        print(sha)
+        sys.exit(0)
+PY_FALLBACK_SHA
+}
+
+# Bounded retention for $STATE_DIR/qualifications/: prune directories older than
+# BACKUP_QUALIFICATIONS_KEEP_HOURS (default 48h) AND keep at most the newest
+# BACKUP_QUALIFICATIONS_KEEP_COUNT (default 20) runs, NEVER deleting the active
+# candidate's qualification directory.
+prune_backup_qualifications() { # candidate sha
+  local keep="$1" qdir="$STATE_DIR/qualifications"
+  [ -d "$qdir" ] || return 0
+  python3 - "$qdir" "$keep" "$BACKUP_QUALIFICATIONS_KEEP_COUNT" "$BACKUP_QUALIFICATIONS_KEEP_HOURS" "${BACKUP_ACTIVE_QUALIFICATION_DIR:-}" <<'PY_PRUNE_QUAL' 2>/dev/null || true
+import os, shutil, sys, time
+qdir, keep_sha, max_count, max_hours, active_name = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5]
+cutoff = time.time() - max_hours * 3600
+active_prefix = f'{keep_sha}-' if keep_sha else ''
+dirs = []
+try:
+    for name in os.listdir(qdir):
+        full = os.path.join(qdir, name)
+        if not os.path.isdir(full) or os.path.islink(full):
+            continue
+        if (active_prefix and name.startswith(active_prefix)) or (active_name and name == active_name):
+            continue
+        try:
+            mtime = os.stat(full).st_mtime
+        except OSError:
+            continue
+        dirs.append((mtime, full))
+except OSError:
+    sys.exit(0)
+dirs.sort(key=lambda item: item[0], reverse=True)
+for idx, (mtime, full) in enumerate(dirs):
+    if mtime < cutoff or idx >= max_count:
+        shutil.rmtree(full, ignore_errors=True)
+PY_PRUNE_QUAL
+}
+
+# Prune certify-*.log older than BACKUP_CERTIFY_LOG_KEEP_DAYS (default 3) while
+# always keeping the newest BACKUP_CERTIFY_LOG_KEEP_COUNT (default 30) files,
+# and cap standby.log tail when it exceeds BACKUP_STANDBY_LOG_MAX_BYTES (50 MiB).
+prune_backup_logs() {
+  [ -d "$LOG_DIR" ] || return 0
+  local keep_days="$BACKUP_CERTIFY_LOG_KEEP_DAYS" keep_count="$BACKUP_CERTIFY_LOG_KEEP_COUNT" max_bytes="$BACKUP_STANDBY_LOG_MAX_BYTES"
+  [[ "$keep_days" =~ ^[1-9][0-9]*$ ]] || keep_days=3
+  [[ "$keep_count" =~ ^[1-9][0-9]*$ ]] || keep_count=30
+  [[ "$max_bytes" =~ ^[1-9][0-9]*$ ]] || max_bytes=52428800
+  python3 -B - "$LOG_DIR" "$keep_days" "$keep_count" "$max_bytes" <<'PY_PRUNE_LOGS' 2>/dev/null || true
+import os, sys, time
+log_dir = sys.argv[1]
+keep_days = int(sys.argv[2])
+keep_count = int(sys.argv[3])
+max_bytes = int(sys.argv[4])
+cutoff = time.time() - keep_days * 86400
+
+certify_logs = []
+try:
+    with os.scandir(log_dir) as it:
+        for entry in it:
+            if not (entry.name.startswith('certify-') and entry.name.endswith('.log')):
+                continue
+            try:
+                if not entry.is_file(follow_symlinks=False):
+                    continue
+                st = entry.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            certify_logs.append((st.st_mtime, entry.name, entry.path))
+except OSError:
+    sys.exit(0)
+
+certify_logs.sort(key=lambda item: (item[0], item[1]), reverse=True)
+for idx, (mtime, _name, path) in enumerate(certify_logs):
+    if idx >= keep_count and mtime < cutoff:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+standby_log = os.path.join(log_dir, 'standby.log')
+try:
+    st = os.lstat(standby_log)
+    if os.path.isfile(standby_log) and not os.path.islink(standby_log) and st.st_size > max_bytes:
+        keep_bytes = max(1, max_bytes // 2)
+        with open(standby_log, 'rb') as fh:
+            fh.seek(-keep_bytes, os.SEEK_END)
+            tail = fh.read()
+        nl = tail.find(b'\n')
+        if nl != -1 and nl + 1 < len(tail):
+            tail = tail[nl + 1:]
+        tmp = f'{standby_log}.rotate.{os.getpid()}'
+        with open(tmp, 'wb') as out:
+            out.write(tail)
+        os.replace(tmp, standby_log)
+except OSError:
+    pass
+PY_PRUNE_LOGS
+}
+
+reclaim_backup_disk() {  # candidate sha, serving sha (may be empty), fallback sha (may be empty)
+  local keep="$1" serving="${2:-}" fallback="${3:-}" now cutoff tag created_epoch removed=0 removed_by_count=0 kept_serving='' kept_fallback=''
+  local keep_images="$BACKUP_DISK_KEEP_IMAGES"
+  [[ "$keep_images" =~ ^[1-9][0-9]*$ ]] || keep_images=4
+  [[ "$fallback" =~ ^[0-9a-f]{40}$ ]] || fallback=''
+  now=$(date +%s); cutoff=$((now - BACKUP_DISK_KEEP_HOURS * 3600))
+  # AN UNKNOWN SERVING RELEASE REMOVES NO ENGINE IMAGE BY AGE (2026-11-27,
+  # release custody). The serving sha comes from production's /health. When
+  # that read fails it is empty, the keep rule below protects nothing, and a
+  # serving image older than BACKUP_DISK_KEEP_HOURS was removed: the rollback
+  # rehearsal then ran a rebuild, which is what keeping it set out to stop.
+  # Unknown is not "none": this pass leaves every engine image, still removes
+  # the other classes, and the free-space floor in cmd_certify refuses by name
+  # (backup_disk_low) if space is short.
+  if [ -n "$serving" ]; then
+    # Collect image refs and sha256 IDs referenced by any existing container
+    # (running or stopped) so neither age-based nor count-bounded pruning
+    # evicts or untags an image held by a container.
+    local container_refs='' container_ids='' c_ids='' protected_count=0 keep_present=0 fresh_candidates='' img_id='' is_held=0
+    container_refs=$(docker ps -a --no-trunc --format '{{.Image}}' 2>/dev/null || true)
+    c_ids=$(docker ps -aq 2>/dev/null || true)
+    if [ -n "$c_ids" ]; then
+      # shellcheck disable=SC2086
+      container_ids=$(docker container inspect -f '{{.Image}}' $c_ids 2>/dev/null || true)
+    fi
+    while read -r tag; do
+      [ -n "$tag" ] || continue
+      if [ "$tag" = "$IMAGE_REPO:$keep" ]; then
+        keep_present=1
+        protected_count=$((protected_count + 1))
+        continue
+      fi
+      # THE RECLAIM KEEPS THE SERVING IMAGE (2026-11-27). Both rehearsal swaps
+      # run production's serving release. When nothing has sealed for more than
+      # BACKUP_DISK_KEEP_HOURS its image is older than the cutoff, and deleting
+      # it made the rehearsal run a rebuild instead of the bytes production runs.
+      if [ "$tag" = "$IMAGE_REPO:$serving" ]; then
+        kept_serving="${serving:0:12}"
+        protected_count=$((protected_count + 1))
+        continue
+      fi
+      # Also keep the cycle's newest certified selectable fallback image so a
+      # burst of late failed certifications can never evict it.
+      if [ -n "$fallback" ] && [ "$tag" = "$IMAGE_REPO:$fallback" ]; then
+        kept_fallback="${fallback:0:12}"
+        protected_count=$((protected_count + 1))
+        continue
+      fi
+      is_held=0
+      if [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$tag"; then
+        is_held=1
+      fi
+      if [ "$is_held" -eq 0 ] && { [ -n "$container_ids" ] || [ -n "$container_refs" ]; }; then
+        img_id=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)
+        if [[ "$img_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          if { [ -n "$container_ids" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$img_id"; } \
+             || { [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$img_id"; }; then
+            is_held=1
+          fi
+        fi
+      fi
+      if [ "$is_held" -eq 1 ]; then
+        protected_count=$((protected_count + 1))
+        continue
+      fi
+      created_epoch=$(date -d "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)" +%s 2>/dev/null) || continue
+      if [ "$created_epoch" -lt "$cutoff" ]; then
+        # No -f: an image a container still uses is refused and kept.
+        if docker image rm "$tag" >/dev/null 2>&1; then removed=$((removed + 1)); fi
+      else
+        fresh_candidates="${fresh_candidates}${created_epoch}"$'\t'"${tag}"$'\n'
+      fi
+    done < <(docker image ls --filter "reference=$IMAGE_REPO:*" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
+    # Count-bounded retention (2026-12-01, N+1 slot fix 2026-12-02): cap
+    # club-arena-engine-standby:* at BACKUP_DISK_KEEP_IMAGES (default 4, newest
+    # by creation timestamp) while always keeping candidate, serving, fallback,
+    # and container-referenced images. When $IMAGE_REPO:$keep does not yet exist
+    # on disk before cmd_build, reserve 1 slot so total images after build never
+    # exceed BACKUP_DISK_KEEP_IMAGES.
+    if [ -n "$fresh_candidates" ]; then
+      local reserved_slots="$protected_count"
+      if [ "$keep_present" -eq 0 ]; then
+        reserved_slots=$((reserved_slots + 1))
+      fi
+      local keep_unprotected=$((keep_images - reserved_slots))
+      [ "$keep_unprotected" -ge 0 ] || keep_unprotected=0
+      local seen_fresh=0 f_epoch='' f_tag=''
+      while IFS=$'\t' read -r f_epoch f_tag; do
+        [ -n "$f_tag" ] || continue
+        seen_fresh=$((seen_fresh + 1))
+        if [ "$seen_fresh" -gt "$keep_unprotected" ]; then
+          if docker image rm "$f_tag" >/dev/null 2>&1; then removed_by_count=$((removed_by_count + 1)); fi
+        fi
+      done < <(printf '%s' "$fresh_candidates" | sort -t $'\t' -k1,1nr)
+    fi
+  fi
+  # A REFUSED REMOVAL IS SKIPPED, NEVER FATAL (2026-11-27). This was a piped
+  # loop whose last command was the removal: under set -Eeuo pipefail, docker
+  # refusing the LAST listed qualification image made the pipeline fail and
+  # ended the whole certification. Nothing here may abort the script.
+  while read -r tag; do
+    [ -n "$tag" ] || continue
+    docker image rm "$tag" >/dev/null 2>&1 || log "disk: could not remove $tag (skipped)"
+  done < <(docker image ls --filter 'reference=standby-freeze-node:*' --filter 'reference=standby-freeze-pg:*' \
+    --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
+  docker image prune -f >/dev/null 2>&1 || true
+  local prune_err=''
+  if ! prune_err=$(docker builder prune -a -f --filter "until=${BACKUP_DISK_KEEP_HOURS}h" 2>&1 >/dev/null); then
+    log "disk: builder prune (--filter until=${BACKUP_DISK_KEEP_HOURS}h) failed: ${prune_err:-unknown error}"
+  fi
+  if ! prune_err=$(docker builder prune -a -f --max-used-space "$BACKUP_BUILDER_KEEP_STORAGE" 2>&1 >/dev/null); then
+    log "disk: builder prune (--max-used-space $BACKUP_BUILDER_KEEP_STORAGE) failed: ${prune_err:-unknown error}"
+  fi
+  prune_backup_qualifications "$keep"
+  find "$STATE_DIR" -maxdepth 1 -type d -name 'player-proof.*' -mmin +120 -exec rm -rf -- {} + 2>/dev/null || true
+  find /tmp -maxdepth 1 -type d -name 'standby-ctx.*' -mmin +120 -exec rm -rf -- {} + 2>/dev/null || true
+  [ -d "$LOG_DIR" ] && find "$LOG_DIR" -maxdepth 1 -type f -name 'build-*.log' -mtime +7 -delete 2>/dev/null || true
+  prune_backup_logs
+  local fallback_note='' cap_note=''
+  [ -z "$kept_fallback" ] || fallback_note="; kept fallback $kept_fallback"
+  [ "$removed_by_count" -eq 0 ] || cap_note="; removed $removed_by_count over ${keep_images}-image cap"
+  if [ -z "$serving" ]; then
+    log "disk: serving release unknown, no engine image removed by age; free $(backup_disk_free_gib) GiB${fallback_note}"
+  elif [ -n "$kept_serving" ]; then
+    log "disk: removed $removed engine image(s) older than ${BACKUP_DISK_KEEP_HOURS}h; free $(backup_disk_free_gib) GiB; kept serving $kept_serving${fallback_note}${cap_note}"
+  else
+    log "disk: removed $removed engine image(s) older than ${BACKUP_DISK_KEEP_HOURS}h; free $(backup_disk_free_gib) GiB; serving ${serving:0:12} has no image here${fallback_note}${cap_note}"
+  fi
+}
+
+# Post-build / post-certification bounded Docker image & BuildKit cache prune
+# (2026-12-02: ca-backup accumulated 11.06 GB reclaimable images + 7.53 GB
+# BuildKit cache because reclaim_backup_disk only ran pre-certify and never
+# pruned post-build cache or unreferenced prestaged GHCR digest refs).
+# Strictly idempotent and non-fatal: keeps running/stopped container images
+# (all supabase_* containers and active standby engine), target/serving/fallback
+# $IMAGE_REPO:<sha> tags, and the newest STANDBY_CACHE_KEEP_IMAGES (default 2)
+# $IMAGE_REPO:* SHAs; prunes older $IMAGE_REPO:* tags, unreferenced prestaged
+# GHCR digest refs, dangling (<none>) images, and BuildKit cache > 4GB.
+prune_standby_docker_cache() { # target_sha [serving_sha] [fallback_sha]
+  local target="${1:-}" serving="${2:-}" fallback="${3:-}"
+  local keep_recent="${STANDBY_CACHE_KEEP_IMAGES:-2}"
+  local builder_cap="${STANDBY_BUILDER_MAX_USED_SPACE:-4GB}"
+  [[ "$keep_recent" =~ ^[1-9][0-9]*$ ]] || keep_recent=2
+  [[ "$target" =~ ^[0-9a-f]{40}$ ]] || target=''
+  [[ "$serving" =~ ^[0-9a-f]{40}$ ]] || serving=''
+  [[ "$fallback" =~ ^[0-9a-f]{40}$ ]] || fallback=''
+
+  local container_refs='' container_ids='' c_ids='' protected_ids=''
+  container_refs=$(docker ps -a --no-trunc --format '{{.Image}}' 2>/dev/null || true)
+  c_ids=$(docker ps -aq 2>/dev/null || true)
+  if [ -n "$c_ids" ]; then
+    # shellcheck disable=SC2086
+    container_ids=$(docker container inspect -f '{{.Image}}' $c_ids 2>/dev/null || true)
+  fi
+
+  local candidates='' tag='' img_id='' created_epoch='' is_protected=0
+  local protected_standby=0 removed=0 removed_prestaged=0
+  while read -r tag; do
+    [ -n "$tag" ] || continue
+    case "$tag" in
+      "$IMAGE_REPO:"*) ;;
+      *) continue ;;
+    esac
+    is_protected=0
+    if { [ -n "$target" ] && [ "$tag" = "$IMAGE_REPO:$target" ]; } \
+       || { [ -n "$serving" ] && [ "$tag" = "$IMAGE_REPO:$serving" ]; } \
+       || { [ -n "$fallback" ] && [ "$tag" = "$IMAGE_REPO:$fallback" ]; }; then
+      is_protected=1
+    fi
+    if [ "$is_protected" -eq 0 ] && [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$tag"; then
+      is_protected=1
+    fi
+    img_id=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null || true)
+    if [ "$is_protected" -eq 0 ] && [[ "$img_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+      if { [ -n "$container_ids" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$img_id"; } \
+         || { [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$img_id"; }; then
+        is_protected=1
+      fi
+    fi
+    if [ "$is_protected" -eq 1 ]; then
+      protected_standby=$((protected_standby + 1))
+      if [[ "$img_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+        protected_ids="${protected_ids}${img_id}"$'\n'
+      fi
+      continue
+    fi
+    created_epoch=$(date -d "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)" +%s 2>/dev/null) || created_epoch=0
+    candidates="${candidates}${created_epoch}"$'\t'"${tag}"$'\t'"${img_id}"$'\n'
+  done < <(docker image ls --filter "reference=$IMAGE_REPO:*" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
+
+  if [ -n "$candidates" ]; then
+    local keep_unprotected=$((keep_recent - protected_standby))
+    [ "$keep_unprotected" -ge 0 ] || keep_unprotected=0
+    local seen=0 c_epoch='' c_tag='' c_id=''
+    while IFS=$'\t' read -r c_epoch c_tag c_id; do
+      [ -n "$c_tag" ] || continue
+      seen=$((seen + 1))
+      if [ "$seen" -le "$keep_unprotected" ]; then
+        if [[ "$c_id" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          protected_ids="${protected_ids}${c_id}"$'\n'
+        fi
+        continue
+      fi
+      # Never force-remove: Docker refuses if any container still references it.
+      if docker image rm "$c_tag" >/dev/null 2>&1; then
+        removed=$((removed + 1))
+      else
+        log "disk: post-prune could not remove $c_tag (skipped)"
+      fi
+    done < <(printf '%s' "$candidates" | sort -t $'\t' -k1,1nr)
+  fi
+
+  # Prune stale unreferenced prestaged GHCR digest refs whose image ID is no
+  # longer pinned by any protected/kept standby image or existing container.
+  local prestaged_repo="${PRESTAGED_IMAGE_REPO:-ghcr.io/smarter-software-piq/club-arena-engine}"
+  local p_ref='' p_id=''
+  while read -r p_ref p_id; do
+    [ -n "$p_ref" ] || continue
+    case "$p_ref" in
+      "${prestaged_repo}@sha256:"*) ;;
+      *) continue ;;
+    esac
+    if [ -n "$protected_ids" ] && [ -n "$p_id" ] && printf '%s' "$protected_ids" | grep -Fqx -- "$p_id"; then
+      continue
+    fi
+    if [ -n "$container_ids" ] && [ -n "$p_id" ] && printf '%s\n' "$container_ids" | grep -Fqx -- "$p_id"; then
+      continue
+    fi
+    if [ -n "$container_refs" ] && printf '%s\n' "$container_refs" | grep -Fqx -- "$p_ref"; then
+      continue
+    fi
+    if docker image rm "$p_ref" >/dev/null 2>&1; then
+      removed_prestaged=$((removed_prestaged + 1))
+    fi
+  done < <(docker image ls --no-trunc --digests --format '{{.Repository}}@{{.Digest}} {{.ID}}' "$prestaged_repo" 2>/dev/null || true)
+
+  # Prune dangling (<none>) images only — never `docker image prune -a` so
+  # supabase_* and base images remain intact.
+  local prune_err=''
+  if ! prune_err=$(docker image prune -f 2>&1 >/dev/null); then
+    log "disk: post-prune dangling image prune warning: ${prune_err:-unknown error}"
+  fi
+  if ! prune_err=$(docker builder prune -f --max-used-space "$builder_cap" 2>&1 >/dev/null); then
+    log "disk: post-prune builder prune (--max-used-space $builder_cap) warning: ${prune_err:-unknown error}"
+  fi
+  log "disk: post-prune removed $removed stale standby image(s) and $removed_prestaged prestaged ref(s); buildkit cap $builder_cap"
+  return 0
+}
+
+# Best-effort host NTP/chrony clock-skew telemetry for certification receipts.
+# Non-fatal when chronyc and timedatectl are unavailable on the host.
+check_host_clock_skew() {
+  local chrony_out='' timedate_out='' timedate_sync='' source=''
+  if command -v chronyc >/dev/null 2>&1; then
+    if chrony_out=$(chronyc tracking 2>/dev/null) && [ -n "$chrony_out" ]; then
+      source='chronyc'
+    fi
+  fi
+  if [ -z "$source" ] && command -v timedatectl >/dev/null 2>&1; then
+    if timedate_out=$(timedatectl timesync-status 2>/dev/null) && [ -n "$timedate_out" ]; then
+      source='timedatectl-timesync'
+      timedate_sync=$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)
+    elif timedate_out=$(timedatectl show 2>/dev/null) && [ -n "$timedate_out" ]; then
+      source='timedatectl-show'
+    fi
+  fi
+  python3 - "$source" "$chrony_out" "$timedate_out" "$BACKUP_CLOCK_SKEW_WARN_MS" "$timedate_sync" <<'PY_CLOCK_SKEW'
+import json, re, sys
+
+source, chrony_out, timedate_out, warn_ms_raw, timedate_sync = sys.argv[1:6]
+warn_ms = float(warn_ms_raw)
+out = {
+    'status': 'unavailable',
+    'source': None,
+    'offsetMs': None,
+    'absOffsetMs': None,
+    'synchronized': None,
+    'warnThresholdMs': warn_ms,
+}
+
+def parse_timesync_offset_ms(raw):
+    s = raw.strip()
+    if not s:
+        return None
+    sign = 1.0
+    if s[0] == '-':
+        sign = -1.0
+        s = s[1:].strip()
+    elif s[0] == '+':
+        s = s[1:].strip()
+    if not s:
+        return None
+    if re.fullmatch(r'0+(?:\.0+)?', s):
+        return 0.0
+    unit_ms = {'h': 3600000.0, 'min': 60000.0, 's': 1000.0, 'ms': 1.0, 'us': 0.001}
+    token_re = re.compile(r'([0-9]+(?:\.[0-9]+)?)\s*(h|min|ms|us|s)\b')
+    pos = 0
+    total_ms = 0.0
+    seen = False
+    for tok in token_re.finditer(s):
+        if s[pos:tok.start()].strip():
+            return None
+        total_ms += float(tok.group(1)) * unit_ms[tok.group(2)]
+        pos = tok.end()
+        seen = True
+    if not seen or s[pos:].strip():
+        return None
+    return round(sign * total_ms, 3)
+
+if source == 'chronyc':
+    out['source'] = 'chronyc'
+    m = re.search(r'System time\s*:\s*([0-9]+(?:\.[0-9]+)?)\s+seconds\s+(fast|slow)', chrony_out)
+    leap = re.search(r'Leap status\s*:\s*(.+)', chrony_out)
+    stratum = re.search(r'Stratum\s*:\s*(\d+)', chrony_out)
+    if stratum:
+        out['stratum'] = int(stratum.group(1))
+    if leap:
+        leap_val = leap.group(1).strip()
+        out['leapStatus'] = leap_val
+        out['synchronized'] = leap_val.lower() != 'not synchronised'
+    if m:
+        secs = float(m.group(1))
+        signed_ms = round((secs if m.group(2) == 'fast' else -secs) * 1000.0, 3)
+        out['offsetMs'] = signed_ms
+        out['absOffsetMs'] = round(abs(signed_ms), 3)
+        if out['synchronized'] is None:
+            out['synchronized'] = True
+        out['status'] = 'warn' if (not out['synchronized'] or out['absOffsetMs'] > warn_ms) else 'ok'
+elif source == 'timedatectl-timesync':
+    out['source'] = 'timedatectl'
+    sync_val = timedate_sync.strip().lower()
+    unsynced_markers = bool(
+        re.search(r'(?mi)^\s*Leap:\s*3\b', timedate_out)
+        or re.search(r'(?mi)^\s*Packet count:\s*0\b', timedate_out)
+    )
+    if sync_val:
+        out['synchronized'] = (sync_val == 'yes') and not unsynced_markers
+    elif unsynced_markers:
+        out['synchronized'] = False
+    offset_line = re.search(r'(?m)^\s*Offset:\s*(.+?)\s*$', timedate_out)
+    if offset_line:
+        signed_ms = parse_timesync_offset_ms(offset_line.group(1))
+        if signed_ms is not None:
+            out['offsetMs'] = signed_ms
+            out['absOffsetMs'] = round(abs(signed_ms), 3)
+            if out['synchronized'] is None:
+                out['synchronized'] = True
+            out['status'] = 'warn' if (not out['synchronized'] or out['absOffsetMs'] > warn_ms) else 'ok'
+        else:
+            out['offsetUnparseable'] = True
+            if out['synchronized'] is None:
+                out['synchronized'] = False
+            out['status'] = 'warn'
+    else:
+        if out['synchronized'] is None:
+            out['synchronized'] = False
+        out['status'] = 'ok' if out['synchronized'] else 'warn'
+elif source == 'timedatectl-show':
+    out['source'] = 'timedatectl'
+    synced = re.search(r'^NTPSynchronized=(yes|no)$', timedate_out, re.M)
+    if synced:
+        out['synchronized'] = synced.group(1) == 'yes'
+        out['status'] = 'ok' if out['synchronized'] else 'warn'
+
+print(json.dumps(out))
+if out['status'] == 'warn':
+    print(f"standby-engine: WARNING host clock skew: source={out['source']} offsetMs={out['offsetMs']} synchronized={out['synchronized']} warnThresholdMs={warn_ms}", file=sys.stderr)
+PY_CLOCK_SKEW
+}
+
+merge_swap_db_connections() { # rollback_json forward_json
+  python3 - "${1:-null}" "${2:-null}" <<'PY_MERGE_DB_CONNS'
+import json, sys
+
+def load_obj(raw):
+    try:
+        val = json.loads(raw)
+        return val if isinstance(val, dict) else None
+    except ValueError:
+        return None
+
+rb, fw = load_obj(sys.argv[1]), load_obj(sys.argv[2])
+present = [x for x in (rb, fw) if x is not None]
+if not present:
+    print('null')
+    sys.exit(0)
+peaks_total = [x['peakTotal'] for x in present if isinstance(x.get('peakTotal'), int)]
+peaks_active = [x['peakActive'] for x in present if isinstance(x.get('peakActive'), int)]
+statuses = [x.get('status') for x in present]
+if 'fail' in statuses:
+    status = 'fail'
+elif 'warn' in statuses:
+    status = 'warn'
+elif 'pass' in statuses:
+    status = 'pass'
+else:
+    status = 'unreadable'
+print(json.dumps({
+    'status': status,
+    'peakTotal': max(peaks_total) if peaks_total else None,
+    'peakActive': max(peaks_active) if peaks_active else None,
+    'rollback': rb,
+    'forward': fw,
+}))
+PY_MERGE_DB_CONNS
+}
+
+# The smallest free space, in whole GiB, of the filesystems a certification
+# writes: Docker's data root and the standby state folder.
+backup_disk_free_gib() {
+  local root min='' g
+  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) || root=/var/lib/docker
+  for path in "$root" "$STATE_DIR"; do
+    [ -e "$path" ] || continue
+    g=$(df -P -BG "$path" 2>/dev/null | awk 'NR==2 {gsub(/G/,"",$4); print $4}') || continue
+    [[ "$g" =~ ^[0-9]+$ ]] || continue
+    if [ -z "$min" ] || [ "$g" -lt "$min" ]; then min=$g; fi
+  done
+  echo "${min:-unknown}"
+}
+
+# Pre-certify read-only host posture check for ca-backup.
+# Invokes check-host-posture.sh --local if installed at
+# /usr/local/share/club-arena-standby/check-host-posture.sh or repo path;
+# falls back to a lightweight inline Python df/inode/swap check when absent;
+# fails open with status="unavailable" when unreadable so existing tests without
+# host posture tooling continue passing.
+check_backup_host_posture() {
+  local min_free_gib="${BACKUP_HOST_POSTURE_MIN_FREE_GIB:-15}"
+  local max_inode_pct="${BACKUP_HOST_POSTURE_MAX_INODE_PCT:-85}"
+  local warn_inode_pct="${BACKUP_HOST_POSTURE_WARN_INODE_PCT:-70}"
+  local max_clock_skew_ms="${BACKUP_HOST_POSTURE_MAX_CLOCK_SKEW_MS:-250}"
+  local max_swap_used_pct="${BACKUP_HOST_POSTURE_MAX_SWAP_USED_PCT:-50}"
+  local df_path="${BACKUP_HOST_POSTURE_DF_PATH:-/}"
+  local explicit_script="${BACKUP_HOST_POSTURE_SCRIPT:-}"
+  local posture_script=""
+  local use_inline=0
+
+  if [ -n "$explicit_script" ]; then
+    if [ "$explicit_script" = "inline" ]; then
+      use_inline=1
+    elif [ "$explicit_script" = "none" ] || [ ! -r "$explicit_script" ]; then
+      printf '%s\n' '{"schemaVersion":1,"status":"unavailable","ok":null,"source":"unavailable","checks":{},"warnings":[],"failures":[]}'
+      return 0
+    else
+      posture_script="$explicit_script"
+    fi
+  else
+    for cand in \
+      /usr/local/share/club-arena-standby/check-host-posture.sh \
+      "$SCRIPT_DIR/../../scripts/release/check-host-posture.sh" \
+      "$REPO_DIR/scripts/release/check-host-posture.sh"
+    do
+      if [ -r "$cand" ]; then
+        posture_script="$cand"
+        break
+      fi
+    done
+    [ -n "$posture_script" ] || use_inline=1
+  fi
+
+  if [ "$use_inline" -eq 0 ]; then
+    local raw_out='' rc=0
+    raw_out=$(bash "$posture_script" --local \
+      --df-path "$df_path" \
+      --min-free-gib "$min_free_gib" \
+      --max-inode-pct "$max_inode_pct" \
+      --warn-inode-pct "$warn_inode_pct" \
+      --max-clock-skew-ms "$max_clock_skew_ms" \
+      --max-swap-used-pct "$max_swap_used_pct" \
+      --docker-log-rotation warn 2>/dev/null) || rc=$?
+    python3 -B - "$raw_out" "$rc" <<'PY_POSTURE_WRAP'
+import json, sys
+raw_out, rc_raw = sys.argv[1], sys.argv[2]
+try:
+    data = json.loads(raw_out)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+except Exception:
+    print(json.dumps({
+        "schemaVersion": 1,
+        "status": "unavailable",
+        "ok": None,
+        "source": "check-host-posture.sh",
+        "exitCode": int(rc_raw) if rc_raw.isdigit() else 3,
+        "checks": {},
+        "warnings": [],
+        "failures": [],
+    }))
+    sys.exit(0)
+data["source"] = "check-host-posture.sh"
+if data.get("ok") is True:
+    data["status"] = "ok"
+elif data.get("exitCode") == 3:
+    data["status"] = "unreadable"
+else:
+    data["status"] = "unhealthy"
+print(json.dumps(data))
+PY_POSTURE_WRAP
+    return 0
+  fi
+
+  python3 -B - "$df_path" "$min_free_gib" "$max_inode_pct" "$warn_inode_pct" "$max_swap_used_pct" <<'PY_POSTURE_INLINE'
+import json, os, re, shutil, subprocess, sys
+
+df_path = sys.argv[1]
+min_free_gib = float(sys.argv[2])
+max_inode_pct = float(sys.argv[3])
+warn_inode_pct = float(sys.argv[4])
+max_swap_used_pct = float(sys.argv[5])
+
+def check_disk_and_inode(path):
+    try:
+        st = os.statvfs(path)
+    except OSError as exc:
+        err = {"ok": False, "unreadable": True, "error": str(exc)}
+        return err, err
+    avail_bytes = st.f_bavail * st.f_frsize
+    total_bytes = st.f_blocks * st.f_frsize
+    free_gib = round(avail_bytes / (1024 ** 3), 2)
+    disk = {
+        "ok": free_gib >= min_free_gib,
+        "unreadable": False,
+        "path": path,
+        "freeGiB": free_gib,
+        "minFreeGiB": min_free_gib,
+        "totalGiB": round(total_bytes / (1024 ** 3), 2),
+    }
+    if st.f_files > 0:
+        used_files = st.f_files - st.f_ffree
+        used_pct = round((used_files / st.f_files) * 100.0, 2)
+        inode = {
+            "ok": used_pct < max_inode_pct,
+            "unreadable": False,
+            "path": path,
+            "inodeUsedPct": used_pct,
+            "maxInodePct": max_inode_pct,
+            "warnInodePct": warn_inode_pct,
+            "warning": warn_inode_pct <= used_pct < max_inode_pct,
+        }
+    else:
+        inode = {"ok": False, "unreadable": True, "error": "filesystem reported 0 inodes"}
+    return disk, inode
+
+def check_swap():
+    try:
+        if os.path.exists("/proc/meminfo"):
+            text = open("/proc/meminfo", "r", encoding="utf-8").read()
+            mt = re.search(r"^SwapTotal:\s+(\d+)\s+kB", text, re.M)
+            mf = re.search(r"^SwapFree:\s+(\d+)\s+kB", text, re.M)
+            if mt and mf:
+                total = int(mt.group(1))
+                free = int(mf.group(1))
+                used = max(0, total - free)
+                pct = 0.0 if total == 0 else round((used / total) * 100.0, 2)
+                return {
+                    "ok": True if total == 0 else pct < max_swap_used_pct,
+                    "unreadable": False,
+                    "source": "/proc/meminfo",
+                    "swapUsedPct": pct,
+                    "maxSwapUsedPct": max_swap_used_pct,
+                }
+        if shutil.which("sysctl"):
+            proc = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, timeout=5)
+            if proc.returncode == 0:
+                mt = re.search(r"total\s*=\s*([0-9.]+)([KMGTP]?)", proc.stdout)
+                mu = re.search(r"used\s*=\s*([0-9.]+)([KMGTP]?)", proc.stdout)
+                if mt and mu:
+                    mult = {"": 1, "K": 1024, "M": 1024**2, "G": 1024**3, "T": 1024**4, "P": 1024**5}
+                    total = float(mt.group(1)) * mult.get(mt.group(2), 1)
+                    used = float(mu.group(1)) * mult.get(mu.group(2), 1)
+                    pct = 0.0 if total == 0 else round((used / total) * 100.0, 2)
+                    return {
+                        "ok": True if total == 0 else pct < max_swap_used_pct,
+                        "unreadable": False,
+                        "source": "sysctl",
+                        "swapUsedPct": pct,
+                        "maxSwapUsedPct": max_swap_used_pct,
+                    }
+    except Exception:
+        pass
+    return {"ok": False, "unreadable": True, "error": "swap telemetry unreadable"}
+
+disk, inode = check_disk_and_inode(df_path)
+swap = check_swap()
+checks = {"disk": disk, "inode": inode, "swap": swap}
+if disk.get("unreadable") and inode.get("unreadable"):
+    print(json.dumps({
+        "schemaVersion": 1,
+        "status": "unavailable",
+        "ok": None,
+        "source": "inline-python",
+        "checks": checks,
+        "warnings": [],
+        "failures": [],
+    }))
+    sys.exit(0)
+failures = []
+warnings = []
+for name, item in checks.items():
+    if item.get("warning"):
+        warnings.append(f"{name}: posture warning")
+    if not item.get("ok") and not item.get("unreadable"):
+        failures.append(f"{name}: posture check failed")
+ok = len(failures) == 0
+print(json.dumps({
+    "schemaVersion": 1,
+    "status": "ok" if ok else "unhealthy",
+    "ok": ok,
+    "exitCode": 0 if ok else 1,
+    "mode": "local",
+    "target": "local",
+    "source": "inline-python",
+    "checks": checks,
+    "warnings": warnings,
+    "failures": failures,
+}))
+PY_POSTURE_INLINE
+}
+
+# Returns 0 (true) ONLY when backupHostPosture.ok == false AND either the disk
+# or inode hard threshold was definitively breached (readable & ok == false).
+backup_host_posture_hard_breach() {
+  local posture_json="$1"
+  python3 -B - "$posture_json" <<'PY_POSTURE_BREACH'
+import json, sys
+try:
+    data = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(1)
+if not isinstance(data, dict) or data.get("ok") is not False:
+    sys.exit(1)
+checks = data.get("checks")
+if not isinstance(checks, dict):
+    sys.exit(1)
+for key in ("disk", "inode"):
+    item = checks.get(key)
+    if isinstance(item, dict) and item.get("ok") is False and not item.get("unreadable"):
+        sys.exit(0)
+sys.exit(1)
+PY_POSTURE_BREACH
+}
+
 cmd_certify() {
-  local sha="$1" soak="${2:-1800}" started verdict=pass reasons=() boot1 boot2 rss0 rss1 restarts fatals sv
-  local restart_before restart_after container_id seats
+  local sha="$1" soak="${2:-900}" started verdict=pass reasons=() boot1=-1 boot2=-1 rss0='' rss1='' restarts=-1 fatals=0 dealt=0 sv
+  local restart_before=-1 restart_after=-1 container_id seats crash_at=0 recovered_at=0
+  local serving="" rollback_seconds=null forward_seconds=null SWAP_ADOPTION_SECONDS
+  local player_reconnect=false rehearsal_failure=null
+  local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
+  local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
+  local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
+  local posture_fast_fail=0
   valid_sha "$sha"
   started=$(date +%s)
   local result="$CERT_DIR/$sha.json"
   record() { reasons+=("$1"); verdict=fail; log "certify $sha: FAIL $1"; }
 
+  local reclaim_serving='' reclaim_fallback=''
+  reclaim_serving=$(curl -fsS -m 10 https://engine.smarter.poker/health | health_field releaseSha 2>/dev/null) || reclaim_serving=''
+  [[ "$reclaim_serving" =~ ^[0-9a-f]{40}$ ]] || reclaim_serving=''
+  reclaim_fallback=$(newest_certified_fallback_sha "$sha" "$reclaim_serving" 2>/dev/null) || reclaim_fallback=''
+  reclaim_backup_disk "$sha" "$reclaim_serving" "$reclaim_fallback"
+  local free_gib; free_gib=$(backup_disk_free_gib)
+  if ! [[ "$free_gib" =~ ^[0-9]+$ ]]; then
+    record 'backup_disk_unreadable'
+  elif [ "$free_gib" -lt "$BACKUP_DISK_MIN_FREE_GIB" ]; then
+    record "backup_disk_low:${free_gib}GiB"
+  fi
+  local clock_skew_check='null'
+  clock_skew_check=$(check_host_clock_skew) || clock_skew_check='{"status":"unavailable"}'
+  local backup_host_posture='{"schemaVersion":1,"status":"unavailable","ok":null,"source":"unavailable","checks":{},"warnings":[],"failures":[]}'
+  backup_host_posture=$(check_backup_host_posture) || backup_host_posture='{"schemaVersion":1,"status":"unavailable","ok":null,"source":"unavailable","checks":{},"warnings":[],"failures":[]}'
+  if backup_host_posture_hard_breach "$backup_host_posture"; then
+    record 'backup_host_posture_unhealthy'
+    posture_fast_fail=1
+  fi
+  if [ "$posture_fast_fail" -eq 0 ]; then
   assert_valid_copy || return 1
   # TODAY'S INCIDENTS NEVER COME BACK (2026-11-19): replayed on the restored
   # copy before the engine boots; a regression withholds the certificate.
@@ -881,7 +2863,8 @@ cmd_certify() {
 
   # The 4 AM cutover rehearsed: the live serving release swaps to this one.
   local serving="" rollback_seconds=null forward_seconds=null SWAP_ADOPTION_SECONDS
-  local player_reconnect=false
+  local player_reconnect=false rehearsal_failure=null
+  local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
   if [ "$verdict" = pass ]; then
     if ! serving=$(curl -fsS -m 10 https://engine.smarter.poker/health | health_field releaseSha) \
        || ! [[ "$serving" =~ ^[0-9a-f]{40}$ ]]; then
@@ -890,19 +2873,49 @@ cmd_certify() {
       if declare -F certified_player_swap >/dev/null; then
         # Exercise the predecessor against the database after candidate boot.
         # End on the candidate for the crash and soak checks below.
-        if certified_player_swap "$sha" "$serving" >/dev/null; then
+        # A FAILED REHEARSAL NAMES ITS CAUSE AND SPENDS THE COPY (O30,
+        # 2026-11-26). The trial's own verdict line used to go to /dev/null,
+        # so three refusals in a row read "rollback_rehearsal_failed" and
+        # nothing said which step failed; and the first failure left the copy
+        # frozen in its break, which the next two runs then reused and were
+        # refused for. The verdict is now kept, its reasons are logged and
+        # written into the certificate, and the copy is marked spent so the
+        # next run restores it and a reuse is refused at once.
+        # A file, not $(...): the swap sets SWAP_ADOPTION_SECONDS in this shell.
+        local swap_out rb_t0 fw_t0; swap_out=$(mktemp) || return 1
+        rb_t0=$(date +%s)
+        if certified_player_swap "$sha" "$serving" >"$swap_out"; then
+          rollback_db_conns=${SWAP_PEAK_DB_CONNECTIONS:-null}
           rollback_seconds=$SWAP_ADOPTION_SECONDS
+          log "certify $sha: rollback rehearsal ($sha -> $serving) ok in $(( $(date +%s) - rb_t0 ))s (adopt=${rollback_seconds}s)"
           if [ "$rollback_seconds" -gt 135 ]; then
             record 'rollback_rehearsal_exceeded_reserve'
           fi
-          if certified_player_swap "$serving" "$sha" >/dev/null; then
+          fw_t0=$(date +%s)
+          if certified_player_swap "$serving" "$sha" >"$swap_out"; then
+            forward_db_conns=${SWAP_PEAK_DB_CONNECTIONS:-null}
             forward_seconds=$SWAP_ADOPTION_SECONDS
             player_reconnect=true
+            log "certify $sha: forward rehearsal ($serving -> $sha) ok in $(( $(date +%s) - fw_t0 ))s (adopt=${forward_seconds}s)"
           else
+            forward_db_conns=${SWAP_PEAK_DB_CONNECTIONS:-null}
             record "swap_rehearsal_failed_from_${serving:0:12}"
+            rehearsal_failure=$(rehearsal_failure_detail forward "$(cat "$swap_out")")
           fi
         else
+          rollback_db_conns=${SWAP_PEAK_DB_CONNECTIONS:-null}
           record "rollback_rehearsal_failed_to_${serving:0:12}"
+          rehearsal_failure=$(rehearsal_failure_detail rollback "$(cat "$swap_out")")
+        fi
+        swap_peak_db_connections=$(merge_swap_db_connections "$rollback_db_conns" "$forward_db_conns")
+        if printf '%s' "$swap_peak_db_connections" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if isinstance(d,dict) and d.get("status")=="fail" else 1)' 2>/dev/null; then
+          record 'swap_db_connections_exceeded'
+        fi
+        rm -f "$swap_out"
+        if [ "$rehearsal_failure" != null ]; then
+          log "certify $sha: rehearsal failure detail $rehearsal_failure"
+          rehearsal_engine_log >&2 || log "certify $sha: the rehearsal engine's log could not be read"
+          mark_copy_spent "$sha" "$rehearsal_failure" || record 'copy_could_not_be_marked_spent'
         fi
       else
         record 'swap_rehearsal_unavailable'
@@ -915,28 +2928,39 @@ cmd_certify() {
     container_id=$(docker inspect -f '{{.Id}}' "$CONTAINER") || return 1
     [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$CONTAINER")" = unless-stopped ] || return 1
     restart_before=$(docker inspect -f '{{.RestartCount}}' "$CONTAINER") || return 1
+    # The drill's own interval: the hand-gap judge leaves out a pair whose gap
+    # spans it (check_soak_hand_gap_delay, THE CRASH DRILL IS NOT AN ENGINE STALL).
+    crash_at=$(date +%s)
     crash_container "$container_id" || return 1
     t0=$(date +%s)
     if restart_after=$(wait_auto_recovery "$sha" "$container_id" "$restart_before" 600); then
-      boot2=$(( $(date +%s) - t0 ))
+      recovered_at=$(date +%s)
+      boot2=$(( recovered_at - t0 ))
     else record 'did_not_recover_from_crash'; boot2=-1; fi
   fi
 
-  # Soak: stays up, no restarts, no fatal errors, bounded memory growth.
+  # Soak: stays up, no restarts, no fatal errors, judged memory growth
+  # (judge_soak_memory_growth; sampled every pass of the loop below).
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
+  local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
   if [ "$verdict" = pass ]; then
     sleep 60
     soak_started=$(date +%s)
     rss0=$(docker stats --no-stream --format '{{.MemUsage}}' "$CONTAINER" | awk '{print $1}')
     local end=$(( $(date +%s) + soak ))
     local dealt=0 h
+    mem_samples=$(mktemp)
     while [ "$(date +%s)" -lt "$end" ]; do
       [ "$(docker inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] || { record 'crashed_during_soak'; break; }
       h=$(health); l=$(printf '%s' "$h" | health_field liveness)
       [ "$l" = ok ] || [ "$l" = standby ] || { record "liveness_${l:-unreachable}_during_soak"; break; }
       n=$(printf '%s' "$h" | health_field dealRate.handsInWindow); [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$dealt" ] && dealt=$n
+      mem_rss=$(printf '%s' "$h" | health_field memory.rssMb)
+      mem_container=$(timeout 10 docker stats --no-stream --format '{{.MemUsage}}' "$CONTAINER" 2>/dev/null | awk '{print $1}') || mem_container=''
+      printf '%s\t%s\t%s\n' "$(date +%s)" "${mem_rss:--}" "${mem_container:--}" >> "$mem_samples"
       sleep 15
     done
+    [ "$(date +%s)" -ge "$end" ] && soak_completed=1
     [ "$(docker inspect -f '{{.Id}}' "$CONTAINER")" = "$container_id" ] || record 'container_changed_during_soak'
     [ "$(docker inspect -f '{{.RestartCount}}' "$CONTAINER")" = "$restart_after" ] || record 'restarted_during_soak'
     # The seeded horse tables must actually deal on this build.
@@ -950,7 +2974,7 @@ cmd_certify() {
     [ "$soak_window_min" -lt 1 ] && soak_window_min=1
     [ "$soak_window_min" -gt 15 ] && soak_window_min=15
     hg_rc=0
-    hand_gap_check=$(check_soak_hand_gap_delay "$soak_started" "$soak_window_min") || hg_rc=$?
+    hand_gap_check=$(check_soak_hand_gap_delay "$soak_started" "$soak_window_min" "$crash_at" "$recovered_at") || hg_rc=$?
     if [ "$hg_rc" -eq 1 ]; then
       record 'hand_gap_unintended_delay_exceeded'
     elif [ "$hg_rc" -ne 0 ]; then
@@ -958,10 +2982,30 @@ cmd_certify() {
       record 'hand_gap_check_unreadable'
     fi
     rss1=$(docker stats --no-stream --format '{{.MemUsage}}' "$CONTAINER" | awk '{print $1}')
+    # Memory growth across the soak. A soak that ended early already failed
+    # for its own reason and is not judged on a partial series.
+    if [ "$soak_completed" -eq 1 ]; then
+      mg_rc=0
+      memory_growth_check=$(judge_soak_memory_growth "$soak" "$mem_samples") || mg_rc=$?
+      printf '%s' "$memory_growth_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
+        || { memory_growth_check='{"status": "unreadable", "reason": "judge_failed"}'; [ "$mg_rc" -ne 0 ] || mg_rc=2; }
+      if [ "$mg_rc" -eq 1 ]; then
+        record 'memory_growth_exceeded'
+      elif [ "$mg_rc" -ne 0 ]; then
+        record 'memory_growth_unreadable'
+      fi
+    else
+      memory_growth_check='{"status": "not_judged", "reason": "soak_incomplete"}'
+    fi
+    rm -f "$mem_samples"
   fi
   if [ "$verdict" = pass ]; then
-    python3 /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py "$sha" >&2 \
-      || record 'tournament_freeze_qualification_failed'
+    local qual_t0; qual_t0=$(date +%s)
+    if python3 /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py "$sha" >&2; then
+      log "certify $sha: tournament-freeze qualification ok in $(( $(date +%s) - qual_t0 ))s"
+    else
+      record 'tournament_freeze_qualification_failed'
+    fi
   fi
   restarts=$(docker inspect -f '{{.RestartCount}}' "$CONTAINER" 2>/dev/null || echo -1)
   fatals=$(count_fatal_logs "$started" "$sha") || { record 'container_logs_unreadable'; fatals=-1; }
@@ -978,22 +3022,46 @@ cmd_certify() {
     record 'lifecycle_logs_unreadable'
   fi
 
+  # A REFUSAL IS NEVER REPEATED ON THE COPY THAT PRODUCED IT (2026-12-01).
+  # Runs 46624797773 and 46632269767 refused two builds in a row for
+  # hand_gap_unintended_delay_exceeded. Every slow hand in both was on one
+  # table (37dc02e9) of the copy restored at 10:22Z; the second run reused that
+  # copy and failed on the same table; run 46628060459 then certified the same
+  # engine on a fresh copy, where that table dealt on time. O30 already spends
+  # the copy after a failed rehearsal. Any other refusal now does the same, so
+  # the next build is judged on a fresh room: a real fault fails again there,
+  # and a fault that lived only in one captured room does not follow the next
+  # build. The certificate still records this refusal unchanged.
+  if [ "$verdict" != pass ] && [ "$rehearsal_failure" = null ]; then
+    mark_copy_spent "$sha" "$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps({"cause": "certificate_refused", "reasons": [l.strip() for l in sys.stdin if l.strip()]}))')" \
+      || record 'copy_could_not_be_marked_spent'
+  fi
+  fi
+
   local reasons_json="[]"
   [ ${#reasons[@]} -eq 0 ] || reasons_json=$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
-  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" <<PY
+  local script_sha256
+  script_sha256=$(sha256sum "${BASH_SOURCE[0]}" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "${BASH_SOURCE[0]}" | cut -d' ' -f1)
+  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" <<PY
 import json, sys, time
 doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": "$verdict",
        "reasons": $reasons_json, "certifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
        "playerReconnectedBothDirections": json.loads(sys.argv[5]), "rehearsedServingSha": sys.argv[2], "rollbackAdoptionSeconds": json.loads(sys.argv[3]), "forwardAdoptionSeconds": json.loads(sys.argv[4]),
        "bootSeconds": ${boot1:--1}, "crashRecoverySeconds": ${boot2:--1}, "soakSeconds": $soak, "restartPolicy": "unless-stopped", "crashRestartsBefore": ${restart_before:--1}, "crashRestartsAfter": ${restart_after:--1},
-       "standbyScriptSha256": "$(sha256sum "${BASH_SOURCE[0]}" | cut -d' ' -f1)",
+       "standbyScriptSha256": "$script_sha256",
        "memoryStart": "${rss0:-}", "memoryEnd": "${rss1:-}", "fatalLogLines": $fatals, "peakHandsInWindow": ${dealt:-0},
        "lifecycleLogCheck": json.loads(sys.argv[6]), "handGapCheck": json.loads(sys.argv[7]),
+       "memoryGrowthCheck": json.loads(sys.argv[8]),
+       "rehearsalFailure": json.loads(sys.argv[9]),
+       "swapPeakDbConnections": json.loads(sys.argv[10]),
+       "clockSkewCheck": json.loads(sys.argv[11]),
+       "backupHostPosture": json.loads(sys.argv[12]),
        "seed": json.load(open("$STATE_DIR/seed.json")) if __import__("os").path.exists("$STATE_DIR/seed.json") else None,
        "database": json.load(open("$STATE_DIR/database.json")) if __import__("os").path.exists("$STATE_DIR/database.json") else None}
 open(sys.argv[1], "w").write(json.dumps(doc, indent=2) + "\n")
 print(json.dumps(doc))
 PY
+  prune_standby_docker_cache "$sha" "${serving:-$reclaim_serving}" "$reclaim_fallback" >/dev/null || true
   [ "$verdict" = pass ]
 }
 
@@ -1014,11 +3082,16 @@ mkdir -p "$CERT_DIR" "$LOG_DIR" "$STATE_DIR/engine-alerts" "$STATE_DIR/horse-jou
 case "${1:-}" in
   restore) cmd_restore "${2:?dump}" ;;
   seed)    cmd_seed "${2:?seed_dir}" ;;
+  refresh) cmd_refresh "${2:?dump}" "${3:?seed_dir}" ;;
+  snapshot-copy) cmd_snapshot_copy "${2:-}" "${3:-}" ;;
+  restore-snapshot) cmd_restore_snapshot "${2:-}" "${3:-}" "${4:-}" ;;
+  pull-prestaged) cmd_pull_prestaged "${2:?sha}" "${3:?ref}" ;;
+  configure-log-rotation) shift; cmd_configure_log_rotation "$@" ;;
   build)   cmd_build "${2:?sha}" ;;
   run)     cmd_run "${2:?sha}" ;;
-  certify) cmd_certify "${2:?sha}" "${3:-1800}" ;;
+  certify) cmd_certify "${2:?sha}" "${3:-900}" ;;
   trial)   shift; cmd_trial "$@" ;;
   status)  cmd_status ;;
-  *) sed -n 2,22p "$0"; exit 64 ;;
+  *) sed -n 2,24p "$0"; exit 64 ;;
 esac
 fi

@@ -25,6 +25,7 @@ import { diamondCashJackpotVerdict } from './diamondCashJackpot.js';
 import { diamondCashRakeFactsFor } from './diamondCashRakeFacts.js';
 import { pendingSeatMoves, type PendingSeatMove } from '../services/supabase/seatMoves.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
 /**
  * ServerTableEngine, layer 6/8 — the HAND_COMPLETE settlement pipeline and post-hand tasks.
@@ -361,19 +362,22 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // must not hold back cards the player has bought. Start it immediately,
     // capture this hand's fields before yielding, and report both returned
     // errors and rejected requests. It never joins the next-hand barrier.
-    void bindToProcessRoot(async () => {
-      try {
-        const { error: revealLogError } = await supabase.from('rabbit_hunt_reveals').insert({
-          user_id: userId,
-          table_id: this.tableId,
-          hand_number: hand,
-          charged: Number(charge.diamonds_spent ?? 0),
-        });
-        if (revealLogError) throw revealLogError;
-      } catch (err) {
-        reportError(err, 'ServerTableEngine.rabbit_hunt_reveal_log_error');
-      }
-    })();
+    this.detachTableWork(
+      'rabbit_hunt_reveal_log',
+      bindToProcessRoot(async () => {
+        try {
+          const { error: revealLogError } = await supabase.from('rabbit_hunt_reveals').insert({
+            user_id: userId,
+            table_id: this.tableId,
+            hand_number: hand,
+            charged: Number(charge.diamonds_spent ?? 0),
+          });
+          if (revealLogError) throw revealLogError;
+        } catch (err) {
+          reportError(err, 'ServerTableEngine.rabbit_hunt_reveal_log_error');
+        }
+      })()
+    );
 
     return {
       success: true,
@@ -843,23 +847,28 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // board leaves nothing unseen (revealRabbitHunt refuses it anyway), so
         // writing it would be a row per showdown platform-wide for nothing.
         if (persisted && persisted.cards.length > 0 && persisted.boardLength < 5) {
-          void bindToProcessRoot(async () => {
-            try {
-              const { error: offerPersistError } = await supabase.from('rabbit_hunt_offers').upsert(
-                {
-                  table_id: this.tableId,
-                  hand_number: persistedHand,
-                  cards: persisted.cards,
-                  board_len: persisted.boardLength,
-                  eligible_user_ids: Array.from(persisted.eligible),
-                },
-                { onConflict: 'table_id,hand_number' }
-              );
-              if (offerPersistError) throw offerPersistError;
-            } catch (err) {
-              reportError(err, 'ServerTableEngine.rabbit_hunt_offer_persist_error');
-            }
-          })();
+          this.detachTableWork(
+            'rabbit_hunt_offer_persist',
+            bindToProcessRoot(async () => {
+              try {
+                const { error: offerPersistError } = await supabase
+                  .from('rabbit_hunt_offers')
+                  .upsert(
+                    {
+                      table_id: this.tableId,
+                      hand_number: persistedHand,
+                      cards: persisted.cards,
+                      board_len: persisted.boardLength,
+                      eligible_user_ids: Array.from(persisted.eligible),
+                    },
+                    { onConflict: 'table_id,hand_number' }
+                  );
+                if (offerPersistError) throw offerPersistError;
+              } catch (err) {
+                reportError(err, 'ServerTableEngine.rabbit_hunt_offer_persist_error');
+              }
+            })()
+          );
         }
       } catch (err) {
         // Never silent. A throw here means no offer, no event, and a rabbit hunt
@@ -1125,7 +1134,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            engine's own stacks BEFORE the re-broadcast - the WINNERS snapshot
            went out before these transfers were applied"); insurance is the
            same defect and never got the same line. */
-        void this.broadcastCurrentState();
+        this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
       }
       // Chip standard 2026-09-04: what the bank net moved onto the seats, as
       // applied. Declared to the stack write as inflow (see postHandTasks).
@@ -1267,7 +1276,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
 
         // Re-broadcast so clients see the bounty-adjusted stacks immediately
         // (the WINNERS snapshot went out before these transfers were applied).
-        if (sdAnyApplied) this.broadcastCurrentState();
+        if (sdAnyApplied)
+          this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
       }
     }
 
@@ -1841,7 +1851,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       capBb: Number(tableInfo.cap_bb) || 0,
       bigBlind: Number(tableInfo.big_blind) || 0,
     };
-    setImmediate(() =>
+    this.tableImmediate('river_value_audit', () =>
       observeCommittedHandRiverValue({ tableId: this.tableId, handNumber }, input)
     );
   }
@@ -3355,11 +3365,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       const readCommittedStacks = () =>
         readCommittedSeatStacks({
           read: () =>
-            supabase
-              .from('table_seats')
-              .select('user_id,stack')
-              .eq('table_id', this.tableId)
-              .is('left_at', null),
+            runWithEventDbPriority('high', () =>
+              supabase
+                .from('table_seats')
+                .select('user_id,stack')
+                .eq('table_id', this.tableId)
+                .is('left_at', null)
+            ),
           canReflect: () => this.lifecycleCanMutate(),
           progress: () => this.markProgress(),
           sleep: (ms) => this.sleep(ms),
@@ -3375,15 +3387,18 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
          hand's. This engine applied the previous envelope itself only when
          envelopeChainApplied is set, and an applied envelope proves every
          earlier one at the table applied (the function refuses otherwise).
-         A fresh engine, a handoff, or a tournament reads after, as before. */
+         Tournaments never credit cash add-ons (pending_addons is always null)
+         and commit final stacks in fn_ca_commit_hand_submission, so overlapping
+         readCommittedStacks() beside processHandPostCommitObligations removes
+         one full serial PostgREST RTT on every tournament hand (1e532243). */
       const stacksReadBesideEnvelope =
         this.envelopeChainApplied === true &&
-        !this.isTournamentTable() &&
-        // Chip cash only: a Diamond top-up door writes the seat on its own.
-        !isDiamondCash &&
-        // A Lightning hand settles its own envelopes on its anchor tables.
-        !this.dealingHaltLock &&
-        (!this.tableInfo?.cluster_id || this.clusterLightningEnabled === false) &&
+        (this.isTournamentTable() ||
+          // Chip cash only: a Diamond top-up door writes the seat on its own.
+          (!isDiamondCash &&
+            // A Lightning hand settles its own envelopes on its anchor tables.
+            !this.dealingHaltLock &&
+            (!this.tableInfo?.cluster_id || this.clusterLightningEnabled === false))) &&
         seatCreditsInFlightAtRead === 0 &&
         this.lifecycleCanMutate()
           ? readCommittedStacks().then(
@@ -3468,7 +3483,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
              reads. The sleep is capped by what is left of the handover so the
              ceiling really is the budget. */
           this.markProgress();
-          const backoffMs = Math.min(150 * 2 ** Math.min(attempt - 1, 5), 5_000);
+          const backoffMs = Math.min(
+            Math.round(
+              Math.min(150 * 2 ** Math.min(attempt - 1, 5), 5_000) * (0.75 + 0.5 * Math.random())
+            ),
+            5_000
+          );
           const handoverLeftMs = Math.max(0, drainDeadline - Date.now());
           await this.sleep(
             this.lifecycleCanMutate() ? backoffMs : Math.min(backoffMs, handoverLeftMs)
@@ -3539,7 +3559,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           persistedSeats =
             beside?.ok === true &&
             beside.rows !== null &&
-            resolvedAddOnCount === 0 &&
+            (resolvedAddOnCount === 0 ||
+              (this.isTournamentTable() && resolvedAddOnCount === undefined)) &&
             (this.directSeatCreditsInFlight ?? 0) === 0 &&
             (this.directSeatCreditEpoch ?? 0) === seatCreditEpochAtRead
               ? beside.rows
@@ -4311,6 +4332,13 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           if (!this.lifecycleCanMutate()) return;
           // An unreadable response may follow a committed transfer. Preserve the seat.
           if (funding.status === 'unknown') return;
+          // A rebuy already pending on the ledger is this bust's rebuy: keep the
+          // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
+          if (funding.status === 'pending') {
+            horsesReloadedThisHand.add(horse.user_id);
+            this.requestPendingAddOnSweep();
+            continue;
+          }
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
             horsesReloadedThisHand.add(horse.user_id);
@@ -4501,9 +4529,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       // Dan 2026-10-21: a horse beaten at showdown sometimes throws something
       // at the winner (and a winner, now and then, at someone it beat), on any
       // table a person could throw at. Chat stays cash only, as for a person.
-      void gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo));
+      this.detachTableWork(
+        'gestureAfterHand',
+        gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo))
+      );
       if (isDiamondCash || this.isTournamentTable()) return;
-      void speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo));
+      this.detachTableWork(
+        'speakAtTheFelt',
+        speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo))
+      );
     });
     if (!this.lifecycleCanMutate()) return;
 
@@ -4588,8 +4622,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       // Fresh authoritative recount, with no update request when the stored
       // summary already agrees. Unavailable reads stay unknown, never zero,
       // and a generation that loses lifecycle authority cannot repair or emit.
-      const finalCount = await reconcileTableSeatCount(this.tableId, () =>
-        this.lifecycleCanMutate()
+      const finalCount = await runWithEventDbPriority('high', () =>
+        reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
       );
       if (!this.lifecycleCanMutate()) return;
 

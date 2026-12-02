@@ -64,15 +64,36 @@ import type { VerifiedSatelliteQualifierReceipt } from './satelliteQualifierRece
  * it needed was busy (55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY: the player's keys,
  * or a bounty settle past its 500 ms bound, 20261119013430). The same request
  * is idempotent, so the caller may send it again.
+ *
+ * ANY 55P03 IS BUSY (2026-11-26). process_tournament_rebuy also takes the
+ * player's profiles row FOR NO KEY UPDATE NOWAIT, and that NOWAIT raises the
+ * bare Postgres text "could not obtain lock on row in relation "profiles""
+ * with no PLAYER_BUSY marker. Seven horse rebuys in the 24 hours to
+ * 2026-11-26 21:45 UTC ended "purchase_unproven" on that text and waited a
+ * whole re-ask cycle. A 55P03 is a database error: the RPC's transaction rolled
+ * back and nothing was written, whichever lock refused, so the same idempotent
+ * request is safe to send again exactly as the marked refusal is.
  */
 export function isTournamentPurchasePlayerBusy(
   error: { code?: string; message?: string } | null | undefined
 ): boolean {
-  return (
-    !!error &&
-    error.code === '55P03' &&
-    String(error.message ?? '').includes('TOURNAMENT_PURCHASE_PLAYER_BUSY')
-  );
+  return !!error && error.code === '55P03';
+}
+
+/**
+ * A tournament chip purchase refused by a rule that the same request cannot
+ * pass on a resend inside the decision window: 23514 check_violation, raised by
+ * the booking cap trigger (fn_enforce_booking_game_cap, "FOUR TABLE LIMIT") or
+ * a balance CHECK. The transaction rolled back, so nothing was bought. On
+ * 2026-11-26 05:36:58-05:37:17 one horse's rebuy was refused FOUR TABLE LIMIT
+ * twelve times because the input device re-asked the unanswered offer every
+ * two seconds. A human shown that refusal does not click again; the horse
+ * takes it as its final no.
+ */
+export function isFinalTournamentPurchaseRefusal(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  return !!error && error.code === '23514';
 }
 /**
  * Sends a purchase refused TOURNAMENT_PURCHASE_PLAYER_BUSY again, at most
@@ -1052,6 +1073,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       bustStage: {
         if (this.eliminationSweepCursor.nextStage > 1) break bustStage;
+        // A table parked for a balance move is served before this stage's
+        // reads, not after the whole sweep (see serveParkedBoundaryBalanceWithinSweep).
+        await this.serveParkedBoundaryBalanceWithinSweep();
+        if (sweepStopped()) return;
         const bustObservation = { firstNewBustAt: null as number | null };
         this.bustObservationInFlight = bustObservation;
         // Both the zero-field guard and knockout ordering need the complete
@@ -1783,6 +1808,14 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           try {
             for (let i = 0; i < bustedOrdered.length; i++) {
               if (!this.running || signal.aborted) return;
+              // A source that parked while the previous bust was recorded is
+              // moved now. On a 60-table field this batch is up to 20 busts at
+              // ~1.4 s each, and the parked table used to sit through all of
+              // them (incident 5dce66d5, 2026-12-01).
+              if (i > 0) {
+                await this.serveParkedBoundaryBalanceWithinSweep();
+                if (sweepStopped()) return;
+              }
 
               // Place 1 belongs to the winner and is never handed out here.
               let place = nextPosition;
@@ -1988,6 +2021,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       finishStage: {
         if (this.eliminationSweepCursor.nextStage > FINISH_STAGE) break finishStage;
+        await this.serveParkedBoundaryBalanceWithinSweep();
+        if (sweepStopped()) return;
         this.noteEliminationSweepStep('checkSatelliteQualifierCompletion');
         const satelliteFinish = await this.checkSatelliteQualifierCompletion();
         if (sweepStopped() || satelliteFinish === 'complete') return;
@@ -2277,6 +2312,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       finalDealStage: {
         if (this.eliminationSweepCursor.nextStage > 3) break finalDealStage;
+        await this.serveParkedBoundaryBalanceWithinSweep();
+        if (sweepStopped()) return;
         // FINAL TABLE DEAL (2026-08-22 parity): while the field is down to one
         // table and the feature is on, an explicit review parks the dealer.
         // Consent then refers to the stable post-hand proposal; the shared
@@ -2289,6 +2326,8 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
 
       addOnStage: {
         if (this.eliminationSweepCursor.nextStage > 4) break addOnStage;
+        await this.serveParkedBoundaryBalanceWithinSweep();
+        if (sweepStopped()) return;
         // ADD-ONS MUST ALWAYS LAND 2026-08-20. Dan: an add-on must always
         // award its chips to the stack when purchased.
         //
@@ -2388,6 +2427,20 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           }
         }
         if (completedStage(6)) return;
+        // A fenced gap-balance source already parked waiting for this sweep to
+        // settle is sitting idle between hands. Yield now (the cursor is
+        // already at stage 6) so finally() calls onEliminationSweepSettled() ->
+        // drainBoundaryBalance() immediately instead of holding the parked
+        // table behind expansionStage, handForHandStage, and wake acks. The
+        // requeued sweep resumes directly at stage 6 without re-entering
+        // balanceStage (incident 1e532243).
+        if (!sweepStopped() && this.shouldYieldSweepForParkedBoundaryBalance()) {
+          if (!budgetRequeued) {
+            budgetRequeued = true;
+            this.requestEliminationSweep();
+          }
+          return;
+        }
       }
 
       expansionStage: {
@@ -2408,6 +2461,16 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             this.tournamentCache.variant === 'spin' ||
             this.tournamentCache.tournament_type === 'SPIN';
           if (!isSpin) {
+            const isSatellite =
+              String(this.tournamentCache.variant ?? '').toLowerCase() === 'satellite' ||
+              String(this.tournamentCache.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
+              Boolean(this.tournamentCache.satellite_target_id);
+            // A satellite's bubble is its immutable award plan created only
+            // once entry closes (prizePoolFinalized). Skipping before the
+            // playing-count query avoids an unused PostgREST RTT on every
+            // open-registration satellite sweep (incident 1e532243 Phase 6).
+            if (isSatellite && !this.prizePoolFinalized) break handForHandStage;
+
             this.noteEliminationSweepStep('db:tournament_players');
             const { count: playingNow, error: playingNowErr } = await supabase
               .from('tournament_players')
@@ -2439,10 +2502,6 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               return; // the finally block clears isProcessingEliminations
             }
 
-            const isSatellite =
-              String(this.tournamentCache.variant ?? '').toLowerCase() === 'satellite' ||
-              String(this.tournamentCache.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-              Boolean(this.tournamentCache.satellite_target_id);
             let payoutCount = 0;
 
             if (isSatellite) {
@@ -3327,6 +3386,15 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               if (error || (data as { success?: boolean } | null)?.success !== true) {
                 const message = error?.message ?? 'purchase response unproven';
                 declined.set(message, (declined.get(message) || 0) + 1);
+                // A refusal the same request cannot pass (23514, rolled back,
+                // nothing bought) is the horse's final no, persisted through the
+                // ordinary decline door, exactly as a human who reads the
+                // refusal and does not click again (2026-11-26).
+                if (isFinalTournamentPurchaseRefusal(error)) {
+                  await this.declineHorseRebuyOffer(h.id, mayMutate);
+                  answered.add(h.id);
+                  return;
+                }
                 // A transport error can follow a committed purchase. Keep the
                 // decision grace open and re-read chips next pass; never eliminate
                 // this horse from a stale pre-rebuy snapshot.
@@ -8012,6 +8080,19 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   }
 
   // ── Implemented by TournamentManager (layer 3/3) ──
+  protected shouldYieldSweepForParkedBoundaryBalance(): boolean {
+    return false;
+  }
+
+  /**
+   * Make the gap-balance move of every fenced source already parked at its
+   * hand boundary, from inside the sweep that holds the manager. Called at
+   * the top of every stage before balanceStage and between two busts of one
+   * recorded batch. TournamentManager implements it; a manager with no
+   * balancer has nothing parked.
+   */
+  protected async serveParkedBoundaryBalanceWithinSweep(): Promise<void> {}
+
   protected abstract checkTableBalance(): Promise<TournamentBalanceProgress | void>;
   protected abstract processSatelliteAwards(
     tournament: any,

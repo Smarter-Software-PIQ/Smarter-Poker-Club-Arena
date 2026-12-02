@@ -211,7 +211,10 @@ import {
   countAbandonedGenerationOutcome,
 } from './abandonedGenerationDoor.js';
 import { levelResumeRemainingMs } from './levelClockOutage.js';
-import { unprovedHandNeedsSuccessorGeneration } from './unprovedHandSuccessor.js';
+import {
+  unprovedHandNeedsSuccessorGeneration,
+  unretainedOriginalStopNeedsSuccessorGeneration,
+} from './unprovedHandSuccessor.js';
 import { throughCancellationLane } from './cancellationLane.js';
 import {
   firstDealWaves,
@@ -1701,7 +1704,8 @@ export abstract class TournamentManagerBase {
     for (const engine of this.tableEngines.values()) {
       engine.fenceForEngineLeaseLoss('tournament_lease_lost', false);
     }
-    this.applyStopFence();
+    // The lifecycle operation this fence returns is awaited by whoever started it.
+    void this.applyStopFence();
   }
 
   protected lifecycleIsCurrent(token = this.lifecycleEpoch.current()): boolean {
@@ -2882,6 +2886,25 @@ export abstract class TournamentManagerBase {
     return this.successorDrainRequested;
   }
 
+  private handUnretainedOriginalStopToSuccessorGeneration(engine: ServerTableEngine): boolean {
+    if (
+      !unretainedOriginalStopNeedsSuccessorGeneration({
+        permit: engine.getF06RetainedPermit?.(),
+        managerLeaseGeneration: this.tournamentLeaseGeneration,
+        engineReleasedProcessOwnership: engine.hasReleasedProcessOwnership(),
+        engineRetainsUnprovenOriginalHandCustody:
+          engine.retainsUnprovenOriginalHandCustodyAfterStop?.() === true,
+        engineHasClaimedTournamentMoveBoundary:
+          engine.hasClaimedTournamentMoveBoundary?.() !== false,
+        engineHasSettlementInFlight: engine.hasSettlementInFlight?.() !== false,
+      })
+    )
+      return false;
+    // Not awaited: the manager's stop drains this very recovery job.
+    this.requestSuccessorDrain();
+    return this.successorDrainRequested;
+  }
+
   private async performManagedTableEngineRecovery(
     tableId: string,
     engine: ServerTableEngine,
@@ -2898,7 +2921,21 @@ export abstract class TournamentManagerBase {
     try {
       await engine.stop();
     } catch (error) {
-      if (!engine.hasReleasedProcessOwnership()) throw error;
+      if (!engine.hasReleasedProcessOwnership()) {
+        if (
+          this.lifecycleIsCurrent(lifecycle) &&
+          this.tableEngines.get(tableId) === engine &&
+          this.handUnretainedOriginalStopToSuccessorGeneration(engine)
+        ) {
+          reportError(error, 'Tournament.table_engine_unretained_original_successor_requested', {
+            tournamentId: this.tournamentId,
+            tableId,
+            reason,
+          });
+          return;
+        }
+        throw error;
+      }
       reportError(error, 'Tournament.table_engine_recovery_cleanup_failed', {
         tableId,
         reason,
@@ -4113,6 +4150,27 @@ export abstract class TournamentManagerBase {
    * else falls back to reading the board fresh at the boundary.
    */
   protected balanceBoardEpoch = 0;
+  /**
+   * Single-use prefetch captured by `liveTournamentTableIdsWithPlayers()` so
+   * the immediately following `loadBalancerTables()` call does not re-read
+   * `tables` and `table_seats` from PostgREST on the same `balanceBoardEpoch`
+   * (incident 1e532243).
+   */
+  protected lastLiveBoardPrefetch: {
+    epoch: number;
+    capturedAtMs: number;
+    tablesById: Map<string, { id: string; max_players: number | null }>;
+    seats: Array<{
+      table_id: string;
+      user_id: string;
+      stack: number | null;
+      seat_number: number | null;
+    }>;
+    roster?: Array<{
+      table_id: string | null;
+      seat_number: number | null;
+    }>;
+  } | null = null;
 
   /**
    * A managed table settled a hand (the hand-complete edge, which fires
@@ -5809,6 +5867,10 @@ export abstract class TournamentManagerBase {
    */
   protected async countLiveTablesWithPlayers(): Promise<number | null> {
     const ids = await this.liveTournamentTableIdsWithPlayers();
+    // A count plans nothing, so it leaves no board behind: the prefetch it
+    // captured would otherwise be taken, up to 2 s later, by whichever board
+    // read came next, after seats had moved (2026-11-27).
+    this.lastLiveBoardPrefetch = null;
     return ids === null ? null : ids.length;
   }
 
@@ -5837,41 +5899,119 @@ export abstract class TournamentManagerBase {
    * `tableEngines` for a button seat, which defaults to 0 — an engineless
    * table has always been representable, it was simply never in the list.
    */
-  protected async liveTournamentTableIdsWithPlayers(): Promise<string[] | null> {
+  protected prefetchRosterOnNextBoardRead = false;
+
+  protected async liveTournamentTableIdsWithPlayers(
+    includeRoster = false
+  ): Promise<string[] | null> {
+    const withRoster =
+      includeRoster || (this.prefetchRosterOnNextBoardRead && this.tableEngines.size >= 2);
+    this.prefetchRosterOnNextBoardRead = false;
     const lifecycle = this.captureLifecycleToken();
+    const capturedEpoch = this.balanceBoardEpoch;
+    const capturedAtMs = Date.now();
+    this.lastLiveBoardPrefetch = null;
     const options = (label: string) => ({
       label,
       shouldContinue: () => this.lifecycleIsCurrent(lifecycle),
     });
-    const { rows: liveTables, complete: tablesComplete } = await fetchAllRows((cursor, limit) => {
-      let query = supabase
-        .from('tables')
-        .select('id')
-        .eq('tournament_id', this.tournamentId)
-        .in('status', ['running', 'waiting'])
-        .order('id', { ascending: true })
-        .limit(limit);
-      if (cursor) query = query.gt('id', cursor);
-      return query;
-    }, options('Tournament.balance_live_tables'));
+    // Independent tournament-scoped reads run in parallel and project the
+    // columns loadBalancerTables also needs so the follow-up board load skips
+    // duplicate scans on the same epoch (incident 1e532243). When
+    // includeRoster is true (Phase 6), tournament_players joins the same wave
+    // so prepareFreshTableBalance / boundary planning completes in 1 RTT wave.
+    const [
+      { rows: liveTables, complete: tablesComplete },
+      { rows: seats, complete: seatsComplete },
+      rosterResult,
+    ] = await Promise.all([
+      fetchAllRows((cursor, limit) => {
+        let query = supabase
+          .from('tables')
+          .select('id, max_players')
+          .eq('tournament_id', this.tournamentId)
+          .in('status', ['running', 'waiting'])
+          .order('id', { ascending: true })
+          .limit(limit);
+        if (cursor) query = query.gt('id', cursor);
+        return query;
+      }, options('Tournament.balance_live_tables')),
+      // Read every occupied table through its tournament relationship. Passing
+      // the entire table inventory in a URL would itself cap large fields.
+      fetchAllRows((cursor, limit) => {
+        let query = supabase
+          .from('table_seats')
+          .select(
+            'id, table_id, user_id, stack, seat_number, tables!table_seats_table_id_fkey!inner(tournament_id)'
+          )
+          .eq('tables.tournament_id', this.tournamentId)
+          .is('left_at', null)
+          .order('id', { ascending: true })
+          .limit(limit);
+        if (cursor) query = query.gt('id', cursor);
+        return query;
+      }, options('Tournament.balance_live_seats')),
+      withRoster
+        ? fetchAllRows((cursor, limit) => {
+            let query = supabase
+              .from('tournament_players')
+              .select('id, table_id, seat_number')
+              .eq('tournament_id', this.tournamentId)
+              .in('status', ['registered', 'playing'])
+              .order('id', { ascending: true })
+              .limit(limit);
+            if (cursor) query = query.gt('id', cursor);
+            return query;
+          }, options('Tournament.balance_live_roster'))
+        : Promise.resolve(null),
+    ]);
     if (!tablesComplete) return null;
     const ids = liveTables.map((t: { id: string }) => t.id).filter(Boolean);
     if (ids.length === 0) return [];
-    // Read every occupied table through its tournament relationship. Passing
-    // the entire table inventory in a URL would itself cap large fields.
-    const { rows: seats, complete: seatsComplete } = await fetchAllRows((cursor, limit) => {
-      let query = supabase
-        .from('table_seats')
-        .select('id, table_id, tables!table_seats_table_id_fkey!inner(tournament_id)')
-        .eq('tables.tournament_id', this.tournamentId)
-        .is('left_at', null)
-        .order('id', { ascending: true })
-        .limit(limit);
-      if (cursor) query = query.gt('id', cursor);
-      return query;
-    }, options('Tournament.balance_live_seats'));
     if (!seatsComplete) return null;
     const holding = new Set(seats.map((s: { table_id: string }) => s.table_id));
+    if (
+      this.balanceBoardEpoch === capturedEpoch &&
+      seats.every(
+        (s: { user_id?: unknown }) => typeof s.user_id === 'string' && s.user_id.length > 0
+      )
+    ) {
+      const tablesById = new Map<string, { id: string; max_players: number | null }>();
+      for (const row of liveTables as Array<{ id: string; max_players?: number | null }>) {
+        if (row.id) tablesById.set(row.id, { id: row.id, max_players: row.max_players ?? null });
+      }
+      this.lastLiveBoardPrefetch = {
+        epoch: capturedEpoch,
+        capturedAtMs,
+        tablesById,
+        seats: (
+          seats as Array<{
+            table_id: string;
+            user_id: string;
+            stack?: number | null;
+            seat_number?: number | null;
+          }>
+        ).map((s) => ({
+          table_id: s.table_id,
+          user_id: s.user_id,
+          stack: s.stack ?? null,
+          seat_number: s.seat_number ?? null,
+        })),
+        ...(rosterResult?.complete
+          ? {
+              roster: (
+                rosterResult.rows as Array<{
+                  table_id?: string | null;
+                  seat_number?: number | null;
+                }>
+              ).map((r) => ({
+                table_id: r.table_id ?? null,
+                seat_number: r.seat_number ?? null,
+              })),
+            }
+          : {}),
+      };
+    }
     return ids.filter((id) => holding.has(id));
   }
 
@@ -10657,7 +10797,8 @@ export abstract class TournamentManagerBase {
   beginServerShutdownDrain(): void {
     if (this.teardownPromise || this.stopFenceApplied || this.shutdownDrainFenceApplied) return;
     this.shutdownDrainFenceApplied = true;
-    this.applyManagerMutationFence(false);
+    // The lifecycle operation this fence returns is awaited by whoever started it.
+    void this.applyManagerMutationFence(false);
   }
 
   private tournamentAbortBoundary: TournamentAbortBoundary | null = null;
@@ -11078,7 +11219,8 @@ export abstract class TournamentManagerBase {
   /** Final shutdown fence, applied only after the between-hands drain. */
   fenceForServerShutdown(): void {
     if (this.teardownPromise) return;
-    this.applyStopFence();
+    // The lifecycle operation this fence returns is awaited by whoever started it.
+    void this.applyStopFence();
   }
 
   private applyStopFence(): Promise<void> | null {

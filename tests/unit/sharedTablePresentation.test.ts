@@ -1,7 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { applyObservedActionTimes } from '@/lib/sharedTableAppearance';
 import { readBoardTiming, recordedFrameOffsets } from '@/lib/sharedBoardTiming';
-import { readTableGeometry } from '@/lib/sharedTableGeometry';
+import { fitRecordedTableLayout, readTableGeometry } from '@/lib/sharedTableGeometry';
+import { runWinnerLabel } from '@/utils/replayLabels';
+import type { ReplayModel } from '@/utils/handReplay';
 import { particleRandom, readSharedThrows, throwSeed } from '@/lib/sharedThrows';
 import { magicEightBallAnswer } from '@/throwables/identity';
 import type { ReplayFrame } from '@/utils/replayFrames';
@@ -171,4 +175,142 @@ it('keeps the filmed turn-to-river interval when an action arrives late', () => 
   const offsets = recordedFrameOffsets(frames, { turn: 43849, river: 45982 }, () => 500);
   expect(offsets[3] - offsets[1]).toBe(2133);
   expect(offsets[2]).toBeLessThanOrEqual(offsets[3]);
+});
+
+describe('mobile hand replayer table framing', () => {
+  const PHONE_RECORDED_GEOMETRY = {
+    width: 528,
+    height: 745,
+    seats: [
+      [92, 67],
+      [50, 100],
+      [8, 67],
+      [8, 25],
+      [50, 5],
+      [92, 25],
+    ] as [number, number][],
+    layout: {
+      w: 600,
+      h: 1141.15625,
+      x: 36,
+      y: 131.34375,
+      feltW: 528,
+      feltH: 744.578125,
+      viewport: 600,
+    },
+  };
+
+  it('centres the recorded felt horizontally and trims nonexistent live action-bar void on mobile', () => {
+    const fitted = fitRecordedTableLayout(366, 506, PHONE_RECORDED_GEOMETRY)!;
+    expect(fitted).not.toBeNull();
+    const scaledW = fitted.width * fitted.scaleX;
+    const scaledH = fitted.height * fitted.scaleY;
+    const rightMargin = 366 - (fitted.left + scaledW);
+    expect(Math.abs(fitted.left - rightMargin)).toBeLessThan(0.5);
+    // Previously TablePage.css clamped width to 336px before scale(0.56), yielding ~188px.
+    expect(scaledW).toBeGreaterThan(270);
+    expect(scaledH).toBeLessThan(506);
+    expect(fitted.top).toBeGreaterThan(20);
+    expect(fitted.top + scaledH).toBeLessThan(506 - 30);
+  });
+
+  it('crops desktop side margins so a desktop-recorded hand fills a mobile viewport cleanly', () => {
+    const desktopRecorded = {
+      width: 460,
+      height: 730,
+      seats: PHONE_RECORDED_GEOMETRY.seats,
+      layout: {
+        w: 1440,
+        h: 900,
+        x: 490,
+        y: 70,
+        feltW: 460,
+        feltH: 730,
+        viewport: 1440,
+      },
+    };
+    const fitted = fitRecordedTableLayout(366, 506, desktopRecorded)!;
+    const scaledW = fitted.width * fitted.scaleX;
+    const rightMargin = 366 - (fitted.left + scaledW);
+    expect(Math.abs(fitted.left - rightMargin)).toBeLessThan(0.5);
+    // Without cropping desktop margins (1440px wide), scaledW would be 460 * (366/1440) = 117px.
+    expect(scaledW).toBeGreaterThan(240);
+  });
+
+  it('pins SharedTableStage.css specificity above TablePage.css .table-scaler clamp and margin rules', () => {
+    const css = readFileSync(
+      resolve(__dirname, '../../src/components/replay/SharedTableStage.css'),
+      'utf8'
+    );
+    const match =
+      /\.table-page\.shared-table-stage\[data-seats\]\s+\.shared-table-stage__surface\.table-scaler\s*\{([^}]*)\}/.exec(
+        css
+      );
+    expect(match, 'SharedTableStage.css must own a (0,5,0) .table-scaler override').not.toBeNull();
+    const body = match![1];
+    expect(body).toMatch(/max-width:\s*none;/);
+    expect(body).toMatch(/max-height:\s*none;/);
+    expect(body).toMatch(/margin:\s*0;/);
+    // Cellular felt silhouette fallback & landscape stage sizing stay present.
+    expect(css).toContain('.table-page.shared-table-stage .table-felt::before');
+    expect(css).toContain('@media (max-height: 540px) and (orientation: landscape)');
+  });
+
+  it('formats per-run showdown winners for single, split, and hi-lo multi-board pots', () => {
+    const baseModel = {
+      players: [],
+      showdown: [
+        {
+          seat: 1,
+          userId: 'u1',
+          name: 'Rake710',
+          boardIndex: 0,
+          isWinner: true,
+          low: false,
+          handName: 'Full House',
+        },
+        {
+          seat: 2,
+          userId: 'u2',
+          name: 'WooWoo',
+          boardIndex: 1,
+          isWinner: true,
+          low: false,
+          handName: 'Flush',
+        },
+        {
+          seat: 1,
+          userId: 'u1',
+          name: 'Rake710',
+          boardIndex: 1,
+          isWinner: true,
+          low: true,
+          handName: '7-6-4-3-A Low',
+        },
+      ],
+    } as unknown as ReplayModel;
+    expect(runWinnerLabel(baseModel, 0)).toBe('Rake710 · Full House');
+    expect(runWinnerLabel(baseModel, 1)).toBe('Hi: WooWoo · Flush · Lo: Rake710 · 7-6-4-3-A Low');
+    expect(runWinnerLabel(baseModel, 2)).toBeNull();
+  });
+
+  it('keeps hero/villain cards board-sized, bust avatars full-scale, and pot text single-line on narrow phones', () => {
+    const tsx = readFileSync(
+      resolve(__dirname, '../../src/components/replay/SharedTableStage.tsx'),
+      'utf8'
+    );
+    const css = readFileSync(
+      resolve(__dirname, '../../src/components/replay/SharedTableStage.css'),
+      'utf8'
+    );
+    expect(tsx).toContain("import '../table/TableVisualHotfix.css'");
+    expect(tsx).toContain("'--sp-board-card-w'");
+    expect(tsx).toContain("'--sp-tabled-card-w'");
+    expect(css).toContain('--sp-hero-card-w: var(--sp-board-card-w');
+    expect(css).toContain('--vh-card-w: var(--sp-board-card-w');
+    expect(css).toContain('--sp-bust-scale: 1.95');
+    expect(css).toContain('--dealer-btn-size:');
+    expect(css).toMatch(/\.pot-display__amount\s*\{[^}]*white-space:\s*nowrap/);
+    expect(css).toMatch(/\.pot-display__amount\s*\{[^}]*overflow-wrap:\s*normal/);
+  });
 });

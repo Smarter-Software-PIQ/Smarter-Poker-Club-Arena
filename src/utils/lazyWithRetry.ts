@@ -20,6 +20,7 @@
 
 import { lazy, ComponentType } from 'react';
 import { STORAGE_KEYS } from '../lib/storage';
+import { runningBuildId } from '../lib/buildIdentity';
 
 /**
  * THE RELOAD GUARD IS KEYED BY BUILD (2026-10-23, client_crash_log 3015: an
@@ -32,15 +33,7 @@ import { STORAGE_KEYS } from '../lib/storage';
  * starts that build's own budget, while a build whose chunks genuinely cannot
  * load still stops after one reload instead of looping.
  */
-const BUILD_ID: string = (() => {
-  try {
-    const env = (import.meta as { env?: Record<string, string | undefined> }).env;
-    const version = env?.VITE_APP_VERSION;
-    return typeof version === 'string' && version.trim() !== '' ? version.trim() : 'dev';
-  } catch {
-    return 'dev';
-  }
-})();
+const BUILD_ID: string = runningBuildId();
 const RELOAD_KEY = `${STORAGE_KEYS.CHUNK_RELOAD}:${BUILD_ID}`;
 const MAX_RELOADS = 1; // One guarded hard reload per build
 let recoveryStarted = false;
@@ -75,9 +68,20 @@ function markLeaving(): void {
   leavingAt = Date.now();
 }
 
+function clearStaleLeaving(): void {
+  // If a user clicked "Stay" on an unsaved-work beforeunload prompt or triggered
+  // a file download, leavingAt would stay finite forever unless cleared once
+  // user interaction resumes after the departure grace window.
+  if (Number.isFinite(leavingAt) && Date.now() - leavingAt >= NAVIGATION_GRACE_MS) {
+    leavingAt = Number.NEGATIVE_INFINITY;
+  }
+}
+
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('beforeunload', markLeaving);
   window.addEventListener('pagehide', markLeaving);
+  window.addEventListener('pointerdown', clearStaleLeaving, { passive: true });
+  window.addEventListener('keydown', clearStaleLeaving, { passive: true });
   // Restored from the back/forward cache: this document is in use again.
   window.addEventListener('pageshow', (event) => {
     if ((event as PageTransitionEvent).persisted) leavingAt = Number.NEGATIVE_INFINITY;
@@ -133,29 +137,34 @@ const BUILD_INFO_URL: string = (() => {
  */
 export type LiveBuild = 'this' | 'other' | 'unknown';
 
-export async function readLiveBuild(): Promise<LiveBuild> {
-  if (typeof fetch !== 'function') return 'unknown';
+/**
+ * The SHA production serves (build-info.json `ca_sha`), or null when that
+ * cannot be read (offline, refused, timed out, malformed, cancelled). This is
+ * the ONE reader of the served build: readLiveBuild below and the New Version
+ * Available banner both use it.
+ */
+export async function readServedBuildId(): Promise<string | null> {
+  if (typeof fetch !== 'function') return null;
   const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<LiveBuild>((resolve) => {
+  const deadline = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       controller?.abort();
-      resolve('unknown');
+      resolve(null);
     }, LIVE_BUILD_READ_TIMEOUT_MS);
   });
-  const read = (async (): Promise<LiveBuild> => {
+  const read = (async (): Promise<string | null> => {
     try {
       const response = await fetch(BUILD_INFO_URL, {
         cache: 'no-store',
         signal: controller?.signal,
       });
-      if (!response.ok) return 'unknown';
+      if (!response.ok) return null;
       const info = (await response.json()) as { ca_sha?: unknown } | null;
-      if (typeof info?.ca_sha !== 'string' || info.ca_sha.trim() === '') return 'unknown';
-      // A local build reports 'dev', which never equals a published ca_sha.
-      return info.ca_sha.trim() === BUILD_ID ? 'this' : 'other';
+      if (typeof info?.ca_sha !== 'string' || info.ca_sha.trim() === '') return null;
+      return info.ca_sha.trim();
     } catch {
-      return 'unknown';
+      return null;
     }
   })();
   try {
@@ -163,6 +172,13 @@ export async function readLiveBuild(): Promise<LiveBuild> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function readLiveBuild(): Promise<LiveBuild> {
+  const served = await readServedBuildId();
+  if (served === null) return 'unknown';
+  // A local build reports 'dev', which never equals a published ca_sha.
+  return served === BUILD_ID ? 'this' : 'other';
 }
 
 /** True only when production positively reports this document's own build. */
@@ -289,15 +305,43 @@ export function isChunkLoadError(error: unknown): boolean {
  * the Cache Storage it was serving from, then navigate with a cache-busting
  * query so the browser and the edge are both forced to fetch a fresh document.
  */
-export async function hardReload(onDeclined?: () => void): Promise<void> {
-  if (Number.isFinite(leavingAt)) {
-    afterNavigationGrace(() => void hardReload(onDeclined), onDeclined);
+function isClubArenaServiceWorker(reg: ServiceWorkerRegistration): boolean {
+  const scope = reg.scope || '';
+  const scriptUrl =
+    reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
+  // Never unregister the shared Web Push worker (/push/sw.js), which owns the
+  // user's PushSubscription across the smarter.poker origin.
+  if (/\/push(?:\/|$)/.test(scope) || /\/push\/sw\.js(?:[?#]|$)/.test(scriptUrl)) {
+    return false;
+  }
+  return (
+    /\/sw-bus\.js(?:[?#]|$)/.test(scriptUrl) ||
+    /\/hub\/club-arena(?:\/|$)/.test(scope) ||
+    (!scope && !scriptUrl)
+  );
+}
+
+function isClubArenaShellOrAssetCache(cacheKey: string): boolean {
+  // Preserve the ~60 MB unversioned media cache and any sibling World Hub caches
+  // on the shared smarter.poker origin.
+  return cacheKey.startsWith('club-arena-') && cacheKey !== 'club-arena-media-v1';
+}
+
+export async function hardReload(
+  onDeclined?: () => void,
+  options?: { force?: boolean }
+): Promise<void> {
+  const force = options?.force === true;
+  if (!force && Number.isFinite(leavingAt)) {
+    afterNavigationGrace(() => void hardReload(onDeclined, options), onDeclined);
     return;
   }
   try {
     if ('serviceWorker' in navigator) {
       const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.unregister().catch(() => false)));
+      await Promise.all(
+        regs.filter(isClubArenaServiceWorker).map((r) => r.unregister().catch(() => false))
+      );
     }
   } catch {
     /* ignore — best effort */
@@ -305,15 +349,17 @@ export async function hardReload(onDeclined?: () => void): Promise<void> {
   try {
     if (typeof caches !== 'undefined') {
       const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+      await Promise.all(
+        keys.filter(isClubArenaShellOrAssetCache).map((k) => caches.delete(k).catch(() => false))
+      );
     }
   } catch {
     /* ignore — best effort */
   }
   // The purge above is asynchronous; a departure remains relevant even if
   // its grace elapsed while service workers or caches were being removed.
-  if (Number.isFinite(leavingAt)) {
-    afterNavigationGrace(() => void hardReload(onDeclined), onDeclined);
+  if (!force && Number.isFinite(leavingAt)) {
+    afterNavigationGrace(() => void hardReload(onDeclined, options), onDeclined);
     return;
   }
   try {

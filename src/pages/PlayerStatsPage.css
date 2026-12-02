@@ -1738,6 +1738,12 @@
     font-size: 0.7rem;
   }
 
+  .stats-page .tournament-study-actions button {
+    white-space: normal;
+    line-height: 1.25;
+    text-align: center;
+  }
+
   .stats-club-comparison {
     margin-bottom: 14px;
     padding: 20px;
@@ -1772,7 +1778,7 @@
 
   .stats-club-table {
     width: 100%;
-    min-width: 1120px;
+    min-width: 0;
     border-collapse: collapse;
     color: #dfe7ed;
     font-family: 'Rajdhani', 'Roboto Condensed', sans-serif;
@@ -1781,10 +1787,11 @@
 
   .stats-club-table th,
   .stats-club-table td {
-    padding: 12px 10px;
+    padding: 0.45rem clamp(0.25rem, 0.8vw, 0.65rem);
     border-bottom: 1px solid rgba(199, 210, 220, 0.1);
     text-align: right;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .stats-club-table th:first-child,
@@ -2155,19 +2162,10 @@
     border-bottom-color: rgba(222, 87, 87, 0.58);
   }
 
-  .stats-brief-index {
-    display: block;
-    margin-bottom: 17px;
-    color: rgba(216, 201, 167, 0.48);
-    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.72rem;
-    letter-spacing: 0.12em;
-  }
-
   .stats-brief-label {
     display: block;
-    color: #71808b;
-    font-size: 0.65rem;
+    color: #aec5d9;
+    font-size: 0.75rem;
     font-weight: 600;
     letter-spacing: 0.11em;
     text-transform: uppercase;
@@ -2933,10 +2931,6 @@
     overflow: visible;
     padding-inline: 0;
   }
-  .stats-page.arena-workspace .stats-pill-tabs {
-    /* Leave room for Performance between both six-pixel chrome edges. */
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
-  }
   .stats-page.arena-workspace .stats-range-row {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -2947,6 +2941,39 @@
     min-height: 44px;
     padding-inline: 4px;
     white-space: normal;
+  }
+  /* A TAB IS NEVER NARROWER THAN ITS OWN LABEL (2026-11-28).
+     The section tabs used to sit in fixed grid tracks of at least 6.5rem,
+     a width measured for the condensed face. When that face did not render
+     (the stack led with 'Arial Narrow', which Linux and Android do not
+     ship, until #12275), PERFORMANCE drew in an Arial-width face at
+     105.9px inside a 107.5px tile at 480px and ran 2px into the 6px chrome
+     edge (post-deploy run 46101513017). A track cannot grow for its label,
+     so the tabs wrap as flex items instead: every tab asks for 6.5rem, as
+     the tracks did, and none may shrink below its label plus the 8px of
+     padding that clears the chrome on each side. With the condensed face
+     the rows are the same as before; with any wider face a crowded row
+     gives up a tab to the next row instead of overlapping its edge.
+     Where three tabs fit on a row, a tab stops growing at a third of the
+     row, so a short last row keeps the column width of the rows above it
+     (the grid's look at 393px) instead of stretching across the bar.
+     Pinned by tests/unit/statsTabsAreNeverNarrowerThanTheirLabel.test.ts. */
+  .stats-page.arena-workspace .stats-pill-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    container: stats-section-tabs / inline-size;
+  }
+  .stats-page.arena-workspace .stats-pill-tabs > button {
+    flex: 1 1 6.5rem;
+    width: auto;
+    min-width: max-content;
+    max-width: 100%;
+    padding-inline: 8px;
+  }
+  @container stats-section-tabs (min-width: 20rem) {
+    .stats-page.arena-workspace .stats-pill-tabs:has(> button:nth-child(4)) > button {
+      max-width: calc((100% - 8px) / 3);
+    }
   }
   .stats-page.arena-workspace .stats-section-lead {
     align-items: center;
@@ -3025,45 +3052,6 @@
   }
   .stats-page.arena-workspace .stats-ledger-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  }
-  .stats-page.arena-workspace
-    .stats-content
-    :is(
-      .leak-card,
-      .bench-panel,
-      .heatmap-card,
-      .nemesis-panel,
-      .pos-radar-card,
-      .trophy-card,
-      .session-history,
-      .advanced-stats-summary,
-      .dlr-panel
-    ) {
-    min-width: 0;
-    margin-inline: 0;
-    padding: 0.6rem 0;
-    border: 0;
-    border-top: 1px solid #294255;
-    background: none;
-    box-shadow: none;
-  }
-  .stats-page.arena-workspace
-    .stats-content
-    :is(
-      .advanced-stat-card,
-      .position-stat-card,
-      .trophy-item,
-      .hand-row,
-      .tournament-item,
-      .callout
-    ) {
-    min-width: 0;
-    padding: 0.45rem 0.2rem;
-    border: 0;
-    border-bottom: 1px solid #283e52;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
   }
   .stats-page.arena-workspace
     .stats-content

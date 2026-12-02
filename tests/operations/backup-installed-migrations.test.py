@@ -835,5 +835,328 @@ class ForeignMigration(unittest.TestCase):
         self.assertEqual(im.generation_control(generation / 'absent'), '')
 
 
+class EngineInertMigration(unittest.TestCase):
+    """2026-11-26 (O33): candidate 13bce958d4c3 was refused at the 13:00 Chicago
+    selection: "Backup copy lacks installed migration 20261126011318,
+    20261126014018, 20261126014434, 20261126064723" (issue #11599). Each is
+    only fn_ca_horse_option_register calls with literal arguments; they merged
+    and installed at about 07:15 Chicago, after the certified copy was taken.
+    The fixture carries the four real files byte for byte."""
+    INCIDENT = ('20261126011318', '20261126014018', '20261126014434', '20261126064723')
+    CA = {'20261125000000': 'ca_ordinary'}
+    LATER = '20261126100000'  # an ordinary (not inert) migration merged with them
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix='engine-inert-migration-')
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name, 'repo')
+        mig = self.repo / 'supabase' / 'migrations'
+        mig.mkdir(parents=True)
+        self.git('init', '-q')
+        self.git('config', 'user.email', 'fixture@example.invalid')
+        self.git('config', 'user.name', 'Migration fixture')
+        (self.repo / 'README').write_text('empty tree\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'no migrations yet')
+        self.empty = self.git('rev-parse', 'HEAD')
+        owners = self.repo / 'server' / 'standby' / 'standby-owners.sql'
+        owners.parent.mkdir(parents=True)
+        owners.write_text('-- owners fixture\n')
+        for v, n in self.CA.items():
+            (mig / f'{v}_{n}.sql').write_text('SELECT 1;\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'target')
+        self.target = self.git('rev-parse', 'HEAD')
+        self.names = {}
+        real = ROOT / 'supabase' / 'migrations'
+        for version in self.INCIDENT:
+            source = next(real.glob(version + '_*.sql'))
+            (mig / source.name).write_bytes(source.read_bytes())
+            self.names[version] = source.stem.split('_', 1)[1]
+        (mig / f'{self.LATER}_ca_ordinary_later.sql').write_text('BEGIN;\nUPDATE public.clubs SET name = name;\nCOMMIT;\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'main: four register files and one ordinary file')
+        self.control = self.git('rev-parse', 'HEAD')
+        self.production = {**self.CA, **self.names, self.LATER: 'ca_ordinary_later'}
+        self.copy = {**self.CA, self.LATER: 'ca_ordinary_later'}  # taken before the four installed
+
+    def git(self, *args):
+        return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True).strip()
+
+    def judge(self, copy, prod, inert, tree='default'):
+        tree = im.tree_versions(str(self.repo), self.target, self.control) if tree == 'default' else tree
+        data = evidence(copy)
+        return im.judge(data, database(data), production(prod), None, tree, inert)
+
+    def inert(self):
+        return im.inert_versions(str(self.repo), self.control, self.target)
+
+    def test_the_inert_set_is_exactly_the_four_register_files(self):
+        self.assertEqual(self.inert(), frozenset(self.INCIDENT))
+        repo = str(self.repo)
+        for args in ((repo, ''), (repo, 'not-a-sha'), (repo, 'e' * 40), (repo, self.control, 'f' * 40),
+                     (str(Path(self.tmp.name, 'none')), self.control)):
+            with self.subTest(args=args[1:]):
+                self.assertEqual(im.inert_versions(*args), frozenset())
+
+    def test_a_version_the_target_ships_is_never_left_out(self):
+        # The candidate's own files are required by version and name, never inert.
+        self.assertEqual(im.inert_versions(str(self.repo), self.control, self.control), frozenset())
+        self.assertEqual(im.inert_versions(str(self.repo), self.control), frozenset(self.INCIDENT))
+
+    def test_more_inert_versions_than_the_cutover_can_try_leaves_nothing_out(self):
+        many = frozenset(f'2026112620{i:04d}' for i in range(im.INERT_SUBSET_LIMIT + 1))
+        prod = {**self.production, **{v: 'register' for v in many}}
+        ok, why = self.judge(self.copy, prod, self.inert() | many)
+        self.assertFalse(ok)
+        self.assertIn('lacks installed migration ' + self.INCIDENT[0], why)
+        self.assertNotIn('engine-inert', why)
+        self.assertEqual(im.bounded_inert(self.inert(), self.production), self.inert())
+
+    def test_the_selection_replay_accepts_the_copy_lacking_only_the_four(self):
+        inert = self.inert()
+        ok, why = self.judge(self.copy, self.production, inert)
+        self.assertTrue(ok, why)
+        self.assertIn('left out as engine-inert: ' + ', '.join(self.INCIDENT), why)
+        # Without the carve-out the refusal is exactly the 13:00 one.
+        ok, why = self.judge(self.copy, self.production, frozenset())
+        self.assertFalse(ok)
+        self.assertEqual(why, 'Backup copy lacks installed migration ' + ', '.join(self.INCIDENT))
+        # The selector itself, run in the tree.
+        owners = (self.repo / 'server/standby/standby-owners.sql').read_bytes()
+        data = evidence(self.copy)
+        certified = {'database': {**database(data), 'ownersSha256': hashlib.sha256(owners).hexdigest()},
+                     'schemaEvidence': data}
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            ok, why, _ = sel.current_schema(self.control, certified, self.empty, self.target,
+                                            production(self.production))
+        finally:
+            os.chdir(cwd)
+        self.assertTrue(ok, why)
+
+    def test_a_missing_ordinary_migration_is_still_refused(self):
+        copy = {v: n for v, n in self.copy.items() if v != self.LATER}
+        ok, why = self.judge(copy, self.production, self.inert())
+        self.assertFalse(ok)
+        self.assertTrue(why.startswith('Backup copy lacks installed migration ' + self.LATER + ';'), why)
+        self.assertIn('left out as engine-inert: ', why)
+
+    def helper(self, *args, env=None):
+        return subprocess.run(['python3', '-B', HELPER, *args], capture_output=True, text=True,
+                              env={**os.environ, **(env or {})})
+
+    def test_refresh_due_certified_digest_and_status_agree(self):
+        tmp = Path(self.tmp.name)
+        same = {s: hashlib.sha256(s.encode()).hexdigest() for s in se.SIGNATURES}
+        data = evidence(self.copy, same)
+        sha = hashlib.sha256(data).hexdigest()
+        (tmp / 'copy.json').write_bytes(data)
+        (tmp / 'production.json').write_text(json.dumps({'migrations': sorted([v, n] for v, n in self.production.items()),
+                                                         'functions': {s: s for s in se.SIGNATURES}}))
+        (tmp / 'certificate.json').write_text(json.dumps({'sha': self.target, 'database': database(data)}))
+        due = self.helper('refresh-due', '--copy-evidence', str(tmp / 'copy.json'), '--copy-evidence-sha', sha,
+                          '--production', str(tmp / 'production.json'), '--repo', str(self.repo),
+                          '--control', self.control, '--sha', self.target)
+        self.assertIn('due=false\n', due.stdout, due.stderr)
+        self.assertIn('left out as engine-inert: ' + ', '.join(self.INCIDENT), due.stderr)
+        only_control = self.helper('refresh-due', '--copy-evidence', str(tmp / 'copy.json'), '--copy-evidence-sha', sha,
+                                   '--production', str(tmp / 'production.json'), '--repo', str(self.repo),
+                                   '--control', self.control)
+        self.assertIn('due=false\n', only_control.stdout, only_control.stderr)
+        self.assertIn('due=true\n', self.helper('refresh-due', '--copy-evidence', str(tmp / 'copy.json'),
+                                                '--copy-evidence-sha', sha, '--production',
+                                                str(tmp / 'production.json'), '--repo', str(self.repo)).stdout)
+        named = self.helper('certified-digest', '--evidence', str(tmp / 'copy.json'), '--certificate',
+                            str(tmp / 'certificate.json'), '--repo', str(self.repo), '--sha', self.target,
+                            '--control', self.control)
+        self.assertEqual(named.returncode, 0, named.stderr)
+        digest = named.stdout.strip()
+        # The certificate still names the copy's own set: unchanged by O33.
+        self.assertEqual(digest, im.digest(self.copy))
+        listing = tmp / 'listing.json'
+
+        def status(prod, certified, *extra):
+            listing.write_text(json.dumps(sorted([v, n] for v, n in prod.items())))
+            return self.helper('status', '--env-file', '/nonexistent', '--repo', str(self.repo), '--sha', self.target,
+                               '--certified', certified, *extra,
+                               env={'ENGINE_INSTALLED_MIGRATIONS_PRODUCTION_FIXTURE': str(listing)})
+        ready = status(self.production, digest, '--control', self.control)
+        self.assertEqual(ready.returncode, im.READY, ready.stdout)
+        self.assertIn('left out as engine-inert: ' + ', '.join(self.INCIDENT), ready.stdout)
+        # Only some of the four installed after certification: still READY, naming those.
+        some = {v: n for v, n in self.production.items() if v not in self.INCIDENT[2:]}
+        part = status(some, digest, '--control', self.control)
+        self.assertEqual(part.returncode, im.READY, part.stdout)
+        self.assertIn('left out as engine-inert: ' + ', '.join(self.INCIDENT[:2]), part.stdout)
+        # Unchanged production: READY exactly as before.
+        self.assertEqual(status(self.copy, digest, '--control', self.control).returncode, im.READY)
+        # An inert version plus a renamed ordinary one: refused.
+        renamed = status({**self.production, self.LATER: 'other'}, digest, '--control', self.control)
+        self.assertEqual(renamed.returncode, im.REFUSED, renamed.stdout)
+        # An ordinary migration installed after certification still refuses.
+        mig = self.repo / 'supabase' / 'migrations'
+        (mig / '20261126110000_ca_after.sql').write_text('SELECT 5;\n')
+        self.git('add', '.')
+        self.git('commit', '-qm', 'ordinary migration after certification')
+        newer = self.git('rev-parse', 'HEAD')
+        later = status({**self.production, '20261126110000': 'ca_after'}, digest, '--control', newer)
+        self.assertEqual(later.returncode, im.REFUSED, later.stdout)
+        # No control, or an unreadable one, leaves nothing out: refused, never READY.
+        self.assertEqual(status(self.production, digest).returncode, im.REFUSED)
+        self.assertEqual(status(self.production, digest, '--control', 'e' * 40).returncode, im.REFUSED)
+
+    def test_strictly_non_engine_training_and_social_migrations_are_inert_end_to_end(self):
+        mig = self.repo / 'supabase' / 'migrations'
+        training_v = '20261128010000'
+        social_v = '20261128020000'
+        engine_v = '20261128030000'
+        (mig / f'{training_v}_training_bookmarks.sql').write_text(
+            'BEGIN;\n'
+            "SET LOCAL lock_timeout = '3s';\n"
+            'CREATE TABLE IF NOT EXISTS public.training_bookmarks (\n'
+            '  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,\n'
+            '  spot_id TEXT NOT NULL,\n'
+            '  PRIMARY KEY (user_id, spot_id)\n'
+            ');\n'
+            'CREATE INDEX IF NOT EXISTS idx_training_bookmarks_u ON public.training_bookmarks (user_id);\n'
+            'ALTER TABLE public.training_bookmarks ENABLE ROW LEVEL SECURITY;\n'
+            'COMMIT;\n'
+        )
+        (mig / f'{social_v}_social_prefs.sql').write_text(
+            'ALTER TABLE public.social_feed_prefs ADD COLUMN IF NOT EXISTS compact BOOLEAN NOT NULL DEFAULT false;\n'
+        )
+        (mig / f'{engine_v}_engine_table_change.sql').write_text(
+            'ALTER TABLE public.hand_history ADD COLUMN IF NOT EXISTS note TEXT;\n'
+        )
+        self.git('add', '.')
+        self.git('commit', '-qm', 'add non-engine training/social and one engine migration')
+        newer = self.git('rev-parse', 'HEAD')
+
+        inert = im.inert_versions(str(self.repo), newer, self.target)
+        self.assertIn(training_v, inert)
+        self.assertIn(social_v, inert)
+        self.assertNotIn(engine_v, inert)
+
+        # Copy lacking ONLY the inert training + social migrations (plus O33) is accepted.
+        prod_non_engine = {
+            **self.production,
+            training_v: 'training_bookmarks',
+            social_v: 'social_prefs',
+        }
+        tree = im.tree_versions(str(self.repo), self.target, newer)
+        ok, why = self.judge(self.copy, prod_non_engine, inert, tree=tree)
+        self.assertTrue(ok, why)
+        self.assertIn(training_v, why)
+        self.assertIn(social_v, why)
+
+        # Adding the engine table migration to production MUST refuse the same copy.
+        prod_with_engine = {**prod_non_engine, engine_v: 'engine_table_change'}
+        ok_eng, why_eng = self.judge(self.copy, prod_with_engine, inert, tree=tree)
+        self.assertFalse(ok_eng)
+        self.assertIn(engine_v, why_eng)
+
+    def test_inert_classifier_fails_closed_on_all_five_audit_attack_classes(self):
+        attacks = {
+            # Class 1: E'...' / e'...' / U&'...' / backslash escape-string lexer desync
+            'escape string E-quote injection':
+                "INSERT INTO public.ui_notes VALUES (E'a\\''); DROP TABLE public.hands; -- ');",
+            'escape string lowercase e-quote injection':
+                "INSERT INTO public.ui_notes VALUES (e'a\\''); DROP TABLE public.hands; -- ');",
+            'backslash inside single-quoted string':
+                "INSERT INTO public.ui_notes VALUES ('a\\''); DROP TABLE public.hands; -- ');",
+            'unicode escape string':
+                "INSERT INTO public.ui_notes VALUES (U&'a\\0027');",
+            # Class 2: Double-quoted identifiers evading schema/table checks
+            'double-quoted schema and table in ALTER':
+                'ALTER TABLE "public"."tables" ADD COLUMN x TEXT;',
+            'double-quoted unqualified table in VIEW':
+                'CREATE VIEW public.ui_v AS SELECT * FROM "hands";',
+            'double-quoted REFERENCES target':
+                'CREATE TABLE public.ui_notes (id INT REFERENCES "public"."hands"(id));',
+            'double-quoted policy identifier':
+                'CREATE POLICY "p_ui" ON public.ui_notes FOR SELECT USING (true);',
+            # Class 3: Comma-separated FROM, USING outside policy/index, parenthesized FROM/JOIN
+            'comma-join unqualified table':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a, hands;',
+            'comma-join with AS alias':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a AS x, hands;',
+            'comma-join in UPDATE FROM':
+                "UPDATE public.ui_notes SET note = 'x' FROM public.ui_other, hands;",
+            'parenthesized FROM table':
+                'CREATE VIEW public.ui_v AS SELECT * FROM (hands);',
+            'parenthesized FROM subquery':
+                'CREATE VIEW public.ui_v AS SELECT * FROM (SELECT id FROM public.ui_a) AS sub;',
+            'parenthesized JOIN':
+                'CREATE VIEW public.ui_v AS SELECT * FROM public.ui_a JOIN (hands) ON true;',
+            'DELETE USING engine table':
+                'DELETE FROM public.ui_notes USING hands;',
+            'ALTER COLUMN USING expression':
+                'ALTER TABLE public.ui_notes ALTER COLUMN note TYPE INT USING 1;',
+            'CREATE INDEX USING unknown access method':
+                'CREATE INDEX idx_ui_bad ON public.ui_notes USING custom_am (id);',
+            # Class 4: Table-linking / renaming / schema-moving / partitioning DDL
+            'ALTER TABLE RENAME TO':
+                'ALTER TABLE public.ui_notes RENAME TO hands;',
+            'ALTER TABLE SET SCHEMA':
+                'ALTER TABLE public.ui_notes SET SCHEMA smarter_private;',
+            'ALTER TABLE INHERIT':
+                'ALTER TABLE public.ui_notes INHERIT public.hands;',
+            'CREATE TABLE INHERITS':
+                'CREATE TABLE public.ui_notes (id INT) INHERITS (public.hands);',
+            'CREATE TABLE LIKE':
+                'CREATE TABLE public.ui_notes (LIKE public.hands);',
+            'ALTER TABLE ATTACH PARTITION':
+                'ALTER TABLE public.ui_notes ATTACH PARTITION public.ui_child FOR VALUES FROM (1) TO (2);',
+            'ALTER TABLE DETACH PARTITION':
+                'ALTER TABLE public.ui_notes DETACH PARTITION public.ui_child;',
+            'CREATE TABLE PARTITION BY':
+                'CREATE TABLE public.ui_notes (id INT) PARTITION BY RANGE (id);',
+            # Class 5: Non-prefixed / arbitrary / dangerous Postgres function calls
+            'credit_chips call in INSERT':
+                'INSERT INTO public.ui_notes (note) VALUES (credit_chips(1));',
+            'pg_terminate_backend call in VIEW':
+                'CREATE VIEW public.ui_v AS SELECT pg_terminate_backend(1);',
+            'settle_hand call in UPDATE':
+                'UPDATE public.ui_notes SET note = settle_hand(id);',
+            'settle_tournament call in INSERT':
+                'INSERT INTO public.ui_notes (note) VALUES (settle_tournament());',
+            'pg_sleep call in POLICY':
+                'CREATE POLICY p_ui ON public.ui_notes FOR SELECT USING (pg_sleep(10) IS NULL);',
+            'set_config call in DEFAULT':
+                "CREATE TABLE public.ui_notes (id INT DEFAULT set_config('search_path', 'pg_catalog', false));",
+            'table-named function call':
+                'INSERT INTO public.ui_notes (note) VALUES (public.ui_notes(1));',
+        }
+        for label, sql in attacks.items():
+            with self.subTest(attack=label):
+                self.assertFalse(im.engine_inert(sql), f'MUST fail closed for attack: {label}')
+
+        legitimate = {
+            'CREATE INDEX USING gin and btree': (
+                'CREATE INDEX IF NOT EXISTS idx_ui_tags ON public.ui_notes USING gin (tags);\n'
+                'CREATE INDEX IF NOT EXISTS idx_ui_id ON public.ui_notes USING btree (id);\n'
+            ),
+            'CREATE POLICY USING auth.uid and auth.role': (
+                'CREATE POLICY p_ui_own ON public.ui_notes FOR SELECT '
+                "USING (auth.uid() = user_id AND auth.role() = 'authenticated');\n"
+            ),
+            'parameterized types and pure built-ins': (
+                'CREATE TABLE IF NOT EXISTS public.training_drills (\n'
+                '  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),\n'
+                '  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,\n'
+                '  slug VARCHAR(64) NOT NULL,\n'
+                '  score NUMERIC(10, 2) NOT NULL DEFAULT 0,\n'
+                '  label TEXT NOT NULL DEFAULT COALESCE(lower(\'A\'), \'a\'),\n'
+                '  created_at TIMESTAMPTZ NOT NULL DEFAULT now()\n'
+                ');\n'
+            ),
+        }
+        for label, sql in legitimate.items():
+            with self.subTest(legitimate=label):
+                self.assertTrue(im.engine_inert(sql), f'MUST remain inert for: {label}')
+
+
 if __name__ == '__main__':
     unittest.main()

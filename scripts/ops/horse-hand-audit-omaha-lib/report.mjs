@@ -34,6 +34,7 @@ export const DECISION_COLS = [
   'node',
   'action',
   'tier',
+  'cards_from',
   'verdict',
   'cost_bb',
   'mclass',
@@ -59,12 +60,25 @@ export const DECISION_COLS = [
   'gain_bb',
   'tol_bb',
   'breach',
+  'note',
+  'nut_class',
   'nuts',
   'outs',
   'made',
   'hero_pf_q',
   'specs',
   'options',
+  'size_band',
+  'verdict2',
+  'cost2_bb',
+  'raw_gap2_bb',
+  'best2',
+  'ev_taken2_bb',
+  'ev_best2_bb',
+  'mtype2',
+  'mclass2',
+  'options2',
+  'realised_bb',
 ];
 export const HAND_COLS = [
   'hand_id',
@@ -302,6 +316,23 @@ export function markdownTables(S, { leakTop = 25, strengthTop = 12, nodeTop = 25
         ])
       )
   );
+  if ((S.notes ?? []).length)
+    o.push(
+      '### Counted apart, not breaches (tier A)\n' +
+        table(
+          ['What', 'Cases', 'With a person', 'Graded cost bb', 'Examples'],
+          S.notes.map((b) => [
+            b.note,
+            b.n,
+            b.vsPerson,
+            f1(b.costBb),
+            b.examples
+              .slice(0, 6)
+              .map((x) => x.slice(0, 8))
+              .join(' '),
+          ])
+        )
+    );
   const fn = S.nodes.filter((n) => n.key.includes('|facing') && !n.key.startsWith('preflop'));
   o.push(
     '### Tier B facing-bet nodes versus people, by estimated chips lost to over-folding (actual bettor ranges)\n' +

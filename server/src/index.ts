@@ -40,6 +40,8 @@ import {
   resolveInternalLivenessPort,
 } from './http/createInternalLivenessServer.js';
 import { describeError, reportError } from './services/errorReporter.js';
+import { installProcessFaultHandlers } from './engine/TableFaultBoundary.js';
+import { startGcPauseMonitor } from './observability/gcPauseMonitor.js';
 import {
   flushEngineLifecycleLogs,
   recordEngineLifecycleLog,
@@ -65,6 +67,7 @@ import {
 } from './services/BrainTelemetryFlush.js';
 import { startHorseErrorLog } from './services/HorseErrorLog.js';
 import { handleHorseTelemetryGapEvent } from './services/horseTelemetryGapAlert.js';
+import { setHorseHandReceiptsAlertSink } from './services/HorseHandReceipts.js';
 import { startHorseUpgradeEvidenceFlush } from './services/HorseUpgradeEvidenceFlush.js';
 import { reportHorsePolicySourcesAtBoot } from './engine/HorsePolicySourceManifest.js';
 import {
@@ -201,6 +204,10 @@ const channelWs = new ChannelWebSocketServer((tournamentId) =>
 );
 
 const httpServer = createEngineHttpServer(
+  // createRouter's listener awaits the route inside its own try/catch and
+  // answers 500 on any error (router.ts, "ONE REQUEST CANNOT RESTART THE
+  // ENGINE"), so http.createServer ignoring its promise drops nothing.
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises
   createRouter({ gameServer, tableStateHub, engineWs, channelHub })
 );
 const internalLivenessServer =
@@ -271,6 +278,14 @@ async function drainLeaderBootMutations(): Promise<void> {
 // load, before gameServer.start() starts those workers, so no worker event can arrive while no sink is set
 // (independent review of 27a56324, finding 2).
 setBrainTelemetryGapSink((event) => void handleHorseTelemetryGapEvent(event));
+// 2026-11-26: a lost per-hand option receipt write reaches Production Alerts (warning, never a page) and the next
+// written hand resolves it. Injected here so HorseHandReceipts.ts, which is on the Horse decision closure, never
+// imports the alert module. The running tally is on /health as `horseHandReceipts`.
+setHorseHandReceiptsAlertSink({
+  raise: (alert) => void raiseEngineAlert(alert),
+  resolve: (alertname, component, summary) =>
+    void resolveEngineAlert(alertname, component, summary),
+});
 // OPPONENT HUD (2026-11-20): opponent-profile failures, late profiles and reconciliation drift reach Production Alerts
 // (engine_alerts -> operational_alert_events; page false, never a phone) through this main-process sink.
 setOpponentHudAlertSink((name, firing, summary) =>
@@ -760,5 +775,19 @@ const fatal = (err: unknown, kind: string) => {
   console.error(`[GameServer] FATAL (${kind}) - draining for supervisor restart`);
   void shutdown().catch(() => undefined);
 };
-process.on('uncaughtException', (err) => fatal(err, 'GameServer.Uncaught_exception'));
-process.on('unhandledRejection', (err) => fatal(err, 'GameServer.Unhandled_rejection'));
+/*
+ * ONE TABLE'S ERROR IS NOT EVERY TABLE'S (2026-11-27). Both handlers used to
+ * call fatal() for every error, so one stray throw or rejection inside one
+ * table's timer or hand pipeline restarted every table and voided every hand
+ * in play. Per-table entry points now run through engine/TableFaultBoundary,
+ * which contains a table's own error by killing that one engine generation
+ * (killForRestart -> owner rebuild -> crash recovery). What still reaches
+ * these handlers is routed by routeProcessFault: only an error a table
+ * wrapper already attributed stays with its table; everything unattributed
+ * goes to fatal() exactly as before.
+ */
+installProcessFaultHandlers(process, fatal);
+
+// A long V8 GC pause stops every table at once; name it when it happens
+// (observability/gcPauseMonitor.ts). Observes only; changes no heap flag.
+startGcPauseMonitor();

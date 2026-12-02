@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { clearClubPrivateReadCaches } from '../lib/clubPrivateReadCaches';
 import { ownProfile } from '../lib/ownProfile';
 import { readSettingsPageCache, writeSettingsPageCache } from '../lib/settingsPageCache';
@@ -25,14 +25,43 @@ const COLUMNS: Record<Domain, string> = {
 export function ProfileAccountSync() {
   const userId = useUserStore((state) => state.user?.id);
   const refreshRef = useRef<(domains: Domain[], notify?: boolean) => void>(() => {});
-  const announceScope = (clubId?: string) => {
-    if (!userId || useUserStore.getState().user?.id !== userId) return;
-    clearClubPrivateReadCaches(userId, clubId);
-    masterBus.emit('GAME_MANAGEMENT_ACCESS_CHANGED', {
-      userId,
-      ...(clubId ? { clubId, scope: 'club' as const, scopeId: clubId } : {}),
-    });
-  };
+  /* EVERY ANNOUNCEMENT FROM THIS CARRIER IS A RECHECK.
+     No club id: a tab return, the network coming back or this channel
+     rejoining, where a signal MAY have been missed (2026-11-29: every tab
+     return threw Player Management away and rebuilt it).
+     A club id: the database's `member_scope_changed`, which
+     fn_publish_club_member_scope sends to EVERY upline of a member whose row
+     changed: a player joining, leaving or moving between agents anywhere
+     below the viewer. For a club owner that is every membership change in the
+     club, including each Post-Deploy check account joining and leaving
+     (measured 2026-12-01: about 20 an hour on KINGS CLUB). Announced as an
+     access change, each one threw away every open Player Management page,
+     search, scroll and cards, in every tab. It says nothing about the
+     viewer's own access: the club workspace re-verifies that on this same
+     signal (and on the viewer's own club_members row through
+     PostgresSyncHooks), and ClubPrivateDataBoundary restarts a page only
+     when that verified answer changes. Pinned by
+     tests/a-scope-change-below-you-never-restarts-player-management.law.test.tsx. */
+  const announceScope = useCallback(
+    (clubId?: string) => {
+      if (!userId || useUserStore.getState().user?.id !== userId) return;
+      clearClubPrivateReadCaches(userId, clubId);
+      masterBus.emit(
+        'GAME_MANAGEMENT_ACCESS_CHANGED',
+        clubId
+          ? {
+              userId,
+              clubId,
+              scope: 'club' as const,
+              scopeId: clubId,
+              recheck: true as const,
+              members: true as const,
+            }
+          : { userId, recheck: true as const }
+      );
+    },
+    [userId]
+  );
 
   useEffect(() => {
     const media =
@@ -222,7 +251,7 @@ export function ProfileAccountSync() {
       window.removeEventListener('online', visible);
       if (refreshRef.current === refresh) refreshRef.current = () => {};
     };
-  }, [userId]);
+  }, [announceScope, userId]);
 
   useMasterBusBroadcastChannel({
     channelName: userId ? `profile-account:${userId}` : null,

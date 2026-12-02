@@ -57,6 +57,14 @@ import { hasShareSheet, shareLink } from '../../lib/share';
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import type { HandRecord, HandHistoryLoadState } from './HandHistoryPanel';
 import HandDetailView from '../handdetail/HandDetailView';
+import LogThisHandControl from '../handdetail/LogThisHandControl';
+import {
+  checkSavedHandsBatch,
+  getCachedSavedHand,
+  isCanonicalUuid,
+  subscribeSavedHandsUpdates,
+  type SavedHandsBatchMap,
+} from '../../services/SavedHandsService';
 import RecordedPotAwards from '../handdetail/RecordedPotAwards';
 import CardImage, { CardBack } from './CardImage';
 import {
@@ -98,6 +106,7 @@ import {
 } from '../../services/rabbitHuntPricing';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { useHandReviewDetails } from '../../hooks/useHandReviewDetails';
+import { useVipIntroEligibility } from '../../hooks/useVipIntroEligibility';
 
 export interface HandDetailModalProps {
   isOpen: boolean;
@@ -146,6 +155,8 @@ export interface HandDetailModalProps {
   onReplay?: (hand: HandRecord) => void;
   /** Open the share modal for THE HAND PASSED IN. */
   onShare?: (hand: HandRecord) => void;
+  /** Open Personal Assistant Leak Finder analysis for THE HAND PASSED IN. */
+  onAnalyze?: (hand: HandRecord) => void;
   /** Fetch the next canonical page when the reader reaches the oldest loaded hand. */
   onLoadOlder?: () => Promise<string | null>;
   hasOlderHands?: boolean;
@@ -157,6 +168,8 @@ export interface HandDetailModalProps {
   } | null;
   /** Pool/table display name shown in the modal header (e.g. Lightning cluster title). */
   tableNameFallback?: string | null;
+  /** Optional pre-hydrated saved-hands lookup map keyed by canonical Club Arena hand UUID. */
+  savedHandsByHandId?: SavedHandsBatchMap;
 }
 
 /** How many face-down cards a muck shows - the variant's own holding size. */
@@ -357,6 +370,8 @@ function RabbitHuntReplayBlock({
                   ? 'Expired After 24 Hours'
                   : null;
   const vipNoteInsteadOfButton = !isVIP && !withinFeltWindow && !settled && !statusNote;
+  // The first-month price beside the VIP note; no server answer, no price.
+  const vipIntro = useVipIntroEligibility(vipNoteInsteadOfButton && !hidden);
   const showsButton = !settled && !statusNote && !vipNoteInsteadOfButton;
   const wantsPrice = showsButton && !hidden;
   useEffect(() => {
@@ -421,7 +436,12 @@ function RabbitHuntReplayBlock({
           {statusNote}
         </div>
       ) : vipNoteInsteadOfButton ? (
-        <div className="hdm-section-count">Rabbit Hunting A Previous Hand Is A VIP Feature</div>
+        <>
+          <div className="hdm-section-count">Rabbit Hunting A Previous Hand Is A VIP Feature</div>
+          {vipIntro.priceLine ? (
+            <div className="hdm-section-count">VIP {vipIntro.priceLine}</div>
+          ) : null}
+        </>
       ) : (
         <>
           <button
@@ -545,6 +565,7 @@ export function HandDetailModal({
   viewerSeated = true,
   onReplay,
   onShare,
+  onAnalyze,
   onRabbitHunt,
   onRabbitHuntReceipt,
   rabbitUserId,
@@ -555,6 +576,7 @@ export function HandDetailModal({
   olderHandsLoading = false,
   pendingLightningDeal = null,
   tableNameFallback = null,
+  savedHandsByHandId,
 }: HandDetailModalProps) {
   /* THE SUBJECT IS A HAND, NOT A POSITION. `hands` is newest-first and can be
      replaced while the modal is open (a hand finishing behind it). Holding an
@@ -620,6 +642,125 @@ export function HandDetailModal({
     return 0;
   }, [hands, subjectId]);
   const { hand, privateState, refresh } = useHandReviewDetails(hands[index], heroId, isOpen);
+
+  const heroParticipated = Boolean(
+    hand &&
+    heroId &&
+    heroId !== 'guest' &&
+    ((Array.isArray(hand.players) && hand.players.some((p) => p?.id === heroId)) ||
+      (Array.isArray(hand.replay?.players) &&
+        hand.replay.players.some((p) => p?.userId === heroId)))
+  );
+
+  const propSavedHandId = useMemo(() => {
+    if (!hand?.id || !savedHandsByHandId) return null;
+    const direct = savedHandsByHandId[hand.id];
+    if (direct?.id) return direct.id;
+    const targetLower = hand.id.toLowerCase();
+    const lowerDirect = savedHandsByHandId[targetLower];
+    if (lowerDirect?.id) return lowerDirect.id;
+    for (const [key, entry] of Object.entries(savedHandsByHandId)) {
+      if (key.toLowerCase() === targetLower && entry?.id) {
+        return entry.id;
+      }
+    }
+    return null;
+  }, [hand?.id, savedHandsByHandId]);
+
+  const [hydratedSavedIds, setHydratedSavedIds] = useState<Record<string, string>>({});
+  const hydratedSavedIdsRef = useRef<Record<string, string>>(hydratedSavedIds);
+  hydratedSavedIdsRef.current = hydratedSavedIds;
+  const checkedModalHandIdsRef = useRef<Set<string>>(new Set());
+  const modalHydrationUserRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!heroId || heroId === 'guest') {
+      modalHydrationUserRef.current = null;
+      checkedModalHandIdsRef.current.clear();
+      hydratedSavedIdsRef.current = {};
+      setHydratedSavedIds({});
+      return;
+    }
+    if (modalHydrationUserRef.current !== heroId) {
+      modalHydrationUserRef.current = heroId;
+      checkedModalHandIdsRef.current.clear();
+      hydratedSavedIdsRef.current = {};
+      setHydratedSavedIds({});
+    }
+    return subscribeSavedHandsUpdates((event) => {
+      if (event.type === 'deleted') {
+        if (event.userId && event.userId !== heroId) return;
+        const targetLower = event.handId ? event.handId.toLowerCase() : null;
+        const targetSavedId = event.savedHandId ?? null;
+        setHydratedSavedIds((prev) => {
+          let changed = false;
+          const next: Record<string, string> = { ...prev };
+          for (const [key, savedId] of Object.entries(prev)) {
+            if (
+              (targetLower !== null && key === targetLower) ||
+              (targetSavedId !== null && savedId === targetSavedId)
+            ) {
+              delete next[key];
+              changed = true;
+            }
+          }
+          if (!changed) return prev;
+          hydratedSavedIdsRef.current = next;
+          return next;
+        });
+        return;
+      }
+      if (event.userId !== heroId) return;
+      const lower = event.handId.toLowerCase();
+      setHydratedSavedIds((prev) => {
+        if (prev[lower] === event.entry.savedHandId) return prev;
+        const next = { ...prev, [lower]: event.entry.savedHandId };
+        hydratedSavedIdsRef.current = next;
+        return next;
+      });
+    });
+  }, [heroId]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      checkedModalHandIdsRef.current.clear();
+      return;
+    }
+    if (!heroParticipated || !hand?.id || !isCanonicalUuid(hand.id)) return;
+    const lowerId = hand.id.toLowerCase();
+    if (
+      propSavedHandId ||
+      hydratedSavedIdsRef.current[lowerId] ||
+      getCachedSavedHand(heroId, hand.id) ||
+      checkedModalHandIdsRef.current.has(lowerId)
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    let alive = true;
+    void checkSavedHandsBatch([hand.id], {
+      signal: controller.signal,
+      userId: heroId,
+    }).then((map) => {
+      if (!alive) return;
+      checkedModalHandIdsRef.current.add(lowerId);
+      const matched =
+        map[hand.id] ??
+        map[lowerId] ??
+        Object.entries(map).find(([k]) => k.toLowerCase() === lowerId)?.[1];
+      if (!matched?.id) return;
+      setHydratedSavedIds((prev) => {
+        if (prev[lowerId] === matched.id) return prev;
+        const next = { ...prev, [lowerId]: matched.id };
+        hydratedSavedIdsRef.current = next;
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [isOpen, heroParticipated, hand?.id, heroId, propSavedHandId]);
   /* The sender's Share & Invite code, fetched while the hand is open so the
      Link tap can hand the phone's share sheet a finished link at once. */
   const senderInvite = useSenderInviteCode(hand?.tableId, heroId, isOpen);
@@ -1254,7 +1395,30 @@ export function HandDetailModal({
             >
               Replay
             </button>
+            {onAnalyze && (
+              <button
+                type="button"
+                className="hdm-actions__analyze"
+                aria-label="Analyze Hand In Personal Assistant Leak Finder"
+                title="Analyze In Personal Assistant Leak Finder"
+                onClick={() => onAnalyze(hand)}
+              >
+                Analyze
+              </button>
+            )}
           </div>
+          {heroParticipated && (
+            <LogThisHandControl
+              handId={hand.id}
+              accountId={heroId}
+              initialSavedHandId={
+                propSavedHandId ??
+                hydratedSavedIds[hand.id.toLowerCase()] ??
+                getCachedSavedHand(heroId, hand.id)?.savedHandId ??
+                null
+              }
+            />
+          )}
           {/* The sender's own view of a hand they sent: how many people opened
               it, and the way to take it back. A stopped link opens nothing;
               the next Link or Share makes a new one. */}

@@ -38,6 +38,7 @@ import { supabase } from '../services/supabase.js';
 import {
   chooseOpenSeat,
   type BalancerTable,
+  type CalculateMovesOptions,
   type MoveInstruction,
 } from '../engine/TableBalancer.js';
 import type { ServerTableEngine } from '../engine/ServerTableEngine.js';
@@ -56,6 +57,11 @@ import type { TournamentLifecycleToken } from './TournamentLifecycleEpoch.js';
 import type { AbandonedRetirement } from '../services/TournamentRetirementCustody.js';
 import { requestSatelliteSettlementReceipt } from './satelliteSettlementRpc.js';
 import { compareBreakSourceRoster, type BreakSourceRegistration } from './breakSourceRoster.js';
+import {
+  boardWithHeldChairs,
+  chairHeldByEarlierUnlandedMember,
+  chairsHeldByUnlandedBreakMembers,
+} from './breakChairReservations.js';
 import type { VerifiedSatelliteSettlementReceipt } from './satelliteSettlementReceipt.js';
 import {
   moveTournamentPlayerAtomically,
@@ -82,6 +88,12 @@ import {
   hasReachedFinalTableShape,
   mayBecomeFinalTable,
 } from './finalTableTransition.js';
+import {
+  recordBoundaryPlanOutcome,
+  recordGapBalanceParkDwell,
+  type GapBalanceParkOutcome,
+} from '../observability/gapBalanceMetrics.js';
+import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 
 /** Lease owns the implementation and the actual global registry. */
 interface BreakRetirementBinding {
@@ -144,6 +156,8 @@ interface ClaimedTournamentMoveBoundary {
   sourceMode: TournamentSeatMoveSourceMode;
   engine: ServerTableEngine | null;
   mixedTransferId?: string;
+  /** True only while already inside one executeTournamentMoveAtBoundary barrier for a distinct-destination wave. */
+  boundaryGuardEntered?: boolean;
 }
 
 interface PendingTournamentSeatMoveOutcome {
@@ -858,6 +872,8 @@ export class TournamentManager extends TournamentManagerEliminations {
   private rememberTournamentBreak(state: TournamentTableBreakState): void {
     if (state.state !== 'park_requested') this.breakPreparationRefusals.delete(state.break_id);
     if (state.state === 'acknowledged') {
+      for (const [requestId, breakId] of this.unsentBreakAttemptIds)
+        if (breakId === state.break_id) this.unsentBreakAttemptIds.delete(requestId);
       this.durableTournamentBreaks.delete(state.break_id);
       this.breakDispatchRefusals.delete(state.break_id);
       this.breakRetirementRefusals.delete(state.break_id);
@@ -1125,8 +1141,14 @@ export class TournamentManager extends TournamentManagerEliminations {
           destinationSeatNumber: member.destination_seat_number,
           sourceMode: 'live_source',
         };
+        // Never sent from here: the first refusal is final for this id.
+        const neverSent = this.unsentBreakAttemptIds.delete(input.requestId);
         try {
-          const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary, true);
+          const receipt = await this.requestTournamentSeatMoveAtBoundary(
+            input,
+            boundary,
+            !neverSent
+          );
           if (
             receipt.sourceSeatId !== member.source_seat_id ||
             receipt.sourceSeatNumber !== member.source_seat_number
@@ -1363,7 +1385,8 @@ export class TournamentManager extends TournamentManagerEliminations {
         request_id:
           this.rejectedTournamentBreakBegins
             .get(state.break_id)
-            ?.find((member) => member.user_id === row.user_id)?.request_id ?? randomUUID(),
+            ?.find((member) => member.user_id === row.user_id)?.request_id ??
+          this.mintUnsentBreakAttemptId(state.break_id),
         destination_table_id: move.toTableId,
         destination_seat_number: move.toSeat,
       };
@@ -1377,6 +1400,23 @@ export class TournamentManager extends TournamentManagerEliminations {
       return refuse('source_engine_replaced');
     if (receiptOwned) this.mixedRecovery!.assertCurrent();
     return this.beginTournamentBreak(state.break_id, state.source_table_id, members);
+  }
+
+  /**
+   * ATTEMPT IDS THIS MANAGER MINTED AND HAS NOT YET SENT TO THE MOVE DOOR
+   * (2026-11-27). A break member's attempt is dispatched as an outcome that may
+   * already be unknown, because another process or an earlier pass may have
+   * sent it; that makes moveTournamentPlayerAtomically send a refused request a
+   * second time and read its receipt. An id minted here and never sent cannot
+   * have an earlier outcome, so its first refusal is the door's verdict and is
+   * sent once (aMoveVerdictIsSentOnce). Every other id keeps the replay.
+   */
+  private readonly unsentBreakAttemptIds = new Map<string, string>();
+
+  private mintUnsentBreakAttemptId(breakId: string): string {
+    const requestId = randomUUID();
+    this.unsentBreakAttemptIds.set(requestId, breakId);
+    return requestId;
   }
 
   private readonly pendingTournamentBreakAmendments = new Map<
@@ -1401,7 +1441,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         userId,
         expectedRequestId: member.active_request_id,
         amendmentId: randomUUID(),
-        newRequestId: randomUUID(),
+        newRequestId: this.mintUnsentBreakAttemptId(state.break_id),
         destinationTableId,
         destinationSeatNumber,
         reason: 'original destination unavailable',
@@ -2437,10 +2477,18 @@ export class TournamentManager extends TournamentManagerEliminations {
       const destination = destinations.find(
         (table) => table.tableId === member.destination_table_id
       );
+      // A chair an earlier unlanded member of this same break already holds
+      // is taken too: the door seats only one of them (breakChairReservations).
       const occupied =
         destination?.players.some((player) => player.seat === member.destination_seat_number) ||
         (member.destination_seat_number !== null &&
-          destination?.reservedSeats?.includes(member.destination_seat_number));
+          destination?.reservedSeats?.includes(member.destination_seat_number)) ||
+        chairHeldByEarlierUnlandedMember(
+          current.members,
+          member.user_id,
+          member.destination_table_id,
+          member.destination_seat_number
+        );
       if (
         destination &&
         !occupied &&
@@ -2450,6 +2498,9 @@ export class TournamentManager extends TournamentManagerEliminations {
         continue;
       // The existing balancer chooses legal available space; SQL revalidates it
       // atomically when fencing the predecessor and installing the new UUID.
+      // The board shows seated players and roster chairs only, so the chairs
+      // this break's other unlanded members hold are added before choosing:
+      // without them every member replaced in one pass got the same chair.
       const replacement = this.tableBalancer.breakTable(
         {
           tableId: state.source_table_id,
@@ -2457,7 +2508,10 @@ export class TournamentManager extends TournamentManagerEliminations {
           playerCount: 1,
           players: [{ userId: member.user_id, seat: member.source_seat_number, stack: 1 }],
         },
-        destinations
+        boardWithHeldChairs(
+          destinations,
+          chairsHeldByUnlandedBreakMembers(current.members, member.user_id)
+        )
       )[0];
       if (!replacement) {
         this.noteBreakDispatchRefusal(
@@ -3316,6 +3370,49 @@ export class TournamentManager extends TournamentManagerEliminations {
    * hold every physical slot for minutes. This is O(chunks), fail closed, and
    * never releases a live scheduler promise while work remains.
    */
+  private static readonly LIVE_BOARD_PREFETCH_MAX_AGE_MS = 2_000;
+  /** Board reads that choose a chair the move door must accept now. */
+  private static readonly DOOR_READ_LABELS: ReadonlySet<string> = new Set([
+    'moveChairAtTheDoor',
+    'breakReplacement',
+  ]);
+
+  private consumeLiveBoardPrefetch(tableIds: string[]): {
+    tables: Array<{ id: string; max_players: number | null }>;
+    seats: Array<{
+      table_id: string;
+      user_id: string;
+      stack: number | null;
+      seat_number: number | null;
+    }>;
+    roster?: Array<{
+      table_id: string | null;
+      seat_number: number | null;
+    }>;
+  } | null {
+    const prefetch = this.lastLiveBoardPrefetch;
+    this.lastLiveBoardPrefetch = null;
+    if (!prefetch) return null;
+    if (
+      prefetch.epoch !== this.balanceBoardEpoch ||
+      Date.now() - prefetch.capturedAtMs > TournamentManager.LIVE_BOARD_PREFETCH_MAX_AGE_MS
+    ) {
+      return null;
+    }
+    const wanted = new Set(tableIds);
+    const tables: Array<{ id: string; max_players: number | null }> = [];
+    for (const tableId of wanted) {
+      const row = prefetch.tablesById.get(tableId);
+      if (!row) return null;
+      tables.push(row);
+    }
+    const seats = prefetch.seats.filter((s) => wanted.has(s.table_id));
+    const roster = prefetch.roster
+      ? prefetch.roster.filter((r) => r.table_id !== null && wanted.has(r.table_id))
+      : undefined;
+    return roster !== undefined ? { tables, seats, roster } : { tables, seats };
+  }
+
   private async loadBalancerTables(
     tableIds: string[],
     label: string,
@@ -3349,44 +3446,65 @@ export class TournamentManager extends TournamentManagerEliminations {
     // run them in parallel (2026-11-21, incident 1e532243): running them
     // serially multiplied parked boundary-balance latency ~3x on 50+ table
     // MTTs under EventDbBulkhead load.
+    // Consume single-use tables/table_seats prefetch captured moments ago by
+    // liveTournamentTableIdsWithPlayers() on the same balanceBoardEpoch so we
+    // never re-read tables and table_seats twice in back-to-back waves.
+    // On direct calls (or stale/partial prefetch), fall back to the 3-way
+    // selectInChunks read with a 100-table chunk ceiling (<= 900 seat rows,
+    // staying strictly below PostgREST's 1,000-row db-max-rows cap).
+    const BALANCER_SEAT_CHUNK = Math.min(IN_LIST_CHUNK, 100);
+    // A door read (the chair a move asks for now, or a break member's
+    // replacement) must see the seats as they are, never the board captured
+    // before this pass's own moves landed, so it does not take the prefetch.
+    const prefetched = TournamentManager.DOOR_READ_LABELS.has(label)
+      ? null
+      : this.consumeLiveBoardPrefetch(tableIds);
     const [tableRead, seatRead, rosterRead] = await Promise.all([
-      selectInChunks<{
-        id: string;
-        max_players: number | null;
-      }>(
-        tableIds,
-        (batch) => supabase.from('tables').select('id, max_players').in('id', batch),
-        `Tournament.${label}.tables(${this.tournamentId.slice(0, 8)})`
-      ),
-      selectInChunks<{
-        table_id: string;
-        user_id: string;
-        stack: number | null;
-        seat_number: number | null;
-      }>(
-        tableIds,
-        (batch) =>
-          supabase
-            .from('table_seats')
-            .select('table_id, user_id, stack, seat_number')
-            .in('table_id', batch)
-            .is('left_at', null),
-        `Tournament.${label}.seats(${this.tournamentId.slice(0, 8)})`
-      ),
-      selectInChunks<{
-        table_id: string | null;
-        seat_number: number | null;
-      }>(
-        tableIds,
-        (batch) =>
-          supabase
-            .from('tournament_players')
-            .select('table_id, seat_number')
-            .eq('tournament_id', this.tournamentId)
-            .in('status', ['registered', 'playing'])
-            .in('table_id', batch),
-        `Tournament.${label}.roster(${this.tournamentId.slice(0, 8)})`
-      ),
+      prefetched
+        ? Promise.resolve({ complete: true as const, rows: prefetched.tables })
+        : selectInChunks<{
+            id: string;
+            max_players: number | null;
+          }>(
+            tableIds,
+            (batch) => supabase.from('tables').select('id, max_players').in('id', batch),
+            `Tournament.${label}.tables(${this.tournamentId.slice(0, 8)})`
+          ),
+      prefetched
+        ? Promise.resolve({ complete: true as const, rows: prefetched.seats })
+        : selectInChunks<{
+            table_id: string;
+            user_id: string;
+            stack: number | null;
+            seat_number: number | null;
+          }>(
+            tableIds,
+            (batch) =>
+              supabase
+                .from('table_seats')
+                .select('table_id, user_id, stack, seat_number')
+                .in('table_id', batch)
+                .is('left_at', null),
+            `Tournament.${label}.seats(${this.tournamentId.slice(0, 8)})`,
+            BALANCER_SEAT_CHUNK
+          ),
+      prefetched?.roster
+        ? Promise.resolve({ complete: true as const, rows: prefetched.roster })
+        : selectInChunks<{
+            table_id: string | null;
+            seat_number: number | null;
+          }>(
+            tableIds,
+            (batch) =>
+              supabase
+                .from('tournament_players')
+                .select('table_id, seat_number')
+                .eq('tournament_id', this.tournamentId)
+                .in('status', ['registered', 'playing'])
+                .in('table_id', batch),
+            `Tournament.${label}.roster(${this.tournamentId.slice(0, 8)})`,
+            BALANCER_SEAT_CHUNK
+          ),
     ]);
     if (!this.eliminationMutationAllowed()) return null;
     if (!tableRead.complete || !seatRead.complete || !rosterRead.complete) {
@@ -3688,16 +3806,17 @@ export class TournamentManager extends TournamentManagerEliminations {
     } catch {
       /* presence is a courtesy to the destination, never a precondition */
     }
-    return boundary.engine
-      .executeTournamentMoveAtBoundary(this.tournamentMoveBoundaryOwner, () =>
-        moveTournamentPlayerAtomically(input, { outcomeWasAlreadyUnknown })
-      )
-      .catch((error: unknown) => {
-        if (!(error instanceof TournamentSeatMoveOutcomeUnknownError)) {
-          withdrawTournamentMovePresence(input.userId, input.destinationTableId, input.requestId);
-        }
-        throw error;
-      });
+    const runMove = boundary.boundaryGuardEntered
+      ? moveTournamentPlayerAtomically(input, { outcomeWasAlreadyUnknown })
+      : boundary.engine.executeTournamentMoveAtBoundary(this.tournamentMoveBoundaryOwner, () =>
+          moveTournamentPlayerAtomically(input, { outcomeWasAlreadyUnknown })
+        );
+    return runMove.catch((error: unknown) => {
+      if (!(error instanceof TournamentSeatMoveOutcomeUnknownError)) {
+        withdrawTournamentMovePresence(input.userId, input.destinationTableId, input.requestId);
+      }
+      throw error;
+    });
   }
 
   /**
@@ -4137,117 +4256,10 @@ export class TournamentManager extends TournamentManagerEliminations {
 
   private async prepareFreshTableBalance(): Promise<TournamentBalanceProgress | void> {
     if (!this.eliminationMutationAllowed()) return;
-    // Final Table is a durable MTT lifecycle transition, never a visual label
-    // inferred from player count or a single-table fixed-format event.
-    if (
-      !this.isFinalTable &&
-      this.durableTournamentBreaks.size === 0 &&
-      mayBecomeFinalTable(this.tournamentCache)
-    ) {
-      const { count: remainingPlayers, error: remainingPlayersErr } = await supabase
-        .from('tournament_players')
-        .select('*', { count: 'exact', head: true })
-        .eq('tournament_id', this.tournamentId)
-        .eq('status', 'playing');
+    if (this.pendingFinalTableAnnouncement) {
+      await this.continueFinalTableAnnouncement();
       if (!this.eliminationMutationAllowed()) return;
-
-      const finalTableSize = Math.min(
-        10,
-        Math.max(2, Number(this.tournamentCache?.table_size) || 9)
-      );
-      if (remainingPlayersErr || remainingPlayers === null) {
-        reportError(
-          new Error(
-            `[Tournament:${this.tournamentId.slice(0, 8)}] final-table headcount unreadable (${remainingPlayersErr?.message ?? 'null count'}) - final-table state left unchanged`
-          ),
-          'Tournament.final_table_count_unavailable'
-        );
-        this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
-      } else if (remainingPlayers > 0 && remainingPlayers <= finalTableSize) {
-        const liveTables = await this.countLiveTablesWithPlayers();
-        if (!this.eliminationMutationAllowed()) return;
-        if (hasReachedFinalTableShape(remainingPlayers, finalTableSize, liveTables)) {
-          const transition = await claimFinalTableTransition(
-            {
-              persistIfUnset: async (ownershipToken) => {
-                const { data, error } = await supabase
-                  .rpc('fn_claim_final_table_transition', {
-                    p_tournament_id: this.tournamentId,
-                    p_ownership_token: ownershipToken,
-                  })
-                  .maybeSingle();
-                const receipt = data as { state?: unknown } | null;
-                const state = typeof receipt?.state === 'string' ? receipt.state : null;
-                return {
-                  changed: state === 'announcement_owned',
-                  error: error
-                    ? new Error(error.message)
-                    : state === 'announcement_owned' || state === 'already_persisted'
-                      ? null
-                      : new Error('final-table transition claim returned no valid state'),
-                };
-              },
-              readPersisted: async () => {
-                const { data, error } = await supabase
-                  .rpc('fn_read_final_table_transition', {
-                    p_tournament_id: this.tournamentId,
-                  })
-                  .maybeSingle();
-                const receipt = data as {
-                  triggered?: unknown;
-                  ownership_token?: unknown;
-                  announced_at?: unknown;
-                } | null;
-                return {
-                  triggered: error || !receipt ? null : receipt.triggered === true,
-                  ownershipToken:
-                    error || !receipt || typeof receipt.ownership_token !== 'string'
-                      ? null
-                      : receipt.ownership_token,
-                  announced: error || !receipt ? null : receipt.announced_at != null,
-                  error: error
-                    ? new Error(error.message)
-                    : !receipt
-                      ? new Error('tournament final-table row is unavailable')
-                      : null,
-                };
-              },
-            },
-            this.finalTableTransitionOwner
-          );
-          if (!this.eliminationMutationAllowed()) return;
-          if (transition.state === 'retry') {
-            reportError(
-              new Error(
-                `[Tournament:${this.tournamentId.slice(0, 8)}] could not claim final_table_triggered (${transition.error.message})`
-              ),
-              'Tournament.final_table_flag_write_failed'
-            );
-            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
-          } else {
-            this.isFinalTable = true;
-            if (this.tournamentCache) this.tournamentCache.final_table_triggered = true;
-            if (transition.state === 'newly_persisted') {
-              console.log(
-                `[Tournament:${this.tournamentId.slice(0, 8)}] FINAL TABLE reached with ${remainingPlayers} players on one table`
-              );
-              this.pendingFinalTableAnnouncement = {
-                playerCount: remainingPlayers,
-                delivered: false,
-              };
-              if (!this.eliminationMutationAllowed()) return;
-            }
-          }
-        } else if (liveTables !== null && liveTables > 1) {
-          console.log(
-            `[Tournament:${this.tournamentId.slice(0, 8)}] ${remainingPlayers} players left but still spread over ${liveTables} tables - NOT the final table until the balancer consolidates`
-          );
-        }
-      }
     }
-
-    await this.continueFinalTableAnnouncement();
-    if (!this.eliminationMutationAllowed()) return;
 
     /* A TABLE WITH ONE PLAYER NEVER GETS AN ENGINE (2026-09-10).
        This read `this.tableEngines`, which holds only tables that are DEALING.
@@ -4257,7 +4269,15 @@ export class TournamentManager extends TournamentManagerEliminations {
        every live table holding one funded player and no table holding two, the
        worst of them 36 players on 36 tables. Ask the database which tables
        still hold players; loadBalancerTables already reads everything else from
-       there and only wants tableEngines for a button seat, which defaults. */
+       there and only wants tableEngines for a button seat, which defaults.
+       Passing includeRoster=true (incident 1e532243 Phase 6) fetches tables,
+       table_seats, and tournament_players in one 3-way wave so loadBalancerTables
+       needs zero extra serial RTTs, and reading liveTableIds first avoids the
+       redundant tournament_players final-table count on every multi-table sweep
+       (where hasReachedFinalTableShape requires liveTables === 1). */
+    const initialBoardEpoch = this.balanceBoardEpoch;
+    const initialBoardReadAtMs = Date.now();
+    this.prefetchRosterOnNextBoardRead = true;
     const liveTableIds = await this.liveTournamentTableIdsWithPlayers();
     if (!this.eliminationMutationAllowed()) return;
     if (liveTableIds === null) {
@@ -4265,7 +4285,120 @@ export class TournamentManager extends TournamentManagerEliminations {
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
       return;
     }
-    if (liveTableIds.length <= 1) return { kind: 'planning-complete' };
+    if (liveTableIds.length <= 1) {
+      // Final Table is a durable MTT lifecycle transition, never a visual label
+      // inferred from player count or a single-table fixed-format event.
+      if (
+        !this.isFinalTable &&
+        this.durableTournamentBreaks.size === 0 &&
+        mayBecomeFinalTable(this.tournamentCache)
+      ) {
+        const { count: remainingPlayers, error: remainingPlayersErr } = await supabase
+          .from('tournament_players')
+          .select('*', { count: 'exact', head: true })
+          .eq('tournament_id', this.tournamentId)
+          .eq('status', 'playing');
+        if (!this.eliminationMutationAllowed()) return;
+
+        const finalTableSize = Math.min(
+          10,
+          Math.max(2, Number(this.tournamentCache?.table_size) || 9)
+        );
+        if (remainingPlayersErr || remainingPlayers === null) {
+          reportError(
+            new Error(
+              `[Tournament:${this.tournamentId.slice(0, 8)}] final-table headcount unreadable (${remainingPlayersErr?.message ?? 'null count'}) - final-table state left unchanged`
+            ),
+            'Tournament.final_table_count_unavailable'
+          );
+          this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+        } else if (remainingPlayers > 0 && remainingPlayers <= finalTableSize) {
+          const liveTables = await this.countLiveTablesWithPlayers();
+          if (!this.eliminationMutationAllowed()) return;
+          if (hasReachedFinalTableShape(remainingPlayers, finalTableSize, liveTables)) {
+            const transition = await claimFinalTableTransition(
+              {
+                persistIfUnset: async (ownershipToken) => {
+                  const { data, error } = await supabase
+                    .rpc('fn_claim_final_table_transition', {
+                      p_tournament_id: this.tournamentId,
+                      p_ownership_token: ownershipToken,
+                    })
+                    .maybeSingle();
+                  const receipt = data as { state?: unknown } | null;
+                  const state = typeof receipt?.state === 'string' ? receipt.state : null;
+                  return {
+                    changed: state === 'announcement_owned',
+                    error: error
+                      ? new Error(error.message)
+                      : state === 'announcement_owned' || state === 'already_persisted'
+                        ? null
+                        : new Error('final-table transition claim returned no valid state'),
+                  };
+                },
+                readPersisted: async () => {
+                  const { data, error } = await supabase
+                    .rpc('fn_read_final_table_transition', {
+                      p_tournament_id: this.tournamentId,
+                    })
+                    .maybeSingle();
+                  const receipt = data as {
+                    triggered?: unknown;
+                    ownership_token?: unknown;
+                    announced_at?: unknown;
+                  } | null;
+                  return {
+                    triggered: error || !receipt ? null : receipt.triggered === true,
+                    ownershipToken:
+                      error || !receipt || typeof receipt.ownership_token !== 'string'
+                        ? null
+                        : receipt.ownership_token,
+                    announced: error || !receipt ? null : receipt.announced_at != null,
+                    error: error
+                      ? new Error(error.message)
+                      : !receipt
+                        ? new Error('tournament final-table row is unavailable')
+                        : null,
+                  };
+                },
+              },
+              this.finalTableTransitionOwner
+            );
+            if (!this.eliminationMutationAllowed()) return;
+            if (transition.state === 'retry') {
+              reportError(
+                new Error(
+                  `[Tournament:${this.tournamentId.slice(0, 8)}] could not claim final_table_triggered (${transition.error.message})`
+                ),
+                'Tournament.final_table_flag_write_failed'
+              );
+              this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+            } else {
+              this.isFinalTable = true;
+              if (this.tournamentCache) this.tournamentCache.final_table_triggered = true;
+              if (transition.state === 'newly_persisted') {
+                console.log(
+                  `[Tournament:${this.tournamentId.slice(0, 8)}] FINAL TABLE reached with ${remainingPlayers} players on one table`
+                );
+                this.pendingFinalTableAnnouncement = {
+                  playerCount: remainingPlayers,
+                  delivered: false,
+                };
+                if (!this.eliminationMutationAllowed()) return;
+              }
+            }
+          } else if (liveTables !== null && liveTables > 1) {
+            console.log(
+              `[Tournament:${this.tournamentId.slice(0, 8)}] ${remainingPlayers} players left but still spread over ${liveTables} tables - NOT the final table until the balancer consolidates`
+            );
+          }
+        }
+      }
+
+      await this.continueFinalTableAnnouncement();
+      if (!this.eliminationMutationAllowed()) return;
+      return { kind: 'planning-complete' };
+    }
 
     // ── FIX 154: Build BalancerTable[] from a bounded live DB snapshot ──
     const balancerTables = await this.loadBalancerTables(liveTableIds, 'balanceInitial');
@@ -4420,24 +4553,46 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
 
     // ── STEP 2: Standard gap-1 rebalancing across remaining tables ──
-    // Re-fetch after potential break (tables may have changed)
+    // Re-fetch after a break or when any bust / seat move advanced
+    // balanceBoardEpoch during STEP 1. When STEP 1 broke no tables and the
+    // board epoch has not moved, reuse the snapshot already read in STEP 1 so
+    // an ordinary balance sweep does not execute 5 redundant full-tournament
+    // Supabase scans back-to-back (incident 1e532243).
     // Same rule as the break step above: the tables that hold players, not the
     // tables that happen to be dealing.
-    const freshBoardEpoch = this.balanceBoardEpoch;
-    const freshBoardReadAtMs = Date.now();
-    const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
-    if (!this.eliminationMutationAllowed()) return;
-    if (freshTableIds === null) {
-      this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
-      return;
+    let freshBoardEpoch = initialBoardEpoch;
+    let freshBoardReadAtMs = initialBoardReadAtMs;
+    let step2TableIds: string[] = liveTableIds;
+    let step2Tables: BalancerTable[] | null = balancerTables;
+    if (breakSources.length > 0 || this.balanceBoardEpoch !== initialBoardEpoch) {
+      freshBoardEpoch = this.balanceBoardEpoch;
+      freshBoardReadAtMs = Date.now();
+      const freshTableIds = await this.liveTournamentTableIdsWithPlayers();
+      if (!this.eliminationMutationAllowed()) return;
+      if (freshTableIds === null) {
+        this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+        return;
+      }
+      step2TableIds = freshTableIds;
+      if (freshTableIds.length > 1) {
+        const freshTables = await this.loadBalancerTables(freshTableIds, 'balanceFresh');
+        if (!freshTables) return;
+        step2Tables = freshTables;
+      } else {
+        step2Tables = null;
+      }
     }
-    // Hand the balanced board we just read to any fenced source that parked
-    // while this sweep held the manager so onEliminationSweepSettled releases
-    // it immediately without a duplicate 5-query Supabase board read (~950 ms).
+    // Hand the balanced board we just read to any fenced gap-balance source
+    // that is already parked OR already in its post-hand completion hold
+    // (`boundaryPlanAwaitingPark`) so the boundary drain releases or moves it
+    // immediately on park without paying a miss_absent penalty and a duplicate
+    // 5-query Supabase board read (~950 ms, incident 1e532243). Still-dealing
+    // sources wait for onManagedHandSettled -> prepareBoundaryBalancePlan so a
+    // mid-hand sweep never caches a board that could age across an entire hand.
     // Epoch-gated identically to prepareBoundaryBalancePlan.
     const seedBalancedBoardForParkedSources = (tables: BalancerTable[] | null): void => {
       if (
-        this.hasParkedGapBalanceSource() &&
+        (this.hasParkedGapBalanceSource() || this.boundaryPlanAwaitingPark.size > 0) &&
         freshBoardEpoch === this.balanceBoardEpoch &&
         this.seatMoveBatchesInFlight === 0 &&
         this.boundaryPlanLifecycleAllowed()
@@ -4445,27 +4600,29 @@ export class TournamentManager extends TournamentManagerEliminations {
         this.preparedBoundaryPlan = {
           epoch: freshBoardEpoch,
           preparedAtMs: freshBoardReadAtMs,
-          liveTableIds: freshTableIds,
+          liveTableIds: step2TableIds,
           tables,
         };
       }
     };
     // A fenced source this fresh plan does not need is handed back now, while
     // its completion hold is still playing (see releaseGapFencesNotIn).
-    if (freshTableIds.length <= 1) {
+    if (step2TableIds.length <= 1) {
       this.releaseGapFencesNotIn(new Set());
       seedBalancedBoardForParkedSources(null);
     }
-    if (freshTableIds.length > 1) {
-      const freshTables = await this.loadBalancerTables(freshTableIds, 'balanceFresh');
-      if (!freshTables) return;
+    if (step2TableIds.length > 1 && step2Tables) {
+      const freshTables = step2Tables;
 
       if (!this.tableBalancer.shouldRebalance(freshTables)) {
         this.releaseGapFencesNotIn(new Set());
         seedBalancedBoardForParkedSources(freshTables);
       }
       if (this.tableBalancer.shouldRebalance(freshTables)) {
-        const moves = this.tableBalancer.calculateMoves(freshTables);
+        const moves = this.tableBalancer.calculateMoves(
+          freshTables,
+          this.gapBalanceSourcePreferences(freshTables)
+        );
         this.releaseGapFencesNotIn(new Set(moves.map((m) => m.fromTableId)));
         if (moves.length === 0) {
           seedBalancedBoardForParkedSources(freshTables);
@@ -4539,6 +4696,7 @@ export class TournamentManager extends TournamentManagerEliminations {
               }
               this.gapBalanceFencedSources.delete(m.fromTableId);
               this.gapBalanceClaimedSources.delete(m.fromTableId);
+              this.finishGapBalancePark(m.fromTableId, 'moved');
             }
             if (!this.eliminationMutationAllowed()) return;
             if (movedCount < safeMoves.length) {
@@ -4604,8 +4762,37 @@ export class TournamentManager extends TournamentManagerEliminations {
   // A successful park request has already claimed this manager's owner.
   // awaitsTournamentMoveClaim() is therefore false for that exact result.
   private readonly gapBalanceClaimedSources = new Map<string, ServerTableEngine>();
+  private readonly gapBalanceParkedAtMs = new Map<string, number>();
   private boundaryBalanceRequested = false;
   private boundaryBalanceAwaitingSweep = false;
+
+  private noteGapBalanceParked(tableId: string): void {
+    if (!this.gapBalanceParkedAtMs.has(tableId)) {
+      this.gapBalanceParkedAtMs.set(tableId, Date.now());
+    }
+  }
+
+  private finishGapBalancePark(tableId: string, outcome: GapBalanceParkOutcome | null): void {
+    const parkedAt = this.gapBalanceParkedAtMs.get(tableId);
+    if (parkedAt === undefined) return;
+    this.gapBalanceParkedAtMs.delete(tableId);
+    if (outcome !== null) recordGapBalanceParkDwell(outcome, Date.now() - parkedAt);
+  }
+
+  public getGapBalanceParkedSummary(nowMs: number = Date.now()): {
+    parked: number;
+    oldestMs: number;
+  } {
+    let parked = 0;
+    let oldestMs = 0;
+    for (const [tableId, parkedAt] of this.gapBalanceParkedAtMs) {
+      if (!this.isParkedGapBalanceSource(tableId)) continue;
+      parked++;
+      const age = Math.max(0, nowMs - parkedAt);
+      if (age > oldestMs) oldestMs = age;
+    }
+    return { parked, oldestMs };
+  }
 
   private fenceGapBalanceSource(tableId: string): void {
     const engine = this.tableEngines.get(tableId);
@@ -4633,6 +4820,7 @@ export class TournamentManager extends TournamentManagerEliminations {
       .catch((error) => {
         this.gapBalanceFencedSources.delete(tableId);
         this.gapBalanceClaimedSources.delete(tableId);
+        this.finishGapBalancePark(tableId, null);
         this.boundaryPlanAwaitingPark.delete(tableId);
         reportError(error, 'Tournament.rebalance_source_hold_failed', {
           tournamentId: this.tournamentId,
@@ -4651,8 +4839,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (engine && this.retainsTournamentBreakSource(tableId, engine)) {
       this.gapBalanceFencedSources.delete(tableId);
       this.gapBalanceClaimedSources.delete(tableId);
+      this.finishGapBalancePark(tableId, null);
       return false;
     }
+    this.noteGapBalanceParked(tableId);
     this.boundaryPlanAwaitingPark.delete(tableId);
     this.boundaryBalanceRequested = true;
     this.drainBoundaryBalance();
@@ -4676,6 +4866,79 @@ export class TournamentManager extends TournamentManagerEliminations {
     return false;
   }
 
+  protected override shouldYieldSweepForParkedBoundaryBalance(): boolean {
+    return (
+      !isMaintenanceFrozen() && (this.boundaryBalanceRequested || this.hasParkedGapBalanceSource())
+    );
+  }
+
+  /**
+   * ═══════════════════════════════════════════════════════════════════════
+   *  A PARKED SOURCE IS MOVED BY THE SWEEP THAT HOLDS THE MANAGER
+   *  (2026-12-01, incident 5dce66d5: fn_ca_hand_gap_watch)
+   * ═══════════════════════════════════════════════════════════════════════
+   *
+   * A fenced source parks at its hand boundary and asks for its move
+   * (claimGapBalanceAtBoundary -> drainBoundaryBalance). The drain never runs
+   * beside a sweep, so while one holds the manager the parked table waited
+   * for that sweep to reach the end of balanceStage before anything moved.
+   * On a big field a sweep is nearly always in flight and long: Midday Free
+   * Buy 0e8805aa (60 tables, a bust about every second) ran sweeps of 5 s and
+   * more, and its bust stage records up to 20 busts at ~1.4 s each. Measured
+   * 19:05-19:45 UTC: 59 of 70 parked sources waited over 1 s for their move,
+   * a mean 4.3 s of it before the move was even planned, up to 12.3 s
+   * (83a0e3ad parked at 19:31:13.75 while 13 busts were recorded, moved at
+   * 19:31:26.8); after_seat_move_unintended_p95_ms reached 10,203 ms while
+   * every other tournament hand stayed at 4-16 ms.
+   *
+   * The sweep already owns the manager, so it is the one place a parked
+   * source can be moved at once without a second planner. At the top of
+   * every stage before balanceStage, and between two busts of one batch, the
+   * sweep makes exactly the move the drain would have made
+   * (balanceParkedGapSources: same board, same planner, same atomic door).
+   * Only already-parked fenced sources are served; a sweep with none pays
+   * one Set walk. The work budget keeps its vote outside the bust batch: an
+   * expired budget leaves the source parked and the sweep yields at its next
+   * stage boundary, where the drain serves it as before.
+   */
+  protected override async serveParkedBoundaryBalanceWithinSweep(): Promise<void> {
+    if (!this.isProcessingEliminations || this.boundaryBalanceInFlight || !this.running) return;
+    if (isMaintenanceFrozen() || !this.hasParkedGapBalanceSource()) return;
+    if (!this.eliminationMutationAllowed()) return;
+    try {
+      await this.balanceParkedGapSources();
+    } catch (error) {
+      reportError(error, 'Tournament.boundary_balance_failed', {
+        tournamentId: this.tournamentId,
+        withinSweep: true,
+      });
+      this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+    }
+    // Served: the drain owed when this sweep settles has nothing left to do.
+    if (!this.hasParkedGapBalanceSource()) this.boundaryBalanceRequested = false;
+  }
+
+  private gapBalanceSourcePreferences(
+    tables: BalancerTable[],
+    knownParked?: ReadonlyMap<string, ServerTableEngine>
+  ): CalculateMovesOptions | undefined {
+    if (this.gapBalanceFencedSources.size === 0 && (!knownParked || knownParked.size === 0)) {
+      return undefined;
+    }
+    const parkedSourceIds = new Set<string>();
+    const fencedSourceIds = new Set<string>();
+    for (const table of tables) {
+      const tableId = table.tableId;
+      if (knownParked?.has(tableId) || this.isParkedGapBalanceSource(tableId)) {
+        parkedSourceIds.add(tableId);
+      } else if (this.gapBalanceFencedSources.has(tableId)) {
+        fencedSourceIds.add(tableId);
+      }
+    }
+    if (parkedSourceIds.size === 0 && fencedSourceIds.size === 0) return undefined;
+    return { parkedSourceIds, fencedSourceIds };
+  }
+
   private collectParkedGapSources(
     target: Map<string, ServerTableEngine> = new Map(),
     allowedTableIds?: ReadonlySet<string>
@@ -4685,6 +4948,7 @@ export class TournamentManager extends TournamentManagerEliminations {
       if (!engine || !this.gameServer.ownsTournamentTableEngine(tableId, engine)) {
         this.gapBalanceFencedSources.delete(tableId);
         this.gapBalanceClaimedSources.delete(tableId);
+        this.finishGapBalancePark(tableId, null);
         continue;
       }
       if (this.gapBalanceClaimedSources.get(tableId) !== engine)
@@ -4694,6 +4958,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         engine.awaitsTournamentMoveClaim?.() === true ||
         this.gapBalanceClaimedSources.get(tableId) === engine
       ) {
+        this.noteGapBalanceParked(tableId);
         target.set(tableId, engine);
         this.boundaryPlanAwaitingPark.delete(tableId);
       }
@@ -4758,6 +5023,30 @@ export class TournamentManager extends TournamentManagerEliminations {
   /** The zero-stack set last seen per table, so one bust reported twice counts once. */
   private readonly lastObservedBustKey = new Map<string, string>();
   private seatMoveBatchesInFlight = 0;
+  private boundaryPlanReprepareHandle: ReturnType<typeof setImmediate> | null = null;
+
+  /**
+   * Coalesce proactive boundary-plan re-preparation onto the next event-loop turn
+   * whenever balanceBoardEpoch advances while a fenced source still sits in its
+   * completion hold. Any synchronous park on the same turn still sees the stale
+   * epoch and reads fresh at the boundary; holds with remaining dwell get a fresh
+   * prepared plan before they park (incident 1e532243 Phase 5).
+   */
+  private scheduleBoundaryPlanReprepare(): void {
+    if (!this.running || this.boundaryPlanAwaitingPark.size === 0) return;
+    if (this.boundaryPlanReprepareHandle !== null) return;
+    this.boundaryPlanReprepareHandle = setImmediate(() => {
+      this.boundaryPlanReprepareHandle = null;
+      if (
+        !this.running ||
+        this.boundaryPlanAwaitingPark.size === 0 ||
+        this.preparedBoundaryPlan?.epoch === this.balanceBoardEpoch
+      ) {
+        return;
+      }
+      this.prepareBoundaryBalancePlan();
+    });
+  }
 
   protected override onManagedHandSettled(
     tableId: string,
@@ -4769,13 +5058,19 @@ export class TournamentManager extends TournamentManagerEliminations {
       .map((player) => player.user_id)
       .sort()
       .join(',');
+    let epochBumped = false;
     if (bustKey === '') this.lastObservedBustKey.delete(tableId);
     else if (this.lastObservedBustKey.get(tableId) !== bustKey) {
       this.lastObservedBustKey.set(tableId, bustKey);
       this.balanceBoardEpoch++;
+      epochBumped = true;
     }
-    if (!this.gapBalanceFencedSources.has(tableId) || this.tableEngines.get(tableId) !== engine)
+    if (!this.gapBalanceFencedSources.has(tableId) || this.tableEngines.get(tableId) !== engine) {
+      if (epochBumped && this.boundaryPlanAwaitingPark.size > 0) {
+        this.scheduleBoundaryPlanReprepare();
+      }
       return;
+    }
     this.boundaryPlanAwaitingPark.add(tableId);
     this.prepareBoundaryBalancePlan();
   }
@@ -4807,7 +5102,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     const preparedAtMs = Date.now();
     const promise = (async () => {
       try {
-        const liveTableIds = await this.liveTournamentTableIdsWithPlayers();
+        const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
         if (liveTableIds === null || epoch !== this.balanceBoardEpoch) return;
         const tables =
           liveTableIds.length > 1
@@ -4848,7 +5143,11 @@ export class TournamentManager extends TournamentManagerEliminations {
         players: t.players.map((p) => ({ ...p })),
         reservedSeats: t.reservedSeats ? [...t.reservedSeats] : t.reservedSeats,
       }));
-      for (const move of this.tableBalancer.calculateMoves(board)) needed.add(move.fromTableId);
+      for (const move of this.tableBalancer.calculateMoves(
+        board,
+        this.gapBalanceSourcePreferences(board)
+      ))
+        needed.add(move.fromTableId);
     }
     this.releaseGapFencesNotIn(needed);
   }
@@ -4926,14 +5225,26 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (inFlight && inFlight.epoch === this.balanceBoardEpoch) await inFlight.promise;
     const plan = this.preparedBoundaryPlan;
     this.preparedBoundaryPlan = null;
-    if (
-      !plan ||
-      plan.epoch !== this.balanceBoardEpoch ||
-      Date.now() - plan.preparedAtMs > TournamentManager.PREPARED_BOUNDARY_PLAN_MAX_AGE_MS
-    )
+    if (!plan) {
+      recordBoundaryPlanOutcome('miss_absent');
       return null;
+    }
+    if (plan.epoch !== this.balanceBoardEpoch) {
+      recordBoundaryPlanOutcome('miss_epoch');
+      return null;
+    }
+    if (Date.now() - plan.preparedAtMs > TournamentManager.PREPARED_BOUNDARY_PLAN_MAX_AGE_MS) {
+      recordBoundaryPlanOutcome('miss_age');
+      return null;
+    }
     // Every parked source must be on the board the plan read.
-    for (const tableId of parked.keys()) if (!plan.liveTableIds.includes(tableId)) return null;
+    for (const tableId of parked.keys()) {
+      if (!plan.liveTableIds.includes(tableId)) {
+        recordBoundaryPlanOutcome('miss_source_missing');
+        return null;
+      }
+    }
+    recordBoundaryPlanOutcome('hit');
     return {
       liveTableIds: [...plan.liveTableIds],
       tables:
@@ -5011,26 +5322,36 @@ export class TournamentManager extends TournamentManagerEliminations {
           // the scheduler gap must not immediately reacquire the manager.
           this.boundaryBalanceAwaitingSweep = true;
           if (this.running) this.requestEliminationSweep('boundary_balance_settled');
+        } else if (this.running && this.boundaryPlanAwaitingPark.size > 0) {
+          // Twin of onEliminationSweepSettled: a fenced source that settled its
+          // hand while this boundary drain held boundaryBalanceInFlight skipped
+          // preparation. Prepare its board now while it is still in its hold.
+          this.prepareBoundaryBalancePlan();
         }
       }
     })();
   }
 
   private async balanceParkedGapSources(): Promise<void> {
+    return runWithEventDbPriority('high', () => this.balanceParkedGapSourcesHighPriority());
+  }
+
+  private async balanceParkedGapSourcesHighPriority(): Promise<void> {
     const parked = this.collectParkedGapSources();
     if (parked.size === 0) return;
 
     // Give a parked source back to the dealer unless a break owns it.
-    const release = (tableId: string): void => {
+    const release = (tableId: string, outcome: GapBalanceParkOutcome = 'released'): void => {
       this.boundaryPlanAwaitingPark.delete(tableId);
       this.gapBalanceFencedSources.delete(tableId);
       this.gapBalanceClaimedSources.delete(tableId);
+      this.finishGapBalancePark(tableId, outcome);
       const engine = parked.get(tableId);
       if (engine && !this.retainsTournamentBreakSource(tableId, engine))
         engine.releaseTournamentMovePause(this.tournamentMoveBoundaryOwner);
     };
-    const releaseAll = (): void => {
-      for (const tableId of parked.keys()) release(tableId);
+    const releaseAll = (outcome: GapBalanceParkOutcome = 'released'): void => {
+      for (const tableId of parked.keys()) release(tableId, outcome);
     };
 
     // Recheck after every awaited read/probe: a break, freeze or lifecycle
@@ -5052,7 +5373,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         this.requestEliminationSweep('tournament_move_parked');
         return;
       }
-      releaseAll();
+      releaseAll('deferred');
       if (this.running)
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
     };
@@ -5071,7 +5392,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (prepared) {
       ({ liveTableIds, tables } = prepared);
     } else {
-      liveTableIds = await this.liveTournamentTableIdsWithPlayers();
+      liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
       if (!balanceAllowed()) {
         defer();
         return;
@@ -5111,7 +5432,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     const liveTableSet = new Set(liveTableIds);
     this.collectParkedGapSources(parked, liveTableSet);
 
-    const moves = this.tableBalancer.calculateMoves(tables);
+    const moves = this.tableBalancer.calculateMoves(
+      tables,
+      this.gapBalanceSourcePreferences(tables, parked)
+    );
     this.releaseGapFencesNotIn(new Set(moves.map((m) => m.fromTableId)));
     const ready: MoveInstruction[] = [];
     // Sources the plan still needs that cannot move at this instant.
@@ -5180,6 +5504,7 @@ export class TournamentManager extends TournamentManagerEliminations {
         if (!unknown && !this.retainsTournamentBreakSource(tableId, engine)) {
           this.gapBalanceFencedSources.delete(tableId);
           this.gapBalanceClaimedSources.delete(tableId);
+          this.finishGapBalancePark(tableId, 'moved');
           engine.releaseTournamentMovePause(this.tournamentMoveBoundaryOwner);
         }
       }
@@ -5227,40 +5552,46 @@ export class TournamentManager extends TournamentManagerEliminations {
     const lifecycle = this.captureLifecycleToken();
     const current = () => this.lifecycleIsCurrent(lifecycle) && !isMaintenanceFrozen();
     if (!(await this.redrivePendingTournamentSeatMoveOutcomes()) || !current()) return 0;
-    const { rows: tableRows, complete: tablesComplete } = await fetchAllRows(
-      (cursor, limit) => {
-        let query = supabase
-          .from('tables')
-          .select('id, status, is_deleted, max_players')
-          .eq('tournament_id', this.tournamentId)
-          .order('id', { ascending: true })
-          .limit(limit);
-        if (cursor) query = query.gt('id', cursor);
-        return query;
-      },
-      { label: 'Tournament.orphan_tables', pageAttempts: 1, shouldContinue: current }
-    );
-    if (!tablesComplete || tableRows.length === 0) return 0;
-
-    // The tournament relationship bounds the filter without a giant IN URL.
-    // Every live chair is needed before deciding occupancy or source ambiguity.
-    const { rows: seatRows, complete: seatsComplete } = await fetchAllRows(
-      (cursor, limit) => {
-        let query = supabase
-          .from('table_seats')
-          .select(
-            'id, table_id, user_id, seat_number, stack, tables!table_seats_table_id_fkey!inner(tournament_id)'
-          )
-          .eq('tables.tournament_id', this.tournamentId)
-          .is('left_at', null)
-          .order('id', { ascending: true })
-          .limit(limit);
-        if (cursor) query = query.gt('id', cursor);
-        return query;
-      },
-      { label: 'Tournament.orphan_seats', pageAttempts: 1, shouldContinue: current }
-    );
-    if (!seatsComplete) return 0;
+    // Both queries filter directly by this tournament_id and are independent;
+    // run them in parallel to avoid doubling sweep wall-clock latency
+    // (incident 1e532243).
+    const [
+      { rows: tableRows, complete: tablesComplete },
+      { rows: seatRows, complete: seatsComplete },
+    ] = await Promise.all([
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('tables')
+            .select('id, status, is_deleted, max_players')
+            .eq('tournament_id', this.tournamentId)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.orphan_tables', pageAttempts: 1, shouldContinue: current }
+      ),
+      // The tournament relationship bounds the filter without a giant IN URL.
+      // Every live chair is needed before deciding occupancy or source ambiguity.
+      fetchAllRows(
+        (cursor, limit) => {
+          let query = supabase
+            .from('table_seats')
+            .select(
+              'id, table_id, user_id, seat_number, stack, tables!table_seats_table_id_fkey!inner(tournament_id)'
+            )
+            .eq('tables.tournament_id', this.tournamentId)
+            .is('left_at', null)
+            .order('id', { ascending: true })
+            .limit(limit);
+          if (cursor) query = query.gt('id', cursor);
+          return query;
+        },
+        { label: 'Tournament.orphan_seats', pageAttempts: 1, shouldContinue: current }
+      ),
+    ]);
+    if (!tablesComplete || tableRows.length === 0 || !seatsComplete) return 0;
 
     const moves = planOrphanReseats(tableRows as OrphanTableRow[], seatRows as OrphanSeatRow[]);
 
@@ -5309,6 +5640,9 @@ export class TournamentManager extends TournamentManagerEliminations {
     ).finally(() => {
       this.seatMoveBatchesInFlight--;
       this.balanceBoardEpoch++;
+      if (this.boundaryPlanAwaitingPark.size > 0) {
+        this.scheduleBoundaryPlanReprepare();
+      }
     });
   }
 
@@ -5324,19 +5658,22 @@ export class TournamentManager extends TournamentManagerEliminations {
    *
    * Keeps the planned chair when it is still free; otherwise picks a free
    * chair by the same blind-position rule the planner uses. Returns null only
-   * when the read shows the destination full, and the caller waits for the
-   * next balance pass. A read that fails keeps the planned chair: the
+   * when the read shows the destination full or held by a pending break
+   * (2026-11-27), and the caller waits for the next balance pass. A read that fails keeps the planned chair: the
    * database door stays the authority and refuses a taken chair cleanly.
    */
-  private async chairFreeAtTheDoor(move: MoveInstruction): Promise<number | null> {
-    let tables: BalancerTable[] | null = null;
-    try {
-      tables = await this.loadBalancerTables([move.toTableId], 'moveChairAtTheDoor');
-    } catch {
-      tables = null;
-    }
-    const table = tables?.find((t) => t.tableId === move.toTableId);
-    if (!table) return move.toSeat;
+  private pickDoorChairFromTables(
+    move: MoveInstruction,
+    tables: BalancerTable[] | null
+  ): number | null {
+    // A failed read keeps the planned chair; the door decides.
+    if (!tables) return move.toSeat;
+    // A complete read without the destination means a pending break holds it
+    // (loadBalancerTables leaves out every table a break is moving players
+    // to). Its chairs are promised to that break's members, so this move
+    // waits for the next pass instead of taking one of them.
+    const table = tables.find((t) => t.tableId === move.toTableId);
+    if (!table) return null;
     const taken = new Set<number>([
       ...table.players.map((p) => p.seat),
       ...(table.reservedSeats ?? []),
@@ -5346,6 +5683,18 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     const choice = chooseOpenSeat(table, { sourceHops: move.sourceHops ?? null });
     return choice.seat >= 1 ? choice.seat : null;
+  }
+
+  private async chairFreeAtTheDoor(move: MoveInstruction): Promise<number | null> {
+    return runWithEventDbPriority('high', async () => {
+      let tables: BalancerTable[] | null = null;
+      try {
+        tables = await this.loadBalancerTables([move.toTableId], 'moveChairAtTheDoor');
+      } catch {
+        tables = null;
+      }
+      return this.pickDoorChairFromTables(move, tables);
+    });
   }
 
   private async executePlayerMovesOwned(moves: MoveInstruction[]): Promise<number> {
@@ -5386,21 +5735,32 @@ export class TournamentManager extends TournamentManagerEliminations {
       if (!this.eliminationMutationAllowed()) break;
       const boundary = await this.claimTournamentMoveBoundary(plan.move, plan.sourceMode);
       if (!boundary) continue;
+      let sourceMoved = false;
       try {
-        for (const move of batch) {
-          if (move.fromTableId !== sourceTableId) continue;
-          if (!this.eliminationMutationAllowed() || refusedSources.has(sourceTableId)) break;
-          // The chair is chosen at the door, not at planning time (2026-11-25).
-          // Late registrants and other movers fill the same destination
-          // between the snapshot and this request; a chair taken meanwhile
-          // is replaced by one that is free now. One definite "occupied"
-          // refusal (a clean rollback) gets one fresh read and a new request.
-          let chair = await this.chairFreeAtTheDoor(move);
-          if (chair === null) {
-            refusedSources.add(sourceTableId);
-            this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
-            break;
-          }
+        const sourceMoves = batch.filter((move) => move.fromTableId === sourceTableId);
+        // When a parked source sheds players to 2+ distinct destination tables,
+        // read every distinct destination's door chairs in ONE high-priority
+        // moveChairAtTheDoor batch instead of paying N serial door reads while
+        // the source stays frozen between hands. Same-destination repeats and
+        // lost-chair retries still read fresh via chairFreeAtTheDoor.
+        const uniqueDestIds = [...new Set(sourceMoves.map((move) => move.toTableId))];
+        let prefetchedDoorTables: BalancerTable[] | null | undefined = undefined;
+        if (sourceMoves.length > 1 && uniqueDestIds.length > 1) {
+          prefetchedDoorTables = await runWithEventDbPriority('high', async () => {
+            try {
+              return await this.loadBalancerTables(uniqueDestIds, 'moveChairAtTheDoor');
+            } catch {
+              return null;
+            }
+          });
+        }
+        const consumedPrefetchedDest = new Set<string>();
+        const executeMoveForSource = async (
+          move: MoveInstruction,
+          initialChair: number,
+          boundary: ClaimedTournamentMoveBoundary
+        ): Promise<void> => {
+          let chair = initialChair;
           let lostTheChair = false;
           for (let doorAttempt = 0; doorAttempt < 2; doorAttempt++) {
             const requestId = randomUUID();
@@ -5416,6 +5776,7 @@ export class TournamentManager extends TournamentManagerEliminations {
             try {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
+              sourceMoved = true;
               // The destination may be waiting below its deal minimum on a
               // backed-off roster read; it looks now rather than in a minute.
               this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();
@@ -5461,6 +5822,89 @@ export class TournamentManager extends TournamentManagerEliminations {
               break;
             }
           }
+        };
+
+        // Partition sourceMoves into distinct-destination waves (incident 1e532243 Phase 5).
+        // Moves to distinct destinations execute in parallel under ONE source-boundary
+        // barrier, while repeated moves to the same destination stay strictly serialized
+        // across waves so each reads fresh chairs after the prior move commits.
+        const distinctDestWaves: MoveInstruction[][] = [];
+        for (const move of sourceMoves) {
+          let placed = false;
+          for (const wave of distinctDestWaves) {
+            if (!wave.some((existing) => existing.toTableId === move.toTableId)) {
+              wave.push(move);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) distinctDestWaves.push([move]);
+        }
+
+        for (const wave of distinctDestWaves) {
+          if (
+            !this.eliminationMutationAllowed() ||
+            refusedSources.has(sourceTableId) ||
+            retainedUnknownSources.has(sourceTableId)
+          )
+            break;
+          // The chair is chosen at the door, not at planning time (2026-11-25).
+          // Late registrants and other movers fill the same destination
+          // between the snapshot and this request; a chair taken meanwhile
+          // is replaced by one that is free now. One definite "occupied"
+          // refusal (a clean rollback) gets one fresh read and a new request.
+          const resolvedChairs = await Promise.all(
+            wave.map(async (move) => {
+              if (
+                prefetchedDoorTables !== undefined &&
+                !consumedPrefetchedDest.has(move.toTableId)
+              ) {
+                consumedPrefetchedDest.add(move.toTableId);
+                return { move, chair: this.pickDoorChairFromTables(move, prefetchedDoorTables) };
+              }
+              return { move, chair: await this.chairFreeAtTheDoor(move) };
+            })
+          );
+          if (!this.eliminationMutationAllowed()) break;
+
+          const readyWave: Array<{ move: MoveInstruction; chair: number }> = [];
+          for (const entry of resolvedChairs) {
+            if (entry.chair === null) {
+              refusedSources.add(sourceTableId);
+              this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+              break;
+            }
+            readyWave.push({ move: entry.move, chair: entry.chair });
+          }
+
+          if (readyWave.length === 1) {
+            await executeMoveForSource(readyWave[0].move, readyWave[0].chair, boundary);
+          } else if (readyWave.length > 1) {
+            if (
+              boundary.engine &&
+              !boundary.mixedTransferId &&
+              typeof boundary.engine.executeTournamentMoveAtBoundary === 'function'
+            ) {
+              await boundary.engine.executeTournamentMoveAtBoundary(
+                this.tournamentMoveBoundaryOwner,
+                async () => {
+                  const waveBoundary: ClaimedTournamentMoveBoundary = {
+                    ...boundary,
+                    boundaryGuardEntered: true,
+                  };
+                  await Promise.all(
+                    readyWave.map(({ move, chair }) =>
+                      executeMoveForSource(move, chair, waveBoundary)
+                    )
+                  );
+                }
+              );
+            } else {
+              await Promise.all(
+                readyWave.map(({ move, chair }) => executeMoveForSource(move, chair, boundary))
+              );
+            }
+          }
           if (refusedSources.has(sourceTableId) || retainedUnknownSources.has(sourceTableId)) break;
         }
       } finally {
@@ -5469,6 +5913,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           !retainedUnknownSources.has(sourceTableId) &&
           !this.retainsTournamentBreakSource(sourceTableId, boundary.engine)
         ) {
+          this.finishGapBalancePark(sourceTableId, sourceMoved ? 'moved' : 'released');
           boundary.engine.releaseTournamentMovePause(this.tournamentMoveBoundaryOwner);
         }
       }
@@ -5901,7 +6346,10 @@ export class TournamentManager extends TournamentManagerEliminations {
     // Calculate optimal moves to balance all tables
     let rebalanceComplete = true;
     if (this.tableBalancer.shouldRebalance(allTables)) {
-      const moves = this.tableBalancer.calculateMoves(allTables);
+      const moves = this.tableBalancer.calculateMoves(
+        allTables,
+        this.gapBalanceSourcePreferences(allTables)
+      );
       if (moves.length > 0) {
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] Post-expansion rebalance: ${moves.length} player moves`

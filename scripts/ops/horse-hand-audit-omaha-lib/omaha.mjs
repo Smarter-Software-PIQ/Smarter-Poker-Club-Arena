@@ -295,6 +295,176 @@ export function isNutsExact(hole, board) {
         if (eval5(deck[i], deck[j], board[t[0]], board[t[1]], board[t[2]]) > v) return false;
   return true;
 }
+/**
+ * Bigger full houses an opponent's two cards could make over the hero's full house (0 when the hero holds no full
+ * house, or quads / a straight flush). A port of the engine's omahaBoatsAbove (server/src/engine/HorseEval.ts): every
+ * two-RANK holding still physically available against every three-card board subset; quads are NOT counted (the
+ * engine's decision on record: a top full house beaten only by quads stays nut class).
+ */
+export function boatsAbove(hole, board) {
+  if (!hole || hole.length < 2 || !board || board.length < 3) return 0;
+  const strength = (ranks) => {
+    const n = new Map();
+    for (const r of ranks) n.set(r, (n.get(r) || 0) + 1);
+    let four = 0,
+      three = 0,
+      two = 0,
+      kicker = 0;
+    for (const [r, k] of n) {
+      if (k === 4) four = r;
+      else if (k === 3) three = Math.max(three, r);
+      else if (k === 2) two = Math.max(two, r);
+      else kicker = Math.max(kicker, r);
+    }
+    if (four) return 2_000_000 + four * 100 + kicker;
+    if (three && two) return 1_000_000 + three * 100 + two;
+    return 0;
+  };
+  const R = (c) => (c >> 2) + 2;
+  const br = board.map(R);
+  const bt = TRIPLES[board.length].map((t) => [br[t[0]], br[t[1]], br[t[2]]]);
+  const best = (a, b) => {
+    let top = 0;
+    for (const t of bt) top = Math.max(top, strength([a, b, ...t]));
+    return top;
+  };
+  const hr = hole.map(R);
+  let hero = 0;
+  for (let i = 0; i < hr.length; i++)
+    for (let j = i + 1; j < hr.length; j++) hero = Math.max(hero, best(hr[i], hr[j]));
+  if (hero < 1_000_000 || hero >= 2_000_000) return 0;
+  const seen = new Map();
+  for (const r of hr.concat(br)) seen.set(r, (seen.get(r) || 0) + 1);
+  const live = (r) => 4 - (seen.get(r) || 0);
+  let boats = 0;
+  for (let a = 2; a <= 14; a++)
+    for (let b = a; b <= 14; b++) {
+      if (a === b ? live(a) < 2 : live(a) < 1 || live(b) < 1) continue;
+      const opp = best(a, b);
+      if (opp > hero && opp < 2_000_000) boats++;
+    }
+  return boats;
+}
+/**
+ * The engine's nut class on a flop, turn or river board (omahaNutClassNow, HorseOmahaMadeHandDefense.ts, and
+ * omahaRiverRaiseLicense, HorseOmahaRiverNutRaise.ts), so the audit's owner-rule check "a hand that is not nut
+ * class never raises the turn or river" asks the engine's own question:
+ *   'nuts'      - the exact nuts (isNutsExact), or
+ *   'effective' - a full house or better no bigger full house beats (quads over it do not count); the nut flush
+ *                 on an unpaired board; the nut straight on an unpaired board with no possible flush;
+ *   null        - neither.
+ * The engine also removes the Horse's known dead cards (cards folded face up) from the exact-nuts count; the audit
+ * has none, so it can only be stricter there, never looser.
+ */
+export function nutClass(hole, board) {
+  if (!board || board.length < 3) return null;
+  if (isNutsExact(hole, board)) return 'nuts';
+  const sc = omaha(hole, board);
+  const cat = category(sc);
+  const paired = new Set(board.map((c) => c >> 2)).size < board.length;
+  if (cat >= 6) return boatsAbove(hole, board) === 0 ? 'effective' : null;
+  const suitN = [0, 0, 0, 0];
+  for (const c of board) suitN[c & 3]++;
+  if (cat === 5) {
+    if (paired) return null;
+    for (let suit = 0; suit < 4; suit++) {
+      if (suitN[suit] < 3) continue;
+      const mine = hole.filter((c) => (c & 3) === suit).map((c) => c >> 2);
+      if (mine.length < 2) continue;
+      const top = Math.max(...mine);
+      const seen = new Set([...board.filter((c) => (c & 3) === suit).map((c) => c >> 2), ...mine]);
+      for (let r = top + 1; r <= 12; r++) if (!seen.has(r)) return null;
+      return 'effective';
+    }
+    return null;
+  }
+  if (cat === 4) {
+    if (paired || suitN.some((n) => n >= 3)) return null;
+    const heroTop = (sc & (SH - 1)) + 2; // 5 (the wheel) .. 14
+    const ranks = new Set(board.map((c) => (c >> 2) + 2));
+    for (let top = 14; top >= 5; top--) {
+      let on = 0;
+      for (let k = 0; k < 5; k++) if (ranks.has(top - k === 1 ? 14 : top - k)) on++;
+      if (on >= 3) return top <= heroTop ? 'effective' : null;
+    }
+    return 'effective';
+  }
+  return null;
+}
+/**
+ * The engine's ONE definition of the combo draw that may raise in position (comboDrawForRaise is a port of
+ * omahaComboDrawForRaise, HorseOmahaBigDrawAggression.ts; owner 2026-11-15 12:30 "only in position when its combo
+ * draws"): on a flop or turn board, a hand below two pair with five or more next cards that make a flush, together
+ * with eight or more straight outs counted by rank under the two-card rule (omahaStraightOutRanks,
+ * HorseOmahaCardImpact.ts; a card that also completes the flush counts). The engine keeps a turn raise with it in
+ * position (omahaTurnComboDrawRaisePermitted), so the audit's owner-rule check must too.
+ */
+export function straightOutRanks(holeMask, boardMask) {
+  const made = (bm) => {
+    for (let top = 14; top >= 5; top--) {
+      let w = 0;
+      for (let k = 0; k < 5; k++) w |= 1 << (top - k === 1 ? 1 : top - k);
+      const missing = w & ~bm;
+      let m = 0;
+      for (let b = missing; b; b &= b - 1) m++;
+      if (m > 2 || (missing & ~holeMask) !== 0) continue;
+      let h = 0;
+      for (let b = holeMask & w; b; b &= b - 1) h++;
+      if (h >= 2) return true;
+    }
+    return false;
+  };
+  const out = [];
+  if (made(boardMask)) return out;
+  for (let r = 2; r <= 14; r++) {
+    const bit = (1 << r) | (r === 14 ? 2 : 0);
+    if (boardMask & (1 << r)) continue;
+    if (made(boardMask | bit)) out.push(r);
+  }
+  return out;
+}
+/** rank mask: bit r = rank value r (2..14), the ace also bit 1 */
+export function rankMask(cards) {
+  let m = 0;
+  for (const c of cards) {
+    const v = (c >> 2) + 2;
+    m |= 1 << v;
+    if (v === 14) m |= 2;
+  }
+  return m;
+}
+export function comboDrawForRaise(hole, board) {
+  if (board.length !== 3 && board.length !== 4) return false;
+  // engine catOf >= 3 (its scale starts at 1) = two pair or better; this evaluator's scale starts at 0
+  if (category(omaha(hole, board)) >= 2) return false;
+  const deck = deckWithout([...hole, ...board]);
+  let flushOuts = 0;
+  for (const c of deck) if (category(omaha(hole, [...board, c])) === 5) flushOuts++;
+  if (flushOuts < 5) return false;
+  const ranks = new Set(straightOutRanks(rankMask(hole), rankMask(board)));
+  let straight = 0;
+  for (const c of deck) if (ranks.has((c >> 2) + 2)) straight++;
+  return straight >= 8;
+}
+/**
+ * The engine's draw for the owner rule "draws are never raised out of position" (drawForRaiseBar is a port of the
+ * draw test in omahaDrawRaiseBar, HorseOmahaBigDrawAggression.ts): on a flop or turn board, a hand below two pair
+ * with five or more next cards that make a flush, or eight or more next cards that make a straight (drawOuts: a card
+ * that makes a flush counts as a flush out, not a straight out). One pair with a 4-out gutshot is a made hand, not a
+ * draw (lead ruling 2026-11-27 on hand 8332e6c2).
+ */
+export function drawForRaiseBar(hole, board) {
+  if (board.length !== 3 && board.length !== 4) return false;
+  if (category(omaha(hole, board)) >= 2) return false;
+  let flushOuts = 0;
+  let straightOuts = 0;
+  for (const c of deckWithout([...hole, ...board])) {
+    const k = category(omaha(hole, [...board, c]));
+    if (k === 5) flushOuts++;
+    else if (k === 4) straightOuts++;
+  }
+  return flushOuts >= 5 || straightOuts >= 8;
+}
 /** cards that improve the hand to a straight or better on the next card (outs), for "draw" typing */
 export function outsToStraightPlus(hole, board) {
   if (board.length >= 5) return 0;

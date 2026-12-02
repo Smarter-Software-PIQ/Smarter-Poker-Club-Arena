@@ -1,6 +1,6 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- *  CLUB RULES PAGE — Custom Club Guidelines
+ *  CLUB RULES PAGE - Custom Club Guidelines
  * ═══════════════════════════════════════════════════════════════════════════════
  * Admin-editable club rules that members see. Stored in club_settings.
  */
@@ -17,11 +17,13 @@ import { sanitizeInput } from '../utils/sanitizeInput';
 import { resolveClubUUID, resolveClubUUIDStrict } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { holdUnsavedWork } from '../lib/navigationGuard';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaState } from '../components/ops/ArenaOps';
+import '../components/lobby/ArenaWorkspace.css';
+import '../components/ops/ArenaOps.css';
 import './ClubRulesPage.css';
-import PageSkeleton from '../components/common/PageSkeleton';
-import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import { reportError } from '../utils/errorReporter';
-import { SpadeConsole } from '../components/console/SpadeConsole';
 
 const rulesLineAnimationStyle = (index: number) => ({
   opacity: 0,
@@ -34,9 +36,11 @@ export default function ClubRulesPage() {
   const { user } = useAuthUser();
   const toast = useToast();
 
-  // Re-fetch rules when user tabs back (covers WS disconnect gap)
+  // Re-fetch rules when user tabs back (covers WS disconnect gap; never wipes an open edit draft)
   useVisibilityRefresh(() => {
-    if (clubId && user?.id) loadRules();
+    if (clubId && user?.id && !isEditingRef.current) {
+      void loadRules(undefined, { silent: true });
+    }
   });
 
   const [rules, setRules] = useState('');
@@ -49,10 +53,17 @@ export default function ClubRulesPage() {
   const [userRole, setUserRole] = useState<ClubRole>('player');
   const [loadError, setLoadError] = useState(false);
   const loadingRef = useRef(false);
+  const resolvedClubIdRef = useRef<string | null>(null);
   const scopeKey = `${clubId || ''}:${user?.id || ''}`;
   const activeScopeRef = useRef(scopeKey);
   activeScopeRef.current = scopeKey;
   const requestVersionRef = useRef(0);
+
+  useEffect(() => (isEditing ? holdUnsavedWork() : undefined), [isEditing]);
+
+  useEffect(() => {
+    resolvedClubIdRef.current = null;
+  }, [clubId]);
 
   // ── CRITICAL: Reset per-club state when navigating between clubs ──
   useEffect(() => {
@@ -89,40 +100,15 @@ export default function ClubRulesPage() {
   useEffect(() => {
     if (!clubId) return;
     let isMounted = true;
-    let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
-    const channelKey = `club-rules-${clubId}`;
-    const setup = async () => {
+    // public.clubs is excluded from supabase_realtime (20260919141903); cross-page
+    // updates arrive through CLUB_UPDATED on MasterBus and visibility refresh.
+    const resolveForFilter = async () => {
       const resolvedId = await resolveClubUUID(clubId);
-      if (!isMounted) return;
-      const channel = masterBus.getOrCreateChannel(channelKey);
-      acquiredChannel = channel;
-      channel
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'clubs', filter: `id=eq.${resolvedId}` },
-          () => {
-            if (isMounted && !isEditingRef.current) loadRules(() => isMounted);
-          }
-        )
-        .subscribe((status: string, err?: Error) => {
-          if (status === 'CHANNEL_ERROR') {
-            if (err) reportError(err?.message || err, 'ClubRulesPage._Realtime_channel_error');
-          }
-          if (status === 'TIMED_OUT') {
-            console.warn('[ClubRulesPage] Realtime channel timed out');
-          }
-        });
+      if (isMounted && resolvedId) resolvedClubIdRef.current = resolvedId;
     };
-    masterBus.registerChannelFactory?.(channelKey, () => {
-      if (isMounted) void setup();
-    });
-    setup().catch((e) => console.warn('[ClubRulesPage] Realtime setup failed:', e));
+    void resolveForFilter();
     return () => {
       isMounted = false;
-      masterBus.removeChannelFactory?.(channelKey);
-      if (acquiredChannel) {
-        masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
-      }
     };
   }, [clubId, user?.id]);
 
@@ -131,8 +117,19 @@ export default function ClubRulesPage() {
     let isMounted = true;
     const unsub = masterBus.subscribeDebounced(
       'CLUB_UPDATED',
-      () => {
-        if (isMounted && clubId && user?.id && !isEditing) loadRules(() => isMounted);
+      (event) => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        const eventClub = event?.payload?.clubId;
+        if (
+          eventClub &&
+          eventClub !== clubId &&
+          (!resolvedClubIdRef.current || eventClub !== resolvedClubIdRef.current)
+        ) {
+          return;
+        }
+        if (isMounted && clubId && user?.id && !isEditingRef.current) {
+          void loadRules(() => isMounted, { silent: true });
+        }
       },
       1000
     );
@@ -140,20 +137,23 @@ export default function ClubRulesPage() {
       isMounted = false;
       unsub();
     };
-  }, [clubId, user?.id, isEditing]);
+  }, [clubId, user?.id]);
 
-  const loadRules = async (getIsMounted?: () => boolean) => {
+  const loadRules = async (getIsMounted?: () => boolean, options?: { silent?: boolean }) => {
     if (activeScopeRef.current !== scopeKey || (getIsMounted && !getIsMounted())) return;
     if (loadingRef.current) return;
     loadingRef.current = true;
+    const isSilent = options?.silent === true;
     const requestScope = scopeKey;
     const requestId = ++requestVersionRef.current;
     const isCurrent = () =>
       activeScopeRef.current === requestScope &&
       requestVersionRef.current === requestId &&
       (!getIsMounted || getIsMounted());
-    setLoadError(false);
-    setLoading(true);
+    if (!isSilent) {
+      setLoadError(false);
+      setLoading(true);
+    }
     try {
       // SWR: show cached rules instantly
       const swrKey = `rules_cache_${user?.id || 'signed-out'}_${clubId}`;
@@ -235,8 +235,10 @@ export default function ClubRulesPage() {
     } catch (err) {
       if (!isCurrent()) return;
       reportError(err, 'ClubRulesPage.Failed_to_load_rules');
-      setLoadError(true);
-      toast.error('Failed to load rules');
+      if (!isSilent) {
+        setLoadError(true);
+        toast.error('Failed to load rules');
+      }
     } finally {
       if (requestVersionRef.current === requestId) loadingRef.current = false;
       if (isCurrent()) setLoading(false);
@@ -299,7 +301,7 @@ export default function ClubRulesPage() {
       setEditValue(storedText);
       setIsEditing(false);
       toast.success('Club Rules Updated');
-      masterBus.emit('CLUB_UPDATED', { clubId });
+      masterBus.emit('CLUB_UPDATED', { clubId: resolvedForSave });
     } catch (err) {
       if (!isCurrent()) return;
       reportError(err, 'ClubRulesPage.Failed_to_save_rules');
@@ -309,84 +311,47 @@ export default function ClubRulesPage() {
     }
   };
 
-  /* THE CONSOLE (2026-09-04). The rules sat in a rounded navy card under a
-     plain "Club Rules" heading with a rounded blue Edit button - the same
-     generic sheet every other page had. It is now the spade console - the
-     master every Omaha card is drawn from, cut into head, rails and foot:
-     the club's name and CLUB RULES engraved in the header well, each rule
-     printed on the glass with a lit blue numeral, and for staff the plates
-     painted into the foot (COPY on steel, EDIT RULES on the blue glass;
-     CANCEL / SAVE RULES while editing). Members see the closing foot only.
-     Same data, same handlers, same guards (the fn_set_club_rules save path
-     above is untouched). */
+  /* THE CONSOLE, NOW #SMARTERDESIGN (Dan 2026-11-27). The rules sat on the
+     painted spade console; they now sit in the arena workspace every Club
+     Operations page wears: the chrome mast with the club's name, one thin
+     chrome case, each rule a chrome ledger line with a lit blue numeral, and
+     for staff the keys as one chrome switch (Copy and Edit Rules; Cancel and
+     Save Rules while editing). Same data, same handlers, same guards (the
+     fn_set_club_rules save path above is untouched). */
   const ruleLines = rules.split('\n');
   let ruleNumber = 0;
-  const staffPlates =
-    isAdmin && !loading && !loadError
-      ? isEditing
-        ? {
-            secondary: {
-              label: 'Cancel',
-              className: 'rules-cancel',
-              onClick: () => setIsEditing(false),
-              disabled: saving,
-            },
-            primary: {
-              label: saving ? 'Saving' : 'Save Rules',
-              ink: 'white' as const,
-              className: 'rules-save',
-              onClick: () => void handleSave(),
-              disabled: saving,
-            },
-          }
-        : {
-            secondary: {
-              label: 'Copy',
-              className: 'rules-copy',
-              disabled: !rules,
-              onClick: () => {
-                void writeClipboard(rules).then(
-                  () => toast.success('Rules Copied'),
-                  () => toast.error('Could Not Copy')
-                );
-              },
-            },
-            primary: {
-              label: rules ? 'Edit Rules' : 'Add Rules',
-              ink: 'white' as const,
-              className: 'edit-btn',
-              onClick: () => {
-                setEditValue(rules);
-                setIsEditing(true);
-              },
-            },
-          }
-      : undefined;
+  const showStaffKeys = isAdmin && !loading && !loadError;
 
   return (
-    <StandardContentLayout className="club-rules-page">
-      <SpadeConsole
-        className="club-rules-console"
-        aria-busy={loading || saving || undefined}
-        eyebrow={clubName || 'Club'}
+    <section className="club-rules-page arena-workspace" aria-busy={loading || saving || undefined}>
+      <ArenaWorkspaceHeader
+        area="control"
         title="Club Rules"
-        pill={loadError ? 'Offline' : isAdmin ? 'Staff' : undefined}
-        pillInk={loadError ? 'red' : 'blue'}
-        plates={staffPlates}
-        foot={staffPlates ? 'plates' : 'foot'}
-      >
+        context={clubName || undefined}
+        summary="Read The Rules And Guidelines This Club Asks Every Member To Follow."
+      />
+      <section className="arena-case arena-ops-case club-rules-case" aria-label="Club Rules">
+        <h2 className="arena-section-title">
+          Club Rules
+          {(loadError || isAdmin) && (
+            <small className="club-rules-pill" data-offline={loadError || undefined}>
+              {loadError ? 'Offline' : 'Staff'}
+            </small>
+          )}
+        </h2>
         {loading ? (
-          <div className="loading-state">
-            <PageSkeleton variant="settings" />
-          </div>
+          <ArenaState tone="loading" title="Loading Club Rules" />
         ) : loadError ? (
-          <div className="rules-empty">
-            <span className="sc-label sc-ink--red">Could Not Load</span>
-            <p className="sc-copy sc-copy--center">Failed To Load Club Rules.</p>
-            <button type="button" className="rules-retry sc-ink--blue" onClick={() => loadRules()}>
-              Retry
-            </button>
-          </div>
+          <ArenaState
+            tone="error"
+            title="Could Not Load"
+            message="Failed To Load Club Rules."
+            actions={
+              <button type="button" className="rules-retry" onClick={() => loadRules()}>
+                Retry
+              </button>
+            }
+          />
         ) : isEditing ? (
           <div className="rules-editor">
             <textarea
@@ -394,7 +359,7 @@ export default function ClubRulesPage() {
               onChange={(e) => setEditValue(e.target.value)}
               placeholder="Enter Your Club Rules And Guidelines Here...&#10;&#10;Example:&#10;1. Be Respectful To All Players&#10;2. No Slow-Rolling&#10;3. Minimum Buy-In Is 50 BB&#10;4. Seat Changes Allowed Between Hands&#10;5. No External Software Allowed"
               rows={14}
-              className="rules-textarea"
+              className="rules-textarea arena-ops-well"
               aria-label="Club Rules"
             />
           </div>
@@ -412,8 +377,12 @@ export default function ClubRulesPage() {
                   if (m) ruleNumber = Number(m[1]);
                   const body = m ? m[2] : trimmed;
                   return (
-                    <li key={i} className="rules-line" style={rulesLineAnimationStyle(i)}>
-                      <span className="rules-line__number sc-ink--blue" aria-hidden="true">
+                    <li
+                      key={i}
+                      className="rules-line arena-ledger-row"
+                      style={rulesLineAnimationStyle(i)}
+                    >
+                      <span className="rules-line__number" aria-hidden="true">
                         {label}
                       </span>
                       <span className="rules-line__text">{body}</span>
@@ -422,18 +391,67 @@ export default function ClubRulesPage() {
                 })}
               </ol>
             ) : (
-              <div className="rules-empty empty-rules">
-                <span className="sc-label sc-ink--blue">No Rules Set</span>
-                <p className="sc-copy sc-copy--center">
-                  {isAdmin
+              <ArenaState
+                tone="empty"
+                className="empty-rules"
+                title="No Rules Set"
+                message={
+                  isAdmin
                     ? 'Add Rules And Guidelines For Your Club Members.'
-                    : "The Club Owner Hasn't Set Any Rules Yet."}
-                </p>
-              </div>
+                    : "The Club Owner Hasn't Set Any Rules Yet."
+                }
+              />
             )}
           </div>
         )}
-      </SpadeConsole>
-    </StandardContentLayout>
+        {showStaffKeys &&
+          (isEditing ? (
+            <div className="arena-switch arena-ops-keys club-rules-keys">
+              <button
+                type="button"
+                className="rules-cancel"
+                onClick={() => setIsEditing(false)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="rules-save active"
+                onClick={() => void handleSave()}
+                disabled={saving}
+              >
+                {saving ? 'Saving' : 'Save Rules'}
+              </button>
+            </div>
+          ) : (
+            <div className="arena-switch arena-ops-keys club-rules-keys">
+              <button
+                type="button"
+                className="rules-copy"
+                disabled={!rules}
+                onClick={() => {
+                  void writeClipboard(rules).then(
+                    () => toast.success('Rules Copied'),
+                    () => toast.error('Could Not Copy')
+                  );
+                }}
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                className="edit-btn active"
+                onClick={() => {
+                  setEditValue(rules);
+                  setIsEditing(true);
+                }}
+              >
+                {rules ? 'Edit Rules' : 'Add Rules'}
+              </button>
+            </div>
+          ))}
+      </section>
+    </section>
   );
 }

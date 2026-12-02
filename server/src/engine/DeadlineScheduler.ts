@@ -33,6 +33,7 @@
 
 import { reportError } from '../services/errorReporter.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
+import { containTableFault, detachTableWork, tableFaultSinkFor } from './TableFaultBoundary.js';
 
 /*
  * THE CLOCK BELONGS TO NO TOURNAMENT (2026-09-11). This scheduler is one
@@ -191,6 +192,12 @@ class DeadlineHeap {
       this.siftDown(0);
     }
     return top;
+  }
+
+  /** Peek an entry by (tableId, eventId) in O(1). */
+  get(tableId: string, eventId: string): Deadline | undefined {
+    const idx = this.pos.get(DeadlineHeap.key(tableId, eventId));
+    return idx === undefined ? undefined : this.arr[idx];
   }
 
   /** Remove an entry by (tableId, eventId). O(log n) via the index. */
@@ -462,6 +469,17 @@ export class DeadlineScheduler {
     this.weeklyParked.delete(this.weeklyKey(tableId, eventId));
   }
 
+  /** O(1) lookup of an armed entry's absolute deadline (0 when absent). */
+  getDeadline(tableId: string, eventId: string): number {
+    const active = this.heap.get(tableId, eventId);
+    if (active) return active.deadlineMs;
+    const parked = this.weeklyParked.get(this.weeklyKey(tableId, eventId));
+    if (parked) {
+      return parked.deadline.deadlineMs + Math.max(0, this.now() - parked.pausedAt);
+    }
+    return 0;
+  }
+
   /** Cancel every deadline for a tableId. */
   cancelAll(tableId: string): number {
     let removed = this.heap.removeTable(tableId);
@@ -550,8 +568,9 @@ export class DeadlineScheduler {
       // single slow callback can never starve the queue completely.
       if (fired > 0 && this.now() >= budgetEndsAt) break;
       this.heap.pop();
+      let result: unknown;
       try {
-        top.callback();
+        result = (top.callback as () => unknown)();
       } catch (err) {
         // Scheduler stays up even on throwing callbacks. Route through
         // reportError so error reporting captures it alongside the console log.
@@ -560,10 +579,40 @@ export class DeadlineScheduler {
           eventId: top.eventId,
           deadlineMs: top.deadlineMs,
         });
+        this.containToTable(top, err);
+      }
+      // A callback that returns a promise (the type says it should not, and
+      // no-misused-promises refuses an async one, but nothing else does) is
+      // observed: its rejection belongs to its table, not to the process.
+      if (result instanceof Promise) {
+        const sink = tableFaultSinkFor(top.tableId);
+        if (sink) detachTableWork(sink, 'deadline:' + top.eventId, result);
       }
       fired++;
     }
     return fired;
+  }
+
+  /**
+   * ONE TABLE'S DEADLINE IS THAT TABLE'S (2026-11-27). A callback that threw
+   * was left half done: a turn clock that never acted, a heartbeat that never
+   * re-armed. The scheduler stays up for every other table, and the table
+   * whose callback threw is handed to its engine's fault sink, which restarts
+   * that one generation (TableFaultBoundary). A tableId with no engine sink
+   * (an isolated test scheduler, or no live engine) keeps the report above.
+   */
+  private containToTable(deadline: Deadline, error: unknown): void {
+    const sink = tableFaultSinkFor(deadline.tableId);
+    if (!sink) return;
+    try {
+      containTableFault(sink, 'deadline:' + deadline.eventId, error);
+    } catch (containError) {
+      // Containment that fails is not containment: let it reach the process
+      // handlers unattributed (fatal), after the scheduler finishes this tick.
+      queueMicrotask(() => {
+        throw containError;
+      });
+    }
   }
 }
 

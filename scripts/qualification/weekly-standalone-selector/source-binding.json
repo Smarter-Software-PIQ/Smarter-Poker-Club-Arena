@@ -326,16 +326,16 @@
       "sha256": "aef92500e63a4e1cd6632b8616ec1c1d138f2ff09f464368baeef185ca93fb1b"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 147115,
-      "sha256": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d"
+      "bytes": 151963,
+      "sha256": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
       "sha256": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86"
     },
     "scripts/qualification/ci-admission-inputs.json": {
-      "bytes": 77087,
-      "sha256": "b4d3141961326370748f7691482ecdebaf5448055f3915c57fb0a8e3d2dc2fe3"
+      "bytes": 77069,
+      "sha256": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2"
     }
   },
   "diamondOwnHistoryCiInput20261015": {
@@ -733,7 +733,7 @@
       "bytes": 239646,
       "sha256": "32d7bebc69d6147ffc71c5183f09d4939da7437ddd842beee0bf1ac9ad1e1469"
     },
-    "review": "Only accounting job40→50minutes and measured rationale; every step selector, command, assertion, statement deadline and cleanup unchanged. Canceled40528107352 remains failed; last successful comparable Spin40520906517 took323seconds. No qualification or production proof inferred.",
+    "review": "Only accounting job40\u219250minutes and measured rationale; every step selector, command, assertion, statement deadline and cleanup unchanged. Canceled40528107352 remains failed; last successful comparable Spin40520906517 took323seconds. No qualification or production proof inferred.",
     "composition": "Preserves all current protected-main CI steps plus the measured50minute job budget; only this workflow pin conflicted."
   },
   "riverPersistenceBudgetIntegration20261027": {
@@ -2994,6 +2994,96 @@
         "kind": "sha256",
         "previous": "4176646df74bc3b79fbe8d23904649d158e968607dd0328d7f5063f91812caab",
         "current": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fullServerTypecheckHeapAccountingShard2_20261126": {
+    "reason": "Required accounting shard 2's opponent-memory step (and the server shards' own server typecheck, outside this projection) gains one env line, NODE_OPTIONS=--max-old-space-size=6144, plus a comment: its tsc over all of server/src aborted with 'heap out of memory' (exit 134) on most runs from 2026-11-27 00:38Z, the defect #12130 fixed for the engine promise lint. No command, assertion, financial input, timeout or historical qualification outcome changes. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d",
+        "current": "f03d2753dcdbd0bbc8496675d70fa03fa4ad1794adde1daa5bb3ab53635573b1"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "nov30IncidentNativeQualification20261130": {
+    "reason": "Reviewed additive required accounting shard 7 execution and artifact retention for the November 30 inventory-lock, bank-refusal, closed-table and certification-invoice native proof. The projection differs only by those 23 added workflow lines; existing qualification commands, admission, timeouts, financial inputs and historical outcomes are unchanged. Regenerated with qualification-input-projections.py --write. This restamps current input identity, not historical financial recertification; the new proof has its own 131-check result.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "f03d2753dcdbd0bbc8496675d70fa03fa4ad1794adde1daa5bb3ab53635573b1",
+        "current": "42184528cde6f23549e9f36e3cffca53a56ba5e18a1a143a1fc08489b5e8c131"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardRebalance_20261201": {
+    "reason": "Rebalanced 23 unchanged accounting_postgres matrix.shard assignments (and added the December 1 rebalance summary comment) in .github/workflows/ci.yml across shards 1-7 based on 5 recent passing runs (46702941967, 46702311140, 46701555132, 46700751938, 46697415395) to reduce critical-path variance from ~1424s/440s to ~1122-1149s per shard. Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "42184528cde6f23549e9f36e3cffca53a56ba5e18a1a143a1fc08489b5e8c131",
+        "current": "cc92e739962a6640f800d301972efdd1f126cba59d385d2c889ef6fa0169bc42"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardRebalance_20261202": {
+    "reason": "Rebalanced 17 unchanged accounting_postgres matrix.shard assignments (and added the December 2 rebalance summary comment) in .github/workflows/ci.yml across shards 1-7 based on 5 post-#12500 passing runs (46738407668, 46751091653, 46749228159, 46749226741, 46747150757) to budget ~540s for conditional Certified V31 on shard 7 (cutting shard 7 phase4=true peak from 1775s to ~1217s avg / <=1308s max) and add ~100s headroom on shard 5 for Weekly recompute variance. Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "cc92e739962a6640f800d301972efdd1f126cba59d385d2c889ef6fa0169bc42",
+        "current": "26ad81b55e6052c6e0cbf347f7a8f04328122aed62f6f1c3e12d4b63cac7c62e"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardExpansion9_20261202": {
+    "reason": "Wave G CI acceleration (2026-12-02, 5-run baseline: 46817818135, 46813944986, 46812426720, 46809596219, 46807669012): expanded accounting_postgres from 7 to 9 shards in .github/workflows/ci.yml, cached root node_modules (nm-lite Node 22) ahead of npm ci --ignore-scripts, and rebalanced 33 unchanged suite/upload matrix.shard assignments to isolate Weekly recompute on shard 5, Full weekly accounting with light companions on shard 6, Scoped launch reset on shard 1, and budget ~540s for conditional Certified V31 on shard 7 (cutting PR critical path from 22.3-23.8m to ~14-15.9m). Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; pg_net stays on shard 2 (ubuntu-24.04), server-header compilers on [1,3,4], isolationtester on [3,4], Lightning whole on shard 3, and every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "26ad81b55e6052c6e0cbf347f7a8f04328122aed62f6f1c3e12d4b63cac7c62e",
+        "current": "3055fd21341f373a3aabf61306c7c8bdcffc19ce54aa8edc459852aebc236491",
+        "previousBytes": 150981,
+        "currentBytes": 151939
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardExpansion10_20261202": {
+    "reason": "Wave H CI Turbo v2 (2026-12-02, baseline Wave G run 46855219297): expanded accounting_postgres from 9 to 10 shards in .github/workflows/ci.yml, split the 4 heaviest Lightning steps (548s) onto shard 10, isolated Full weekly accounting on shard 6, and rebalanced 31 unchanged suite/upload matrix.shard assignments across shards 1..10 (cutting max shard from 19m05s to ~13-14.5m). Also expanded npm run accounting harnesses and admitted tests/fixtures/**/*.sql in classify-ci-changes.mjs (PR #12539 vip-void regression). Zero steps removed; zero commands, assertions, timeouts, or financial inputs changed; pg_net stays on shard 2 (ubuntu-24.04), server-header compilers on [1,3,4], isolationtester on [3,4], and every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "3055fd21341f373a3aabf61306c7c8bdcffc19ce54aa8edc459852aebc236491",
+        "current": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc",
+        "previousBytes": 151939,
+        "currentBytes": 151963
+      },
+      {
+        "path": "scripts/qualification/ci-admission-inputs.json",
+        "kind": "sha256",
+        "previous": "b4d3141961326370748f7691482ecdebaf5448055f3915c57fb0a8e3d2dc2fe3",
+        "current": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
+        "previousBytes": 77087,
+        "currentBytes": 77069
       }
     ],
     "financialRecertification": false,

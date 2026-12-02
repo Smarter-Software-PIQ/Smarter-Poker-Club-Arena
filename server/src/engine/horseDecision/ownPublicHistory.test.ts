@@ -519,13 +519,15 @@ it('reports only bounded main-cache scalar counts through ACK, recovery and evic
   expect(cache.status()).toMatchObject({ entries: 1, pendingCount: 1, decodedPacketCount: 0 });
   await new Promise<void>((done) => setImmediate(done));
   const p = cache.forSnapshot(context(), 200)!;
+  const expected = Buffer.byteLength(JSON.stringify(p));
   expect(cache.status()).toMatchObject({
     pendingCount: 0,
-    decodedPacketCount: 1,
-    serializedPacketCount: 0,
+    decodedPacketCount: 0,
+    serializedPacketCount: 1,
+    acknowledgedCount: 0,
+    retainedSerializedUtf8Bytes: expected,
   });
   cache.acknowledge(context(), p.digest);
-  const expected = Buffer.byteLength(JSON.stringify(p));
   expect(cache.status()).toMatchObject({
     decodedPacketCount: 0,
     serializedPacketCount: 1,
@@ -785,8 +787,8 @@ it.each(['clone', 'parse', 'ack'] as const)(
     expect(load).toHaveBeenCalledTimes(1);
     expect(cache.status()).toMatchObject({
       entries: 1,
-      decodedPacketCount: operation === 'parse' ? 0 : 1,
-      serializedPacketCount: operation === 'parse' ? 1 : 0,
+      decodedPacketCount: 0,
+      serializedPacketCount: 1,
       acknowledgedCount: operation === 'ack' ? 1 : 0,
     });
     if (operation !== 'ack') expect(cache.state(context())).toBe('unavailable');
@@ -947,4 +949,196 @@ it('the worker accepts a version-2 own-history packet and learns from it', () =>
   });
   expect(bank.receipt(next)).toMatchObject({ version: 2, history: 'own_public_window' });
   HorseMind.reset();
+});
+
+it('stores acknowledged serialized history payloads as off-heap UTF-8 Buffers while preserving exact retainedBytes and restart recovery (1e532243 Phase 5)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 2, ampleHeap);
+  const cache = new HorseOwnPublicHistoryCache(
+    async () => window(),
+    () => 200,
+    2048,
+    budget
+  );
+  try {
+    expect(cache.forSnapshot(context(), 200)).toBeUndefined();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const original = cache.forSnapshot(context(), 200)!;
+    const expectedBytes = Buffer.byteLength(JSON.stringify(original), 'utf8');
+
+    cache.acknowledge(context(), original.digest);
+    expect(cache.status()).toMatchObject({
+      entries: 1,
+      decodedPacketCount: 0,
+      serializedPacketCount: 1,
+      acknowledgedCount: 1,
+      retainedSerializedUtf8Bytes: expectedBytes,
+    });
+    expect(budget.status().encodedBytes).toBe(expectedBytes);
+
+    // Verify internal retained payload is an off-heap Node Buffer, not a V8 heap string.
+    const internalEntries = (cache as unknown as { entries: Map<string, any> }).entries;
+    const retainedEntry = [...internalEntries.values()][0];
+    expect(retainedEntry.packet).toBeUndefined();
+    expect(Buffer.isBuffer(retainedEntry.serialized?.payload)).toBe(true);
+    expect(retainedEntry.serialized.payload.byteLength).toBe(expectedBytes);
+    expect(retainedEntry.serialized.json).toBeUndefined();
+
+    // Restart / eviction recovery (#9387): null ACK restores the exact original packet from the Buffer.
+    cache.acknowledge(context(), null);
+    const recovered = cache.forSnapshot(context(), 201)!;
+    expect(recovered).toEqual(original);
+    expect(ownPublicHistoryIsValid(recovered, context(), 201)).toBe(true);
+  } finally {
+    cache.dispose();
+  }
+});
+
+it('serializes loaded history payloads immediately to off-heap Buffers before ACK so unacknowledged entries never pin decoded graphs in V8 Old Space (5dce66d5)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 2, ampleHeap);
+  const cache = new HorseOwnPublicHistoryCache(
+    async () => window(),
+    () => 200,
+    2048,
+    budget
+  );
+  try {
+    expect(cache.forSnapshot(context(), 200)).toBeUndefined();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    // Before any forSnapshot() read or acknowledge(), the entry must already live off-heap.
+    const internalEntries = (cache as unknown as { entries: Map<string, any> }).entries;
+    const loadedEntry = [...internalEntries.values()][0];
+    expect(loadedEntry.packet).toBeUndefined();
+    expect(Buffer.isBuffer(loadedEntry.serialized?.payload)).toBe(true);
+    expect(cache.status()).toMatchObject({
+      entries: 1,
+      decodedPacketCount: 0,
+      serializedPacketCount: 1,
+      acknowledgedCount: 0,
+      retainedSerializedUtf8Bytes: loadedEntry.serialized.payload.byteLength,
+    });
+
+    const first = cache.forSnapshot(context(), 200)!;
+    expect(ownPublicHistoryIsValid(first, context(), 200)).toBe(true);
+    first.hands[0]!.actions[0]!.amount = 123456;
+    const second = cache.forSnapshot(context(), 200)!;
+    expect(second.hands[0]!.actions[0]!.amount).not.toBe(123456);
+
+    // acknowledge() must not serialize the packet a second time.
+    const ctx = context();
+    const stringify = vi.spyOn(JSON, 'stringify');
+    try {
+      cache.acknowledge(ctx, second.digest);
+      expect(
+        (stringify.mock.calls as unknown[][]).some(
+          ([value]) => !!value && typeof value === 'object' && 'hands' in value
+        )
+      ).toBe(false);
+    } finally {
+      stringify.mockRestore();
+    }
+    expect(cache.status()).toMatchObject({
+      entries: 1,
+      decodedPacketCount: 0,
+      serializedPacketCount: 1,
+      acknowledgedCount: 1,
+    });
+  } finally {
+    cache.dispose();
+  }
+});
+
+it('maintains exact O(1) status() counters across load, ack, null-ack, eviction, and dispose and produces canonical key-order-invariant streamed SHA-256 digests (1e532243 Phase 6)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 4, ampleHeap);
+  const w1 = window();
+  const reverseKeys = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(reverseKeys);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(
+        Object.keys(v as Record<string, unknown>)
+          .reverse()
+          .map((k) => [k, reverseKeys((v as Record<string, unknown>)[k])])
+      );
+    }
+    return v;
+  };
+  const reorderedW1 = reverseKeys(w1);
+  const p1 = makeOwnPublicHistoryPacket(w1, 200)!;
+  const p1Reordered = makeOwnPublicHistoryPacket(reorderedW1, 200)!;
+  expect(p1).not.toBeNull();
+  expect(p1Reordered.digest).toBe(p1.digest);
+
+  const ctx2 = { ...context(), dealtCount: 4 };
+  const w2 = { ...w1, context: ctx2, hands: [] };
+  const ctx3 = { ...context(), dealtCount: 3 };
+  const w3 = { ...w1, context: ctx3, hands: [] };
+  const byDealt = new Map<number, unknown>([
+    [w1.context.dealtCount, w1],
+    [4, w2],
+    [3, w3],
+  ]);
+  // maxEntries = 2 exercises FIFO entry eviction alongside load/ack/null-ack/dispose.
+  const cache = new HorseOwnPublicHistoryCache(
+    async (ctx) => byDealt.get(ctx.dealtCount),
+    () => 200,
+    2,
+    budget
+  );
+  const assertExactStatus = () => {
+    const internal = (cache as unknown as { entries: Map<string, any> }).entries;
+    let decodedPacketCount = 0;
+    let serializedPacketCount = 0;
+    let acknowledgedCount = 0;
+    let pendingCount = 0;
+    let retainedSerializedUtf8Bytes = 0;
+    for (const e of internal.values()) {
+      if (e.packet) decodedPacketCount++;
+      if (e.serialized) {
+        serializedPacketCount++;
+        retainedSerializedUtf8Bytes += e.serialized.utf8Bytes;
+      }
+      if (e.acknowledged) acknowledgedCount++;
+      if (!e.settled) pendingCount++;
+    }
+    expect(cache.status()).toEqual({
+      owner: 'main',
+      entries: internal.size,
+      maxEntries: 2,
+      decodedPacketCount,
+      serializedPacketCount,
+      acknowledgedCount,
+      pendingCount,
+      retainedSerializedUtf8Bytes,
+    });
+  };
+  try {
+    cache.forSnapshot(context(), 200);
+    assertExactStatus();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assertExactStatus();
+
+    const loaded1 = cache.forSnapshot(context(), 200)!;
+    cache.acknowledge(context(), loaded1.digest);
+    assertExactStatus();
+
+    cache.forSnapshot(ctx2, 200);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assertExactStatus();
+
+    // Third context evicts the oldest (acknowledged/serialized) entry cleanly.
+    cache.forSnapshot(ctx3, 200);
+    assertExactStatus();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assertExactStatus();
+
+    // Null ACK decrements acknowledgedCount without corrupting counters.
+    const loaded2 = cache.forSnapshot(ctx2, 200)!;
+    cache.acknowledge(ctx2, loaded2.digest);
+    assertExactStatus();
+    cache.acknowledge(ctx2, null);
+    assertExactStatus();
+  } finally {
+    cache.dispose();
+    assertExactStatus();
+  }
 });

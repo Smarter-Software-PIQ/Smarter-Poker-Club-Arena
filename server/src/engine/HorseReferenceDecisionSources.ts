@@ -121,14 +121,96 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off Omaha strong-hand value decisions (owner 2026-11-15 12:16, omahaStrongHandValue; the earlier playbook's PLO4/PLO5 cash entries): on the river with a full house or better or a nut-class hand, a check priced against every value bet against each opponent left, and a call facing one bettor priced against every value raise on the exact count of the holdings that continue; the last rule of the wager_rules node",
     'src/engine/HorseOmahaFacingBetEv.ts':
       "the default-off Omaha facing-bet expected-value decision (owner 2026-11-15 11:39, omahaFacingBetEv): in PLO4/PLO5 cash on the turn and the river, a fold or a call facing a bet or a raise is replaced by one EV verdict on the exact count of holdings that beat the hand, the bettor's range from his bet size, line and measured tendencies, and the actual price; the outermost call-discipline rule, it never raises",
+    'src/engine/HorseOmahaMeasuredBettorRange.ts':
+      "the measured bettor range tables of the default-off corrected facing-bet price (PLO-OWNER lead-6 2026-11-24, omahaFacingBetRangeIsMeasuredByLine and omahaFacingBetMinimumDefencePrior): strength histograms by street, line, size and pot type fitted from shown hands, a bettor's own shown record shrunk toward them, the minimum-defence bound on a no-record prior",
+    'src/engine/HorseOmahaFacingBetRangeTables.json':
+      'the measured PLO4/PLO5 cash bettor and caller strength tables, continue rates, field fold-through, later bet rates and the F6 minimum-defence air floors (scripts/ops/omaha-facing-bet-range-fit.mjs; PLO-OWNER lead-6 2026-11-24)',
+    'src/engine/HorseOmahaEquilibriumAnchor.ts':
+      'the balanced non-value share for a price (PLO-OWNER lead-7 2026-11-26): the weight behind a thin people cell in omahaFacingBetPriorIsPeopleMeasured',
+    'src/engine/HorseOmahaFacingBetPeoplePrior.ts':
+      "the default-off people-measured bettor prior (PLO-OWNER lead-7 2026-11-26, omahaFacingBetPriorIsPeopleMeasured): inside omahaFacingBetEv in PLO4/PLO5 cash, heads-up, a turn or river bet or raise priced on people-only measured shares (river: three regions), moved by the bettor's own shown bets",
+    'src/engine/HorseOmahaPeoplePriorHidden.ts':
+      "the default-off hidden-bet people cells (lead-8 lane OFA 2026-11-27, omahaPeoplePriorCountsHiddenBets): inside omahaFacingBetEv (turn) and the priced flop pressure cap (flop) in PLO4/PLO5 cash, the people-only cell per game and split counts people's hidden bets (folded later, mucked) as non-value; public events only",
+    'src/engine/HorseOmahaPeoplePriorHidden.data.ts':
+      'the generated hidden-bet split cells read by HorseOmahaPeoplePriorHidden.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
+    'src/engine/HorseOmahaRiverPotPrior.ts':
+      "the default-off pot-type river cell (lead-9 lane RV2 2026-11-27, omahaRiverBetPriorIsPotTypeSplit): inside omahaFacingBetEv in PLO4/PLO5 cash, heads-up, a river bet in a re-raised pot priced on people's shown river bets in re-raised pots, shrunk toward the pooled river cell; public preflop actions only",
+    'src/engine/HorseOmahaRiverPotPrior.data.ts':
+      'the generated pot-type river cells read by HorseOmahaRiverPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
+    'src/engine/HorseOmahaTurnPotPrior.ts':
+      "the default-off re-raised pot turn cell (PLO-OWNER lead-12 worker RR-TURN 2026-12-01, omahaTurnBetPriorIsPotTypeSplit): inside omahaFacingBetEv in PLO4/PLO5 cash, a turn bet in a re-raised pot priced on people's shown re-raised-pot turn bets of the bettor's flop line and size, his record read in its own unit, and on a paired turn the measured river check-down share as the non-boat realization; fold to call only; public actions only",
+    'src/engine/HorseOmahaTurnPotPrior.data.ts':
+      'the generated re-raised pot turn cells read by HorseOmahaTurnPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
+    'src/engine/HorseOmahaRiverFrequencyPrior.ts':
+      "the default-off river frequency prior (lead-9 lane RFQ 2026-11-27, omahaRiverBetPriorReadsHisFrequency): inside omahaFacingBetEv in PLO4/PLO5 cash, heads-up, a river bet in a single-raised or limped pot: the bettor's own public river first-bet frequency, shrunk to people's measured rate, sets the prior mean of his shown-bet record; fold to call only; public actions only",
+    'src/engine/HorseOmahaRiverLineFrequencyPrior.ts':
+      "the default-off checked-turn river line prior (PLO-OWNER lead-11 lane LINEREC 2026-11-29, omahaRiverCheckedTurnBetReadsHisLineFrequency): inside omahaFacingBetEv in PLO4/PLO5 cash, heads-up, a river bet after a checked-through turn in a single-raised or limped pot: the bettor's own public record on that line, where its lower bound differs from people's, sets the prior mean of his shown-bet record (extra frequency read as value first); fold to call only; public actions only",
+    'src/engine/HorseOmahaMultiwayPeopleField.ts':
+      'the default-off people-measured multiway field (PLO-OWNER lead-7 2026-11-27, omahaMultiwayFieldIsPeopleMeasured): inside omahaFacingBetEv in PLO4/PLO5 cash, a multiway turn or river call priced with callers at the people-measured caller width and players behind at the people multiway continue rate, each anchored to equilibrium',
+    'src/engine/HorseOmahaTurnLinePeoplePrior.ts':
+      "the default-off line-split turn bettor prior (lead-8 lane OFB 2026-11-27, omahaTurnFacingBetPriorIsLineSplit): inside omahaFacingBetEv in PLO4/PLO5 cash, a turn first wager, heads-up or multiway, priced on the people-only cell of its flop line (checked through / wagered), moved by the bettor's own shown bets",
+    'src/engine/HorseOmahaTurnLinePeoplePrior.data.ts':
+      'the people-only turn cells by flop line, generated by server/scripts/omaha-turn-line-people-prior-fit.ts; read only by HorseOmahaTurnLinePeoplePrior.ts (omahaTurnFacingBetPriorIsLineSplit, default OFF)',
+    'src/engine/HorseOmahaReraisedFlopFoldPriced.ts':
+      "the default-off re-raised flop fold price (PLO-OWNER lead-12 2026-12-01, omahaReraisedFlopFoldIsPriced): in PLO4/PLO5 cash, on the flop in a re-raised pot facing a wager, a fold is priced by the flop facing-bet verdict against the bettor's own record, people's re-raised flop wagers of this size and field and the balanced share; where it calls, the Horse calls; never a raise",
+    'src/engine/HorseOmahaFlopFacingBetPeopleEquity.ts':
+      "the default-off people-priced flop facing-bet equity (PLO-OWNER lead-10 2026-11-28, omahaFlopFacingBetEquityIsPeoplePriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet made heads-up in a single-raised pot, the priced flop pressure cap's call-or-fold check reads the people-priced equity instead of min(sampler, priced); pure",
+    'src/engine/HorseOmahaFlopPressureCapPriced.ts':
+      "the default-off priced flop pressure cap (PLO-OWNER lead-7 2026-11-26, omahaFlopPressureCapIsPriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet where the V40 class cap prices a weak made hand, the reference call-or-fold check reads the equity against the bettor's value region plus the people-only measured flop non-value share, moved by his own shown flop bets",
+    'src/engine/HorseOmahaPeopleRaiseFold.data.ts':
+      "the people-only fold-to-raise cells (PLO-OWNER lead-12 lane value 2026-12-01; people's first answers to postflop raises, public actions only), read only by HorseOmahaPeopleRaiseFold.ts (omahaRaiseFoldIsPeopleMeasured, default OFF)",
+    'src/engine/HorseOmahaPeopleRaiseFold.ts':
+      "the default-off people-measured fold to a raise (PLO-OWNER lead-12 lane value 2026-12-01, omahaRaiseFoldIsPeopleMeasured): in PLO4/PLO5 cash every Omaha raise price folds the answerer with people's measured fold to a raise for the raise's cell, shrunk to the equilibrium; pure",
+    'src/engine/HorseOmahaFacingBetPeoplePrior.data.ts':
+      "the people-only PLO4/PLO5 cash facing-bet population, generated by server/scripts/omaha-facing-bet-people-prior-fit.ts (people's bets, people's answers, cards people showed; no Horse play, no HUD population rows)",
+    'src/engine/HorseOmahaFacingBetPriced.ts':
+      "the default-off corrected turn and river facing-bet price (PLO-OWNER lead-6 2026-11-24, omahaFacingBetRangeIsMeasuredByLine, omahaFacingBetIndifferenceCalls, omahaFacingBetFieldIsJoint, omahaMultiwayCallNeedsNutShare): inside omahaFacingBetEv in PLO4/PLO5 cash, the call against the bettor's measured range priced exactly, the field dealt jointly, indifference calls",
+    'src/engine/HorseOmahaPricedJointSample.ts':
+      'the joint showdown sample of the default-off corrected facing-bet price and multiway value bet (PLO-OWNER lead-6 2026-11-24): the bettor and the field dealt on the same cards from measured ranges, card-seeded',
+    'src/engine/HorseOmahaFlopCallTree.ts':
+      "the default-off flop call tree (PLO-OWNER lead-6 2026-11-24, omahaFlopRealizationIsPriced): in PLO4/PLO5 cash a flop fold or call facing a bet is the two-street tree on the bettor's measured range and the joint field, his later bet rates measured; it never raises",
+    'src/engine/HorseOmahaFastScore.ts':
+      'the integer-card Omaha high score of the flop call tree (PLO-OWNER lead-6 2026-11-24, omahaFlopRealizationIsPriced): the same order as HorseEval.scoreOmahaHiPartial, faster; it decides nothing on its own',
+    'src/engine/HorseOmahaMultiwayValueBet.ts':
+      "the default-off priced multiway value bet (PLO-OWNER lead-6 2026-11-24, omahaMultiwayValueBetIsPriced): in PLO4/PLO5 cash a final multiway check becomes the best of three bet sizes where it beats the check against the field's measured fold and calling ranges",
     'src/engine/HorseOmahaStabDefence.ts':
       "the default-off stab defence (EMERG lane STAB-DEFENCE 2026-11-20, omahaStabDefenceIsPriced): in PLO4/PLO5 cash on the turn and the river, facing the first wager of the street, the bettor's non-value share is priced from his own lifetime public first-wager frequency against the population's, shrunk by its evidence; no record is the population prior exactly",
     'src/engine/HorseOmahaStrongHandCheck.ts':
-      "the default-off strong-hand check (EMERG lane STAB-DEFENCE 2026-11-20, omahaStrongHandCheckIsPriced; held, not graded): in PLO4/PLO5 cash on the turn and the river heads-up, the Horse first to act, a final value bet is priced beside the check on the opponent's public stab and fold records and becomes a check with the probability the comparison gives; it changes only a bet into a check",
+      'the default-off strong-hand check entry (omahaStrongHandCheckIsPriced): its rule calls the v2 turn range-protection price (HorseOmahaStrongHandCheckRange.ts); the v1 comparison of 2026-11-20 (never graded, never switched on) stays only for the measured constants other modules read; it changes only a bet into a check',
+    'src/engine/HorseOmahaStrongHandCheckRange.ts':
+      "the default-off turn range protection (PLO-OWNER lead-11 lane l11-river 2026-11-29, omahaStrongHandCheckIsPriced v2): in PLO4/PLO5 cash on the turn heads-up in a single-raised pot with nothing to call, a final value bet is priced beside the check including each branch's river on people's measured answers, stabs and river bets (his own lifetime record moves the rates), and becomes a check with probability Phi(dEV / error); it changes only a bet into a check",
     'src/engine/HorseOmahaRiverBetFoldRecord.ts':
       "the default-off river fold record (EMERG lane STAB-DEFENCE-5 2026-11-21, omahaRiverBetFoldIsHisRecord): in PLO4/PLO5 cash on the river heads-up, the answer curve the two river bet rules price a bet with is the population's with its fold share moved by the opponent's own lifetime public river fold record, shrunk by its evidence; no record is the population curve exactly",
     'src/engine/HorseOmahaCbetRaisePriced.ts':
       "the default-off priced c-bet raise (EMERG lane CBET-DEFENCE 2026-11-21, omahaCbetRaiseIsPriced): in PLO4/PLO5 cash on the flop, the raise of the Horse's own continuation bet is ranged on the raiser's measured raise share (lifetime public record shrunk to the population's), and heads-up bluff c-bets carry that raise branch; a decision source the reference replay must be able to reach",
+    'src/engine/HorseOmahaFlopRaisePriced.ts':
+      "the default-off heads-up flop raise price (PLO-OWNER lead-7 2026-11-26, omahaFlopRaiseIsPriced): in PLO4/PLO5 cash a flop raise facing a wager is priced at its sizes beside the call and the fold on the bettor's measured flop range; it never makes a raise; pure",
+    'src/engine/HorseOmahaTripsBoardBoat.ts':
+      'the default-off river trips-board full house rule (PLO-OWNER lead-7 2026-11-26, omahaRiverTripsBoardBoatIsNotNutClass): in PLO4/PLO5 cash on the river facing a wager, a raise with a full house on a trips board that quads or a straight flush can beat becomes the call; pure',
+    'src/engine/HorseOmahaRiverOpeningRangeTables.json':
+      'the measured PLO4/PLO5 cash heads-up river opening ranges (a checker after his river check, the in-position player before the river action), shown hands only, showdown bias corrected (scripts/ops/omaha-river-opening-range-fit.mjs; PLO-OWNER lead-7 2026-11-26)',
+    'src/engine/HorseOmahaOpeningBluffRangeTables.json':
+      'the measured PLO4/PLO5 cash heads-up turn and river ranges by role, line and board texture, shown hands only, showdown bias corrected by strata of the player own action (scripts/ops/omaha-opening-bluff-range-fit.mjs; PLO-OWNER lead-7 lane plo-bluffs 2026-11-26)',
+    'src/engine/HorseOmahaPeopleFold.ts':
+      "people's measured fold to a heads-up PLO4/PLO5 cash turn or river opening bet (PLO-OWNER lead-7 2026-11-26): his record -> people's population -> equilibrium; read by the default-off opening bluffs, the river blocker bluff and omahaRiverBetFoldIsPeopleMeasured",
+    'src/engine/HorseOmahaPeopleFoldTables.json':
+      'the people-only fold table behind HorseOmahaPeopleFold.ts (answers by people only; scripts/ops/omaha-people-fold-fit.mjs)',
+    'src/engine/HorseOmahaV38PeopleFold.ts':
+      "the default-off people-measured V38 fold model (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaFlopTurnBluffIsLinePriced): in PLO4/PLO5 cash, heads-up flop and turn with nothing to call, his fold share to every bet size from his own record, then people's heads-up answers by line, pot type and size, then equilibrium",
+    'src/engine/HorseOmahaLineRaiseBranch.ts':
+      "the default-off raise branch of a line-priced bet (PLO-OWNER lead-12 lane line2 2026-12-01, omahaFlopTurnBluffIsLinePriced): in PLO4/PLO5 cash, heads-up flop and turn with nothing to call, people's measured raise share of the bet's cell, the Horse's equity against the raisers and its answer to the raise",
+    'src/engine/HorseOmahaV38PeopleFoldTables.json':
+      'the people-only heads-up flop/turn fold table behind HorseOmahaV38PeopleFold.ts (answers by people only, public actions only; scripts/ops/omaha-v38-people-fold-fit.mjs)',
+    'src/engine/HorseOmahaBluffRollIsPriced.ts':
+      'the default-off bluff-roll yield (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced): in PLO4/PLO5 cash with nothing to call, an unpriced bluff roll does not roll and the priced decision (the V38 EV engine on the heads-up flop and turn, the priced river bluff rules on the river) decides',
+    'src/engine/HorseOmahaMultiwayRiverBluff.ts':
+      "the default-off multiway river opening bluff (PLO-OWNER lead-9 lane underbluff 2026-11-27, omahaMultiwayRiverBluffIsPricedOnBlockers): in PLO4/PLO5 cash on the river with two or more opponents, nothing to call and no river wager, a final check becomes the priced bluff only with the price (each opponent's fold: his record -> people's multiway population -> equilibrium) and a positive blocker effect; pure",
+    'src/engine/HorseOmahaMultiwayRiverFoldTables.json':
+      'the people-only multiway river fold table behind HorseOmahaMultiwayRiverBluff.ts (answers by people only, public actions only; scripts/ops/omaha-multiway-river-fold-fit.mjs)',
+    'src/engine/HorseOmahaOpeningBluff.ts':
+      'the default-off heads-up turn and river opening bluff (PLO-OWNER lead-7 lane plo-bluffs 2026-11-26, omahaTurnBluffIsPricedOnBlockers, omahaTurnBluffIsPricedOnRangeAdvantage, omahaRiverBluffIsPricedOnRangeAdvantage): a final check with nothing to call becomes the priced bet only with the price and a second leg (blockers, or the range advantage with the hand in the weakest share its range value carries); off, the decision is returned as given',
+    'src/engine/HorseOmahaRiverOpeningBet.ts':
+      'the default-off heads-up river opening bet (PLO-OWNER lead-7 2026-11-26, omahaRiverValueBetInPositionIsPriced and omahaRiverBluffIsPricedOnBlockers): in PLO4/PLO5 cash on the river heads-up with nothing to call, a final check becomes the priced value bet in position, or the priced bluff that also needs a positive blocker effect, on his measured range with exact card removal and his fold record moved from equilibrium; pure',
     'src/engine/HorseOmahaRiverCheckedToBet.ts':
       'the default-off river checked-to bet (EMERG lane OFFENCE-BUILD 2026-11-20, omahaRiverCheckedToBetIsMeasured): in PLO4/PLO5 cash on the river heads-up after the opponent checked, a final check becomes the bet of highest expected value on the measured response curve when it beats the calibrated showdown value by more than its standard error; no opponent kind; pure',
     'src/engine/HorseOmahaRiverFirstToActBet.ts':
@@ -141,12 +223,20 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the default-off priced six-max preflop read on lifetime HUD cells (PLO-OWNER lead-4 B4 2026-11-21, omahaPreflopReadIsPricedFromLifetime): retires presumedAggressorRead on 3-6 seat PLO4/PLO5 cash preflop and prices widened spots on sh + pf.lr + pf.bvo HUD cells with n/(n+k) shrinkage; pure over the installed packet',
     'src/engine/opponentHud/OpponentHud.ts':
       'the one opponent-profile accessor (hudStat, hudRecall) and the decision packet the worker installs from the request; shrinkage toward the population prior; pure, no database, no clock',
+    'src/engine/HorseEquilibriumAnchor.ts':
+      'the equilibrium anchor of the opponent reads (lane prior-anchor 2026-11-26): indifference anchors and stated reference frequencies, k >= 20, and the decision-scoped mode set only with omahaOpponentLifetimeHud and omahaOpponentLifetimeHudDecides or omahaPreflopReadIsPricedFromLifetime on (default OFF); the math core prices responders at its anchor fold; pure, no database, no clock',
     'src/engine/opponentHud/OpponentHudProfile.ts':
       'the lifetime public opponent profile: statistic registry, public hand record and recall keys read by the accessor; public fields only',
     'src/engine/HorseOmahaRiverCurrentNutsCallFloor.ts':
       'the default-off river current-nuts call floor (EMERG lane RANGE-MODEL-2 2026-11-20, omahaRiverCurrentNutsCallFloor): in PLO4/PLO5 cash on the river facing a wager, a final fold with the exact current nuts becomes the legal call where a full chop with every live opponent still returns the call; the outermost answer of the wager_rules node; pure',
+    'src/engine/HorseOmahaReraisedPotPricedRule.ts':
+      'the default-off re-raised-pot price rule (PLO lead-6 2026-11-24, omahaReraisedPotCallIsPriced and omahaReraisedPotReraiseIsPriced): in PLO4/PLO5 cash preflop facing a 3-bet or more, reads the field and the anchored opponent reads and replaces the standing call, fold or re-raise by the priced one; inert with both options off',
+    'src/engine/HorseOmahaReraisedPotPriced.ts':
+      "the same rule's pure price: joint seeded equity against the whole field, self-play realization by role, position, players and depth, EV(call) and EV(re-raise); no I/O, no random stream",
     'src/engine/HorseOopReraiseRangeHoldsWiring.ts':
       "the default-off out-of-position 3-bet range rule wiring (PLO-LEAD-6 2026-11-24, omahaOopReraiseRangeHoldsVsReraise and holdemOopReraiseRangeHoldsVsReraise): routes an out-of-position decision facing one open, asks the Horse's own answer to the 4-bet on the public frame, applies the priced call or fold in wager_rules; inert with both options off",
+    'src/engine/HorsePreflopIndifferenceAnchor.ts':
+      'pure preflop indifference anchors (PLO lead-7 2026-11-26): fold = s/(1+s), bluff share = s/(1+2s), the anchored fold / call / re-raise answer to a re-raise; read by the out-of-position 3-bet range rule only under horse.openerAnswersPriorVersion 2; no I/O, no random stream',
     'src/engine/HorseOopReraiseRangeHolds.ts':
       "the same rule's pure price: the opener's answers to a 3-bet (fitted population prior), the 4-bet frame, EV(3-bet) against the admitted call, the seeded planned-fold keep frequency; no I/O, no random stream",
     'src/engine/HorseOmahaFourBetFoldPricedCall.ts':
@@ -169,6 +259,28 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the default-off Omaha bluff priced against the target (HORSE DECISIONS lane 2026-11-19, omahaBluffIsPricedAgainstTheTarget): PLO4/PLO5 cash at a table and in Lightning, the outermost answer of wager_rules: a heads-up wager facing no bet kept only when priced above the check with his measured fold at its price (his street or pooled fold-to-bet record shrunk toward his kind) and the Horse sampled showdown share against the strongest part of his holdings (a seed taken from the cards, never the brain random stream); the flop call and the flop / turn raise facing a bet priced on the sampled raise at every legal size with the same measured fold; receipts omaha_bluff_priced_against_target_*',
     'src/engine/HorseOmahaBigDrawBetPriced.ts':
       'the default-off R4 Omaha checked-to flop/turn big-draw bet pricing on lifetime HUD response (PLO-OWNER lane REPLACEMENTS-5 2026-11-21, omahaBigDrawBetIsPricedOnHisResponse): PLO4/PLO5 cash checked-to big-draw bets priced on lifetime HUD fold, raise-back and stab cells with a prove-it-to-bet uncertainty bar and no categorical OOP bar; off returns null',
+    'src/engine/HorseHoldemOpeningIsPriced.ts':
+      "the default-off priced Hold'em opening side (plo-lead7 2026-11-25, holdemOpeningValueBetIsPriced and holdemOpeningBluffIsPriced): NLH cash heads-up, not facing a wager, a check becomes a value bet or a blocker / range-advantage bluff only when it prices above the check against his record-first fold anchored to equilibrium; off never runs",
+    'src/engine/HorseHoldemMultiwayOpeningIsPriced.ts':
+      "the default-off priced first bet of the turn or river against two or more opponents (plo-lead7 2026-11-26, holdemMultiwayOpeningBluffIsPriced and holdemMultiwayOpeningValueBetIsPriced): NLH cash, nobody has bet the street, a check becomes a value bet or a blocker / range-advantage bluff only when it prices above the check against the field's joint fold (the minimum defence shared across the field, each opponent's record first, anchored to equilibrium); off never runs",
+    'src/engine/HorseHoldemFacingBetPeoplePrior.ts':
+      "the default-off people-measured Hold'em river facing-bet prior (lead-9 2026-11-27, holdemRiverFacingBetPriorIsPeopleMeasured): what a heads-up NLH cash river first bet is, the bettor's own shown river bets shrunk to people's measured river first bets by size, line and pot type (shown cards only), shrunk to equilibrium; a fold becomes a call only when the call clears its sampling error",
+    'src/engine/HorseHoldemTurnRiverPlan.ts':
+      "the default-off Hold'em turn call priced with a river plan (lead-10 2026-11-28, holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced): a heads-up NLH cash turn stab after a checked flop, his turn range from his own stabs shrunk to people's measured turn bets (hidden bets counted) and equilibrium, his river barrel from his own shown river bets shrunk to people's and equilibrium; a fold becomes a call only when the call is worth more than the fold with the river played to that plan, and the plan's river calls are made",
+    'src/engine/HorseHoldemBetRead.ts':
+      "the per-player record behind HorseHoldemFacingBetPeoplePrior.ts (lead-9 2026-11-27): what a player's called heads-up NLH cash river first bets were shown to be, by line, size and region (showdown reveals only; memory only; read only while holdemRiverFacingBetPriorIsPeopleMeasured is on)",
+    'src/engine/HorseHoldemFacingBetPeoplePriorTables.json':
+      'the people-only river first-bet table behind HorseHoldemFacingBetPeoplePrior.ts (bets by people only, shown cards only; scripts/ops/holdem-people-facing-bet-prior-fit.mjs)',
+    'src/engine/HorseHoldemPeopleRiverFold.ts':
+      "the default-off people-measured Hold'em river fold (lead-8 2026-11-27, holdemRiverBluffIsPricedOnPeople): his fold to a heads-up NLH cash river first bet read size by size, his own lifetime river record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs",
+    'src/engine/HorseHoldemPeopleRiverFoldTables.json':
+      'the people-only river fold table behind HorseHoldemPeopleRiverFold.ts (answers by people only; scripts/ops/holdem-people-river-fold-fit.mjs)',
+    'src/engine/HorseHoldemPeopleTurnFold.ts':
+      "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
+    'src/engine/HorseHoldemPeopleTurnFoldTables.json':
+      'the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)',
+    'src/engine/HorseHoldemTournamentLateIsPriced.ts':
+      "the default-off priced Hold'em tournament bluff after the flop (plo-lead7 tourney-postflop 2026-11-26, holdemTournamentRiverBluffIsPriced and holdemTournamentTurnBluffIsPriced): NLH tournaments heads-up in the pot, not facing a wager, a check becomes a blocker / range-advantage bluff only when it prices above the check with its losses weighted by the pay-jump bubble factor; a pay jump the context cannot price stands it down; off never runs",
     'src/engine/HorseHoldemValueAndCallsArePriced.ts':
       "the default-off hold'em value and calls priced (HORSE DECISIONS lane 2026-11-19, holdemValueAndCallsArePriced): NLH cash heads-up postflop, the value raise, the made-hand bet or check, the facing-bet call and the river bet priced against the bettor's line range and measured response; off returns the decision unchanged",
     'src/engine/HorseHoldemCommittedPricing.ts':
@@ -217,8 +329,14 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the declared blanket rows off in PLO4/PLO5 cash (EMERG lane BLANKET-AUDIT 2026-11-21, omahaBlanketRowsOffInPlo45Cash, default OFF): reached from HorseLogic.decide and prepareOriginalReads only when the switch is on; with a declared list (engine runtime settings horse.blanketRowOffInPlo45Cash.<option>, absent at the compiled defaults) each listed registry member is passed false in a PLO4/PLO5 cash decision; it decides no action itself; pure',
     'src/engine/HorseOmahaOptionGameScope.ts':
       'the game scope of the omaha* options (EMERG lane PLO4-FIX 2026-11-20): reached from HorseLogic.decide and prepareOriginalReads only when opts.omahaOptionGameScope is given (engine runtime settings horse.omahaGameScope.<option>, absent at the compiled defaults); in a PLO4/PLO5 cash decision a listed option scoped to the other game is passed false; with no scope, and in PLO6 and every other game, the options are the ones given (HorseOmahaOptionGameScope.law.test.ts)',
+    'src/engine/HorseVpipFloorTenHandWindowGames.ts':
+      'the games vpipFloorLimpOnlyTenHandWindow may act in (lead-8 lane tenhand 2026-11-27): the one read site of that switch, reached from HorseLogic.vpipFloorLimpOnlyApplies / vpipFloorLimpOnlyGovernsTenHandTable; with no game list (engine runtime settings horse.vpipFloorTenHandWindowGame.<variant> all 0, the compiled default) it is exactly opts.vpipFloorLimpOnlyTenHandWindow === true as before; with a list the switch reads as off at a table whose variant is not listed (aVpipFloorTenHandWindowIsScopedByGame.law.test.ts)',
     'src/engine/HorseOmahaColdCallMeasured.ts':
       "the default-off Omaha measured cold call (EMERG lane PREFLOP-AUDIT 2026-11-20, omahaColdCallOutsideBigBlindIsMeasured): on a PLO4/PLO5 cash table preflop, the spot (exactly one raise, less than a big blind in, no voluntary action yet), the class of the own hole cards and the measured value table that turn a final cold call into a fold; reads the request only, no opponent memory and never the brain's random stream",
+    'src/engine/HorseOmahaLimpReraise.ts':
+      "the default-off strong limp and limp re-raise (owner order 2026-11-27 12:48, lead-8 lane limprr, omahaLimpReraiseVsIsoRaiser): reached from HorseLogic.decide's reference preflop branch only when the switch is on; on a PLO4/PLO5 cash table it reads the request, the deciding Horse's own cards and the raiser's public exploit counters (HorseMind.currentExploitCounters) and prices the limp or the pot re-raise on the sibling re-raised-pot equity sampler; it never consumes the brain's random stream (its mix is a deterministic draw on the own cards, seat and dealer)",
+    'src/engine/HorseOmahaAcesCommittedReraise.ts':
+      "the default-off committed aces re-raise (PLO-OWNER lead-11 lane aces 2026-11-29, omahaAcesReraiseWhenCommitted, and its fold twin omahaAcesFoldReraisesWhenCommitted): in PLO4/PLO5 cash preflop, facing a 3-bet or more with a pair of aces, the pot-size re-raise, the effective stack and the chips left after it is called, and whether it commits the stack; reads the request only, no opponent memory and never the brain's random stream",
     'src/engine/HorseOmahaReraiseMeasured.ts':
       "the default-off Omaha measured re-raises (EMERG lane PREFLOP-2 2026-11-20, omahaAcesReraiseIsMeasured and omahaReraiseRangeIsMeasured): in PLO4/PLO5 cash preflop, the spot (the raises faced, the live opponents, the own stack in big blinds, the seat against the last raiser), the class of the own hole cards and the measured cells that turn a final call (or a fold of aces) into the pot-size re-raise; reads the request only, no opponent memory and never the brain's random stream",
     'src/engine/HorseOmahaRundownReraiseMeasured.ts':
@@ -341,6 +459,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the default-off priced call-or-raise facing a re-raise (omahaReraisedCallVsRaisePriced, 2026-11-18): EV(call) by the calling rule priced call against EV(raise) from the re-raiser own answers to a raise of his re-raise, his calling and re-raising bands on one set of samples and the realization at the stack-to-pot ratio left; raises only above twice the sampling error',
     'src/engine/HorseOmahaReraiseResponse.ts':
       "how a re-raiser answers a raise of his own re-raise (2026-11-18): the two nodes of the opponent's durable record, its validation and wire row, and the posterior the default-off option omahaReraisedCallVsRaisePriced prices a raise with",
+    'src/engine/HorseOpenerAnswersThreeBet.ts':
+      "how an opener answers a 3-bet of his own open (2026-11-24): the in-position and out-of-position cells of the opponent's durable record, its validation and wire row, and the anchored 4-bet read default-off options scale the planned-fold guard with",
     'src/engine/HorseOmahaFlopShown.ts':
       "what a flop bet showed and what calling it returned (2026-11-19): the class of a shown hand on a flop, the cells of the opponent's durable flop-shown record, its validation and wire row, and the readers HorseMind.omahaFlopShownOf serves; carried into Omaha decisions and read by none",
     'src/engine/HorsePlo45High.ts':

@@ -115,6 +115,8 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
   );
   const [revision, setRevision] = useState(0);
   const [usingCachedAccess, setUsingCachedAccess] = useState(false);
+  /** A re-check of the verified pair could not be answered; the page stays. */
+  const [recheckFailed, setRecheckFailed] = useState(false);
 
   const reload = useCallback(() => setRevision((value) => value + 1), []);
   // The club and account whose access is currently verified as a member.
@@ -125,6 +127,7 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
   // auth-hydration event, and aborted whatever they were reading. A
   // revocation still lands, because the new answer replaces the old one.
   const verifiedAccessRef = useRef<string | null>(null);
+  const verifiedPlatformStaffRef = useRef<boolean>(false);
 
   useEffect(() => {
     const onOnline = () => {
@@ -144,9 +147,11 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
   // not only when the network returns (2026-11-24). On a phone the usual way
   // out of a stalled read is switching apps or tabs and back, which fires no
   // 'online' event, so the fault card stayed up until Try Again was tapped.
-  // Only while the card is showing: a verified page never re-reads on focus.
+  // Only while the card is showing, or while a verified page is waiting on a
+  // re-check that could not be answered: a verified, current page never
+  // re-reads on focus.
   useEffect(() => {
-    if (status !== 'error') return;
+    if (status !== 'error' && !recheckFailed) return;
     const onReturn = () => {
       if (document.visibilityState === 'visible') reload();
     };
@@ -156,7 +161,7 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [status, reload]);
+  }, [status, recheckFailed, reload]);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,10 +173,38 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
       setIsPlatformStaff(false);
       setError(null);
       setUsingCachedAccess(false);
+      setRecheckFailed(false);
       setStatus(nextStatus);
       setLoadedRouteClubId(routeClubId);
       setLoadedUserId(user?.id || null);
       verifiedAccessRef.current = null;
+      verifiedPlatformStaffRef.current = false;
+    };
+
+    /* ONE READ AT A TIME, AND THE LAST ONE ASKED IS THE ONE THAT LANDS LAST
+       (2026-11-29). A first read and the bus re-checks below used to overlap
+       freely, so an older read failing after a newer one succeeded could put
+       the fault card over a page that had just been verified. A signal that
+       arrives while a read is out is kept, never dropped: one more read runs
+       when this one has landed. A role/membership signal wins over a cold
+       retry, so the queued read keeps refusing the cache fallback. */
+    let reading = false;
+    let queuedAllowCache: boolean | null = null;
+    const request = (allowCacheFallback: boolean) => {
+      if (cancelled) return;
+      if (reading) {
+        queuedAllowCache =
+          queuedAllowCache === null ? allowCacheFallback : queuedAllowCache && allowCacheFallback;
+        return;
+      }
+      reading = true;
+      void load(allowCacheFallback).finally(() => {
+        reading = false;
+        if (cancelled || queuedAllowCache === null) return;
+        const next = queuedAllowCache;
+        queuedAllowCache = null;
+        request(next);
+      });
     };
 
     const load = async (allowCacheFallback = true) => {
@@ -234,10 +267,18 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
         ]);
         if (cancelled) return;
         if (membershipResult.error) throw membershipResult.error;
+        const alreadyVerified = verifiedAccessRef.current === accessKey;
+        let nextIsPlatformStaff: boolean;
         if (profileResult.error) {
           reportError(profileResult.error, 'ClubWorkspace.Platform_role_lookup_failed', {
             routeClubId,
           });
+          // A transient profiles lookup error on a background re-check is not a
+          // demotion: flipping isPlatformStaff true -> false re-keys
+          // ClubPrivateDataBoundary and resets every open private page.
+          nextIsPlatformStaff = alreadyVerified ? verifiedPlatformStaffRef.current : false;
+        } else {
+          nextIsPlatformStaff = isPlatformStaffRole(profileResult.data?.role);
         }
 
         const nextMembershipStatus = membershipResult.data?.status || null;
@@ -245,14 +286,16 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
         setClubUUID(resolvedId);
         setClubRole(membershipResult.data?.role || null);
         setMembershipStatus(nextMembershipStatus);
-        setIsPlatformStaff(!profileResult.error && isPlatformStaffRole(profileResult.data?.role));
+        setIsPlatformStaff(nextIsPlatformStaff);
         const verifiedAt = Date.now();
         setLastSyncedAt(verifiedAt);
         setUsingCachedAccess(false);
+        setRecheckFailed(Boolean(profileResult.error && alreadyVerified && isActive));
         setStatus(isActive ? 'ready' : 'denied');
         setLoadedRouteClubId(routeClubId);
         setLoadedUserId(user.id);
         verifiedAccessRef.current = isActive ? accessKey : null;
+        verifiedPlatformStaffRef.current = isActive ? nextIsPlatformStaff : false;
         if (isActive) {
           writeClubWorkspaceCache({
             userId: user.id,
@@ -260,7 +303,7 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
             clubUUID: resolvedId,
             clubRole: membershipResult.data?.role || null,
             membershipStatus: nextMembershipStatus!,
-            isPlatformStaff: !profileResult.error && isPlatformStaffRole(profileResult.data?.role),
+            isPlatformStaff: nextIsPlatformStaff,
             verifiedAt,
           });
         } else {
@@ -268,6 +311,21 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
         }
       } catch (loadError) {
         reportError(loadError, 'ClubWorkspace.Load_failed', { routeClubId });
+        if (!cancelled && verifiedAccessRef.current === accessKey) {
+          /* A RE-CHECK THAT COULD NOT BE ANSWERED KEEPS THE VERIFIED PAGE
+             (2026-11-29). This club and this account were verified, and a
+             background re-check (a bus signal, the network or the tab coming
+             back) failed after its retries: a timeout or an outage, not an
+             answer. It used to clear the club and show the fault card, which
+             every guard reads as "unmount the page", so a verified roster,
+             cashier or operations page was thrown away and later rebuilt from
+             nothing. The answer on screen stays, marked stale, and is asked
+             again when the tab or the network comes back. Only an answer the
+             server does give (inactive, denied, another role) replaces it.
+             Pinned by tests/a-failed-recheck-keeps-the-verified-club.law.test.tsx. */
+          setRecheckFailed(true);
+          return;
+        }
         if (!cancelled) {
           const cached = allowCacheFallback ? readClubWorkspaceCache(user.id, routeClubId) : null;
           if (cached) {
@@ -289,7 +347,7 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
           setMembershipStatus(null);
           setIsPlatformStaff(false);
           setUsingCachedAccess(false);
-          setError('Club access could not be verified. Your membership has not been changed.');
+          setError('Club Access Could Not Be Verified. Your Membership Has Not Been Changed.');
           setStatus('error');
           setLoadedRouteClubId(routeClubId);
           setLoadedUserId(user.id);
@@ -298,11 +356,11 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    void load();
+    request(true);
     // A role/membership event may represent a revocation, so it must never be
     // hidden by the last verified cache. Manual retry and cold navigation may
     // use the short-lived fallback because protected RPCs still fail closed.
-    const refresh = () => void load(false);
+    const refresh = () => request(false);
     const unsubClub = masterBus.subscribeDebounced('CLUB_UPDATED', refresh, 300);
     const unsubRole = masterBus.subscribeDebounced('MEMBER_ROLE_CHANGED', refresh, 150);
     const unsubManagement = masterBus.subscribeDebounced(
@@ -335,7 +393,10 @@ export function ClubWorkspaceProvider({ children }: { children: ReactNode }) {
       : CLOSED_CAPABILITIES;
   const isMember = effectiveStatus === 'ready';
   const isStale =
-    isOffline || usingCachedAccess || (!!lastSyncedAt && Date.now() - lastSyncedAt > 5 * 60_000);
+    isOffline ||
+    usingCachedAccess ||
+    recheckFailed ||
+    (!!lastSyncedAt && Date.now() - lastSyncedAt > 5 * 60_000);
 
   const value = useMemo<ClubWorkspaceValue>(
     () => ({

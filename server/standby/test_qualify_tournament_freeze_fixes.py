@@ -152,5 +152,442 @@ class SeedEligibility(unittest.TestCase):
                     seed.main()
 
 
+
+class AFailedStepNamesItsCause(unittest.TestCase):
+    """2026-11-26: run 45921051609 was refused with only "exit status 1"."""
+
+    def test_a_failed_logged_step_carries_the_tail_of_its_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'hand-native.log'
+            script = 'import sys\nfor i in range(60): print("line", i)\nprint("AssertionError: receipt missing")\nsys.exit(1)\n'
+            with patch.object(qualification, 'DEADLINE', qualification.time.monotonic() + 60), \
+                 patch.object(qualification, 'COMMANDS', []):
+                with self.assertRaises(RuntimeError) as caught:
+                    qualification.run(['python3', '-c', script], log=log)
+            message = str(caught.exception)
+            self.assertIn('returned non-zero exit status 1', message)
+            self.assertIn('last lines of hand-native.log', message)
+            self.assertIn('AssertionError: receipt missing', message)
+            self.assertNotIn('line 0\n', message)
+            self.assertIsInstance(caught.exception.__cause__, subprocess.CalledProcessError)
+
+    def test_the_tail_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'big.log'
+            log.write_text('x' * 20000 + '\n')
+            self.assertLessEqual(len(qualification.log_tail(log)), qualification.LOG_TAIL_BYTES)
+            self.assertIn('log unreadable', qualification.log_tail(Path(tmp) / 'missing.log'))
+
+
+class QualificationBuildCachingAndParallelProbes(unittest.TestCase):
+    """2026-11-27: speed up certification without weakening any assertion."""
+
+    def test_dockerfiles_install_dependencies_before_copying_full_tree(self):
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text()
+        node_idx = src.index("Qualification.node').write_text(")
+        node_end = src.index("run(['docker', 'build', '-f', 'Qualification.node'", node_idx)
+        node_block = src[node_idx:node_end]
+        self.assertLess(
+            node_block.index('COPY server/package.json server/package-lock.json ./'),
+            node_block.index('RUN npm ci --include=dev --no-audit --no-fund'),
+        )
+        self.assertLess(
+            node_block.index('RUN node scripts/build-public-hist215-native.mjs'),
+            node_block.index('COPY . /source'),
+        )
+
+        pg_idx = src.index('native_dependencies = (')
+        pg_end = src.index("run(['docker', 'build', '--platform', pg_platform", pg_idx)
+        pg_block = src[pg_idx:pg_end]
+        self.assertIn('COPY --chown=postgres:postgres server/package.json server/package-lock.json /source/server/', pg_block)
+        self.assertIn('chown -R postgres:postgres /source/server/node_modules', pg_block)
+        self.assertLess(
+            pg_block.index('+ native_dependencies'),
+            pg_block.index('COPY --chown=postgres:postgres . /source'),
+        )
+
+    def test_native_probes_run_bounded_concurrently_with_isolated_tmpdirs(self):
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text()
+        self.assertGreaterEqual(qualification.MAX_NATIVE_PROBE_WORKERS, 2)
+        self.assertLessEqual(qualification.MAX_NATIVE_PROBE_WORKERS, 4)
+        self.assertIn('ThreadPoolExecutor(max_workers=MAX_NATIVE_PROBE_WORKERS)', src)
+        self.assertIn('for future in as_completed(futures):', src)
+        self.assertIn("subprocess.run(['docker', 'rm', '-f', container], capture_output=True)", src)
+        self.assertIn('cancel_futures=True', src)
+        self.assertIn('TMPDIR=/evidence/tmp-awards', src)
+        self.assertIn('TMPDIR=/evidence/tmp-feeders', src)
+        self.assertNotIn('TMPDIR=/evidence\'', src)
+        self.assertIn('with COMMANDS_LOCK:', src)
+
+    def test_a_timed_out_logged_step_carries_the_tail_of_its_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'hung-probe.log'
+            script = 'import sys, time\nprint("last progress before hang", flush=True)\ntime.sleep(30)\n'
+            with patch.object(qualification, 'DEADLINE', qualification.time.monotonic() + 0.35), \
+                 patch.object(qualification, 'COMMANDS', []):
+                with self.assertRaises(RuntimeError) as caught:
+                    qualification.run(['python3', '-c', script], log=log)
+            message = str(caught.exception)
+            self.assertIn('last lines of hung-probe.log', message)
+            self.assertIn('last progress before hang', message)
+            self.assertIsInstance(caught.exception.__cause__, subprocess.TimeoutExpired)
+
+    def test_sigterm_converts_to_system_exit_and_dockerignore_is_root_anchored(self):
+        import signal
+        with self.assertRaises(SystemExit) as caught:
+            qualification._handle_sigterm(signal.SIGTERM, None)
+        self.assertEqual(caught.exception.code, 128 + signal.SIGTERM)
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text()
+        self.assertIn('signal.signal(signal.SIGTERM, _handle_sigterm)', src)
+        self.assertIn('except BaseException as error:', src)
+        self.assertIn('shutil.rmtree(scratch, ignore_errors=True)', src)
+        self.assertIn(".dockerignore').write_text(", src)
+        self.assertIn("Qualification.node.dockerignore').write_text(", src)
+        # Every .dockerignore entry MUST be root-anchored ('/...') so '/src' never
+        # excludes 'server/src' inside Docker BuildKit.
+        for excluded in (
+            '/docs',
+            '/src',
+            '/.github',
+            '/scripts/qualification',
+            '/public',
+            '/art-source',
+            '/design',
+            '/android',
+            '/ios',
+            '/dist',
+            '/dist-prerender',
+            '/dist-native',
+            '/graphify-out',
+        ):
+            self.assertIn(excluded, qualification.DOCKERIGNORE_EXCLUDES)
+        for entry in qualification.DOCKERIGNORE_EXCLUDES + qualification.NODE_DOCKERIGNORE_EXTRA_EXCLUDES:
+            self.assertTrue(entry.startswith('/'), f'must be root-anchored: {entry}')
+            self.assertFalse(entry.endswith('/'), f'no trailing slash: {entry}')
+            # NEVER exclude /server or any subdirectory inside /server/ (e.g.
+            # /server/src/benchmark is imported at runtime by HorsePhase13Authority.ts
+            # and /server/release-evidence is read at runtime by HorseQualifiedAuthority.ts;
+            # incident 46135124209, 2026-11-28).
+            self.assertFalse(
+                entry == '/server' or entry.startswith('/server/'),
+                f'must never exclude any path under /server/: {entry}',
+            )
+        required_pg_paths = (
+            '/server',
+            '/server/src',
+            '/server/package.json',
+            '/scripts/ci',
+            '/scripts/dev/fixtures/mtt-blind-contract',
+            '/supabase',
+            '/supabase/migrations',
+            '/tests',
+            '/tests/unit/fixtureNativeCi.test.ts',
+            '/tests/fixtures/satellite-value-awards',
+            '/tests/fixtures/satellite-single-value-awards',
+            '/tests/fixtures/legacy-engine-checkpoint',
+        )
+        for required in required_pg_paths:
+            for excluded in qualification.DOCKERIGNORE_EXCLUDES:
+                self.assertFalse(
+                    required == excluded or required.startswith(excluded + '/'),
+                    f'required path {required} excluded by {excluded}',
+                )
+        # Bidirectional protection (incidents 46135124209 & 46148552900, 2026-11-28):
+        # NEVER carve sub-exclusions inside /server, /supabase, /scripts/ci, or /tests
+        # in DOCKERIGNORE_EXCLUDES because native PG probes dynamically load fixtures.
+        for protected_root in ('/server', '/supabase', '/scripts/ci', '/tests'):
+            for excluded in qualification.DOCKERIGNORE_EXCLUDES:
+                self.assertFalse(
+                    excluded == protected_root or excluded.startswith(protected_root + '/'),
+                    f'must never exclude any path under {protected_root}: {excluded}',
+                )
+        for extra in ('/scripts', '/supabase', '/tests'):
+            self.assertIn(extra, qualification.NODE_DOCKERIGNORE_EXTRA_EXCLUDES)
+        for required_node in ('/server', '/server/src', '/server/package.json', '/server/native'):
+            for excluded in qualification.DOCKERIGNORE_EXCLUDES + qualification.NODE_DOCKERIGNORE_EXTRA_EXCLUDES:
+                self.assertFalse(
+                    required_node == excluded or required_node.startswith(excluded + '/'),
+                    f'Qualification.node path {required_node} excluded by {excluded}',
+                )
+
+    def test_fail_fast_cancels_queued_probes_before_docker_rm_and_returns_immediately(self):
+        import threading
+        import time
+
+        self.assertTrue(
+            hasattr(qualification, 'run_native_probes'),
+            'qualify-tournament-freeze-fixes.py must expose run_native_probes() with shared cancel_event',
+        )
+        containers = [f'probe-{i}' for i in range(1, 6)]
+        probe_jobs = [
+            (['docker', 'run', '--rm', '--name', c, 'img', f'job-{i}.py'], Path(f'/tmp/job-{i}.log'))
+            for i, c in enumerate(containers, 1)
+        ]
+        started = []
+        started_lock = threading.Lock()
+        running_gates = {c: threading.Event() for c in containers[1:]}
+        both_siblings_entered = threading.Event()
+        removed = []
+
+        def fake_run(argv, *, log=None):
+            name = argv[argv.index('--name') + 1]
+            with started_lock:
+                started.append(name)
+                if 'probe-2' in started and 'probe-3' in started:
+                    both_siblings_entered.set()
+            if name == 'probe-1':
+                # Wait briefly so probe-2 and probe-3 occupy the remaining 2 worker slots,
+                # leaving probe-4 and probe-5 queued in the ThreadPoolExecutor.
+                both_siblings_entered.wait(timeout=2.0)
+                raise RuntimeError('probe-1 failed fast')
+            # Running sibling blocks until docker rm -f kills it.
+            running_gates[name].wait(timeout=5.0)
+            raise RuntimeError(f'{name} terminated')
+
+        def fake_subprocess_run(argv, **kwargs):
+            if argv[:3] == ['docker', 'rm', '-f']:
+                c = argv[3]
+                removed.append(c)
+                if c in running_gates:
+                    running_gates[c].set()
+            return subprocess.CompletedProcess(argv, 0, '', '')
+
+        t0 = time.monotonic()
+        with patch.object(qualification, 'MAX_NATIVE_PROBE_WORKERS', 3), \
+             patch.object(qualification, 'run', side_effect=fake_run), \
+             patch.object(qualification.subprocess, 'run', side_effect=fake_subprocess_run):
+            with self.assertRaisesRegex(RuntimeError, 'probe-1 failed fast'):
+                qualification.run_native_probes(probe_jobs, containers)
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 2.5, f'fail-fast shutdown stalled for {elapsed:.2f}s')
+        self.assertNotIn('probe-4', started, 'queued probe-4 must never invoke docker run after fail-fast')
+        self.assertNotIn('probe-5', started, 'queued probe-5 must never invoke docker run after fail-fast')
+        for c in containers:
+            self.assertGreaterEqual(
+                removed.count(c),
+                2,
+                f'expected initial + final docker rm -f cleanup pass for {c}, got {removed}',
+            )
+
+    def test_fm1_static_guard_no_referenced_qualification_path_is_dockerignored(self):
+        import re
+
+        repo_root = Path(__file__).resolve().parents[2]
+        qual_src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text(encoding='utf-8')
+        sat_src = (repo_root / 'scripts' / 'ci' / 'test-satellite-qualifiers.py').read_text(encoding='utf-8')
+
+        def is_excluded(repo_rel_path: str, excludes: tuple[str, ...]) -> str | None:
+            anchored = '/' + repo_rel_path.lstrip('/')
+            for pattern in excludes:
+                if anchored == pattern or anchored.startswith(pattern + '/'):
+                    return pattern
+            return None
+
+        # 1) Every repo-relative path referenced in qualify-tournament-freeze-fixes.py and test-satellite-qualifiers.py
+        path_re = re.compile(r"""['"]((?:server|scripts|supabase|tests)/[A-Za-z0-9_./-]+)['"]""")
+        pg_referenced = set(path_re.findall(qual_src)) | set(path_re.findall(sat_src))
+        # Also explicitly include MIGRATION and award migration string
+        pg_referenced.add(qualification.MIGRATION)
+        self.assertGreater(len(pg_referenced), 15, 'expected to extract referenced qualification paths')
+        for rel in sorted(pg_referenced):
+            hit = is_excluded(rel, qualification.DOCKERIGNORE_EXCLUDES)
+            self.assertIsNone(
+                hit,
+                f'FM1 regression: Qualification.pg path {rel!r} is excluded by DOCKERIGNORE_EXCLUDES entry {hit!r}',
+            )
+
+        # 2) Every Vitest test file in TESTS and the satellite tests.extend([...]) list (under /server/)
+        node_excludes = qualification.DOCKERIGNORE_EXCLUDES + qualification.NODE_DOCKERIGNORE_EXTRA_EXCLUDES
+        vitest_paths = list(qualification.TESTS)
+        ext_match = re.search(r'tests\.extend\(\[(.*?)\]\)', qual_src, re.S)
+        self.assertIsNotNone(ext_match, 'expected tests.extend([...]) block in qualify-tournament-freeze-fixes.py')
+        vitest_paths.extend(re.findall(r"""['"](src/[^'"]+\.test\.ts)['"]""", ext_match.group(1)))
+        self.assertGreaterEqual(len(vitest_paths), len(qualification.TESTS) + 10)
+        for vt in vitest_paths:
+            rel = f'server/{vt}'
+            self.assertTrue((repo_root / rel).is_file(), f'referenced Vitest file missing from repo: {rel}')
+            hit = is_excluded(rel, node_excludes)
+            self.assertIsNone(
+                hit,
+                f'FM1 regression: Qualification.node Vitest path {rel!r} is excluded by {hit!r}',
+            )
+        for node_input in (
+            'server/Dockerfile',
+            'server/package.json',
+            'server/package-lock.json',
+            'server/native/public_hist215_wtl.cc',
+            'server/scripts/build-public-hist215-native.mjs',
+        ):
+            self.assertTrue((repo_root / node_input).is_file(), f'node build input missing: {node_input}')
+            hit = is_excluded(node_input, node_excludes)
+            self.assertIsNone(
+                hit,
+                f'FM1 regression: Qualification.node build input {node_input!r} is excluded by {hit!r}',
+            )
+
+    def test_node_and_native_qualification_tracks_run_concurrently_with_shared_fail_fast(self):
+        import threading
+        import time
+
+        self.assertTrue(
+            hasattr(qualification, 'run_qualification_tracks'),
+            'qualify-tournament-freeze-fixes.py must expose run_qualification_tracks() for parallel Node + Native tracks',
+        )
+        # 1) Proves genuine concurrency: both tracks wait on each other's entered event.
+        node_entered = threading.Event()
+        native_entered = threading.Event()
+        both_saw_overlap = []
+
+        def node_ok():
+            node_entered.set()
+            both_saw_overlap.append(native_entered.wait(timeout=2.0))
+            return {'nodeQualificationImage': 'sha256:node', 'sourceBranchTests': {'passed': 358, 'failed': 0}}
+
+        def native_ok():
+            native_entered.set()
+            both_saw_overlap.append(node_entered.wait(timeout=2.0))
+            return {'nativeHandAssertions': 54, 'nativeF06Cases': 1731}
+
+        cancel_ok = threading.Event()
+        res_node, res_native = qualification.run_qualification_tracks(
+            node_ok, native_ok, ['c-node', 'c-hand'], cancel_ok
+        )
+        self.assertEqual(both_saw_overlap, [True, True], 'Node and Native tracks must overlap concurrently')
+        self.assertEqual(res_node['sourceBranchTests']['passed'], 358)
+        self.assertEqual(res_native['nativeHandAssertions'], 54)
+        self.assertFalse(cancel_ok.is_set())
+
+        # 2) Proves shared fail-fast: when Node fails, cancel_event fires and all containers are force-removed.
+        all_containers = ['freeze-node-x', 'freeze-hand-x', 'freeze-f06-x', 'freeze-sat-x']
+        cancel_fail = threading.Event()
+        native_started = threading.Event()
+        native_gate = threading.Event()
+        removed = []
+
+        def node_boom():
+            native_started.wait(timeout=2.0)
+            raise RuntimeError('focused test verdict is not a passing executed result')
+
+        def native_slow():
+            native_started.set()
+            native_gate.wait(timeout=5.0)
+            raise RuntimeError('native terminated by fail-fast')
+
+        def fake_subprocess_run(argv, **kwargs):
+            if argv[:3] == ['docker', 'rm', '-f']:
+                removed.append(argv[3])
+                if argv[3] == 'freeze-hand-x':
+                    native_gate.set()
+            return subprocess.CompletedProcess(argv, 0, '', '')
+
+        t0 = time.monotonic()
+        with patch.object(qualification.subprocess, 'run', side_effect=fake_subprocess_run):
+            with self.assertRaisesRegex(RuntimeError, 'focused test verdict'):
+                qualification.run_qualification_tracks(node_boom, native_slow, all_containers, cancel_fail)
+        elapsed = time.monotonic() - t0
+        self.assertLess(elapsed, 2.5, f'parallel track fail-fast stalled for {elapsed:.2f}s')
+        self.assertTrue(cancel_fail.is_set(), 'shared cancel_event must be set on track failure')
+        for c in all_containers:
+            self.assertGreaterEqual(
+                removed.count(c),
+                2,
+                f'expected initial + final docker rm -f cleanup for {c}, got {removed}',
+            )
+
+    def test_main_wires_concurrent_qualification_tracks_without_weakening_assertions(self):
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text(encoding='utf-8')
+        self.assertIn('run_qualification_tracks(', src)
+        self.assertIn('cancel_event=cancel_event', src)
+        self.assertIn("report['restoredFunctionBefore'] = readback()", src)
+        self.assertIn("report['restoredFunctionAfter'] = readback()", src)
+        self.assertIn("report['runningAfter'] = identity(args.sha)", src)
+
+    def test_vcpu_worker_budget_caps_native_probes_for_live_standby_headroom(self):
+        # 8-vCPU ca-backup host: Node (--cpus 2) + MAX_NATIVE_PROBE_WORKERS (2 x --cpus 2)
+        # = 6 vCPUs peak, preserving 2 full vCPUs headroom for the live standby engine.
+        self.assertEqual(
+            qualification.MAX_NATIVE_PROBE_WORKERS,
+            2,
+            'MAX_NATIVE_PROBE_WORKERS must be capped at 2 during Node + Native overlap to keep 2 vCPUs headroom on 8-vCPU ca-backup',
+        )
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text(encoding='utf-8')
+        self.assertIn("'--cpus', '2'", src)
+        peak_vcpus = 2 + (qualification.MAX_NATIVE_PROBE_WORKERS * 2)
+        self.assertLessEqual(peak_vcpus, 6, f'peak qualification vCPUs {peak_vcpus} leaves <2 vCPUs headroom on 8-vCPU host')
+
+    def test_fail_fast_terminates_active_popen_subprocesses_immediately(self):
+        import threading
+        import time
+
+        self.assertTrue(hasattr(qualification, 'ACTIVE_PROCS'))
+        self.assertTrue(hasattr(qualification, 'cancel_active_subprocesses'))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            build_log = Path(tmp) / 'native-build.log'
+            marker_file = Path(tmp) / 'started.marker'
+            # Simulate a 30s docker build Popen that would otherwise block pool.shutdown(wait=True).
+            build_script = (
+                f'from pathlib import Path; import time; '
+                f'Path({str(marker_file)!r}).write_text("started"); '
+                f'time.sleep(30)'
+            )
+            cancel_ev = threading.Event()
+
+            def native_long_build():
+                qualification.run(['python3', '-c', build_script], log=build_log)
+
+            def node_fast_fail():
+                deadline = time.monotonic() + 5.0
+                while not marker_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(marker_file.exists(), 'simulated docker build subprocess never started')
+                raise RuntimeError('node track failed during sibling build')
+
+            t0 = time.monotonic()
+            with patch.object(qualification, 'DEADLINE', time.monotonic() + 60), \
+                 patch.object(qualification, 'COMMANDS', []), \
+                 patch.object(qualification.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')):
+                with self.assertRaisesRegex(RuntimeError, 'node track failed during sibling build'):
+                    qualification.run_qualification_tracks(
+                        node_fast_fail,
+                        native_long_build,
+                        ['freeze-node-z', 'freeze-hand-z'],
+                        cancel_ev,
+                    )
+            elapsed = time.monotonic() - t0
+            self.assertLess(
+                elapsed,
+                3.0,
+                f'fail-fast blocked {elapsed:.2f}s waiting on active Popen subprocess instead of terminating it immediately',
+            )
+            self.assertTrue(cancel_ev.is_set())
+            with qualification.ACTIVE_PROCS_LOCK:
+                self.assertEqual(len(qualification.ACTIVE_PROCS), 0, 'ACTIVE_PROCS leaked after cancellation')
+
+    def test_sigterm_ignored_during_finally_cleanup_and_archive_omits_dockerignored_dirs(self):
+        src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text()
+        main_src = src[src.index('def main():'):]
+        finally_idx = main_src.index('\n    finally:\n')
+        finally_block = main_src[finally_idx:]
+        ign_idx = finally_block.index('signal.signal(signal.SIGTERM, signal.SIG_IGN)')
+        rm_idx = finally_block.index("subprocess.run(['docker', 'rm', '-f', container]")
+        img_idx = finally_block.index("subprocess.run(['docker', 'image', 'rm', tag]")
+        rmtree_idx = finally_block.index('shutil.rmtree(scratch, ignore_errors=True)')
+        restore_idx = finally_block.index('signal.signal(signal.SIGTERM, prev_sigterm)')
+        self.assertLess(ign_idx, rm_idx)
+        self.assertLess(rm_idx, restore_idx)
+        self.assertLess(img_idx, restore_idx)
+        self.assertLess(rmtree_idx, restore_idx)
+
+        self.assertTrue(
+            hasattr(qualification, 'ARCHIVE_PATHS'),
+            'qualify-tournament-freeze-fixes.py must declare ARCHIVE_PATHS without dockerignored trees',
+        )
+        for omitted in ('src', 'docs', '.github'):
+            self.assertNotIn(omitted, qualification.ARCHIVE_PATHS)
+        for required in ('server', 'scripts', 'supabase', 'tests', 'package.json', 'package-lock.json', 'tsconfig.json'):
+            self.assertIn(required, qualification.ARCHIVE_PATHS)
+
+
 if __name__ == '__main__':
     unittest.main()

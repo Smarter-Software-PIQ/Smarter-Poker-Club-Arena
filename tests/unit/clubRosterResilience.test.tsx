@@ -146,7 +146,9 @@ describe('Player Command connection truth', () => {
     const retryButton = screen.getByRole('button', { name: /Retry Live Sync/i });
     expect(status).toHaveAttribute('data-connection-state', 'stale');
     expect(status).toHaveTextContent(/Showing The Last Verified Roster/i);
-    expect(status).toHaveTextContent('Last Verified Read 2026-08-30 20:15:00 UTC.');
+    // The club's clock is Chicago (12 AM America/Chicago day), never UTC.
+    expect(status).toHaveTextContent('Last Verified Read Aug 30, 2026 3:15:00 PM Chicago Time.');
+    expect(status).not.toHaveTextContent('UTC');
     expect(status).not.toContainElement(retryButton);
     fireEvent.click(retryButton);
     expect(retry).toHaveBeenCalledTimes(1);
@@ -199,7 +201,7 @@ describe('Player Command connection truth', () => {
       />
     );
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Live Updates Connected. Last Verified Read 2026-08-30 20:15:00 UTC.'
+      'Live Updates Connected. Last Verified Read Aug 30, 2026 3:15:00 PM Chicago Time.'
     );
     expect(screen.getByRole('status')).not.toHaveTextContent('No Verified Read Yet.');
   });
@@ -315,8 +317,7 @@ describe('Player Command resilience wiring', () => {
     );
     expect(offlineHandler).toContain('abortRef.current?.abort()');
     expect(offlineHandler).toContain('moreAbortRef.current?.abort()');
-    expect(offlineHandler).toContain('clearTimeout(refreshTimerRef.current)');
-    expect(offlineHandler).toContain('refreshTimerRef.current = null');
+    expect(offlineHandler).toContain('refreshFloor.cancel()');
     expect(offlineHandler).toContain('summaryAbortRef.current?.abort()');
     expect(offlineHandler).toContain('summaryAbortRef.current = null');
     expect(offlineHandler).toContain('setLoadError(!directoryAvailableRef.current)');
@@ -376,8 +377,12 @@ describe('Player Command resilience wiring', () => {
   });
 
   it('does not export a previous query while the visible search is still settling', () => {
-    expect(PAGE).toContain('searchQuery.trim() !== debouncedSearch.trim()');
-    expect(PAGE).toContain('isExporting || searchIsSettling');
+    const EXPORT_PAGE = readFileSync(
+      resolve(__dirname, '../../src/pages/club/ClubRosterExportPage.tsx'),
+      'utf8'
+    );
+    expect(EXPORT_PAGE).toContain('searchQuery.trim() !== debouncedSearch.trim()');
+    expect(EXPORT_PAGE).toContain('isExporting || searchIsSettling');
   });
 
   it('exposes virtualized roster positions as one accessible list', () => {
@@ -395,7 +400,7 @@ describe('Player Command resilience wiring', () => {
     expect(PAGE).toContain('RosterSummaryCoordinator');
     expect(PAGE).toContain("reportError(error, 'ClubMembersPage.loadSummary')");
     expect(PAGE).toMatch(
-      /onPage: \(page\) => {[\s\S]*const nextRows = wallets\.reconcile\(page\.items, walletRevision\);[\s\S]*setMembers\(nextRows\)/
+      /onPage: \(page\) => {[\s\S]*const nextRows = walletsRef\.current\.reconcile\(page\.items, walletRevision\);[\s\S]*setMembers\(nextRows\)/
     );
   });
 

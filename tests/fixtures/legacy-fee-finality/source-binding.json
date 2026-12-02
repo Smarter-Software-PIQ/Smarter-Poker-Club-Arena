@@ -40,9 +40,9 @@
     "tests/fixtures/legacy-fee-finality/resolution.sql": "50a6897d52a060b2aa87b7f6493c7fb8e8c33a3fcee354d1d1a70dd2954a3695",
     "tests/fixtures/legacy-fee-finality/setup.sql": "ee83d419415ded41cecb3f6877ebc4fe9b12cb7a3e1e63b5d5d98c28c4c60599",
     "tests/fixtures/legacy-fee-finality/verify-native-receipts.mjs": "9556746822f0045ecadc35704929f53810676fe0ab07e49146b14495667870c8",
-    "scripts/qualification/ci-admission-inputs.json": "b4d3141961326370748f7691482ecdebaf5448055f3915c57fb0a8e3d2dc2fe3",
+    "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d"
+    "scripts/qualification/ci-accounting-inputs.json": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -1644,7 +1644,7 @@
     "historicalEvidenceRestamped": false,
     "qualificationStateChanged": false
   },
-"f06ExactFixturePackages20261112": {
+  "f06ExactFixturePackages20261112": {
     "scope": "Current qualification input identity only; not a financial, native or production pass.",
     "reason": "Preserve exact PostgreSQL17.11 source/checksum/manifest contract while CI requests and checks its matching server/client/dev tuple. Same-upstream signed cron build resolution and explicit complete-fixture replacement retain all native gates. Financial SQL, fixture assertions, historical audits and qualification states unchanged.",
     "changes": [
@@ -1655,32 +1655,32 @@
       }
     ]
   },
-"f06BbjExactFixturePackages20261112": {
-  "reason": "Shard 1 funded BBJ also requires unchanged PostgreSQL 17.11. Extend exact complete package tuple/readiness to this existing consumer. Source identity only; financial assertions, native guards, prior audit and qualification states unchanged.",
-  "changes": [
-    {
-      "path": "scripts/qualification/ci-accounting-inputs.json",
-      "kind": "sha256",
-      "previous": "04e3bb238a89db2d31bd3c7989b620dd2d96fea6169cc29d6712939856fd3638",
-      "current": "c5f0f95fdd6fc75aa5d0f0b5ed5b6319a58a96acbfe637a8769d6ca6e28b74d3"
-    }
-  ],
-  "financialRecertification": false,
-  "executionPerformed": false
-},
-"f06ProtectedNativeIntegration20261112": {
-  "reason": "Retain protected main #10600 PostgreSQL17.12 native source, checksum and actual comparisons, plus reviewed F06 side-effect-free version query and exact package readiness. Current input identity only; historical evidence and financial assertions preserved.",
-  "changes": [
-    {
-      "path": "scripts/qualification/ci-accounting-inputs.json",
-      "kind": "sha256",
-      "previous": "8ebbe29e85c02fed9080b5ce23b0035b9c5701c1463b34ddb7d5f917dcdd28dc",
-      "current": "ddf0e982f660cfe8be74899b9439422a7e38899b982d05aec67abe1706c79a75"
-    }
-  ],
-  "financialRecertification": false,
-  "executionPerformed": false
-},
+  "f06BbjExactFixturePackages20261112": {
+    "reason": "Shard 1 funded BBJ also requires unchanged PostgreSQL 17.11. Extend exact complete package tuple/readiness to this existing consumer. Source identity only; financial assertions, native guards, prior audit and qualification states unchanged.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "04e3bb238a89db2d31bd3c7989b620dd2d96fea6169cc29d6712939856fd3638",
+        "current": "c5f0f95fdd6fc75aa5d0f0b5ed5b6319a58a96acbfe637a8769d6ca6e28b74d3"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "f06ProtectedNativeIntegration20261112": {
+    "reason": "Retain protected main #10600 PostgreSQL17.12 native source, checksum and actual comparisons, plus reviewed F06 side-effect-free version query and exact package readiness. Current input identity only; historical evidence and financial assertions preserved.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "8ebbe29e85c02fed9080b5ce23b0035b9c5701c1463b34ddb7d5f917dcdd28dc",
+        "current": "ddf0e982f660cfe8be74899b9439422a7e38899b982d05aec67abe1706c79a75"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
   "horseOptionSwitchProofAccountingShard7_20261114": {
     "reason": "Required accounting shard 7 gains one additive step that runs the existing throwaway PostgreSQL 17 proof of the Horse option switch (scripts/ci/test-horse-option-switch-evidence-postgres.sh, PR #10878 and its registry-driven follow-up). No existing command, assertion, financial input, timeout or historical qualification outcome changes. Regenerated with qualification-input-projections.py --write. Current input identity only.",
     "changes": [
@@ -1724,7 +1724,91 @@
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "4176646df74bc3b79fbe8d23904649d158e968607dd0328d7f5063f91812caab",
-        "current": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d"
+        "current": "f03d2753dcdbd0bbc8496675d70fa03fa4ad1794adde1daa5bb3ab53635573b1"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "fullServerTypecheckHeapAccountingShard2_20261126": {
+    "reason": "Required accounting shard 2's opponent-memory step (and the server shards' own server typecheck, outside this projection) gains one env line, NODE_OPTIONS=--max-old-space-size=6144, plus a comment: its tsc over all of server/src aborted with 'heap out of memory' (exit 134) on most runs from 2026-11-27 00:38Z, the defect #12130 fixed for the engine promise lint. No command, assertion, financial input, timeout or historical qualification outcome changes. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "a9f08de6a80e29b80c01777911dd507cab6f08b0b2ffee739b3382de4b1eef9d",
+        "current": "f03d2753dcdbd0bbc8496675d70fa03fa4ad1794adde1daa5bb3ab53635573b1"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "nov30IncidentNativeQualification20261130": {
+    "reason": "Reviewed additive required accounting shard 7 execution and artifact retention for the November 30 inventory-lock, bank-refusal, closed-table and certification-invoice native proof. The projection differs only by those 23 added workflow lines; existing qualification commands, admission, timeouts, financial inputs and historical outcomes are unchanged. Regenerated with qualification-input-projections.py --write. This restamps current input identity, not historical financial recertification; the new proof has its own 131-check result.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "f03d2753dcdbd0bbc8496675d70fa03fa4ad1794adde1daa5bb3ab53635573b1",
+        "current": "42184528cde6f23549e9f36e3cffca53a56ba5e18a1a143a1fc08489b5e8c131"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardRebalance_20261201": {
+    "reason": "Rebalanced 23 unchanged accounting_postgres matrix.shard assignments (and added the December 1 rebalance summary comment) in .github/workflows/ci.yml across shards 1-7 based on 5 recent passing runs (46702941967, 46702311140, 46701555132, 46700751938, 46697415395) to reduce critical-path variance from ~1424s/440s to ~1122-1149s per shard. Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "42184528cde6f23549e9f36e3cffca53a56ba5e18a1a143a1fc08489b5e8c131",
+        "current": "cc92e739962a6640f800d301972efdd1f126cba59d385d2c889ef6fa0169bc42"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardRebalance_20261202": {
+    "reason": "Rebalanced 17 unchanged accounting_postgres matrix.shard assignments (and added the December 2 rebalance summary comment) in .github/workflows/ci.yml across shards 1-7 based on 5 post-#12500 passing runs (46738407668, 46751091653, 46749228159, 46749226741, 46747150757) to budget ~540s for conditional Certified V31 on shard 7 (cutting shard 7 phase4=true peak from 1775s to ~1217s avg / <=1308s max) and add ~100s headroom on shard 5 for Weekly recompute variance. Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "cc92e739962a6640f800d301972efdd1f126cba59d385d2c889ef6fa0169bc42",
+        "current": "26ad81b55e6052c6e0cbf347f7a8f04328122aed62f6f1c3e12d4b63cac7c62e"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardExpansion9_20261202": {
+    "reason": "Wave G CI acceleration (2026-12-02, 5-run baseline: 46817818135, 46813944986, 46812426720, 46809596219, 46807669012): expanded accounting_postgres from 7 to 9 shards in .github/workflows/ci.yml, cached root node_modules (nm-lite Node 22) ahead of npm ci --ignore-scripts, and rebalanced 33 unchanged suite/upload matrix.shard assignments to isolate Weekly recompute on shard 5, Full weekly accounting with light companions on shard 6, Scoped launch reset on shard 1, and budget ~540s for conditional Certified V31 on shard 7 (cutting PR critical path from 22.3-23.8m to ~14-15.9m). Zero steps removed; zero commands, assertions, timeouts, admission rules, or financial inputs changed; pg_net stays on shard 2 (ubuntu-24.04), server-header compilers on [1,3,4], isolationtester on [3,4], Lightning whole on shard 3, and every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "26ad81b55e6052c6e0cbf347f7a8f04328122aed62f6f1c3e12d4b63cac7c62e",
+        "current": "3055fd21341f373a3aabf61306c7c8bdcffc19ce54aa8edc459852aebc236491"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "accountingShardExpansion10_20261202": {
+    "reason": "Wave H CI Turbo v2 (2026-12-02, baseline Wave G run 46855219297): expanded accounting_postgres from 9 to 10 shards in .github/workflows/ci.yml, split the 4 heaviest Lightning steps (548s) onto shard 10, isolated Full weekly accounting on shard 6, and rebalanced 31 unchanged suite/upload matrix.shard assignments across shards 1..10 (cutting max shard from 19m05s to ~13-14.5m). Also expanded npm run accounting harnesses and admitted tests/fixtures/**/*.sql in classify-ci-changes.mjs (PR #12539 vip-void regression). Zero steps removed; zero commands, assertions, timeouts, or financial inputs changed; pg_net stays on shard 2 (ubuntu-24.04), server-header compilers on [1,3,4], isolationtester on [3,4], and every paired upload/evidence step moved with its producer. Regenerated with qualification-input-projections.py --write. Current input identity only.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "3055fd21341f373a3aabf61306c7c8bdcffc19ce54aa8edc459852aebc236491",
+        "current": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc"
+      },
+      {
+        "path": "scripts/qualification/ci-admission-inputs.json",
+        "kind": "sha256",
+        "previous": "b4d3141961326370748f7691482ecdebaf5448055f3915c57fb0a8e3d2dc2fe3",
+        "current": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2"
       }
     ],
     "financialRecertification": false,

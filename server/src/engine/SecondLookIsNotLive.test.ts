@@ -488,8 +488,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'pure arithmetic: the same persona shift the live base takes, on the untrimmed base of that receipt',
       ],
       noteDecisionRuleReceipt: [
-        21,
-        'BrainTelemetry: copies the action a receipted rule was given and the one it left into the active isolated decision or second-look capture; never alters the decision',
+        43,
+        "BrainTelemetry: copies the action a receipted rule was given and the one it left into the active isolated decision or second-look capture; never alters the decision (2026-11-26: +3, the river opening value and bluff receipts and the trips-board full house call; +3 the flop raise price receipts; +3 the opening bluff receipts; 2026-11-27: +2 the multiway river bluff receipts, three-way and four-way plus; 2026-11-29: +1 the river math-leg bluff receipt; +1 the committed aces re-raise receipt; +1 its fold twin; 2026-12-01: +8 the per-hand option receipts of the facing-bet prior, the flop people-priced call, the limp re-raise (2), the VPIP-floor limp fold and the three Hold'em people-priced options)",
       ],
     },
     methods: {
@@ -518,8 +518,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
     },
     outside: {
       'const tele = telemetryOn(opts);': [
-        52,
-        'the local name of the gate (two names on each line; includes holdemPersonaPostflopPriced helper)',
+        62,
+        'the local name of the gate (two names on each line; includes holdemPersonaPostflopPriced helper, the opening-side priced rule, the multiway opening priced rule the tournament bluff priced rule and the river facing-bet people prior)',
       ],
       'const tele15 = telemetryOn(opts);': [2, 'the local name of the gate (preflop)'],
       'const teleLive = tele && !inSecondLookCapture();': [
@@ -578,8 +578,27 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         1,
         'a counting callback (one noteFire) handed to withIcmBustPaysPlace, called once after the decision returns; the decision is the same either way',
       ],
-      'telemetry: telemetryOn(opts),': [5, 'passes the gate to a module that counts with it'],
+      'telemetry: telemetryOn(opts),': [
+        9,
+        'passes the gate to a module that counts with it (2026-11-24: also omahaMultiwayValueBetRule and omahaFlopCallTreeRule, which only noteFire with it; and the re-raised pot price rule; 2026-12-01: omahaReraisedFlopFoldRule, which only noteFire with it)',
+      ],
       'telemetryOn(opts) &&': [1, 'the head of a gated counting expression'],
+      'equilibriumAnchored !== null && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaFacingBetPriorIsPeopleMeasured: decides whether to re-run the verdict on the old read only to name the changed receipt; the decision is the same either way',
+      ],
+      'lineSplitPriced !== null && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaTurnFacingBetPriorIsLineSplit: decides whether to re-run the verdict on the reads before the line split only to name the changed receipt; the decision is the same either way',
+      ],
+      'peopleFieldPriced && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaMultiwayFieldIsPeopleMeasured: decides whether to re-run the verdict on the stated field constants only to name the changed receipt; the decision is the same either way',
+      ],
+      'riverMultiwayPriced !== null && verdict !== null && telemetryOn(opts)': [
+        1,
+        'omahaMultiwayRiverBetPriorIsPeopleMeasured: decides whether to re-run the verdict on the reads before the multiway river people cell only to name the changed receipt; the decision is the same either way',
+      ],
       tele: [
         2,
         'the gate passed as an argument to a module that counts with it (and to omahaValueSizeIsUnreadableRule, which only counts with it)',

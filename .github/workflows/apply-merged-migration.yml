@@ -29,6 +29,21 @@
 # It is not a repair job (CLAUDE.md 10.12) - it writes no money and retries
 # nothing. THE READER is the person who dispatches it: the run's own conclusion
 # is the answer, and the job summary states it.
+#
+# THE APPLY RUN REPORTS ITS OWN REFUSAL (2026-11-27). The merge dispatcher
+# starts this run with the Actions job token, so no person is watching it, and
+# GitHub raises no workflow_run event for a run the job token started: the
+# separate Migration Apply Refusal Alert workflow, which listened for one, never
+# heard run 46054847104 refuse 20261127172908 (statement timeout, 13:13 CST) and
+# nothing was posted on its pull request or on #11599. The report-refusal job
+# below is therefore part of this run: when the apply job concludes failure it
+# posts one deduplicated alert on the owning pull request and one on the
+# custody log. It is reporting only: no environment, no database credential, no
+# retry, no dispatch. tests/the-apply-run-reports-its-own-refusal.law.test.ts.
+# A job that reaches its timeout-minutes concludes cancelled, not failure, so
+# the job also runs on cancelled; the script reports a cancelled apply job only
+# when its log shows the applier was reached (TIMED OUT / UNKNOWN, the outcome
+# unread), and skips one cancelled before anything was sent (2026-11-27).
 name: Apply Merged Migration
 run-name: Apply Merged Migration ${{ inputs.migration || github.event.client_payload.migration }}${{ github.event.client_payload.intent_nonce && format(' {0}', github.event.client_payload.intent_nonce) || '' }}
 
@@ -209,6 +224,15 @@ jobs:
           # the Backup certificate another full run. An unreadable Backup state
           # is REFUSED with nothing sent, exactly like an unreadable queue.
           deadline=$(( $(date +%s) + 900 ))
+          # A BACKUP EXPORT IS WAITED OUT IN FULL (2026-11-30, incident e2b56247).
+          # A refresh export measured 15 minutes from its "due" decision to its
+          # end when it repeats once (run 46351540847: 04:13:17-04:28:20 UTC), so
+          # the shared 900 s refused 20261130015136 at 04:28:12, eight seconds
+          # before the export ended, and the file then sat behind the 01:00 hold
+          # and the nightly freeze for six hours. While the only thing ahead is an
+          # export, the wait runs to 1500 s (the job allows 35 minutes); a queue of
+          # earlier applier runs keeps its 900 s.
+          export_deadline=$(( $(date +%s) + 1500 ))
           while :; do
             earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/apply-merged-migration.yml/runs?per_page=100" \
               --jq "[.workflow_runs[] | select(.id < $GITHUB_RUN_ID and .status != \"completed\")] | .[] | \"\(.id) \(.status) \(.created_at)\"" 2>/dev/null)
@@ -247,11 +271,12 @@ jobs:
               fi
               [[ "$exporting" == "0" ]] && break
             fi
-            if (( $(date +%s) >= deadline )); then
+            if { [[ "$ahead" != "0" ]] && (( $(date +%s) >= deadline )); } \
+               || { [[ "$ahead" == "0" ]] && (( $(date +%s) >= export_deadline )); }; then
               if [[ "$ahead" != "0" ]]; then
                 echo "[apply] REFUSED: $ahead earlier applier run(s) still active after 900s. Nothing was sent; dispatch again once they finish." | tee /tmp/apply.log
               else
-                echo "[apply] REFUSED: a Backup export of production is still running after 900s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log
+                echo "[apply] REFUSED: a Backup export of production is still running after 1500s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log
               fi
               echo "code=1" >> "$GITHUB_OUTPUT"
               exit 1
@@ -308,6 +333,20 @@ jobs:
             "${recovery_args[@]}" \
             ${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && '--dry-run' || '' }} 2>&1 | tee -a /tmp/apply.log
           code=${PIPESTATUS[0]}
+          # UNBLOCK STRANDED NEWER MIGRATIONS AFTER A HEAD-OF-QUEUE FIX
+          # (incidents 13ba4d28 / c1b92486, 2026-12-02): when an older failed
+          # migration is fixed and installed, drain any newer already-merged
+          # ordinary migrations that were blocked behind it (outside the
+          # nightly freeze and excluding files created during an active cycle
+          # deferral) so they cannot strand Backup certification before 23:45.
+          if [[ "$code" == "0" ]] && [[ "${#recovery_args[@]}" -eq 0 ]] && [[ "${{ (inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') && 'true' || 'false' }}" != "true" ]]; then
+            node scripts/ci/install-older-merged-first.mjs \
+              --drain-newer \
+              --ssl-root-cert scripts/ci/certificates/supabase-prod-ca-2021.crt \
+              --migration "$MIGRATION_FILE" \
+              ${RELEASE_FREEZE_OVERRIDE:+--release-freeze-override "$RELEASE_FREEZE_OVERRIDE"} 2>&1 | tee -a /tmp/apply.log
+            code=${PIPESTATUS[0]}
+          fi
           set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
@@ -342,3 +381,45 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           test "$code" = "0"
+
+  # The reader of a refusal nobody is watching (see the header). It runs only
+  # when the apply job FAILED: a skipped apply (a refused job-token dispatch or
+  # re-run), a cancelled one and a successful one report nothing. A dry run
+  # sends nothing, so its refusal is not a merged migration left uninstalled
+  # and is not reported; the person who asked for the dry run reads the run.
+  # Only a run of the default branch is reported, as the listener required.
+  # The script reads the apply job's conclusion and log through the API; a
+  # completed job's log is readable while the run is still in progress. It
+  # dedups by run id, so the hand door and the workflow_run door of
+  # migration-apply-refusal-alert.yml, which can only start after this run has
+  # finished, find the alert already posted.
+  report-refusal:
+    name: Report a refused install
+    needs: apply
+    if: ${{ always() && (needs.apply.result == 'failure' || needs.apply.result == 'cancelled') && github.ref_name == github.event.repository.default_branch && !(inputs.dry_run || toJSON(github.event.client_payload.dry_run) == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Checkout reviewed default-branch automation
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Report the refusal to the owning pull request and the custody log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          APPLY_RUN_ID: ${{ github.run_id }}
+        run: node scripts/ci/migration-apply-refusal-alert.mjs

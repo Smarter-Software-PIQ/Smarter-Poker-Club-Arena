@@ -37,6 +37,7 @@
  * Pure: no I/O, no opponent memory, no random stream. The planned-fold keep draw is a hash of the Horse's id, the pot
  * and its own cards (like plo3BetRoll), recorded with its frequency on the receipt.
  */
+import { plannedFoldGuardWeight, type OpenerFourBetRead } from './HorseOpenerAnswersThreeBet.js';
 import type { ActionRecord, Card, SeatPlayer } from '../types.js';
 import {
   EXPLOIT_DECAY,
@@ -44,6 +45,7 @@ import {
   type ExploitHandAction,
 } from './HorseOpponentExploit.js';
 import { omahaReraisedEquityInPercentileBand } from './HorseOmahaReraisedPot.js';
+import { preflopAnswerToReraise } from './HorsePreflopIndifferenceAnchor.js';
 import {
   omahaPreflopDefenceRealization,
   omahaPreflopDefenceShape,
@@ -56,6 +58,9 @@ import {
 
 export const OMAHA_OOP_RERAISE_RANGE_HOLDS = 'omahaOopReraiseRangeHoldsVsReraise';
 export const HOLDEM_OOP_RERAISE_RANGE_HOLDS = 'holdemOopReraiseRangeHoldsVsReraise';
+/** The default-off companions that read the opener's own record (HorseOpenerAnswersThreeBet). */
+export const OMAHA_OOP_RERAISE_READS_OPENER_RECORD = 'omahaOopReraiseRangeReadsOpenerRecord';
+export const HOLDEM_OOP_RERAISE_READS_OPENER_RECORD = 'holdemOopReraiseRangeReadsOpenerRecord';
 
 /** The games each option acts in. */
 export type OopReraiseGame = 'plo4' | 'plo5' | 'nlh';
@@ -78,6 +83,25 @@ export const OOP_RERAISE_HOLDEM_ITERATIONS = 2400;
 export const OOP_RERAISE_MIN_BAND = 0.01;
 /** The opener's open band when none can be read (HorseOmahaOopReraisedPot OOP_PRIOR_BAND_OPEN). */
 export const OOP_RERAISE_PRIOR_OPEN_BAND: readonly [number, number] = [0.4, 1];
+/**
+ * horse.openerAnswersPriorVersion (runtime setting, compiled default 1). 1: the fitted table OPENER_ANSWERS_PRIOR
+ * (2026-11-24.v1, people and Horses pooled from hand_history: the mis-playing field the prior-anchor law forbids as a
+ * prior; kept selectable for the comparison). 2: the indifference answer to the 3-bet faced
+ * (HorsePreflopIndifferenceAnchor; fold = s/(1+s) at the 3-bet's size, call : 4-bet split from the pot 4-bet's own
+ * indifference), the opener's own record on top with the same shrinkage.
+ */
+export const OPENER_ANSWERS_PRIOR_VERSION_DEFAULT = 1;
+export const OPENER_ANSWERS_PRIOR_INDIFFERENCE = 2;
+/**
+ * The Horse's own out-of-position 3-bet range width facing one open, by game (its own measured 3-bet rate, live
+ * 2026-11-17..24, OOP-3BET-FOLD-TRACE.md section 4: PLO4 5.0% of 94,777, PLO5 7.2% of 51,482, NLH 11.0% of 108,250):
+ * the range the opener's anchored answer is taken against. It is the Horse's own play, not the field's.
+ */
+export const HORSE_OOP_THREE_BET_WIDTH: Readonly<Record<OopReraiseGame, number>> = Object.freeze({
+  plo4: 0.05,
+  plo5: 0.072,
+  nlh: 0.11,
+});
 /** Posterior weight (in opportunities) of the population fold share against his measured one. */
 export const OPENER_ANSWERS_PRIOR_MASS = 6;
 
@@ -228,12 +252,21 @@ export const OPENER_ANSWERS_PRIOR: Readonly<
 export function openerAnswersThreeBetRead(
   game: OopReraiseGame,
   effBB: number,
-  measuredFold: { mean: number; n: number } | null
+  measuredFold: { mean: number; n: number } | null,
+  /**
+   * horse.openerAnswersPriorVersion 2 (OPENER_ANSWERS_PRIOR_INDIFFERENCE): the prior is the indifference answer to this
+   * 3-bet (HorsePreflopIndifferenceAnchor.preflopAnswerToReraise) instead of the fitted table. Absent (version 1, the
+   * compiled default): the fitted table, exactly as before.
+   */
+  anchor?: { size: number; openWidth: number; threeBetWidth: number } | null
 ): OpenerAnswersRead | null {
   const bucket = oopReraiseDepthBucket(effBB);
-  const row = OPENER_ANSWERS_PRIOR[game]?.[bucket];
-  if (!row) return null;
-  const prior = `${game}:${bucket}`;
+  const fitted = OPENER_ANSWERS_PRIOR[game]?.[bucket];
+  if (!fitted) return null;
+  const row: OpenerAnswersRates = anchor
+    ? preflopAnswerToReraise(anchor.size, anchor.openWidth, anchor.threeBetWidth, 2)
+    : fitted;
+  const prior = anchor ? `${game}:indifference` : `${game}:${bucket}`;
   const n = measuredFold && Number.isFinite(measuredFold.n) ? Math.max(0, measuredFold.n) : 0;
   if (!measuredFold || !(n > 0) || !Number.isFinite(measuredFold.mean))
     return {
@@ -536,6 +569,9 @@ export interface OopReraiseInput {
   cap: number;
   /** the Horse's id, for the planned-fold keep draw */
   horseId: string;
+  /** holdem/omahaOopReraiseRangeReadsOpenerRecord (default OFF): this opener's own record of answering a 3-bet in
+   *  position (HorseOpenerAnswersThreeBet), anchored to its baseline. Absent: the rule exactly as without it. */
+  openerRecord?: OpenerFourBetRead | null;
 }
 
 export interface OopReraiseReceipt {
@@ -569,7 +605,21 @@ export interface OopReraiseReceipt {
   cap: number;
   bluffBreakEven: number;
   verdict: 'kept' | 'called' | 'folded';
-  reason: 'priced_continue' | 'blocker_planned_fold' | 'below_alternative' | 'planned_fold';
+  reason:
+    | 'priced_continue'
+    | 'blocker_planned_fold'
+    | 'below_alternative'
+    | 'planned_fold'
+    | 'opener_record_planned_fold'
+    | 'opener_record_price';
+  /** present only with the opener-record option on: his 4-bet read, and how hard the planned-fold guard bound */
+  openerRecord?: {
+    node: string;
+    raise: number;
+    answers: number;
+    source: 'measured' | 'baseline';
+    guardWeight: number;
+  };
 }
 
 const r4 = (x: number): number => Math.round(x * 10000) / 10000;
@@ -757,8 +807,13 @@ export function oopReraiseVerdict(i: OopReraiseInput): OopReraiseReceipt | null 
   const [blo, bhi] =
     i.openBand && i.openBand[1] > i.openBand[0] ? i.openBand : OOP_RERAISE_PRIOR_OPEN_BAND;
   const W = bhi - blo;
-  const rho = clamp(i.answers.raise, 0, 1);
-  const kappa = clamp(i.answers.call, 0, 1 - rho);
+  // With the opener-record option and a measured record, the 4-bet share is his own (anchored) rate and the rest of
+  // what does not fold is a call; otherwise the population's split, as without the option.
+  const rec = i.openerRecord ?? null;
+  const measuredSplit = rec !== null && rec.source === 'measured';
+  const fold0 = clamp(i.answers.fold, 0, 1);
+  const rho = measuredSplit ? clamp(rec.raise, 0, 1 - fold0) : clamp(i.answers.raise, 0, 1);
+  const kappa = measuredSplit ? clamp(1 - fold0 - rho, 0, 1) : clamp(i.answers.call, 0, 1 - rho);
   const phi = clamp(1 - rho - kappa, 0, 1);
   const fourLo = bhi - rho * W;
   const callLo = bhi - (rho + kappa) * W;
@@ -808,24 +863,44 @@ export function oopReraiseVerdict(i: OopReraiseInput): OopReraiseReceipt | null 
   const be = oopReraiseBluffBreakEven(spot, raiseTo, fourTo);
   const cap = clamp(Number.isFinite(i.cap) ? i.cap : RERAISE_FOLD_SHARE_CAP_DEFAULT, 0, be);
   let keep: OopReraiseReceipt['keep'] = null;
+  const guardWeight = rec !== null ? plannedFoldGuardWeight(rec) : 1;
   let verdict: OopReraiseReceipt['verdict'];
   let reason: OopReraiseReceipt['reason'];
   const called = (): OopReraiseReceipt['verdict'] =>
     i.callAdmitted && evCall !== null && evCall >= 0 ? 'called' : 'folded';
-  if (evThree < alternative) {
+  // With the opener-record option, the price test binds in proportion to this opener's own 4-bet record too: the rule
+  // exists for the 4-bet, and against an opener whose record shows he does not 4-bet a 3-bet priced below the call
+  // stands at the seeded frequency 1 - w (league probes 2026-11-24: the NLH price borrows the Omaha realization fit
+  // and, applied in full, cost 21 bb/100 heads-up against an opener who calls every 3-bet).
+  const priceRelaxed = rec !== null && oopReraiseKeepUnit(i.horseId, P0, hole) < 1 - guardWeight;
+  if (evThree < alternative && !priceRelaxed) {
     verdict = called();
     reason = 'below_alternative';
   } else if (!plannedFold) {
     verdict = 'kept';
-    reason = 'priced_continue';
+    reason = evThree < alternative ? 'opener_record_price' : 'priced_continue';
   } else if (blocker) {
     const bucket = oopReraiseKeepBucket(spot.game, spot.effBB, phi);
-    const frequency = oopReraiseKeepFrequency(cap, bucket);
+    // the guard binds in proportion to this opener's 4-bet record (1, as without the option, with none)
+    const relax = rec !== null ? 1 - guardWeight : 0;
+    const frequency = Math.max(oopReraiseKeepFrequency(cap, bucket), relax);
     const unit = oopReraiseKeepUnit(i.horseId, P0, hole);
     keep = { frequency: r4(frequency), unit: r4(unit), bucket };
     if (unit < frequency) {
       verdict = 'kept';
       reason = 'blocker_planned_fold';
+    } else {
+      verdict = called();
+      reason = 'planned_fold';
+    }
+  } else if (rec !== null && guardWeight < 1) {
+    // a planned fold without a blocker stands only as often as this opener's own record says he does not 4-bet
+    const relax = 1 - guardWeight;
+    const unit = oopReraiseKeepUnit(i.horseId, P0, hole);
+    keep = { frequency: r4(relax), unit: r4(unit), bucket: 'opener_record' };
+    if (unit < relax) {
+      verdict = 'kept';
+      reason = 'opener_record_planned_fold';
     } else {
       verdict = called();
       reason = 'planned_fold';
@@ -869,6 +944,17 @@ export function oopReraiseVerdict(i: OopReraiseInput): OopReraiseReceipt | null 
     bluffBreakEven: r4(be),
     verdict,
     reason,
+    ...(rec !== null
+      ? {
+          openerRecord: {
+            node: rec.node,
+            raise: r4(rec.raise),
+            answers: r4(rec.answers),
+            source: rec.source,
+            guardWeight: r4(guardWeight),
+          },
+        }
+      : {}),
   };
 }
 

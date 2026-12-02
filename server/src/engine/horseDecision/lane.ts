@@ -1,4 +1,7 @@
-import { horseRequestAllowance } from './requestRetentionBudget.js';
+import {
+  horseRequestAllowanceMetrics,
+  type HorseRequestAllowanceMetrics,
+} from './requestRetentionBudget.js';
 import {
   armOpponentHudFromSwitch,
   startOpponentHudStore,
@@ -628,6 +631,16 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     return this.readyPromise;
   }
 
+  /** Zero-allocation max oldest queued age across all shards (incident 1e532243 Phase 6). */
+  oldestQueuedAgeMs(now = Date.now()): number | null {
+    let maxAge: number | null = null;
+    for (let i = 0; i < this.clients.length; i++) {
+      const age = this.clients[i]!.oldestQueuedAgeMs(now);
+      if (age !== null && (maxAge === null || age > maxAge)) maxAge = age;
+    }
+    return maxAge;
+  }
+
   status(): LiveHorseDecisionLaneStatus {
     const all = this.clients.map((client) => client.status());
     const caches = all.flatMap((s) => (s.mainHistoryCache ? [s.mainHistoryCache] : []));
@@ -760,14 +773,20 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     signal?: AbortSignal,
     options?: HorseDecisionJobOptions
   ): Promise<FastHorseDecisionResult> {
+    let snapshotMetrics: HorseRequestAllowanceMetrics;
     try {
-      horseRequestAllowance(snapshot);
+      snapshotMetrics = horseRequestAllowanceMetrics(snapshot);
     } catch (error) {
       return Promise.reject(error);
     }
     const original = structuredClone(snapshot);
     const shardIndex = horseDecisionShard(original.fence, this.clients.length);
-    return this.clients[shardIndex]!.decideFast(original, signal, options).then((result) => {
+    return this.clients[shardIndex]!.decideFastDetached(
+      original,
+      signal,
+      options,
+      snapshotMetrics
+    ).then((result) => {
       // Only the validated original FAST can register this observer. A rejected
       // or never-delivered decision cannot enroll another horse in a hand.
       try {
@@ -812,8 +831,28 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     };
     const owner = horseDecisionShard(original.fence, this.clients.length);
     const ack = this.clients[owner]!.observeCompletedHand(original, signal);
-    for (let index = 0; index < this.clients.length; index++)
-      if (index !== owner) this.clients[index]!.mirrorCompletedHand(original);
+    if (this.clients.length > 1) {
+      const mirrorBase: CompletedHandObservation = { ...original };
+      delete mirrorBase.acceptedActorRoster;
+      delete mirrorBase.horseTurnClocks;
+      let detachedMirror: CompletedHandObservation | null = null;
+      let mirrorMetrics: HorseRequestAllowanceMetrics | null = null;
+      try {
+        mirrorMetrics = horseRequestAllowanceMetrics(mirrorBase);
+        detachedMirror = structuredClone(mirrorBase);
+      } catch {
+        // Validation/clone failure falls back to per-client mirrorCompletedHand
+        // so mirror unavailability telemetry fires identically without touching ack.
+      }
+      for (let index = 0; index < this.clients.length; index++) {
+        if (index === owner) continue;
+        if (detachedMirror && mirrorMetrics) {
+          this.clients[index]!.mirrorCompletedHandDetached(detachedMirror, mirrorMetrics);
+        } else {
+          this.clients[index]!.mirrorCompletedHand(original);
+        }
+      }
+    }
     return ack;
   }
 
@@ -879,6 +918,14 @@ let styleSwitchFirstDelivery: Promise<void> | null = null;
 export async function startLiveHorseDecisionWorker(
   options: LiveHorseDecisionLaneOptions = {}
 ): Promise<LiveHorseDecisionLane> {
+  // ENGINE RUNTIME SETTINGS (2026-11-19 + Wave H): start the bounded database
+  // runtime-settings RPC immediately alongside journal capacity probing and
+  // decision worker hydration so it adds zero serial latency after READY while
+  // still completing before startLiveHorseDecisionWorker resolves.
+  const runtimeSettingsBoot =
+    options.styleSwitchRead === undefined && options.runtimeSettings !== false
+      ? startEngineRuntimeSettingsFromDatabase()
+      : null;
   if (!singleton) {
     // The archive walk runs as a child process the event loop does not wait
     // on (horseJournalShardCapacityMeasured, 2026-10-15).
@@ -899,12 +946,7 @@ export async function startLiveHorseDecisionWorker(
           : '')
     );
   }
-  await singleton.ready();
-  // ENGINE RUNTIME SETTINGS (2026-11-19): with the production switch read, the same boot attaches the database to the
-  // process's runtime settings and waits for its first read (bounded, RUNTIME_SETTINGS_READ_TIMEOUT_MS: one RPC), so
-  // the first hand already pins the published version. A failed read leaves the compiled defaults serving.
-  if (options.styleSwitchRead === undefined && options.runtimeSettings !== false)
-    await startEngineRuntimeSettingsFromDatabase();
+  await Promise.all([singleton.ready(), runtimeSettingsBoot ?? Promise.resolve()]);
   if (!styleSwitchDelivery && singleton && options.styleSwitchRead !== false) {
     const switchRead = options.styleSwitchRead ?? readStyleSwitchFromDatabase;
     const publishRegistry =
@@ -975,6 +1017,10 @@ const stoppedLaneStatus = (): LiveHorseDecisionLaneStatus => ({
 
 export function liveHorseDecisionWorkerStatus(): LiveHorseDecisionLaneStatus {
   return singleton?.status() ?? stoppedLaneStatus();
+}
+
+export function liveHorseDecisionOldestQueuedAgeMs(): number | null {
+  return singleton?.oldestQueuedAgeMs() ?? null;
 }
 
 export async function stopLiveHorseDecisionWorker(): Promise<void> {

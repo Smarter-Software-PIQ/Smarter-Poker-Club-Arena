@@ -30,12 +30,17 @@ import {
   OMAHA_BLANKET_ROWS_OFF_REGISTRY,
   OMAHA_BLANKET_ROW_OFF_SETTING_PREFIX,
 } from '../HorseOmahaBlanketRowsOffInPlo45Cash.js';
+import {
+  VPIP_FLOOR_TEN_HAND_WINDOW_GAMES,
+  VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX,
+} from '../HorseVpipFloorTenHandWindowGames.js';
 
 /** Where a setting is consumed. */
 export type RuntimeSettingConsumer =
   | 'horse_decision'
   | 'horse_option_game_scope'
   | 'horse_blanket_rows_off'
+  | 'horse_ten_hand_window_games'
   | 'lightning_fast_fold'
   | 'horse_stack_management';
 
@@ -173,6 +178,30 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       description:
         'PLO4/PLO5 And NLH Cash: The Most Of The Out-Of-Position 3-Bet Range That May Fold To A 4-Bet (Never Above The Bluff Break-Even)',
     },
+    {
+      key: 'horse.openerAnswersPriorVersion',
+      kind: 'integer',
+      min: 1,
+      max: 2,
+      compiledDefault: 1,
+      consumer: 'horse_decision',
+      source:
+        'HorseOopReraiseRangeHolds.ts OPENER_ANSWERS_PRIOR_VERSION_DEFAULT (opts.openerAnswersPriorVersion; read only by the two default-off OOP re-raise range options): 1 the fitted table 2026-11-24.v1, 2 the indifference prior',
+      description:
+        "PLO4/PLO5 And NLH Cash: The Prior Of The Opener's Answer To An Out-Of-Position 3-Bet (1 Fitted Table, 2 Indifference Points)",
+    },
+    {
+      key: 'horse.reraisedFlopFoldField',
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'horse_decision',
+      source:
+        'HorseOmahaReraisedFlopFoldPriced.ts OMAHA_RERAISED_FLOP_FOLD_FIELD_DEFAULT (opts.omahaReraisedFlopFoldField; read only while omahaReraisedFlopFoldIsPriced is on): 0 heads-up and multiway, 1 heads-up only',
+      description:
+        'PLO4/PLO5 Cash: The Field The Re-Raised Flop Fold Price May Act In (0 Heads-Up And Multiway, 1 Heads-Up Only)',
+    },
     // ---- Horse stack management (HorseCashStackCeiling.ts): not a decision option, read at the hand boundary ----
     {
       key: 'horse.cashStackCeilingBB',
@@ -208,6 +237,18 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       consumer: 'horse_blanket_rows_off',
       source: `HorseOmahaBlanketRowsOffInPlo45Cash.ts (opts.omahaBlanketRowsOffList includes '${option}'; 0 is not listed)`,
       description: `PLO4/PLO5 Cash Only: Blanket Row ${option} Off While The Blanket Rows Off List Switch Is On (0 = No, 1 = Off)`,
+    })),
+    // ---- The games vpipFloorLimpOnlyTenHandWindow may act in (HorseVpipFloorTenHandWindowGames.ts): one key per
+    // variant; none set = the option as published, any set = only the listed games ----
+    ...VPIP_FLOOR_TEN_HAND_WINDOW_GAMES.map((game) => ({
+      key: VPIP_FLOOR_TEN_HAND_WINDOW_GAME_SETTING_PREFIX + game,
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'horse_ten_hand_window_games',
+      source: `HorseVpipFloorTenHandWindowGames.ts (opts.vpipFloorLimpOnlyTenHandWindowGames includes '${game}'; 0 is not listed)`,
+      description: `Cash Tables Judged At Ten Hands: The Ten-Hand Window Switch Acts In ${game} (0 = Not Listed, 1 = Listed; None Listed = Every Game)`,
     })),
   ].map((spec) => Object.freeze(spec as RuntimeSettingSpec))
 );

@@ -19,6 +19,8 @@ import { supabase, getAuthUser } from '../lib/supabase';
 import { ownProfile } from '../lib/ownProfile';
 import { LoadingState } from '../components/common/EmptyState';
 import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import FriendListPanel from '../components/social/FriendListPanel';
 import UserProfileEdit, { UserProfileData } from '../components/social/UserProfileEdit';
 import { AvatarGallery } from '../components/customization/AvatarGallery';
@@ -38,6 +40,7 @@ import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import styles from './ProfilePage.module.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { generateDefaultAvatar } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -47,6 +50,10 @@ import { resolveHeaderPortrait } from '../stores/useHeaderDataStore';
 import { useUserStore } from '../stores/useUserStore';
 import { resolveVipStatus, vipStatusLabel, type VipStatus } from '../utils/vipStatus';
 import { VIP_MONTHLY_ALLOWANCES } from '../services/VIPService';
+import {
+  VIP_MEMBERSHIP_PURCHASE_PATH,
+  useVipIntroEligibility,
+} from '../hooks/useVipIntroEligibility';
 import {
   achievementService,
   type Achievement as AchievementDef,
@@ -218,7 +225,7 @@ const StatCard = ({
   positive?: boolean | null;
   isVisible?: boolean;
 }) => (
-  <div className={`${styles.statCard} ${isVisible ? styles.visible : styles.hidden}`}>
+  <div className={`${styles.statCard} arena-meter ${isVisible ? styles.visible : styles.hidden}`}>
     <span
       className={`${styles.statValue} ${positive === true ? styles.positive : positive === false ? styles.negative : ''}`}
     >
@@ -236,7 +243,9 @@ const AchievementCard = ({ achievement }: { achievement: Achievement }) => {
     achievement.progress >= achievement.maxProgress;
 
   return (
-    <div className={`${styles.achievementCard} ${isUnlocked ? styles.unlocked : styles.locked}`}>
+    <div
+      className={`${styles.achievementCard} arena-ledger-row ${isUnlocked ? styles.unlocked : styles.locked}`}
+    >
       <span className={styles.achievementIcon} aria-hidden="true">
         {achievement.icon || '★'}
       </span>
@@ -364,11 +373,14 @@ export default function ProfilePage() {
   const [stats, setStats] = useState<PokerStats>(DEFAULT_STATS);
   const [statsAvailable, setStatsAvailable] = useState(false);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
+  const [achievementsUnavailable, setAchievementsUnavailable] = useState(false);
   const [diamonds, setDiamonds] = useState(0);
   const [isVIP, setIsVIP] = useState(false);
   const [dailyStreak, setDailyStreak] = useState(0);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [visibleStats, setVisibleStats] = useState<Set<number>>(new Set());
+
+  useEffect(() => (showProfileEdit ? holdUnsavedWork() : undefined), [showProfileEdit]);
 
   /* Mobile-fit sweep (2026-08-22): three 120px gauges plus gaps and padding
      measured 429px inside a 375px viewport — the Win Rate gauge ran off the
@@ -419,6 +431,7 @@ export default function ProfilePage() {
     setStats(DEFAULT_STATS);
     setStatsAvailable(false);
     setAchievements([]);
+    setAchievementsUnavailable(false);
     setDiamonds(0);
     setIsVIP(false);
     setDailyStreak(0);
@@ -560,6 +573,7 @@ export default function ProfilePage() {
 
         // Process achievements
         if (achievementsResult.status === 'fulfilled') {
+          setAchievementsUnavailable(false);
           setAchievements(
             achievementsResult.value.flatMap((ua): Achievement[] => {
               const def = ua.achievement ?? achievementService.getById(ua.achievementId);
@@ -581,15 +595,25 @@ export default function ProfilePage() {
           );
         } else {
           reportError(achievementsResult.reason, 'ProfilePage.achievements');
+          setAchievementsUnavailable(true);
           setAchievements([]);
         }
 
         // Process transactions
-        if (transactionsResult.status === 'fulfilled' && transactionsResult.value.data) {
+        if (
+          transactionsResult.status === 'fulfilled' &&
+          !transactionsResult.value.error &&
+          transactionsResult.value.data
+        ) {
           // DB returned them descending (newest first). Reverse them so the array is ascending
           // (oldest first) which the chart requires to draw chronologically left-to-right.
           setTransactions([...transactionsResult.value.data].reverse());
         } else {
+          if (transactionsResult.status === 'rejected') {
+            reportError(transactionsResult.reason, 'ProfilePage.transactions');
+          } else if (transactionsResult.value.error) {
+            reportError(transactionsResult.value.error, 'ProfilePage.transactions');
+          }
           setTransactions([]);
         }
 
@@ -645,9 +669,12 @@ export default function ProfilePage() {
       }
     };
 
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+
     const unsubProfile = masterBus.subscribeDebounced(
       'PROFILE_UPDATED',
       () => {
+        if (isHidden()) return;
         invalidateProfileCache();
         // Re-load profile when updated from settings or other pages
         supabase.auth
@@ -667,7 +694,7 @@ export default function ProfilePage() {
                     setUser(toUserProfile(profile));
                     setProfileOwnerUserId(requestedUserId);
                     setDiamonds(profile.diamonds || 0);
-                    setIsVIP(profile.is_vip || false);
+                    setIsVIP(resolveVipStatus(profile) !== 'none');
                     setDailyStreak(profile.login_streak || 0);
                   }
                 });
@@ -680,6 +707,7 @@ export default function ProfilePage() {
     const unsubHand = masterBus.subscribeDebounced(
       'HAND_COMPLETED',
       () => {
+        if (isHidden()) return;
         invalidateProfileCache();
         // Refresh stats after a hand is completed
         supabase.auth
@@ -701,6 +729,7 @@ export default function ProfilePage() {
       2000
     );
     const refreshDiamondBalance = () => {
+      if (isHidden()) return;
       invalidateProfileCache();
       supabase.auth
         .getUser()
@@ -733,7 +762,7 @@ export default function ProfilePage() {
     const unsubDailyReward = masterBus.subscribeDebounced(
       'DAILY_REWARD_CLAIMED',
       (event: any) => {
-        if (!isMounted) return;
+        if (!isMounted || isHidden()) return;
         // WRAPPER BUG (fixed 2026-08-28): subscribers receive the event
         // WRAPPER ({ type, payload, timestamp }), not the raw payload.
         // Reading .rewardType off the wrapper was always undefined, so the
@@ -764,7 +793,7 @@ export default function ProfilePage() {
     const unsubMissionClaim = masterBus.subscribeDebounced(
       'MISSION_CLAIMED',
       (event: any) => {
-        if (!isMounted) return;
+        if (!isMounted || isHidden()) return;
         // Wrapper unwrap — see the DAILY_REWARD_CLAIMED note above.
         const payload = event?.payload ?? event;
         if (payload?.rewardType === 'diamonds') setShowDiamondRain(true);
@@ -790,7 +819,7 @@ export default function ProfilePage() {
     const unsubWheelSpin = masterBus.subscribeDebounced(
       'WHEEL_SPIN_RESULT',
       (event: any) => {
-        if (!isMounted) return;
+        if (!isMounted || isHidden()) return;
         // Wrapper unwrap — the most insidious variant of the class: the
         // WRAPPER has a real `.type` field holding the event NAME
         // ('WHEEL_SPIN_RESULT'), so `payload?.type === 'diamonds'` was
@@ -898,14 +927,25 @@ export default function ProfilePage() {
     profileOwnerUserId === activeProfileUserId &&
     (!user || user.id === activeProfileUserId);
 
+  /* The first-month price for a non-member, from the server. No answer prints
+     no price and the membership line keeps its plain wording. */
+  const vipIntro = useVipIntroEligibility(
+    !isLoading && profileStateIsOwnedByActiveAccount && !!user && user.vipStatus === 'none'
+  );
+
   if (isLoading || !profileStateIsOwnedByActiveAccount) {
     return <LoadingState message="Loading profile..." />;
   }
 
   if (!user) {
     return (
-      <StandardContentLayout className={styles.page}>
-        <div className={styles.emptyProfile}>
+      <StandardContentLayout className={`${styles.page} arena-workspace`}>
+        <ArenaWorkspaceHeader
+          area="settings"
+          title="Your Profile"
+          summary="Your Player Credential: Your Portrait, Arena Name, Player Number And Live Telemetry, With The Doors Into Your Wallet, Stats And Settings."
+        />
+        <div className={`${styles.emptyProfile} arena-case arena-ops-case`}>
           <p>Profile Not Found</p>
         </div>
       </StandardContentLayout>
@@ -926,20 +966,28 @@ export default function ProfilePage() {
   const memberSinceLabel = formatMemberSince(user.memberSince);
 
   return (
-    <StandardContentLayout className={styles.page}>
-      {/* The eyebrow and the hero artwork are gone (Dan 2026-10-17: "PAGES
-          DON'T NEED TITLES LIKE THIS"). The player's own name stays the page's
-          heading, on the credential below, so the bar prints no second one:
-          only the live last-hand line and the "?". */}
+    <StandardContentLayout className={`${styles.page} arena-workspace`}>
+      {/* #SmarterDesign (Dan 2026-11-27): the chrome mast carries the page
+          title and the chrome "?" (the description behind it); the live
+          last-hand line rides under it. The player's own name stays the
+          credential's heading below. */}
+      <ArenaWorkspaceHeader
+        area="settings"
+        title="Your Profile"
+        summary="Your Player Credential: Your Portrait, Arena Name, Player Number And Live Telemetry, With The Doors Into Your Wallet, Stats And Settings."
+      />
       <PageBar
         title="Your Profile"
         titleAs={false}
-        summary="Your Player Credential: Your Portrait, Arena Name, Player Number And Live Telemetry, With The Doors Into Your Wallet, Stats And Settings."
+        showHelp={false}
         status={lastHandLabel ? `Last Hand ${lastHandLabel}` : 'No Hands Recorded Yet'}
       />
 
       {/* Profile Header - the credential plate */}
-      <section className={styles.profileHeader} aria-labelledby="profile-heading">
+      <section
+        className={`${styles.profileHeader} arena-case arena-ops-case`}
+        aria-labelledby="profile-heading"
+      >
         <div className={styles.avatarContainer}>
           {user.avatarUrl ? (
             <img
@@ -994,7 +1042,7 @@ export default function ProfilePage() {
           )}
         </div>
 
-        <div className={styles.headerActions}>
+        <div className={`${styles.headerActions} arena-switch`}>
           <button
             type="button"
             className={styles.editButton}
@@ -1004,7 +1052,7 @@ export default function ProfilePage() {
           </button>
           <button
             type="button"
-            className={styles.editButton}
+            className={`${styles.editButton} ${styles.profilePrimary}`}
             onClick={() => setShowProfileEdit(true)}
           >
             Edit Profile
@@ -1023,27 +1071,27 @@ export default function ProfilePage() {
         {/* Telemetry rail. Real figures or a hyphen, never a fabricated zero
             while the Stats contract has not answered. */}
         <dl className={styles.telemetry} aria-label="Player Telemetry">
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>Member</dt>
             <dd>{memberSinceLabel}</dd>
           </div>
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>Cash Hands</dt>
             <dd>{statsAvailable ? stats.lifetimeHands.toLocaleString() : NO_DATA}</dd>
           </div>
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>VPIP</dt>
             <dd>{statsAvailable ? `${fixedTrunc(stats.vpip, 1)}%` : NO_DATA}</dd>
           </div>
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>ROI</dt>
             <dd>{statsAvailable ? formatSignedPct(stats.roi) : NO_DATA}</dd>
           </div>
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>Streak</dt>
             <dd>{dailyStreak > 0 ? `${dailyStreak}D` : NO_DATA}</dd>
           </div>
-          <div className={styles.telemetryCell}>
+          <div className={`${styles.telemetryCell} arena-meter`}>
             <dt>Table Avatar</dt>
             <dd className={styles.telemetryAvatar}>
               {user.arenaAvatarUrl ? (
@@ -1059,7 +1107,10 @@ export default function ProfilePage() {
       {/* VIP ledger plate. Reads the same constants the VIP page quotes for
           ordinary VIP and branches only on the exact resolved Lifetime status
           for the newer unlimited digital entitlements. */}
-      <section className={`${styles.contentSection} ${styles.vipSection}`} aria-label="VIP Status">
+      <section
+        className={`${styles.contentSection} ${styles.vipSection} arena-case arena-ops-case`}
+        aria-label="VIP Status"
+      >
         <div className={styles.vipRow}>
           <div className={styles.vipIdentity}>
             <span className={styles.vipEyebrow}>Membership</span>
@@ -1079,7 +1130,7 @@ export default function ProfilePage() {
                         year: 'numeric',
                       })}`
                     : 'Active'
-                  : 'Membership Benefits Are Open On The VIP Page'}
+                  : (vipIntro.priceLine ?? 'Membership Benefits Are Open On The VIP Page')}
             </span>
           </div>
           {user.vipStatus !== 'none' && (
@@ -1156,14 +1207,18 @@ export default function ProfilePage() {
               )}
             </ul>
           )}
-          <button
-            type="button"
-            className={`${styles.editButton} ${styles.vipCta}`}
-            onClick={() => navigate('/vip')}
-          >
-            {user.vipStatus === 'none' ? 'See VIP Benefits' : 'Open VIP Ledger'}{' '}
-            <span aria-hidden="true">→</span>
-          </button>
+          <div className={`${styles.vipKeys} arena-switch arena-ops-primary`}>
+            <button
+              type="button"
+              className={`${styles.editButton} ${styles.vipCta}`}
+              onClick={() =>
+                navigate(user.vipStatus === 'none' ? VIP_MEMBERSHIP_PURCHASE_PATH : '/vip')
+              }
+            >
+              {user.vipStatus === 'none' ? 'Get VIP Membership' : 'Open VIP Ledger'}{' '}
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -1185,7 +1240,7 @@ export default function ProfilePage() {
           <button
             type="button"
             key={destination.path}
-            className={styles.destination}
+            className={`${styles.destination} arena-ledger-row`}
             onClick={() => navigate(destination.path)}
           >
             <span>{destination.label}</span>
@@ -1197,23 +1252,25 @@ export default function ProfilePage() {
 
       {/* Achievement Showcase — always visible */}
       {unlockedAchievements.length > 0 && (
-        <section className={styles.contentSection}>
+        <section className={`${styles.contentSection} arena-case arena-ops-case`}>
           <div className={styles.sectionHeading}>
-            <h3>Recent Distinctions</h3>
-            <button
-              type="button"
-              onClick={() => selectTab('achievements')}
-              className={styles.textAction}
-            >
-              Inspect All
-            </button>
+            <h3 className="arena-section-title">Recent Distinctions</h3>
+            <div className={`${styles.ctaKeys} arena-switch`}>
+              <button
+                type="button"
+                onClick={() => selectTab('achievements')}
+                className={styles.textAction}
+              >
+                Inspect All
+              </button>
+            </div>
           </div>
           <div className={styles.achievementStrip}>
             {[...unlockedAchievements]
               .sort((a, b) => new Date(b.unlockedAt!).getTime() - new Date(a.unlockedAt!).getTime())
               .slice(0, 5)
               .map((a) => (
-                <div key={a.id} className={styles.achievementChip}>
+                <div key={a.id} className={`${styles.achievementChip} arena-ledger-row`}>
                   <span aria-hidden="true">{a.icon || '★'}</span>
                   <span>{a.name}</span>
                 </div>
@@ -1223,7 +1280,7 @@ export default function ProfilePage() {
       )}
 
       {/* Tab Navigation */}
-      <nav className={styles.tabNav} role="tablist" aria-label="Profile Details">
+      <nav className={`${styles.tabNav} arena-switch`} role="tablist" aria-label="Profile Details">
         {PROFILE_TABS.map((tab, index) => (
           <button
             type="button"
@@ -1251,7 +1308,7 @@ export default function ProfilePage() {
       {/* Tab Content */}
       <section
         id="profile-tabpanel"
-        className={styles.tabContent}
+        className={`${styles.tabContent} arena-case arena-ops-case`}
         role="tabpanel"
         aria-labelledby={`profile-tab-${activeTab}`}
         tabIndex={0}
@@ -1262,7 +1319,7 @@ export default function ProfilePage() {
             {statsAvailable ? (
               <>
                 <div className={styles.statsGroup}>
-                  <h3>Core Stats</h3>
+                  <h3 className="arena-section-title">Core Stats</h3>
                   <div className={styles.circularStatsGrid}>
                     <div
                       className={`${styles.circularGaugeWrapper} ${visibleStats.has(0) ? styles.visible : styles.hidden}`}
@@ -1372,7 +1429,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className={styles.statsGroup}>
-                  <h3>Financial</h3>
+                  <h3 className="arena-section-title">Financial</h3>
                   <div className={styles.statsGrid}>
                     <StatCard
                       value={
@@ -1405,7 +1462,7 @@ export default function ProfilePage() {
                 </div>
 
                 <div className={styles.statsGroup}>
-                  <h3>Tournaments</h3>
+                  <h3 className="arena-section-title">Tournaments</h3>
                   <div className={styles.statsGrid}>
                     <StatCard
                       value={stats.tournamentsPlayed}
@@ -1455,7 +1512,7 @@ export default function ProfilePage() {
 
                 {stats.variants.length > 0 && (
                   <div className={styles.statsGroup}>
-                    <h3>By Variant</h3>
+                    <h3 className="arena-section-title">By Variant</h3>
                     <ul className={styles.variantList}>
                       {[...stats.variants]
                         .sort((a, b) => b.hands - a.hands)
@@ -1480,20 +1537,22 @@ export default function ProfilePage() {
               </>
             ) : (
               <div className={styles.statsGroup} role="status">
-                <h3>Stats Snapshot Unavailable</h3>
+                <h3 className="arena-section-title">Stats Snapshot Unavailable</h3>
                 <p>
                   No Verified Player Analytics Payload Is Available Yet. Open The Full Workspace To
                   Retry Or Review The Current Coverage Status.
                 </p>
               </div>
             )}
-            <button
-              type="button"
-              className={styles.workspaceCta}
-              onClick={() => navigate('/stats')}
-            >
-              Open Full Player Analytics <span aria-hidden="true">→</span>
-            </button>
+            <div className={`${styles.ctaKeys} arena-switch arena-ops-primary`}>
+              <button
+                type="button"
+                className={styles.workspaceCta}
+                onClick={() => navigate('/stats')}
+              >
+                Open Full Player Analytics <span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1511,19 +1570,25 @@ export default function ProfilePage() {
                   ))}
                 </div>
               </>
+            ) : achievementsUnavailable ? (
+              <div className={styles.emptyAchievements} role="alert">
+                <p>Achievements Could Not Be Loaded Right Now.</p>
+              </div>
             ) : (
               <div className={styles.emptyAchievements}>
                 <p>No Achievements Yet. Start Playing To Unlock Achievements!</p>
               </div>
             )}
 
-            <button
-              type="button"
-              className={styles.workspaceCta}
-              onClick={() => navigate('/achievements')}
-            >
-              Open Achievement Vault <span aria-hidden="true">→</span>
-            </button>
+            <div className={`${styles.ctaKeys} arena-switch arena-ops-primary`}>
+              <button
+                type="button"
+                className={styles.workspaceCta}
+                onClick={() => navigate('/achievements')}
+              >
+                Open Achievement Vault <span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1534,7 +1599,7 @@ export default function ProfilePage() {
                 and a diamond purchase is not a session. */}
             <div className={styles.statsGroup}>
               <div className={styles.groupHeading}>
-                <h3>Cumulative P/L</h3>
+                <h3 className="arena-section-title">Cumulative P/L</h3>
                 <small>Settled Hand Results By Day</small>
               </div>
               <Suspense fallback={<div className={styles.chartLoading}>Loading Chart...</div>}>
@@ -1545,7 +1610,7 @@ export default function ProfilePage() {
             {stats.sessions.length > 0 && (
               <div className={styles.statsGroup}>
                 <div className={styles.groupHeading}>
-                  <h3>Recent Sessions</h3>
+                  <h3 className="arena-section-title">Recent Sessions</h3>
                 </div>
                 <ul className={styles.sessionList}>
                   {stats.sessions.slice(0, 5).map((session) => (
@@ -1583,13 +1648,15 @@ export default function ProfilePage() {
             {transactions.length > 0 ? (
               <>
                 {/* Transaction List */}
-                <h3 className={styles.historyHeading}>Recent Transactions</h3>
+                <h3 className={`${styles.historyHeading} arena-section-title`}>
+                  Recent Transactions
+                </h3>
                 <div className={styles.transactionList}>
                   {[...transactions]
                     .reverse()
                     .slice(0, 10)
                     .map((tx) => (
-                      <div key={tx.id} className={styles.transactionRow}>
+                      <div key={tx.id} className={`${styles.transactionRow} arena-ledger-row`}>
                         <div>
                           <span>{formatPopupText(tx.description || tx.type)}</span>
                           <small>{new Date(tx.created_at).toLocaleString()}</small>
@@ -1607,21 +1674,25 @@ export default function ProfilePage() {
                       </div>
                     ))}
                 </div>
-                <button
-                  type="button"
-                  className={styles.workspaceCta}
-                  onClick={() => navigate('/transactions')}
-                >
-                  Open Complete Transaction History <span aria-hidden="true">→</span>
-                </button>
+                <div className={`${styles.ctaKeys} arena-switch arena-ops-primary`}>
+                  <button
+                    type="button"
+                    className={styles.workspaceCta}
+                    onClick={() => navigate('/transactions')}
+                  >
+                    Open Complete Transaction History <span aria-hidden="true">→</span>
+                  </button>
+                </div>
               </>
             ) : (
               <div className={styles.emptyHistory}>
                 <span className={styles.emptyIcon} aria-hidden="true" />
                 <p>No Recent Transactions To Display.</p>
-                <button type="button" className={styles.playButton} onClick={() => navigate('/')}>
-                  Start Playing
-                </button>
+                <div className={`${styles.ctaKeys} arena-switch arena-ops-primary`}>
+                  <button type="button" className={styles.playButton} onClick={() => navigate('/')}>
+                    Start Playing
+                  </button>
+                </div>
               </div>
             )}
           </div>

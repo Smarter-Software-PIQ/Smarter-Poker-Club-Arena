@@ -24,9 +24,11 @@ import './AdminDashboardPage.css';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { holdUnsavedWork } from '../lib/navigationGuard';
 import { fmt, formatWalletChips, timeAgo } from '../utils/format';
 import { jackpotChips } from '../utils/jackpotExact';
 import { UNION_DASHBOARD_CLUB_COLUMNS, clubWithMoneyPanel } from '../services/unionDashboardClubs';
+import ChipMintModal from '../components/wallet/ChipMintModal';
 import UnionWalletModal, { type UnionWalletKey } from '../components/union/UnionWalletModal';
 import UnionTreasuryDetailModal, {
   type TreasuryDetailMode,
@@ -243,6 +245,7 @@ export default function UnionDashboardPage() {
    * Dan 2026-08-22: clicking any union wallet opens it with a send-to-member
    * flow. Before this, the four wallet tiles were static divs.
    */
+  const [openMintFor, setOpenMintFor] = useState<string | null>(null);
   const [walletModal, setWalletModal] = useState<{
     key: UnionWalletKey;
     label: string;
@@ -446,16 +449,18 @@ export default function UnionDashboardPage() {
     setLeaveReqs([]);
     setRakebackHistory([]);
     setWalletModal(null);
+    setOpenMintFor(null);
     setTreasuryModal(null);
   }, [routeUnionId, unionRef, user?.id]);
 
   // ── Load Dashboard ─────────────────────────────────────────
   const loadDashboard = useCallback(
-    async (uid?: string | null) => {
+    async (uid?: string | null, options?: { silent?: boolean }) => {
       const requestVersion = ++dashLoadVersion.current;
       const isCurrent = () => mountedRef.current && dashLoadVersion.current === requestVersion;
+      const isSilent = options?.silent === true;
       try {
-        if (isCurrent()) {
+        if (isCurrent() && !isSilent) {
           setLoading(true);
           setError(null);
         }
@@ -487,7 +492,7 @@ export default function UnionDashboardPage() {
             setAuthorizedScope(null);
             setUnion(null);
             setAdminRole(null);
-            setError('You are not a union admin or owner.');
+            setError('You Are Not A Union Admin Or Owner.');
           }
           return;
         }
@@ -498,7 +503,7 @@ export default function UnionDashboardPage() {
         }
         await loadUnionData(id, requestVersion, unionResult.data as UnionRow, authorizedRole);
       } catch (err: any) {
-        if (isCurrent()) {
+        if (isCurrent() && !isSilent) {
           setAuthorizedScope(null);
           setUnion(null);
           setAdminRole(null);
@@ -803,7 +808,7 @@ export default function UnionDashboardPage() {
   }, [authorizedUnionId, rakebackScope]);
 
   useEffect(() => {
-    if (tab === 'treasury' && authorizedUnionId) void loadRakebackHistory();
+    if (tab === 'analytics' && authorizedUnionId) void loadRakebackHistory();
     return () => {
       ++rakebackRead.current;
     };
@@ -812,25 +817,39 @@ export default function UnionDashboardPage() {
   // ── Bus Listeners ──────────────────────────────────────────
   useEffect(() => {
     if (!authorizedUnionId) return;
-    const refresh = () => loadDashboard(authorizedUnionId);
-    const unsubs = [
-      masterBus.subscribeDebounced('CLUB_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CHIPS_DISTRIBUTED', refresh, 300),
-      masterBus.subscribeDebounced('AGENT_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CASHOUT_APPROVED', refresh, 300),
-      masterBus.subscribeDebounced('CASHOUT_REQUESTED', refresh, 300),
-      masterBus.subscribeDebounced('TABLE_CREATED', refresh, 300),
-      masterBus.subscribeDebounced('BALANCE_UPDATED', refresh, 300),
-      masterBus.subscribeDebounced('CREDIT_UPDATED', refresh, 300),
-      // Level recompute: union level updates when member roles change
-      masterBus.subscribeDebounced('MEMBER_ROLE_CHANGED', refresh, 300),
-      // Union level changes (from PostgresSyncHooks when unions table is updated)
-      masterBus.subscribeDebounced('UNION_UPDATED', refresh, 300),
-    ];
-    return () => unsubs.forEach((u) => u());
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = (busEvent?: { payload?: unknown }) => {
+      const payload = busEvent?.payload as { unionId?: string; clubId?: string } | undefined;
+      if (payload?.unionId && payload.unionId !== authorizedUnionId) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void loadDashboard(authorizedUnionId, { silent: true });
+      }, 600);
+    };
+    const events = [
+      'CLUB_UPDATED',
+      'CHIPS_DISTRIBUTED',
+      'AGENT_UPDATED',
+      'CASHOUT_APPROVED',
+      'CASHOUT_REQUESTED',
+      'TABLE_CREATED',
+      'BALANCE_UPDATED',
+      'CREDIT_UPDATED',
+      'MEMBER_ROLE_CHANGED',
+      'UNION_UPDATED',
+    ] as const;
+    const unsubs = events.map((eventName) => masterBus.subscribe(eventName, refresh));
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubs.forEach((u) => u());
+    };
   }, [authorizedUnionId, loadDashboard]);
 
   // ── Supabase Realtime — cross-user WebSocket updates ──
+  // Subscribe only to published public.unions; union_clubs, union_applications,
+  // union_admins, and union_wallets are excluded from supabase_realtime (20260919141903).
   useEffect(() => {
     if (!authorizedUnionId) return;
     const channelKey = `union-dashboard-${authorizedUnionId}`;
@@ -838,48 +857,11 @@ export default function UnionDashboardPage() {
     channel
       .on(
         'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_clubs',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_applications',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_admins',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'union_wallets',
-          filter: `union_id=eq.${authorizedUnionId}`,
-        },
-        () => loadDashboard(authorizedUnionId)
-      )
-      .on(
-        'postgres_changes',
         { event: '*', schema: 'public', table: 'unions', filter: `id=eq.${authorizedUnionId}` },
-        () => loadDashboard(authorizedUnionId)
+        () => {
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+          void loadDashboard(authorizedUnionId, { silent: true });
+        }
       )
       /* THE LIVE JACKPOT TICK MOVED OFF REALTIME (BBJ phase 3.2, 2026-09-06).
          `bbj_pools` updates on every raked hand at every union club - 40,219
@@ -904,8 +886,28 @@ export default function UnionDashboardPage() {
 
   // ── Visibility Refresh — refresh on tab focus after 30s ──
   useVisibilityRefresh(() => {
-    if (authorizedUnionId) void loadDashboard(authorizedUnionId);
+    if (authorizedUnionId) void loadDashboard(authorizedUnionId, { silent: true });
   });
+
+  // Protect active operator forms/modals from silent auto-reload on new deploy.
+  const hasOperatorDraft = Boolean(
+    Object.keys(settingsForm).length > 0 ||
+    transferForm.amount.trim() ||
+    transferForm.notes.trim() ||
+    depositForm.amount.trim() ||
+    depositForm.notes.trim() ||
+    clawbackForm.amount.trim() ||
+    clawbackForm.reason.trim() ||
+    annMsg.trim() ||
+    bbjFundAmount.trim() ||
+    miniFloorDraft !== null ||
+    spinReserveForm.amount.trim() ||
+    editCommClub ||
+    walletModal ||
+    openMintFor ||
+    processing
+  );
+  useEffect(() => (hasOperatorDraft ? holdUnsavedWork() : undefined), [hasOperatorDraft]);
 
   // ── Computed ───────────────────────────────────────────────
   const isLead = adminRole === 'union_lead';
@@ -1103,7 +1105,7 @@ export default function UnionDashboardPage() {
                   onClick={async () => {
                     const rate = parseFloat(editCommRate) / 100;
                     if (isNaN(rate) || rate < 0.01 || rate > 1) {
-                      setError('Rate must be 1-100%');
+                      setError('Rate Must Be 1-100%');
                       return;
                     }
                     setProcessing(true);
@@ -1906,7 +1908,7 @@ export default function UnionDashboardPage() {
                         try {
                           const amt = parseInt(depositForm.amount || '0', 10);
                           if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
+                            setError('Enter A Valid Amount');
                             setProcessing(false);
                             return;
                           }
@@ -2000,7 +2002,7 @@ export default function UnionDashboardPage() {
                         try {
                           const amt = parseInt(spinReserveForm.amount || '0', 10);
                           if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
+                            setError('Enter A Valid Amount');
                             setProcessing(false);
                             return;
                           }
@@ -2062,7 +2064,7 @@ export default function UnionDashboardPage() {
                         try {
                           const amt = parseInt(bbjFundAmount || '0', 10);
                           if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
+                            setError('Enter A Valid Amount');
                             setProcessing(false);
                             return;
                           }
@@ -2266,12 +2268,12 @@ export default function UnionDashboardPage() {
                           const reason = clawbackForm.reason || 'Union clawback';
 
                           if (!target) {
-                            setError('Select a target');
+                            setError('Select A Target');
                             setProcessing(false);
                             return;
                           }
                           if (isNaN(amt) || amt <= 0) {
-                            setError('Enter a valid amount');
+                            setError('Enter A Valid Amount');
                             setProcessing(false);
                             return;
                           }
@@ -2303,7 +2305,7 @@ export default function UnionDashboardPage() {
                               const msg = (cbRes as any).error || 'Clawback failed';
                               setError(
                                 msg.includes('insufficient')
-                                  ? 'Club has insufficient treasury balance'
+                                  ? 'Club Has Insufficient Treasury Balance'
                                   : msg
                               );
                               setProcessing(false);
@@ -2374,7 +2376,7 @@ export default function UnionDashboardPage() {
                         try {
                           const chipAmount = parseInt(transferForm.amount, 10);
                           if (isNaN(chipAmount) || chipAmount <= 0) {
-                            setError('Enter a valid chip amount');
+                            setError('Enter A Valid Chip Amount');
                             setProcessing(false);
                             return;
                           }
@@ -3019,7 +3021,7 @@ export default function UnionDashboardPage() {
                         step="0.1"
                         value={
                           settingsForm.union_rake_hold ??
-                          (Number(union?.settings?.union_rake_hold) || 0.1) * 100
+                          Number(union?.settings?.union_rake_hold ?? 0.1) * 100
                         }
                         onChange={(e) =>
                           setSettingsForm((f) => ({ ...f, union_rake_hold: e.target.value }))
@@ -3036,7 +3038,7 @@ export default function UnionDashboardPage() {
                         step="0.1"
                         value={
                           settingsForm.default_agent_commission ??
-                          (Number(union?.settings?.default_agent_commission) || 0.5) * 100
+                          Number(union?.settings?.default_agent_commission ?? 0.5) * 100
                         }
                         onChange={(e) =>
                           setSettingsForm((f) => ({
@@ -3095,7 +3097,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.union_rake_hold) {
                           const v = parseFloat(settingsForm.union_rake_hold) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid rake hold value');
+                            setError('Invalid Rake Hold Value');
                             setProcessing(false);
                             return;
                           }
@@ -3104,7 +3106,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.default_agent_commission) {
                           const v = parseFloat(settingsForm.default_agent_commission) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid agent commission value');
+                            setError('Invalid Agent Commission Value');
                             setProcessing(false);
                             return;
                           }
@@ -3113,7 +3115,7 @@ export default function UnionDashboardPage() {
                         if (settingsForm.default_club_commission_rate) {
                           const v = parseFloat(settingsForm.default_club_commission_rate) / 100;
                           if (isNaN(v)) {
-                            setError('Invalid club commission value');
+                            setError('Invalid Club Commission Value');
                             setProcessing(false);
                             return;
                           }
@@ -3130,9 +3132,9 @@ export default function UnionDashboardPage() {
                           description: updates.description as string | undefined,
                           settings: updates.settings as Record<string, unknown> | undefined,
                         });
-                        masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                        masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                         setSuccess('Settings saved');
-                        loadDashboard(unionId);
+                        void loadDashboard(unionId, { silent: true });
                       } catch (err: any) {
                         setError(safeErrorMessage(err));
                       } finally {
@@ -3223,9 +3225,9 @@ export default function UnionDashboardPage() {
                                       // UNION AUDIT FIX 2026-07-21: RLS-blocked
                                       // direct delete -> manage-union remove_admin.
                                       await unionApi.removeAdmin(unionId!, admin.user_id);
-                                      masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                                      masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                                       setSuccess('Admin removed');
-                                      loadDashboard(unionId);
+                                      void loadDashboard(unionId, { silent: true });
                                     } catch (err: any) {
                                       setError(safeErrorMessage(err));
                                     } finally {
@@ -3262,11 +3264,12 @@ export default function UnionDashboardPage() {
                           setProcessing(true);
                           setError(null);
                           try {
-                            const { data: users } = await supabase
+                            const { data: users, error: usersErr } = await supabase
                               .from('profiles')
                               .select(`id, ${PLAYER_NAME_COLUMNS}`)
                               .ilike('username', `%${adminSearch}%`)
                               .limit(5);
+                            if (usersErr) throw usersErr;
                             setAdminResults(users || []);
                           } catch (err: any) {
                             setError(safeErrorMessage(err));
@@ -3310,11 +3313,11 @@ export default function UnionDashboardPage() {
                                   // UNION AUDIT FIX 2026-07-21: RLS-blocked direct
                                   // insert -> manage-union add_admin.
                                   await unionApi.addAdmin(unionId!, u.id);
-                                  masterBus.emit('CLUB_UPDATED', { clubId: unionId || '' });
+                                  masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                                   setSuccess(`${playerDisplayName(u)} added as admin`);
                                   setAdminResults([]);
                                   setAdminSearch('');
-                                  loadDashboard(unionId);
+                                  void loadDashboard(unionId, { silent: true });
                                 } catch (err: any) {
                                   setError(safeErrorMessage(err));
                                 } finally {
@@ -3336,11 +3339,21 @@ export default function UnionDashboardPage() {
         </div>
       </div>
 
-      {walletModal && unionId && (
+      {openMintFor && authorizedUnionId === openMintFor && (
+        <ChipMintModal
+          isOpen
+          scope="union"
+          clubId={authorizedUnionId}
+          onClose={() => setOpenMintFor(null)}
+          onMinted={() => void loadDashboard(authorizedUnionId)}
+        />
+      )}
+      {walletModal && authorizedUnionId && !openMintFor && (
         <UnionWalletModal
           isOpen
           onClose={() => setWalletModal(null)}
-          unionId={unionId}
+          unionId={authorizedUnionId}
+          onMint={walletModal.key === 'chips' ? () => setOpenMintFor(authorizedUnionId) : undefined}
           walletKey={walletModal.key}
           walletLabel={walletModal.label}
           balance={walletModal.balance}

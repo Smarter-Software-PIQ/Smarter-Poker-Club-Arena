@@ -1,5 +1,8 @@
 import {
+  HORSE_JOURNAL_BATCH_COALESCE_BYTES,
+  HORSE_JOURNAL_MAX_BATCH_COALESCE_MS,
   runtimeHorseJournalArchiveOptions,
+  runtimeHorseJournalBatchCoalesceMs,
   runtimeHorseJournalWriterArchiveOptions,
 } from './horseDecisionJournal/config.js';
 import { Worker } from 'node:worker_threads';
@@ -427,6 +430,7 @@ export class HorseDecisionJournalPublisher {
    * the backoff before it is asked again. Reset by its exact ACK or a new writer. */
   private lockRetries = 0;
   private lockRetryTimer?: ReturnType<typeof setTimeout>;
+  private coalesceTimer?: ReturnType<typeof setTimeout>;
   private stats: Pick<HorseJournalHealth, (typeof HEALTH_STATS_FIELDS)[number]> | null = null;
   private statsAt: number | null = null;
   private statsRequestedAt: number | null = null;
@@ -439,12 +443,27 @@ export class HorseDecisionJournalPublisher {
       /** Wall clock for pausedSince/failedSince; tests pin it. */
       wallNow?: () => number;
       capacityProbeMs?: number;
+      /** Optional micro-batch coalescing window (ms). Default 0 (immediate dispatch)
+       * for direct constructor callers; startHorseDecisionJournal sets the live
+       * default (250 ms) so bursts pack up to 16 records per segment file. */
+      batchCoalesceMs?: number;
       /** Told once, when capture ends for good without any writer ever
        * reaching READY: only a publisher with no restart. One that re-arms
        * has not given up and is not reported as never started. */
       onStartFailed?: () => void;
     } = {}
   ) {
+    if (options.batchCoalesceMs !== undefined) {
+      if (
+        !Number.isSafeInteger(options.batchCoalesceMs) ||
+        options.batchCoalesceMs < 0 ||
+        options.batchCoalesceMs > HORSE_JOURNAL_MAX_BATCH_COALESCE_MS
+      ) {
+        throw new RangeError(
+          `batchCoalesceMs must be a safe integer between 0 and ${HORSE_JOURNAL_MAX_BATCH_COALESCE_MS}`
+        );
+      }
+    }
     this.lastProgress = this.now();
     this.attach(worker);
     this.watchdog = this.startWatchdog();
@@ -479,6 +498,7 @@ export class HorseDecisionJournalPublisher {
     this.worker = worker;
     this.mode = 'starting';
     this.stopSent = false;
+    this.clearCoalesce();
     this.endLockWait();
     this.lockRetries = 0;
     this.lastProgress = this.now();
@@ -544,6 +564,7 @@ export class HorseDecisionJournalPublisher {
     // re-arming start failure is `failed`, one that cannot re-arm `unavailable`.
     this.rearming = rearmable(reason) && Boolean(this.options.restart) && !this.stopping;
     this.endPause();
+    this.clearCoalesce();
     this.endLockWait();
     this.count('unavailable');
     if (reason === 'start_failed') this.count('start_failed');
@@ -637,6 +658,7 @@ export class HorseDecisionJournalPublisher {
   private pause(reason: HorseJournalCapacityReason): void {
     this.mode = 'paused';
     this.inFlight = 0;
+    this.clearCoalesce();
     this.pausedReason = reason;
     this.pausedAt = this.wallNow();
     this.count('capacity_paused');
@@ -716,6 +738,7 @@ export class HorseDecisionJournalPublisher {
     // A writer that died while paused is restarted like any other; a replacement
     // that meets the same quota pauses again from its first append.
     this.endPause();
+    this.clearCoalesce();
     this.endLockWait();
     if (!this.options.restart || this.retries >= 2) {
       /* A WRITER THAT NEVER SAID READY NEVER STARTED (2026-09-26). A module
@@ -811,7 +834,42 @@ export class HorseDecisionJournalPublisher {
     const keys = horseLifecycleKeys(request);
     this.record('request_lifecycle', keys.hand, keys.turn, lifecycle);
   }
+  private clearCoalesce(): void {
+    if (this.coalesceTimer) {
+      clearTimeout(this.coalesceTimer);
+      this.coalesceTimer = undefined;
+    }
+  }
   private dispatch(): void {
+    if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
+    if (!this.queue.length) {
+      this.clearCoalesce();
+      if (this.stopping && !this.stopSent) this.sendStop();
+      return;
+    }
+    const coalesceMs = this.options.batchCoalesceMs ?? 0;
+    if (
+      coalesceMs > 0 &&
+      !this.stopping &&
+      this.queue.length < 16 &&
+      this.queuedBytes < HORSE_JOURNAL_BATCH_COALESCE_BYTES
+    ) {
+      if (!this.coalesceTimer) {
+        const worker = this.worker;
+        const epoch = this.epoch;
+        this.coalesceTimer = setTimeout(() => {
+          this.coalesceTimer = undefined;
+          if (this.worker !== worker || this.epoch !== epoch || this.mode !== 'ready') return;
+          this.dispatchNow();
+        }, coalesceMs);
+        this.coalesceTimer.unref?.();
+      }
+      return;
+    }
+    this.dispatchNow();
+  }
+  private dispatchNow(): void {
+    this.clearCoalesce();
     if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
     if (this.queue.length) {
       this.inFlight = Math.min(16, this.queue.length);
@@ -933,7 +991,7 @@ export class HorseDecisionJournalPublisher {
     }
     for (let i = 0; i < this.inFlight; i++) {
       const head = this.queue.shift()!;
-      this.queuedBytes -= Buffer.byteLength(JSON.stringify(head));
+      this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));
       this.count(message.receipts[i].status);
       // Phase 15.1: a plan receipt is durable accepted intent only from here,
       // the writer's exact fsynced ACK; enqueue never counts.
@@ -1049,6 +1107,7 @@ export class HorseDecisionJournalPublisher {
         clearTimeout(this.retryTimer);
         clearTimeout(this.rearmTimer);
         clearInterval(this.probeTimer);
+        this.clearCoalesce();
         this.endLockWait();
         resolve();
       };
@@ -1276,6 +1335,7 @@ export function startHorseDecisionJournal(shard?: { index: number }): void {
   }
   try {
     const archive = runtimeHorseJournalWriterArchiveOptions(directory, process.env, shard);
+    const batchCoalesceMs = runtimeHorseJournalBatchCoalesceMs(process.env);
     const createWriter = () => spawnJournalWriter(directory, archive);
     // `lifecycle` says only that construction did not throw. A writer module
     // that cannot load fails later, as an event; the publisher reports that as
@@ -1286,6 +1346,7 @@ export function startHorseDecisionJournal(shard?: { index: number }): void {
       fireBrainTelemetry,
       {
         restart: createWriter,
+        batchCoalesceMs,
         onStartFailed: () => {
           if (publisher === owned.publisher && lifecycle === 'started') lifecycle = 'start_failed';
         },

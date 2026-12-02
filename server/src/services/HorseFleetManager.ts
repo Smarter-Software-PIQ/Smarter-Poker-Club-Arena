@@ -1,6 +1,10 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
-import { readHourlyCashAdmissions, readHourlyCashRoom } from './supabase/cashHourlyTables.js';
+import {
+  readHandsOwedByTable,
+  readHourlyCashAdmissions,
+  readHourlyCashRoom,
+} from './supabase/cashHourlyTables.js';
 import {
   HORSE_STARTED_CASH_GAMES,
   LIGHTNING_HORSE_SEEDED,
@@ -55,6 +59,7 @@ import {
 } from './StableHandController.js';
 import {
   WALLETS_FOR_HOST,
+  eligibleHorseBodiesForHost,
   controllerEnabled,
   isNightWindow,
   killed as stableHandKilled,
@@ -89,11 +94,23 @@ import {
   compareVarietyFirst,
   publishVarietyHolds,
   varietyFirstPlan,
+  varietyPlanAdmittedOnly,
+  OWED_STARTS_ADMITTED_ONLY,
   varietyHoldsThisCycle,
   varietyOwedGamesThisCycle,
-  owedStartsFit,
+  drainShortfall,
   publishVarietyDrain,
-  varietyDrainTable,
+  varietyDrainDecision,
+  drainCycleOutcome,
+  varietyOwedSince,
+  varietyOccupiedGames,
+  carriedOwedSince,
+  carriedCannotStart,
+  drainWhyForBeat,
+  drainOwedGames,
+  mayAddDrainTable,
+  type VarietyDrainBeatWhy,
+  type VarietyDrainWhy,
   VarietyStartMemory,
 } from './HorseVarietyFirst.js';
 import {
@@ -175,6 +192,9 @@ import {
   horseMaximumBuyIn,
   isMaximumHorseCashStake,
   horseCashMinimum,
+  horseCashMaximum,
+  isFixedLimitVariant,
+  limitBuyInUnit,
   gameLaneFor,
   horseHash,
   isNightParkedTable,
@@ -266,6 +286,10 @@ interface FleetStateRow {
   bankroll: number | null;
 }
 
+/** The newest heartbeat written before this process booted, as read: its
+ *  beat_at and the three detail keys carried over a release. */
+type BeatBeforeBoot = { beatAt: unknown; owedSince: unknown; marks: unknown; cannotStart: unknown };
+
 /**
  * What THIS cycle knows, carried out to the heartbeat in `finally`.
  *
@@ -313,8 +337,28 @@ interface CycleBeat {
    *  not take the slot an owed Main 1 needs (fn_cash_hourly_feeder_admissible,
    *  20261124072701). Empty in a cycle that holds nothing. */
   varietyOwedGames: string[];
-  /** The one extra table this cycle releases for an owed Main 1 (HorseVarietyFirst.varietyDrainTable). */
+  /** When each owed game was first seen owed ({gameId: ISO time}), kept across
+   *  cycles by HorseVarietyFirst.varietyOwedSince (detail.variety_owed_since):
+   *  the live check times a wait that began before the release from it. */
+  varietyOwedSince: Record<string, string>;
+  /** The first extra table this cycle releases for an owed Main 1 (HorseVarietyFirst.varietyDrainTables). */
   varietyDrainTable: string | null;
+  /** Every extra table this cycle releases (the drain scales with the backlog, 2026-11-26). */
+  varietyDrainTables: string[];
+  /** The hourly cap and the counted tables as this cycle read them (null when not
+   *  read): the live check judges the cap at every beat, not only at the moment
+   *  it runs (detail.cash_room, 2026-11-26). */
+  cashRoom: { cap: number; counted: number } | null;
+  /** Why the drain released what it did this cycle (2026-11-27, detail.
+   *  variety_drain_why): the decision's own reason, 'undecided' when an owed
+   *  cycle could not read what the decision needs, 'room_unknown' when the cap or
+   *  census read failed, 'withheld' when seating was
+   *  withheld, null before the drain runs. */
+  varietyDrainWhy: VarietyDrainBeatWhy | null;
+  /** Owed games the drain releases nothing for: their last start attempt failed
+   *  for a reason of their own (HorseVarietyFirst.drainOwedGames, detail.
+   *  variety_cannot_start, 2026-11-27 7 PM CST seal). */
+  varietyCannotStart: string[];
   /** Horses holding a seat on the open CASH floor this cycle. `horsesSeated`
    *  counts every open seat on the platform, tournament chairs included, so
    *  on a day the tournaments are stuck it reads 654 while the cash floor
@@ -783,7 +827,16 @@ export class HorseFleetManager {
   /** This cycle's held starts, for the seat-call door (claimOfferedSeats). */
   private varietyHeldStarts: ReadonlySet<string> = new Set();
   /** The extra table released for an owed Main 1 last cycle, kept while it is a candidate. */
-  private varietyDrainTableId: string | null = null;
+  private varietyDrainTableIds: string[] = [];
+  /** First-seen owed time per game (HorseVarietyFirst.varietyOwedSince). */
+  private varietyOwedSinceByGame: Record<string, string> = {};
+  /** The newest heartbeat written before this boot, read ONCE by start() and
+   *  taken once by the first seating cycle (HorseVarietyFirst.carriedOwedSince
+   *  and carriedCannotStart). Null before start() and after it is taken: no
+   *  cycle reads it again. */
+  private beatBeforeBoot: Promise<BeatBeforeBoot | null> | null = null;
+  /** When the drain last added a NEW table (the ramp runs at the rotator's pace). */
+  private varietyDrainNewAtMs = 0;
   /* Last time a failed fleet-state publish was reported. The engine can ship
      before the World Hub migration that creates fn_ca_fleet_state_upsert, and
      an unthrottled report would file one error reporting event and one console line
@@ -854,6 +907,59 @@ export class HorseFleetManager {
     }
   }
 
+  /**
+   * ONE READ PER BOOT: the newest heartbeat written before this process
+   * started (2026-11-28). It is the first-owed memory of the process that
+   * stopped for the release, and its cannot-start marks (2026-11-29). Never
+   * throws and never rejects: a failed read is null, and every waiting game
+   * then gets the first-cycle time and no mark, as before.
+   * `bootIso` keeps this process's own beats out, whenever the read lands.
+   */
+  private async readBeatBeforeBoot(bootIso: string): Promise<BeatBeforeBoot | null> {
+    try {
+      const { data, error } = await supabase
+        .from('ca_horse_fleet_heartbeat')
+        .select('beat_at, detail')
+        .lt('beat_at', bootIso)
+        .order('beat_at', { ascending: false })
+        .limit(1);
+      if (error || !Array.isArray(data) || data.length === 0) return null;
+      const row = data[0] as { beat_at?: unknown; detail?: unknown };
+      const detail = row.detail as
+        | {
+            variety_owed_since?: unknown;
+            variety_start_marks?: unknown;
+            variety_cannot_start?: unknown;
+          }
+        | null
+        | undefined;
+      return {
+        beatAt: row.beat_at,
+        owedSince: detail?.variety_owed_since ?? null,
+        marks: detail?.variety_start_marks ?? null,
+        cannotStart: detail?.variety_cannot_start ?? null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Takes the boot read: the first caller gets its times and its marks,
+   *  nobody after it. Both are judged against one clock reading. */
+  private async takeBeatBeforeBoot(): Promise<{
+    owedSince: Record<string, string>;
+    cannotStart: string[];
+  }> {
+    const read = this.beatBeforeBoot;
+    this.beatBeforeBoot = null;
+    const heartbeat = read ? await read : null;
+    const nowMs = Date.now();
+    return {
+      owedSince: carriedOwedSince({ heartbeat, nowMs }),
+      cannotStart: carriedCannotStart({ heartbeat, nowMs }),
+    };
+  }
+
   async start(): Promise<void> {
     // A same-instance restart may only begin after the prior generation has
     // completely joined. GameServer normally creates one generation, but this
@@ -869,6 +975,9 @@ export class HorseFleetManager {
     onCashSeatCommitted((tableId) => this.lineOnSeatCommitted(tableId));
     const generation = ++this.lifecycleGeneration;
     console.log('[HorseFleet] Starting fleet manager...');
+    /* A WAITING GAME KEEPS ITS CLOCK THROUGH A RELEASE (2026-11-28): one read
+       per boot, started here so it is before this process's own first beat. */
+    this.beatBeforeBoot = this.readBeatBeforeBoot(new Date().toISOString());
 
     // Ensure all tables exist (fast — just inserts)
     await this.ensureAllTablesExist();
@@ -1480,7 +1589,14 @@ export class HorseFleetManager {
       bookedOut: 0,
       openingFeeders: [],
       varietyOwedGames: [],
+      /* The memory as it stands (2026-11-28): a cycle that ends before the
+         first-owed step has forgotten nothing, so its beat must not say {}. */
+      varietyOwedSince: this.varietyOwedSinceByGame,
       varietyDrainTable: null,
+      varietyDrainTables: [],
+      cashRoom: null,
+      varietyDrainWhy: null,
+      varietyCannotStart: [],
       horsesSeatedCash: null,
       gates: null,
       rows: [],
@@ -2674,11 +2790,19 @@ export class HorseFleetManager {
       for (const t of tables) hostOfTable.set(String(t.id), String((t as any).club_id ?? ''));
       const eligibleByHost = new Map<string, number>();
       if (controllerEnabled()) {
-        for (const [hostId, wallets] of Object.entries(WALLETS_FOR_HOST)) {
-          let bodies = 0;
-          for (const clubs of memberships.values()) {
-            if (wallets.some((w) => clubs.has(w))) bodies++;
-          }
+        /* THE SAME HORSES THE PLANNER COUNTS (2026-12-01). The membership map
+           holds every member of the host's wallets, people included; the cap
+           is a share of the HORSE population, and the planner that winds the
+           host down counts Horses only. Counting every member here seated the
+           host to 35 bodies and 45 seats overnight while the planner stood
+           everything above 30 and 39. One pure count, shared with
+           StableHandSnapshot.eligibleBodies (StableHand.eligibleHorseBodies).
+           `horseIdSet` is every Horse profile, read complete this cycle or
+           the cycle did not get here. */
+        for (const hostId of Object.keys(WALLETS_FOR_HOST)) {
+          const bodies = eligibleHorseBodiesForHost(hostId, memberships, (id) =>
+            horseIdSet.has(id)
+          );
           if (bodies > 0) eligibleByHost.set(hostId, bodies);
         }
       }
@@ -2874,6 +2998,7 @@ export class HorseFleetManager {
          asked is the walk's own, with nobody at the table. See
          HorseVarietyFirst. */
       const varietyNowMs = Date.now();
+      const varietyResting = this.varietyStarts.resting(varietyNowMs);
       const variety = varietyFirstPlan({
         tables,
         seatedAt: (tableId) => (seatsByTable.get(tableId) ?? []).length,
@@ -2881,7 +3006,7 @@ export class HorseFleetManager {
         /* Every Lightning game: its empty tables are the pool's next ring,
            seeded or started by a person. */
         neverHeldGames: new Set([...LIGHTNING_HORSE_SEEDED, ...(cashPlanLightningGames ?? [])]),
-        restingGames: this.varietyStarts.resting(varietyNowMs),
+        restingGames: varietyResting,
         preferredStarts: new Set(lightningStarters.keys()),
         mayStart: (t) =>
           !surplusTableIds.has(t.id) &&
@@ -2900,6 +3025,9 @@ export class HorseFleetManager {
             ploDemand
           ),
       });
+      /* A game neither owed nor resting now loses its own-reason mark: owed
+         again later, it is asked again (HorseVarietyFirst.VarietyStartMemory). */
+      this.varietyStarts.forgetAllBut([...variety.owedStarts.values(), ...varietyResting]);
       const orderedTables = [...tables, ...diamondTables].sort(
         (a, b) =>
           Number(humanShort(b)) - Number(humanShort(a)) ||
@@ -3145,16 +3273,76 @@ export class HorseFleetManager {
          so the database's feeder opener holds on the same list. */
       this.varietyHeldStarts = new Set();
       clearVarietyHolds();
-      publishVarietyDrain(null, Date.now());
+      /* No clear of the drain publication here (review 2026-11-26): clearing it
+         before the awaited reads below left a window in which a rotator tick saw
+         no released table and lost a whole 90 s cycle. The publication is
+         replaced at the end of the decision, and goes stale by itself after
+         VARIETY_DRAIN_FRESH_MS if this cycle returns early. */
       beat.varietyOwedGames = [];
       const hourlyAdmissions = await readHourlyCashAdmissions();
       if (!readIsCurrent()) return;
-      const varietyHeld = varietyHoldsThisCycle(variety, {
+      /* AN OWED START IS A START THE CAP ADMITS (Dan 2026-11-29 16:12,
+         HorseVarietyFirst.varietyPlanAdmittedOnly). The database ranks the
+         tables by how much people play each game; a game it gives no table
+         owes nothing here: it holds no extra table, the drain empties nothing
+         for it, and it is not on the heartbeat's owed list. */
+      const admittedVariety = varietyPlanAdmittedOnly(variety, (tableId) =>
+        hourlyAdmissions.has(tableId)
+      );
+      const varietyHeld = varietyHoldsThisCycle(admittedVariety, {
         withheld: !!cycleWithheld,
       });
-      beat.varietyOwedGames = varietyOwedGamesThisCycle(variety, {
+      beat.varietyOwedGames = varietyOwedGamesThisCycle(admittedVariety, {
         withheld: !!cycleWithheld,
       });
+      /* The first seating cycle after boot takes the stopped process's
+         first-owed times and cannot-start marks (one read, made by start()).
+         A withheld cycle publishes no owed games, so it cannot say which are
+         still owed and leaves them for the next cycle. The times are
+         heartbeat detail only. */
+      const carriedOverBoot =
+        cycleWithheld || !this.beatBeforeBoot ? null : await this.takeBeatBeforeBoot();
+      if (!readIsCurrent()) return;
+      const owedSinceCarried = carriedOverBoot?.owedSince ?? {};
+      /* A GAME THAT CANNOT START STAYS MARKED THROUGH A RELEASE (2026-11-29):
+         before the drain reads the marks below, so a restart with a full room
+         does not empty a table for a start no freed slot can cure. Only a
+         game owed this cycle takes one; the walk still tries it. */
+      if (carriedOverBoot)
+        this.varietyStarts.carryCannotStart(
+          carriedOverBoot.cannotStart,
+          beat.varietyOwedGames,
+          Date.now()
+        );
+      this.varietyOwedSinceByGame = varietyOwedSince({
+        withheld: !!cycleWithheld,
+        owedGames: beat.varietyOwedGames,
+        previous: this.varietyOwedSinceByGame,
+        carried: owedSinceCarried,
+        /* A resting or marked game left the published list, not the wait. */
+        stillWaiting: [...varietyResting, ...this.varietyStarts.cannotStart()],
+        occupiedGames: varietyOccupiedGames(
+          tables,
+          (tableId) => (seatsByTable.get(tableId) ?? []).length
+        ),
+        nowIso: new Date().toISOString(),
+      });
+      beat.varietyOwedSince = this.varietyOwedSinceByGame;
+      /* THE DRAIN FREES A SLOT ONLY FOR A START THE CAP IS BLOCKING (2026-11-27,
+         7 PM CST seal; HorseVarietyFirst.drainOwedGames). An owed game whose
+         last start failed for a reason of its own (the cap admitted it and no
+         Horse could sit) stays on the published list for the holds, but the
+         drain releases nothing for it: a freed slot cannot cure it. */
+      const varietyCannotStart = this.varietyStarts.cannotStart();
+      const drainOwed = drainOwedGames({
+        owedGames: beat.varietyOwedGames,
+        cannotStart: varietyCannotStart,
+      });
+      const drainOwedInPlan = drainOwedGames({
+        owedGames: [...new Set(admittedVariety.owedStarts.values())],
+        cannotStart: varietyCannotStart,
+      });
+      beat.varietyCannotStart = beat.varietyOwedGames.filter((g) => varietyCannotStart.has(g));
       this.varietyHeldStarts = varietyHeld;
       publishVarietyHolds(varietyHeld, horseIdSet, Date.now());
       /* AN EXTRA TABLE YIELDS TO AN OWED MAIN (2026-11-24, HorseVarietyFirst.
@@ -3165,57 +3353,129 @@ export class HorseFleetManager {
          HorseSessionRotator stands its Horses up through the ordinary door.
          A failed read of the cap, the census or the Lightning games releases
          nothing. */
-      let varietyDrain: string | null = null;
+      let varietyDrain: string[] = [];
+      let varietyWhy: VarietyDrainWhy | null = null;
+      let drainRoom: { cap: number; counted: number } | null = null;
+      let owedStartAdmitted = false;
       // A table is released only on a fully read waiting list: an unread list
       // must never be taken for "no person waiting" (fail closed).
-      if (
-        beat.varietyOwedGames.length > 0 &&
-        cashPlanLightningGames &&
-        this.humansWaitingReadComplete
-      ) {
+      if (drainOwed.length > 0 && cashPlanLightningGames && this.humansWaitingReadComplete) {
         const room = await readHourlyCashRoom();
         if (!readIsCurrent()) return;
+        beat.cashRoom = room;
+        drainRoom = room;
+        owedStartAdmitted = [...admittedVariety.owedStarts].some(
+          ([tableId, gameId]) => drainOwed.includes(gameId) && hourlyAdmissions.has(tableId)
+        );
         const personWaitingGames = new Set<string>();
         for (const t of tables) {
           if (t.cluster_id && (humansWaitingByTable.get(t.id) ?? 0) > 0)
             personWaitingGames.add(String(t.cluster_id));
         }
-        varietyDrain = varietyDrainTable({
+        const shortfall = drainShortfall({
+          cap: room?.cap ?? null,
+          counted: room?.counted ?? null,
+          openingFeeders: tables.filter(
+            (t) =>
+              t.cluster_id &&
+              t.role === 'feeder' &&
+              t.lifecycle === 'opening' &&
+              (seatsByTable.get(t.id) ?? []).length === 0
+          ).length,
+          owedStarts: drainOwed.length,
+          anOwedStartAdmitted: owedStartAdmitted,
+        });
+        const mayAddNew = mayAddDrainTable(Date.now(), this.varietyDrainNewAtMs);
+        /* A TABLE THAT EMPTIES IN ONE SWEEP GOES FIRST (2026-11-26): only when a
+           new table may be added, the hands still owed in profit at the
+           Horse-only cluster tables are read once; a failed read is no
+           preference. */
+        const owing =
+          mayAddNew && shortfall > 0
+            ? await readHandsOwedByTable(
+                tables
+                  .filter(
+                    (t) =>
+                      t.cluster_id &&
+                      !(t.role === 'main' && Number(t.main_index) === 1) &&
+                      (seatsByTable.get(t.id) ?? []).length > 0 &&
+                      (seatsByTable.get(t.id) ?? []).every((x) => horseIdSet.has(x.user_id))
+                  )
+                  .map((t) => String(t.id))
+              )
+            : null;
+        if (!readIsCurrent()) return;
+        const decision = varietyDrainDecision({
           tables,
           seatedAt: (tableId) => (seatsByTable.get(tableId) ?? []).length,
           personSeatedAt: (tableId) =>
             (seatsByTable.get(tableId) ?? []).some((x) => !horseIdSet.has(x.user_id)),
+          personLeftWithinDwellAt: (tableId) => {
+            const row = tables.find((t) => t.id === tableId);
+            return row !== undefined && withinHumanDepartureDwellFor(row, Date.now());
+          },
           personWaitingGames,
           neverHeldGames: new Set([...LIGHTNING_HORSE_SEEDED, ...cashPlanLightningGames]),
-          owedGames: beat.varietyOwedGames,
-          owedStartsFit: owedStartsFit({
-            cap: room?.cap ?? null,
-            counted: room?.counted ?? null,
-            openingFeeders: tables.filter(
-              (t) =>
-                t.cluster_id &&
-                t.role === 'feeder' &&
-                t.lifecycle === 'opening' &&
-                (seatsByTable.get(t.id) ?? []).length === 0
-            ).length,
-            owedStarts: beat.varietyOwedGames.length,
-            anOwedStartAdmitted: [...variety.owedStarts.keys()].some((tableId) =>
-              hourlyAdmissions.has(tableId)
-            ),
-          }),
-          current: this.varietyDrainTableId,
+          owedGames: drainOwed,
+          shortfall,
+          current: this.varietyDrainTableIds,
+          mayAddNew,
+          owingAt: owing ? (tableId) => owing.get(tableId) ?? 0 : undefined,
         });
+        varietyDrain = decision.tables;
+        /* The beat's reason is drainWhyForBeat below: an unread room is "fits"
+           to the decision (nothing drains) and is reported as unknown, never
+           as a free slot. */
+        varietyWhy = decision.why;
+        if (varietyDrain.some((id) => !this.varietyDrainTableIds.includes(id)))
+          this.varietyDrainNewAtMs = Date.now();
       }
-      this.varietyDrainTableId = varietyDrain;
-      beat.varietyDrainTable = varietyDrain;
-      if (varietyDrain) {
-        surplusTableIds.add(varietyDrain);
+      /* ONE PURE OUTCOME FOR THE CYCLE (review 2026-11-27, HorseVarietyFirst.
+         drainCycleOutcome). A cycle decides only when it is seating and both
+         reads are complete. A cycle that does not decide (an unread waiting
+         list or Lightning set, or SEATING WITHHELD) releases nothing new, but
+         while a start is owed it keeps the tables already being released out
+         of the walk and the seat calls, keeps them published (a Horse move
+         onto one still waits, the rotator keeps walking them, the heartbeat
+         still names them) and forgets none of them. A withheld cycle publishes
+         no owed games, so it is judged on the plan's own owed starts. Before
+         this, a withheld cycle with good reads counted as decided: it cleared
+         the memory and un-published every released table. A table with a
+         person seated is never held this way. */
+      const drainCycle = drainCycleOutcome({
+        withheld: !!cycleWithheld,
+        readsComplete: !!(cashPlanLightningGames && this.humansWaitingReadComplete),
+        owedThisCycle: drainOwed.length,
+        owedInPlan: drainOwedInPlan.length,
+        decision: varietyDrain,
+        remembered: this.varietyDrainTableIds,
+        personSeatedAt: (tableId) =>
+          (seatsByTable.get(tableId) ?? []).some((x) => !horseIdSet.has(x.user_id)),
+      });
+      const holdOnly = drainCycle.held;
+      for (const tableId of holdOnly) surplusTableIds.add(tableId);
+      const released = drainCycle.released;
+      this.varietyDrainTableIds = drainCycle.memory;
+      beat.varietyDrainTable = released[0] ?? null;
+      beat.varietyDrainTables = released;
+      beat.varietyDrainWhy = drainWhyForBeat({
+        withheld: !!cycleWithheld,
+        owedThisCycle: beat.varietyOwedGames.length,
+        owedCapBlocked: drainOwed.length,
+        decided: drainCycle.decided,
+        why: varietyWhy,
+        room: drainRoom,
+        anOwedStartAdmitted: owedStartAdmitted,
+      });
+      for (const tableId of varietyDrain) surplusTableIds.add(tableId);
+      if (varietyDrain.length > 0) {
         console.log(
-          `[HorseFleet] extra table ${varietyDrain.slice(0, 8)} released for ` +
-            `${beat.varietyOwedGames.length} owed start(s) - not seating it`
+          `[HorseFleet] ${varietyDrain.length} extra table(s) ` +
+            `${varietyDrain.map((id) => id.slice(0, 8)).join(',')} released for ` +
+            `${drainOwed.length} owed start(s) the cap blocks - not seating them`
         );
       }
-      publishVarietyDrain(varietyDrain, Date.now());
+      publishVarietyDrain(released, Date.now(), horseIdSet);
       let hourlyAutonomousStarted = false;
       /* A CALLED NAME KEEPS ITS PLACE (Dan 2026-11-22; migration 20261123013241).
          A seat call is answered at every table, not only the ones the hourly
@@ -3507,9 +3767,12 @@ export class HorseFleetManager {
         }
         /* Variety first (HorseVarietyFirst): is this a game's owed start, and
            did the walk fail to make it for a reason of the table's own? */
-        const varietyGame = hourly.startsGame ? variety.owedStarts.get(table.id) : undefined;
+        const varietyGame = hourly.startsGame
+          ? admittedVariety.owedStarts.get(table.id)
+          : undefined;
         const varietyHostCapBefore = hostCapRefused;
         let varietyFloorStop = false;
+        let varietyCapRefused = false;
         let varietyStartedHere = false;
         let diag: OpeningFeederDiag | null = null;
         try {
@@ -3855,7 +4118,7 @@ export class HorseFleetManager {
              reads as human: the sparse quarter, and a human's rescue. */
           const humanNeedsRescue = humanAtTable && currentCount < 4;
           /* A TABLE IN ITS POST-HUMAN DWELL IS FILLED FROM THE NEXT STAKE TOO
-             (owner 2026-11-12). Inside the 20-30 minute dwell after the last
+             (owner 2026-11-12). Inside the 30-60 minute dwell after the last
              human left, a short table (under four) waives only the horse's
              PREFERRED-stake tag, exactly as a person short at the table does,
              so on-duty horses who usually play a neighbouring stake keep the
@@ -4042,7 +4305,16 @@ export class HorseFleetManager {
                this, blinds were read solely to size a buy-in, and 64 of 210
                horses sat across multiple stakes in 48 hours, one at 0.10/0.20
                and 25.00/50.00 both. */
+            /* A LIMIT GAME IS NEVER REFUSED FOR ITS STAKE (owner 2026-11-29:
+               "HORSES ARE ALLOWED TO PLAY ANY LIMIT GAME, REGUARDLESS OF THE
+               '1/2 LIMIT' LAW"). The stake tag is drawn from a roll counted in
+               100 big blind buy-ins and the merit band from chip blinds, so
+               both read a 5/10 limit game as a 5/10 no-limit one. At a limit
+               table the roll is the stake gate, as it is at the arena: the
+               bankroll gate below, counted in the limit game's own buy-in.
+               The variant tag above still decides WHO plays limit games. */
             let stakeOk = bankrollOnly ? true : tagAllowsStake(tag, Number(table.big_blind));
+            if (isFixedLimitVariant(table.game_variant)) stakeOk = true;
             /* A TAG WITH NO GAME LEFT IN IT FALLS THROUGH TO THE BAND
                (2026-09-06). `tagAllowsStake` is exact, and a tag drawn into a
                band whose every rung the operator has closed refuses every
@@ -4163,7 +4435,8 @@ export class HorseFleetManager {
               const ref = referenceBuyIn(
                 table.big_blind,
                 Number((table as any).min_buy_in) || undefined,
-                Number((table as any).max_buy_in) || undefined
+                Number((table as any).max_buy_in) || undefined,
+                limitBuyInUnit(table)
               );
               if (
                 isMaximumHorseCashStake(table)
@@ -4694,6 +4967,8 @@ export class HorseFleetManager {
                 ) {
                   varietyFloorStop = true;
                 }
+                /* Refused by the hourly cap at the door: a start a freed slot cures. */
+                if (reason === 'hourly_cap') varietyCapRefused = true;
                 /* The horse is at the platform's game limit as the DATABASE
                    counts it (seats plus bookings). No later table in this
                    cycle can be different, so it is not offered one. */
@@ -4875,15 +5150,22 @@ export class HorseFleetManager {
           /* A game the walk could not start rests, so depth is not held for
              ever behind a game no Horse can sit in. A floor-wide stop (seat
              budget, cycle clock, the host's seat ceiling) is not the game's
-             own reason and rests nothing. */
+             own reason and rests nothing. The walk says WHY (2026-11-27, 7 PM
+             CST seal): this table was admitted by the hourly projection
+             (varietyGame needs hourly.startsGame), so a start that failed
+             without the door's cap refusal and without a floor-wide stop
+             failed for a reason of its own, and the drain stops freeing slots
+             for it (HorseVarietyFirst.drainOwedGames). */
           if (varietyGame !== undefined) {
             if (varietyStartedHere) this.varietyStarts.noteStarted(varietyGame);
+            else if (varietyCapRefused)
+              this.varietyStarts.noteCouldNotStart(varietyGame, Date.now(), 'cap_blocked');
             else if (
               !varietyFloorStop &&
               hostCapRefused === varietyHostCapBefore &&
               readIsCurrent()
             ) {
-              this.varietyStarts.noteCouldNotStart(varietyGame, Date.now());
+              this.varietyStarts.noteCouldNotStart(varietyGame, Date.now(), 'own_reason');
             }
           }
           /* EXACTLY ONE LINE PER OPENING FEEDER PER CYCLE, whatever path the
@@ -5155,7 +5437,8 @@ export class HorseFleetManager {
           const r = referenceBuyIn(
             Number(t.big_blind),
             Number((t as any).min_buy_in) || undefined,
-            Number((t as any).max_buy_in) || undefined
+            Number((t as any).max_buy_in) || undefined,
+            limitBuyInUnit(t)
           );
           if (r > 0 && r < cheapestRef) cheapestRef = r;
         }
@@ -5556,7 +5839,23 @@ export class HorseFleetManager {
             gates: beat.gates,
             opening_feeders: beat.openingFeeders,
             variety_owed_games: beat.varietyOwedGames,
+            /* The owed list holds only starts the cap admits
+               (HorseVarietyFirst.varietyPlanAdmittedOnly): the database's
+               feeder opener reads this before it ranks a second table. */
+            owed_starts_admitted_only: OWED_STARTS_ADMITTED_ONLY,
+            variety_owed_since: beat.varietyOwedSince,
             variety_drain_table: beat.varietyDrainTable,
+            variety_drain_tables: beat.varietyDrainTables,
+            cash_room: beat.cashRoom,
+            variety_drain_why: beat.varietyDrainWhy,
+            variety_cannot_start: beat.varietyCannotStart,
+            /* Every game carrying the cannot-start mark as the beat is
+               written, owed or resting, after this cycle's walk (2026-11-29):
+               the mark memory the next process takes over a release
+               (HorseVarietyFirst.carriedCannotStart). Read here, not copied
+               into the beat mid-cycle, so a cycle that ends early or marks a
+               game in its walk still says what is remembered. */
+            variety_start_marks: [...this.varietyStarts.cannotStart()],
           },
         },
       });
@@ -6056,7 +6355,11 @@ export class HorseFleetManager {
     note: (e: BankrollEvent) => void = bankrollEvent
   ): number {
     const minB = horseCashMinimum(table, Number(table.min_buy_in) || table.big_blind * 40);
-    const maxB = Number(table.max_buy_in) || table.big_blind * 200;
+    /* A LIMIT TABLE WITH NO CONFIGURED MAXIMUM (owner 2026-11-29): 200 big
+       blinds is a no-limit default, not that table's setting, so the Horse
+       brings the limit buy-in unit, the number its bar was counted in. Every
+       other table: the same maximum as before. See horseCashMaximum. */
+    const maxB = horseCashMaximum(table, Number(table.max_buy_in) || table.big_blind * 200);
     // Owner October 26: every entry chooses the table maximum. A bankroll
     // that cannot carry that amount declines this seat rather than buying short.
     const buyIn = horseMaximumBuyIn(minB, maxB);

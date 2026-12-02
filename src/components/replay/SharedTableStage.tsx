@@ -17,10 +17,12 @@ import {
 import type { ReplayModel, ReplayVerb } from '../../utils/handReplay';
 import type { ReplayFrame } from '../../utils/replayFrames';
 import type { FrameMotion } from '../../utils/replayMotion';
+import { madeLabelFor, runWinnerLabel } from '../../utils/replayLabels';
 import { rotateSeatsForHero, seatLayoutFor, seatPixelMap } from '../../lib/tableSeatGeometry';
 import { resolveBackgroundLayers, resolveSkin } from '../../lib/tableTheme';
 import { publicReplayAvatar } from '../../lib/publicReplayAvatar';
 import type { SharedTableAppearance } from '../../lib/sharedTableAppearance';
+import { fitRecordedTableLayout } from '../../lib/sharedTableGeometry';
 import SeatSlot, { type LastAction, type PositionBadge } from '../table/SeatSlot';
 import PotDisplay from '../table/PotDisplay';
 import TableFelt from '../table/TableFelt';
@@ -29,15 +31,18 @@ import { FaceDeckContext } from '../table/faceDeckContext';
 import CommunityCards from '../table/CommunityCards';
 import {
   betChipOffsetPx,
+  boardCardWidthPx,
   chipCollectOffsetPx,
   fitSeatToViewport,
   seatPodPx,
+  tabledCardWidthPx,
   POT_ANCHOR_PCT,
   PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX,
 } from '../table/tableGeometry';
 import logo from '../../assets/smarter-poker-letter-logo.png';
 import '../../styles/table-design-tokens.css';
 import '../../pages/TablePage.css';
+import '../table/TableVisualHotfix.css';
 import './HandReplay.css';
 import './SharedTableStage.css';
 
@@ -118,7 +123,10 @@ export default function SharedTableStage({
     geometry && layout
       ? { w: geometry.width, h: geometry.height, left: layout.x, viewport: layout.viewport }
       : measured;
-  const fit = layout ? Math.min(measured.viewport / layout.w, measured.stageHeight / layout.h) : 1;
+  const fittedSurface =
+    geometry && layout
+      ? fitRecordedTableLayout(measured.viewport, measured.stageHeight, geometry)
+      : null;
   useLayoutEffect(() => {
     const element = scaler.current;
     if (!element) return;
@@ -126,13 +134,22 @@ export default function SharedTableStage({
       const rect = element.getBoundingClientRect();
       const stage = element.parentElement?.getBoundingClientRect();
       if (stage?.width && rect.width && rect.height) {
-        setSize({
+        const next = {
           w: rect.width,
           h: rect.height,
           left: rect.left - stage.left,
           viewport: stage.width,
           stageHeight: stage.height,
-        });
+        };
+        setSize((prev) =>
+          Math.abs(prev.w - next.w) < 0.5 &&
+          Math.abs(prev.h - next.h) < 0.5 &&
+          Math.abs(prev.left - next.left) < 0.5 &&
+          Math.abs(prev.viewport - next.viewport) < 0.5 &&
+          Math.abs(prev.stageHeight - next.stageHeight) < 0.5
+            ? prev
+            : next
+        );
       }
     };
     measure();
@@ -187,6 +204,7 @@ export default function SharedTableStage({
   const awardSlot = motion.potTo.length === 1 ? seats[motion.potTo[0] - 1] : null;
   const destination = awardSlot && fitted[awardSlot.visualIndex];
   const boards = [frame.board, ...frame.extraBoards];
+  const visibleBoards = boards.filter((board) => board.length > 0).length;
   const streetRows = model.streets.find((street) => street.key === frame.streetKey)?.rows ?? [];
   const rowIndex = frame.row ? streetRows.indexOf(frame.row) : -1;
   const actions = new Map<number, LastAction>();
@@ -195,6 +213,15 @@ export default function SharedTableStage({
     if (action) actions.set(row.seat, action);
   }
   const actingSeat = streetRows.slice(rowIndex + 1).find((row) => seatAction(row.verb))?.seat;
+  const isRecordedPortrait = size.viewport <= 480 && size.h > size.w;
+  const boardCardW = boardCardWidthPx(size.w, size.viewport, isRecordedPortrait);
+  const tabledCardW = tabledCardWidthPx(
+    size.w,
+    size.viewport,
+    isRecordedPortrait,
+    ring.length,
+    size.h > size.w
+  );
   return (
     <TableAnimationClock.Provider value={readAnimationSpeed}>
       <FaceDeckContext.Provider value={appearance?.faceDeck}>
@@ -203,7 +230,7 @@ export default function SharedTableStage({
           aria-label={frame.caption}
           data-button-theme={appearance?.buttonSkin ?? 'classic-white'}
           data-seats={ring.length}
-          data-boards={boards.length > 1 ? boards.length : undefined}
+          data-boards={visibleBoards > 1 ? visibleBoards : undefined}
           data-hero={!!heroSeat}
           style={
             {
@@ -219,24 +246,39 @@ export default function SharedTableStage({
               {
                 '--table-w': size.w + 'px',
                 '--table-h': size.h + 'px',
-                ...(hasGeometry && layout
+                ...(boardCardW > 0 ? { '--sp-board-card-w': boardCardW + 'px' } : {}),
+                ...(tabledCardW > 0 ? { '--sp-tabled-card-w': tabledCardW + 'px' } : {}),
+                ...(hasGeometry && fittedSurface
                   ? {
                       position: 'absolute',
-                      left: (measured.viewport - layout.w * fit) / 2 + layout.x * fit,
-                      top: (measured.stageHeight - layout.h * fit) / 2 + layout.y * fit,
-                      width: geometry.width,
-                      height: geometry.height,
+                      left: fittedSurface.left,
+                      top: fittedSurface.top,
+                      width: fittedSurface.width,
+                      height: fittedSurface.height,
+                      maxWidth: 'none',
+                      maxHeight: 'none',
+                      minWidth: 0,
+                      minHeight: 0,
+                      margin: 0,
+                      aspectRatio: 'auto',
                       transformOrigin: '0 0',
-                      transform: `scale(${(fit * layout.feltW) / geometry.width}, ${(fit * layout.feltH) / geometry.height})`,
+                      transform: `scale(${fittedSurface.scaleX}, ${fittedSurface.scaleY})`,
                     }
                   : hasGeometry
                     ? {
                         aspectRatio: geometry.width + '/' + geometry.height,
                         height: 'auto',
                         width: 'min(80cqw, calc(77cqh * ' + geometry.width / geometry.height + '))',
+                        maxWidth: 'none',
+                        maxHeight: 'none',
+                        margin: 0,
                       }
                     : {}),
-              } as CSSProperties & Record<'--table-w' | '--table-h', string>
+              } as CSSProperties &
+                Record<
+                  '--table-w' | '--table-h' | '--sp-board-card-w' | '--sp-tabled-card-w',
+                  string
+                >
             }
           >
             <TableFelt src={resolveSkin(appearance?.skin ?? '')}>
@@ -245,8 +287,24 @@ export default function SharedTableStage({
               </div>
               <div className="community-area shared-table-stage__boards">
                 {boards.map((board, index) => (
-                  <div key={index}>
-                    {boards.length > 1 && <span>Run {index + 1}</span>}
+                  <div
+                    key={index}
+                    className={
+                      boards.length > 1 ? 'community-area__run' : 'shared-table-stage__board'
+                    }
+                  >
+                    {boards.length > 1 && board.length > 0 && (
+                      <div className="community-area__run-header">
+                        <span className="community-area__run-badge">Run {index + 1}</span>
+                        {frame.isShowdown &&
+                          (() => {
+                            const runWinner = runWinnerLabel(model, index);
+                            return runWinner ? (
+                              <span className="community-area__run-winner">{runWinner}</span>
+                            ) : null;
+                          })()}
+                      </div>
+                    )}
                     <CommunityCards
                       cards={board}
                       stage={
@@ -335,6 +393,11 @@ export default function SharedTableStage({
               const action = actions.get(p.seat) ?? null;
               const stack = frame.stacks[p.seat];
               const winner = frame.isShowdown && p.won > 0;
+              const showMade =
+                !!knownCards?.length &&
+                ((frame.isShowdown && (own || revealed)) ||
+                  (revealed && frame.streetKey !== 'preflop' && frame.key !== 'deal'));
+              const madeLabel = showMade ? madeLabelFor(model, frame, p.userId, knownCards) : null;
               const bet = betChipOffsetPx(spot, markerSize, pods[index]);
               const collect = chipCollectOffsetPx(spot, markerSize, pods[index]);
               const pos = {
@@ -401,6 +464,13 @@ export default function SharedTableStage({
                   />
                   {own && !revealed && !!cards?.length && (
                     <span className="hr-seat__private">{privateOwnerTag}</span>
+                  )}
+                  {madeLabel && (
+                    <span
+                      className={`shared-table-stage__made${winner ? ' shared-table-stage__made--winner' : ''}`}
+                    >
+                      {madeLabel}
+                    </span>
                   )}
                 </div>
               );

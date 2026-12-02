@@ -25,6 +25,7 @@ export interface ClubPendingCashouts {
   /** Players with a pending request, for the roster flag. */
   playerIds: ReadonlySet<string>;
   loaded: boolean;
+  unavailable: boolean;
   reload: () => void;
 }
 
@@ -43,9 +44,16 @@ export function useClubPendingCashoutsRead(
   const { user } = useAuthUser();
   const viewerId = user?.id ?? null;
   const scope = enabled && clubUuid && viewerId ? `${viewerId}:${clubUuid}` : null;
-  const [state, setState] = useState<{ scope: string | null; requests: CashoutRequest[] }>({
+  const [state, setState] = useState<{
+    scope: string | null;
+    requests: CashoutRequest[];
+    loaded: boolean;
+    unavailable: boolean;
+  }>({
     scope: null,
     requests: [],
+    loaded: false,
+    unavailable: false,
   });
   const generation = useRef(0);
 
@@ -54,35 +62,80 @@ export function useClubPendingCashoutsRead(
     const mine = ++generation.current;
     try {
       const rows = await cashoutService.getAgentPendingCashouts(viewerId, clubUuid);
-      if (mine === generation.current) setState({ scope, requests: rows });
+      if (mine === generation.current)
+        setState({ scope, requests: rows, loaded: true, unavailable: false });
     } catch (err) {
       // A failed read keeps the last good answer for this scope; it never
       // invents an empty queue for a scope it could not read.
       reportError(err, 'useClubPendingCashouts.load');
+      if (mine === generation.current) {
+        setState((last) => ({
+          scope,
+          requests: last.scope === scope ? last.requests : EMPTY,
+          loaded: last.scope === scope && last.loaded,
+          unavailable: true,
+        }));
+      }
     }
   }, [scope, clubUuid, viewerId]);
 
-  // Bus events (a request, cancellation or approval anywhere on this client)
-  // and window focus re-read; several in a burst collapse into one read.
+  // Bus events (a request, cancellation or approval in this club) and visible
+  // return re-read; hidden tabs defer until visible, and bursts collapse.
   useEffect(() => {
-    if (!scope) return;
-    void load();
+    if (!scope || !clubUuid) return;
+    let pendingWhileHidden = false;
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (isHidden()) {
+      pendingWhileHidden = true;
+    } else {
+      void load();
+    }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const soon = () => {
+      if (isHidden()) {
+        pendingWhileHidden = true;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        return;
+      }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void load(), 500);
+      timer = setTimeout(() => {
+        timer = null;
+        if (isHidden()) {
+          pendingWhileHidden = true;
+          return;
+        }
+        void load();
+      }, 500);
     };
-    const offBalance = masterBus.subscribe('BALANCE_UPDATED', soon);
-    const offMutation = masterBus.subscribe('DATA_MUTATED', soon);
+    const forThisClub = (event: { payload?: Record<string, unknown> } | null) => {
+      const eventClub =
+        typeof event?.payload?.clubId === 'string' ? event.payload.clubId : undefined;
+      if (eventClub && eventClub.toLowerCase() !== clubUuid.toLowerCase()) return;
+      soon();
+    };
+    const onVisibility = () => {
+      if (!isHidden() && pendingWhileHidden) {
+        pendingWhileHidden = false;
+        soon();
+      }
+    };
+    const offBalance = masterBus.subscribe('BALANCE_UPDATED', forThisClub);
+    const offMutation = masterBus.subscribe('DATA_MUTATED', forThisClub);
     window.addEventListener('focus', soon);
+    document.addEventListener('visibilitychange', onVisibility);
+    const gen = generation;
     return () => {
-      generation.current++;
+      gen.current++;
       if (timer) clearTimeout(timer);
       offBalance?.();
       offMutation?.();
       window.removeEventListener('focus', soon);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [scope, load]);
+  }, [scope, clubUuid, load]);
 
   const requests = state.scope === scope && scope ? state.requests : EMPTY;
   const playerIds = useMemo<ReadonlySet<string>>(
@@ -93,7 +146,8 @@ export function useClubPendingCashoutsRead(
   return {
     requests,
     playerIds,
-    loaded: state.scope === scope && scope !== null,
+    loaded: state.scope === scope && scope !== null && state.loaded,
+    unavailable: state.scope === scope && scope !== null && state.unavailable,
     reload: () => void load(),
   };
 }

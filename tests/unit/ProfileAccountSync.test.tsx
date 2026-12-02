@@ -174,11 +174,16 @@ describe('the private own-account carrier', () => {
         },
       })
     );
+    // A scope change below the viewer is a members recheck, never an
+    // own-access change (2026-12-01): see
+    // a-scope-change-below-you-never-restarts-player-management.law.test.tsx.
     expect(model.emit).toHaveBeenCalledWith('GAME_MANAGEMENT_ACCESS_CHANGED', {
       userId: 'player-a',
       clubId: club,
       scope: 'club',
       scopeId: club,
+      recheck: true,
+      members: true,
     });
     expect(sessionStorage.getItem('roster_cache_v5_player-a_' + club)).toBeNull();
     expect(sessionStorage.getItem('roster_cache_v5_player-b_' + club)).toBe('another account');
@@ -198,8 +203,11 @@ describe('the private own-account carrier', () => {
     sessionStorage.setItem('cashier-draft:player-a:club-a', 'unsubmitted amount');
     sessionStorage.setItem('roster_cache_v5_player-b_club-a', 'another account');
     await act(async () => model.options.onSubscriptionStatus('SUBSCRIBED'));
+    // A rejoin is a recheck: nothing is known to have changed, so no mounted
+    // private page restarts for it (2026-11-29).
     expect(model.emit).toHaveBeenCalledWith('GAME_MANAGEMENT_ACCESS_CHANGED', {
       userId: 'player-a',
+      recheck: true,
     });
     expect(sessionStorage.getItem('roster_cache_v5_player-a_club-a')).toBeNull();
     expect(sessionStorage.getItem('roster_cache_v5_player-a_club-b')).toBeNull();

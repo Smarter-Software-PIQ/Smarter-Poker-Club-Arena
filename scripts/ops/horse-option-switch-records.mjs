@@ -19,17 +19,9 @@
 // the one command that finishes the records.
 
 import { execFileSync } from 'node:child_process';
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   AUTHORITY_DOCS_WRITTEN_BEFORE_THE_STATE_TOKEN,
   SWITCH_STATE_FILE,
@@ -242,6 +234,30 @@ function run(cmd, args, opts = {}) {
 }
 
 /**
+ * Pure. Where the throwaway records worktree goes. On the operations Mac the system temp folder and the shared
+ * clone are on the internal disk, which agents never write to (the worktree is a full checkout of the repo), so
+ * the default there is the folder that holds this checkout when it is on an external volume; anything else
+ * must name CA_RECORDS_ROOT. Off the Mac (a CI runner) the system temp folder is fine.
+ */
+export function recordsWorkRoot({ env = {}, platform = process.platform, repoRoot = '' } = {}) {
+  if (env.CA_RECORDS_ROOT) return env.CA_RECORDS_ROOT;
+  if (platform !== 'darwin') return tmpdir();
+  const parent = dirname(String(repoRoot));
+  if (/^\/Volumes\/[^/]+\/./.test(parent)) return parent;
+  throw new Error(
+    'records: set CA_RECORDS_ROOT to a folder on an external SSD: on the Mac the system temp folder and this checkout are on the internal disk'
+  );
+}
+
+/** The records tree's own root packages, exactly as locked (the command the pre-push hook names). */
+export function defaultInstallTreeDeps(tree) {
+  run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], {
+    cwd: tree,
+    timeout: 1_200_000,
+  });
+}
+
+/**
  * The side effects, injected into the CLI so tests never touch git or the network. Builds the change
  * inside a fresh worktree of origin/main (so it judges main, not the operator's branch), commits, pushes
  * through scripts/agent-push.sh and opens the PR. Returns { prUrl, branch, change } or { noChange }.
@@ -251,7 +267,8 @@ export function defaultOpenRecordsPr({
   snapshot,
   releaseDefaultOn,
   trigger,
-  root = process.env.CA_RECORDS_ROOT || tmpdir(),
+  root = recordsWorkRoot({ env: process.env, platform: process.platform, repoRoot }),
+  installTreeDeps = defaultInstallTreeDeps,
   log = () => {},
 }) {
   run('git', ['-C', repoRoot, 'fetch', '-q', 'origin', 'main'], { timeout: 120_000 });
@@ -282,13 +299,14 @@ export function defaultOpenRecordsPr({
     writeFileSync(statePath, change.stateFileText, 'utf8');
     for (const c of change.docChanges) writeFileSync(join(tree, c.path), c.text, 'utf8');
     const { title, body } = formatRecordsPr({ change, snapshot, trigger });
-    // The pre-push hook runs node tools: borrow the operator checkout's installed modules.
-    for (const nm of ['node_modules', 'server/node_modules']) {
-      const from = join(repoRoot, nm);
-      if (existsSync(from) && !existsSync(join(tree, nm))) symlinkSync(from, join(tree, nm), 'dir');
-    }
+    // The commit hook (prettier) and the pre-push hook run node tools from the tree's own root packages.
+    // They are installed here, never linked from another checkout: npm writes THROUGH a link, so one
+    // `npm ci` in a linked tree (the remedy the pre-push hook prints) empties the source for every tree
+    // sharing it (scripts/agent-workspace.sh, 2026-08-23; the shared clone went empty on 2026-11-24).
+    // The records PR changes only docs, so server/ needs nothing.
+    installTreeDeps(tree);
     run('git', ['-C', tree, 'add', SWITCH_STATE_FILE, ...change.docChanges.map((c) => c.path)]);
-    run('git', ['-C', tree, 'commit', '-q', '--no-verify', '-m', `${title}\n\n${body}\n`]);
+    run('git', ['-C', tree, 'commit', '-q', '-m', `${title}\n\n${body}\n`]);
     log(`records: pushing ${branch}`);
     keepTree = true;
     run('bash', ['scripts/agent-push.sh'], { cwd: tree, timeout: 3_600_000, stdio: 'inherit' });

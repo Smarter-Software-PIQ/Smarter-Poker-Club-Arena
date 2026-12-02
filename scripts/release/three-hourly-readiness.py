@@ -9,11 +9,16 @@ refs/remotes/origin/main since the serving SHA.
 Strictly read-only: zero writes, zero dispatches, zero watchers/crons, and
 zero credential sourcing. Any unreadable API, health, git or projection read
 yields verdict UNKNOWN (exit code 3), never READY or NO_CANDIDATE
-(CLAUDE.md 10.86).
+(CLAUDE.md 10.86). AT_RISK (exit code 0) names a certified candidate that is
+selectable now while an Apply Merged Migration run is installing a non-inert
+file its Backup copy lacks: if that install commits before the cutoff, the
+selector refuses the certificate.
 """
 import argparse
 import contextlib
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -22,6 +27,7 @@ import sys
 import types
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -56,18 +62,59 @@ BACKUP_WORKFLOW = "backup-engine.yml"
 PREQUAL_WORKFLOW = "engine-release-prequalification.yml"
 PREQUAL_PATH = ".github/workflows/" + PREQUAL_WORKFLOW
 PREQUAL_HELPER_PATH = "scripts/ci/read-engine-prequalification.py"
+APPLY_WORKFLOW = "apply-merged-migration.yml"
+WINDOW_INSTALL_JOB = "Install Queued Daily-Maintenance Migrations"
+# An Apply Merged Migration run names its one file twice: the run-name
+# "Apply Merged Migration <file>[ <intent nonce>]" and the job "Apply <file>"
+# (.github/workflows/apply-merged-migration.yml). Its other job only reports a
+# refusal and never installs.
+APPLY_RUN_NAME_RE = re.compile(r"^Apply Merged Migration (\d{14}_[A-Za-z0-9_.-]+\.sql)(?: [0-9a-f]+)?$")
+APPLY_JOB_NAME_RE = re.compile(r"^Apply (\d{14}_[A-Za-z0-9_.-]+\.sql)$")
+APPLY_REPORT_JOB = "Report a refused install"
+INSTALLED_MIGRATIONS_HELPER_PATH = "server/scripts/engine-release-installed-migrations.py"
+# The applier prints "[apply] <file>" before an attempt and "[apply] APPLIED" when it committed it
+# (scripts/ci/apply-recorded-migration.mjs); ALREADY-APPLIED, QUEUED and refusals commit nothing.
+APPLY_FILE_LINE_RE = re.compile(r"^\[apply\] (\d{14}_[A-Za-z0-9_.-]+\.sql)\s*$")
+# The applier's own outcome lines (scripts/ci/apply-recorded-migration.mjs). The transaction is
+# durable from "[apply] committed in <n>ms"; "[apply] APPLIED" follows only when the history
+# read-back also answers, so a file is counted from the first of the two. An UNKNOWN outcome
+# before either is an install nobody has read. tests/operations/three-hourly-readiness.test.py
+# reads the applier and the window installer and fails when one of these strings is renamed.
+APPLY_COMMITTED_RE = re.compile(r"^\[apply\] committed in \d+ms$")
+APPLY_COMMITTED_LINE = "[apply] APPLIED"
+APPLY_UNKNOWN_PREFIX = "[apply] UNKNOWN"
+APPLY_REFUSED_PREFIX = "[apply] REFUSED"
+APPLY_DRY_RUN_PREFIX = "[apply] DRY RUN"
+WINDOW_UNKNOWN_PREFIX = "[window] result: UNKNOWN "
+# A Stage run reserves its cycle up to five hours before the cutoff (the reservation bound and
+# LOOKBACK_SECONDS in stage-engine-release.yml) and installs window migrations only after that
+# wait, so the run that installs after a copy can have been created long before the copy.
+STAGE_RESERVATION_LOOKBACK = timedelta(hours=6)
+# A re-run of an Apply run keeps the run's original created_at, so the Apply list reaches two
+# days behind the copy (about 35 runs a day measured 2026-11-27: one page). A run not touched
+# since the copy costs no further read. A re-run of an older run is outside this list.
+APPLY_RERUN_LOOKBACK = timedelta(hours=48)
+RUN_PAGE_SIZE = 100
+RUN_PAGE_LIMIT = 10
+# A run's updated_at is the completion of its last job; one updated this long before the copy
+# was restored can hold no job that completed after it.
+RUN_UNTOUCHED_MARGIN = timedelta(minutes=5)
+JOB_NOT_STARTED_STATUSES = frozenset({"queued", "waiting", "pending", "requested"})
+LOG_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?")
 BACKUP_STATUS_CONTEXT = "backup-engine/certified"
 
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 RUN_URL_RE = re.compile(r"/actions/runs/([1-9]\d*)(?:$|[/#?])")
 
 VERDICT_READY = "READY"
+VERDICT_AT_RISK = "AT_RISK"
 VERDICT_IN_FLIGHT = "IN_FLIGHT"
 VERDICT_NO_CANDIDATE = "NO_CANDIDATE"
 VERDICT_UNKNOWN = "UNKNOWN"
 
 EXIT_CODES = {
     VERDICT_READY: 0,
+    VERDICT_AT_RISK: 0,
     VERDICT_IN_FLIGHT: 0,
     VERDICT_NO_CANDIDATE: 0,
     VERDICT_UNKNOWN: 3,
@@ -707,6 +754,42 @@ def gh_api_get(path, timeout=30):
         raise ReadError(f"gh api GET {path} returned invalid JSON: {exc}") from exc
 
 
+GH_ALLOW_ESCAPES_FLAG = "--allow-escape-sequences"
+ANSI_ESCAPE_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*\x07?|[@-Z^_])")
+
+
+def _gh_refused_the_flag(proc):
+    """True when this gh is too old to know GH_ALLOW_ESCAPES_FLAG. cobra refuses an
+    unknown flag before any request is made, so asking again without it repeats nothing."""
+    err = proc.stderr or ""
+    return proc.returncode != 0 and "unknown flag" in err and GH_ALLOW_ESCAPES_FLAG in err
+
+
+def gh_api_get_text(path, timeout=60, run=subprocess.run):
+    """Read-only GitHub REST GET returning raw text (job logs).
+
+    A job log carries terminal colour codes. gh from 2.97 refuses to print a
+    non-JSON body that holds them unless told the reader is not a terminal
+    (GH_ALLOW_ESCAPES_FLAG); older gh prints them and does not know the flag.
+    On 2026-11-27 the hosted runner's gh refused both readiness posts of the
+    16:00 cycle (T-90m, T-45m), which therefore said UNKNOWN for a044fa566044,
+    a candidate that was fresh and sealed. The log is parsed here as data and
+    never written to a terminal, so the flag is always asked for, and the one
+    answer "unknown flag" selects the old form."""
+    base = ["gh", "api", "--method", "GET", path]
+    try:
+        proc = run(base + [GH_ALLOW_ESCAPES_FLAG], capture_output=True, text=True, timeout=timeout)
+        if _gh_refused_the_flag(proc):
+            proc = run(base, capture_output=True, text=True, timeout=timeout)
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ReadError(f"gh api GET {path} failed: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        msg = detail[-1] if detail else f"exit code {proc.returncode}"
+        raise ReadError(f"gh api GET {path} failed: {msg}")
+    return proc.stdout
+
+
 def git_read(repo_root, *args, timeout=30):
     """Execute a read-only git inspection command."""
     try:
@@ -995,7 +1078,7 @@ def classify_candidate(
 
     waiting = []
     if not backup_green:
-        active_b_run = next((r["id"] for r in active_backup_runs if r.get("headSha") == sha), None)
+        active_b_run = next((r["id"] for r in active_backup_runs if _run_heads_candidate(r, sha)), None)
         b_run_id = backup_info.get("runId") or active_b_run
         abandoned = backup_info.get("abandonedByRun")
         if abandoned:
@@ -1164,6 +1247,18 @@ def compute_migration_hold_advisory(
 ACTIVE_RUN_STATUSES = frozenset({"queued", "in_progress", "waiting", "pending", "requested"})
 
 
+def _run_heads_candidate(run, sha):
+    """True when an active Backup run is certifying `sha` judged by its head.
+
+    Only a push run's head is its own target (2026-11-26). A dispatched,
+    post-seal or after-install run's head is main at its start while it
+    certifies another commit: on 2026-11-26 the readiness post said IN_FLIGHT
+    6f062e8f0d1d while manual run 45759269821 (head 6f062e8f0d1d) certified
+    c951436a6ead. Such a run is matched by the pending status it writes on its
+    real target (backup.runId), never by its head."""
+    return run.get("event") == "push" and run.get("headSha") == sha
+
+
 def _candidate_in_flight(candidate, active_backup):
     b_state = candidate["backup"]["state"]
     p_status = candidate["prequalification"]["status"]
@@ -1171,7 +1266,350 @@ def _candidate_in_flight(candidate, active_backup):
         return True
     if p_status in ACTIVE_RUN_STATUSES:
         return True
-    return any(r.get("headSha") == candidate["sha"] for r in active_backup)
+    return any(_run_heads_candidate(r, candidate["sha"]) for r in active_backup)
+
+
+def _active_run_targets(candidates, active_backup):
+    """'run N certifies <sha>' for each active Backup run whose pending status
+    names a candidate, saying plainly when that candidate cannot be selected."""
+    notes = []
+    for run in active_backup:
+        rid = run.get("id")
+        target = next((c for c in candidates if rid and c["backup"].get("runId") == rid), None)
+        if target is None:
+            continue
+        if target["status"] == "DISQUALIFIED":
+            notes.append(f"run {rid} certifies {target['sha'][:12]}, which cannot be selected ({target['reason']})")
+        else:
+            notes.append(f"run {rid} certifies {target['sha'][:12]}")
+    return notes
+
+
+def committed_files_in_log(text):
+    """Migration files the applier COMMITTED in one job log, in order.
+
+    A file line opens an attempt. The attempt is committed at the applier's
+    "[apply] committed in <n>ms" (or "[apply] APPLIED"), is not committed at
+    REFUSED or DRY RUN, and raises ReadError at an UNKNOWN outcome that comes
+    before either: the applier, or the window installer that ran it, could not
+    tell whether the transaction is durable, so neither can this reader."""
+    committed = []
+    current = None
+    for raw in (text or "").splitlines():
+        line = LOG_TIMESTAMP_RE.sub("", ANSI_ESCAPE_RE.sub("", raw).strip()).strip()
+        m = APPLY_FILE_LINE_RE.match(line)
+        if m:
+            current = m.group(1)
+            continue
+        if current is None:
+            continue
+        if APPLY_COMMITTED_RE.match(line) or line == APPLY_COMMITTED_LINE:
+            committed.append(current)
+            current = None
+        elif line.startswith(APPLY_UNKNOWN_PREFIX) or line.startswith(WINDOW_UNKNOWN_PREFIX):
+            raise ReadError(f"the applier could not tell whether {current} committed")
+        elif line.startswith(APPLY_REFUSED_PREFIX) or line.startswith(APPLY_DRY_RUN_PREFIX):
+            current = None
+    return committed
+
+
+def _jobs_of(repo, run_id, gh_get):
+    data = gh_get(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")
+    if not isinstance(data, dict) or not isinstance(data.get("jobs"), list):
+        raise ReadError(f"unexpected jobs response for run {run_id}")
+    return data["jobs"]
+
+
+def _runs_since(repo, workflow, since_utc, gh_get, lookback):
+    """Every main run of `workflow` created from `lookback` before since_utc, all pages.
+    ReadError when the list cannot be read whole within RUN_PAGE_LIMIT pages."""
+    since = format_utc(since_utc - lookback)
+    base = f"repos/{repo}/actions/workflows/{workflow}/runs?branch=main&per_page={RUN_PAGE_SIZE}&created=%3E%3D{since}"
+    runs, seen, total = [], set(), None
+    for page in range(1, RUN_PAGE_LIMIT + 1):
+        data = gh_get(base if page == 1 else f"{base}&page={page}")
+        if not isinstance(data, dict) or not isinstance(data.get("workflow_runs"), list):
+            raise ReadError(f"unexpected workflow_runs response for {workflow}")
+        if total is None:
+            total = int(data.get("total_count") or 0)
+        batch = [r for r in data["workflow_runs"] if isinstance(r, dict)]
+        for run in batch:
+            if run.get("id") not in seen:
+                seen.add(run.get("id"))
+                runs.append(run)
+        if len(runs) >= total:
+            return runs
+        if not batch:
+            raise ReadError(f"the list of {workflow} runs since {since} ended before all {total} were read")
+    raise ReadError(f"more {workflow} runs since {since} than {RUN_PAGE_LIMIT} pages hold")
+
+
+def _untouched_since(run, since_utc):
+    """True when the run was last updated before the copy, so no job of it completed after."""
+    updated = run.get("updated_at")
+    return bool(updated) and parse_iso_utc(updated) < since_utc - RUN_UNTOUCHED_MARGIN
+
+
+def _apply_run_file(run):
+    """The migration file an Apply Merged Migration run names in its run-name, or None."""
+    for key in ("display_title", "name"):
+        m = APPLY_RUN_NAME_RE.match(str(run.get(key) or ""))
+        if m:
+            return m.group(1)
+    return None
+
+
+def production_installs_after(repo, since_utc, gh_get, gh_text):
+    """Migration files production COMMITTED after since_utc, read from the applier's own job logs
+    (Apply Merged Migration runs and the daily-maintenance window installer), and the installs still
+    pending: an Apply run not finished yet is the install of the one file its run-name and its
+    "Apply <file>" job name. Returns (installed, pending). Raises ReadError when any log cannot be
+    read, an unfinished Apply run names no file (or two), or the window installer is still running:
+    an unread install is not an absent one (CLAUDE.md 10.86)."""
+    installed, pending = [], []
+
+    def read(run, job):
+        done = job.get("completed_at")
+        if not done or parse_iso_utc(done) < since_utc:
+            return
+        for f in committed_files_in_log(gh_text(f"repos/{repo}/actions/jobs/{job['id']}/logs")):
+            installed.append({"file": f, "at": done, "runId": run["id"]})
+
+    for run in _runs_since(repo, APPLY_WORKFLOW, since_utc, gh_get, APPLY_RERUN_LOOKBACK):
+        if run.get("status") != "completed":
+            # An install in flight (queued up to 900 s behind its concurrency group, or running).
+            # It will commit after now, so after any copy: it is pending, never unread, once its
+            # file is known.
+            named = _apply_run_file(run)
+            apply_job = None
+            for job in _jobs_of(repo, run["id"], gh_get):
+                m = APPLY_JOB_NAME_RE.match(str(job.get("name") or ""))
+                if m:
+                    if apply_job is not None or (named is not None and m.group(1) != named):
+                        raise ReadError(f"Apply Merged Migration run {run['id']} names more than one migration")
+                    named, apply_job = m.group(1), job
+                elif job.get("name") == APPLY_REPORT_JOB:
+                    continue  # reports a refusal; never installs
+                elif job.get("status") not in (None, "completed"):
+                    raise ReadError(f"a job of Apply Merged Migration run {run['id']} has not finished")
+            if named is None:
+                raise ReadError(
+                    f"Apply Merged Migration run {run.get('id')} has not finished and names no migration file"
+                )
+            if apply_job is not None and apply_job.get("status") == "completed":
+                read(run, apply_job)  # done; only the refusal report is left
+            else:
+                pending.append({
+                    "file": named,
+                    "runId": run["id"],
+                    "status": (apply_job or run).get("status") or "queued",
+                })
+            continue
+        if _untouched_since(run, since_utc):
+            continue
+        for job in _jobs_of(repo, run["id"], gh_get):
+            if job.get("status") not in (None, "completed"):
+                raise ReadError(f"a job of Apply Merged Migration run {run['id']} has not finished")
+            # The refusal report (since #12251) never installs, and a skipped job ran nothing:
+            # GitHub keeps no log for it (HTTP 404, run 46091917200 job 140816561035), so reading
+            # one made every Apply run after a copy unread.
+            if job.get("name") == APPLY_REPORT_JOB or job.get("conclusion") == "skipped":
+                continue
+            read(run, job)
+    for run in _runs_since(repo, STAGE_WORKFLOW, since_utc, gh_get, STAGE_RESERVATION_LOOKBACK):
+        # The window installer finishes long before its run does (2026-11-27: job done 10:00:30Z,
+        # run open until 10:25:25Z), so the job is judged by its own state, never the run's.
+        if run.get("status") == "completed" and _untouched_since(run, since_utc):
+            continue
+        for job in _jobs_of(repo, run["id"], gh_get):
+            if job.get("name") != WINDOW_INSTALL_JOB:
+                continue
+            status = job.get("status")
+            if status in JOB_NOT_STARTED_STATUSES:
+                continue  # nothing sent yet; a later read sees it
+            # Still running: unread. Which files it is sending cannot be read here: GitHub serves a
+            # job's log only once the job has finished, and its queue ("on main and not in
+            # production's schema_migrations") needs a database read this tool does not make.
+            if status not in (None, "completed") or job.get("conclusion") is None:
+                raise ReadError(f"the window installer of Stage run {run['id']} has not finished")
+            if job.get("conclusion") == "skipped":
+                continue
+            read(run, job)
+    return installed, pending
+
+
+def gh_api_get_bytes(path, timeout=60):
+    """Read-only GitHub REST GET returning raw bytes (artifact archives)."""
+    try:
+        proc = subprocess.run(["gh", "api", "--method", "GET", path], capture_output=True, timeout=timeout)
+    except (subprocess.SubprocessError, OSError) as exc:
+        raise ReadError(f"gh api GET {path} failed: {exc}") from exc
+    if proc.returncode != 0:
+        detail = (proc.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        raise ReadError(f"gh api GET {path} failed: {detail[-1] if detail else proc.returncode}")
+    return proc.stdout
+
+
+def _bound_schema_evidence(raw, database):
+    """The copy's schema evidence (schema-evidence.json beside the certificate), or ReadError when
+    it is not the evidence the certificate binds: its sha256 is database.schemaEvidenceSha256 and
+    it names the certificate's dump, the same binding the selector checks
+    (server/scripts/engine-release-installed-migrations.py bound_evidence)."""
+    if hashlib.sha256(raw).hexdigest() != database.get("schemaEvidenceSha256"):
+        raise ReadError("the certificate's schema evidence is not the file it binds")
+    evidence = json.loads(raw)
+    if evidence.get("dumpSha256") != database.get("dumpSha256"):
+        raise ReadError("the certificate's schema evidence is bound to a different dump")
+    return evidence
+
+
+def certificate_copy(repo, sha, backup_info, gh_get, gh_bytes, run_attempts=None):
+    """What the certified copy is, from the run's own certificate archive.
+
+    at: when the copy's data was read from production. The certificate's database.restoredAt is
+    when the copy was restored on Backup, AFTER production was dumped; the export's schema evidence
+    (capturedAt, captured after pg_dump and compared equal to the set captured before it) is when
+    production was read, so an install committed between the dump and the restore is after the
+    copy. The copy is dated by the earlier of the two. versions: the installed migration versions
+    the dump was proved to be taken under, or None when the archive carries no evidence (then only
+    the dates are read). The certificate is the one the selector takes
+    (scripts/ci/select-daily-engine.py): the artifact named for the run's current attempt, exactly
+    one, unexpired. run_attempts ({run id: attempt}) carries the attempts of runs this report
+    already listed; any other run is read. A run that reuses a copy certifies data read earlier
+    than the run itself."""
+    run_id = backup_info.get("runId")
+    if not run_id:
+        raise ReadError("certificate names no Backup run")
+    attempt = (run_attempts or {}).get(run_id)
+    if attempt is None:
+        run = gh_get(f"repos/{repo}/actions/runs/{run_id}")
+        attempt = run.get("run_attempt") if isinstance(run, dict) else None
+    if not isinstance(attempt, int) or isinstance(attempt, bool) or attempt < 1:
+        raise ReadError(f"Backup run {run_id} names no attempt")
+    data = gh_get(f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
+    if not isinstance(data, dict) or not isinstance(data.get("artifacts"), list):
+        raise ReadError(f"unexpected artifacts response for run {run_id}")
+    name = f"backup-certificate-{sha}-{attempt}"
+    matches = [a for a in data["artifacts"] if a.get("name") == name and not a.get("expired")]
+    if len(matches) != 1:
+        raise ReadError(f"Backup run {run_id} kept {len(matches)} unexpired certificate(s) named {name}")
+    archive = gh_bytes(f"repos/{repo}/actions/artifacts/{matches[0]['id']}/zip")
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as zf:
+            cert = json.loads(zf.read("certificate.json"))
+            names = set(zf.namelist())
+            raw_evidence = zf.read("schema-evidence.json") if "schema-evidence.json" in names else None
+        database = cert["database"]
+        restored = parse_iso_utc(database["restoredAt"])
+    except (zipfile.BadZipFile, KeyError, TypeError, ValueError) as exc:
+        raise ReadError(f"certificate of run {run_id} names no copy restore time: {exc}") from exc
+    copy = {"at": restored, "restoredAt": restored, "exportedAt": None, "versions": None}
+    if raw_evidence is None:
+        return copy
+    try:
+        evidence = _bound_schema_evidence(raw_evidence, database)
+        exported = parse_iso_utc(evidence["capturedAt"])
+        versions = frozenset(str(row[0]) for row in evidence["migrations"])
+    except ReadError as exc:
+        raise ReadError(f"certificate of run {run_id}: {exc}") from exc
+    except (KeyError, TypeError, ValueError, IndexError) as exc:
+        raise ReadError(f"certificate of run {run_id} carries unreadable schema evidence: {exc}") from exc
+    copy.update(at=min(restored, exported), exportedAt=exported, versions=versions)
+    return copy
+
+
+def certificate_copy_time(repo, sha, backup_info, gh_get, gh_bytes, run_attempts=None):
+    """When the certified copy's data was read from production (certificate_copy's at)."""
+    return certificate_copy(repo, sha, backup_info, gh_get, gh_bytes, run_attempts)["at"]
+
+
+def load_inert_helper(repo_root):
+    """The installed-migrations helper the selector judges with (O33), or None when unreadable."""
+    path = Path(repo_root) / INSTALLED_MIGRATIONS_HELPER_PATH
+    try:
+        spec = importlib.util.spec_from_file_location("_ca_installed_migrations", path)
+        module = importlib.util.module_from_spec(spec)
+        with open(os.devnull, "w") as sink, contextlib.redirect_stdout(sink):
+            spec.loader.exec_module(module)
+        if not callable(module.inert_versions) or not callable(module.bounded_inert):
+            return None
+        return module
+    except Exception:  # noqa: BLE001 - unreadable helper means no carve-out
+        return None
+
+
+def inert_carve_out(helper, repo_root, control_sha, target_sha):
+    """The versions the selector leaves out as engine-inert for this exact target, from the
+    helper's own inert_versions(control, target) and bounded_inert: never a version the target
+    ships, and nothing above the helper's limit. Readiness does not read production's set, so the
+    bound counts every inert version of the tree, which is at least what production holds: the
+    carve-out here is never wider than the selector's. No helper or any failure leaves nothing out."""
+    if helper is None:
+        return frozenset()
+    try:
+        inert = frozenset(helper.inert_versions(str(repo_root), control_sha, target_sha))
+        return frozenset(helper.bounded_inert(inert, inert))
+    except Exception:  # noqa: BLE001 - no carve-out is the safe answer
+        return frozenset()
+
+
+def judge_copy_freshness(
+    candidate, repo, repo_root, control_sha, gh_get, gh_text, inert_helper, gh_bytes=None, install_cache=None,
+    run_attempts=None,
+):
+    """O36: a certificate is selectable only while its copy holds every non-inert migration
+    production committed. Returns ("fresh"|"at-risk"|"stale"|"unread", detail). "fresh" means only
+    that no install was seen in the applier's job logs since the copy: contents are compared only
+    against the copy's own schema evidence, when the certificate carries it. "at-risk" means the
+    certificate is selectable now, but an Apply Merged Migration run is installing a non-inert file
+    the copy lacks: if it commits before the cutoff the selector refuses the certificate.
+    install_cache ({copy time: (installs, pending)}) lets a second certificate of the same copy
+    re-read nothing."""
+    try:
+        copy = certificate_copy(
+            repo, candidate["sha"], candidate["backup"], gh_get, gh_bytes or gh_api_get_bytes, run_attempts
+        )
+        copy_at = copy["at"]
+        key = format_utc(copy_at) + copy_at.strftime(".%f")
+        if install_cache is not None and key in install_cache:
+            installs, pending = install_cache[key]
+        else:
+            installs, pending = production_installs_after(repo, copy_at, gh_get, gh_text)
+            if install_cache is not None:
+                install_cache[key] = (installs, pending)
+    except ReadError as exc:
+        return ("unread", str(exc))
+    held = copy["versions"] or frozenset()
+    seen = installs + pending
+    inert = inert_carve_out(inert_helper, repo_root, control_sha, candidate["sha"]) if seen else frozenset()
+    how = "read from production" if copy["exportedAt"] is not None else "restored"
+    when = format_chicago(copy_at)
+    missing = [item for item in installs if item["file"][:14] not in inert and item["file"][:14] not in held]
+    if missing:
+        versions = sorted({m["file"][:14] for m in missing})
+        return (
+            "stale",
+            f"Backup copy read {when} lacks migration(s) production installed after it: "
+            f"{', '.join(versions)}; needs a fresh-copy Backup run",
+        )
+    risky = [item for item in pending if item["file"][:14] not in inert and item["file"][:14] not in held]
+    if risky:
+        names = "; ".join(f"{item['file']} (Apply Merged Migration run {item['runId']}, {item['status']})" for item in risky)
+        return (
+            "at-risk",
+            f"an install is in flight that the Backup copy {how} {when} lacks: {names}; "
+            "if it commits before the cutoff the selector refuses this certificate and the cycle needs a fresh-copy Backup run",
+        )
+    left = sorted({item["file"][:14] for item in seen if item["file"][:14] in inert})
+    kept = sorted({item["file"][:14] for item in seen if item["file"][:14] in held and item["file"][:14] not in inert})
+    note = f" (left out as engine-inert: {', '.join(left)})" if left else ""
+    note += f" (already in the copy: {', '.join(kept)})" if kept else ""
+    inflight = sorted({item["file"][:14] for item in pending})
+    note += f" (install in flight changes nothing: {', '.join(inflight)})" if inflight else ""
+    return (
+        "fresh",
+        f"no install seen in the applier's job logs since the copy was {how} {when}{note}",
+    )
 
 
 def determine_verdict(health, candidates, active_backup, git_info):
@@ -1185,10 +1623,25 @@ def determine_verdict(health, candidates, active_backup, git_info):
         )
 
     selectable = next((c for c in candidates if c["status"] == "SELECTABLE"), None)
+    if selectable is not None and selectable.get("copyFreshness") == "unread":
+        return (
+            VERDICT_UNKNOWN,
+            None,
+            f"{selectable['sha'][:12]} is certified, but whether its Backup copy is current could not be read: "
+            f"{selectable.get('copyFreshnessDetail', '')}",
+        )
+    if selectable is not None and selectable.get("copyFreshness") == "at-risk":
+        return (
+            VERDICT_AT_RISK,
+            selectable["sha"],
+            f"{selectable['sha'][:12]} is certified and selectable now, but {selectable.get('copyFreshnessDetail', '')}",
+        )
     if selectable is not None:
         idx = candidates.index(selectable)
         newer_pending = [c for c in candidates[:idx] if c["status"] == "PENDING"]
         extra = f"; {len(newer_pending)} newer commit(s) still pending" if newer_pending else ""
+        if selectable.get("copyFreshness") == "fresh" and selectable.get("copyFreshnessDetail"):
+            extra += f"; {selectable['copyFreshnessDetail']}"
         return (
             VERDICT_READY,
             selectable["sha"],
@@ -1198,10 +1651,13 @@ def determine_verdict(health, candidates, active_backup, git_info):
     in_flight = [
         c for c in candidates if c["status"] == "PENDING" and _candidate_in_flight(c, active_backup)
     ]
+    targets = _active_run_targets(candidates, active_backup)
     if in_flight:
         newest = in_flight[0]
         active_ids = ", ".join(str(r["id"]) for r in active_backup if r.get("id"))
         backup_note = f"; active backup run(s): {active_ids}" if active_ids else ""
+        if targets:
+            backup_note += "; " + "; ".join(targets)
         return (
             VERDICT_IN_FLIGHT,
             None,
@@ -1210,10 +1666,11 @@ def determine_verdict(health, candidates, active_backup, git_info):
 
     if active_backup:
         active_ids = ", ".join(str(r["id"]) for r in active_backup if r.get("id"))
+        target_note = ("; " + "; ".join(targets)) if targets else ""
         return (
             VERDICT_IN_FLIGHT,
             None,
-            f"no selectable candidate yet; active backup-engine.yml run(s): {active_ids}",
+            f"no selectable candidate yet; active backup-engine.yml run(s): {active_ids}{target_note}",
         )
 
     if git_info["totalCommitsSinceServing"] == 0:
@@ -1246,6 +1703,9 @@ def collect_readiness(
     gh_get_fn=None,
     git_fn=None,
     projection_fn=None,
+    gh_text_fn=None,
+    inert_helper=None,
+    gh_bytes_fn=None,
 ):
     """Collect live readiness state across health, schedule, GitHub workflows and git."""
     explicit_limit = limit is not None
@@ -1257,6 +1717,26 @@ def collect_readiness(
     checked_at = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     health_reader = health_fn or (lambda: fetch_health(health_url))
     gh_reader = gh_get_fn or gh_api_get
+
+    def _once_per_path(read):
+        # One read per path per report: a second stale candidate re-reads nothing. A failed
+        # read is not kept, so it is never answered from memory.
+        kept = {}
+
+        def reader(path):
+            if path not in kept:
+                kept[path] = read(path)
+            return kept[path]
+
+        return reader
+
+    # The copy-freshness reads (run lists, jobs, artifacts, job logs, certificate archives) are
+    # the ones repeated for every judged certificate; measured 2026-11-27 at 59 calls and about
+    # 35 s per stale candidate against the 120 s the readiness post allows.
+    gh_text_reader = _once_per_path(gh_text_fn or gh_api_get_text)
+    freshness_gh_reader = _once_per_path(gh_reader)
+    freshness_bytes_reader = _once_per_path(gh_bytes_fn or gh_api_get_bytes)
+    install_cache = {}
     git_reader = git_fn or git_read
 
     report = {
@@ -1375,7 +1855,32 @@ def collect_readiness(
                 "reason": reason,
             }
 
-        candidates = [_inspect_candidate(sha) for sha in git_walk["shas"]]
+        helper = inert_helper if inert_helper is not None else load_inert_helper(resolved_root)
+        backup_attempts = {r["id"]: r["attempt"] for r in recent_backup if r.get("id") and r.get("attempt")}
+
+        def _judge_freshness(cand):
+            """O36: a SELECTABLE certificate whose copy production has moved past is not selectable."""
+            if cand["status"] != "SELECTABLE":
+                return cand
+            verdict, detail = judge_copy_freshness(
+                cand, repo, resolved_root, control_sha, freshness_gh_reader, gh_text_reader, helper,
+                freshness_bytes_reader, install_cache, backup_attempts,
+            )
+            cand["copyFreshness"] = verdict
+            cand["copyFreshnessDetail"] = detail
+            if verdict == "stale":
+                cand["status"] = "DISQUALIFIED"
+                cand["reason"] = detail
+            return cand
+
+        candidates = []
+        found_selectable = False
+        for sha in git_walk["shas"]:
+            cand = _inspect_candidate(sha)
+            if not found_selectable:
+                cand = _judge_freshness(cand)
+                found_selectable = cand["status"] == "SELECTABLE"
+            candidates.append(cand)
 
         # O19 (D1): when the default 10-commit window contains no SELECTABLE
         # candidate, continue walking up to SELECTABLE_SEARCH_LIMIT (60) until
@@ -1389,7 +1894,7 @@ def collect_readiness(
                 inspected += 1
                 if proj_reader(extra_sha) != control_proj:
                     continue
-                extra_cand = _inspect_candidate(extra_sha, subject="")
+                extra_cand = _judge_freshness(_inspect_candidate(extra_sha, subject=""))
                 if extra_cand["status"] == "SELECTABLE":
                     extra_cand["subject"] = git_reader(
                         resolved_root, "show", "-s", "--format=%s", extra_sha

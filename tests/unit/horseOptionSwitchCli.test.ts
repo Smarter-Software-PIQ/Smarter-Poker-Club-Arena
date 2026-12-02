@@ -10,13 +10,22 @@ import {
   buildPickupTelemetrySql,
   buildRegistryRefusalSql,
   buildSwitchNote,
+  buildRecordAuthoritySql,
+  liveGamesOf,
+  parseAuthorityDocEvidenceGames,
   buildSwitchSetSql,
   checkAuditSpacing,
   checkHardForbiddenOption,
   checkMaintenanceAndCutoverHold,
   checkNestedChildDependency,
+  checkPairedOptionOrder,
+  PAIRED_OPTION_PARENTS,
   checkServingRegistry,
   checkShadowConcurrency,
+  MAX_CONCURRENT_SHADOW_ROWS,
+  buildPerOptionStageCountersSql,
+  perOptionStageCountersServing,
+  styleOptionsOfRegistries,
   checkUtcWindowAndBlackout,
   evaluateInboxFreezeState,
   evaluatePickup,
@@ -31,7 +40,7 @@ import {
   parseSupabaseQueryJson,
   sqlLiteral,
 } from '../../scripts/ops/horse-option-switch-lib.mjs';
-import { runCli } from '../../scripts/ops/horse-option-switch.mjs';
+import { readWhitelistStates, runCli } from '../../scripts/ops/horse-option-switch.mjs';
 
 const VALID_SHA = 'a'.repeat(64);
 const SERVING_SHA = '1a0a6047e1acb1a037cd43b36d9907a00103c5e4';
@@ -143,6 +152,61 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       const unrecorded = evaluatePreflight(basePreflightInput({ evidenceRecorded: false }));
       expect(unrecorded.ok).toBe(false);
       expect(unrecorded.failures.map((f) => f.code)).toContain('EVIDENCE_NOT_RECORDED');
+    });
+
+    // 2026-11-26: since list-once (20261125234502) the database keeps its own option whitelist, apart from the
+    // serving engine's registry. A preflight that read only the engine passed for a state the database then
+    // refused at write time, after the pre-notice and the VERIFIER-10 confirmation.
+    it('refuses a state the database whitelist does not give the option, and an option it does not register', () => {
+      const notRegistered = evaluatePreflight(basePreflightInput({ whitelistStates: null }));
+      expect(notRegistered.ok).toBe(false);
+      expect(notRegistered.failures.map((f: { code: string }) => f.code)).toContain(
+        'OPTION_NOT_WHITELISTED'
+      );
+
+      const offOnly = evaluatePreflight(basePreflightInput({ whitelistStates: ['off'] }));
+      expect(offOnly.ok).toBe(false);
+      expect(offOnly.failures.map((f: { code: string }) => f.code)).toContain(
+        'STATE_NOT_IN_WHITELIST'
+      );
+
+      const fits = evaluatePreflight(
+        basePreflightInput({ whitelistStates: ['off', 'shadow', 'on_shadow', 'on'] })
+      );
+      const codes = [...fits.failures, ...fits.warnings].map((f: { code: string }) => f.code);
+      expect(codes).not.toContain('OPTION_NOT_WHITELISTED');
+      expect(codes).not.toContain('STATE_NOT_IN_WHITELIST');
+      expect(codes).not.toContain('WHITELIST_NOT_READ');
+
+      const unread = evaluatePreflight(basePreflightInput({ whitelistStates: undefined }));
+      expect(unread.failures.map((f: { code: string }) => f.code)).not.toContain(
+        'STATE_NOT_IN_WHITELIST'
+      );
+      expect(unread.warnings.map((f: { code: string }) => f.code)).toContain('WHITELIST_NOT_READ');
+    });
+
+    it('reads the whitelist states as the database CLI returns them, and fails open only to "not read"', () => {
+      const sqlSeen: string[] = [];
+      const q = (rows: unknown) => (sql: string) => {
+        sqlSeen.push(sql);
+        return rows as Record<string, unknown>[];
+      };
+      expect(readWhitelistStates(q([{ states: '{off,shadow,on_shadow,on}' }]), 'v16Hu')).toEqual([
+        'off',
+        'shadow',
+        'on_shadow',
+        'on',
+      ]);
+      expect(readWhitelistStates(q([{ states: ['off'] }]), 'v16Hu')).toEqual(['off']);
+      expect(readWhitelistStates(q([{ states: '{}' }]), 'v16Hu')).toEqual([]);
+      expect(readWhitelistStates(q([{ states: null }]), 'v16Hu')).toBeNull();
+      expect(readWhitelistStates(q([]), 'v16Hu')).toBeUndefined();
+      expect(
+        readWhitelistStates(() => {
+          throw new Error('function public.fn_ca_horse_option_switch_states(text) does not exist');
+        }, 'v16Hu')
+      ).toBeUndefined();
+      expect(sqlSeen[0]).toBe("SELECT public.fn_ca_horse_option_switch_states('v16Hu') AS states;");
     });
 
     it('refuses on / on_shadow unless the cited authority file states "Evidence MET"', () => {
@@ -344,6 +408,84 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       });
       expect(otherPlainShadow.ok).toBe(false);
       expect(otherPlainShadow.code).toBe('SHADOW_CONCURRENCY_VIOLATION');
+    });
+
+    it('admits up to MAX_CONCURRENT_SHADOW_ROWS non-style rows once the serving release counts per option (2026-11-27)', () => {
+      // the switch lib mirrors the engine's constant (server/src/engine/HorseOptionShadowStage.ts)
+      const stageSource = readFileSync(
+        resolve('server/src/engine/HorseOptionShadowStage.ts'),
+        'utf8'
+      );
+      const engineMax = /export const OPTION_SHADOW_STAGE_MAX_ROWS = (\d+);/.exec(stageSource);
+      expect(engineMax).not.toBeNull();
+      expect(MAX_CONCURRENT_SHADOW_ROWS).toBe(Number(engineMax![1]));
+      const rows = [
+        { option: 'omahaFlopPressureCapIsPriced', state: 'shadow' },
+        { option: 'omahaRiverBluffIsPricedOnRangeAdvantage', state: 'shadow' },
+      ];
+      const ok = checkShadowConcurrency({
+        option: 'omahaReraisedPotFoldReraiseIsPriced',
+        targetState: 'shadow',
+        currentRows: rows,
+        perOptionStageCounters: true,
+      });
+      expect(ok.ok).toBe(true);
+      // without the proof the old rule holds
+      expect(
+        checkShadowConcurrency({
+          option: 'omahaReraisedPotFoldReraiseIsPriced',
+          targetState: 'shadow',
+          currentRows: rows.slice(0, 1),
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // a fourth row is refused
+      expect(
+        checkShadowConcurrency({
+          option: 'holdemRiverBluffIsPricedOnPeople',
+          targetState: 'shadow',
+          currentRows: [
+            ...rows,
+            { option: 'omahaReraisedPotFoldReraiseIsPriced', state: 'shadow' },
+          ],
+          perOptionStageCounters: true,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // a style option, or a style row already in shadow, keeps one row
+      const style = new Set(['styleTightPlayerExploit']);
+      expect(
+        checkShadowConcurrency({
+          option: 'styleTightPlayerExploit',
+          targetState: 'shadow',
+          currentRows: rows.slice(0, 1),
+          perOptionStageCounters: true,
+          styleOptions: style,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      expect(
+        checkShadowConcurrency({
+          option: 'omahaReraisedPotFoldReraiseIsPriced',
+          targetState: 'shadow',
+          currentRows: [{ option: 'styleTightPlayerExploit', state: 'shadow' }],
+          perOptionStageCounters: true,
+          styleOptions: style,
+        }).code
+      ).toBe('SHADOW_CONCURRENCY_VIOLATION');
+      // the proof: every fresh serving release seen timing per-option re-decisions
+      const serving = [{ release_sha: 'a' }, { release_sha: 'b' }];
+      expect(
+        perOptionStageCountersServing(serving, [
+          { release_sha: 'a', n: 3 },
+          { release_sha: 'b', n: 1 },
+        ])
+      ).toBe(true);
+      expect(perOptionStageCountersServing(serving, [{ release_sha: 'a', n: 3 }])).toBe(false);
+      expect(perOptionStageCountersServing([], [])).toBe(false);
+      expect(buildPerOptionStageCountersSql()).toContain(
+        'option\\_shadow\\_stage\\_redecide\\_opt\\_%'
+      );
+      expect(
+        styleOptionsOfRegistries([{ registry: { a: ['off', 'canary'], b: ['off', 'shadow'] } }])
+      ).toEqual(new Set(['a']));
     });
 
     it('refuses moving a live ON non-default-on row to plain shadow (must use on_shadow)', () => {
@@ -879,6 +1021,9 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
         if (sql.includes('fn_ca_horse_option_registry_refusal')) {
           return [{ refusal: overrides.refusal ?? null }];
         }
+        if (sql.includes('fn_ca_horse_option_switch_states')) {
+          return [{ states: overrides.whitelistStates ?? '{off,shadow,on_shadow,on}' }];
+        }
         if (sql.includes('fn_platform_frozen()')) {
           return [{ platform_frozen: false, has_break_table: true, has_windows_table: false }];
         }
@@ -1232,5 +1377,155 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
         'SHADOW_WOULD_DISABLE_LIVE_ON_ROW'
       );
     });
+  });
+});
+
+describe('buildRecordAuthoritySql (20261201101524): the database reads the authority file itself', () => {
+  it('hands over the exact bytes of the option own file and nothing else', () => {
+    const bytes = Buffer.from("# x\n\nIt's **Evidence MET**.\n");
+    const sql = buildRecordAuthoritySql({
+      option: 'omahaAcesFoldReraisesWhenCommitted',
+      path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+      bytes,
+      changedBy: 'PLO-OWNER lead-12',
+    });
+    expect(sql).toBe(
+      `SELECT public.fn_ca_horse_option_switch_record_authority('omahaAcesFoldReraisesWhenCommitted', 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md', convert_from(decode('${bytes.toString('base64')}', 'base64'), 'UTF8'), 'PLO-OWNER lead-12') AS result;`
+    );
+  });
+  it('refuses another path and an empty file', () => {
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/other.md',
+        bytes: Buffer.from('x'),
+        changedBy: 'a',
+      })
+    ).toThrow(
+      /authority file of omahaAcesFoldReraisesWhenCommitted is docs\/horse-option-authority.d/
+    );
+    expect(() =>
+      buildRecordAuthoritySql({
+        option: 'omahaAcesFoldReraisesWhenCommitted',
+        path: 'docs/horse-option-authority.d/omahaAcesFoldReraisesWhenCommitted.md',
+        bytes: Buffer.alloc(0),
+        changedBy: 'a',
+      })
+    ).toThrow(/empty or unreadable/);
+  });
+});
+
+describe('per-game evidence (2026-12-01): MET only for the games named, checked against the published scope', () => {
+  const doc = (status: string) =>
+    `# opt\n\n${status}\n\nEvidence MET in a later paragraph is not read.\n`;
+  it('reads a split status as the MET games less the NOT MET games', () => {
+    expect(
+      parseAuthorityDocEvidenceGames(
+        doc('**Evidence MET for PLO5; Evidence NOT MET for PLO4 (2026-11-27, lead-8 lane W8).**')
+      )
+    ).toEqual({ evidence: 'met', games: [5] });
+    expect(
+      parseAuthorityDocEvidenceGames(
+        doc('**Evidence MET for PLO5 (2026-11-28) and for PLO4 (re-graded).**')
+      )
+    ).toEqual({ evidence: 'met', games: null });
+    expect(
+      parseAuthorityDocEvidenceGames(doc('Evidence MET for PLO5 only (lane tenhand).'))
+    ).toEqual({
+      evidence: 'met',
+      games: [5],
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('**Evidence NOT MET**: pending.'))).toEqual({
+      evidence: 'not_met',
+      games: null,
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('**Evidence MET** (lead ruling).'))).toEqual({
+      evidence: 'met',
+      games: null,
+    });
+    expect(parseAuthorityDocEvidenceGames(doc('No claim here.'))).toEqual({
+      evidence: 'none',
+      games: null,
+    });
+  });
+  it('reads the published scope the way the database does', () => {
+    expect(
+      liveGamesOf('omahaFlopRaiseIsPriced', { 'horse.omahaGameScope.omahaFlopRaiseIsPriced': 5 })
+    ).toEqual({
+      key: 'horse.omahaGameScope.omahaFlopRaiseIsPriced',
+      games: [5],
+    });
+    expect(liveGamesOf('omahaFlopRaiseIsPriced', {}).games).toEqual([4, 5]);
+    expect(
+      liveGamesOf('vpipFloorLimpOnlyTenHandWindow', { 'horse.vpipFloorTenHandWindowGame.plo5': 1 })
+        .games
+    ).toEqual([5]);
+  });
+  it('the real omahaFlopRaiseIsPriced file reads MET for PLO5 only', () => {
+    const real = readFileSync(
+      resolve(__dirname, '../../docs/horse-option-authority.d/omahaFlopRaiseIsPriced.md'),
+      'utf8'
+    );
+    expect(parseAuthorityDocEvidenceGames(real)).toEqual({ evidence: 'met', games: [5] });
+  });
+});
+
+describe('paired options keep their order at the switch (lead-12 ruling 2026-12-01)', () => {
+  const rows = (o: Record<string, string>) =>
+    Object.entries(o).map(([option, state]) => ({ option, state }));
+  it('a child goes on only with every parent on, and shadow only with every parent at least shadow', () => {
+    const B = 'omahaTurnFacingBetPriorIsLineSplit';
+    const A = 'omahaPeoplePriorCountsHiddenBets';
+    expect(checkPairedOptionOrder(B, 'on', rows({})).ok).toBe(false);
+    expect(checkPairedOptionOrder(B, 'on', rows({ [A]: 'shadow' })).ok).toBe(false);
+    expect(checkPairedOptionOrder(B, 'on', rows({ [A]: 'on' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(B, 'shadow', rows({ [A]: 'shadow' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(B, 'shadow', rows({})).ok).toBe(false);
+    const R = 'omahaRiverBluffRollIsPriced';
+    const C = 'omahaRiverBluffIsPricedOnPeopleFolds';
+    expect(checkPairedOptionOrder(R, 'shadow', rows({ [C]: 'shadow' })).ok).toBe(true);
+    expect(checkPairedOptionOrder(R, 'on', rows({ [C]: 'shadow' })).ok).toBe(false);
+    const E = 'omahaHiddenBetsArePricedAsGiveUps';
+    expect(checkPairedOptionOrder(E, 'on', rows({ [A]: 'on' })).ok).toBe(false);
+    expect(checkPairedOptionOrder(E, 'on', rows({ [A]: 'on', [B]: 'on' })).ok).toBe(true);
+    expect(
+      checkPairedOptionOrder(
+        'omahaAcesFoldReraisesWhenCommitted',
+        'on',
+        rows({ omahaAcesReraiseWhenCommitted: 'on' })
+      ).ok
+    ).toBe(true);
+  });
+  it('a parent goes down only after its children, and the refusal names the order', () => {
+    const r = checkPairedOptionOrder(
+      'omahaPeoplePriorCountsHiddenBets',
+      'off',
+      rows({ omahaPeoplePriorCountsHiddenBets: 'on', omahaTurnFacingBetPriorIsLineSplit: 'on' })
+    );
+    expect(r.ok).toBe(false);
+    expect(r.reason).toMatch(
+      /Order: switch omahaTurnFacingBetPriorIsLineSplit off first, then omahaPeoplePriorCountsHiddenBets/
+    );
+    expect(
+      checkPairedOptionOrder(
+        'omahaRiverBluffIsPricedOnPeopleFolds',
+        'off',
+        rows({ omahaRiverBluffRollIsPriced: 'shadow' })
+      ).ok
+    ).toBe(false);
+    expect(
+      checkPairedOptionOrder(
+        'omahaRiverBluffIsPricedOnPeopleFolds',
+        'shadow',
+        rows({ omahaRiverBluffRollIsPriced: 'shadow' })
+      ).ok
+    ).toBe(true);
+    expect(Object.keys(PAIRED_OPTION_PARENTS).sort()).toEqual([
+      'omahaAcesFoldReraisesWhenCommitted',
+      'omahaHiddenBetsArePricedAsGiveUps',
+      'omahaRiverBluffRollIsPriced',
+      'omahaTurnBetPriorIsPotTypeSplit',
+      'omahaTurnFacingBetPriorIsLineSplit',
+    ]);
   });
 });

@@ -282,6 +282,16 @@ interface OverviewReading {
 }
 const inflight = new Map<string, Promise<OverviewReading>>();
 const shared = new Map<string, OverviewReading>();
+/**
+ * A REFUSAL IS AN ANSWER (2026-11-26). Scopes the database has already
+ * refused (42501, not authorized for this club). The refusal cannot change
+ * until the viewer's identity or club role does, and both of those invalidate
+ * the scope (observeScope), so until then the poll, the visibility refresh
+ * and the bus nudges answer from here instead of asking again. Before this
+ * set existed a non-staff viewer's open tab re-sent the refused read every
+ * minute: 454 refusals in 24 hours, one iPhone alone for ten hours.
+ */
+const deniedScopes = new Set<string>();
 let scopeVersion = 0;
 const scopeListeners = new Set<() => void>();
 let scopeSubscriptionsStarted = false;
@@ -290,20 +300,90 @@ function invalidateScope() {
   scopeVersion += 1;
   inflight.clear();
   shared.clear();
+  deniedScopes.clear();
   scopeListeners.forEach((listener) => listener());
 }
 
-function observeScope() {
+/**
+ * A RECHECK IS NOT A CHANGE (2026-11-29). A tab return, a network return or an
+ * account-channel rejoin announces GAME_MANAGEMENT_ACCESS_CHANGED with
+ * `recheck`, and the same account can be announced again by the auth layer.
+ * Both used to run invalidateScope, and every consumer then dropped its
+ * overview and read again from "Reading": the Club Operations tiles, the rail
+ * badges and the Finance and Control figures blanked on every tab return, in
+ * every open tab. Nothing is known to have changed, so the readings stay on
+ * screen and each consumer re-reads them quietly. A refusal is asked again,
+ * because a missed grant is exactly what a recheck is for. Only a different
+ * account, a role change or a real access change clears the figures.
+ */
+const recheckListeners = new Set<() => void>();
+/** The account the shared answers belong to; undefined until one is seen. */
+let observedAccount: string | null | undefined;
+
+function recheckScope() {
+  deniedScopes.clear();
+  recheckListeners.forEach((listener) => listener());
+}
+
+function payloadOf(event: unknown): Record<string, unknown> | null {
+  const payload = (event as { payload?: unknown } | null | undefined)?.payload;
+  return payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : null;
+}
+
+function observeScope(viewerId: string | null) {
+  if (observedAccount === undefined) observedAccount = viewerId;
   if (scopeSubscriptionsStarted) return;
   scopeSubscriptionsStarted = true;
   // The cache outlives routes, so identity/permission invalidation must too.
-  masterBus.subscribe('AUTH_STATE_CHANGED', invalidateScope);
+  masterBus.subscribe('AUTH_STATE_CHANGED', (event) => {
+    const change = payloadOf(event);
+    const account = change
+      ? change.isAuthenticated === true && typeof change.userId === 'string'
+        ? change.userId
+        : null
+      : undefined;
+    if (account !== undefined && account === observedAccount) {
+      recheckScope();
+      return;
+    }
+    if (account !== undefined) observedAccount = account;
+    invalidateScope();
+  });
   masterBus.subscribe('MEMBER_ROLE_CHANGED', invalidateScope);
-  masterBus.subscribe('GAME_MANAGEMENT_ACCESS_CHANGED', invalidateScope);
+  masterBus.subscribe('GAME_MANAGEMENT_ACCESS_CHANGED', (event) => {
+    if (payloadOf(event)?.recheck === true) {
+      recheckScope();
+      return;
+    }
+    invalidateScope();
+  });
+}
+
+/** What a scope the database already refused answers, without asking again. */
+const OVERVIEW_ALREADY_REFUSED = Object.freeze({
+  code: '42501',
+  message: 'not authorized for this club',
+});
+
+/**
+ * Who may ask for the overview: the rule ca_club_operations_overview itself
+ * applies (platform staff, or the club roles owner, co_owner and admin), which
+ * is `canControlClub` in the shared navigation vocabulary. NOT `isClubStaff`:
+ * that also admits managers and agents, who see the rail and the operations
+ * page but whom the RPC refuses, so gating on it sent a read that could only
+ * ever be told no.
+ */
+export function mayReadClubOperationsOverview(access: {
+  canControlClub: boolean;
+  loading?: boolean;
+  error?: unknown;
+}): boolean {
+  return Boolean(access.canControlClub && !access.loading && !access.error);
 }
 
 /** Exported for tests: forget every shared answer. */
 export function resetClubOperationsOverviewCache(): void {
+  observedAccount = undefined;
   invalidateScope();
 }
 
@@ -313,6 +393,7 @@ async function readOverview(
   force: boolean
 ): Promise<OverviewReading> {
   const version = scopeVersion;
+  if (deniedScopes.has(scope)) throw OVERVIEW_ALREADY_REFUSED;
   if (!force) {
     const cached = shared.get(scope);
     if (cached && Date.now() - cached.at < SHARE_MS) return cached;
@@ -325,7 +406,10 @@ async function readOverview(
       p_club_id: clubUUID,
     });
     if (rpcError) {
-      if (isAuthzError(rpcError)) shared.delete(scope);
+      if (isAuthzError(rpcError)) {
+        shared.delete(scope);
+        if (version === scopeVersion) deniedScopes.add(scope);
+      }
       throw rpcError;
     }
     const next = normalise(data, clubUUID);
@@ -362,8 +446,11 @@ export function useClubOperationsOverview(
   const requestRef = useRef(0);
   const clubRef = useRef<string | null>(null);
 
+  // The first account seen seeds the module observer; later calls only check
+  // that it is subscribed.
+  useEffect(() => observeScope(viewerId), [viewerId]);
+
   useEffect(() => {
-    observeScope();
     const changed = () => {
       requestRef.current += 1;
       setOverview(null);
@@ -407,7 +494,7 @@ export function useClubOperationsOverview(
           setError(null);
         } else {
           reportError(loadError, 'ClubOperationsOverview.Load_failed');
-          setError('Live club readings are unavailable right now.');
+          setError('Live Club Readings Are Unavailable Right Now.');
         }
       } finally {
         if (requestId === requestRef.current) setLoading(false);
@@ -446,14 +533,33 @@ export function useClubOperationsOverview(
       }
     }, POLL_MS);
 
-    const nudge = () => {
+    // A bus event says something just changed (force). A recheck says only
+    // that something may have been missed: it may reuse an answer a sibling
+    // or the visibility refresh read in the last fifteen seconds, and a
+    // hidden tab leaves it to the visibility refresh. One timer serves both.
+    let forceNext = false;
+    const nudge = (force: boolean) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      forceNext = forceNext || force;
       if (coalesce) return;
       coalesce = setTimeout(() => {
         coalesce = null;
-        if (!disposed) void load({ silent: true, force: true });
+        const forced = forceNext;
+        forceNext = false;
+        if (disposed || (typeof document !== 'undefined' && document.visibilityState === 'hidden'))
+          return;
+        void load({ silent: true, force: forced });
       }, COALESCE_MS);
     };
-    const unsubs = BUS_EVENTS.map((event) => masterBus.subscribe(event, nudge));
+    const unsubs = BUS_EVENTS.map((event) =>
+      masterBus.subscribe(event, (busEvent) => {
+        const payload = busEvent?.payload as { clubId?: string } | undefined;
+        if (payload?.clubId && payload.clubId !== clubUUID) return;
+        nudge(true);
+      })
+    );
+    const recheck = () => nudge(false);
+    recheckListeners.add(recheck);
 
     return () => {
       disposed = true;
@@ -463,6 +569,7 @@ export function useClubOperationsOverview(
       clearInterval(poll);
       if (coalesce) clearTimeout(coalesce);
       unsubs.forEach((unsub) => unsub());
+      recheckListeners.delete(recheck);
     };
   }, [clubUUID, load]);
 

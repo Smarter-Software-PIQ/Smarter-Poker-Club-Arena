@@ -44,22 +44,31 @@ Phases 1-3 of 8 are merged (squash `c22a3bb00`) and live; phase 4 is the club
 dashboard, and it starts on a fresh branch off `main`. The plan is
 [`docs/club-operations/OPERATIONS-UPGRADE-PLAN.md`](./docs/club-operations/OPERATIONS-UPGRADE-PLAN.md).
 
-## ↗ REDESIGNING A PAGE, POPUP, CARD OR BUTTON? READ `.claude/skills/club-arena-console/SKILL.md`
+## ↗ REDESIGNING A PAGE, SUB PAGE OR WORKSPACE? READ `.claude/skills/smarter-design/SKILL.md`
 
-Every visual surface in Club Arena is rebuilt on Dan's approved master art -
-you do not style it, you print live text into zones measured on a render he
-signed off. The standard is **#ClubArenaConsole**, and it lives in the repo so
-every agent, on every account and in every tool, works from the same one:
+**Owner ruling, November 27, 2026.** Dan, verbatim, on a page rebuilt from the
+painted console plates: "THAT IS NOT THE #SMARTERDESIGN. WTF?!" and, the same
+day, "DO NOT USE THOSE BULKY FRAMES, THATS THE OLD STYLE... USE THE
+#SMARTERDESIGN STYLE". A routed page, sub page or workspace is rebuilt in
+**#SmarterDesign**: the arena workspace look of Player Management, the Cashier,
+Club Data and every Club Operations page (illustrated mast with the chrome "?",
+thin chrome cases, chrome readout tiles, chrome keys that light blue when
+selected, chrome rows). The standard, its kit, the reference pages, the traps
+and a full-page before/after render harness are in
 
-[`.claude/skills/club-arena-console/SKILL.md`](./.claude/skills/club-arena-console/SKILL.md)
+[`.claude/skills/smarter-design/SKILL.md`](./.claude/skills/smarter-design/SKILL.md)
 
-It carries Dan's rulings verbatim, the console kit and its zone constants, the
-art-surgery techniques for deriving new art from a master, the headless render
-harness that produces the before/after he reviews, twelve traps that have each
-cost hours, and the definition of done. Read it in full before touching a
-surface, and pass it to any subagent you spawn. If you find yourself writing
-`border-radius` or a gradient to make something look like a control, you have
-already gone wrong: the control is painted in the art.
+Read it in full before touching a page and pass it to any subagent you spawn.
+Never put the painted plates (`src/components/console/SpadeConsole`, `sc-*`
+plate classes, painted frame art) on a page; the Club Operations pages are
+pinned by `tests/club-operations-pages-stay-smarterdesign.law.test.ts`.
+Show Dan before/after screenshots and get his approval before pushing a design.
+
+The **#ClubArenaConsole** painted-chassis standard,
+[`.claude/skills/club-arena-console/SKILL.md`](./.claude/skills/club-arena-console/SKILL.md),
+governs popups, modals, sheets and dialogs (see the split table in the
+smarter-design skill, section 1) and any surface Dan names #ClubArenaConsole
+or a specific painted master for.
 
 ---
 
@@ -1754,7 +1763,7 @@ World Hub has its own tracked hooks. Verify the actual configured hooks in the o
 
 ## 13. DAILY ENGINE MAINTENANCE (owner update October 20, 2026; three-hourly since November 21, 2026)
 
-**Owner order November 21, 2026 02:22 Chicago (session `session_01Gw7aDsC1z7GdpSYmDAM2kv`): "I WANT A ENGINE CUT OVER EVERY 3 HOURS."** Read every "04:00" and "03:30" below as "each scheduled cycle" and "its preparation (cycle minus 30 minutes)": the routine certified cutover runs at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago, each with the same two-minute last-hand drain, five-minute break, certificate, drain/freeze/proof/rollback/seal/thaw, and no other announcement. Stage reserves a cycle at most 100 minutes early and prepares it once (`daily_preparation_date` is the Chicago date for the 04:00 anchor and `YYYY-MM-DDTHH` for the others); a non-anchor cycle is prepared only while the serving engine's `/health` schedule is three-hourly. Window migrations, the nightly release schema freeze, the Backup freeze baseline, the 03:00 readiness check and the 04:30 missed-cutover page stay at the 04:00 anchor. `tests/the-engine-cuts-over-every-three-hours.law.test.ts` pins the eight hours on every surface and both DST days. Contract for the lanes: [`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`](./docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md).
+**Owner order November 21, 2026 02:22 Chicago (session `session_01Gw7aDsC1z7GdpSYmDAM2kv`): "I WANT A ENGINE CUT OVER EVERY 3 HOURS."** Read every "04:00" and "03:30" below as "each scheduled cycle" and "its preparation (cycle minus 30 minutes)": the routine certified cutover runs at 01, 04, 07, 10, 13, 16, 19 and 22 America/Chicago, each with the same two-minute last-hand drain, five-minute break, certificate, drain/freeze/proof/rollback/seal/thaw, and no other announcement. Stage reserves a cycle at most 100 minutes early and prepares it once (`daily_preparation_date` is the Chicago date for the 04:00 anchor and `YYYY-MM-DDTHH` for the others); a non-anchor cycle is prepared only while the serving engine's `/health` schedule is three-hourly. Window migrations, the nightly release schema freeze, the Backup freeze baseline, the 03:00 readiness check and the 04:30 missed-cutover page stay at the 04:00 anchor. `tests/the-engine-cuts-over-every-three-hours.law.test.ts` pins the eight hours on every surface and both DST days. Contract for the lanes: [`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md`](./docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md). **Before touching the release route or merging anything under `CONTROL_INPUTS`, read its "Custodian Checklist" section (2026-11-26): no release-control merge outside the merge window (enforced by the required status `Migration merge window` since 2026-11-26), readiness checked at S-90, no certification queued that cannot be selected, and a repeated rehearsal refusal is checked against a fresh copy (`backup-engine.yml` `refresh=true`) before anyone's code is blamed.**
 
 **Owner direction November 6, 2026 (chat `01a1b095-8bd5-7d42-afcf-1a0843448274`):** All engine upgrades are staged and certified on isolated Backup during the day. Production replacements require certification for the exact version and may activate ONLY in the 04:00-04:05 America/Chicago maintenance window, after the 03:58 notice and all existing custody, freeze, proof, rollback and thaw safeguards. The temporary Phase1 hourly exception and historical urgent/degraded/owner-window replacement exceptions are revoked. A successful sealed release triggers a fresh Backup copy. Agents work in owned branches and merge through required checks; they never edit the live engine or a shared running Backup directly. A failed or missing certificate leaves the current engine running. Source preparation and non-engine delivery continue throughout the day.
 
@@ -1768,7 +1777,7 @@ and blind-clock authority stays independent of global engine maintenance.
 The owner explicitly requested scheduled daily server updates on October 20.
 This is a narrow exception to the former no-release-timer rule: the existing
 stage-engine-release.yml prepares protected main in the 03:30-03:50 Chicago
-window. The first eligible Stage run (push, schedule, or completion of a successful protected-main push Backup) can reserve the date up to five elapsed hours before 03:30. The original job waits once until 03:30, then prepares once per Chicago date, and a late cron prepares nothing (2026-11-01,
+window. The first eligible Stage run (push, schedule, or completion of a protected-main push Backup, whether it certified, failed or timed out since O32, 2026-11-26) can reserve the date up to five elapsed hours before 03:30. The original job waits once until 03:30, then prepares once per Chicago date, and a late cron prepares nothing (2026-11-01,
 `tests/daily-preparation-does-not-wait-for-a-punctual-cron.law.test.ts`),
 through the existing receiver only. It
 must not add a second publisher, watcher, retry agent or repair loop. Routine

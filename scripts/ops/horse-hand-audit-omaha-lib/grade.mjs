@@ -9,6 +9,9 @@ import {
   rangeEquity,
   rng,
   isNutsExact,
+  nutClass,
+  comboDrawForRaise,
+  drawForRaiseBar,
   outsToStraightPlus,
   preflopScore,
 } from './omaha.mjs';
@@ -21,6 +24,10 @@ import {
   pfContRate,
   firstCheck,
   checkThrough,
+  contRate,
+  contSize,
+  potTypeAt,
+  lineBefore,
 } from './pop.mjs';
 export const NBOARD = { preflop: 0, flop: 3, turn: 4, river: 5 };
 /** Realisation of equity when the hand is not over (assumed, not measured): position-dependent share of raw equity. */
@@ -296,8 +303,14 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
   }
   // taken action
   let taken;
-  const actTaken =
-    d.act === 'all_in'
+  // A raise or all-in over opponents who are ALL already all in is a call: nobody can put another chip in, so the
+  // chips above the call come straight back (hand 9fb142d2, 2026-11-26: an all-in for 494 bb over a person who was
+  // all in, 313 bb returned, was priced as a raise against a caller and listed as a 75 bb "raise without price").
+  const overAllIn =
+    d.isRaise && d.toCall > 0 && opps.length > 0 && opps.every((o) => (d.stacks?.[o] ?? 1) <= 1e-9);
+  const actTaken = overAllIn
+    ? 'call'
+    : d.act === 'all_in'
       ? d.isRaise
         ? d.toCall > 0 || st === 'preflop'
           ? 'raise'
@@ -338,34 +351,355 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     const bestH = hb.reduce((a, b) => (hv(b) > hv(a) ? b : a));
     hcost = (hv(bestH) - hv(taken)) / bbv;
   }
+  // SIZE BAND of a postflop raise (2026-11-27, W8): the raise-to levels (street totals, big blinds) the audit would judge
+  // CORRECT, so a replay scorer can judge a RESIZED raise. A postflop raise is priced with one size-independent fold
+  // rate and a caller range truncated by it, so only the all-in kink and the chips added change with the size: the band
+  // is the pot raise's own pricing (its fold share and its equity when called, no new equity sample: the seeded
+  // stream the rest of the audit reads is untouched) evaluated on 41 sizes from the minimum raise (call + the bet) to
+  // the pot raise or the stack. Null when no raise is legal, when no size is within the tolerance of the best option
+  // (calling or folding priced higher), or when the CORRECT sizes are not one interval.
+  let sizeBand = null;
+  const potOpt = d.toCall > 0 && st !== 'preflop' ? options.find((x) => x.a === 'raise') : null;
+  if (potOpt && C < myStack) {
+    const callerStack = d.stacks?.[caller] ?? 1e9;
+    const evAt = (add) => {
+      const target = d.myCom + add;
+      const oAdd = Math.max(0, Math.min(target - d.streetLevel, callerStack));
+      const allin = add >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
+      const Rr = final || allin ? 1 : R;
+      return potOpt.fe * P + (1 - potOpt.fe) * (Rr * potOpt.eqc * (P + add + oAdd) - add);
+    };
+    const lo = Math.min(2 * C, myStack);
+    const hi = Math.min(potOpt.add, myStack);
+    const grid = [];
+    for (let i = 0; i <= 40; i++) grid.push(lo + ((hi - lo) * i) / 40);
+    const evs = grid.map(evAt);
+    const passiveBest = Math.max(
+      ...options.filter((x) => x.a === 'fold' || x.a === 'call').map((x) => x.ev)
+    );
+    const top = Math.max(passiveBest, ...evs);
+    const tolB = Math.max(TOL_BB * bbv, TOL_POT * (P + C));
+    const ok = evs.map((v) => top - v <= tolB);
+    const first = ok.indexOf(true);
+    const last = ok.lastIndexOf(true);
+    if (first >= 0 && ok.slice(first, last + 1).every(Boolean))
+      sizeBand = {
+        min: (d.myCom + grid[first]) / bbv,
+        max: (d.myCom + grid[last]) / bbv,
+        legalMin: (d.myCom + lo) / bbv,
+        legalMax: (d.myCom + hi) / bbv,
+      };
+  }
   const heroStr = st === 'preflop' ? pfQuantile(hero) : null;
   const sc = st === 'preflop' ? null : omaha(hero, board);
   const nuts = st === 'preflop' ? null : isNutsExact(hero, board);
   const outs = st === 'flop' || st === 'turn' ? outsToStraightPlus(hero, board) : 0;
   const madeCat = sc === null ? null : category(sc);
+  // the engine's own nut class ('nuts' | 'effective' | null), read only where the owner rule reads it
+  const nutCls = st === 'turn' || st === 'river' ? (nuts ? 'nuts' : nutClass(hero, board)) : null;
+  // a draw as the engine's draw-raise bar defines it (drawForRaiseBar = omahaDrawRaiseBar's test), flop and turn
+  const oopDraw = (st === 'flop' || st === 'turn') && d.oop && drawForRaiseBar(hero, board);
+  // the owner's 12:30 exception the engine keeps (omahaTurnComboDrawRaisePermitted): on the turn, in position, the
+  // combo draw (comboDrawForRaise = omahaComboDrawForRaise) may raise; hand 13456d61
+  const turnComboIp =
+    st === 'turn' && !d.oop && nutCls === null && comboDrawForRaise(hero, board.slice(0, 4));
   const mtype =
     verdict === 'MISTAKE'
-      ? mistakeType(hand, d, actTaken, best, { nuts, outs, madeCat, eqNow: eqNow.eq, taken, hcost })
+      ? mistakeType(hand, d, actTaken, best, {
+          nuts,
+          nutCls,
+          turnComboIp,
+          oopDraw,
+          outs,
+          madeCat,
+          eqNow: eqNow.eq,
+          taken,
+          hcost,
+        })
       : null;
   const mclass = mtype ? mistakeClass(mtype, st, best, d.oop) : null;
   const breach = [];
+  const notes = [];
   if (
     (actTaken === 'raise' || (actTaken === 'bet' && d.toCall > 0)) &&
     (st === 'turn' || st === 'river') &&
-    d.toCall > 0 &&
-    nuts === false
-  )
-    breach.push('non-nut raise turn/river');
-  if (
-    actTaken === 'raise' &&
-    d.toCall > 0 &&
-    d.oop &&
-    (st === 'flop' || st === 'turn') &&
-    madeCat !== null &&
-    madeCat <= 1 &&
-    outs >= 4
-  )
+    d.toCall > 0
+  ) {
+    // The owner rule is "a hand that is not nut class never raises the turn or river", and the engine keeps a
+    // raise by its own nut-class test. The audit used the exact nuts here, so the two disagreed on every top full
+    // house on a paired board (hand 0bf48e08: tens full on 8-T-8-3, quad eights possible). Now the same test;
+    // "nut class but not the exact nuts" is counted on its own line, not as a breach.
+    if (turnComboIp) notes.push('turn in-position combo-draw raise (owner 12:30 exception)');
+    else if (nutCls === null) breach.push('non-nut raise turn/river');
+    else if (nutCls === 'effective') notes.push('nut-class raise turn/river, not the exact nuts');
+  }
+  if (actTaken === 'raise' && d.toCall > 0 && d.oop && (st === 'flop' || st === 'turn') && oopDraw)
     breach.push('draw raised OOP');
+  // ── TWO-STREET PRICE (2026-12-01, SCORER2) ──────────────────────────────────────────────────────────────────────
+  // The price above gives the check and call branches no later-street value while a bet collects its fold equity now,
+  // so it over-values betting and raising (four build cycles of Horse options were judged on that bias; docs
+  // HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md "the measuring instruments"). `two` prices every option of a flop or turn
+  // decision on the same footing: the current street, then the next street's value S_next from the pot and equity the
+  // option leads to, with the opponents' measured continuation (how often the street checks through, how often they
+  // bet first or when checked to, their bet size, their raise rate against a Horse bet: pop.mjs c2| cells) and the
+  // position's realisation share. A Horse raise is priced with the MEASURED fold of the responders to a Horse raise
+  // (c2|fr), not rfold. The river and preflop keep the one-street price except that raise fold share (river). The
+  // one-street result is unchanged: every new equity sample below draws from its own seeded stream, after the
+  // one-street samples. Limit (documented): the next street's equity is today's equity (no next card is dealt) and a
+  // narrower range's equity is carried as the ratio this street measured.
+  const two = opts.twoStreet === false ? null : twoStreetPrice();
+  function twoStreetPrice() {
+    const r2 = rng(((opts.seed ?? 1) + di * 7919 + hand.id.charCodeAt(0) + 104729) >>> 0);
+    const eq2 = (list) => rangeEquity(hero, board, list, ctx.pool, opts.N, r2);
+    const gv = hand.gv;
+    const pt = potTypeAt(hand, di);
+    const nextSt = st === 'flop' ? 'turn' : st === 'turn' ? 'river' : null;
+    const e = eqNow.eq;
+    const callerStack = d.stacks?.[caller] ?? 1e9;
+    const strengthsNow = st === 'preflop' ? null : ctx.strengths(board);
+    const cellW = (key) => {
+      const cell = tables.bettor?.[key];
+      return cell ? nz(histWeights(strengthsNow, cell.hist, tables.binEdges)) : null;
+    };
+    // equities against the opponent who acts (the caller) alone; later-street ranges enter as the ratio of the
+    // narrower range's equity to this one (never compounded with the multiway equity e)
+    const callerW = weights.get(caller);
+    const eqVs = (w) => {
+      const r = eq2([{ weights: w ?? callerW }]);
+      return r ? r.eq : e;
+    };
+    const e1 = st === 'preflop' ? e : eqVs(callerW);
+    const rho = (x) => (e1 > 1e-9 ? x / e1 : 1);
+    const line = (o) =>
+      st === 'flop'
+        ? d.lastPfRaiser === o
+          ? 'agg'
+          : 'non'
+        : (d.wageredPrev ?? []).includes(o)
+          ? 'agg'
+          : 'non';
+    const xNow = st === 'preflop' ? 0.6 : contSize(pop, rt, gv, st, into, pt);
+    // rb: his betting range (the audit's bettor cell) relative to his whole range; er: hero vs his raising range;
+    // rc[f]: his range that calls a next-street bet of f pot (the strongest 1 - fold share, measured next-street fold)
+    const rb =
+      st === 'preflop'
+        ? 1
+        : rho(eqVs(cellW(`${gv}|${st}|${line(caller)}|${sizeBucket(xNow)}|${into}`)));
+    const er = st === 'preflop' ? e : eqVs(cellW(`${gv}|${st}|raise|any|${into}`));
+    // line = how the current street ends on the priced branch (x checked through, b a wager called, r a raise called):
+    // every next-street cell is read in that line (pop.mjs lineBefore); lineNow = how the street before this one ended
+    const lineNow = lineBefore(hand, st);
+    const fbAt = (s2, ln, f) =>
+      contRate(
+        pop,
+        'fb',
+        rt,
+        gv,
+        s2,
+        into,
+        ln,
+        sizeBucket(f),
+        foldToBet(pop, gv, s2, sizeBucket(f), into, rt)
+      );
+    const rcMemo = new Map();
+    const rcOf = (ln, f) => {
+      const k = `${ln}|${f}`;
+      if (!rcMemo.has(k))
+        rcMemo.set(
+          k,
+          rho(eqVs(nz(truncateStrongest(callerW, strengthsNow, 1 - fbAt(nextSt, ln, f)))))
+        );
+      return rcMemo.get(k);
+    };
+    // the next street's value of a pot Pn when the hand goes on with equity eH, played as it is MEASURED to be played:
+    // the hero bets with the Horses' measured rate in that line (first to act, or checked to) at the Horses' measured
+    // size, the opponent folds at his measured cell for that size and line, bets first or when checked to at his
+    // measured rate and size; the hero answers a bet with the better of fold and call. Not the best later play: a
+    // max over sizes credited every continuing line with bets the Horses do not make, and the W96 validation against
+    // realised chips rejected it (SCORER2 v1, 2026-12-01: calls over-priced, turn OOP SR call-fold z +3.5).
+    const Snext = (Pn, eH, first, Sh, So, ln) => {
+      const eff = Math.min(Sh, So);
+      if (eff <= 1e-9) return eH * Pn;
+      const Rn = REALISE[nextSt][pos];
+      const through = Rn * eH * Pn;
+      const fH = contSize(pop, 'h', gv, nextSt, into, pt);
+      const b = Math.min(fH * Pn, eff);
+      const fb = fbAt(nextSt, ln, fH);
+      const ec = Math.min(1, eH * rcOf(ln, fH));
+      const bet = fb * Pn + (1 - fb) * ((b >= eff - 1e-9 ? 1 : Rn) * ec * (Pn + 2 * b) - b);
+      const x = Math.min(contSize(pop, rt, gv, nextSt, into, pt) * Pn, eff);
+      const ef = Math.min(1, eH * rb);
+      const face = Math.max(0, (x >= eff - 1e-9 ? 1 : Rn) * ef * (Pn + 2 * x) - x);
+      if (first) {
+        const hb = contRate(pop, 'first', 'h', gv, nextSt, into, ln, pt, 0.3);
+        const q = contRate(pop, 'ct', rt, gv, nextSt, into, ln, pt, 0.5);
+        return hb * bet + (1 - hb) * (q * face + (1 - q) * through);
+      }
+      const q = contRate(pop, 'first', rt, gv, nextSt, into, ln, pt, 0.3);
+      const hb = contRate(pop, 'ct', 'h', gv, nextSt, into, ln, pt, 0.5);
+      return q * face + (1 - q) * (hb * bet + (1 - hb) * through);
+    };
+    // value from here of a pot reached with equity eH, hero having added `mine` and the caller `his` this street
+    const goOn = (pot, eH, mine, his, ln) =>
+      mine >= myStack - 1e-9 || his >= callerStack - 1e-9 || final
+        ? eH * pot
+        : Snext(pot, eH, d.oop, myStack - mine, callerStack - his, ln);
+    const fe2 =
+      st === 'preflop'
+        ? null
+        : contRate(pop, 'fr', rt, gv, st, into, lineNow, pt, foldToRaise(pop, gv, st, into, rt));
+    let ec2 = null;
+    const raiseEv = (add) => {
+      add = Math.min(add, myStack);
+      if (ec2 === null) {
+        const w = nz(truncateStrongest(callerW, strengthsNow, 1 - fe2));
+        const r = eq2([{ weights: w }]);
+        ec2 = r ? r.eq : e;
+      }
+      const target = d.myCom + add;
+      const oAdd = Math.max(0, Math.min(target - d.streetLevel, callerStack));
+      const allin = add >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
+      const pot = P + add + oAdd;
+      const called = final || allin ? ec2 * pot - add : goOn(pot, ec2, add, oAdd, 'r') - add;
+      return fe2 * P + (1 - fe2) * called;
+    };
+    const betEv = (add, eqc) => {
+      add = Math.min(add, myStack);
+      const fe = fbAt(st, lineNow, add / Math.max(P, 1e-9));
+      const oAdd = Math.max(0, Math.min(d.myCom + add, callerStack));
+      const pot = P + add + oAdd;
+      const called = goOn(pot, eqc, add, oAdd, 'b') - add;
+      const r0 = contRate(pop, 'rvb', rt, gv, st, into, lineNow, pt, 0.1);
+      const r = Math.max(0, Math.min(r0, 1 - fe));
+      const T = Math.min(3 * add + P, myStack, d.myCom + add + callerStack);
+      const raised = Math.max(-add, goOn(P + 2 * T, er, T, T, 'r') - T);
+      return fe * P + r * raised + (1 - fe - r) * called;
+    };
+    const checkEv = () => {
+      if (!d.oop) return Snext(P, e, false, myStack, callerStack, 'x');
+      const q = contRate(pop, 'ct', rt, gv, st, into, lineNow, pt, 0.5);
+      const x = Math.min(xNow * P, myStack, callerStack);
+      const faced = goOn(P + 2 * x, Math.min(1, e * rb), x, x, 'b') - x;
+      return q * Math.max(0, faced) + (1 - q) * Snext(P, e, true, myStack, callerStack, 'x');
+    };
+    const price2 = (o) => {
+      if (!o) return null;
+      if (st === 'preflop') return { ...o };
+      if (o.a === 'fold') return { ...o, ev: 0 };
+      if (o.a.startsWith('raise')) return { ...o, ev: raiseEv(o.add), fe: fe2, eqc: ec2 };
+      if (final) return { ...o };
+      if (o.a === 'check') return { ...o, ev: checkEv() };
+      if (o.a === 'call')
+        return {
+          ...o,
+          ev: callAllIn ? o.ev : goOn(P + C, e, C, 0, d.nStreetRaises >= 2 ? 'r' : 'b') - C,
+        };
+      if (o.a.startsWith('bet'))
+        return { ...o, ev: betEv(o.add, o.eqc), fe: fbAt(st, lineNow, o.add / Math.max(P, 1e-9)) };
+      return { ...o };
+    };
+    const opts2 = options.map(price2);
+    const tIdx = options.indexOf(taken);
+    const taken2 = tIdx >= 0 ? opts2[tIdx] : price2(taken);
+    const all2 = [...opts2.filter((x) => x !== taken2), taken2];
+    const best2 = all2.reduce((a, b) => (b.ev > a.ev ? b : a));
+    const cost2 = best2.ev - taken2.ev;
+    const verdict2 = cost2 <= tol ? 'CORRECT' : 'MISTAKE';
+    const mtype2 =
+      verdict2 === 'MISTAKE'
+        ? mistakeType(hand, d, actTaken, best2, {
+            nuts,
+            nutCls,
+            turnComboIp,
+            oopDraw,
+            outs,
+            madeCat,
+            eqNow: e,
+            taken: taken2,
+            hcost,
+          })
+        : null;
+    // price grids for the replay scorer (opts.grid): EV at any bet (chips added) or raise (street total) amount, in bb
+    let grid = null;
+    if (opts.grid && st !== 'preflop') {
+      const step = (lo, hi, k) => Array.from({ length: k + 1 }, (_, i) => lo + ((hi - lo) * i) / k);
+      grid = { bet: [], raise: [] };
+      if (d.toCall === 0) {
+        // equity when called, per size bucket (the caller cell is per bucket): the recorded bet's own sample first, so
+        // the grid prices the recorded action exactly as the audit row does, then the standard sizes' samples
+        const eqcB = new Map();
+        if (taken.a === 'bet(taken)')
+          eqcB.set(sizeBucket(taken.add / Math.max(P, 1e-9)), taken.eqc);
+        for (const o of options)
+          if (
+            o.a.startsWith('bet') &&
+            o.eqc !== undefined &&
+            !eqcB.has(sizeBucket(o.add / Math.max(P, 1e-9)))
+          )
+            eqcB.set(sizeBucket(o.add / Math.max(P, 1e-9)), o.eqc);
+        const eqcOf = (b) => {
+          if (!eqcB.has(b)) {
+            const cell = tables.caller?.[`${gv}|${st}|${b}|${into}`];
+            const w = nz(
+              cell ? histWeights(strengthsNow, cell.hist, tables.binEdges) : weights.get(caller)
+            );
+            const r = eq2([{ weights: w }]);
+            eqcB.set(b, r ? r.eq : e);
+          }
+          return eqcB.get(b);
+        };
+        const fr = [0.01, ...step(0.05, 2, 39), 0.4 - 1e-6, 0.7 - 1e-6, 1.1, 1.1 + 1e-6].map(
+          (f) => f * P
+        );
+        if (taken.a === 'bet(taken)') fr.push(taken.add);
+        fr.push(myStack);
+        for (const a0 of [...new Set(fr)].sort((x, y) => x - y)) {
+          const a = Math.min(a0, myStack);
+          if (a <= 0) continue;
+          const b = sizeBucket(a / Math.max(P, 1e-9));
+          const fe = foldToBet(pop, gv, st, b, into, rt);
+          const eqc = eqcOf(b);
+          const oAdd = Math.max(0, Math.min(d.myCom + a, callerStack));
+          const allin = a >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
+          const ev1 = fe * P + (1 - fe) * ((final || allin ? 1 : R) * eqc * (P + a + oAdd) - a);
+          const ev2 = final ? ev1 : betEv(a, eqc);
+          grid.bet.push([a / bbv, ev1 / bbv, ev2 / bbv]);
+          if (a >= myStack - 1e-9) break;
+        }
+      } else if (potOpt && C < myStack) {
+        // one size-independent fold share and equity when called (the audit's raise model); the recorded raise's own
+        // equity sample when the Horse raised, so the grid prices the recorded raise as the audit row does
+        const src = taken.a === 'raise(taken)' && taken.eqc !== undefined ? taken : potOpt;
+        const lo = Math.min(2 * C, myStack);
+        const adds = [...step(lo, myStack, 60), ...(src === taken ? [taken.add] : [])].sort(
+          (x, y) => x - y
+        );
+        for (const add of adds) {
+          const target = d.myCom + add;
+          const oAdd = Math.max(0, Math.min(target - d.streetLevel, callerStack));
+          const allin = add >= myStack - 1e-9 || oAdd >= callerStack - 1e-9;
+          const ev1 =
+            src.fe * P +
+            (1 - src.fe) * ((final || allin ? 1 : R) * src.eqc * (P + add + oAdd) - add);
+          grid.raise.push([target / bbv, ev1 / bbv, raiseEv(add) / bbv]);
+        }
+      }
+    }
+    return {
+      options: all2.map((x) => ({ a: x.a, ev: x.ev / bbv, fe: x.fe, eqc: x.eqc })),
+      taken: taken2.a,
+      best: best2.a,
+      evTaken: taken2.ev / bbv,
+      evBest: best2.ev / bbv,
+      cost: cost2 / bbv,
+      verdict: verdict2,
+      mtype: mtype2,
+      mclass: mtype2 ? mistakeClass(mtype2, st, best2, d.oop) : null,
+      fe2,
+      cells: { pt, line: lineNow, e1, rb, er },
+      grid,
+    };
+  }
   return {
     eq: eqNow.eq,
     eqSe: eqNow.se,
@@ -384,6 +718,9 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     mtype,
     mclass,
     breach,
+    notes,
+    nutClass: nutCls,
+    sizeBand,
     pos,
     into,
     specs: opps.map((o) => specLabel(specs.get(o))),
@@ -392,6 +729,7 @@ export function gradeDecision(hand, di, tables, pop, opts = DEFAULTS, hindsight 
     madeCat,
     heroPf: heroStr,
     R: Rc,
+    two,
   };
 }
 export function mistakeType(hand, d, actTaken, best, x) {
@@ -426,9 +764,20 @@ export function mistakeType(hand, d, actTaken, best, x) {
   if (actTaken === 'fold') return 'folded too strong';
   if (actTaken === 'call' && b.startsWith('raise')) return 'missed raise for value';
   if (actTaken === 'raise') {
-    if ((st === 'turn' || st === 'river') && x.nuts === false)
+    if (
+      (st === 'turn' || st === 'river') &&
+      x.turnComboIp !== true &&
+      (x.nutCls === undefined ? x.nuts === false : x.nutCls === null)
+    )
       return 'raised a non-nut hand on turn/river';
-    if (d.oop && x.madeCat <= 1 && x.outs >= 4) return 'raised a draw out of position';
+    if (d.oop && (x.oopDraw === undefined ? x.madeCat <= 1 && x.outs >= 4 : x.oopDraw))
+      return 'raised a draw out of position';
+    // The raise itself was right and only its size was not: the audit's best is its own priced (pot) raise, which beat
+    // the taken raise. That is a size class, not "raised where calling or folding priced higher" (2026-11-27, W8: 33 of
+    // the 37 HARD flop "raise without price" rows of Nov 20-27 were this). The postflop raise is priced with one
+    // size-independent fold rate, so the bigger raise wins by construction whenever the equity when called is high
+    // enough: a model-dependent upper bound, OPPORTUNITY like "bet too small".
+    if (b === 'raise') return 'raise too small';
     return 'raise without price';
   }
   if (actTaken === 'bet') {
@@ -460,6 +809,7 @@ export function mistakeClass(mtype, street, best, oop = false) {
     'missed value bet',
     'bet too small',
     'bet too big',
+    'raise too small',
     'slow-played into a free card',
     'preflop: missed squeeze',
     'preflop: flat instead of 3-bet',

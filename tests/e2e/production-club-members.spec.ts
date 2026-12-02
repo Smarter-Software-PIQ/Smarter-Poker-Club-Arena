@@ -167,6 +167,18 @@ async function completeNextPageRead(
   action: () => Promise<unknown>,
   operation: string
 ) {
+  /* The page's own read may still be under way (a page just opened, such as
+     Roster Export after the menu). Acting during it cancels it on purpose, the
+     obsolete read giving way to the operator's, which the zero-abort rule
+     below would then call a failure (2026-12-01: the export name sort was
+     chosen 0.3 s into the export page's first read). The step starts from a
+     settled page, as an operator would. */
+  await expect
+    .poll(() => probe.pageRpcPending, {
+      message: `${operation} started while a directory RPC was still pending`,
+      timeout: 45_000,
+    })
+    .toBe(0);
   const callsBefore = probe.pageRpcCalls;
   const completionsBefore = probe.pageRpcSuccessfulCompletions;
   await action();
@@ -497,18 +509,24 @@ test.describe('Production Kings Club Players', () => {
     await expect(page).toHaveURL(/[?&]sort=name(?:&|$)/);
     await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
 
-    await expect(page.getByRole('note', { name: 'Export Scope' })).toContainText(
-      'All Matching Players Across Every Page'
-    );
+    // Roster Export and Change History were moved off Player Management into
+    // the Hamburger Menu (Dan 2026-11-28).
+    await expect(page.locator('.roster-records')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Roster Export', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Change History', exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Roster Operations' })).toBeVisible();
-    const history = page.locator('.player-history');
+
     const initialHistory = page.waitForResponse((response) =>
       response.url().includes('/rpc/ca_club_player_history')
     );
     let historyTopic = '';
     try {
       await historyJoin.observation.qualify(async () => {
-        await history.locator('summary').click();
+        await page.locator('button[aria-label="Open Menu"]').first().click();
+        const drawer = page.getByRole('dialog', { name: 'Poker Arena' });
+        await expect(drawer).toBeVisible({ timeout: 10_000 });
+        await drawer.getByRole('button', { name: /^Change History(?:\s|$)/ }).click();
+        await expect(page).toHaveURL(/\/clubs\/kings-club\/change-history(?:[/?#]|$)/);
         const initialHistoryResponse = await initialHistory;
         expect(initialHistoryResponse.ok()).toBe(true);
         const historyScope = await initialHistoryResponse.json();
@@ -524,17 +542,42 @@ test.describe('Production Kings Club Players', () => {
     } finally {
       historyJoin.dispose();
     }
-    const exportResponse = page.waitForResponse((response) =>
+
+    // Roster Export and Change History are separate Hamburger Menu pages
+    // (2026-11-28). Change History stays open, and subscribed, in this tab
+    // while the export runs in a second tab of the same session: the export's
+    // live receipt must reach an open history view.
+    const history = page.locator('.player-history');
+    await expect(history).toBeVisible();
+    const exportPage = await page.context().newPage();
+    const exportProbe = observeMembersPath(exportPage);
+    const exportUrl = new URL(page.url());
+    exportUrl.pathname = exportUrl.pathname.replace(/\/change-history\/?$/, '/roster-export');
+    exportUrl.search = '';
+    exportUrl.hash = '';
+    await exportPage.goto(exportUrl.toString());
+    await expect(exportPage).toHaveURL(/\/clubs\/kings-club\/roster-export(?:[/?#]|$)/);
+    await expect(exportPage.getByRole('note', { name: 'Export Scope' })).toContainText(
+      'All Matching Players Across Every Page',
+      { timeout: 30_000 }
+    );
+    const exportSort = exportPage.getByRole('combobox', { name: 'Sort Players' });
+    await completeNextPageRead(
+      exportProbe,
+      () => exportSort.selectOption('name'),
+      'export name sort'
+    );
+    const exportResponse = exportPage.waitForResponse((response) =>
       response.url().includes('/rpc/ca_club_members_export')
     );
-    const exportDownload = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Export CSV', exact: true }).click();
+    const exportDownload = exportPage.waitForEvent('download');
+    await exportPage.getByRole('button', { name: 'Export CSV', exact: true }).click();
     const response = await exportResponse;
     expect(response.ok()).toBe(true);
     const receipt = await response.json();
     expect(receipt.success).toBe(true);
     expect(receipt.row_count).toBeGreaterThan(0);
-    const operation = page.getByRole('status', { name: 'Export Operation' });
+    const operation = exportPage.getByRole('status', { name: 'Export Operation' });
     await expect(operation).toHaveAttribute('data-operation-state', 'success');
     await expect(operation).toContainText(receipt.audit_id);
     await expect(operation).toContainText(receipt.row_count.toLocaleString());
@@ -543,6 +586,15 @@ test.describe('Production Kings Club Players', () => {
     const download = await exportDownload;
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();
+    expect(exportProbe.responseFailures).toEqual([]);
+    expect(exportProbe.requestFailureCount).toBe(0);
+    expect(
+      exportProbe.requestAbortCount,
+      `Export request timeline: ${JSON.stringify(exportProbe.timeline)}`
+    ).toBe(0);
+    expect(exportProbe.pageErrorCount).toBe(0);
+    expect(exportProbe.criticalConsoleErrorCount).toBe(0);
+    await exportPage.close();
     const csv = await readFile(downloadPath!, 'utf8');
     const header = csv
       .replace(/^\uFEFF/, '')
@@ -591,7 +643,17 @@ test.describe('Production Kings Club Players', () => {
       { timeout: 15_000 }
     );
     await expect(history.getByRole('alert')).toHaveCount(0);
-    await history.locator('summary').click();
+    await page.getByRole('link', { name: /Back To Players/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/members(?:[/?#]|$)/);
+    await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 30_000 });
+    // Open a player from a settled roster, as an operator would; acting during
+    // the returning page's own read would cancel it on purpose.
+    await expect
+      .poll(() => probe.pageRpcPending, {
+        message: 'the returning roster read never settled',
+        timeout: 45_000,
+      })
+      .toBe(0);
 
     await directory
       .getByRole('listitem')
@@ -774,15 +836,12 @@ test.describe('Production Kings Club Players', () => {
         '.members-display-controls',
         '.members-display-controls select, .members-display-controls .members-columns'
       );
-      await expectContainedControls(
-        page,
-        '.members-roster-footer',
-        '.members-roster-footer .members-columns, .members-roster-footer .members-export, .members-roster-footer .members-select-loaded'
-      );
       // Permission-specific controls are checked whenever the actual viewer
       // can see them; the required search and sort checks always execute.
       for (const control of await page
-        .locator('.members-export, .members-select-loaded, .members-columns, .member-row__open')
+        .locator(
+          '.members-export, .roster-records__actions button, .members-columns, .member-row__open'
+        )
         .all()) {
         const box = await control.boundingBox();
         expect(box).not.toBeNull();
@@ -846,6 +905,26 @@ test.describe('Production Kings Club Players', () => {
     expect(
       axe.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact || ''))
     ).toEqual([]);
+
+    // Roster Export and Change History are no longer on Player Management;
+    // verify the Roster Export page from the Hamburger Menu passes Axe too.
+    await expect(page.locator('.roster-records')).toHaveCount(0);
+    await page.locator('button[aria-label="Open Menu"]').first().click();
+    const drawer = page.getByRole('dialog', { name: 'Poker Arena' });
+    await expect(drawer).toBeVisible({ timeout: 10_000 });
+    await drawer.getByRole('button', { name: /^Roster Export(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/roster-export(?:[/?#]|$)/);
+    const rosterRecords = page.locator('.roster-records');
+    await expect(rosterRecords.first()).toBeVisible();
+    const definitions = page.locator('.roster-records__disclosure');
+    if (!(await definitions.evaluate((node) => (node as HTMLDetailsElement).open)))
+      await definitions.locator('summary').click();
+    const rosterRecordsAxe = await new AxeBuilder({ page }).include('.roster-records').analyze();
+    expect(
+      rosterRecordsAxe.violations.filter((violation) =>
+        ['serious', 'critical'].includes(violation.impact || '')
+      )
+    ).toEqual([]);
     expect(probe.responseFailures).toEqual([]);
     expect(probe.requestFailureCount).toBe(0);
     expect(
@@ -870,8 +949,12 @@ test.describe('Production Kings Club Players', () => {
     const probe = observeMembersPath(page);
     await openMembers(page, probe);
 
+    await page.locator('button[aria-label="Open Menu"]').first().click();
+    const historyDrawer = page.getByRole('dialog', { name: 'Poker Arena' });
+    await expect(historyDrawer).toBeVisible({ timeout: 10_000 });
+    await historyDrawer.getByRole('button', { name: /^Change History(?:\s|$)/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/change-history(?:[/?#]|$)/);
     const clubHistory = page.locator('.player-history');
-    await clubHistory.locator('summary').click();
     await expect(
       clubHistory
         .getByRole('status')
@@ -885,7 +968,8 @@ test.describe('Production Kings Club Players', () => {
         .filter({ hasText: /Recorded Changes Loaded|No Recorded Changes Match/ })
     ).toBeVisible({ timeout: 15_000 });
     await expect(clubHistory.getByRole('alert')).toHaveCount(0);
-    await clubHistory.locator('summary').click();
+    await page.getByRole('link', { name: /Back To Players/ }).click();
+    await expect(page).toHaveURL(/\/clubs\/kings-club\/members(?:[/?#]|$)/);
 
     const directory = page.getByRole('list', { name: 'Club Member Directory' });
     const firstMember = directory.getByRole('listitem').first();
@@ -1116,6 +1200,104 @@ test.describe('Production Kings Club Players', () => {
     await directoryButton(page).click();
     await expect(page).toHaveURL(/\/clubs\/kings-club\/members(?:[?#]|$)/i);
     await expect(page.getByRole('searchbox', { name: 'Search Club Members' })).toBeVisible();
+  });
+
+  /* THE READ BUDGET (2026-12-01). Every Player Management reset so far was
+     found by the owner noticing it: the roster rebuilt on every tab return
+     and on every membership change below him, the player record re-read 23
+     times in 20 seconds. This leaves the roster and a player record open side
+     by side, settled and untouched, for 190 seconds, and fails the release if
+     either page is rebuilt or reads more than Dan's 180-second rule allows
+     ("ONCE EVERY 180 SECONDS IS FINE, NOTHING SOONER"). The budgets leave room
+     for real signals (other certification accounts may change membership
+     meanwhile) and sit far below a storm. */
+  test('an idle roster and player record stay put and keep to the 180-second rule', async ({
+    page,
+  }) => {
+    test.setTimeout(330_000);
+    const probe = observeMembersPath(page);
+    await openMembers(page, probe);
+    const record = await page.context().newPage();
+    const recordProbe = observeMembersPath(record);
+    await record.goto(MEMBERS_PATH, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+    const directory = record.getByRole('list', { name: 'Club Member Directory' });
+    await expect(directory.getByRole('listitem').first()).toBeVisible({ timeout: 45_000 });
+    await directory
+      .getByRole('listitem')
+      .first()
+      .getByRole('button', { name: /^Open / })
+      .click();
+    await expect(record).toHaveURL(/\/clubs\/kings-club\/members\/[0-9a-f-]{36}(?:[/?#]|$)/i);
+    await expect(record.getByRole('heading', { name: 'Player Record', exact: true })).toBeVisible({
+      timeout: 45_000,
+    });
+    // Both settled: no read of either page still under way.
+    await page.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+    await record.waitForLoadState('networkidle', { timeout: 45_000 }).catch(() => undefined);
+
+    const count = (target: Page) => {
+      const reads = new Map<string, number>();
+      target.on('request', (request) => {
+        const name = new URL(request.url()).pathname.match(/\/rest\/v1\/(?:rpc\/)?([a-z_0-9]+)$/);
+        if (name) reads.set(name[1], (reads.get(name[1]) ?? 0) + 1);
+      });
+      return (rpc: string) => reads.get(rpc) ?? 0;
+    };
+    const rosterReads = count(page);
+    const recordReads = count(record);
+    // A rebuilt page loses this mark.
+    await page.evaluate(() => {
+      (document.querySelector('.club-members-page') as HTMLElement).dataset.idleMark = 'kept';
+    });
+    await record.evaluate(() => {
+      (document.querySelector('#mm-player-name') as HTMLElement).dataset.idleMark = 'kept';
+    });
+
+    await page.waitForTimeout(190_000);
+
+    await expect(page.locator('.club-members-page[data-idle-mark="kept"]')).toHaveCount(1);
+    await expect(record.locator('#mm-player-name[data-idle-mark="kept"]')).toHaveCount(1);
+    const roster = {
+      page: rosterReads('ca_club_members_page'),
+      summary: rosterReads('ca_club_members_summary'),
+      winLoss: rosterReads('ca_club_members_period_summary'),
+      preferences: rosterReads('user_page_preferences'),
+    };
+    const recordDetail = recordReads('ca_club_member_detail');
+    const evidence = JSON.stringify({
+      roster,
+      recordDetail,
+      rosterErrors: {
+        responseFailures: probe.responseFailures,
+        requestFailureCount: probe.requestFailureCount,
+        requestAbortCount: probe.requestAbortCount,
+        pageErrorCount: probe.pageErrorCount,
+        criticalConsoleFailures: probe.criticalConsoleFailures,
+      },
+      recordErrors: {
+        responseFailures: recordProbe.responseFailures,
+        requestFailureCount: recordProbe.requestFailureCount,
+        requestAbortCount: recordProbe.requestAbortCount,
+        pageErrorCount: recordProbe.pageErrorCount,
+        criticalConsoleFailures: recordProbe.criticalConsoleFailures,
+      },
+    });
+    expect(roster.page, evidence).toBeLessThanOrEqual(2);
+    expect(roster.summary, evidence).toBeLessThanOrEqual(2);
+    expect(roster.winLoss, evidence).toBeLessThanOrEqual(6);
+    expect(roster.preferences, evidence).toBe(0);
+    expect(recordDetail, evidence).toBeLessThanOrEqual(4);
+    expect(probe.responseFailures, evidence).toEqual([]);
+    expect(probe.requestFailureCount, evidence).toBe(0);
+    expect(probe.requestAbortCount, evidence).toBe(0);
+    expect(probe.pageErrorCount, evidence).toBe(0);
+    expect(probe.criticalConsoleErrorCount, evidence).toBe(0);
+    expect(recordProbe.responseFailures, evidence).toEqual([]);
+    expect(recordProbe.requestFailureCount, evidence).toBe(0);
+    expect(recordProbe.requestAbortCount, evidence).toBe(0);
+    expect(recordProbe.pageErrorCount, evidence).toBe(0);
+    expect(recordProbe.criticalConsoleErrorCount, evidence).toBe(0);
+    await record.close();
   });
 
   test('keeps linked Vault Help and section tabs keyboard accessible on phones', async ({

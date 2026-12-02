@@ -9,14 +9,14 @@
  * happen once, so they get the room. Layered vignette, a sweep of light
  * across the title, and a rule that draws itself under the text.
  *
- * INK (2026-09-13, #ClubArenaConsole): this is felt cinematics, not a card,
- * so it is not framed on the console - but every colour on it is a
- * smarter.poker schema colour. The accent per beat is set in the component
- * (brass, gold, lit blue, house green, accent red); the blacks here are the
- * console's own bevel black #050607, the type is silver #e4e7ec and white
- * #f4f7fb, and the final-table rules are brass #d6ad52 at reduced alpha over
- * black, the same technique the console's engraved rules use. No slate, no
- * amber, no cream-on-amber. Reduced motion collapses the motion below and
+ * INK (2026-09-13, re-inked #SmarterDesign 2026-11-28): this is felt
+ * cinematics, not a card, so it is not framed on the console - but every
+ * colour on it is a #SmarterDesign table colour. The accent per beat is set in
+ * the component (ice, strongest ice, lit blue, and green or red only for a real
+ * win or knockout); the blacks here are the console's own bevel black #050607,
+ * the type is silver #e4e7ec and white #f4f7fb, and the final-table rules are
+ * ice at reduced alpha over black, the same technique the console's engraved
+ * rules use. No brass, no gold, no amber. Reduced motion collapses the motion below and
  * never the meaning: the subtitle and the rule land fully drawn.
  */
 
@@ -64,7 +64,7 @@
   font-size: clamp(1.65rem, 6vw, 2.5rem);
   font-weight: 900;
   color: #f4f7fb;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.16em;
   margin-bottom: 0.45rem;
   background: linear-gradient(100deg, var(--accent-color) 0%, #f4f7fb 42%, var(--accent-color) 78%);
@@ -102,13 +102,13 @@
 
 .tournamentAnnouncement.finalTableAnnouncement {
   background:
-    linear-gradient(90deg, transparent, rgb(214 173 82 / 12%), transparent),
+    linear-gradient(90deg, transparent, rgb(134 218 255 / 12%), transparent),
     radial-gradient(ellipse at center, rgb(5 6 7 / 90%), rgb(5 6 7 / 46%) 54%, transparent 76%);
   backdrop-filter: blur(7px) saturate(105%);
 }
 .finalTableAnnouncement .announcementContent {
   padding: 1.1rem 1.4rem 1.25rem;
-  border-block: 1px solid rgb(214 173 82 / 42%);
+  border-block: 1px solid rgb(134 218 255 / 42%);
   background: linear-gradient(90deg, transparent, rgb(5 6 7 / 72%), transparent);
 }
 .finalTableAnnouncement .announcementIcon {
@@ -116,9 +116,9 @@
   place-items: center;
   width: 3.2rem;
   height: 3.2rem;
-  border: 1px solid rgb(214 173 82 / 64%);
+  border: 1px solid rgb(134 218 255 / 64%);
   border-radius: 50%;
-  color: #ffd700;
+  color: var(--sd-ice);
   background: #050607;
   font:
     800 0.9rem/1 'Roboto Condensed',
@@ -271,4 +271,85 @@
   .announcementTitle::after {
     width: 78%;
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #SMARTERDESIGN (Dan 2026-11-27): the announcements in the arena workspace
+   language. The cinematic beat sits on one thin chrome case over ink navy,
+   the level-change banner on a chrome row instead of a capsule; titles are
+   live Rajdhani, subtitles silver. The accents are ice blue at their source
+   in the component (yellow is not an approved colour); green and red beats
+   keep their meaning. Every entrance, sweep, float and rule animation above still
+   plays - nothing here sets `animation`.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.tournamentAnnouncement.tournamentAnnouncement:not(.compact) .announcementContent {
+  isolation: isolate;
+  box-sizing: border-box;
+  width: min(92vw, 440px);
+  padding: 22px 20px 20px;
+  border: 0;
+  background:
+    radial-gradient(ellipse at 90% -40%, #1e3853, transparent 63%),
+    linear-gradient(145deg, #091727, #030b14 74%);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 60%);
+}
+.tournamentAnnouncement.tournamentAnnouncement:not(.compact) .announcementContent::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  box-sizing: border-box;
+  border-style: solid;
+  border-width: 19px;
+  border-color: transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-case.webp') 41 / 19px
+    stretch;
+}
+.tournamentAnnouncement.tournamentAnnouncement .announcementTitle {
+  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.tournamentAnnouncement.tournamentAnnouncement .announcementSubtitle {
+  color: var(--sd-silver);
+}
+.tournamentAnnouncement.tournamentAnnouncement.finalTableAnnouncement {
+  background: radial-gradient(
+    ellipse at center,
+    rgb(3 11 20 / 90%),
+    rgb(3 11 20 / 46%) 54%,
+    transparent 76%
+  );
+}
+.tournamentAnnouncement.finalTableAnnouncement .announcementIcon {
+  border: 0;
+  background: conic-gradient(
+    from 25deg,
+    #6d94b1,
+    #d8e7f3 12%,
+    #3c5369 23%,
+    #0d263b 35%,
+    #a6c8e0 50%,
+    #465d72 64%,
+    #f4f9ff 78%,
+    #234968 90%,
+    #6d94b1
+  );
+  box-shadow:
+    0 0 0 3px #06101b inset,
+    0 2px 9px #01060fbb;
+  color: var(--sd-white);
+}
+.tournamentAnnouncement.tournamentAnnouncement.compact .announcementContent {
+  border: 4px solid transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-row.webp') 13 / 6px
+    stretch;
+  border-radius: 0;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+}
+.tournamentAnnouncement.tournamentAnnouncement.compact .announcementIcon {
+  background: #06101b;
+  border-color: rgb(134 218 255 / 45%);
 }

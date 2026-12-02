@@ -1,6 +1,15 @@
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { rosterCardPitchFor } from '../lib/rosterCardPitch';
 import {
   Link,
   useLocation,
@@ -9,9 +18,10 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { sizedStorageUrl, generateAvatarSvg } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, generateAvatarSvg } from '../utils/avatarGenerator';
 import { useAuthUser } from '../hooks/useAuthUser';
-import { useDebounce } from '../hooks/useDebounce';
+import { useCommittedRosterSearch } from '../hooks/useCommittedRosterSearch';
+import { createRosterRefreshFloor } from '../lib/rosterRefreshFloor';
 import {
   useLiveStates,
   orderByActivity,
@@ -41,22 +51,13 @@ import type { TutorialStep } from '../components/help/PageHelp';
 import MemberTransactionHistory from '../components/club/MemberTransactionHistory';
 import RoleBadge, { roleColor } from '../components/club/RoleBadge';
 import RosterConnectionStatus from '../components/club/RosterConnectionStatus';
-import PlayerChangeHistory from '../components/club/PlayerChangeHistory';
-import { exportToCSV } from '../lib/export';
 import { ClubNotFoundError, resolveClubUUIDStrict } from '../utils/strictClubIdResolver';
 import { reportError } from '../utils/errorReporter';
-import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { type RosterConnectionState } from '../utils/rosterReadReliability';
 import { countFigure, feeFigure, formatWalletChips, winLossChips } from '../utils/format';
 import { useRosterWinLoss } from '../hooks/useRosterWinLoss';
 import { titleCase } from '../utils/titleCase';
-import {
-  MAX_ROSTER_SELECTION,
-  loadedRosterSelection,
-  selectLoadedRoster,
-  allLoadedSelected,
-} from '../utils/rosterSelection';
-import { AGENT_ROLES, roleLabel } from '../types/clubRoles';
+import { AGENT_ROLES, clubLevel, normaliseRole, roleLabel } from '../types/clubRoles';
 import ClubRosterService, {
   type RosterCursor,
   type RosterFilter,
@@ -70,7 +71,6 @@ import { purgeRosterCache, readRosterCache, writeRosterCache } from '../lib/rost
 import { RosterSummaryCoordinator, settleRosterReadsIndependently } from '../lib/rosterLoadPolicy';
 import {
   DEFAULT_ROSTER_SORT,
-  ROSTER_ROW_HEIGHT,
   defaultRosterWorkspace,
   loadRosterWorkspace,
   writeRosterWorkspace,
@@ -82,6 +82,24 @@ import {
   type RosterWorkspace,
 } from '../lib/rosterWorkspace';
 import './ClubMembersPage.css';
+
+/** Largest CSS size a player card portrait is drawn at (ArenaWorkspace.css
+ *  `--member-portrait`, clamp(64px, 12vw, 92px)); the avatar is fetched at 2x. */
+const MEMBER_PORTRAIT_PX = 92;
+
+function subscribeViewportWidth(onChange: () => void): () => void {
+  window.addEventListener('resize', onChange);
+  return () => window.removeEventListener('resize', onChange);
+}
+
+/** The card pitch for the current viewport, re-read when the width changes. */
+function useRosterCardPitch(): number {
+  return useSyncExternalStore(
+    subscribeViewportWidth,
+    () => rosterCardPitchFor(window.innerWidth),
+    () => rosterCardPitchFor(Number.NaN)
+  );
+}
 
 /* The page's tour. The controls that matter here are a toggle, a search, a
    filter and a list, none of them a section heading, so the generic tour
@@ -115,6 +133,13 @@ const SIMPLE_TOUR: TutorialStep[] = [
   ...SHARED_TOUR_TAIL,
 ];
 const PAGE_SIZE = 80;
+/* THE FIRST READ TAKES THE SERVER'S WHOLE PAGE (2026-12-01). ca_club_members_page
+   returns at most 200 rows (`least(p_limit, 200)`). Reading 80 left a 175-player
+   club like KINGS CLUB at "80 Loaded Of 175" until the operator scrolled, at
+   the cost of two more reads. A club of up to 200 players now arrives whole
+   in one read; Load More still adds PAGE_SIZE rows at a time beyond that, and
+   a refresh re-reads its loaded window in the same large pages. */
+const FIRST_PAGE_SIZE = 200;
 
 const FILTER_LABEL: Record<RosterFilter, string> = {
   all: 'All Players',
@@ -180,19 +205,17 @@ type OptionalColumn = RosterColumn;
 // query changes still read immediately.
 export const liveRosterRefreshPolicy = { minIntervalMs: 180_000 };
 const LIVE_REFRESH_DEBOUNCE_MS = 1200;
+/* A channel rejoin is routine: every tab return revives the realtime socket
+   and each channel errors and rejoins within a second or two. Announcing it
+   put a banner above the list and took it away again on every return (Dan
+   2026-11-29, "KEEPS RESETTING"). An interruption is said once it has lasted
+   this long while the page is on screen; until then the roster on screen is
+   simply the last verified one, which it always is. */
+export const REALTIME_INTERRUPTION_NOTICE_MS = 10_000;
+/** The roster rows are never selectable here; one stable handler keeps memo(MemberRow) whole. */
+const NO_SELECTION = () => {};
 type SummaryFreshness = 'loading' | 'fresh' | 'stale' | 'failed';
 type RosterLoadOptions = { forceSummary?: boolean; preserveWindow?: boolean };
-type ExportOperation = {
-  owner: object;
-  state: 'preparing' | 'success' | 'empty' | 'error';
-  filter: RosterFilter;
-  sort: RosterSort;
-  selectedCount: number;
-  searchApplied: boolean;
-  auditId?: string;
-  rowCount?: number;
-  message?: string;
-};
 
 const DEFAULT_SUMMARY: RosterSummary = {
   viewer_role: 'player',
@@ -285,8 +308,9 @@ export default function ClubMembersPage() {
   const [filteredTotal, setFilteredTotal] = useState(0);
   const [filter, setFilter] = useState<RosterFilter>(() => readFilter(searchParams.get('view')));
   const [sortKey, setSortKey] = useState<RosterSort>(() => readSort(searchParams.get('sort')));
-  // Daily figures and exact wallet balances can occupy several lines on phones.
-  const rowHeight = ROSTER_ROW_HEIGHT + 64;
+  // The card pitch follows the viewport so no card is cut off at the bottom
+  // on a phone and none carries an empty band on a wide screen.
+  const rowHeight = useRosterCardPitch();
   const [winLossPeriod, setWinLossPeriod] = usePlayerPreference<WinLossPeriod>(
     'roster:winLossPeriod',
     'week',
@@ -296,9 +320,6 @@ export default function ClubMembersPage() {
   const [columns, setColumns] = useState<Set<OptionalColumn>>(
     () => new Set(defaultRosterWorkspace().columns)
   );
-  const [selectedIds, setSelected] = useState<Set<string>>(new Set());
-  const selectionQuery = JSON.stringify([routeClub, user?.id, searchQuery, filter, sortKey]);
-  const selectionQueryRef = useRef(selectionQuery);
   const loadedMemberIds = useMemo(() => members.map((row) => row.user_id), [members]);
   /* ACTIVE NOW MOVES AS IT HAPPENS (Dan, 2026-11-12). The seat answer and the
      presence door are watched once a minute (never a roster re-read, which
@@ -314,23 +335,9 @@ export default function ClubMembersPage() {
     [members, liveSeats, presence, sortKey, searchQuery]
   );
   const liveStates = useLiveStates(members, liveSeats, presence);
-  const selectionQueryCurrent = selectionQueryRef.current === selectionQuery;
-  const selected = useMemo(
-    () =>
-      selectionQueryCurrent
-        ? loadedRosterSelection(selectedIds, loadedMemberIds)
-        : new Set<string>(),
-    [selectionQueryCurrent, selectedIds, loadedMemberIds]
-  );
-  const loadedSelected = useMemo(
-    () => allLoadedSelected(selected, loadedMemberIds),
-    [selected, loadedMemberIds]
-  );
-  const [exportOperation, setExportOperation] = useState<ExportOperation | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [loadSlow, setLoadSlow] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [notFound, setNotFound] = useState(false);
@@ -346,6 +353,8 @@ export default function ClubMembersPage() {
   const [recordRevision, setRecordRevision] = useState(0);
   const [recordRetry, setRecordRetry] = useState(0);
   const recordDegradedRef = useRef(false);
+  const [recordDegraded, setRecordDegraded] = useState(false);
+  const [interruptionNoticed, setInterruptionNoticed] = useState(false);
   const [recordConnecting, setRecordConnecting] = useState(true);
   const recordBindingRef = useRef({ scope: '', generation: 0 });
   const recordScope = `${routeClub}:${user?.id}:${recordRetry}`;
@@ -369,16 +378,26 @@ export default function ClubMembersPage() {
   const [resolutionAttempt, setResolutionAttempt] = useState(0);
 
   const [hydratedSearch, setHydratedSearch] = useState<string | null>('');
-  const pendingSearch = useDebounce(searchQuery, 260);
-  // Hydration is already validated and committed. Only typed edits owe a debounce.
-  const debouncedSearch = searchQuery === hydratedSearch ? searchQuery : pendingSearch;
-  const searchSettlingRef = useRef(false);
-  searchSettlingRef.current = searchQuery !== debouncedSearch;
+  // Typed, committed and server forms of the search: src/hooks/useCommittedRosterSearch.ts.
+  const {
+    debouncedSearch,
+    querySearch,
+    settlingRef: searchSettlingRef,
+  } = useCommittedRosterSearch(searchQuery, hydratedSearch);
+  /* A first-page read that was declined because the search was settling.
+     Changing the filter, the tab or the sort mid-typing declines the read;
+     deleting the typed text inside the debounce leaves the committed search
+     unchanged, so nothing rebuilt the loader and the new filter was never
+     read: old rows under the new label, "Not Yet Verified" for good
+     (2026-12-01). */
+  const settlingDeclinedReadRef = useRef(false);
+  // Group By Role off returns to the sort it replaced, not to Name (A To Z):
+  // the default became Active Now on 2026-11-12.
+  const sortBeforeGroupingRef = useRef<RosterSort | null>(null);
   const forceNextSummaryRef = useRef(false);
   const requestEpochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const activePageReadRef = useRef<AbortController | null>(null);
-  const exportAbortRef = useRef<AbortController | null>(null);
   const exportScopeKey = `${routeClub}:${user?.id ?? ''}`;
   const exportScopeRef = useRef({ key: exportScopeKey });
   // Rotate during render: an old answer cannot land between a scope change
@@ -400,12 +419,15 @@ export default function ClubMembersPage() {
     sourceQuery: string;
     targetQuery: string;
   } | null>(null);
-  const currentWorkspace: RosterWorkspace = {
-    search: searchQuery.slice(0, 120),
-    filter,
-    sort: sortKey,
-    columns: [...columns],
-  };
+  const currentWorkspace = useMemo<RosterWorkspace>(
+    () => ({
+      search: searchQuery.slice(0, 120),
+      filter,
+      sort: sortKey,
+      columns: [...columns],
+    }),
+    [columns, filter, searchQuery, sortKey]
+  );
   const moreAbortRef = useRef<AbortController | null>(null);
   const moreRef = useRef(false);
   const membersRef = useRef<RosterMember[]>([]);
@@ -413,20 +435,38 @@ export default function ClubMembersPage() {
   const summaryAvailableRef = useRef(false);
   const summaryAbortRef = useRef<AbortController | null>(null);
   const summaryCoordinatorRef = useRef(new RosterSummaryCoordinator<RosterSummary | null>());
-  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastRosterReadStartedAtRef = useRef(0);
+  // What a due automatic re-read does (set below, once the loader exists).
+  const refreshDueRef = useRef<() => void>(() => {});
+  // WHEN an automatic re-read may run: src/lib/rosterRefreshFloor.ts.
+  const [refreshFloor] = useState(() =>
+    createRosterRefreshFloor({
+      policy: liveRosterRefreshPolicy,
+      settleMs: LIVE_REFRESH_DEBOUNCE_MS,
+      onDue: () => refreshDueRef.current(),
+    })
+  );
   const realtimeConnectionRef = useRef<'connecting' | 'live' | 'degraded'>('connecting');
   const latestLoadRef = useRef<(options?: RosterLoadOptions) => Promise<void>>(
     async () => undefined
   );
+  // A read the browser's offline event cut short. Only that read is owed again
+  // the moment the network returns; every other return waits for the floor.
+  const offlineInterruptedReadRef = useRef(false);
 
+  // Balances do not depend on the query. Keyed on the typed text, every
+  // keystroke cancelled the pending wallet reads and dropped the live patches
+  // a page read in flight needed (2026-12-01).
   const wallets = useRosterWalletUpdates(
-    `${routeClub}:${user?.id ?? ''}:${searchQuery}:${filter}:${sortKey}`,
+    `${routeClub}:${user?.id ?? ''}`,
     resolvedClubId,
     membersRef,
     setMembers,
     () => setDataFreshness('stale')
   );
+  // The hook hands back a new object each render; the loaders read the
+  // current one through this ref so their own dependencies stay stable.
+  const walletsRef = useRef(wallets);
+  walletsRef.current = wallets;
 
   const pendingOwnUrl = pendingOwnUrlRef.current;
   const awaitingOwnUrl =
@@ -507,16 +547,11 @@ export default function ClubMembersPage() {
       lastWrittenUrlRef.current?.query === searchParams.toString();
     const explicitFilter = !inheritedUrl && searchParams.has('view');
     const explicitSort = !inheritedUrl && searchParams.has('sort');
-    exportAbortRef.current?.abort();
-    exportAbortRef.current = null;
-    setIsExporting(false);
-    setExportOperation(null);
     abortRef.current?.abort();
     moreAbortRef.current?.abort();
     summaryAbortRef.current?.abort();
     summaryAbortRef.current = null;
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    refreshTimerRef.current = null;
+    refreshFloor.cancel();
     requestEpochRef.current += 1;
     setHistoryOpen(false);
     setResolvedClubId(null);
@@ -530,7 +565,6 @@ export default function ClubMembersPage() {
     setSummary(DEFAULT_SUMMARY);
     setSummaryAvailable(false);
     setSummaryFreshness('loading');
-    setSelected(new Set());
     setCursor(null);
     setHasMore(false);
     setFilteredTotal(0);
@@ -542,6 +576,11 @@ export default function ClubMembersPage() {
     setLastSuccessfulSyncAt(null);
     realtimeConnectionRef.current = 'connecting';
     setRealtimeConnection('connecting');
+    recordDegradedRef.current = false;
+    setRecordDegraded(false);
+    setRecordConnecting(false);
+    walletChannelDegradedRef.current = false;
+    offlineInterruptedReadRef.current = false;
     failedRealtimeFeedsRef.current.clear();
     liveRealtimeFeedsRef.current.clear();
 
@@ -582,7 +621,9 @@ export default function ClubMembersPage() {
             !workspace.search
           ) {
             const cached = readRosterCache(user.id, id);
-            if (cached) {
+            // Saved under Active Now or Group By Role: painted only under the
+            // same order, never another (2026-12-01).
+            if (cached && cached.sort === workspace.sort) {
               membersRef.current = cached.rows;
               setMembers(cached.rows);
               directoryAvailableRef.current = true;
@@ -593,7 +634,9 @@ export default function ClubMembersPage() {
               setSummaryFreshness('stale');
               setFilteredTotal(cached.summary.counts.total);
               setLastSuccessfulSyncAt(cached.cachedAt);
-              setDataFreshness('stale');
+              // The rows stay 'loading' (set above): the first read starts at
+              // once and nothing has failed. 'stale' here painted "Live Sync
+              // Failed" for a frame on every return to the page.
             }
           }
         }
@@ -619,36 +662,73 @@ export default function ClubMembersPage() {
 
   useEffect(() => {
     if (!resolvedClubId || !user?.id || workspaceScope !== exportScopeKey) return;
+    // Each save is an account write (fn_save_page_preferences). A typed search
+    // is saved once it settles, as the same debounced value the roster reads,
+    // never once per keystroke. Filter, sort and columns still save at once,
+    // and opening a player saves the visible search as it stands.
     writeRosterWorkspace(user.id, resolvedClubId, {
-      search: searchQuery.slice(0, 120),
+      search: debouncedSearch.slice(0, 120),
       filter,
       sort: sortKey,
       columns: [...columns],
     });
   }, [
     columns,
+    debouncedSearch,
     exportScopeKey,
     filter,
     resolvedClubId,
-    searchQuery,
     sortKey,
     user?.id,
     workspaceScope,
   ]);
 
+  /* EVERY AUTOMATIC RE-READ GOES THROUGH HERE (Dan 2026-10-25, "ONCE EVERY
+     180 SECONDS IS FINE, NOTHING SOONER"). Live signals, channel rejoins, a
+     network return, focus and tab return all ask for the read here and are
+     coalesced onto one timer that waits out the floor since the last read
+     began. A hidden tab reads nothing: the next tab return asks again, and
+     the floor has passed by then, so the owed read lands moments later. */
+  const scheduleStructuralRefresh = useCallback(() => {
+    if (!resolvedClubId) return;
+    refreshFloor.request();
+  }, [refreshFloor, resolvedClubId]);
+  // The floor says WHEN; this says WHAT. The pending query owns its next read:
+  // starting the old search here would be aborted as soon as its debounce
+  // commits, so the structural summary invalidation is carried into that same
+  // new query instead.
+  refreshDueRef.current = () => {
+    if (searchSettlingRef.current || activePageReadRef.current || moreRef.current) {
+      forceNextSummaryRef.current = true;
+      return;
+    }
+    void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
+  };
+
   const loadFirstPage = useCallback(
     async (options: RosterLoadOptions = {}) => {
-      if (!resolvedClubId || workspaceScope !== exportScopeKey || searchSettlingRef.current) return;
+      if (!resolvedClubId || workspaceScope !== exportScopeKey) return;
+      if (searchSettlingRef.current) {
+        // The settled search reads it, or the effect below does when the
+        // search reverts without a new committed value (2026-12-01).
+        settlingDeclinedReadRef.current = true;
+        return;
+      }
+      settlingDeclinedReadRef.current = false;
       const forceSummary = options.forceSummary === true || forceNextSummaryRef.current;
       const preserveWindow = options.preserveWindow === true;
       const retainedRows = preserveWindow
-        ? Math.max(PAGE_SIZE, membersRef.current.length)
-        : PAGE_SIZE;
+        ? Math.max(FIRST_PAGE_SIZE, membersRef.current.length)
+        : FIRST_PAGE_SIZE;
       const scope = exportScopeRef.current;
       forceNextSummaryRef.current = false;
       const epoch = ++requestEpochRef.current;
-      lastRosterReadStartedAtRef.current = Date.now();
-      recheckClubLiveSeats(resolvedClubId);
+      refreshFloor.readStarted();
+      // A re-read of the same window asks who is seated again, so the strip
+      // and the rows agree. A first read or a new query does not: the seat
+      // watch asks once when it starts and once a minute after, and asking
+      // here too sent the same read twice on every cached open.
+      if (preserveWindow) recheckClubLiveSeats(resolvedClubId);
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -657,7 +737,6 @@ export default function ClubMembersPage() {
       setLoading(true);
       setLoadError(false);
       setLoadSlow(false);
-      if (!preserveWindow) setSelected(new Set());
       setDataFreshness('loading');
       if (!summaryAvailableRef.current) setSummaryFreshness('loading');
 
@@ -679,13 +758,13 @@ export default function ClubMembersPage() {
         },
         { force: forceSummary }
       );
-      const walletRevision = wallets.snapshot();
+      const walletRevision = walletsRef.current.snapshot();
       const pageRequest = (async () => {
         let page = await ClubRosterService.getRosterPage(resolvedClubId, {
-          search: debouncedSearch,
+          search: querySearch,
           filter,
           sort: sortKey,
-          limit: PAGE_SIZE,
+          limit: FIRST_PAGE_SIZE,
           signal: controller.signal,
         });
         const items = [...page.items];
@@ -695,10 +774,10 @@ export default function ClubMembersPage() {
         while (isCurrent() && items.length < retainedRows && page.has_more && page.next_cursor) {
           const cursor = page.next_cursor;
           const next = await ClubRosterService.getRosterPage(resolvedClubId, {
-            search: debouncedSearch,
+            search: querySearch,
             filter,
             sort: sortKey,
-            limit: PAGE_SIZE,
+            limit: FIRST_PAGE_SIZE,
             cursor,
             signal: controller.signal,
           });
@@ -727,15 +806,6 @@ export default function ClubMembersPage() {
         page: pageRequest,
         onSummary: (nextSummary) => {
           if (!isCurrent()) return;
-          // A confirmed denial retires the pending receipt, even when the
-          // account and club have not changed. An unreadable summary does not.
-          if (!nextSummary?.capabilities.can_export) {
-            exportAbortRef.current?.abort();
-            exportAbortRef.current = null;
-            setIsExporting(false);
-            setExportOperation(null);
-            setSelected(new Set());
-          }
           if (!nextSummary) {
             controller.abort();
             requestEpochRef.current += 1;
@@ -769,17 +839,11 @@ export default function ClubMembersPage() {
         },
         onPage: (page) => {
           if (!isCurrent()) return;
-          setLoadedQuery({ search: debouncedSearch, filter, sort: sortKey, columns: [] });
-          const nextRows = wallets.reconcile(page.items, walletRevision);
+          setLoadedQuery({ search: querySearch, filter, sort: sortKey, columns: [] });
+          const nextRows = walletsRef.current.reconcile(page.items, walletRevision);
           membersRef.current = nextRows;
           setMembers(nextRows);
           setRecordRevision((revision) => revision + 1);
-          if (preserveWindow) {
-            const eligible = new Set(
-              nextRows.filter((row) => row.can_view_financials).map((row) => row.user_id)
-            );
-            setSelected((current) => new Set([...current].filter((id) => eligible.has(id))));
-          }
           directoryAvailableRef.current = true;
           setDirectoryAvailable(true);
           setCursor(page.next_cursor);
@@ -821,14 +885,16 @@ export default function ClubMembersPage() {
         summaryResult.value &&
         pageResult.status === 'fulfilled' &&
         user?.id &&
-        !debouncedSearch &&
+        !querySearch &&
         filter === 'all' &&
         (sortKey === DEFAULT_ROSTER_SORT || sortKey === 'hierarchy')
       ) {
-        writeRosterCache(user.id, resolvedClubId, membersRef.current, summaryResult.value);
+        writeRosterCache(user.id, resolvedClubId, membersRef.current, summaryResult.value, sortKey);
       }
       // A structural event may arrive after this read started. Preserve its
-      // invalidation, but let the healthy page publish before reading again.
+      // invalidation, but let the healthy page publish first, and read again
+      // only once the floor since THIS read has passed: re-reading the moment
+      // it answered was two full reads back to back.
       // Query changes already consume the same flag in their own first read.
       if (
         isCurrent() &&
@@ -836,60 +902,26 @@ export default function ClubMembersPage() {
         forceNextSummaryRef.current &&
         !searchSettlingRef.current
       ) {
-        void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
+        scheduleStructuralRefresh();
       }
     },
-    [debouncedSearch, exportScopeKey, filter, resolvedClubId, sortKey, user?.id, workspaceScope]
+    [
+      querySearch,
+      refreshFloor,
+      searchSettlingRef,
+      exportScopeKey,
+      filter,
+      resolvedClubId,
+      scheduleStructuralRefresh,
+      sortKey,
+      user?.id,
+      workspaceScope,
+    ]
   );
 
   useEffect(() => {
     latestLoadRef.current = loadFirstPage;
   }, [loadFirstPage]);
-
-  useEffect(() => {
-    const handleOffline = () => {
-      setBrowserOnline(false);
-      realtimeConnectionRef.current = 'degraded';
-      setRealtimeConnection('degraded');
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-      refreshTimerRef.current = null;
-      abortRef.current?.abort();
-      moreAbortRef.current?.abort();
-      summaryAbortRef.current?.abort();
-      summaryAbortRef.current = null;
-      // An aborted request deliberately fails the isCurrent() guard, so its
-      // own finally block cannot clear these flags. Clear them at the event
-      // that owns the abort or the directory can remain aria-busy forever.
-      setLoadError(!directoryAvailableRef.current);
-      setLoading(false);
-      setIsRefreshing(false);
-      setLoadSlow(false);
-      setSummaryFreshness(summaryAvailableRef.current ? 'stale' : 'failed');
-      setDataFreshness(directoryAvailableRef.current ? 'stale' : 'failed');
-    };
-    const handleOnline = () => {
-      setBrowserOnline(true);
-      realtimeConnectionRef.current = 'connecting';
-      setRealtimeConnection('connecting');
-      setRecordRetry((retry) => retry + 1);
-      setRealtimeRetries((retry) => ({
-        members: retry.members + 1,
-        wallet: retry.wallet + 1,
-        audit: retry.audit + 1,
-      }));
-      if (activePageReadRef.current && !activePageReadRef.current.signal.aborted) {
-        forceNextSummaryRef.current = true;
-      } else {
-        void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
-      }
-    };
-    window.addEventListener('offline', handleOffline);
-    window.addEventListener('online', handleOnline);
-    return () => {
-      window.removeEventListener('offline', handleOffline);
-      window.removeEventListener('online', handleOnline);
-    };
-  }, []);
 
   useEffect(() => {
     if (!resolvedClubId) return;
@@ -898,17 +930,23 @@ export default function ClubMembersPage() {
   }, [loadFirstPage, resolvedClubId]);
 
   useEffect(() => {
+    if (searchQuery !== debouncedSearch || !settlingDeclinedReadRef.current) return;
+    void latestLoadRef.current();
+  }, [debouncedSearch, searchQuery]);
+
+  useEffect(() => {
     // Reverting to the already committed query can cancel the debounce without
     // changing loadFirstPage. That still owes the deferred structural read.
+    // It is the floored read that found the search settling, so it waits on
+    // the same timer; the flag stays set for the read that consumes it.
     if (
       searchQuery !== debouncedSearch ||
       !forceNextSummaryRef.current ||
       activePageReadRef.current
     )
       return;
-    forceNextSummaryRef.current = false;
-    void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
-  }, [debouncedSearch, searchQuery]);
+    scheduleStructuralRefresh();
+  }, [debouncedSearch, scheduleStructuralRefresh, searchQuery]);
 
   useEffect(() => {
     if (!loading || members.length > 0) {
@@ -925,7 +963,7 @@ export default function ClubMembersPage() {
     if (!resolvedClubId || searchSettlingRef.current) return;
     setIsRefreshing(true);
     await latestLoadRef.current({ forceSummary: true, preserveWindow: true });
-  }, [resolvedClubId]);
+  }, [resolvedClubId, searchSettlingRef]);
 
   const retryLiveSync = useCallback(() => {
     if (recordDegradedRef.current) setRecordRetry((retry) => retry + 1);
@@ -949,26 +987,6 @@ export default function ClubMembersPage() {
     setResolutionAttempt((current) => current + 1);
   }, [refresh, resolvedClubId]);
 
-  const scheduleStructuralRefresh = useCallback(() => {
-    if (!resolvedClubId || refreshTimerRef.current) return;
-    const sinceLastRead = Date.now() - lastRosterReadStartedAtRef.current;
-    const delay = Math.max(
-      LIVE_REFRESH_DEBOUNCE_MS,
-      liveRosterRefreshPolicy.minIntervalMs - sinceLastRead
-    );
-    refreshTimerRef.current = setTimeout(() => {
-      refreshTimerRef.current = null;
-      // The pending query owns its next read. Starting the old search here
-      // would be aborted as soon as its debounce commits. Carry the structural
-      // summary invalidation into that same new query instead.
-      if (searchSettlingRef.current || activePageReadRef.current || moreRef.current) {
-        forceNextSummaryRef.current = true;
-        return;
-      }
-      void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
-    }, delay);
-  }, [resolvedClubId]);
-
   useMasterBusBroadcastChannel({
     channelName: resolvedClubId ? `club-roster:${resolvedClubId}` : null,
     restartKey: recordBindingRef.current.generation,
@@ -983,15 +1001,25 @@ export default function ClubMembersPage() {
       if (status !== 'SUBSCRIBED') return;
       setRecordConnecting(false);
       recordDegradedRef.current = false;
+      setRecordDegraded(false);
       scheduleStructuralRefresh();
     },
     onSubscriptionError: () => {
       setRecordConnecting(false);
       recordDegradedRef.current = true;
-      setDataFreshness('stale');
+      // The CHANNEL is interrupted, not the roster: the rows on screen are the
+      // last verified read, as they always are. This used to mark the data
+      // stale, which only the next page read (180 seconds away) could clear,
+      // so every tab return put "Live Sync Failed" above the list.
+      setRecordDegraded(true);
     },
   });
 
+  /* Focus and tab return ask for the floored re-read. There is no day
+     boundary timer: the roster page holds no day-bounded figure, and the
+     Today / This Week / This Month figures are rotated at 12 AM America/Chicago
+     by useRosterWinLoss (useChicagoStatsDay). The UTC midnight timer that
+     used to sit here re-read the whole window at 6 PM Chicago every day. */
   useEffect(() => {
     if (!resolvedClubId) return;
     const visible = () => {
@@ -999,34 +1027,20 @@ export default function ClubMembersPage() {
     };
     window.addEventListener('focus', visible);
     document.addEventListener('visibilitychange', visible);
-    let timer: ReturnType<typeof setTimeout>;
-    const boundary = () => {
-      const now = new Date();
-      timer = setTimeout(
-        () => {
-          scheduleStructuralRefresh();
-          boundary();
-        },
-        Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime() + 25
-      );
-    };
-    boundary();
     return () => {
       window.removeEventListener('focus', visible);
       document.removeEventListener('visibilitychange', visible);
-      clearTimeout(timer);
     };
   }, [resolvedClubId, scheduleStructuralRefresh]);
 
   useEffect(
     () => () => {
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      refreshFloor.cancel();
       abortRef.current?.abort();
       moreAbortRef.current?.abort();
       summaryAbortRef.current?.abort();
-      exportAbortRef.current?.abort();
     },
-    []
+    [refreshFloor]
   );
 
   const auditEnabled =
@@ -1081,10 +1095,90 @@ export default function ClubMembersPage() {
     publishRealtimeAggregate();
   }, [resolvedClubId, user?.id, auditEnabled, realtimeRetries, publishRealtimeAggregate]);
 
+  useEffect(() => {
+    const handleOffline = () => {
+      setBrowserOnline(false);
+      // Whatever read this abort cuts short is owed again on the way back.
+      const pageCutShort = !!activePageReadRef.current && !activePageReadRef.current.signal.aborted;
+      const summaryCutShort = !!summaryAbortRef.current;
+      if (pageCutShort || summaryCutShort) offlineInterruptedReadRef.current = true;
+      realtimeConnectionRef.current = 'degraded';
+      setRealtimeConnection('degraded');
+      refreshFloor.cancel();
+      abortRef.current?.abort();
+      moreAbortRef.current?.abort();
+      summaryAbortRef.current?.abort();
+      summaryAbortRef.current = null;
+      // An aborted request deliberately fails the isCurrent() guard, so its
+      // own finally block cannot clear these flags. Clear them at the event
+      // that owns the abort or the directory can remain aria-busy forever.
+      setLoadError(!directoryAvailableRef.current);
+      setLoading(false);
+      setIsRefreshing(false);
+      setLoadSlow(false);
+      // Only a read this cut short leaves figures unverified. Rows and totals
+      // already verified stay verified while the network is away ("Connection
+      // Lost" says so); marking them stale here kept "Live Sync Failed" above
+      // the list for up to 180 seconds after the network came back.
+      if (summaryCutShort || !summaryAvailableRef.current)
+        setSummaryFreshness(summaryAvailableRef.current ? 'stale' : 'failed');
+      if (pageCutShort || !directoryAvailableRef.current)
+        setDataFreshness(directoryAvailableRef.current ? 'stale' : 'failed');
+    };
+    const handleOnline = () => {
+      setBrowserOnline(true);
+      /* Rebuild only the feeds that reported a failure, exactly as Retry Live
+         Sync does; a healthy channel keeps its owner. Bumping every feed here
+         tore down live channels on every network blip and set the whole
+         roster reconnecting. The aggregate the offline event forced to
+         degraded is recomputed from the feeds themselves. */
+      if (recordDegradedRef.current) setRecordRetry((retry) => retry + 1);
+      const failed = [...failedRealtimeFeedsRef.current];
+      if (failed.length) {
+        setRealtimeRetries((current) => {
+          const next = { ...current };
+          for (const feed of failed) next[feed]++;
+          return next;
+        });
+      }
+      publishRealtimeAggregate();
+      const interrupted = offlineInterruptedReadRef.current;
+      offlineInterruptedReadRef.current = false;
+      // A read already under way is the re-read.
+      if (activePageReadRef.current && !activePageReadRef.current.signal.aborted) return;
+      // A hidden tab reads nothing: preserve the interrupted flag so the next
+      // visible return picks it up without firing background RPCs.
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        if (interrupted) offlineInterruptedReadRef.current = true;
+        return;
+      }
+      // Read at once only what the network loss cost: a read it cut short, or
+      // a directory that was never verified. A healthy page on screen waits
+      // for the floor like every other background signal.
+      if (interrupted || !directoryAvailableRef.current) {
+        void latestLoadRef.current({ forceSummary: true, preserveWindow: true });
+      } else {
+        scheduleStructuralRefresh();
+      }
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [publishRealtimeAggregate, refreshFloor, scheduleStructuralRefresh]);
+
+  /* A player joining, leaving or moving between agents below this viewer
+     arrives as GAME_MANAGEMENT_ACCESS_CHANGED with this club and `members`.
+     Until 2026-12-01 it restarted the whole page (ClubPrivateDataBoundary);
+     now the rows on screen stay and the list re-reads on the 180-second floor
+     like every other live signal. */
   useMasterBusSubscriptions(
-    ['CLUB_JOINED', 'CLUB_LEFT', 'MEMBER_ROLE_CHANGED'],
+    ['CLUB_JOINED', 'CLUB_LEFT', 'MEMBER_ROLE_CHANGED', 'GAME_MANAGEMENT_ACCESS_CHANGED'],
     (payload) => {
-      const event = payload as { clubId?: string } | null;
+      const event = payload as { clubId?: string; userId?: string } | null;
+      if (event?.userId && event.userId !== user?.id) return;
       if (event?.clubId === resolvedClubId) scheduleStructuralRefresh();
     },
     { debounce: 800 }
@@ -1116,8 +1210,10 @@ export default function ClubMembersPage() {
       const displayedIdentityChanged =
         member &&
         next &&
-        ((typeof next.role === 'string' && next.role !== member.role) ||
-          ('agent_id' in next && next.agent_id !== member.upline_user_id) ||
+        ((typeof next.role === 'string' && normaliseRole(next.role) !== member.role) ||
+          (member.can_view_financials &&
+            'agent_id' in next &&
+            next.agent_id !== member.upline_user_id) ||
           (member.can_view_notes &&
             (('nickname' in next && next.nickname !== member.nickname) ||
               ('notes' in next && next.notes !== member.remark))));
@@ -1160,28 +1256,48 @@ export default function ClubMembersPage() {
       }
     },
     onSubscriptionError: () => {
+      // The feed is degraded; the rows on screen are still the last verified
+      // read. Recovery reconciles them on the floor (below).
       markRealtimeFeed('wallet', 'CHANNEL_ERROR');
       walletChannelDegradedRef.current = true;
-      setDataFreshness('stale');
     },
     onSubscriptionStatus: (status) => {
       if (status !== 'SUBSCRIBED') return;
       markRealtimeFeed('wallet', status);
       const recovered = walletChannelDegradedRef.current;
       walletChannelDegradedRef.current = false;
-      if (recovered) wallets.refresh();
+      /* A RECONNECT WAITS FOR THE 180-SECOND FLOOR (Dan 2026-10-25, "ONCE
+         EVERY 180 SECONDS IS FINE, NOTHING SOONER"; seen again 2026-11-29).
+         Every tab return revives the realtime socket, every channel reports
+         an error, and this used to re-read the wallet of every loaded player
+         one call each the moment it rejoined: 80 member reads in one second,
+         measured live. The structural refresh re-reads the same window,
+         wallets included, in one page read and on the floor. */
+      if (recovered) scheduleStructuralRefresh();
     },
   });
   useMasterBusSubscriptions(['BALANCE_UPDATED'], (value) => {
     const payload = value as { clubId?: string; userId?: string } | null;
     if (payload?.clubId && payload.clubId !== resolvedClubId) return;
-    if (payload?.clubId === resolvedClubId || typeof payload?.userId === 'string') {
-      wallets.refresh(payload?.userId);
+    /* One named player's balance moved: re-read that one row. A club-wide
+       signal names nobody (an agent claim-back, a marketplace purchase, and
+       the bus relays both from every other open tab). It used to re-read the
+       wallet of every loaded player, one member read each: 80 reads for one
+       claim-back in another tab. It waits for the floored structural
+       refresh, which re-reads the window, wallets included, in one page read. */
+    if (typeof payload?.userId === 'string' && payload.userId) {
+      wallets.refresh(payload.userId);
+    } else if (payload?.clubId === resolvedClubId) {
+      scheduleStructuralRefresh();
     }
   });
 
   const loadMore = useCallback(async () => {
-    if (!resolvedClubId || !cursor || !hasMore || moreRef.current) return;
+    // A refresh re-reads the loaded window with fresh cursors; a page appended
+    // beside it came from the old cursor chain and was dropped or left gaps
+    // (2026-12-01). The auto-load effect asks again when the refresh lands.
+    if (!resolvedClubId || !cursor || !hasMore || moreRef.current || activePageReadRef.current)
+      return;
     moreRef.current = true;
     setIsLoadingMore(true);
     const epoch = requestEpochRef.current;
@@ -1189,9 +1305,9 @@ export default function ClubMembersPage() {
     moreAbortRef.current?.abort();
     moreAbortRef.current = controller;
     try {
-      const walletRevision = wallets.snapshot();
+      const walletRevision = walletsRef.current.snapshot();
       const page = await ClubRosterService.getRosterPage(resolvedClubId, {
-        search: debouncedSearch,
+        search: querySearch,
         filter,
         sort: sortKey,
         cursor,
@@ -1203,7 +1319,9 @@ export default function ClubMembersPage() {
         const known = new Set(current.map((row) => row.user_id));
         const next = [
           ...current,
-          ...wallets.reconcile(page.items, walletRevision).filter((row) => !known.has(row.user_id)),
+          ...walletsRef.current
+            .reconcile(page.items, walletRevision)
+            .filter((row) => !known.has(row.user_id)),
         ];
         membersRef.current = next;
         return next;
@@ -1233,7 +1351,7 @@ export default function ClubMembersPage() {
     }
   }, [
     cursor,
-    debouncedSearch,
+    querySearch,
     filter,
     hasMore,
     resolvedClubId,
@@ -1247,6 +1365,7 @@ export default function ClubMembersPage() {
     viewportHeight: 696,
     buffer: 5,
   });
+  const virtualContainerRef = virtual.containerRef;
   const resetVirtual = virtual.reset;
 
   useEffect(() => {
@@ -1275,7 +1394,7 @@ export default function ClubMembersPage() {
       dataFreshness !== 'fresh'
     )
       return;
-    const node = virtual.containerRef.current;
+    const node = virtualContainerRef.current;
     const viewportHeight = node?.clientHeight || 696;
     const requiredRows = Math.ceil((position.viewportTop + viewportHeight) / rowHeight);
     if (hasMore && members.length < requiredRows) {
@@ -1298,6 +1417,8 @@ export default function ClubMembersPage() {
     pendingPositionRef.current = null;
   }, [
     accessDenied,
+    currentWorkspace,
+    virtualContainerRef,
     dataFreshness,
     debouncedSearch,
     exportScopeKey,
@@ -1315,9 +1436,14 @@ export default function ClubMembersPage() {
     workspaceScope,
   ]);
   useEffect(() => {
-    if (!pendingPositionRef.current && hasMore && virtual.endIndex >= members.length - 8)
+    if (
+      !loading &&
+      !pendingPositionRef.current &&
+      hasMore &&
+      virtual.endIndex >= members.length - 8
+    )
       void loadMore();
-  }, [hasMore, loadMore, members.length, virtual.endIndex]);
+  }, [hasMore, loadMore, loading, members.length, virtual.endIndex]);
 
   // Default WAL old images cannot identify an off-page promotion. The
   // already-authorized, persisted audit event carries its structural cause;
@@ -1405,32 +1531,6 @@ export default function ClubMembersPage() {
     if (!sorts.includes(sortKey)) setSortKey(DEFAULT_ROSTER_SORT);
   }, [filter, filters, summaryFreshness, sortKey, sorts]);
 
-  useEffect(() => {
-    selectionQueryRef.current = selectionQuery;
-    setSelected(new Set());
-  }, [selectionQuery]);
-  useEffect(() => {
-    setSelected((current) => {
-      const next = loadedRosterSelection(current, loadedMemberIds);
-      return next.size === current.size && [...next].every((id) => current.has(id))
-        ? current
-        : next;
-    });
-  }, [loadedMemberIds]);
-
-  const toggleSelected = useCallback((id: string) => {
-    if (!membersRef.current.some((row) => row.user_id === id)) return;
-    setSelected((current) => {
-      const next = loadedRosterSelection(
-        current,
-        membersRef.current.map((row) => row.user_id)
-      );
-      if (next.has(id)) next.delete(id);
-      else if (next.size < MAX_ROSTER_SELECTION) next.add(id);
-      return next;
-    });
-  }, []);
-
   const toggleColumn = useCallback((column: OptionalColumn) => {
     setColumns((current) => {
       const next = new Set(current);
@@ -1440,23 +1540,32 @@ export default function ClubMembersPage() {
     });
   }, []);
 
-  const watchBusyRef = useRef(false);
+  const watchScope = exportScopeRef.current;
+  const pendingWatch = useRef<typeof watchScope | null>(null);
+  useEffect(
+    () => () => {
+      pendingWatch.current = null;
+    },
+    [watchScope]
+  );
   const watchTable = useCallback(
     async (table: LiveSeat, member: { userId: string; name: string }) => {
-      if (watchBusyRef.current) return;
-      watchBusyRef.current = true;
+      if (pendingWatch.current === watchScope) return;
+      pendingWatch.current = watchScope;
+      const isCurrent = () =>
+        pendingWatch.current === watchScope && exportScopeRef.current === watchScope;
       try {
-        const outcome = await watchMemberTable(navigate, table, member);
+        const outcome = await watchMemberTable(navigate, table, member, isCurrent);
         if (outcome.status === 'left') {
           toast.error(WATCH_LEFT_MESSAGE);
           if (resolvedClubId) recheckClubLiveSeats(resolvedClubId);
         } else if (outcome.status === 'refused') toast.error(outcome.message);
         else if (outcome.status === 'error') toast.error(WATCH_ERROR_MESSAGE);
       } finally {
-        watchBusyRef.current = false;
+        if (isCurrent()) pendingWatch.current = null;
       }
     },
-    [navigate, resolvedClubId, toast]
+    [navigate, resolvedClubId, toast, watchScope]
   );
 
   const openMember = useCallback(
@@ -1468,138 +1577,24 @@ export default function ClubMembersPage() {
           version: 1,
           entryKey: location.key,
           workspace: currentWorkspace,
-          viewportTop: virtual.containerRef.current?.scrollTop ?? 0,
+          viewportTop: virtualContainerRef.current?.scrollTop ?? 0,
           windowTop: window.scrollY,
         });
       }
       navigate(`/clubs/${routeClub}/members/${userId}`, { state: { rosterClub: routeClub } });
     },
     [
-      columns,
+      currentWorkspace,
       exportScopeKey,
-      filter,
       location.key,
       navigate,
       resolvedClubId,
       routeClub,
-      searchQuery,
-      sortKey,
       user?.id,
+      virtualContainerRef,
       workspaceScope,
     ]
   );
-
-  const handleExport = useCallback(async () => {
-    if (
-      !resolvedClubId ||
-      !summary.capabilities.can_export ||
-      isExporting ||
-      exportAbortRef.current !== null ||
-      (selectedIds.size > 0 && selected.size === 0) ||
-      searchQuery.trim() !== debouncedSearch.trim()
-    )
-      return;
-    const controller = new AbortController();
-    const scope = exportScopeRef.current;
-    exportAbortRef.current = controller;
-    const ownsExport = () =>
-      !controller.signal.aborted &&
-      exportScopeRef.current === scope &&
-      exportAbortRef.current === controller;
-    // These describe this request, even if the viewer changes controls while
-    // the authorized export is being prepared. They are not a snapshot time.
-    const exportQuery = { search: debouncedSearch.trim().slice(0, 120), filter, sort: sortKey };
-    const exportSelection = selected.size ? [...selected] : null;
-    const requestedAt = new Date().toISOString();
-    const operation = {
-      owner: scope,
-      state: 'preparing' as const,
-      filter: exportQuery.filter,
-      sort: exportQuery.sort,
-      selectedCount: exportSelection?.length ?? 0,
-      searchApplied: exportQuery.search.length > 0,
-    };
-    setExportOperation(operation);
-    setIsExporting(true);
-    try {
-      const result = await ClubRosterService.exportRoster(
-        resolvedClubId,
-        exportQuery,
-        exportSelection,
-        controller.signal
-      );
-      if (!ownsExport()) return;
-      /* AN EMPTY ROSTER PRODUCES NO FILE. `exportToCSV` returns early when the
-         row array is empty (src/lib/export.ts), so "0 Players Exported" was a
-         success message for a download that never started. ClubFinancialsPage
-         already checks its export's return value; this one now says which of
-         the two happened. */
-      if (result.rows.length === 0) {
-        setExportOperation({
-          ...operation,
-          state: 'empty',
-          auditId: result.audit_id,
-          rowCount: result.row_count,
-        });
-        toast.error('There Are No Players To Export For That Filter.');
-        return;
-      }
-      const completedAt = new Date().toISOString();
-      exportToCSV(
-        result.rows.map((row) => ({
-          ...row,
-          role: roleLabel(row.role as any),
-          export_club_id: resolvedClubId,
-          export_scope: exportSelection ? 'selected_matching' : 'all_matching',
-          export_filter: exportQuery.filter,
-          export_sort: exportQuery.sort,
-          export_search: exportQuery.search,
-          export_selected_count: exportSelection?.length ?? 0,
-          export_row_count: result.row_count,
-          export_requested_at_utc: requestedAt,
-          export_completed_at_utc: completedAt,
-          export_audit_id: result.audit_id,
-          export_activity_period: 'All Recorded Activity',
-          export_units: 'Club Chips',
-        })),
-        `club-roster-${new Date().toISOString().slice(0, 10)}.csv`
-      );
-      toast.success(`${result.row_count.toLocaleString()} Players Exported`);
-      setExportOperation({
-        ...operation,
-        state: 'success',
-        auditId: result.audit_id,
-        rowCount: result.row_count,
-      });
-    } catch (error) {
-      if (!ownsExport()) return;
-      reportError(error, 'ClubMembersPage.export');
-      // The RPC's own refusal (the 5,000-selection cap, for one) is the
-      // useful part of the message.
-      toast.error(safeErrorMessage(error, 'Could Not Export The Roster'));
-      setExportOperation({
-        ...operation,
-        state: 'error',
-        message: safeErrorMessage(error, 'Could Not Export The Roster'),
-      });
-    } finally {
-      if (ownsExport()) {
-        exportAbortRef.current = null;
-        setIsExporting(false);
-      }
-    }
-  }, [
-    debouncedSearch,
-    filter,
-    isExporting,
-    resolvedClubId,
-    searchQuery,
-    selected,
-    selectedIds,
-    sortKey,
-    summary.capabilities.can_export,
-    toast,
-  ]);
 
   const hasVerifiedDirectory = directoryAvailable;
   const searchIsSettling = searchQuery.trim() !== debouncedSearch.trim();
@@ -1615,11 +1610,36 @@ export default function ClubMembersPage() {
         : summaryFreshness === 'failed'
           ? 'Live Player Totals Are Unavailable. The Directory Remains Available.'
           : null;
+  const realtimeInterrupted = recordDegraded || realtimeConnection === 'degraded';
+  // Counted only while the page is on screen: a channel that dropped while the
+  // tab was hidden and rejoins as it comes back is never announced.
+  useEffect(() => {
+    if (!realtimeInterrupted) {
+      setInterruptionNoticed(false);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const arm = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+      if (document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => setInterruptionNoticed(true), REALTIME_INTERRUPTION_NOTICE_MS);
+    };
+    arm();
+    document.addEventListener('visibilitychange', arm);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', arm);
+    };
+  }, [realtimeInterrupted]);
+  /* The DATA is stale only when a read actually failed (a page read, a wallet
+     read, or the network cut one short) and no later read has replaced it.
+     A channel interruption is the channel's state, and SUBSCRIBED ends it. */
   const connectionState: RosterConnectionState = !browserOnline
     ? 'offline'
     : dataFreshness === 'stale' || (dataFreshness === 'failed' && !notFound && !accessDenied)
       ? 'stale'
-      : recordDegradedRef.current || realtimeConnection === 'degraded'
+      : realtimeInterrupted
         ? 'reconnecting'
         : recordConnecting
           ? 'connecting'
@@ -1646,12 +1666,13 @@ export default function ClubMembersPage() {
             : undefined
         }
         id="members-page-title"
+        steps={SIMPLE_TOUR}
       />
       <PageBar
         titleAs={false}
         className="members-page-bar"
         title="Player Management"
-        summary="Find Any Member, Read Their Live Club Status, And Open The Controls Behind Their Seat."
+        showHelp={false}
         status={summaryStatusMessage ?? undefined}
         statusTone={
           summaryFreshness === 'failed'
@@ -1666,7 +1687,6 @@ export default function ClubMembersPage() {
           { label: 'At Tables', value: stat(summary.counts.seated) },
           { label: 'Agents', value: stat(summary.counts.agents) },
         ]}
-        steps={SIMPLE_TOUR}
       />
       <section
         className="members-console"
@@ -1679,7 +1699,7 @@ export default function ClubMembersPage() {
             <span className="members-result-count" aria-live="polite">
               {loading && !hasVerifiedDirectory
                 ? 'Loading...'
-                : `${filteredTotal.toLocaleString()} Results`}
+                : `${filteredTotal.toLocaleString()} ${filteredTotal === 1 ? 'Result' : 'Results'}`}
             </span>
           </div>
         }
@@ -1730,12 +1750,15 @@ export default function ClubMembersPage() {
             >
               Agents
             </button>
-            {summary.capabilities.can_manage_members && (
-              <Link to={`/clubs/${routeClubId}/applicants`}>Applicants</Link>
+            {summary.capabilities.can_manage_members && routeClub && (
+              <Link to={`/clubs/${routeClub}/applicants`}>Applicants</Link>
             )}
           </div>
         }
-        {(loadSlow || !['live', 'connecting'].includes(connectionState)) && (
+        {(loadSlow ||
+          connectionState === 'offline' ||
+          connectionState === 'stale' ||
+          (connectionState === 'reconnecting' && interruptionNoticed)) && (
           <RosterConnectionStatus
             state={connectionState}
             hasData={hasVerifiedDirectory}
@@ -1780,31 +1803,9 @@ export default function ClubMembersPage() {
             ? loadedQuery && sameRosterQuery(loadedQuery, currentWorkspace) && !searchIsSettling
               ? `${members.length.toLocaleString()} Loaded Of ${filteredTotal.toLocaleString()} Matching Players`
               : `Showing ${members.length.toLocaleString()} Previously Verified Players. Current Filter And Search Not Yet Verified.`
-            : 'Directory Not Yet Verified.'}{' '}
-          {summary.capabilities.can_export
-            ? `${selected.size.toLocaleString()} Loaded Players Selected. Selection Limit ${MAX_ROSTER_SELECTION.toLocaleString()}.`
-            : ''}
+            : 'Directory Not Yet Verified.'}
         </p>
       </section>
-
-      {summary.capabilities.can_export && selected.size > 0 && (
-        <div className="members-bulk" role="region" aria-label="Selected Players">
-          <strong>{selected.size.toLocaleString()} Selected</strong>
-          <button type="button" onClick={() => setSelected(selectLoadedRoster(loadedMemberIds))}>
-            Select Loaded
-          </button>
-          <button type="button" onClick={() => setSelected(new Set())}>
-            Clear
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleExport()}
-            disabled={loading || isRefreshing || isExporting || searchIsSettling}
-          >
-            Export Selected
-          </button>
-        </div>
-      )}
 
       {liveSeats.seats.length > 0 && !notFound && !accessDenied && (
         <LiveNowStrip
@@ -1838,7 +1839,14 @@ export default function ClubMembersPage() {
           className="members-group-role"
           aria-pressed={!searchQuery.trim() && sortKey === 'hierarchy'}
           disabled={!workspaceReady || Boolean(searchQuery.trim())}
-          onClick={() => setSortKey(sortKey === 'hierarchy' ? 'name' : 'hierarchy')}
+          onClick={() => {
+            if (sortKey === 'hierarchy') {
+              setSortKey(sortBeforeGroupingRef.current ?? DEFAULT_ROSTER_SORT);
+              return;
+            }
+            sortBeforeGroupingRef.current = sortKey;
+            setSortKey('hierarchy');
+          }}
         >
           Group By Role
         </button>
@@ -1900,28 +1908,39 @@ export default function ClubMembersPage() {
         aria-label="Club Member Directory"
         aria-busy={loading || isLoadingMore}
       >
+        {/* A list may only own list items (axe aria-required-children, 2026-11-28):
+            every state the directory shows in place of its rows sits in one
+            list item, so the list keeps its role and name in every state. */}
         {loading && members.length === 0 ? (
-          <>
+          <div role="listitem">
             <PageSkeleton variant="list" />
             {loadSlow && <p className="members-slow">The Roster Is Still Connecting.</p>}
-          </>
+          </div>
         ) : notFound ? (
-          <div className="members-error" role="alert">
-            We Could Not Find That Club.
+          <div role="listitem">
+            <div className="members-error" role="alert">
+              We Could Not Find That Club.
+            </div>
           </div>
         ) : accessDenied ? (
-          <div className="members-error" role="alert">
-            This Roster Is Available Only To Approved Club Members.
+          <div role="listitem">
+            <div className="members-error" role="alert">
+              This Roster Is Available Only To Approved Club Members.
+            </div>
           </div>
         ) : loadError && members.length === 0 ? (
-          <div className="members-error" role="alert">
-            Could Not Load The Roster.
-            <button type="button" className="members-export" onClick={retryLiveSync}>
-              Try Again
-            </button>
+          <div role="listitem">
+            <div className="members-error" role="alert">
+              Could Not Load The Roster.
+              <button type="button" className="members-export" onClick={retryLiveSync}>
+                Try Again
+              </button>
+            </div>
           </div>
         ) : members.length === 0 ? (
-          <EmptyRoster filter={filter} searchQuery={searchQuery} />
+          <div role="listitem">
+            <EmptyRoster filter={filter} searchQuery={searchQuery} />
+          </div>
         ) : (
           <div
             ref={virtual.containerRef}
@@ -1940,11 +1959,11 @@ export default function ClubMembersPage() {
                 total={filteredTotal}
                 query={debouncedSearch}
                 onOpen={openMember}
-                selectable={summary.capabilities.can_export}
+                selectable={false}
                 simpleMode
                 showColumns
-                selected={selected.has(member.user_id)}
-                onSelect={toggleSelected}
+                selected={false}
+                onSelect={NO_SELECTION}
                 columns={columns}
                 winLoss={winLoss.get(member.user_id)}
                 winLossUnavailable={winLoss.unavailable.has(member.user_id)}
@@ -1960,120 +1979,6 @@ export default function ClubMembersPage() {
             <div aria-hidden="true" style={{ height: virtual.paddingBottom }} />
             <div ref={virtual.sentinelRef} className="members-sentinel" />
           </div>
-        )}
-      </div>
-      {members.length > 0 && (
-        <div className="members-count" role="status" aria-live="polite">
-          {isLoadingMore
-            ? 'Loading More Players...'
-            : `Loaded ${members.length.toLocaleString()} Of ${filteredTotal.toLocaleString()}`}
-        </div>
-      )}
-      <div className="members-roster-footer">
-        {summary.capabilities.can_export && (
-          <div className="members-toolbar" role="group" aria-label="Roster Export">
-            {members.length > 0 && (
-              <button
-                type="button"
-                className="members-select-loaded"
-                aria-pressed={loadedSelected}
-                onClick={() =>
-                  setSelected(loadedSelected ? new Set() : selectLoadedRoster(loadedMemberIds))
-                }
-              >
-                {loadedSelected ? 'Clear Selection' : 'Select Loaded'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              className="members-export"
-              onClick={() => void handleExport()}
-              disabled={loading || isRefreshing || isExporting || searchIsSettling}
-            >
-              {isExporting
-                ? 'Preparing...'
-                : selected.size
-                  ? `Export Selected (${selected.size})`
-                  : 'Export CSV'}
-            </button>
-          </div>
-        )}
-        {summary.capabilities.can_export && (
-          <p className="members-count" role="note" aria-label="Export Scope">
-            <strong>Export Scope: </strong>
-            <span>
-              {selected.size
-                ? 'Selected Players Matching The Current Filter And Search'
-                : 'All Matching Players Across Every Page'}
-            </span>{' '}
-            Includes Authorized Fields Regardless Of Visible Columns.
-          </p>
-        )}
-        <details className="members-columns">
-          <summary>Metric Definitions</summary>
-          <div className="members-count">
-            <p>Downlines: Players In The Recursive Downline, Excluding This Player.</p>
-            <p>
-              Player Wallet: Current Club Member Chip Balance. Agent Wallet: Current Active Agent
-              Chip Balance. Wallets Are An Optional Column And Never Replace Fees.
-            </p>
-            <p>
-              Fees Generated (Indiv. Fees): Cash Game Rake Attributed To This Player Plus Their
-              Tournament Entry Fees. Downline Fees: Fees Generated By The Recursive Downline Only,
-              Excluding This Player.
-            </p>
-            <p>
-              Fees Are Read From The Club Fee Ledgers That Pay Agents And Rakeback. They Count From
-              The Week Of October 12, 2026 (Monday Midnight Pacific) And Keep Accumulating From Then
-              On, With No Weekly Reset. Wallets And Fees Are In Club Chips.
-            </p>
-            <p>
-              Recent Activity Uses Login Time When Available, Otherwise Presence Or Club Activity
-              Time. Online Includes Players At A Live Table Or With Fresh Presence.
-            </p>
-            <p>
-              Select Loaded Selects Only Players Already Loaded. Export Without A Selection Reads
-              All Authorized Matches Across Every Page. A Selection Is Further Limited By The
-              Current Filter And Search.
-            </p>
-          </div>
-        </details>
-        {exportOperation &&
-          exportOperation.owner === exportScopeRef.current &&
-          summary.capabilities.can_export && (
-            <p
-              className="members-count"
-              role="status"
-              aria-label="Export Operation"
-              aria-live="polite"
-              data-operation-state={exportOperation.state}
-            >
-              {exportOperation.state === 'preparing'
-                ? 'Preparing Export.'
-                : exportOperation.state === 'success'
-                  ? `${exportOperation.rowCount?.toLocaleString()} Players Exported. CSV Prepared. Download Requested.`
-                  : exportOperation.state === 'empty'
-                    ? 'No Matching Players. No CSV Download Started.'
-                    : `Export Failed. ${titleCase(exportOperation.message ?? 'Could Not Export The Roster')}`}{' '}
-              {exportOperation.selectedCount
-                ? `${exportOperation.selectedCount.toLocaleString()} Selected Loaded Players.`
-                : 'All Matching Players Across Every Page.'}{' '}
-              Filter: {FILTER_LABEL[exportOperation.filter]}. Sort:{' '}
-              {exportOperation.searchApplied
-                ? 'Player Name Matches'
-                : SORT_LABEL[exportOperation.sort]}
-              . Search: {exportOperation.searchApplied ? 'Applied' : 'None'}.
-              {exportOperation.auditId ? ` Audit Reference: ${exportOperation.auditId}.` : ''}
-            </p>
-          )}
-        {resolvedClubId && user?.id && (
-          <PlayerChangeHistory
-            key={`history:${resolvedClubId}:${user.id}`}
-            clubId={resolvedClubId}
-            viewerId={user.id}
-            enabled={!accessDenied && ['owner', 'co_owner', 'admin'].includes(summary.viewer_role)}
-          />
         )}
       </div>
     </div>
@@ -2143,7 +2048,17 @@ export const MemberRow = memo(function MemberRow({
   const winLossTone = winLossToneOf(winLoss);
   const secondaryTone = winLossToneOf(secondaryWinLoss);
   const secondaryText = winLossText(secondaryWinLoss, secondaryWinLossUnavailable);
-  const initial = (member.alias || '?')[0]?.toUpperCase() ?? '?';
+  /* The card shows the player's own saved avatar exactly as their seat at the
+     table draws it (Dan, 2026-11-27): the same resolver, so library art comes
+     as its current full 2x revision and an upload is fetched at the size the
+     portrait is drawn, not the 64px thumbnail that blurred at double size.
+     With nothing saved it is the same generated portrait the table shows. */
+  const portrait = getAvatarWithFallback(
+    member.avatar_url,
+    member.user_id,
+    member.alias || '?',
+    MEMBER_PORTRAIT_PX
+  );
   /* The roster's is_online is "seated OR fresh presence"; off a seat it is the
      presence door's answer, re-asked every minute while the row is shown so
      it goes dark when the heartbeat does (presence-has-one-definition law).
@@ -2161,6 +2076,7 @@ export const MemberRow = memo(function MemberRow({
   return (
     <div
       className={`member-row${seated ? ' member-row--seated' : online ? ' member-row--online' : ''}`}
+      data-club-level={clubLevel(member.role)}
       role="listitem"
       aria-posinset={position}
       aria-setsize={total}
@@ -2178,20 +2094,16 @@ export const MemberRow = memo(function MemberRow({
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
         <span className="member-avatar">
-          {member.avatar_url ? (
-            <img
-              src={sizedStorageUrl(member.avatar_url, 64)}
-              alt=""
-              loading="lazy"
-              onError={(event) => {
-                const image = event.currentTarget;
-                image.onerror = null;
-                image.src = generateAvatarSvg(member.user_id, member.alias || '?');
-              }}
-            />
-          ) : (
-            <span>{initial}</span>
-          )}
+          <img
+            src={portrait}
+            alt=""
+            loading="lazy"
+            onError={(event) => {
+              const image = event.currentTarget;
+              image.onerror = null;
+              image.src = generateAvatarSvg(member.user_id, member.alias || '?');
+            }}
+          />
         </span>
         <span className="member-main">
           <span className="member-identity">

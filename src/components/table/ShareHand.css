@@ -128,9 +128,9 @@
   font-size: 0.75rem;
   font-weight: 700;
   font-family: 'JetBrains Mono', monospace;
-  background: rgba(255, 184, 0, 0.2);
+  background: rgba(116, 223, 255, 0.16);
   border-radius: 6px;
-  color: var(--sp-warn);
+  color: #74dfff;
 }
 
 .share-hand__board {
@@ -203,7 +203,7 @@
 .share-hand__pot-label {
   font-size: 0.6875rem;
   font-weight: 600;
-  text-transform: uppercase;
+  text-transform: none;
   letter-spacing: 0.1em;
   color: #6e7681;
 }
@@ -604,7 +604,7 @@
 .share-hand__header .share-hand__title {
   font-family: Impact, 'Arial Narrow', sans-serif;
   font-size: 1.8rem;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .share-hand__header .share-hand__close {
   position: absolute;
@@ -636,7 +636,7 @@
 }
 .share-hand__result small {
   color: #c1cbd1;
-  text-transform: uppercase;
+  text-transform: none;
 }
 .share-hand__result strong {
   color: white;
@@ -671,4 +671,75 @@
 .share-hand__tabs,
 .share-hand__content {
   background: #0d1016;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #SMARTERDESIGN (Dan 2026-11-27): Share As Video in the arena workspace
+   language - the make-clip button and the post / share pair as chrome keys
+   (the primary lit blue), the status as live type, the preview and caption
+   in chrome readouts. Text, handlers and the clip flow are unchanged.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.share-hand__video .share-hand__video-btn.share-hand__video-btn {
+  min-height: 50px;
+  border: 5px solid transparent !important;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-active.webp') 11 / 6px
+    stretch !important;
+  border-radius: 0 !important;
+  background: linear-gradient(
+    var(--sd-cobalt-top),
+    var(--sd-cobalt-mid) 55%,
+    var(--sd-cobalt-deep)
+  ) !important;
+  background-clip: padding-box !important;
+  box-shadow: none !important;
+  color: #fff !important;
+  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
+  font-size: 17px;
+  text-shadow: none;
+}
+.share-hand__video .share-hand__video-btn.share-hand__video-btn--plate {
+  border-image-source: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') !important;
+  background: linear-gradient(155deg, #12273b, #07111c 70%) !important;
+  color: var(--sd-ink) !important;
+}
+.share-hand__video .share-hand__video-btn.share-hand__video-btn:disabled {
+  border-image-source: url('/assets/club-buttons/console/smarterdesign-v1/chrome-stat.webp') !important;
+  background: #13202c !important;
+  color: #a7b7c8 !important;
+  opacity: 1;
+}
+.share-hand__video .share-hand__video-btn:focus-visible {
+  outline: 2px solid #9ee3ff;
+}
+.share-hand__video .share-hand__video-status {
+  color: var(--sd-white);
+  font-family: 'Rajdhani', 'Roboto Condensed', Inter, sans-serif;
+  font-size: 17px;
+}
+.share-hand__video .share-hand__video-status--failed {
+  color: var(--sd-red);
+}
+.share-hand__video .share-hand__video-status--done {
+  color: var(--sd-green);
+}
+.share-hand__video .share-hand__video-hint {
+  color: var(--sd-silver);
+}
+.share-hand__video .share-hand__video-preview {
+  border: 7px solid transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-readout.webp') 21 / 10px
+    stretch;
+  border-radius: 0;
+  box-shadow: none;
+}
+.share-hand__video .share-hand__video-caption {
+  border: 4px solid transparent;
+  border-image: url('/assets/club-buttons/console/smarterdesign-v1/chrome-row.webp') 13 / 6px
+    stretch;
+  border-radius: 0;
+  background: #030b14;
+  color: var(--sd-ink);
+}
+.share-hand__video .share-hand__video-link {
+  color: var(--sd-ice);
 }

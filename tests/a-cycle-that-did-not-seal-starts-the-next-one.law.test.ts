@@ -11,8 +11,18 @@
  *
  * Stage's owner run now waits once to the cycle start + 25 minutes, reads live
  * /health and, when the cycle did not seal, starts ONE Backup of main titled
- * "Backup after keep-serving <cycle>"; Stage admits that run's successful
- * completion as the next election trigger.
+ * "Backup after keep-serving <cycle> <nonce>".
+ *
+ * O27b (2026-11-26). Live, run 45775146770 was dispatched with the job token,
+ * had refresh and certify skipped by Backup's job-token refusal and ended
+ * green in nine seconds, and no Stage run followed it. So:
+ *   - Stage records the exact dispatch intent on its own run BEFORE sending,
+ *     and Backup's refresh and certify admit exactly that event and prove it;
+ *   - a keep-serving Backup that certified nothing is red, and Stage fails
+ *     when the run it started skipped its refresh job;
+ *   - GitHub creates no workflow_run for a run the job token started, so
+ *     that completion is NOT an election trigger; Stage's listener clause
+ *     admits the titled run only when GitHub delivers it (a person's run).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -119,14 +129,35 @@ describe('when the owner run waits until', () => {
     expect(py('plan', '--cycle', 'tomorrow').status).toBe(2);
   });
 
-  it('any certification of 25 to 124 minutes completes inside the next election window [start + 50, start + 150)', () => {
+  it('a real certification is written before the next cutoff, and a completion inside 25 minutes is never a certificate', () => {
     const src = readFileSync(SCRIPT, 'utf8');
-    const wait = Number(/^WAIT_AFTER_START_MINUTES = (\d+)$/m.exec(src)?.[1]);
+    const constant = (name: string) => Number(new RegExp(`^${name} = (\\d+)$`, 'm').exec(src)?.[1]);
+    const wait = constant('WAIT_AFTER_START_MINUTES');
+    const cutoff = constant('NEXT_CUTOFF_AFTER_START_MINUTES');
+    const opens = constant('ELECTION_OPENS_AFTER_START_MINUTES');
+    const certification = constant('CERTIFICATION_MINUTES');
     expect(wait).toBe(25);
     // Opens after the +10 migration window and the 04:15 freeze release.
     expect(wait).toBeGreaterThan(15);
-    expect(wait + 25).toBe(50);
-    expect(wait + 125).toBe(150);
+    // Three-hourly: next start = start + 180; cutoff = next - 30; the election
+    // window is the 100 minutes before the cutoff.
+    expect(cutoff).toBe(180 - 30);
+    expect(opens).toBe(cutoff - 100);
+    // plan 1 + refresh 15 + certify 55, inside the job timeouts Backup allows.
+    expect(certification).toBe(1 + 15 + 55);
+    expect(backup.jobs.certify['timeout-minutes']).toBeGreaterThanOrEqual(55);
+    // The certificate is written 54 minutes before the cutoff.
+    expect(wait + certification).toBe(96);
+    expect(cutoff - (wait + certification)).toBe(54);
+    // A run of 25 to 124 minutes completes inside [start + 50, start + 150);
+    // a real certification (71) is one, a three-minute run never is.
+    expect(wait + 25).toBe(opens);
+    expect(wait + 124).toBeLessThan(cutoff);
+    expect(wait + certification).toBeGreaterThanOrEqual(opens);
+    expect(wait + 3).toBeLessThan(opens);
+    // The script says plainly what the completion does not do.
+    expect(src).toContain('does NOT start the next election');
+    expect(src).not.toContain('admitted exactly like a push Backup');
   });
 });
 
@@ -172,8 +203,16 @@ describe('the Stage job', () => {
     expect(job.if).not.toContain('always()');
   });
 
+  // 2026-11-27 (the estate App starts the next cycle): the send moved to its
+  // own job, start-backup-as-estate-app, because the App key lives in another
+  // main-only environment than the Messenger note's. The pins below follow the
+  // send to that job unchanged; the recording job can no longer send at all.
+  const sender = stage.jobs['start-backup-as-estate-app'];
   it('dispatches one workflow and sends one note, nothing else; the key lives only in the note step', () => {
-    expect(job.permissions).toEqual({ actions: 'write', contents: 'read' });
+    expect(job.permissions).toEqual({ actions: 'read', contents: 'read' });
+    expect(sender.permissions).toEqual({ actions: 'write' });
+    expect(sender.needs).toEqual(['detect', 'next-candidate-after-cycle']);
+    expect(sender['continue-on-error']).toBeUndefined();
     expect(job.environment).toBe('ci-main');
     expect(job['continue-on-error']).toBeUndefined();
     type Step = {
@@ -201,12 +240,26 @@ describe('the Stage job', () => {
     expect(JSON.stringify(next)).not.toMatch(/secrets\./);
     expect(next?.run).toContain('echo "did_not_seal=true" >> "$GITHUB_OUTPUT"');
     const run = steps.map((s) => s.run ?? '').join('\n');
-    const writes = [...run.matchAll(/gh api --method (\w+) "([^"]+)"/g)].map(
-      (m) => `${m[1]} ${m[2]}`
-    );
-    expect(writes).toEqual(['POST repos/$REPO/actions/workflows/backup-engine.yml/dispatches']);
+    const writesOf = (text: string) =>
+      [...text.matchAll(/gh api --method (\w+) "([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+    // The recording job writes nothing to GitHub; the sending job writes the
+    // one dispatch, once in its source (one send function, one body).
+    expect(writesOf(run)).toEqual([]);
+    const sending = (sender.steps as Step[]).map((s) => s.run ?? '').join('\n');
+    expect(writesOf(sending)).toEqual([
+      'POST repos/$REPO/actions/workflows/backup-engine.yml/dispatches',
+    ]);
+    // O27b: the body is the one the recorded intent printed, never typed here.
+    expect(run).not.toContain('inputs[refresh]');
+    expect(sending).not.toContain('inputs[refresh]');
     expect(run).toContain(
-      '-f ref=main -f \'inputs[refresh]=true\' -f "inputs[after_cycle]=$RELEASE_DATE"'
+      'echo "dispatch_body=$(cat "$RUNNER_TEMP/keep-serving-dispatch.json")" >> "$GITHUB_OUTPUT"'
+    );
+    expect(sending).toContain(
+      'printf \'%s\' "$DISPATCH_BODY" > "$RUNNER_TEMP/keep-serving-dispatch.json"'
+    );
+    expect(sending).toContain(
+      'gh api --method POST "repos/$REPO/actions/workflows/backup-engine.yml/dispatches" --input "$RUNNER_TEMP/keep-serving-dispatch.json"'
     );
     // One wait, bounded by the plan and the job timeout.
     expect(run.match(/sleep "\$wait"/g)).toHaveLength(1);
@@ -215,13 +268,279 @@ describe('the Stage job', () => {
   });
 
   it('names the run it started or fails out loud', () => {
-    const run = job.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
-    expect(run).toContain('title="Backup after keep-serving $RELEASE_DATE"');
+    const run = sender.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+    expect(run).toContain('title="Backup after keep-serving $RELEASE_DATE $INTENT_NONCE"');
     expect(run).toContain('no \\"$title\\" run appeared');
+  });
+
+  it('records the exact intent on its own run before it sends anything (O27b)', () => {
+    type Step = {
+      id?: string;
+      name?: string;
+      run?: string;
+      uses?: string;
+      if?: string;
+      with?: Record<string, string>;
+    };
+    const steps = job.steps as Step[];
+    const at = (test: (s: Step) => boolean) => steps.findIndex(test);
+    const decided = at((s) => s.id === 'next');
+    const wrote = at((s) => s.id === 'intent');
+    const published = at((s) => String(s.uses ?? '').startsWith('actions/upload-artifact@'));
+    expect(decided).toBeGreaterThan(0);
+    expect(wrote).toBeGreaterThan(decided);
+    expect(published).toBe(wrote + 1);
+    // Nothing in the recording job sends; the send is the job that needs it,
+    // so it can only start after the intent is recorded and published.
+    expect(at((s) => String(s.run ?? '').includes('/dispatches'))).toBe(-1);
+    for (const index of [wrote, published])
+      expect(steps[index].if).toBe("steps.next.outputs.did_not_seal == 'true'");
+    expect(job.outputs).toEqual({
+      did_not_seal: '${{ steps.next.outputs.did_not_seal }}',
+      reason: '${{ steps.next.outputs.reason }}',
+      nonce: '${{ steps.intent.outputs.nonce }}',
+      dispatch_body: '${{ steps.intent.outputs.dispatch_body }}',
+    });
+    const sendSteps = sender.steps as Step[];
+    const sent = sendSteps.findIndex((s) => String(s.run ?? '').includes('/dispatches'));
+    expect(sent).toBeGreaterThan(-1);
+    expect(sender.needs).toContain(JOB);
+    // Gated on the recording job's result and on its published intent (the
+    // sending job's first step), never on a job output GitHub can drop.
+    expect(sender.if).toContain(`needs.${JOB}.result == 'success'`);
+    expect(sendSteps[sent].if).toBe("steps.decide.outputs.send == 'true'");
+    expect(sender.if).toContain('github.run_attempt == 1');
+    expect(sender.if).not.toContain('always()');
+    expect(steps[wrote].run).toContain(
+      'node scripts/ci/dispatch-intent.mjs write --operation backup-after-keep-serving --dir "$RUNNER_TEMP/dispatch-intents"'
+    );
+    expect(steps[wrote].run).toContain('--input "after_cycle=$RELEASE_DATE" --input refresh=false');
+    expect(steps[published].with).toMatchObject({
+      name: 'dispatch-intents-${{ github.run_attempt }}',
+      path: '${{ runner.temp }}/dispatch-intents',
+      'if-no-files-found': 'error',
+    });
+    // The sender checks the body it is about to send against what was
+    // decided and against this exact run attempt, and admits no other field.
+    expect(sendSteps[sent].run).toContain(
+      '.ref == "main" and .inputs.after_cycle == $cycle and .inputs.refresh == "false" and .inputs.intent_nonce == $nonce'
+    );
+    expect(sendSteps[sent].run).toContain(
+      'and .inputs.intent_run_id == $run and .inputs.intent_run_attempt == $attempt and ((.inputs | keys | length) == 5) and ((keys | length) == 2)'
+    );
+    expect(sendSteps[sent].run).toContain('[[ "$INTENT_NONCE" =~ ^[0-9a-f]{32}$ ]]');
+    // The sparse checkout carries the script it runs.
+    expect(JSON.stringify(steps[0])).toContain('scripts/ci/dispatch-intent.mjs');
+    // The wait/decide step sends nothing any more.
+    expect(steps[decided].run).not.toContain('gh api');
+  });
+
+  it('fails when the run it started skipped its refresh job, and says "could not tell" as a warning (O27b)', () => {
+    const run = sender.steps.map((s: { run?: string }) => s.run ?? '').join('\n');
+    expect(run).toContain('"repos/$REPO/actions/runs/$backup_id/jobs?per_page=100"');
+    expect(run).toContain(
+      'if . == null then "unknown" elif .conclusion == "skipped" then "skipped" else "admitted" end'
+    );
+    expect(run).toMatch(
+      /if \[ "\$refresh" = skipped \]; then\n\s+echo "::error title=KEEP-SERVING BACKUP REFUSED::[^\n]+\n\s+exit 1/
+    );
+    expect(run).toContain('::warning title=KEEP-SERVING BACKUP UNKNOWN::');
+    // Bounded reads, no open-ended loop.
+    expect(run).toContain('for _ in $(seq 1 24); do');
+    expect(run).not.toMatch(/while (true|:)/);
+    // It claims the completion starts the election only for a run GitHub
+    // itself records as started by the estate App (read back, never assumed
+    // from the token that was used), and says the opposite for any other.
+    expect(run).not.toContain('starts the next election');
+    expect(run).toMatch(
+      /if \[ "\$actor" = 'smarter-poker-autopilot\[bot\]' \]; then\n\s*elects="Its completion starts the next cycle's election \(started by \$actor\)\."\n\s*else\n\s*elects="Its completion does not start the election/
+    );
+    expect(run.match(/Its completion starts the next cycle's election/g)).toHaveLength(1);
   });
 });
 
-describe('the Backup it starts is the next election trigger', () => {
+describe('the keep-serving Backup proves its intent and is never green for nothing (O27b)', () => {
+  const ADMITTED = "(github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')";
+  const REFUSAL =
+    "!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]'))";
+  const PROVE = 'Prove a job-token dispatch is the exact intent its trusted sender recorded';
+
+  it.each(['refresh', 'certify'])(
+    '%s admits exactly the after_cycle dispatch and proves it first',
+    (name) => {
+      const job = backup.jobs[name];
+      expect(job.if).toContain(
+        `(${REFUSAL} || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || ${ADMITTED})`
+      );
+      const first = job.steps[0];
+      expect(first.name).toBe(PROVE);
+      expect(first.if).toContain(
+        "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch')"
+      );
+      expect(first.run).toMatch(
+        /if \[ "\$\{GITHUB_EVENT_NAME:-\}" = workflow_dispatch \]; then\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-keep-serving\n\s*else\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-seal\n\s*fi/
+      );
+      // Nothing of the job runs before the proof.
+      expect(JSON.stringify(first)).not.toMatch(/secrets\./);
+    }
+  );
+
+  it('declares the three intent inputs, empty for a person, and an empty default for sha', () => {
+    const inputs = backup.on.workflow_dispatch.inputs;
+    for (const key of ['intent_run_id', 'intent_run_attempt', 'intent_nonce'])
+      expect(inputs[key]).toMatchObject({ required: false, type: 'string', default: '' });
+    expect(inputs.sha).toMatchObject({ required: false, type: 'string', default: '' });
+    expect(Object.keys(inputs).sort()).toEqual([
+      'after_cycle',
+      'intent_nonce',
+      'intent_run_attempt',
+      'intent_run_id',
+      'refresh',
+      'sha',
+    ]);
+  });
+
+  it('a keep-serving Backup whose work was skipped is red', () => {
+    const job = backup.jobs['keep-serving-outcome'];
+    expect(job.needs).toEqual(['plan', 'refresh', 'certify']);
+    expect(job.if).toBe(
+      "always() && github.event_name == 'workflow_dispatch' && inputs.after_cycle != ''"
+    );
+    expect(job.permissions).toEqual({});
+    expect(job.environment).toBeUndefined();
+    expect(JSON.stringify(job)).not.toMatch(/secrets\.|github\.token/);
+    const step = job.steps[0];
+    expect(step.env).toMatchObject({
+      PLAN: '${{ needs.plan.result }}',
+      PLANNED: '${{ needs.plan.outputs.sha }}',
+      REFRESH: '${{ needs.refresh.result }}',
+      DEFERRED: '${{ needs.refresh.outputs.deferred }}',
+      CERTIFY: '${{ needs.certify.result }}',
+      YIELDED: '${{ needs.certify.outputs.yielded }}',
+    });
+    expect(backup.jobs.certify.outputs).toMatchObject({
+      yielded: '${{ steps.certify.outputs.yielded }}',
+    });
+    // Run the step's own script against the outcomes that matter.
+    const outcome = (env: Record<string, string>) =>
+      spawnSync('bash', ['-c', step.run], {
+        encoding: 'utf8',
+        env: {
+          PATH: process.env.PATH ?? '',
+          CYCLE: '2026-11-26T01',
+          GITHUB_STEP_SUMMARY: '/dev/null',
+          ...env,
+        },
+      });
+    const sha = 'c'.repeat(40);
+    // Run 45775146770: planned, then both jobs skipped by the refusal.
+    const refused = outcome({
+      PLAN: 'success',
+      PLANNED: sha,
+      REFRESH: 'skipped',
+      DEFERRED: '',
+      CERTIFY: 'skipped',
+    });
+    expect(refused.status).toBe(1);
+    expect(refused.stdout).toContain('KEEP-SERVING BACKUP CERTIFIED NOTHING');
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: sha,
+        REFRESH: 'success',
+        DEFERRED: '',
+        CERTIFY: 'skipped',
+      }).status
+    ).toBe(1);
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: sha,
+        REFRESH: 'failure',
+        DEFERRED: '',
+        CERTIFY: 'failure',
+      }).status
+    ).toBe(1);
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: sha,
+        REFRESH: 'success',
+        DEFERRED: '',
+        CERTIFY: 'cancelled',
+      }).status
+    ).toBe(1);
+    expect(
+      outcome({
+        PLAN: 'failure',
+        PLANNED: '',
+        REFRESH: 'skipped',
+        DEFERRED: '',
+        CERTIFY: 'skipped',
+      }).status
+    ).toBe(1);
+    // Certified, or one of the two documented nothing-to-certify outcomes.
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: sha,
+        REFRESH: 'success',
+        DEFERRED: '',
+        CERTIFY: 'success',
+      }).status
+    ).toBe(0);
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: sha,
+        REFRESH: 'success',
+        DEFERRED: '1',
+        CERTIFY: 'skipped',
+      }).status
+    ).toBe(0);
+    expect(
+      outcome({
+        PLAN: 'success',
+        PLANNED: '',
+        REFRESH: 'skipped',
+        DEFERRED: '',
+        CERTIFY: 'skipped',
+      }).status
+    ).toBe(0);
+    // O37b (BUG 1C): a keep-serving run that yielded mid-soak exits 0 cleanly
+    // and never falsely reports "was refreshed and certified".
+    const yielded = outcome({
+      PLAN: 'success',
+      PLANNED: sha,
+      REFRESH: 'success',
+      DEFERRED: '',
+      CERTIFY: 'success',
+      YIELDED: '1',
+    });
+    expect(yielded.status, yielded.stderr).toBe(0);
+    expect(yielded.stdout).toContain(
+      'certify yielded mid-soak (candidate became unselectable); host handed back cleanly, nothing certified.'
+    );
+    expect(yielded.stdout).not.toContain('was refreshed and certified');
+  });
+
+  it("a person's manual dispatch is untouched: the refusal names only the job token", () => {
+    for (const name of ['refresh', 'certify']) {
+      const condition = String(backup.jobs[name].if);
+      expect(condition).toContain("github.actor == 'github-actions[bot]'");
+      expect(condition).not.toMatch(/inputs\.sha|inputs\.intent_/);
+    }
+    // plan holds no secret and admits the dispatch as before.
+    expect(backup.jobs.plan.if).toBe(
+      "github.ref == 'refs/heads/main' && (github.event_name != 'repository_dispatch' || github.event.client_payload.release_run_key != '')"
+    );
+  });
+});
+
+// O27b: GitHub delivers this completion only for a run a person (or a push)
+// started. The run Stage starts with the job token fires no workflow_run, so
+// these pins describe what Stage admits WHEN the event exists, nothing more.
+describe('Stage admits a delivered keep-serving Backup completion', () => {
   const reservation = 'Automatic Backup daily reservation';
   const outside = 'Backup completion outside election';
 
@@ -239,6 +558,18 @@ describe('the Backup it starts is the next election trigger', () => {
     expect(
       evaluate(backup['run-name'], ctx('workflow_dispatch', { after_cycle: '2026-11-25T10' }))
     ).toBe('Backup after keep-serving 2026-11-25T10');
+    // O27b: Stage's dispatch carries its one-time nonce in the title (the
+    // one-time rule of dispatch-intent.mjs), still under the same prefix.
+    const nonce = '0123456789abcdef0123456789abcdef';
+    expect(
+      evaluate(
+        backup['run-name'],
+        ctx('workflow_dispatch', { after_cycle: '2026-11-25T10', intent_nonce: nonce })
+      )
+    ).toBe(`Backup after keep-serving 2026-11-25T10 ${nonce}`);
+    expect(evaluate(backup['run-name'], ctx('workflow_dispatch', { intent_nonce: nonce }))).toBe(
+      ''
+    );
     expect(evaluate(backup['run-name'], ctx('workflow_dispatch', { after_cycle: '' }))).toBe('');
     expect(evaluate(backup['run-name'], ctx('workflow_dispatch', {}))).toBe('');
     expect(evaluate(backup['run-name'], ctx('push', { after_cycle: '2026-11-25T10' }))).toBe('');
@@ -262,15 +593,19 @@ describe('the Backup it starts is the next election trigger', () => {
   it.each([
     { event: 'workflow_dispatch', display_title: 'Backup Engine (Clone, Stage, Certify)' },
     { event: 'workflow_dispatch', display_title: 'Backup after seal 1-1' },
+    // O32 (2026-11-26): a Backup that failed or timed out elects like one
+    // that succeeded (the election needs an event, not a certificate; pinned
+    // by tests/every-cycle-has-an-owner-or-says-so.law.test.ts). A cancelled
+    // or skipped one still does not.
     {
-      event: 'push',
+      event: 'workflow_dispatch',
       display_title: 'Backup after keep-serving 2026-11-25T10',
-      conclusion: 'failure',
+      conclusion: 'cancelled',
     },
     {
       event: 'workflow_dispatch',
       display_title: 'Backup after keep-serving 2026-11-25T10',
-      conclusion: 'failure',
+      conclusion: 'skipped',
     },
     {
       event: 'workflow_dispatch',
@@ -286,12 +621,22 @@ describe('the Backup it starts is the next election trigger', () => {
     { event: 'schedule', display_title: 'Backup after keep-serving 2026-11-25T10' },
   ])('refuses %o', (run) => {
     const ctx = completion(run);
-    const isPushSuccess =
-      run.event === 'push' && (run as { conclusion?: string }).conclusion !== 'failure';
-    if (isPushSuccess) return;
     expect(evaluate(stage['run-name'], ctx)).toBe(outside);
     expect(evaluate(stage.jobs.detect.if, ctx)).toBe(false);
   });
+
+  it.each(['failure', 'timed_out'])(
+    'admits its first-attempt completion on main when the Backup ended %s (O32)',
+    (conclusion) => {
+      const ctx = completion({
+        event: 'workflow_dispatch',
+        display_title: 'Backup after keep-serving 2026-11-25T10',
+        conclusion,
+      });
+      expect(evaluate(stage['run-name'], ctx)).toBe(reservation);
+      expect(evaluate(stage.jobs.detect.if, ctx)).toBe(true);
+    }
+  );
 
   it('keeps the same election title, so every reader still names the same runs', () => {
     expect(stageText).toContain(
@@ -339,6 +684,90 @@ describe('the owner note says it plainly, once per cycle', () => {
     expect(noteFor('2026-11-25T16', 'false', { reason: 'something new' })).toContain(
       'no new build was ready'
     );
+  });
+
+  it('reads refusedCandidates so pending soak, safety refusal, and failed prequal give exact plain reasons', () => {
+    expect(
+      noteFor('2026-11-27T13', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [{ sha: 'f'.repeat(40), reason: 'Backup certificate is pending' }],
+      })
+    ).toBe(
+      'Engine cutover at 1:00 PM CST did not happen: the newest build was still finishing its test at the cutoff. The current engine keeps running, and the next build is being tested for the 4:00 PM CST cutover.'
+    );
+    expect(
+      noteFor('2026-11-27T07', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [
+          {
+            sha: 'a'.repeat(40),
+            reason: 'Engine release prequalification unavailable (failure)',
+          },
+        ],
+      })
+    ).toContain(
+      'did not happen: the newest build did not pass pre-release checks before the cutoff.'
+    );
+    expect(
+      noteFor('2026-11-27T07', 'false', {
+        reason: NO_EVIDENCE,
+        deferredCandidates: [],
+        refusedCandidates: [{ sha: 'b'.repeat(40), reason: 'Backup Engine refused the candidate' }],
+      })
+    ).toContain('did not happen: the newest build failed its safety test before the cutoff.');
+    // Real engine-release-installed-migrations.py judge() schema-drift wording & cutoff/control/error refusals
+    for (const driftReason of [
+      "Backup copy does not hold production's definition of migration 20261127172908",
+      'Backup copy lacks the exact candidate migration 20261127172908',
+      'Backup copy holds migration production does not have: 20261127172908',
+      'Backup copy holds a different name for migration 20261127172908',
+    ]) {
+      expect(
+        noteFor('2026-11-27T16', 'false', {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [{ sha: 'c'.repeat(40), reason: driftReason }],
+        }),
+        driftReason
+      ).toContain('did not happen: a database update landed after the new build was tested.');
+    }
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [
+          { sha: 'd'.repeat(40), reason: 'protected release controls differ from head' },
+        ],
+      })
+    ).toContain('did not happen: release controls changed after the newest build was tested.');
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [
+          {
+            sha: 'e'.repeat(40),
+            reason: 'Backup certificate certified after the selection cutoff',
+          },
+        ],
+      })
+    ).toContain('did not happen: the newest build finished its test just after the cutoff.');
+    expect(
+      noteFor('2026-11-27T16', 'false', {
+        reason: NO_EVIDENCE,
+        refusedCandidates: [{ sha: '1'.repeat(40), reason: 'Backup certificate is error' }],
+      })
+    ).toContain('did not happen: the test runner hit an error before finishing the safety test.');
+    // FM6: an older orphaned pending candidate must NEVER hijack a newer candidate's failure reason.
+    const newestFailedOlderPending = noteFor('2026-11-28T13', 'false', {
+      reason: NO_EVIDENCE,
+      deferredCandidates: [],
+      refusedCandidates: [
+        { sha: '9'.repeat(40), reason: 'Backup certificate is failure' },
+        { sha: '8'.repeat(40), reason: 'Backup certificate is pending' },
+      ],
+    });
+    expect(newestFailedOlderPending).toContain('failed its safety test');
+    expect(newestFailedOlderPending).not.toContain('still finishing its test');
   });
 
   it('says nothing when the cycle had nothing new to ship', () => {

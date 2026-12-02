@@ -26,6 +26,13 @@
  *      These cards are used ONLY to grade a Horse's FOLD or CALL heads-up
  *      facing that person's ALL-IN, and for nothing else (no class, no bet,
  *      no raise, no multiway spot, no check comparison).
+ * A third read exists for VALIDATION ONLY and grades no decision (2026-12-01,
+ * owner authorization Dan 9:13 AM Chicago; see G2_TRUTH below): the stored
+ * cards of a person who put chips in, all-in or not, are the truth the range
+ * grade's preflop group G2 is validated against, on decisions where every
+ * live person already had chips in when the Horse decided. They feed the
+ * validation totals and nothing else: never this real-card grade, never a
+ * row, never the markdown or the JSON.
  * Output is aggregate: no hole card and no hand id is printed; people appear
  * by table alias only.
  *
@@ -77,10 +84,14 @@
  * person dealt in, per variant, from a separate count statement.
  *
  * One hand can carry several decisions of one Horse, each graded on the same
- * hand result, so the standard error is clustered by hand. A class is flagged
- * only when its mean is beyond 1 SE and n >= 10; the same table is shown with
- * the most frequent person excluded (owner rule: results must hold without
- * the most frequent opponent).
+ * hand result, so the standard error is clustered by hand. A class is FLAGGED
+ * only under THE FLAG RULE below (2026-11-28: a false-discovery-controlled bar
+ * across every row tested that day, or the same row beyond about 2 SE two
+ * reports running; a row beyond the earlier 1 SE bar that does not flag shows
+ * as "watch"; when over 80% of the row is against one person it must clear the
+ * same bar without that person, otherwise "one person", ONE_PERSON_SHARE). The
+ * same table is shown with the most frequent person excluded (owner rule:
+ * results must hold without the most frequent opponent).
  *
  * Tournament decisions are graded in chips / big blind, not in prize equity.
  * The person / Horse split is DATA IDENTIFICATION ONLY (CLAUDE.md 10.5):
@@ -113,6 +124,7 @@ export type EquityFn = (
   variant: string
 ) => { equity: number };
 import { isReadOnlyStatement } from './RiverBluffLiveReport.js';
+import type { PooledSaved } from './HorseDailyDecisionGradePooled.js';
 
 export const REPORT_SCHEMA = 'horse-daily-decision-grade/v1';
 export const VARIANTS = ['nlh', 'plo4', 'plo5', 'plo6'] as const;
@@ -149,6 +161,13 @@ export interface RawFact {
   invested: number | null;
   horse: boolean;
   alias: string | null;
+  /**
+   * ca_hand_facts.vpip and saw_flop (read from 2026-11-29): the seat put chips in
+   * voluntarily, the seat saw the flop. Used only to tell the pots a person entered from
+   * the hands a person was merely dealt into. Absent (not null) = the read did not select them.
+   */
+  vpip?: boolean | null;
+  flop?: boolean | null;
 }
 export interface RawHand {
   id: string;
@@ -170,10 +189,25 @@ export interface RawHand {
    * facing that person's all-in.
    */
   allin_cards?: Record<string, unknown> | null;
+  /**
+   * user id -> ca_hand_facts.hole_cards, ONLY for a person (not a Horse) who put chips in
+   * (invested > 0: a blind, a call, a bet or a raise), all-in or not (read from 2026-12-01).
+   * VALIDATION TRUTH ONLY: the range grade's G2 validation compares its public-information
+   * price with these cards (see RANGE GRADE VALIDATION TRUTH below). Never a decision's
+   * real-card grade, never printed, never written to a report. Absent = the read did not select them.
+   */
+  chipsin_cards?: Record<string, unknown> | null;
   /** hand_history.community_cards: the hand's final board (for a bet graded against checking). */
   final_board?: unknown;
   /** the hand ran the board more than once (no single final board) */
   rit?: boolean | null;
+  /**
+   * hand_history.rake_amount and hand_history.bbj_amount (the Bad Beat Jackpot drop), in
+   * chips (read from 2026-11-29). Both come out of the pot before it is awarded, so every
+   * seat's stored net is after both. Absent (not null) = the read did not select them.
+   */
+  rake?: number | null;
+  bbj?: number | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -191,14 +225,15 @@ export function renderHandsSql(start: string, end: string, horseCardsTable: stri
  (h.tournament_id is not null) as tournament,
  exists(select 1 from lightning_hand lh where lh.hand_history_id = h.id) as ltg,
  (h.bomb_pot is not null and jsonb_typeof(h.bomb_pot) <> 'null') or h.community_cards2 is not null as bomb,
- h.engine_build as build,
+ h.engine_build as build, h.rake_amount as rake, h.bbj_amount as bbj,
  (select jsonb_agg(jsonb_build_object('seat', a->'seat', 'stage', a->'stage', 'action', a->'action',
     'amount', a->'amount', 'origin', a->'origin', 'pot', a->'publicNode'->'pot',
     'toCall', a->'publicNode'->'toCall', 'currentBet', a->'publicNode'->'currentBet',
     'board', a->'publicNode'->'boards'->0, 'seats', a->'publicNode'->'seats') order by o)
     from jsonb_array_elements(h.actions) with ordinality t(a, o)) as acts,
  (select jsonb_agg(jsonb_build_object('uid', f.user_id, 'seat', f.seat, 'net', f.net, 'net_bb', f.net_bb,
-    'invested', f.invested, 'horse', coalesce(p.is_horse, false), 'alias', p.username))
+    'invested', f.invested, 'horse', coalesce(p.is_horse, false), 'alias', p.username,
+    'vpip', f.vpip, 'flop', f.saw_flop))
     from ca_hand_facts f left join profiles p on p.id = f.user_id where f.hand_id = h.id) as facts,
  (select jsonb_agg(jsonb_build_object('uid', c.user_id, 'seat', c.seat, 'cards', c.hole_cards))
     from ${horseCardsTable} c where c.hand_id = h.id) as horse_cards,
@@ -209,6 +244,10 @@ export function renderHandsSql(start: string, end: string, horseCardsTable: stri
     from ca_hand_facts f join profiles p on p.id = f.user_id
     where f.hand_id = h.id and p.is_horse is not true and f.invested > 0 and f.was_all_in is true
       and f.hole_cards is not null) as allin_cards,
+ (select jsonb_object_agg(f.user_id, f.hole_cards)
+    from ca_hand_facts f join profiles p on p.id = f.user_id
+    where f.hand_id = h.id and p.is_horse is not true and f.invested > 0
+      and f.hole_cards is not null) as chipsin_cards,
  to_jsonb(h.community_cards) as final_board,
  coalesce(jsonb_typeof(h.rit_boards), 'null') <> 'null' as rit
 from hand_history h
@@ -473,6 +512,28 @@ const FOLDED = 1;
 const ALL_IN = 2;
 const SITTING_OUT = 4;
 
+/**
+ * THE ONE READER of a person's stored chips-in cards (ca_hand_facts.hole_cards as the hands
+ * statement returned them: `allin_cards`, and from 2026-12-01 `chipsin_cards`). The database
+ * already keeps no cards for a person who put no chips in (migration
+ * 20260901200000_no_cards_for_hands_nobody_paid_into.sql) and the statement asks only for
+ * people with invested > 0; this drops, again, any row of a Horse, of a seat with no fact,
+ * or of a fact that shows nothing invested, even if such a row came back.
+ */
+export function storedPersonCards(
+  stored: Record<string, unknown> | null | undefined,
+  facts: readonly RawFact[]
+): Map<string, Card[]> {
+  const out = new Map<string, Card[]>();
+  for (const [uid, value] of Object.entries(stored ?? {})) {
+    const f = facts.find((x) => x.uid === uid);
+    if (!f || f.horse || !(num(f.invested) > 0)) continue;
+    const parsed = parseCards(value);
+    if (parsed) out.set(uid, parsed);
+  }
+  return out;
+}
+
 export function poolOf(h: Pick<RawHand, 'tournament' | 'ltg'>): Pool {
   return h.tournament ? 'tournament' : h.ltg ? 'Lightning' : 'table';
 }
@@ -505,13 +566,7 @@ export function gradeHand(h: RawHand, equity: EquityFn): GradedDecision[] {
   }
   // Owner rule: a person's stored cards are read only when that person put chips in and went
   // all-in; a Horse row or a fact with nothing invested is dropped even if the query returned it.
-  const allInCards = new Map<string, Card[]>();
-  for (const [uid, value] of Object.entries(h.allin_cards ?? {})) {
-    const f = facts.find((x) => x.uid === uid);
-    if (!f || f.horse || !(num(f.invested) > 0)) continue;
-    const parsed = parseCards(value);
-    if (parsed) allInCards.set(uid, parsed);
-  }
+  const allInCards = storedPersonCards(h.allin_cards, facts);
   const finalBoard = h.rit ? null : parseCards(h.final_board ?? null);
   const pool = poolOf(h);
   let street = '';
@@ -674,7 +729,25 @@ export interface Stat {
   mean: number;
   /** standard error of the mean, clustered; null below two clusters */
   se: number | null;
+  /**
+   * skewness of the per-hand contributions to the mean (2026-11-28; absent in reports
+   * written before). Negative = most hands lose a little and a few win a lot, the shape
+   * of a call: the flag rule's p-value corrects for it (oneSidedP).
+   */
+  skew?: number | null;
+  /**
+   * Kept only where a hand carries more than one decision of the row (n above hands), from
+   * 2026-11-29: [sum c^2, sum r c, sum r^2 c, sum r c^2, sum c^3] over the row's hands, c =
+   * the hand's decisions and r = its residual (its total minus mean x c). Not read by the
+   * daily rule. With them the pooled section can re-centre this row on a several-day mean
+   * exactly (HorseDailyDecisionGradePooled.ts); where every hand has one decision they are
+   * [hands, 0, sum r^2, 0, hands] and are not stored.
+   */
+  moments?: [number, number, number, number, number];
 }
+
+/** A row with one person excluded, as ClassRow.without keeps it. */
+export type Excluded = Tested & Pick<Stat, 'moments'>;
 
 /** Mean with a cluster-robust standard error (one cluster per hand). */
 export function clusteredStat(values: ReadonlyArray<{ cluster: string; x: number }>): Stat {
@@ -693,18 +766,357 @@ export function clusteredStat(values: ReadonlyArray<{ cluster: string; x: number
   const k = sums.size;
   if (k < 2) return { n, clusters: k, total, mean, se: null };
   let ss = 0;
-  for (const [sum, count] of sums.values()) ss += (sum - mean * count) ** 2;
-  return { n, clusters: k, total, mean, se: Math.sqrt((k / (k - 1)) * ss) / n };
+  let s3 = 0;
+  const moments: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+  for (const [sum, count] of sums.values()) {
+    const r = sum - mean * count;
+    ss += r * r;
+    s3 += r * r * r;
+    moments[0] += count * count;
+    moments[1] += r * count;
+    moments[2] += r * r * count;
+    moments[3] += r * count * count;
+    moments[4] += count * count * count;
+  }
+  return {
+    n,
+    clusters: k,
+    total,
+    mean,
+    se: Math.sqrt((k / (k - 1)) * ss) / n,
+    skew: ss > 0 ? s3 / k / Math.pow(ss / k, 1.5) : null,
+    ...(n !== k ? { moments } : {}),
+  };
 }
 
-export const flagged = (s: Stat): boolean =>
-  s.n >= FLAG_MIN_N && s.se !== null && s.mean - s.se > 0;
+// ─────────────────────────────────────────────────────────────────────────────
+// THE FLAG RULE (2026-11-28): a flag must mean a real Horse mistake
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Until 2026-11-28 a row was flagged when its mean was beyond 1 SE at n >= 10. One row
+// with no leak at all clears that bar about 16% of the time, and a report tests about 100
+// rows with n >= 10 a day (about 257 spot classes, of which 10 to 30 reach n >= 10, plus
+// the roll-ups and the range grade's roll-ups). So a day carried about 5 to 15 flags from
+// chance alone and a reader could not tell a leak from luck.
+//
+// The rule now, declared here and nowhere else:
+//
+//   TESTED   a row with n >= FLAG_MIN_N and a standard error above 0. Its one-sided p-value is
+//            Student's t on mean / SE with (hands - 1) degrees of freedom (the SE is
+//            clustered by hand, so hands are the sample), after Hall's correction for
+//            skewness, applied only where it makes the row LESS significant and never
+//            taking more than SKEW_CORRECTION_MAX of the plain t. A call
+//            loses a little most hands and wins a pot now and then; on 10 to 60 hands
+//            an uncorrected t-test calls that shape a leak two to five times too often.
+//   FLAGGED  (a) the row clears Benjamini-Hochberg at FLAG_FDR_Q across every row TESTED
+//            in its family that day, and its mean is at least FLAG_MIN_EFFECT_BB; or
+//            (b) REPEAT DAY: its p-value is at most FLAG_REPEAT_P and its mean at least
+//            FLAG_MIN_EFFECT_BB in this report AND in one of the
+//            FLAG_REPEAT_LOOKBACK_REPORTS reports before it, where that earlier window
+//            ended at or before this one starts and no more than
+//            FLAG_REPEAT_MAX_GAP_HOURS earlier.
+//   ONE PERSON  a row that would flag, with more than ONE_PERSON_SHARE of it against one
+//            person, must clear THE SAME BAR with that person excluded (the family's
+//            Benjamini-Hochberg cutoff for (a); FLAG_REPEAT_P on both days for (b)).
+//            Otherwise it shows "one person", not a flag.
+//   WATCH    a row beyond the earlier bar (mean > WATCH_SE x SE at n >= FLAG_MIN_N) that
+//            is not flagged and not "one person". Shown, never dropped, never a flag.
+//
+// Families (each is tested as one set): the spot classes of cash and tournaments
+// together; their roll-up rows; the range grade's roll-up rows of the groups that passed
+// validation; and the person-excluded view of each of those three.
+//
+// EXPECTED FALSE FLAGS when no row has a leak (every true mean 0): Benjamini-Hochberg
+// rejects anything at all in a family on at most FLAG_FDR_Q = 5% of days, about 0.05
+// false flags per family per day; the repeat rule adds FLAG_REPEAT_P squared = 0.000625
+// per row and earlier report, about 0.04 per family per day at 30 such rows. That is
+// under 0.1 per family per day, so about 0.2 a day (one every five days) over the three
+// families a reader acts on, against about 5 per family per day under the earlier rule.
+// Simulated at 257 classes a day of which 30 are tested (1,000 days each, false flags
+// per family per day, earlier rule -> this rule): bell-shaped results 4.9 -> 0.07;
+// heavy-tailed 5.9 -> 0.01; call-shaped winning one hand in three 5.4 -> 0.04; winning
+// one hand in four 5.8 -> 0.14. HorseDailyDecisionGradeFlagRule.test.ts pins "under 0.1
+// per family per day" for the first three shapes.
+//
+// WHAT THE RULE CAN MISS, by design: a small real leak. One day of 10 to 60 decisions
+// cannot separate a 2 SE loss from luck across 30 rows, so such a row is "watch" on its
+// first day and becomes a flag only when one of the next two reports repeats it. A leak
+// that shows one day in three stays "watch". A real loss under FLAG_MIN_EFFECT_BB per decision
+// stays "watch" however certain it is. Nothing above the earlier bar is ever hidden.
+//
+// WHAT CAN STILL FOOL IT: a row whose results are far more lopsided than a call (for
+// example one hand in ten wins nine times what the others lose). A day with no such win
+// in it looks like a certain loss and no statistic on that day's rows can know better.
+// Simulated, a family of 30 such rows false-flags about 2 a day (7% of rows; the earlier
+// rule: 7 a day). Reading the row's hands is the defence; the report's Limits say so.
+
+/** Benjamini-Hochberg false-discovery rate across the rows tested in one family on one day. */
+export const FLAG_FDR_Q = 0.05;
+/**
+ * A flagged row loses at least this many big blinds per decision. Half a big blind sits
+ * above the range grade's own measured pricing error (validation gaps of -0.02 to +0.40 bb
+ * on Nov 23 to 27), so a certain but smaller number is not called a leak.
+ */
+export const FLAG_MIN_EFFECT_BB = 0.5;
+/** Repeat day: the one-sided p-value both reports must reach (2 SE on a large sample). */
+export const FLAG_REPEAT_P = 0.025;
+/** Repeat day: an earlier window must end at most this long before this one starts. */
+export const FLAG_REPEAT_MAX_GAP_HOURS = 48;
+/**
+ * Repeat day: how many earlier reports are read. Two, so a day on which the row was thin,
+ * or was one person's hands, does not break a loss that shows on the days either side.
+ */
+export const FLAG_REPEAT_LOOKBACK_REPORTS = 2;
+/**
+ * The skew correction of a row's p-value takes away at most this share of its plain t
+ * (see oneSidedP). Simulated with no leak, a floor at half costs almost nothing (false
+ * flags per family per day 0.02 -> 0.04 for call-shaped results) and a real call-shaped
+ * leak is found about half again as often.
+ */
+export const SKEW_CORRECTION_MAX = 0.5;
+/** The earlier flag bar, kept as the "watch" bar: mean beyond this many SE at n >= FLAG_MIN_N. */
+export const WATCH_SE = 1;
+
+/** The rule in one paragraph, printed in every report header. */
+export const flagRuleText = (): string =>
+  `A row is TESTED at n >= ${FLAG_MIN_N} (one-sided p-value: Student's t on mean / SE, hands - 1 degrees of freedom, corrected for skew only toward less significant). It is FLAGGED ("YES") only when (a) it clears a Benjamini-Hochberg false-discovery rate of ${Math.round(100 * FLAG_FDR_Q)}% across every row tested in its family that day and loses at least ${FLAG_MIN_EFFECT_BB} bb per decision, or (b) "repeat day": p <= ${FLAG_REPEAT_P} (about 2 SE) and at least ${FLAG_MIN_EFFECT_BB} bb per decision in this report and in one of the ${FLAG_REPEAT_LOOKBACK_REPORTS} reports before it (an earlier window that ended no more than ${FLAG_REPEAT_MAX_GAP_HOURS} h before this one starts). When over ${Math.round(100 * ONE_PERSON_SHARE)}% of a row is against one person it must clear the same bar without that person, otherwise it shows "one person". "watch" = beyond the earlier bar (mean > ${WATCH_SE} SE at n >= ${FLAG_MIN_N}) but not flagged: shown, not a finding. With no leak anywhere the rule expects under 0.1 false flags per family per day, about 0.2 a day across the three families a reader acts on (the earlier rule: about 5 per family per day). It can miss a small real leak for a day: that row is "watch" first and flags when one of the next two reports repeats it.`;
+
+export type Tested = Pick<Stat, 'n' | 'clusters' | 'mean' | 'se' | 'skew'>;
+
+function lnGamma(x: number): number {
+  const c = [
+    76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155,
+    0.1208650973866179e-2, -0.5395239384953e-5,
+  ];
+  let y = x;
+  let ser = 1.000000000190015;
+  for (const cj of c) ser += cj / ++y;
+  const t = x + 5.5;
+  return -(t - (x + 0.5) * Math.log(t)) + Math.log((2.5066282746310005 * ser) / x);
+}
+
+/** Regularised incomplete beta function I_x(a, b) (continued fraction, Lentz). */
+function betaI(a: number, b: number, x: number): number {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(
+    lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x)
+  );
+  const cf = (p: number, q: number, z: number): number => {
+    const tiny = 1e-300;
+    let c = 1;
+    let d = 1 - ((p + q) * z) / (p + 1);
+    d = 1 / (Math.abs(d) < tiny ? tiny : d);
+    let h = d;
+    for (let m = 1; m <= 300; m++) {
+      const m2 = 2 * m;
+      let aa = (m * (q - m) * z) / ((p + m2 - 1) * (p + m2));
+      d = 1 + aa * d;
+      d = 1 / (Math.abs(d) < tiny ? tiny : d);
+      c = 1 + aa / c;
+      if (Math.abs(c) < tiny) c = tiny;
+      h *= d * c;
+      aa = (-(p + m) * (p + q + m) * z) / ((p + m2) * (p + m2 + 1));
+      d = 1 + aa * d;
+      d = 1 / (Math.abs(d) < tiny ? tiny : d);
+      c = 1 + aa / c;
+      if (Math.abs(c) < tiny) c = tiny;
+      const delta = d * c;
+      h *= delta;
+      if (Math.abs(delta - 1) < 1e-12) break;
+    }
+    return h;
+  };
+  return x < (a + 1) / (a + b + 2) ? (front * cf(a, b, x)) / a : 1 - (front * cf(b, a, 1 - x)) / b;
+}
+
+/**
+ * A row is tested only with enough decisions and a spread to test against. A row whose
+ * hands all lost the same amount (SE exactly 0) has no spread: a t-test would call it
+ * certain on any sample, so it is not tested. It still shows as "watch".
+ */
+export const isTested = (s: Tested): boolean =>
+  s.n >= FLAG_MIN_N && s.se !== null && s.se > 0 && s.clusters >= 2;
+
+/**
+ * One-sided p-value that the true mean loss is zero or less: Student's t on mean / SE
+ * with (hands - 1) degrees of freedom. null when the row is not tested.
+ *
+ * Skewness correction (Hall 1992, the transformed t for a skewed sample): with
+ * W = mean / (SE x sqrt(hands)) and g the skewness of the per-hand contributions, the
+ * statistic is sqrt(hands) x (W + g W^2 / 3 + g^2 W^3 / 27 + g / (6 hands)). g is used
+ * only when negative (a few big wins hidden behind many small losses), so the correction
+ * can lower a row's significance and never raise it. It takes away at most
+ * SKEW_CORRECTION_MAX of the plain t: the cubic flattens where mean / spread is large, and
+ * a row that loses on nearly every hand must not be muted by it. A row stored without its
+ * skewness (a report written before 2026-11-28) gets the plain t.
+ */
+export function oneSidedP(s: Tested): number | null {
+  if (!isTested(s)) return null;
+  const sd = s.se as number;
+  const k = s.clusters;
+  const g = Math.min(0, s.skew ?? 0);
+  const w = s.mean / sd / Math.sqrt(k);
+  const plain = Math.sqrt(k) * w;
+  const hall = Math.sqrt(k) * (w + (g * w * w) / 3 + (g * g * w * w * w) / 27 + g / (6 * k));
+  // never above the plain t (the cubic turns up again for an extreme skew), never under its floor
+  const t = plain > 0 ? Math.min(plain, Math.max(hall, (1 - SKEW_CORRECTION_MAX) * plain)) : plain;
+  const df = k - 1;
+  const tail = 0.5 * betaI(df / 2, 0.5, df / (df + t * t));
+  return t > 0 ? tail : 1 - tail;
+}
+
+/** The earlier flag test (mean beyond 1 SE at n >= 10): now the "watch" bar. */
+export const aboveWatchBar = (s: Tested): boolean =>
+  s.n >= FLAG_MIN_N && s.se !== null && s.mean - WATCH_SE * s.se > 0;
+
+/**
+ * Benjamini-Hochberg at rate q across these tests: the bar k x q / m, where m is the
+ * number of tests and k the largest rank whose sorted p-value is at or below rank x q / m.
+ * Every p at or below the bar is rejected. -1 when nothing is rejected.
+ */
+export function fdrCutoff(ps: readonly number[], q: number = FLAG_FDR_Q): number {
+  const sorted = [...ps].sort((a, b) => a - b);
+  let k = 0;
+  sorted.forEach((p, i) => {
+    if (p <= ((i + 1) * q) / sorted.length) k = i + 1;
+  });
+  return k === 0 ? -1 : (k * q) / sorted.length;
+}
+
+const clears = (s: Tested, pBar: number): boolean => {
+  const p = oneSidedP(s);
+  return p !== null && p <= pBar && s.mean >= FLAG_MIN_EFFECT_BB;
+};
 
 export interface ClassRow extends Stat {
   key: string;
+  /** FLAGGED under the rule above (either way in); `flaggedBy` says which */
   flagged: boolean;
   /** share of this class's graded decisions that are against its own most frequent person */
   topPersonShare: number;
+  /**
+   * The row would flag, but more than ONE_PERSON_SHARE of it is against one person and
+   * without that person it does not clear the same bar: reported as "one person", not
+   * flagged (2026-11-27; absent in reports written before).
+   */
+  onePerson?: boolean;
+  /** one-sided p-value of a tested row (2026-11-28; absent in reports written before) */
+  p?: number | null;
+  /** how a flagged row flagged: the family's false-discovery bar, the repeat day, or both */
+  flaggedBy?: 'fdr' | 'repeat' | 'fdr+repeat';
+  /** beyond the earlier bar (mean > 1 SE, n >= 10), not flagged and not "one person" */
+  watch?: boolean;
+  /** the same row with its own most frequent person excluded; kept only when that person is over ONE_PERSON_SHARE of it */
+  withoutTopPerson?: Tested | null;
+  /**
+   * The same row with each person it is against excluded in turn, by table alias
+   * (2026-11-29; absent in reports written before, and in the person-excluded tables).
+   * Not read by the daily rule. The pooled section (HorseDailyDecisionGradePooled.ts)
+   * reads it to know a row's most frequent person over several days and the row without
+   * that person. A person's decisions in the row = n - without[alias].n.
+   */
+  without?: Record<string, Excluded>;
+}
+
+/**
+ * Above this share of a class against its own most frequent person, the class is a read on
+ * that person, not on the Horses: it flags only if it still flags without that person.
+ * (2026-11-27: PLO5 "preflop facing open call" flagged four days running at 92% WooWoo; a
+ * 7-day measurement found no leak, +0.98 +/- 1.28 bb per call.)
+ */
+export const ONE_PERSON_SHARE = 0.8;
+
+/**
+ * One table of a family, with the same table of each earlier report that may confirm a
+ * repeat day (one entry per report; null where that report cannot confirm this table).
+ */
+export interface FlagTable {
+  rows: ClassRow[];
+  previous?: ReadonlyArray<readonly ClassRow[] | null | undefined> | null;
+}
+
+export interface FlagFamily {
+  name: string;
+  /** rows with n >= FLAG_MIN_N and a standard error above 0: the tests Benjamini-Hochberg is run across */
+  tested: number;
+  /** the family's false-discovery bar (every tested p at or below it is rejected); null = it rejects nothing */
+  cutoffP: number | null;
+  flagged: number;
+  /** flagged rows that came in by the repeat day only */
+  repeat: number;
+  onePerson: number;
+  watch: number;
+}
+
+/**
+ * Decide every row of one family (the rule above). Sets p, flagged, flaggedBy, onePerson
+ * and watch on the rows IN PLACE and returns the family's counts.
+ */
+export function applyFlagRule(name: string, tables: readonly FlagTable[]): FlagFamily {
+  const ps: number[] = [];
+  for (const t of tables)
+    for (const r of t.rows) {
+      r.p = oneSidedP(r);
+      if (r.p !== null) ps.push(r.p);
+    }
+  const cut = fdrCutoff(ps);
+  const out: FlagFamily = {
+    name,
+    tested: ps.length,
+    cutoffP: cut < 0 ? null : cut,
+    flagged: 0,
+    repeat: 0,
+    onePerson: 0,
+    watch: 0,
+  };
+  // an earlier row confirms a repeat when it cleared the repeat bar itself, and (for the
+  // flag) held without its own dominant person too
+  const cleared = (prev: ClassRow | undefined): boolean => !!prev && clears(prev, FLAG_REPEAT_P);
+  const held = (prev: ClassRow | undefined): boolean =>
+    cleared(prev) &&
+    (prev!.topPersonShare > ONE_PERSON_SHARE
+      ? !!prev!.withoutTopPerson && clears(prev!.withoutTopPerson, FLAG_REPEAT_P)
+      : true);
+  for (const t of tables) {
+    const befores = (t.previous ?? [])
+      .filter((rows): rows is readonly ClassRow[] => !!rows)
+      .map((rows) => new Map(rows.map((r) => [r.key, r])));
+    for (const r of t.rows) {
+      const dominated = r.topPersonShare > ONE_PERSON_SHARE;
+      const without = r.withoutTopPerson ?? null;
+      const fdr = clears(r, cut);
+      const today = clears(r, FLAG_REPEAT_P);
+      const repeat = today && befores.some((m) => cleared(m.get(r.key)));
+      const prevHolds = today && befores.some((m) => held(m.get(r.key)));
+      const fdrOk = fdr && (!dominated || (!!without && clears(without, cut)));
+      const repeatOk =
+        repeat && prevHolds && (!dominated || (!!without && clears(without, FLAG_REPEAT_P)));
+      r.flagged = fdrOk || repeatOk;
+      if (fdrOk && repeatOk) r.flaggedBy = 'fdr+repeat';
+      else if (fdrOk) r.flaggedBy = 'fdr';
+      else if (repeatOk) r.flaggedBy = 'repeat';
+      else delete r.flaggedBy;
+      r.onePerson = !r.flagged && (fdr || repeat) && dominated;
+      r.watch = !r.flagged && !r.onePerson && aboveWatchBar(r);
+      if (r.flagged) out.flagged += 1;
+      if (r.flaggedBy === 'repeat') out.repeat += 1;
+      if (r.onePerson) out.onePerson += 1;
+      if (r.watch) out.watch += 1;
+    }
+  }
+  return out;
+}
+
+/** Rows of a range group that did not pass validation carry no flag, no watch and no p-value. */
+function clearFlags(rows: readonly ClassRow[]): void {
+  for (const r of rows) {
+    r.flagged = false;
+    r.onePerson = false;
+    r.watch = false;
+    r.p = null;
+    delete r.flaggedBy;
+  }
 }
 
 /** A bet graded against checking and one graded against giving up are never one class. */
@@ -722,10 +1134,15 @@ export const classKey = (d: GradedDecision): string =>
 export const rollupKey = (d: GradedDecision): string =>
   `${d.game} ${d.pool} | ${d.street} | ${actionLabel(d)}`;
 
-/** Graded decisions by spot class, largest total loss first. */
+/**
+ * Graded decisions by spot class, largest total loss first. The flag marks are the rule
+ * applied to this table alone (see applyFlagRule).
+ */
 export function classTable(
   decisions: readonly GradedDecision[],
-  keyOf: (d: GradedDecision) => string = classKey
+  keyOf: (d: GradedDecision) => string = classKey,
+  /** also keep each row with every person excluded in turn (`without`), for the pooled section */
+  people = false
 ): ClassRow[] {
   const groups = new Map<string, GradedDecision[]>();
   for (const d of decisions) {
@@ -738,14 +1155,50 @@ export function classTable(
     const stat = clusteredStat(ds.map((d) => ({ cluster: d.hand, x: d.lossBb as number })));
     const counts = new Map<string, number>();
     for (const d of ds) for (const p of d.persons) counts.set(p, (counts.get(p) ?? 0) + 1);
-    rows.push({
-      key,
-      ...stat,
-      flagged: flagged(stat),
-      topPersonShare: Math.max(0, ...counts.values()) / ds.length,
-    });
+    let top: string | null = null;
+    for (const [p, c] of counts) if (top === null || c > counts.get(top)!) top = p;
+    const topPersonShare = top === null ? 0 : counts.get(top)! / ds.length;
+    const row: ClassRow = { key, ...stat, flagged: false, topPersonShare };
+    // the same class with its own most frequent person excluded must clear the same bar
+    if (topPersonShare > ONE_PERSON_SHARE) {
+      const w = clusteredStat(
+        ds
+          .filter((d) => !d.persons.includes(top!))
+          .map((d) => ({ cluster: d.hand, x: d.lossBb as number }))
+      );
+      row.withoutTopPerson = {
+        n: w.n,
+        clusters: w.clusters,
+        mean: w.mean,
+        se: w.se,
+        skew: w.skew,
+      };
+    }
+    if (people) {
+      row.without = {};
+      for (const alias of [...counts.keys()].sort()) {
+        const w = clusteredStat(
+          ds
+            .filter((d) => !d.persons.includes(alias))
+            .map((d) => ({ cluster: d.hand, x: d.lossBb as number }))
+        );
+        row.without[alias] = {
+          n: w.n,
+          clusters: w.clusters,
+          mean: w.mean,
+          se: w.se,
+          skew: w.skew,
+          ...(w.moments ? { moments: w.moments } : {}),
+        };
+      }
+    }
+    rows.push(row);
   }
-  return rows.sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+  rows.sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+  // On its own a table is its own family with no previous report; buildReport decides
+  // again across the day's real families and against the previous report.
+  applyFlagRule('table', [{ rows }]);
+  return rows;
 }
 
 /** The alias met most often across graded decisions, and its share of them. */
@@ -765,12 +1218,160 @@ export function mostFrequentPerson(
   return best ? { alias: best[0], n: best[1], share: best[1] / graded } : null;
 }
 
+/**
+ * Graded decisions per person (table alias), counted as mostFrequentPerson counts them.
+ * Stored with each section from 2026-11-29 so the pooled section knows the most frequent
+ * person of several days exactly.
+ */
+export function personCounts(decisions: readonly GradedDecision[]): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const d of decisions) {
+    if (d.lossBb === null) continue;
+    for (const p of new Set(d.persons)) counts.set(p, (counts.get(p) ?? 0) + 1);
+  }
+  return Object.fromEntries([...counts].sort((a, b) => a[0].localeCompare(b[0])));
+}
+
+/** One side (people or Horses) of a results row: the house take it bore and its result before it. */
+export interface HouseTakeSide<S extends Stat = Stat> {
+  /** bb of rake borne */
+  rakeBb: number;
+  /** bb of jackpot drop borne */
+  jackpotBb: number;
+  /**
+   * the side's nets with the take it bore added back, over the same hand-seats and
+   * clustered by hand exactly as the after-take column is (so it pools the same way)
+   */
+  before: S;
+}
+
+/**
+ * THE HOUSE TAKE of a results row (2026-11-29; absent in reports written before, and when
+ * the read did not select rake and jackpot drop).
+ *
+ * WHY. A seat's stored net (ca_hand_facts.net_bb, services/supabase/handFacts.ts) is chips
+ * awarded minus chips put in, and the pot is awarded after BOTH the rake and the Bad Beat
+ * Jackpot drop came out of it. So the results table is after the whole house take, and
+ * the whole take lands on whoever wins the pot. Measured over Nov 22 to Nov 29, 2026 at
+ * Hold'em cash tables (1,729 hands): the table read Horses -20.3 ± 8.7 bb/100, which looks
+ * like a leak; before the house take it is -2.6 ± 8.8 (take borne by Horses 17.7 bb/100 =
+ * rake 14.3 + jackpot drop 3.3). Nets + rake + jackpot drop summed to zero in 1,729 of
+ * 1,729 hands, which is the self-check kept here per row.
+ *
+ * ATTRIBUTION: winner pays, as the net is built. A hand's take is put on the seats that
+ * were awarded chips, in proportion to chips awarded (net + chips put in; chips put in are
+ * already net of an uncalled bet). With one winner that is the whole take; in a split or
+ * side pot each winner carries a share. It is NOT split by who put chips in.
+ */
+export interface HouseTake<S extends Stat = Stat> {
+  /** hands of the row in which every seat's net plus rake plus jackpot drop sums to zero */
+  balanced: number;
+  /** bb by which the other hands (hands - balanced) miss, absolute, summed */
+  missedBb: number;
+  /** hands of the row with a rake or a jackpot drop */
+  handsWithTake: number;
+  persons: HouseTakeSide<S>;
+  horses: HouseTakeSide<S>;
+}
+
+/** One person of a results row, by table alias. */
+export interface VersusPerson<S extends Stat = Stat> {
+  /** that person's own before-take nets, one per hand dealt in */
+  own: S;
+  /** the people's side of the row with every hand that person was dealt into left out */
+  without: S;
+  /** the same over the pots a person entered */
+  withoutEntered?: S;
+}
+
+/**
+ * HORSES AGAINST PEOPLE (2026-11-29; absent in reports written before, and when rake and
+ * jackpot drop were not read).
+ *
+ * WHY. Before the house take every hand sums to zero across its seats, so the chips the
+ * people's side won are exactly the chips the Horses' side lost. A Horse bb/100 averaged
+ * over every Horse hand-seat is something else: most Horses dealt into a hand with a
+ * person are not in the pot against that person, and pots between Horses only move chips
+ * from Horse to Horse and cancel. That average is diluted by them (owner, Nov 29: "this
+ * needs to be compared against human players, not Horses"). So the transfer between the
+ * two SIDES is reported from the people's side: + = people won from the Horses.
+ *
+ * The side total and its per-person-hand-seat statistic are HouseTake.persons.before.
+ * Kept here: the same per hand, the same over the pots a person entered (a person put
+ * chips in voluntarily or saw the flop), and each person's own row with the side
+ * re-computed without that person, so a several-day report can leave out the most
+ * frequent person of the pooled days exactly.
+ */
+export interface Versus<S extends Stat = Stat> {
+  /** the people's side before-take net of each hand (one value per hand) */
+  perHand: S;
+  /** over the hands in which a person entered the pot; absent when vpip / saw_flop were not read */
+  entered?: {
+    /** per person hand-seat, clustered by hand */
+    seats: S;
+    /** per hand */
+    perHand: S;
+  };
+  people: Record<string, VersusPerson<S>>;
+}
+
 export interface GameRow {
   game: string;
   pool: Pool;
   hands: number;
   persons: Stat;
   horses: Stat;
+  take?: HouseTake;
+  versus?: Versus;
+}
+
+/** Stored nets are rounded to the cent, so a hand balances within a cent (measured: all 1,729). */
+export const HOUSE_TAKE_TOLERANCE_CHIPS = 0.011;
+
+/**
+ * One hand's house take and who bore it. `share[i]` is the part of the take borne by
+ * facts[i] (0 to 1, summing to 1 when anybody was awarded chips). `balanced` is the
+ * self-check: every seat has a net, and nets + rake + jackpot drop = 0 within the rounding
+ * of the stored nets, and a take has somebody to land on. `missBb` is how far an
+ * unbalanced hand is off, in big blinds.
+ */
+export function handHouseTake(hand: Pick<RawHand, 'bb' | 'facts' | 'rake' | 'bbj'>): {
+  rake: number;
+  jackpot: number;
+  share: number[];
+  balanced: boolean;
+  missBb: number;
+} {
+  const facts = hand.facts ?? [];
+  const bb = num(hand.bb);
+  const rake = num(hand.rake);
+  const jackpot = num(hand.bbj);
+  const take = rake + jackpot;
+  let sum = 0;
+  let known = facts.length > 0 && bb > 0;
+  let tolerance = HOUSE_TAKE_TOLERANCE_CHIPS;
+  const awarded = facts.map((f) => {
+    if (f.net == null && f.net_bb == null) {
+      known = false;
+      return 0;
+    }
+    // a net kept only in big blinds is rounded to 0.01 bb
+    if (f.net == null) tolerance += 0.005 * bb;
+    const net = f.net != null ? num(f.net) : num(f.net_bb) * bb;
+    sum += net;
+    return Math.max(0, net + num(f.invested));
+  });
+  const all = awarded.reduce((a, b) => a + b, 0);
+  const miss = Math.abs(sum + take);
+  const unplaced = take > EPS && all <= EPS ? take : 0;
+  const balanced = known && miss <= tolerance && unplaced === 0;
+  return {
+    rake,
+    jackpot,
+    share: awarded.map((a) => (all > EPS ? a / all : 0)),
+    balanced,
+    missBb: balanced || bb <= 0 ? 0 : Math.max(miss, unplaced) / bb,
+  };
 }
 
 /** bb/100 of people and of Horses in the hands with a person, per game and pool (bomb pots left out). */
@@ -783,16 +1384,62 @@ export function gameTable(hands: readonly RawHand[]): GameRow[] {
       hands: number;
       p: Array<{ cluster: string; x: number }>;
       h: Array<{ cluster: string; x: number }>;
+      /** false once a hand came without rake and jackpot drop (the read did not select them) */
+      read: boolean;
+      balanced: number;
+      missedBb: number;
+      handsWithTake: number;
+      take: Record<'p' | 'h', TakeSums>;
+      /** per hand: the people dealt in, each with the before-take net, and whether a person entered the pot */
+      versus: Array<{ id: string; entered: boolean; people: Array<{ alias: string; x: number }> }>;
+      /** false once a person came without vpip / saw_flop */
+      enteredRead: boolean;
     }
   >();
+  type TakeSums = {
+    rakeBb: number;
+    jackpotBb: number;
+    before: Array<{ cluster: string; x: number }>;
+  };
+  const side = (): TakeSums => ({ rakeBb: 0, jackpotBb: 0, before: [] });
   for (const hand of hands) {
     if (hand.bomb || !hand.facts?.some((f) => !f.horse)) continue;
     const pool = poolOf(hand);
     const key = `${hand.g}|${pool}`;
     const g =
-      groups.get(key) ?? groups.set(key, { game: hand.g, pool, hands: 0, p: [], h: [] }).get(key)!;
+      groups.get(key) ??
+      groups
+        .set(key, {
+          game: hand.g,
+          pool,
+          hands: 0,
+          p: [],
+          h: [],
+          read: true,
+          balanced: 0,
+          missedBb: 0,
+          handsWithTake: 0,
+          take: { p: side(), h: side() },
+          versus: [],
+          enteredRead: true,
+        })
+        .get(key)!;
     g.hands += 1;
-    for (const f of hand.facts) {
+    const t = hand.rake === undefined && hand.bbj === undefined ? null : handHouseTake(hand);
+    if (!t) g.read = false;
+    else {
+      if (t.balanced) g.balanced += 1;
+      g.missedBb += t.missBb;
+      if (t.rake + t.jackpot > EPS) g.handsWithTake += 1;
+    }
+    const perBb = num(hand.bb) > 0 ? 1 / num(hand.bb) : 0;
+    const versus: (typeof g.versus)[number] = { id: hand.id, entered: false, people: [] };
+    if (t) g.versus.push(versus);
+    for (const [i, f] of hand.facts.entries()) {
+      if (!f.horse) {
+        if (f.vpip === undefined && f.flop === undefined) g.enteredRead = false;
+        else if (f.vpip || f.flop) versus.entered = true;
+      }
       const x =
         f.net_bb != null
           ? num(f.net_bb)
@@ -801,8 +1448,54 @@ export function gameTable(hands: readonly RawHand[]): GameRow[] {
             : null;
       if (x === null) continue;
       (f.horse ? g.h : g.p).push({ cluster: hand.id, x });
+      if (!t) continue;
+      const s = g.take[f.horse ? 'h' : 'p'];
+      const rakeBb = t.share[i] * t.rake * perBb;
+      const jackpotBb = t.share[i] * t.jackpot * perBb;
+      s.rakeBb += rakeBb;
+      s.jackpotBb += jackpotBb;
+      s.before.push({ cluster: hand.id, x: x + rakeBb + jackpotBb });
+      if (!f.horse) versus.people.push({ alias: f.alias ?? 'no alias', x: x + rakeBb + jackpotBb });
     }
   }
+  const versusOf = (g: {
+    versus: Array<{ id: string; entered: boolean; people: Array<{ alias: string; x: number }> }>;
+    enteredRead: boolean;
+  }): Versus => {
+    const seats = (hs: typeof g.versus) =>
+      clusteredStat(hs.flatMap((h) => h.people.map((q) => ({ cluster: h.id, x: q.x }))));
+    const perHand = (hs: typeof g.versus) =>
+      clusteredStat(
+        hs
+          .filter((h) => h.people.length > 0)
+          .map((h) => ({ cluster: h.id, x: h.people.reduce((a, q) => a + q.x, 0) }))
+      );
+    const entered = g.versus.filter((h) => h.entered);
+    const people: Versus['people'] = {};
+    const aliases = [...new Set(g.versus.flatMap((h) => h.people.map((q) => q.alias)))].sort();
+    for (const alias of aliases) {
+      const away = (h: (typeof g.versus)[number]) => !h.people.some((q) => q.alias === alias);
+      people[alias] = {
+        own: clusteredStat(
+          g.versus.flatMap((h) =>
+            h.people.filter((q) => q.alias === alias).map((q) => ({ cluster: h.id, x: q.x }))
+          )
+        ),
+        without: seats(g.versus.filter(away)),
+        ...(g.enteredRead ? { withoutEntered: seats(entered.filter(away)) } : {}),
+      };
+    }
+    return {
+      perHand: perHand(g.versus),
+      ...(g.enteredRead ? { entered: { seats: seats(entered), perHand: perHand(entered) } } : {}),
+      people,
+    };
+  };
+  const sideOf = (s: TakeSums) => ({
+    rakeBb: s.rakeBb,
+    jackpotBb: s.jackpotBb,
+    before: clusteredStat(s.before),
+  });
   return [...groups.values()]
     .map((g) => ({
       game: g.game,
@@ -810,6 +1503,18 @@ export function gameTable(hands: readonly RawHand[]): GameRow[] {
       hands: g.hands,
       persons: clusteredStat(g.p),
       horses: clusteredStat(g.h),
+      ...(g.read
+        ? {
+            take: {
+              balanced: g.balanced,
+              missedBb: g.missedBb,
+              handsWithTake: g.handsWithTake,
+              persons: sideOf(g.take.p),
+              horses: sideOf(g.take.h),
+            },
+            versus: versusOf(g),
+          }
+        : {}),
     }))
     .sort((a, b) => a.pool.localeCompare(b.pool) || a.game.localeCompare(b.game));
 }
@@ -887,6 +1592,8 @@ export interface Section {
   classesExcludingTopPerson: ClassRow[];
   rollup: ClassRow[];
   rollupExcludingTopPerson: ClassRow[];
+  /** graded decisions per person (2026-11-29; absent in reports written before) */
+  people?: Record<string, number>;
 }
 
 export interface Report {
@@ -905,6 +1612,192 @@ export interface Report {
   options: OptionSet | null;
   /** the public-information range grade (only when asked for; absent = not run) */
   range?: RangeSection | null;
+  /** the flag rule this report was decided under and what it tested (2026-11-28; absent before) */
+  flagRule?: FlagRuleNote;
+  /**
+   * "Last 7 days pooled" as printed in this report (2026-11-29; absent before): the pooled
+   * families and their tested and marked rows. A later report never reads it; it pools from
+   * the one-day rows of each saved report.
+   */
+  pooled?: PooledSaved;
+}
+
+export interface FlagRuleNote {
+  fdrQ: number;
+  minN: number;
+  minEffectBb: number;
+  repeatP: number;
+  repeatMaxGapHours: number;
+  repeatLookbackReports: number;
+  onePersonShare: number;
+  watchSe: number;
+  /** which report's rows could confirm a repeat day, or why none could */
+  repeatAgainst: string;
+  /** true when a previous report was read and it was decided under this rule too */
+  previousUnderThisRule: boolean | null;
+  families: FlagFamily[];
+}
+
+/**
+ * The previous report may confirm a repeat day only when its window is a different,
+ * recent stretch of play: it ended at or before this window starts (no shared hand) and
+ * no more than FLAG_REPEAT_MAX_GAP_HOURS earlier.
+ */
+export function repeatBasis(
+  previous: Report | null | undefined,
+  startMs: number
+): { report: Report | null; note: string } {
+  if (!previous)
+    return {
+      report: null,
+      note: 'no earlier report was read, so no row can flag as a repeat day',
+    };
+  const prevEnd = Date.parse(previous.end);
+  const window = `${chicagoStamp(Date.parse(previous.start))} to ${chicagoStamp(prevEnd)}`;
+  if (!(prevEnd <= startMs + 1000))
+    return {
+      report: null,
+      note: `the earlier report for ${window} overlaps this window, so it confirms no repeat day`,
+    };
+  if (startMs - prevEnd > FLAG_REPEAT_MAX_GAP_HOURS * 3_600_000)
+    return {
+      report: null,
+      note: `the earlier report for ${window} ended more than ${FLAG_REPEAT_MAX_GAP_HOURS} h before this window, so it confirms no repeat day`,
+    };
+  return { report: previous, note: `the report for ${window}` };
+}
+
+/**
+ * Decide every table of the report across the day's families and against the earlier
+ * reports (the rule at the top of the statistics section). Sets the marks in place.
+ * `previous` is the report before this one, or the reports before it newest first; the
+ * newest FLAG_REPEAT_LOOKBACK_REPORTS are read.
+ */
+export function decideFlags(
+  sections: Section[],
+  range: RangeSection | null,
+  previous: Report | readonly Report[] | null | undefined,
+  startMs: number
+): FlagRuleNote {
+  const given = (!previous ? [] : Array.isArray(previous) ? previous : [previous as Report]).slice(
+    0,
+    FLAG_REPEAT_LOOKBACK_REPORTS
+  );
+  const bases = given.map((p) => repeatBasis(p, startMs));
+  const prevs = bases.map((b) => b.report).filter((r): r is Report => !!r);
+  const before = (p: Report, name: string) => p.sections.find((s) => s.name === name) ?? null;
+  // a person-excluded table confirms a repeat only when the same person was excluded
+  const sameTop = (p: Report, s: Section) => {
+    const b = before(p, s.name);
+    return b && b.topPerson && s.topPerson && b.topPerson.alias === s.topPerson.alias ? b : null;
+  };
+  const families: FlagFamily[] = [
+    applyFlagRule(
+      'spot classes',
+      sections.map((s) => ({
+        rows: s.classes,
+        previous: prevs.map((p) => before(p, s.name)?.classes),
+      }))
+    ),
+    applyFlagRule(
+      'roll-up rows',
+      sections.map((s) => ({
+        rows: s.rollup,
+        previous: prevs.map((p) => before(p, s.name)?.rollup),
+      }))
+    ),
+    applyFlagRule(
+      'spot classes, most frequent person excluded',
+      sections.map((s) => ({
+        rows: s.classesExcludingTopPerson,
+        previous: prevs.map((p) => sameTop(p, s)?.classesExcludingTopPerson),
+      }))
+    ),
+    applyFlagRule(
+      'roll-up rows, most frequent person excluded',
+      sections.map((s) => ({
+        rows: s.rollupExcludingTopPerson,
+        previous: prevs.map((p) => sameTop(p, s)?.rollupExcludingTopPerson),
+      }))
+    ),
+  ];
+  if (range) {
+    const passed = (r: RangeSection | null | undefined, g: string) =>
+      r?.validation.find((v) => v.group.startsWith(g))?.verdict === 'PASS';
+    const excluded = (r: ClassRow) => r.key.includes('excluded');
+    const group = (r: ClassRow) => (r.key.startsWith('ALL G2') ? 'G2' : 'G1');
+    // an earlier report's range rows confirm a repeat only for a group that passed there
+    const earlier = prevs.map((p) => {
+      const all = p.range ?? null;
+      const same =
+        all && all.topPerson && range.topPerson && all.topPerson.alias === range.topPerson.alias
+          ? all
+          : null;
+      return { all, same };
+    });
+    const tables: FlagTable[] = [];
+    const tablesExcluded: FlagTable[] = [];
+    for (const g of ['G1', 'G2'] as const) {
+      const rollup = g === 'G1' ? range.rollupG1 : range.rollupG2;
+      const rollupEx =
+        g === 'G1' ? range.rollupG1ExcludingTopPerson : range.rollupG2ExcludingTopPerson;
+      const overall = range.overall.filter((r) => group(r) === g);
+      // a group that did not pass validation is NOT GRADED: none of its rows is tested
+      if (!passed(range, g)) {
+        clearFlags([...rollup, ...rollupEx, ...overall]);
+        continue;
+      }
+      const from = (
+        r: RangeSection | null,
+        pick: (x: RangeSection) => readonly ClassRow[]
+      ): readonly ClassRow[] | null => (r && passed(r, g) ? pick(r) : null);
+      tables.push(
+        {
+          rows: rollup,
+          previous: earlier.map((e) => from(e.all, (x) => (g === 'G1' ? x.rollupG1 : x.rollupG2))),
+        },
+        {
+          rows: overall.filter((r) => !excluded(r)),
+          previous: earlier.map((e) => from(e.all, (x) => x.overall.filter((y) => group(y) === g))),
+        }
+      );
+      tablesExcluded.push(
+        {
+          rows: rollupEx,
+          previous: earlier.map((e) =>
+            from(e.same, (x) =>
+              g === 'G1' ? x.rollupG1ExcludingTopPerson : x.rollupG2ExcludingTopPerson
+            )
+          ),
+        },
+        {
+          rows: overall.filter(excluded),
+          previous: earlier.map((e) =>
+            from(e.same, (x) => x.overall.filter((y) => group(y) === g))
+          ),
+        }
+      );
+    }
+    families.push(
+      applyFlagRule('range grade roll-up rows (groups that passed validation)', tables),
+      applyFlagRule('range grade roll-up rows, most frequent person excluded', tablesExcluded)
+    );
+  }
+  return {
+    fdrQ: FLAG_FDR_Q,
+    minN: FLAG_MIN_N,
+    minEffectBb: FLAG_MIN_EFFECT_BB,
+    repeatP: FLAG_REPEAT_P,
+    repeatMaxGapHours: FLAG_REPEAT_MAX_GAP_HOURS,
+    repeatLookbackReports: FLAG_REPEAT_LOOKBACK_REPORTS,
+    onePersonShare: ONE_PERSON_SHARE,
+    watchSe: WATCH_SE,
+    repeatAgainst: bases.length
+      ? bases.map((b) => b.note).join('; ')
+      : repeatBasis(null, startMs).note,
+    previousUnderThisRule: given.length ? given[0].flagRule !== undefined : null,
+    families,
+  };
 }
 
 function section(name: Section['name'], decisions: GradedDecision[]): Section {
@@ -928,18 +1821,19 @@ function section(name: Section['name'], decisions: GradedDecision[]): Section {
     gradedOnChipsInCards: decisions.filter(
       (d) => d.lossBb !== null && d.personCards === 'chips_in_all_in'
     ).length,
-    classes: classTable(decisions),
+    classes: classTable(decisions, classKey, true),
     topPerson: top,
     classesExcludingTopPerson: top
       ? classTable(decisions.filter((d) => !d.persons.includes(top.alias)))
       : [],
-    rollup: classTable(decisions, rollupKey),
+    rollup: classTable(decisions, rollupKey, true),
     rollupExcludingTopPerson: top
       ? classTable(
           decisions.filter((d) => !d.persons.includes(top.alias)),
           rollupKey
         )
       : [],
+    people: personCounts(decisions),
   };
 }
 
@@ -956,6 +1850,11 @@ export function buildReport(input: {
   /** also run the range grade (a separate section; the real-card sections are unchanged) */
   rangeGrade?: boolean;
   rangeDraws?: number;
+  /**
+   * the earlier reports (their stored rows), newest first, or the one before this: the
+   * only thing a repeat-day flag is confirmed against
+   */
+  previous?: Report | readonly Report[] | null;
 }): Report {
   const seen = new Set<string>();
   const hands = input.hands.filter((h) => {
@@ -980,6 +1879,9 @@ export function buildReport(input: {
     (h.tournament ? tournament : cash).push(...graded);
     if (input.rangeGrade) ranged.push(...rangeGradeHand(h, graded, input.rangeDraws));
   }
+  const sections = [section('cash', cash), section('tournament', tournament)];
+  const range = input.rangeGrade ? rangeSection(ranged) : null;
+  const flagRule = decideFlags(sections, range, input.previous, input.startMs);
   return {
     schema: REPORT_SCHEMA,
     command: input.command,
@@ -997,12 +1899,13 @@ export function buildReport(input: {
             .sort((x, y) => x[0].localeCompare(y[0]))
         )
       : null,
-    sections: [section('cash', cash), section('tournament', tournament)],
+    sections,
     games: gameTable(hands),
     options: input.switchRows
       ? optionSetAt(input.switchRows, input.switchAudit ?? [], input.startMs, input.endMs)
       : null,
-    ...(input.rangeGrade ? { range: rangeSection(ranged) } : {}),
+    ...(range ? { range } : {}),
+    flagRule,
   };
 }
 
@@ -1053,6 +1956,46 @@ const f2 = (x: number) => (x >= 0 ? '+' : '') + x.toFixed(2);
 const se = (x: number | null) => (x === null ? 'n/a' : x.toFixed(2));
 const pct = (x: number) => `${Math.round(100 * x)}%`;
 
+/** The mark of a row in the real-card tables. */
+const mark = (r: ClassRow): string =>
+  r.flagged
+    ? r.flaggedBy === 'repeat'
+      ? 'YES (repeat day)'
+      : r.flaggedBy === 'fdr+repeat'
+        ? 'YES (and repeat day)'
+        : 'YES'
+    : r.onePerson
+      ? 'one person'
+      : r.watch
+        ? 'watch'
+        : 'no';
+const pv = (p: number | null | undefined): string =>
+  p === null || p === undefined ? 'n/a' : p < 0.0001 ? '<0.0001' : p.toFixed(4);
+
+/** Every flagged, one-person and watch row of a section: none is left to a top-15 cut. */
+function markedRows(tables: ReadonlyArray<[string, readonly ClassRow[]]>): string[] {
+  const out = [
+    '| table | row | n | hands | mean bb | SE | p (one-sided) | top person share | mark |',
+    '|---|---|---|---|---|---|---|---|---|',
+  ];
+  let any = false;
+  for (const [name, rows] of tables)
+    for (const r of [...rows]
+      .filter((x) => x.flagged || x.onePerson || x.watch)
+      .sort((x, y) => (x.p ?? 1) - (y.p ?? 1) || x.key.localeCompare(y.key))) {
+      any = true;
+      out.push(
+        `| ${name} | ${r.key} | ${r.n} | ${r.clusters} | ${f2(r.mean)} | ${se(r.se)} | ${pv(r.p)} | ${pct(r.topPersonShare)} | ${mark(r)} |`
+      );
+    }
+  if (!any) out.push('| - | no row is flagged, one person or watch | - | - | - | - | - | - | - |');
+  return out;
+}
+
+const familyLine = (f: FlagFamily): string =>
+  `${f.name}: ${f.tested} tested, ${f.cutoffP === null ? 'the false-discovery bar rejects none' : `false-discovery bar p <= ${pv(f.cutoffP)}`}, flagged ${f.flagged} (repeat day only: ${f.repeat}), one person ${f.onePerson}, watch ${f.watch}`;
+const isRangeFamily = (f: FlagFamily): boolean => f.name.startsWith('range grade');
+
 function classRows(rows: readonly ClassRow[], rollup = false): string[] {
   const head = rollup
     ? 'Game pool, street, action (every graded decision)'
@@ -1068,7 +2011,7 @@ function classRows(rows: readonly ClassRow[], rollup = false): string[] {
     );
   shown.forEach((r, i) =>
     out.push(
-      `| ${i + 1} | ${r.key} | ${r.n} | ${r.clusters} | ${f1(r.total)} | ${f2(r.mean)} | ${se(r.se)} | ${pct(r.topPersonShare)} | ${r.flagged ? 'YES' : 'no'} |`
+      `| ${i + 1} | ${r.key} | ${r.n} | ${r.clusters} | ${f1(r.total)} | ${f2(r.mean)} | ${se(r.se)} | ${pct(r.topPersonShare)} | ${mark(r)} |`
     )
   );
   return out;
@@ -1079,10 +2022,171 @@ const bb100 = (s: Stat) =>
     ? 'n 0'
     : `${f1(100 * s.mean)} ± ${s.se === null ? 'n/a' : (100 * s.se).toFixed(1)} (n ${s.n})`;
 
+/** The mark a "before the house take" cell carries when a hand of its row failed the self-check. */
+export const CHECK_FAILED = 'check failed';
+export const TAKE_HEADERS = [
+  'people: house take borne, bb/100 (rake + jackpot drop)',
+  'Horses: house take borne, bb/100 (rake + jackpot drop)',
+  'people BEFORE the house take, bb/100 ± SE',
+  'Horses BEFORE the house take, bb/100 ± SE',
+] as const;
+
+/**
+ * The four house-take cells of a results row: take borne by people and by Horses, then
+ * each side before the take. `hands` is the hands the take covers. A tournament row with
+ * no rake and no jackpot drop in any hand shows "n/a", never a zero nobody measured.
+ */
+export function takeCells(
+  pool: Pool,
+  hands: number,
+  t: HouseTake | undefined
+): [string, string, string, string] {
+  if (!t) return ['not read', 'not read', 'not read', 'not read'];
+  if (pool === 'tournament' && t.handsWithTake === 0) return ['n/a', 'n/a', 'n/a', 'n/a'];
+  const failed = t.balanced < hands ? ` (${CHECK_FAILED})` : '';
+  const borne = (s: HouseTakeSide) =>
+    s.before.n === 0
+      ? 'n 0'
+      : `${((100 * (s.rakeBb + s.jackpotBb)) / s.before.n).toFixed(1)} (${((100 * s.rakeBb) / s.before.n).toFixed(1)} + ${((100 * s.jackpotBb) / s.before.n).toFixed(1)})`;
+  const was = (s: HouseTakeSide) =>
+    s.before.n === 0
+      ? 'n 0'
+      : `${f1(100 * s.before.mean)} ± ${s.before.se === null ? 'n/a' : (100 * s.before.se).toFixed(1)}${failed}`;
+  return [borne(t.persons), borne(t.horses), was(t.persons), was(t.horses)];
+}
+
+/** A person gets a row of their own from this many hands in a results row. */
+export const VERSUS_PERSON_MIN_HANDS = 30;
+
+/** One row of "Horses against people", one-day or pooled. */
+export interface VersusRow {
+  game: string;
+  pool: Pool;
+  /** the hands the row's take and transfer cover */
+  hands: number;
+  /** what the hands column shows (the pooled table adds the days) */
+  handsCell: string;
+  /** people after the house take, over the same hands */
+  after: Stat;
+  take?: HouseTake;
+  versus?: Versus;
+}
+
+const per100 = (s: Stat, n = true) =>
+  s.n === 0
+    ? 'n 0'
+    : `${f1(100 * s.mean)} ± ${s.se === null ? 'n/a' : (100 * s.se).toFixed(1)}${n ? ` (n ${s.n})` : ''}`;
+
+/** The person with the most hands in a row (ties: first by alias). */
+export function versusTop(v: Versus): { alias: string; hands: number } | null {
+  let best: { alias: string; hands: number } | null = null;
+  for (const [alias, q] of Object.entries(v.people).sort((a, b) => a[0].localeCompare(b[0])))
+    if (!best || q.own.n > best.hands) best = { alias, hands: q.own.n };
+  return best;
+}
+
+/**
+ * "Horses against people, before the house take": the side table, the same with the most
+ * frequent person of each row left out, and the per-person rows. `missing` is what a row
+ * shows when its report does not hold the numbers.
+ */
+export function versusLines(rows: readonly VersusRow[], missing: string): string[] {
+  const L: string[] = [];
+  const failed = (g: VersusRow) =>
+    g.take && g.take.balanced < g.hands ? ` (${CHECK_FAILED})` : '';
+  L.push(
+    '| Game | Pool | hands | people won from (+) or lost to (-) the Horses, bb | per 100 person hand-seats ± SE (n) | per 100 hands ± SE | hands a person entered the pot | bb in those hands | those hands: per 100 person hand-seats ± SE (n) | those hands: per 100 hands ± SE | people AFTER the house take, per 100 person hand-seats ± SE (n) |',
+    '|---|---|---|---|---|---|---|---|---|---|---|'
+  );
+  if (rows.length === 0) L.push('| - | - | 0 | 0 | n 0 | n 0 | 0 | 0 | n 0 | n 0 | n 0 |');
+  for (const g of rows) {
+    const head = `| ${g.game} | ${g.pool} | ${g.handsCell} |`;
+    if (!g.take || !g.versus) {
+      L.push(`${head} ${Array(7).fill(missing).join(' | ')} | ${bb100(g.after)} |`);
+      continue;
+    }
+    const side = g.take.persons.before;
+    const e = g.versus.entered;
+    L.push(
+      `${head} ${f1(side.total)}${failed(g)} | ${per100(side)} | ${per100(g.versus.perHand, false)} | ${e ? `${e.perHand.n} | ${f1(e.seats.total)} | ${per100(e.seats)} | ${per100(e.perHand, false)}` : Array(4).fill(missing).join(' | ')} | ${bb100(g.after)} |`
+    );
+  }
+  const held = rows.filter((g) => g.take && g.versus && versusTop(g.versus));
+  L.push(
+    '',
+    '### The same, most frequent person of each row left out',
+    '',
+    'Every hand that person was dealt into is left out; what remains is the other people against the Horses.',
+    '',
+    '| Game | Pool | person left out (hands of the row) | people won from (+) or lost to (-) the Horses, bb | per 100 person hand-seats ± SE (n) | pots a person entered: per 100 person hand-seats ± SE (n) |',
+    '|---|---|---|---|---|---|'
+  );
+  if (held.length === 0) L.push('| - | - | none | 0 | n 0 | n 0 |');
+  for (const g of held) {
+    const top = versusTop(g.versus!)!;
+    const q = g.versus!.people[top.alias];
+    L.push(
+      `| ${g.game} | ${g.pool} | ${top.alias} (${top.hands} of ${g.hands}) | ${f1(q.without.total)} | ${per100(q.without)} | ${q.withoutEntered ? per100(q.withoutEntered) : missing} |`
+    );
+  }
+  L.push(
+    '',
+    `### By person (table alias; a row from ${VERSUS_PERSON_MIN_HANDS} hands, the rest of a row summed)`,
+    '',
+    '| Game | Pool | person | hands | won from (+) or lost to (-) the table before the house take, bb | per 100 hands ± SE | share of the people-side total |',
+    '|---|---|---|---|---|---|---|'
+  );
+  if (held.length === 0) L.push('| - | - | none | 0 | 0 | n 0 | n/a |');
+  for (const g of held) {
+    const total = g.take!.persons.before.total;
+    const share = (x: number) => (Math.abs(total) < 0.005 ? 'n/a' : pct(x / total));
+    const people = Object.entries(g.versus!.people).sort(
+      (a, b) => b[1].own.total - a[1].own.total || a[0].localeCompare(b[0])
+    );
+    const rest = people.filter(([, q]) => q.own.n < VERSUS_PERSON_MIN_HANDS);
+    for (const [alias, q] of people.filter(([, x]) => x.own.n >= VERSUS_PERSON_MIN_HANDS))
+      L.push(
+        `| ${g.game} | ${g.pool} | ${alias} | ${q.own.n} | ${f1(q.own.total)} | ${per100(q.own, false)} | ${share(q.own.total)} |`
+      );
+    if (rest.length) {
+      const sum = rest.reduce((a, [, q]) => a + q.own.total, 0);
+      L.push(
+        `| ${g.game} | ${g.pool} | ${rest.length} other${rest.length === 1 ? '' : 's'} under ${VERSUS_PERSON_MIN_HANDS} hands | ${rest.reduce((a, [, q]) => a + q.own.n, 0)} | ${f1(sum)} | - | ${share(sum)} |`
+      );
+    }
+  }
+  return L;
+}
+
+/** What "Horses against people" means, printed under it. */
+export const VERSUS_NOTE =
+  "How to read it. Before the house take every hand sums to zero across its seats, so what the people's side won is exactly what the Horses' side lost: flip the sign for the Horses. Pots between Horses only move chips from Horse to Horse; they cancel and are NOT part of this number. The Horse columns of the bb/100 table further down are an average over every Horse dealt in, most of whom were not in the pot against the person, so they are diluted by Horse-against-Horse play: this table is the one that compares Horses against people. \"A person entered the pot\" = a person put chips in voluntarily or saw the flop (ca_hand_facts vpip or saw_flop); in the other hands the person only folded, or was given, the blinds. Tournament rows are chips per big blind, not prize equity, and carry no house take per hand. A person's own row is that person's result against the whole table, other people included.";
+
+/** The self-check sentence under a results table, over the rows that hold the house take. */
+export function selfCheckLine(
+  rows: ReadonlyArray<{ game: string; pool: Pool; hands: number; take?: HouseTake }>
+): string {
+  const held = rows.filter((g) => g.take);
+  if (held.length === 0)
+    return 'Self-check: rake and jackpot drop were not read for these hands, so there is nothing to check.';
+  const hands = held.reduce((a, g) => a + g.hands, 0);
+  const balanced = held.reduce((a, g) => a + g.take!.balanced, 0);
+  const bad = held.filter((g) => g.take!.balanced < g.hands);
+  const head = `Self-check: in ${balanced} of ${hands} hands every seat's net plus the rake plus the jackpot drop sums to zero`;
+  if (bad.length === 0) return `${head}.`;
+  return `${head}; the other ${hands - balanced} miss by ${held.reduce((a, g) => a + g.take!.missedBb, 0).toFixed(2)} bb in total (${bad.map((g) => `${g.game} ${g.pool}: ${g.hands - g.take!.balanced}`).join(', ')}), and the "before" cells of those rows are marked "${CHECK_FAILED}".`;
+}
+
 export function renderMarkdown(
   r: Report,
   changes: Change[] | null,
-  previousLabel: string | null
+  previousLabel: string | null,
+  /**
+   * "Last 7 days pooled" (HorseDailyDecisionGradePooled.ts): one header paragraph that
+   * declares the pooled families apart from the daily ones, and the section itself, which
+   * is the last thing in the report. Without it the report is the one-day report, to the byte.
+   */
+  pooled?: { header: readonly string[]; section: readonly string[] } | null
 ): string {
   const L: string[] = [];
   const startMs = Date.parse(r.start);
@@ -1120,9 +2224,21 @@ export function renderMarkdown(
     );
   L.push(
     '',
-    "Sign: **+ = the Horse lost bb**. fold = forgone call EV on real cards (every live person showed at showdown, or heads-up facing a person's all-in, where that person's stored chips-in cards are used); call heads-up facing a person's all-in = the call's EV on real cards (`call_all_in_exact`); other calls and raises = realised result from the decision point; bet vs check = against checking where the check closes the street and the run-out and every live opponent's cards are known; bet vs give up = realised, against giving the pot up. SE is clustered by hand. A class is flagged only when mean > 1 SE and n >= 10. People appear by table alias; no card is printed.",
+    "Sign: **+ = the Horse lost bb**. fold = forgone call EV on real cards (every live person showed at showdown, or heads-up facing a person's all-in, where that person's stored chips-in cards are used); call heads-up facing a person's all-in = the call's EV on real cards (`call_all_in_exact`); other calls and raises = realised result from the decision point; bet vs check = against checking where the check closes the street and the run-out and every live opponent's cards are known; bet vs give up = realised, against giving the pot up. SE is clustered by hand. People appear by table alias; no card is printed.",
     ''
   );
+  L.push(`**What a flag means.** ${flagRuleText()}`, '');
+  if (r.flagRule) {
+    L.push(
+      `Repeat days in this report are confirmed against: ${r.flagRule.repeatAgainst}.`,
+      '',
+      'Tested today, by family:',
+      '',
+      ...r.flagRule.families.filter((f) => !isRangeFamily(f)).map((f) => `- ${familyLine(f)}`),
+      ''
+    );
+  }
+  if (pooled) L.push(...pooled.header);
   for (const s of r.sections) {
     L.push(
       `## ${s.name === 'cash' ? 'Cash games (Lightning pools and tables kept apart in every class)' : 'Tournaments (chips per big blind, not prize equity)'}`,
@@ -1143,8 +2259,18 @@ export function renderMarkdown(
       `Folds and calls graded heads-up against a person's all-in on that person's stored chips-in cards: ${s.gradedOnChipsInCards}. Heads-up folds to a person still ungradeable (a non all-in wager, nothing shown): ${s.headsUpFoldsUngraded}.`
     );
     const flaggedN = s.classes.filter((c) => c.flagged).length;
+    const onePersonN = s.classes.filter((c) => c.onePerson).length;
     L.push(
-      `Classes: ${s.classes.length}; flagged: ${flaggedN}. Roll-up rows flagged: ${s.rollup.filter((c) => c.flagged).length} (most frequent person excluded: ${s.rollupExcludingTopPerson.filter((c) => c.flagged).length}).`,
+      `Classes: ${s.classes.length}; tested (n >= ${FLAG_MIN_N}): ${s.classes.filter(isTested).length}; flagged: ${flaggedN} (by the repeat day only: ${s.classes.filter((c) => c.flaggedBy === 'repeat').length}); one person (over ${pct(ONE_PERSON_SHARE)} against one person and not flagged without that person): ${onePersonN}; watch (beyond the earlier 1 SE bar, not flagged): ${s.classes.filter((c) => c.watch).length}. Roll-up rows flagged: ${s.rollup.filter((c) => c.flagged).length} (most frequent person excluded: ${s.rollupExcludingTopPerson.filter((c) => c.flagged).length}); roll-up rows on watch: ${s.rollup.filter((c) => c.watch).length}.`,
+      ''
+    );
+    L.push(
+      '### Every flagged, one-person and watch row (spot classes and roll-up)',
+      '',
+      ...markedRows([
+        ['spot class', s.classes],
+        ['roll-up', s.rollup],
+      ]),
       ''
     );
     L.push(
@@ -1181,17 +2307,34 @@ export function renderMarkdown(
         ''
       );
   }
+  L.push(
+    '## Horses against people, before the house take',
+    '',
+    ...versusLines(
+      r.games.map((g) => ({ ...g, handsCell: String(g.hands), after: g.persons })),
+      'not read'
+    ),
+    '',
+    VERSUS_NOTE,
+    '',
+    selfCheckLine(r.games),
+    ''
+  );
   L.push('## bb/100 in hands with a person, Horses against people', '');
   L.push(
-    '| Game | Pool | hands | people bb/100 ± SE (n hand-seats) | Horses bb/100 ± SE (n hand-seats) |',
-    '|---|---|---|---|---|'
+    `| Game | Pool | hands | people AFTER the house take, bb/100 ± SE (n hand-seats) | Horses AFTER the house take, bb/100 ± SE (n hand-seats) | ${TAKE_HEADERS.join(' | ')} |`,
+    '|---|---|---|---|---|---|---|---|---|'
   );
-  if (r.games.length === 0) L.push('| - | - | 0 | n 0 | n 0 |');
+  if (r.games.length === 0) L.push('| - | - | 0 | n 0 | n 0 | n 0 | n 0 | n 0 | n 0 |');
   for (const g of r.games)
-    L.push(`| ${g.game} | ${g.pool} | ${g.hands} | ${bb100(g.persons)} | ${bb100(g.horses)} |`);
+    L.push(
+      `| ${g.game} | ${g.pool} | ${g.hands} | ${bb100(g.persons)} | ${bb100(g.horses)} | ${takeCells(g.pool, g.hands, g.take).join(' | ')} |`
+    );
   L.push(
     '',
-    'Nets are after rake, so both sides can be negative. Tournament rows are chips per big blind.',
+    'The "after" columns are after rake AND the Bad Beat Jackpot drop (the house take), so both sides can be negative. The house take comes out of the pot, so all of it lands on whoever wins the pot; the "before" columns add it back to the seats that bore it, over the same hand-seats. The "before" columns are the ones to read for play quality. The Horse columns are per Horse hand-seat, so Horse-against-Horse pots dilute them: for Horses against people read the table above. Tournament rows are chips per big blind and carry no house take per hand (n/a).',
+    '',
+    selfCheckLine(r.games),
     ''
   );
   L.push('## Option set at the time (ca_horse_style_switch and its audit)', '');
@@ -1222,6 +2365,11 @@ export function renderMarkdown(
   else if (changes.length === 0)
     L.push(`Against ${previousLabel}: no class is flagged in either report.`, '');
   else {
+    if (r.flagRule?.previousUnderThisRule === false)
+      L.push(
+        `The previous report was decided under the earlier rule (mean > 1 SE at n >= ${FLAG_MIN_N}), so "no longer flagged" below can be the rule changing, not the Horses.`,
+        ''
+      );
     L.push(
       `Against ${previousLabel}:`,
       '',
@@ -1246,8 +2394,28 @@ export function renderMarkdown(
   L.push(
     '- Decisions of one hand share its result; the SE is clustered by hand but classes are not independent of each other.'
   );
+  L.push(
+    `- What the flag rule can miss: a small real leak. One day of 10 to 60 decisions cannot separate a 2 SE loss from luck across the rows tested, so such a row is "watch" on its first day and flags only when one of the next two reports repeats it; a leak that shows one day in three, or one under ${FLAG_MIN_EFFECT_BB} bb per decision, stays "watch". The p-value assumes hands are independent; it is corrected for the lopsided shape of a call (many small losses, a few won pots), but a row far more lopsided than that (one hand in ten winning nine times the usual loss) can still look certain on a day without the big pot, so read a flagged row's hands before acting on a single day.`
+  );
+  L.push(
+    '- The house take in the bb/100 table is put on the seats that were awarded chips, in proportion to chips awarded (winner pays, the way the stored net is built); in a split or side pot each winner carries a share. It is not split by who put chips in, so "before the house take" is the result with rake and jackpot drop handed back to the winners, and jackpot payouts are not in it.'
+  );
+  L.push(
+    '- "Horses against people" is the transfer between the two SIDES: people\'s summed before-take net. In a hand with two or more people, the chips people win from each other are inside each person\'s own row but cancel in the side total. It is a result, not a graded decision, and never a flag; "most frequent person left out" drops every hand that person was dealt into.'
+  );
   L.push('- Horse-against-Horse hands are not in this report, and it proves nothing about them.');
-  if (r.range) L.push('', ...renderRangeSection(r.range));
+  if (r.range) {
+    L.push('', ...renderRangeSection(r.range));
+    const fams = (r.flagRule?.families ?? []).filter(isRangeFamily);
+    if (fams.length)
+      L.push(
+        'Range grade marks follow the flag rule in the header (FLAGGED, one person, watch). Tested today, by family:',
+        '',
+        ...fams.map((f) => `- ${familyLine(f)}`),
+        ''
+      );
+  }
+  if (pooled) L.push('', ...pooled.section);
   return L.join('\n') + '\n';
 }
 
@@ -1305,6 +2473,53 @@ export interface RangeGradedDecision {
   ess: number | null;
   /** the same measure with every live opponent's REAL cards (validation only); null when any is unknown */
   realLossBb: number | null;
+  /**
+   * G2 (preflop_r1) only, 2026-12-01: the same measure on the UNSELECTED truth (G2_TRUTH):
+   * every live person already had chips in when the Horse decided, and holds the cards
+   * ca_hand_facts stored for those chips. null = some live person had no chips in yet, or a
+   * card is missing; absent = the read did not select the stored chips-in cards.
+   * Never leaves buildReport except inside the validation aggregates.
+   */
+  realLossChipsInBb?: number | null;
+}
+
+/**
+ * RANGE GRADE VALIDATION TRUTH FOR G2 (declared 2026-12-01, before any number on it was run).
+ *
+ * WHY. G2's only real cards were a person's cards SHOWN AT SHOWDOWN. A holding that reaches a
+ * showdown is stronger than the public range at the preflop decision, so the validation
+ * sample was selected toward strong holdings and G2 missed V2 on about half the days
+ * (Nov 27, 28, 30, Dec 1) for a reason the grade could not tell apart from range error.
+ *
+ * WHAT. The owner authorized (Dan, 2026-12-01 9:13 AM Chicago) validating G2 against the
+ * cards ca_hand_facts.hole_cards already stores for every person who put chips in the pot
+ * (a blind, a call, a bet or a raise), whether or not that person later folded. The
+ * validation sample is every G2 decision where EVERY live person had chips in BEFORE the
+ * Horse decided (the public seat line at the decision: invested beyond an ante, or a wager
+ * on the street). For those people the card exists whatever happens next, so nothing after
+ * the decision selects the sample. A live person with no chips in yet is not in it: that
+ * person's card would exist only if he went on to pay, which is the same selection again.
+ *
+ * HARD LIMITS (pinned by HorseDailyDecisionGradeChipsInTruth.law.test.ts):
+ *  1. Only the cards of a person who put chips in that hand, exactly what ca_hand_facts
+ *     stores (it keeps none for a hand folded with no chips in; owner rule 2026-09-01,
+ *     restated 2026-11-13). Never any other source of unseen cards.
+ *  2. Used ONLY inside this offline grade, ONLY to compute the validation aggregates of G2
+ *     (n, sign agreement, means, gap, SE). Never a per-hand output, never in the markdown,
+ *     the JSON, a log or a fixture; never a decision's own grade; nothing in the live engine
+ *     or any Horse decision path reads them.
+ *  3. THE BAR IS NOT LOOSENED: the same V1 and V2 thresholds (RANGE_GRADE.validation), on
+ *     all validation decisions and again with the most frequent person excluded.
+ *  4. The showdown-only figure is still computed and printed beside it, for comparison only.
+ */
+export const G2_TRUTH = {
+  declared: '2026-12-01',
+  sample: 'every live person had chips in before the Horse decided',
+} as const;
+
+/** The public seat line shows chips of this seat in the pot beyond an ante (a blind or a wager). */
+export function hadChipsInAtDecision(s: SeatTuple): boolean {
+  return num(s[2]) > EPS || num(s[3]) + num(s[4]) - num(s[5]) > EPS;
 }
 
 /** w for one earlier voluntary action of an opponent whose holding has strength percentile pct. */
@@ -1556,13 +2771,11 @@ export function rangeGradeHand(
     const parsed = parseCards(shown);
     if (parsed) shownCards.set(uid, parsed);
   }
-  const allInCards = new Map<string, Card[]>();
-  for (const [uid, value] of Object.entries(h.allin_cards ?? {})) {
-    const f = facts.find((x) => x.uid === uid);
-    if (!f || f.horse || !(num(f.invested) > 0)) continue;
-    const parsed = parseCards(value);
-    if (parsed) allInCards.set(uid, parsed);
-  }
+  const allInCards = storedPersonCards(h.allin_cards, facts);
+  // RANGE GRADE VALIDATION TRUTH (2026-12-01, see G2_TRUTH): the stored cards of a person who
+  // put chips in. Read into this function only, used for realLossChipsInBb only.
+  const chipsInRead = h.chipsin_cards !== undefined;
+  const chipsInCards = storedPersonCards(h.chipsin_cards, facts);
 
   let street = '';
   let lastAgg: { seat: number } | null = null;
@@ -1671,6 +2884,33 @@ export function rangeGradeHand(
         else d.rangeLossBb = ranged.lossBb;
         if (opps.every((o) => o.real !== null) && d.rangeLossBb !== null)
           d.realLossBb = priceSpot(spot, 'real', seed, draws).lossBb;
+        if (family === 'preflop_r1' && chipsInRead) {
+          // G2_TRUTH: a Horse's kept cards; a person's stored chips-in cards, and only when
+          // the public line shows that person's chips in before this decision.
+          const truth = live.map((s) => {
+            const f = bySeat.get(s[0])!;
+            if (f.horse) return horseCards.get(f.uid) ?? null;
+            return hadChipsInAtDecision(s) ? (chipsInCards.get(f.uid) ?? null) : null;
+          });
+          d.realLossChipsInBb = null;
+          if (truth.every((c) => c !== null) && d.rangeLossBb !== null) {
+            const same = truth.every(
+              (c, i) =>
+                opps[i].real !== null &&
+                c!.length === opps[i].real!.length &&
+                c!.every((x, j) => cardIndex(x) === cardIndex(opps[i].real![j]))
+            );
+            d.realLossChipsInBb =
+              same && d.realLossBb !== null
+                ? d.realLossBb
+                : priceSpot(
+                    { ...spot, opps: opps.map((o, i) => ({ ...o, real: truth[i] })) },
+                    'real',
+                    seed,
+                    draws
+                  ).lossBb;
+          }
+        }
       }
       out.push(d);
     }
@@ -1714,24 +2954,107 @@ export interface RangeValidationCheck {
   v1: boolean;
   v2: boolean;
 }
-export interface RangeValidation {
-  group: 'G1 postflop + preflop_closing' | 'G2 preflop_r1';
+export interface RangeValidationVerdict {
   all: RangeValidationCheck;
   topPerson: string | null;
   excludingTopPerson: RangeValidationCheck | null;
   verdict: 'PASS' | 'FAIL' | 'INCONCLUSIVE';
 }
+export interface RangeValidation extends RangeValidationVerdict {
+  group: 'G1 postflop + preflop_closing' | 'G2 preflop_r1';
+  /**
+   * The real cards the verdict above was taken on (2026-12-01; absent in reports written
+   * before, which are all 'showdown'). 'chips_in' = G2_TRUTH, the unselected sample.
+   */
+  truth?: 'showdown' | 'chips_in';
+  /**
+   * G2 only, when truth is 'chips_in': the same bar on the earlier showdown-only sample,
+   * printed for comparison. It decides nothing.
+   */
+  showdownOnly?: RangeValidationVerdict;
+  /**
+   * G2 only (2026-12-01): the same check on the verdict's truth, split by game family and by
+   * how many players were in the pot when the Horse decided. Information: it decides nothing.
+   */
+  byPlayers?: Array<{ key: string; check: RangeValidationCheck }>;
+  /**
+   * G2 only, on the chips-in truth (G2_GROUPS, 2026-12-01): two-way and three-or-more are
+   * validated SEPARATELY under the same bar, and `verdict` above is PASS only when at least
+   * one of them passes on its own. A group that fails alone is NOT GRADED: its decisions are
+   * not in the G2 rows, so it can no longer ride on the other group.
+   */
+  groups?: Array<RangeValidationVerdict & { key: 'two-way' | 'three or more'; decisions: number }>;
+}
 
-function validationCheck(ds: readonly RangeGradedDecision[]): RangeValidationCheck {
+/**
+ * G2 IS TWO VALIDATED GROUPS (2026-12-01).
+ *
+ * WHY. Two-way and three-or-more were validated as ONE group. On the unselected chips-in
+ * truth the range error sits in two-way pots (gap +0.4 to +1.7 bb on five of seven windows)
+ * while three-or-more reads within 0.26. As one group the larger group's accuracy hid the
+ * smaller group's error on some days (Nov 29: whole G2 passed with two-way +0.84 off), and
+ * the smaller group's error sank the larger on others (Nov 26, 30, Dec 1: whole G2 failed
+ * and 1,500 to 2,200 well-priced three-or-more decisions went ungraded).
+ *
+ * WHAT. Each group meets the unchanged bar ALONE (all decisions and again with its own most
+ * frequent person excluded, n >= 60) or is NOT GRADED. G2's verdict, which the flag rule and
+ * the pooled section read, is PASS only when at least one group passed alone, and the G2
+ * rows then hold the passing groups' decisions only, under the same row keys. The whole-G2
+ * figure is still printed, for information; it decides nothing. Without the chips-in truth
+ * (a read that did not select it) G2 is one group on the showdown sample, as before.
+ *
+ * NOT SHIPPED (measured the same day, see the changelog): pricing people on MEASURED ranges
+ * fitted from the chips-in truth of earlier windows. It bought one window in seven for
+ * three-or-more, did not cure two-way, and stored range data derived from never-shown cards.
+ */
+export const G2_GROUPS = ['two-way', 'three or more'] as const;
+/** The G2 groups that passed on their own; null = G2 is not split (no chips-in truth). */
+export function gradedG2Groups(validation: readonly RangeValidation[]): Set<string> | null {
+  const g2 = validation.find((v) => v.group === 'G2 preflop_r1');
+  if (!g2?.groups) return null;
+  return new Set(g2.groups.filter((g) => g.verdict === 'PASS').map((g) => g.key));
+}
+/** What the declared bar says of one sample's own checks (the whole-G2 row, shown for information). */
+function ownVerdict(v: RangeValidationVerdict): RangeValidationVerdict['verdict'] {
+  const e = v.excludingTopPerson;
+  return v.all.n < RANGE_GRADE.validation.minN
+    ? 'INCONCLUSIVE'
+    : v.all.v1 && v.all.v2 && (e === null || (e.v1 && e.v2))
+      ? 'PASS'
+      : 'FAIL';
+}
+
+/**
+ * How many players were in the pot when the Horse decided (2026-12-01). A preflop decision
+ * is priced as "continue and realise ALL of your equity, no betting after": against one
+ * opponent almost any hand getting 2 to 1 then prices as a losing fold, and against several
+ * the same fold prices as right. The sign of a G2 fold row follows this split, not the person
+ * (measured on plo4 tournaments over 11 days: two-way +1.00 +/- 0.07 bb, three or more
+ * -1.06 +/- 0.09). So G2's validation gap and its roll-up are also printed by this split.
+ */
+export const playersInPot = (d: Pick<GradedDecision, 'headsUp'>): 'two-way' | 'three or more' =>
+  d.headsUp ? 'two-way' : 'three or more';
+const gameFamily = (d: Pick<GradedDecision, 'game'>): "Hold'em" | 'PLO' =>
+  d.game === 'nlh' ? "Hold'em" : 'PLO';
+
+type RealOf = (d: RangeGradedDecision) => number | null | undefined;
+const showdownReal: RealOf = (d) => d.realLossBb;
+const chipsInReal: RealOf = (d) => d.realLossChipsInBb;
+
+function validationCheck(
+  ds: readonly RangeGradedDecision[],
+  realOf: RealOf = showdownReal
+): RangeValidationCheck {
   const V = RANGE_GRADE.validation;
   const n = ds.length;
-  const signRows = ds.filter((d) => Math.abs(d.realLossBb!) >= V.signMinAbsBb);
-  const agree = signRows.filter((d) => Math.sign(d.rangeLossBb!) === Math.sign(d.realLossBb!));
+  const real = (d: RangeGradedDecision) => realOf(d) as number;
+  const signRows = ds.filter((d) => Math.abs(real(d)) >= V.signMinAbsBb);
+  const agree = signRows.filter((d) => Math.sign(d.rangeLossBb!) === Math.sign(real(d)));
   const meanRange = n ? ds.reduce((t, d) => t + d.rangeLossBb!, 0) / n : 0;
-  const meanReal = n ? ds.reduce((t, d) => t + d.realLossBb!, 0) / n : 0;
-  const meanAbsReal = n ? ds.reduce((t, d) => t + Math.abs(d.realLossBb!), 0) / n : 0;
+  const meanReal = n ? ds.reduce((t, d) => t + real(d), 0) / n : 0;
+  const meanAbsReal = n ? ds.reduce((t, d) => t + Math.abs(real(d)), 0) / n : 0;
   const diffStat = clusteredStat(
-    ds.map((d) => ({ cluster: d.base.hand, x: d.rangeLossBb! - d.realLossBb! }))
+    ds.map((d) => ({ cluster: d.base.hand, x: d.rangeLossBb! - real(d) }))
   );
   const diff = meanRange - meanReal;
   const signAgreement = signRows.length ? agree.length / signRows.length : null;
@@ -1758,14 +3081,23 @@ export function validateRangeGrade(decisions: readonly RangeGradedDecision[]): R
     ['G1 postflop + preflop_closing', (d) => d.family !== 'preflop_r1'],
     ['G2 preflop_r1', (d) => d.family === 'preflop_r1'],
   ];
-  return groups.map(([group, inGroup]) => {
-    const ds = decisions.filter(
-      (d) => inGroup(d) && d.rangeLossBb !== null && d.realLossBb !== null
-    );
-    const all = validationCheck(ds);
+  // ONE bar for every sample: the declared thresholds, on all validation decisions and again
+  // with the sample's own most frequent person excluded.
+  const judge = (
+    inGroup: (d: RangeGradedDecision) => boolean,
+    realOf: RealOf
+  ): RangeValidationVerdict => {
+    const ds = decisions.filter((d) => {
+      const real = realOf(d);
+      return inGroup(d) && d.rangeLossBb !== null && real !== null && real !== undefined;
+    });
+    const all = validationCheck(ds, realOf);
     const top = mostFrequentPerson(ds.map((d) => ({ ...d.base, lossBb: 0 })));
     const excl = top
-      ? validationCheck(ds.filter((d) => !d.base.persons.includes(top.alias)))
+      ? validationCheck(
+          ds.filter((d) => !d.base.persons.includes(top.alias)),
+          realOf
+        )
       : null;
     const verdict: RangeValidation['verdict'] =
       all.n < RANGE_GRADE.validation.minN
@@ -1773,7 +3105,65 @@ export function validateRangeGrade(decisions: readonly RangeGradedDecision[]): R
         : all.v1 && all.v2 && (excl === null || (excl.v1 && excl.v2))
           ? 'PASS'
           : 'FAIL';
-    return { group, all, topPerson: top?.alias ?? null, excludingTopPerson: excl, verdict };
+    return { all, topPerson: top?.alias ?? null, excludingTopPerson: excl, verdict };
+  };
+  return groups.map(([group, inGroup]) => {
+    const showdown = judge(inGroup, showdownReal);
+    // G2 is judged on the unselected chips-in truth wherever the read selected it (G2_TRUTH);
+    // the showdown-only figure rides beside it and decides nothing.
+    const chipsInRead =
+      group === 'G2 preflop_r1' &&
+      decisions.some((d) => inGroup(d) && d.realLossChipsInBb !== undefined);
+    const realOf = chipsInRead ? chipsInReal : showdownReal;
+    const byPlayers =
+      group === 'G2 preflop_r1'
+        ? (["Hold'em", 'PLO'] as const).flatMap((fam) =>
+            (['two-way', 'three or more'] as const).map((ways) => ({
+              key: `${fam}, ${ways}`,
+              check: validationCheck(
+                decisions.filter((d) => {
+                  const real = realOf(d);
+                  return (
+                    inGroup(d) &&
+                    d.rangeLossBb !== null &&
+                    real !== null &&
+                    real !== undefined &&
+                    gameFamily(d.base) === fam &&
+                    playersInPot(d.base) === ways
+                  );
+                }),
+                realOf
+              ),
+            }))
+          )
+        : undefined;
+    if (chipsInRead) {
+      const whole = judge(inGroup, chipsInReal);
+      const split = G2_GROUPS.map((key) => {
+        const mine = (d: RangeGradedDecision) => inGroup(d) && playersInPot(d.base) === key;
+        return {
+          key,
+          decisions: decisions.filter((d) => mine(d) && d.rangeLossBb !== null).length,
+          ...judge(mine, chipsInReal),
+        };
+      });
+      // the same bar, each group alone: PASS when one passes, never on the whole alone
+      const verdict: RangeValidation['verdict'] = split.some((g) => g.verdict === 'PASS')
+        ? 'PASS'
+        : split.every((g) => g.verdict === 'INCONCLUSIVE')
+          ? 'INCONCLUSIVE'
+          : 'FAIL';
+      return {
+        group,
+        ...whole,
+        verdict,
+        truth: 'chips_in',
+        showdownOnly: showdown,
+        byPlayers,
+        groups: split,
+      };
+    }
+    return { group, ...showdown, truth: 'showdown', ...(byPlayers ? { byPlayers } : {}) };
   });
 }
 
@@ -1800,6 +3190,13 @@ export interface RangeSection {
   rollupG2ExcludingTopPerson: ClassRow[];
   /** every range-graded decision of the group in one row, with and without the top person */
   overall: ClassRow[];
+  /** range-graded decisions per person (2026-11-29; absent in reports written before) */
+  people?: Record<string, number>;
+  /**
+   * The G2 roll-up rows again, each split by players in the pot (2026-12-01; absent in
+   * reports written before). For reading only: no flag is taken on these rows.
+   */
+  rollupG2ByPlayers?: Array<{ key: string } & Pick<Stat, 'n' | 'clusters' | 'mean' | 'se'>>;
 }
 
 export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSection {
@@ -1825,7 +3222,13 @@ export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSe
   const all = asGraded(graded);
   const top = mostFrequentPerson(all);
   const g1 = asGraded(graded.filter((d) => d.family !== 'preflop_r1'));
-  const g2 = asGraded(graded.filter((d) => d.family === 'preflop_r1'));
+  const validation = validateRangeGrade(decisions);
+  // G2_GROUPS: a group that failed alone is not in the G2 rows. When no group passed, the
+  // rows keep every decision and are all marked "not graded", as before.
+  const passed = gradedG2Groups(validation);
+  const inG2Rows = (d: RangeGradedDecision) =>
+    passed === null || passed.size === 0 || passed.has(playersInPot(d.base));
+  const g2 = asGraded(graded.filter((d) => d.family === 'preflop_r1' && inG2Rows(d)));
   const drop = (xs: GradedDecision[]) =>
     top ? xs.filter((d) => !d.persons.includes(top.alias)) : xs;
   return {
@@ -1838,29 +3241,53 @@ export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSe
       unshown: cover((d) => d.base.ungraded === 'person_cards_not_shown'),
       realised: cover((d) => d.base.basis === 'realised'),
     },
-    validation: validateRangeGrade(decisions),
+    validation,
     topPerson: top,
-    rollupG1: classTable(g1, rangeRollupKey),
+    rollupG1: classTable(g1, rangeRollupKey, true),
     rollupG1ExcludingTopPerson: classTable(drop(g1), rangeRollupKey),
-    rollupG2: classTable(g2, rangeRollupKey),
+    rollupG2: classTable(g2, rangeRollupKey, true),
     rollupG2ExcludingTopPerson: classTable(drop(g2), rangeRollupKey),
     overall: [
-      ...classTable(g1, () => 'ALL G1 (postflop + preflop_closing)'),
+      ...classTable(g1, () => 'ALL G1 (postflop + preflop_closing)', true),
       ...classTable(drop(g1), () => 'ALL G1, most frequent person excluded'),
-      ...classTable(g2, () => 'ALL G2 (preflop_r1)'),
+      ...classTable(g2, () => 'ALL G2 (preflop_r1)', true),
       ...classTable(drop(g2), () => 'ALL G2, most frequent person excluded'),
     ],
+    people: personCounts(all),
+    rollupG2ByPlayers: byPlayersRows(asGraded(graded.filter((d) => d.family === 'preflop_r1'))),
   };
 }
 
-const mark2 = (r: ClassRow): string =>
-  r.se === null || r.n < FLAG_MIN_N
-    ? ''
-    : r.mean - 2 * r.se > 0
-      ? 'FLAGGED >2 SE'
-      : r.mean - r.se > 0
-        ? 'FLAGGED >1 SE'
-        : '';
+function byPlayersRows(
+  g2: readonly GradedDecision[]
+): NonNullable<RangeSection['rollupG2ByPlayers']> {
+  const groups = new Map<string, GradedDecision[]>();
+  for (const d of g2) {
+    const k = `${rangeRollupKey(d)} | ${playersInPot(d)}`;
+    (groups.get(k) ?? groups.set(k, []).get(k)!).push(d);
+  }
+  return [...groups.entries()]
+    .map(([key, ds]) => {
+      const st = clusteredStat(ds.map((d) => ({ cluster: d.hand, x: d.lossBb as number })));
+      return { key, n: st.n, clusters: st.clusters, mean: st.mean, se: st.se };
+    })
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+const mark2 = (r: ClassRow, groupTrusted = true): string =>
+  !groupTrusted
+    ? 'not graded'
+    : r.onePerson
+      ? 'one person'
+      : r.flagged
+        ? r.flaggedBy === 'repeat'
+          ? 'FLAGGED (repeat day)'
+          : 'FLAGGED'
+        : r.watch
+          ? r.mean - 2 * (r.se as number) > 0
+            ? 'watch >2 SE'
+            : 'watch >1 SE'
+          : '';
 
 /** The range-grade section, rendered after the real-card report (which it does not change). */
 export function renderRangeSection(s: RangeSection): string[] {
@@ -1903,22 +3330,131 @@ export function renderRangeSection(s: RangeSection): string[] {
     '| group | n | sign n (abs real >= 1 bb) | sign agreement | mean range | mean real | diff | SE diff | mean abs real | V1 | V2 | excl. top: n, sign, diff, V1, V2 | verdict |',
     '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
   );
+  const rows: Array<[string, RangeValidationVerdict]> = [];
   for (const v of s.validation) {
+    rows.push([
+      v.truth === 'chips_in'
+        ? `${v.group} (chips-in cards${v.groups ? ', all, information' : ''})`
+        : v.group,
+      v.groups ? { ...v, verdict: ownVerdict(v) } : v,
+    ]);
+    if (v.showdownOnly) rows.push([`${v.group} (showdown only, comparison)`, v.showdownOnly]);
+  }
+  for (const v of s.validation)
+    for (const g of v.groups ?? []) rows.push([`${v.group}, ${g.key} ALONE (decides)`, g]);
+  for (const [group, v] of rows) {
     const a = v.all;
     const e = v.excludingTopPerson;
     L.push(
-      `| ${v.group} | ${a.n} | ${a.nSign} | ${a.signAgreement === null ? 'n/a' : pct(a.signAgreement)} | ${f(a.meanRange)} | ${f(a.meanReal)} | ${f(a.diff)} | ${se(a.seDiff)} | ${a.meanAbsReal.toFixed(2)} | ${a.v1 ? 'pass' : 'fail'} | ${a.v2 ? 'pass' : 'fail'} | ${e ? `${e.n}, ${e.signAgreement === null ? 'n/a' : pct(e.signAgreement)}, ${f(e.diff)}, ${e.v1 ? 'pass' : 'fail'}, ${e.v2 ? 'pass' : 'fail'}` : '-'} | **${v.verdict}** |`
+      `| ${group} | ${a.n} | ${a.nSign} | ${a.signAgreement === null ? 'n/a' : pct(a.signAgreement)} | ${f(a.meanRange)} | ${f(a.meanReal)} | ${f(a.diff)} | ${se(a.seDiff)} | ${a.meanAbsReal.toFixed(2)} | ${a.v1 ? 'pass' : 'fail'} | ${a.v2 ? 'pass' : 'fail'} | ${e ? `${e.n}, ${e.signAgreement === null ? 'n/a' : pct(e.signAgreement)}, ${f(e.diff)}, ${e.v1 ? 'pass' : 'fail'}, ${e.v2 ? 'pass' : 'fail'}` : '-'} | **${v.verdict}** |`
     );
   }
   L.push('');
-  const table = (title: string, rows: readonly ClassRow[]) => {
+  const g2 = s.validation.find((v) => v.group.startsWith('G2'));
+  if (g2?.truth === 'chips_in')
+    L.push(
+      `G2 is judged on the two rows marked "ALONE", on the chips-in cards: the ${g2.all.n} of its ${s.byFamily.preflop_r1 ?? 0} range-graded decisions where every live person already had chips in the pot when the Horse decided, priced on the cards the hand facts store for those chips, whether or not the person later folded. Nothing after the decision selects that sample. The bar is the same one (V1 sign agreement, V2 mean gap, all decisions and again without the most frequent person). The "showdown only" row is the earlier sample (cards shown at showdown, selected toward holdings that went on); it is printed for comparison and decides nothing. Those stored cards are read for these validation totals only: no decision is graded on them and none is printed.`,
+      ''
+    );
+  if (g2?.byPlayers?.some((r) => r.check.n > 0)) {
+    L.push(
+      '#### G2 validation gap by players in the pot when the Horse decided (information; the verdict is the table above)',
+      '',
+      '| split | n | sign agreement | mean range | mean real | diff | SE diff | mean abs real |',
+      '|---|---|---|---|---|---|---|---|'
+    );
+    for (const { key, check: c } of g2.byPlayers)
+      if (c.n > 0)
+        L.push(
+          `| ${key} | ${c.n} | ${c.signAgreement === null ? 'n/a' : pct(c.signAgreement)} | ${f(c.meanRange)} | ${f(c.meanReal)} | ${f(c.diff)} | ${se(c.seDiff)} | ${c.meanAbsReal.toFixed(2)} |`
+        );
+    L.push(
+      '',
+      'Both columns price the decision the same way (continue and realise all of the equity, no betting after), so this gap shows only whether the RANGE is right. It cannot show whether that pricing is right.',
+      ''
+    );
+  }
+  const trusted = (g: string) =>
+    s.validation.find((v) => v.group.startsWith(g))?.verdict === 'PASS';
+  // A group that did not pass is NOT GRADED: say plainly which check missed and by how much,
+  // and carry no flag for it below (2026-11-27: G2 was printed with FLAGGED marks under a
+  // "not trusted" heading, and its miss was only readable by working the table).
+  type Judged = RangeValidationVerdict & {
+    label: string;
+    n: number;
+    truth?: string;
+    showdownOnly?: RangeValidationVerdict;
+  };
+  const judged: Judged[] = [];
+  for (const v of s.validation) {
+    const name = v.group.split(' ')[0];
+    if (v.groups) {
+      // each group stands or falls alone
+      for (const g of v.groups)
+        judged.push({ ...g, label: `${v.group}, ${g.key}`, n: g.decisions, truth: v.truth });
+      const ok = v.groups.filter((g) => g.verdict === 'PASS').map((g) => g.key);
+      if (ok.length === 1)
+        L.push(
+          `G2 is two groups, each validated alone under the same bar. Only **${ok[0]}** passed: the G2 rows below hold the ${ok[0]} decisions only.`,
+          ''
+        );
+      else if (ok.length === 2)
+        L.push('G2 is two groups, each validated alone under the same bar. Both passed.', '');
+      else
+        L.push(
+          'G2 is two groups, each validated alone under the same bar. Neither passed: no G2 row is graded.',
+          ''
+        );
+    } else
+      judged.push({
+        ...v,
+        label: v.group,
+        n: name === 'G2' ? (s.byFamily.preflop_r1 ?? 0) : s.graded - (s.byFamily.preflop_r1 ?? 0),
+      });
+  }
+  for (const v of judged) {
+    if (v.verdict === 'PASS') continue;
+    const V = RANGE_GRADE.validation;
+    const n = v.n;
+    const misses: string[] = [];
+    const why = (c: RangeValidationCheck, who: string) => {
+      if (!c.v1)
+        misses.push(
+          `${who}: sign agreement ${c.signAgreement === null ? 'n/a' : pct(c.signAgreement)} is below ${pct(V.signAgreement)}`
+        );
+      if (!c.v2) {
+        const bound = Math.min(
+          c.seDiff === null ? Infinity : V.seMultiple * c.seDiff,
+          V.relTolerance * c.meanAbsReal
+        );
+        misses.push(
+          `${who}: the range grade's mean is ${f(c.diff)} bb per decision off the real-card mean, beyond the bar of ${Number.isFinite(bound) ? bound.toFixed(2) : 'n/a'} bb (the smaller of ${V.seMultiple} SE = ${c.seDiff === null ? 'n/a' : (V.seMultiple * c.seDiff).toFixed(2)} and ${pct(V.relTolerance)} of mean abs real = ${(V.relTolerance * c.meanAbsReal).toFixed(2)}), on ${c.n} validation decisions`
+        );
+      }
+    };
+    if (v.verdict === 'INCONCLUSIVE')
+      misses.push(`only ${v.all.n} validation decisions, below the declared ${V.minN}`);
+    else {
+      why(v.all, 'all validation decisions');
+      if (v.excludingTopPerson) why(v.excludingTopPerson, `${v.topPerson} excluded`);
+    }
+    const whyNot =
+      v.truth === 'chips_in'
+        ? `The bar is unchanged. This is the unselected sample (every live person had chips in before the Horse decided, priced on the stored chips-in cards), so the miss is range error, not showdown selection.${v.showdownOnly ? ` On the showdown-only sample the same bar reads ${v.showdownOnly.verdict} (gap ${f(v.showdownOnly.all.diff)} bb on ${v.showdownOnly.all.n} decisions).` : ''}`
+        : `The bar is unchanged. Its only ground truth is a person's cards shown at showdown (folded and mucked cards are never stored), so the validation sample is selected toward holdings that went on; the criteria declare this, and with the cards that exist the grade cannot tell that selection apart from range error.`;
+    L.push(
+      `**${v.label} is NOT GRADED in this report (${v.verdict}).** ${n} of its range-graded decisions carry no flag below. Missed: ${misses.join('; ')}. ${whyNot}`,
+      ''
+    );
+  }
+  const table = (title: string, rows: readonly ClassRow[], groupTrusted: boolean) => {
     L.push(`### ${title}`, '');
     L.push('| row | n | hands | mean bb | SE | mark |', '|---|---|---|---|---|---|');
     const shown = rows.filter((r) => r.n >= FLAG_MIN_N || r.mean > 0);
     if (!shown.length) L.push('| none | - | - | - | - | - |');
     for (const r of [...shown].sort((x, y) => y.mean - x.mean))
       L.push(
-        `| ${r.key.replaceAll(' | ', ' / ')} | ${r.n} | ${r.clusters} | ${f(r.mean)} | ${se(r.se)} | ${mark2(r)} |`
+        `| ${r.key.replaceAll(' | ', ' / ')} | ${r.n} | ${r.clusters} | ${f(r.mean)} | ${se(r.se)} | ${mark2(r, groupTrusted)} |`
       );
     L.push('');
   };
@@ -1930,19 +3466,32 @@ export function renderRangeSection(s: RangeSection): string[] {
     '|---|---|---|---|---|---|'
   );
   for (const r of s.overall)
-    L.push(`| ${r.key} | ${r.n} | ${r.clusters} | ${f(r.mean)} | ${se(r.se)} | ${mark2(r)} |`);
+    L.push(
+      `| ${r.key} | ${r.n} | ${r.clusters} | ${f(r.mean)} | ${se(r.se)} | ${mark2(r, trusted(r.key.startsWith('ALL G2') ? 'G2' : 'G1'))} |`
+    );
   L.push('');
-  const trusted = (g: string) =>
-    s.validation.find((v) => v.group.startsWith(g))?.verdict === 'PASS';
-  table(
-    `G1 roll-up (rows with n >= 10 or a positive mean)${trusted('G1') ? '' : ' - NOT TRUSTED: validation did not pass'}`,
-    s.rollupG1
-  );
-  table(`G1 roll-up, most frequent person excluded: ${top}`, s.rollupG1ExcludingTopPerson);
-  table(
-    `G2 preflop realisation-1 roll-up${trusted('G2') ? '' : ' - NOT TRUSTED: validation did not pass'}`,
-    s.rollupG2
-  );
-  table(`G2 roll-up, most frequent person excluded: ${top}`, s.rollupG2ExcludingTopPerson);
+  const t1 = trusted('G1');
+  const t2 = trusted('G2');
+  const untrusted = ' - NOT GRADED: validation did not pass, no flag';
+  table(`G1 roll-up (rows with n >= 10 or a positive mean)${t1 ? '' : untrusted}`, s.rollupG1, t1);
+  table(`G1 roll-up, most frequent person excluded: ${top}`, s.rollupG1ExcludingTopPerson, t1);
+  table(`G2 preflop realisation-1 roll-up${t2 ? '' : untrusted}`, s.rollupG2, t2);
+  table(`G2 roll-up, most frequent person excluded: ${top}`, s.rollupG2ExcludingTopPerson, t2);
+  if (s.rollupG2ByPlayers?.length) {
+    L.push(
+      '### G2 roll-up by players in the pot (read a G2 row through this split; no flag is taken here)',
+      '',
+      'A preflop decision is priced as "continue and realise all of your equity, with no betting after". Against one opponent that prices almost any hand getting 2 to 1 as a losing fold; against several it prices the same fold as right. A G2 fold row whose sign follows this split is the pricing, not a Horse leak.',
+      '',
+      '| row | n | hands | mean bb | SE |',
+      '|---|---|---|---|---|'
+    );
+    for (const r of s.rollupG2ByPlayers)
+      if (r.n >= FLAG_MIN_N)
+        L.push(
+          `| ${r.key.replaceAll(' | ', ' / ')} | ${r.n} | ${r.clusters} | ${f(r.mean)} | ${se(r.se)} |`
+        );
+    L.push('');
+  }
   return L;
 }

@@ -13,10 +13,45 @@ The Stage run that owned the cycle therefore waits ONCE, until the cycle start
 plus WAIT_AFTER_START_MINUTES (after the post-cutover migration window opens at
 +10 and the nightly freeze releases at 04:15), reads the serving engine and,
 when the cycle did not seal, starts one Backup certification of main titled
-"Backup after keep-serving <cycle>". It certifies on a fresh copy (refresh
-forced) and completes about 60 to 70 minutes later, inside the next cycle's
-election window [next - 130m, next - 30m) = [start + 50m, start + 150m), where
-its successful completion is admitted exactly like a push Backup.
+"Backup after keep-serving <cycle> <nonce>" on a fresh copy (refresh forced).
+
+O27b (2026-11-26), what was not true in O27 and the arithmetic that is:
+
+  * The dispatch is sent with the job token. Backup refused it on every
+    secret-holding job, so run 45775146770 skipped refresh and certify and
+    still ended green in nine seconds. Stage now records the exact intent
+    first (scripts/ci/dispatch-intent.mjs, operation
+    backup-after-keep-serving) and Backup proves it, so the run certifies.
+  * GitHub creates no workflow_run event for a run the job token started
+    (nine of nine job-token Backup runs, 2026-11-24 to 2026-11-26). The
+    completion of this Backup therefore does NOT start the next election;
+    a push to main, a delivered schedule or a Backup completion a person
+    or a push started still does. What this run gives the next cycle is a
+    fresh certificate, in time:
+
+      next cutoff            = next start - 30m  = start + 150m
+      election window        = [next start - 130m, next start - 30m)
+                             = [start + 50m, start + 150m)
+      dispatch               = start + 25m (WAIT_AFTER_START_MINUTES)
+      certification          = plan 1m + refresh 15m + certify 55m = 71m
+      certificate written    = start + 96m, 54m before the cutoff
+      latest useful duration = 124m (start + 149m)
+
+    A run that ends in under 25 minutes certified nothing (refused,
+    deferred or failed); it is never a certificate that arrived early.
+    Should a person start the same titled run by hand, its completion is a
+    workflow_run GitHub does create, and it lands inside the election
+    window exactly when the run took 25 to 124 minutes, which every real
+    certification does.
+
+The estate App starts the next cycle (2026-11-27). Stage now sends that
+dispatch as the estate GitHub App (job start-backup-as-estate-app), and a run
+the App starts raises workflow_run like a person's, so the completion of a
+real certification lands inside the election window above and elects. When no
+App token can be had the dispatch goes out with the job token as before, and
+then, as O27b says, its completion does NOT start the next election. A run
+that ends before the window opens (it planned nothing, or handed the Backup
+host back) elects nothing under either identity.
 
 This script only decides. It never dispatches anything itself.
 
@@ -39,9 +74,17 @@ from zoneinfo import ZoneInfo
 
 CHICAGO = ZoneInfo('America/Chicago')
 WAIT_AFTER_START_MINUTES = 25
+# The arithmetic of the docstring, pinned by the law test: a three-hourly
+# cycle's next cutoff and election window measured from this cycle's start,
+# and what one real certification takes (plan 1, refresh 15, certify 55).
+NEXT_CUTOFF_AFTER_START_MINUTES = 150
+ELECTION_OPENS_AFTER_START_MINUTES = 50
+CERTIFICATION_MINUTES = 71
 # Stage claims at most 100 minutes before the cutoff and the cutoff is the
 # cycle start minus 30, so an owner is never more than 155 minutes ahead of
-# start + 25. The job's own timeout bounds what it may sleep.
+# start + 25. This job starts only after the owner's selection, which runs at
+# the cutoff (start - 30m), so its real wait is about 55 minutes; the job's
+# own timeout (80) bounds the wait plus the five minutes of reads after it.
 MAX_WAIT_MINUTES = 70
 # A target missed by less than this (a slow runner) still dispatches at once.
 LATE_GRACE_MINUTES = 30
@@ -91,27 +134,63 @@ def cycle_label(epoch: int) -> str:
 
 
 # Plain reasons, most specific first. Matched against the selection's deferred
-# candidates and its reason (scripts/ci/select-daily-engine.py wording).
+# and refused candidates plus its reason (scripts/ci/select-daily-engine.py and
+# server/scripts/engine-release-installed-migrations.py wording).
 PLAIN_REASONS = (
     ('lacks installed migration', 'a database update landed after the new build was tested'),
-    ('installed or changed after certification', 'a database update landed after the new build was tested'),
+    ("does not hold production's definition of", 'a database update landed after the new build was tested'),
+    ('lacks the exact candidate migration', 'a database update landed after the new build was tested'),
+    ('holds migration production does not have', 'a database update landed after the new build was tested'),
+    ('holds a different name for', 'a database update landed after the new build was tested'),
     ('rollback rehearsal unavailable', 'the newest build had been tested against an older engine'),
+    ('protected release controls differ', 'release controls changed after the newest build was tested'),
+    ('backup certificate is pending', 'the newest build was still finishing its test at the cutoff'),
+    ('certified after the selection cutoff', 'the newest build finished its test just after the cutoff'),
+    ('finished after the selection cutoff', 'the newest build finished its test just after the cutoff'),
+    ('backup engine refused', 'the newest build failed its safety test before the cutoff'),
+    ('backup certificate is failure', 'the newest build failed its safety test before the cutoff'),
+    ('backup certificate is error', 'the test runner hit an error before finishing the safety test'),
+    ('prequalification unavailable', 'the newest build did not pass pre-release checks before the cutoff'),
     ('no newer protected candidate has complete current evidence', 'no new build passed its test in time'),
 )
+
+
+def _classify_reason(text: str) -> str | None:
+    lower = text.lower()
+    return next((plain for needle, plain in PLAIN_REASONS if needle in lower), None)
 
 
 def note(cycle: str, selected: bool, selection: dict) -> str:
     start = cycle_start(cycle)
     when, nxt = cycle_label(start), cycle_label(start + 3 * 3600)
     deferred = selection.get('deferredCandidates') or []
+    refused = selection.get('refusedCandidates') or []
     reason = str(selection.get('reason') or '')
     if selected:
         why = 'the new build was chosen but the swap did not complete'
     else:
         if reason == 'current' and not deferred:
             return ''
-        text = ' '.join([str(d.get('reason') or '') for d in deferred if isinstance(d, dict)] + [reason]).lower()
-        why = next((plain for needle, plain in PLAIN_REASONS if needle in text), 'no new build was ready')
+        why = None
+        # Deferred candidates all passed Backup certification and hold the most
+        # specific post-certification cause (schema drift beats rollback rehearsal).
+        deferred_text = ' '.join(
+            str(entry.get('reason') or '') for entry in deferred if isinstance(entry, dict)
+        )
+        if deferred_text:
+            why = _classify_reason(deferred_text)
+        # Refused candidates are newest-first; classify from the newest candidate
+        # first so an older orphaned pending cannot hijack a newer failure.
+        if why is None:
+            for entry in refused:
+                if not isinstance(entry, dict):
+                    continue
+                matched = _classify_reason(str(entry.get('reason') or ''))
+                if matched is not None:
+                    why = matched
+                    break
+        if why is None:
+            why = _classify_reason(reason) or 'no new build was ready'
     return (f'Engine cutover at {when} did not happen: {why}. The current engine keeps running, '
             f'and the next build is being tested for the {nxt} cutover.')
 

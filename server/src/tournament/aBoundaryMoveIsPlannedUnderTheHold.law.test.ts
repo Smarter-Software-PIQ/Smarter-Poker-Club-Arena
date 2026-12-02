@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TournamentManager } from './TournamentManager.js';
 import type { BalancerTable } from '../engine/TableBalancer.js';
 import { supabase } from '../services/supabase.js';
+import { getEventDbPriorityOverride } from '../services/supabase/eventDatabaseBulkhead.js';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const EVENT = id(1);
@@ -50,6 +51,7 @@ function fakeEngine() {
     hasClaimedTournamentMoveBoundary: vi.fn(() => false),
     isBetweenHands: () => false,
     hasSettlementInFlight: () => false,
+    getCurrentButtonSeat: () => 0,
     wakeWaitingForPlayers: vi.fn(),
   };
 }
@@ -776,7 +778,10 @@ describe('a boundary move is planned under the hold', () => {
 
       const baseLoad = m.loadBalancerTables.getMockImplementation();
       m.loadBalancerTables.mockImplementation(async (ids: string[], tag: string) => {
-        // A bust at another table advances balanceBoardEpoch mid-STEP-2 read.
+        // A bust during STEP 1 forces STEP 2 to re-read balanceFresh, and a bust
+        // during balanceFresh advances balanceBoardEpoch so the seeded board is
+        // invalidated and the boundary drain reads fresh.
+        if (tag === 'balanceInitial') settleHand(short, [id(7776)]);
         if (tag === 'balanceFresh') settleHand(short, [id(7777)]);
         return baseLoad(ids, tag);
       });
@@ -810,6 +815,667 @@ describe('a boundary move is planned under the hold', () => {
       await settle();
 
       expect(m.loadBalancerTables).toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
+    });
+  });
+
+  describe('zero-break sweep reuse, parked-source tie-break, and post-balance sweep yield (1e532243)', () => {
+    it('reuses STEP 1 board in STEP 2 when no tables broke and balanceBoardEpoch did not advance', async () => {
+      const a = table(0, 8);
+      const b = table(1, 8);
+      const { m } = manager([a, b]);
+
+      await m.checkTableBalance();
+
+      expect(m.liveTournamentTableIdsWithPlayers).toHaveBeenCalledTimes(1);
+      const tags = m.loadBalancerTables.mock.calls.map((c: unknown[]) => c[1]);
+      expect(tags).toEqual(['balanceInitial']);
+    });
+
+    it('re-reads balanceFresh in STEP 2 when a bust advances balanceBoardEpoch during STEP 1', async () => {
+      const a = table(0, 8);
+      const b = table(1, 8);
+      const { m, settleHand } = manager([a, b]);
+      const baseLoad = m.loadBalancerTables.getMockImplementation();
+      m.loadBalancerTables.mockImplementation(async (ids: string[], tag: string) => {
+        if (tag === 'balanceInitial') settleHand(b, [id(9901)]);
+        return baseLoad(ids, tag);
+      });
+
+      await m.checkTableBalance();
+
+      expect(m.liveTournamentTableIdsWithPlayers).toHaveBeenCalledTimes(2);
+      const tags = m.loadBalancerTables.mock.calls.map((c: unknown[]) => c[1]);
+      expect(tags).toEqual(['balanceInitial', 'balanceFresh']);
+    });
+
+    it('chooses an already-parked 9-player table on a 9/9/7 tie instead of fencing a mid-hand 9-player table', async () => {
+      // Array order places firstBig before secondBig; without tie-breaking,
+      // calculateMoves keeps firstBig at 9 and picks secondBig to shed 1.
+      const sweepCase = manager([table(0, 9), table(1, 9), table(2, 7)]);
+      const firstBigId = id(2000);
+      const secondBigId = id(2001);
+      const shortId = id(2002);
+
+      // 1. checkTableBalance sees firstBig already parked, moves from firstBig immediately,
+      // and NEVER fences the mid-hand secondBig.
+      sweepCase.m.gapBalanceFencedSources.add(firstBigId);
+      sweepCase.park(firstBigId);
+      await sweepCase.m.checkTableBalance();
+      expect(sweepCase.m.gapBalanceFencedSources.has(secondBigId)).toBe(false);
+      expect(sweepCase.engines.get(secondBigId)!.parkForTournamentMove).not.toHaveBeenCalled();
+      expect(sweepCase.m.executePlayerMoves).toHaveBeenCalledTimes(1);
+      const sweepMoves = sweepCase.m.executePlayerMoves.mock.calls[0][0] as Array<{
+        fromTableId: string;
+        toTableId: string;
+      }>;
+      expect(sweepMoves).toHaveLength(1);
+      expect(sweepMoves[0].fromTableId).toBe(firstBigId);
+      expect(sweepMoves[0].toTableId).toBe(shortId);
+
+      // 2. balanceParkedGapSources moves from already-parked firstBig directly without fencing secondBig.
+      const boundaryCase = manager([table(0, 9), table(1, 9), table(2, 7)]);
+      boundaryCase.m.gapBalanceFencedSources.add(firstBigId);
+      boundaryCase.park(firstBigId);
+      await boundaryCase.m.balanceParkedGapSources();
+      expect(boundaryCase.m.executePlayerMoves).toHaveBeenCalledTimes(1);
+      const boundaryMoves = boundaryCase.m.executePlayerMoves.mock.calls[0][0] as Array<{
+        fromTableId: string;
+        toTableId: string;
+      }>;
+      expect(boundaryMoves).toHaveLength(1);
+      expect(boundaryMoves[0].fromTableId).toBe(firstBigId);
+      expect(boundaryMoves[0].toTableId).toBe(shortId);
+      expect(boundaryCase.m.gapBalanceFencedSources.has(secondBigId)).toBe(false);
+      expect(boundaryCase.engines.get(secondBigId)!.parkForTournamentMove).not.toHaveBeenCalled();
+    });
+
+    it('yields runEliminationSweep immediately after balanceStage when a parked gap-balance source awaits settlement, then resumes at expansionStage without livelock', async () => {
+      const big = table(0, 9);
+      const short = table(1, 7);
+      const { m, park } = manager([big, short]);
+
+      const order: string[] = [];
+      m.eliminationSweepCursor.reset();
+      // Start directly at balanceStage (stage 5) to isolate the stage 5 -> stage 6 yield.
+      m.eliminationSweepCursor.advanceTo(5);
+      m.checkTableBalance = vi.fn(async () => {
+        order.push('balanceStage');
+        m.gapBalanceFencedSources.add(big.tableId);
+        park(big.tableId);
+        return { kind: 'planning-complete' as const };
+      });
+      m.checkDynamicTableExpansion = vi.fn(async () => {
+        order.push('expansionStage');
+        return true;
+      });
+      // Stub manager wake inbox & hand-for-hand DB reads cleanly.
+      vi.spyOn(supabase, 'from').mockImplementation(((relation: string) => {
+        const q: Record<string, unknown> = {};
+        for (const name of ['select', 'eq', 'in', 'is', 'order', 'gt', 'limit', 'not', 'lte']) {
+          q[name] = () => q;
+        }
+        q.then = (resolve: (value: unknown) => unknown) =>
+          Promise.resolve(
+            relation === 'tournament_manager_wakes'
+              ? { data: [], error: null }
+              : { data: [], count: 16, error: null }
+          ).then(resolve);
+        return q;
+      }) as never);
+      m.onEliminationSweepSettled = vi.fn(() => {
+        order.push('onEliminationSweepSettled');
+        // Simulate boundary drain releasing the parked source.
+        m.gapBalanceFencedSources.clear();
+        m.boundaryBalanceRequested = false;
+      });
+
+      // Pass 1: balanceStage completes, sees parked source, yields before expansionStage!
+      await m.runEliminationSweep(new AbortController().signal);
+      expect(order).toEqual(['balanceStage', 'onEliminationSweepSettled']);
+      expect(m.eliminationSweepCursor.nextStage).toBe(6);
+      expect(m.requestEliminationSweep).toHaveBeenCalledTimes(1);
+
+      // Pass 2: resumed sweep starts at stage 6 (skips balanceStage) and completes cleanly.
+      await m.runEliminationSweep(new AbortController().signal);
+      expect(order).toEqual([
+        'balanceStage',
+        'onEliminationSweepSettled',
+        'expansionStage',
+        'onEliminationSweepSettled',
+      ]);
+      expect(m.checkTableBalance).toHaveBeenCalledTimes(1);
+      expect(m.checkDynamicTableExpansion).toHaveBeenCalledTimes(1);
+    });
+
+    it('reuses liveTournamentTableIdsWithPlayers tables/table_seats prefetch in loadBalancerTables so Wave 2 queries only tournament_players (1e532243)', async () => {
+      const a = table(0, 6);
+      const b = table(1, 6);
+      const { m } = manager([a, b]);
+      // Restore real methods to exercise the actual PostgREST prefetch handshake.
+      delete m.liveTournamentTableIdsWithPlayers;
+      delete m.loadBalancerTables;
+
+      const queriedRelations: string[] = [];
+      const chunkSizes: Array<{ relation: string; size: number }> = [];
+      vi.spyOn(supabase, 'from').mockImplementation(((relation: string) => {
+        queriedRelations.push(relation);
+        let inSize = 0;
+        const q: Record<string, unknown> = {};
+        for (const name of ['select', 'eq', 'is', 'order', 'gt', 'limit']) q[name] = () => q;
+        q.in = (col: string, vals: unknown[]) => {
+          if (col === 'id' || col === 'table_id') inSize = vals.length;
+          return q;
+        };
+        q.then = (resolve: (value: unknown) => unknown) => {
+          if (inSize > 0) chunkSizes.push({ relation, size: inSize });
+          if (relation === 'tables') {
+            return Promise.resolve({
+              data: [
+                { id: a.tableId, max_players: 9 },
+                { id: b.tableId, max_players: 9 },
+              ],
+              error: null,
+            }).then(resolve);
+          }
+          if (relation === 'table_seats') {
+            return Promise.resolve({
+              data: [...a.players, ...b.players].map((p, idx) => ({
+                id: id(8000 + idx),
+                table_id: idx < a.players.length ? a.tableId : b.tableId,
+                user_id: p.userId,
+                stack: p.stack,
+                seat_number: p.seat,
+              })),
+              error: null,
+            }).then(resolve);
+          }
+          return Promise.resolve({
+            data: [...a.players, ...b.players].map((p, idx) => ({
+              table_id: idx < a.players.length ? a.tableId : b.tableId,
+              seat_number: p.seat,
+            })),
+            error: null,
+          }).then(resolve);
+        };
+        return q;
+      }) as never);
+
+      const liveIds = await m.liveTournamentTableIdsWithPlayers();
+      expect(liveIds).toEqual([a.tableId, b.tableId]);
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables']);
+
+      // Wave 2 consumes the same-epoch prefetch and queries ONLY tournament_players.
+      queriedRelations.length = 0;
+      const loaded = await m.loadBalancerTables(liveIds, 'balanceInitial');
+      expect(queriedRelations).toEqual(['tournament_players']);
+      expect(loaded).toHaveLength(2);
+      expect(loaded[0].playerCount).toBe(6);
+      expect(loaded[1].playerCount).toBe(6);
+
+      // Prefetch is single-use: a second direct call queries all three tables.
+      queriedRelations.length = 0;
+      await m.loadBalancerTables(liveIds, 'balanceFresh');
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables', 'tournament_players']);
+    });
+
+    it('re-prepares the boundary plan in drainBoundaryBalance finally when another fenced source settled while a boundary drain was in flight', async () => {
+      const a = table(0, 9);
+      const b = table(1, 9);
+      const c = table(2, 5);
+      const { m, park, settleHand } = manager([a, b, c]);
+      await m.checkTableBalance();
+      expect(m.gapBalanceFencedSources.has(a.tableId)).toBe(true);
+      expect(m.gapBalanceFencedSources.has(b.tableId)).toBe(true);
+
+      let finishRead!: () => void;
+      const baseLoad = m.loadBalancerTables.getMockImplementation();
+      m.loadBalancerTables.mockImplementation(
+        (...args: unknown[]) =>
+          new Promise((resolve) => {
+            if (args[1] === 'balanceAtBoundary') {
+              finishRead = () => resolve(baseLoad(...args));
+            } else {
+              resolve(baseLoad(...args));
+            }
+          })
+      );
+
+      // Table `a` parks and enters drainBoundaryBalance (boundaryBalanceInFlight = true).
+      park(a.tableId);
+      expect(m.claimGapBalanceAtBoundary(a.tableId)).toBe(true);
+      await settle();
+
+      // Table `b` settles its hand while `boundaryBalanceInFlight` is true:
+      // prepareBoundaryBalancePlan skips immediately, leaving `b` in boundaryPlanAwaitingPark.
+      m.loadBalancerTables.mockClear();
+      settleHand(b);
+      await settle();
+      expect(m.boundaryPlanAwaitingPark.has(b.tableId)).toBe(true);
+      expect(m.loadBalancerTables).not.toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
+
+      // When `a`'s boundary drain finishes without owing a sweep, finally MUST
+      // prepare the board under `b`'s remaining hold instead of leaving it absent.
+      finishRead();
+      await settle();
+      expect(m.loadBalancerTables).toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
+    });
+
+    it('runs parked boundary board reads and door chair checks under high EventDb priority while keeping hold-time preparation normal', async () => {
+      const big = table(0, 8);
+      const short = table(1, 3);
+      const { m, park, settleHand } = manager([big, short]);
+      const priorityByTag = new Map<string, string | undefined>();
+      const baseLoad = m.loadBalancerTables.getMockImplementation();
+      m.loadBalancerTables.mockImplementation(async (ids: string[], tag: string) => {
+        priorityByTag.set(tag, getEventDbPriorityOverride());
+        return baseLoad(ids, tag);
+      });
+
+      await m.checkTableBalance();
+      // Hold-time background preparation runs at normal (no override) priority.
+      settleHand(big);
+      await settle();
+      expect(priorityByTag.get('balancePrepared')).toBeUndefined();
+
+      // Invalidate prepared plan so parked boundary must read fresh under high priority.
+      m.balanceBoardEpoch++;
+      park(big.tableId);
+      await m.balanceParkedGapSources();
+      expect(priorityByTag.get('balanceAtBoundary')).toBe('high');
+
+      // Door chair check for a parked source also runs under high priority.
+      const chair = await m.chairFreeAtTheDoor({
+        fromTableId: big.tableId,
+        toTableId: short.tableId,
+        playerId: big.players[0].userId,
+        toSeat: 4,
+      });
+      expect(chair).toBe(4);
+      expect(priorityByTag.get('moveChairAtTheDoor')).toBe('high');
+    });
+
+    it('batches moveChairAtTheDoor reads into one high-priority query for multi-destination moves while reading fresh for same-destination repeats', async () => {
+      const src = table(0, 9);
+      const destA = table(1, 4);
+      const destB = table(2, 4);
+      const { m, engines } = manager([src, destA, destB]);
+      const doorCalls: Array<{ ids: string[]; priority: string | undefined }> = [];
+      const baseLoad = m.loadBalancerTables.getMockImplementation();
+      m.loadBalancerTables.mockImplementation(async (ids: string[], tag: string) => {
+        if (tag === 'moveChairAtTheDoor') {
+          doorCalls.push({ ids: [...ids], priority: getEventDbPriorityOverride() });
+        }
+        return baseLoad(ids, tag);
+      });
+      m.redrivePendingTournamentSeatMoveOutcomesOwned = vi.fn(async () => true);
+      m.claimTournamentMoveBoundary = vi.fn(async () => ({
+        engine: engines.get(src.tableId),
+        sourceMode: 'live_source',
+      }));
+      m.requestTournamentSeatMoveAtBoundary = vi.fn(async (input: any) => ({
+        requestId: input.requestId,
+        sourceSeatNumber: 1,
+        destinationSeatNumber: input.destinationSeatNumber,
+      }));
+      vi.spyOn(m.committedSeatShow, 'moved').mockImplementation(() => {});
+      m.runWithTournamentSeatMoveAuthority = async (fn: () => Promise<number>) => fn();
+      m.executePlayerMoves = (TournamentManager.prototype as any).executePlayerMoves.bind(m);
+
+      // 2 moves from `src` to 2 distinct destinations -> 1 batched high-priority door read!
+      const movedDistinct = await m.executePlayerMoves([
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[0].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destB.tableId,
+          playerId: src.players[1].userId,
+          toSeat: 5,
+        },
+      ]);
+      expect(movedDistinct).toBe(2);
+      expect(doorCalls).toEqual([{ ids: [destA.tableId, destB.tableId], priority: 'high' }]);
+
+      // 2 moves from `src` to the SAME destination -> 2 fresh per-move door reads!
+      doorCalls.length = 0;
+      const movedSame = await m.executePlayerMoves([
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[2].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[3].userId,
+          toSeat: 6,
+        },
+      ]);
+      expect(movedSame).toBe(2);
+      expect(doorCalls).toEqual([
+        { ids: [destA.tableId], priority: 'high' },
+        { ids: [destA.tableId], priority: 'high' },
+      ]);
+    });
+
+    it('seeds preparedBoundaryPlan during checkTableBalance for a hold-fenced source in boundaryPlanAwaitingPark so immediate park avoids miss_absent (1e532243)', async () => {
+      const big = table(0, 8);
+      const short = table(1, 5);
+      const { m, engines, park, readsAtTheBoundary } = manager([big, short]);
+      const bigEngine: any = engines.get(big.tableId)!;
+      // Source is already in its post-hand completion presentation hold when the sweep fences it.
+      bigEngine.isInCompletionPresentationHold = () => true;
+
+      m.isProcessingEliminations = true;
+      await m.checkTableBalance();
+      expect(m.gapBalanceFencedSources.has(big.tableId)).toBe(true);
+      expect(m.boundaryPlanAwaitingPark.has(big.tableId)).toBe(true);
+      // Fresh board was seeded directly into preparedBoundaryPlan instead of being discarded.
+      expect(m.preparedBoundaryPlan).not.toBeNull();
+      expect(m.preparedBoundaryPlan.epoch).toBe(m.balanceBoardEpoch);
+
+      // Source finishes its remaining hold and parks immediately: boundary drain reuses
+      // the seeded plan with ZERO duplicate balanceAtBoundary DB reads.
+      m.loadBalancerTables.mockClear();
+      m.isProcessingEliminations = false;
+      park(big.tableId);
+      expect(m.claimGapBalanceAtBoundary(big.tableId)).toBe(true);
+      await settle();
+
+      expect(readsAtTheBoundary()).toBe(0);
+      expect(m.executePlayerMoves).toHaveBeenCalledTimes(1);
+    });
+
+    it('parallelizes distinct-destination moves from one source under one boundary guard while keeping same-destination moves strictly serialized (1e532243 Phase 5)', async () => {
+      const src = table(0, 9);
+      const destA = table(1, 4);
+      const destB = table(2, 4);
+      const { m, engines } = manager([src, destA, destB]);
+      const srcEngine: any = engines.get(src.tableId)!;
+      // Simulate the real ServerTableEngineBase single-op-per-owner barrier:
+      // overlapping direct executeTournamentMoveAtBoundary calls MUST throw.
+      let activeBoundaryOps = 0;
+      let boundaryEntries = 0;
+      srcEngine.executeTournamentMoveAtBoundary = vi.fn(
+        async (_owner: string, op: () => Promise<unknown>) => {
+          if (activeBoundaryOps > 0) {
+            throw new Error('tournament move source owner already has an operation in flight');
+          }
+          boundaryEntries++;
+          activeBoundaryOps++;
+          try {
+            return await op();
+          } finally {
+            activeBoundaryOps--;
+          }
+        }
+      );
+
+      m.redrivePendingTournamentSeatMoveOutcomesOwned = vi.fn(async () => true);
+      m.claimTournamentMoveBoundary = vi.fn(async () => ({
+        engine: srcEngine,
+        sourceMode: 'live_source',
+      }));
+      const inFlight: Array<{ input: any; resolve: (r: any) => void }> = [];
+      const startedDestinations: string[] = [];
+      m.requestTournamentSeatMoveAtBoundary = vi.fn(
+        (input: any, boundary: any) =>
+          new Promise((resolve) => {
+            startedDestinations.push(input.destinationTableId);
+            // Distinct-dest wave enters the physical boundary guard once for the wave.
+            if (boundary?.boundaryGuardEntered) {
+              expect(activeBoundaryOps).toBe(1);
+            }
+            inFlight.push({ input, resolve });
+          })
+      );
+      const movedSpy = vi.spyOn(m.committedSeatShow, 'moved').mockImplementation(() => {});
+      m.runWithTournamentSeatMoveAuthority = async (fn: () => Promise<number>) => fn();
+      m.executePlayerMoves = (TournamentManager.prototype as any).executePlayerMoves.bind(m);
+
+      // Move 1 -> destA, Move 2 -> destB (Wave 1, distinct destinations),
+      // Move 3 -> destA (Wave 2, same destination as Move 1 -> MUST serialize after Wave 1).
+      const runPromise = m.executePlayerMoves([
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[0].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destB.tableId,
+          playerId: src.players[1].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[2].userId,
+          toSeat: 6,
+        },
+      ]);
+      await settle();
+
+      // Both distinct-destination moves in Wave 1 MUST be concurrently in flight,
+      // while the second destA move MUST NOT have started yet.
+      expect(startedDestinations).toEqual([destA.tableId, destB.tableId]);
+      expect(inFlight).toHaveLength(2);
+      expect(boundaryEntries).toBe(1);
+
+      // Resolve Wave 1 in reverse order to prove independent settlement.
+      for (const entry of inFlight.splice(0).reverse()) {
+        entry.resolve({
+          requestId: entry.input.requestId,
+          sourceSeatNumber: 1,
+          destinationSeatNumber: entry.input.destinationSeatNumber,
+        });
+      }
+      await settle();
+
+      // Now Wave 2 (the serialized second destA move) starts.
+      expect(startedDestinations).toEqual([destA.tableId, destB.tableId, destA.tableId]);
+      expect(inFlight).toHaveLength(1);
+      const wave2 = inFlight.shift()!;
+      wave2.resolve({
+        requestId: wave2.input.requestId,
+        sourceSeatNumber: 2,
+        destinationSeatNumber: wave2.input.destinationSeatNumber,
+      });
+
+      await expect(runPromise).resolves.toBe(3);
+      expect(movedSpy).toHaveBeenCalledTimes(3);
+      expect(srcEngine.releaseTournamentMovePause).toHaveBeenCalledTimes(1);
+    });
+
+    it('retains the source fence and halts later waves when any move in a parallel distinct-destination wave returns an unknown outcome (1e532243 Phase 5)', async () => {
+      const { TournamentSeatMoveOutcomeUnknownError } = await import('./tournamentSeatMoveRpc.js');
+      const src = table(0, 9);
+      const destA = table(1, 4);
+      const destB = table(2, 4);
+      const { m, engines } = manager([src, destA, destB]);
+      const srcEngine: any = engines.get(src.tableId)!;
+      srcEngine.executeTournamentMoveAtBoundary = vi.fn(
+        async (_owner: string, op: () => Promise<unknown>) => op()
+      );
+      m.redrivePendingTournamentSeatMoveOutcomesOwned = vi.fn(async () => true);
+      m.claimTournamentMoveBoundary = vi.fn(async () => ({
+        engine: srcEngine,
+        sourceMode: 'live_source',
+      }));
+      const attemptedPlayers: string[] = [];
+      m.requestTournamentSeatMoveAtBoundary = vi.fn(async (input: any) => {
+        attemptedPlayers.push(input.userId);
+        if (input.destinationTableId === destA.tableId) {
+          throw new TournamentSeatMoveOutcomeUnknownError('network timeout');
+        }
+        return {
+          requestId: input.requestId,
+          sourceSeatNumber: 2,
+          destinationSeatNumber: input.destinationSeatNumber,
+        };
+      });
+      vi.spyOn(m.committedSeatShow, 'moved').mockImplementation(() => {});
+      m.runWithTournamentSeatMoveAuthority = async (fn: () => Promise<number>) => fn();
+      m.executePlayerMoves = (TournamentManager.prototype as any).executePlayerMoves.bind(m);
+
+      const movedCount = await m.executePlayerMoves([
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[0].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destB.tableId,
+          playerId: src.players[1].userId,
+          toSeat: 5,
+        },
+        {
+          fromTableId: src.tableId,
+          toTableId: destA.tableId,
+          playerId: src.players[2].userId,
+          toSeat: 6,
+        },
+      ]);
+
+      expect(movedCount).toBe(1);
+      // Wave 2 (player[2]) MUST NOT start after Wave 1 recorded an unknown outcome.
+      expect(attemptedPlayers).toEqual([src.players[0].userId, src.players[1].userId]);
+      expect(m.pendingTournamentSeatMoveOutcomes.size).toBe(1);
+      // Source fence MUST stay held until the unknown outcome is replayed.
+      expect(srcEngine.releaseTournamentMovePause).not.toHaveBeenCalled();
+    });
+
+    it('proactively re-prepares the boundary plan while a fenced source sits in its hold after an unrelated bust or seat-move batch advances balanceBoardEpoch (1e532243 Phase 5)', async () => {
+      const big = table(0, 9);
+      const short = table(1, 5);
+      const mid = table(2, 7);
+      const { m, park, settleHand, readsAtTheBoundary } = manager([big, short, mid]);
+      await m.checkTableBalance();
+      settleHand(big);
+      await settle();
+      expect(m.preparedBoundaryPlan).not.toBeNull();
+      const firstEpoch = m.preparedBoundaryPlan.epoch;
+
+      // Another unfenced table busts while `big` still sits in its 5-7s hold.
+      m.loadBalancerTables.mockClear();
+      settleHand(mid, [id(7777)]);
+      await settle();
+
+      // The manager proactively re-prepared the board for the new epoch under the hold.
+      expect(m.loadBalancerTables).toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
+      expect(m.preparedBoundaryPlan).not.toBeNull();
+      expect(m.preparedBoundaryPlan.epoch).toBe(m.balanceBoardEpoch);
+      expect(m.preparedBoundaryPlan.epoch).toBeGreaterThan(firstEpoch);
+
+      // A seat-move batch finishing while `big` is still in its hold also re-prepares.
+      const postBustEpoch = m.balanceBoardEpoch;
+      m.loadBalancerTables.mockClear();
+      m.runWithTournamentSeatMoveAuthority = vi.fn(async () => 0);
+      await (TournamentManager.prototype as any).executePlayerMoves.call(m, []);
+      await settle();
+      expect(m.loadBalancerTables).toHaveBeenCalledWith(expect.any(Array), 'balancePrepared');
+      expect(m.preparedBoundaryPlan.epoch).toBe(m.balanceBoardEpoch);
+      expect(m.preparedBoundaryPlan.epoch).toBeGreaterThan(postBustEpoch);
+
+      // When `big` later parks, it consumes the fresh prepared plan with ZERO boundary read.
+      m.loadBalancerTables.mockClear();
+      park(big.tableId);
+      expect(m.claimGapBalanceAtBoundary(big.tableId)).toBe(true);
+      await settle();
+      expect(readsAtTheBoundary()).toBe(0);
+      expect(m.executePlayerMoves).toHaveBeenCalledTimes(1);
+    });
+
+    it('prefetches tables, table_seats, and tournament_players in one 3-way wave when includeRoster=true so loadBalancerTables makes zero Wave-2 queries and skips final-table count on multi-table sweeps (1e532243 Phase 6)', async () => {
+      const a = table(0, 6);
+      const b = table(1, 6);
+      const { m } = manager([a, b]);
+      m.isFinalTable = false;
+      m.tournamentCache = { format_contract: 'mtt-v2', table_size: 9 };
+      delete m.liveTournamentTableIdsWithPlayers;
+      delete m.loadBalancerTables;
+
+      const queriedRelations: string[] = [];
+      let headCountQueries = 0;
+      vi.spyOn(supabase, 'from').mockImplementation(((relation: string) => {
+        queriedRelations.push(relation);
+        let isHead = false;
+        const q: Record<string, unknown> = {};
+        q.select = (_cols: string, opts?: { head?: boolean }) => {
+          if (opts?.head) isHead = true;
+          return q;
+        };
+        for (const name of ['eq', 'in', 'is', 'order', 'gt', 'limit']) q[name] = () => q;
+        q.then = (resolve: (value: unknown) => unknown) => {
+          if (isHead) {
+            headCountQueries++;
+            return Promise.resolve({ count: 12, error: null }).then(resolve);
+          }
+          if (relation === 'tables') {
+            return Promise.resolve({
+              data: [
+                { id: a.tableId, max_players: 9 },
+                { id: b.tableId, max_players: 9 },
+              ],
+              error: null,
+            }).then(resolve);
+          }
+          if (relation === 'table_seats') {
+            return Promise.resolve({
+              data: [...a.players, ...b.players].map((p, idx) => ({
+                id: id(9000 + idx),
+                table_id: idx < a.players.length ? a.tableId : b.tableId,
+                user_id: p.userId,
+                stack: p.stack,
+                seat_number: p.seat,
+              })),
+              error: null,
+            }).then(resolve);
+          }
+          return Promise.resolve({
+            data: [...a.players, ...b.players].map((p, idx) => ({
+              id: id(9500 + idx),
+              table_id: idx < a.players.length ? a.tableId : b.tableId,
+              seat_number: p.seat,
+            })),
+            error: null,
+          }).then(resolve);
+        };
+        return q;
+      }) as never);
+
+      const liveIds = await m.liveTournamentTableIdsWithPlayers(true);
+      expect(liveIds).toEqual([a.tableId, b.tableId]);
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables', 'tournament_players']);
+
+      // Wave 2 consumes the complete 3-way same-epoch prefetch with ZERO DB queries.
+      queriedRelations.length = 0;
+      const loaded = await m.loadBalancerTables(liveIds, 'balanceInitial');
+      expect(queriedRelations).toEqual([]);
+      expect(loaded).toHaveLength(2);
+      expect(loaded[0].playerCount).toBe(6);
+
+      // Multi-table prepareFreshTableBalance skips the redundant tournament_players head count.
+      queriedRelations.length = 0;
+      headCountQueries = 0;
+      await m.prepareFreshTableBalance();
+      expect(headCountQueries).toBe(0);
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables', 'tournament_players']);
+
+      // Single-table / final-table prepareFreshTableBalance does NOT speculatively prefetch tournament_players.
+      const single = manager([a]);
+      single.m.isFinalTable = true;
+      delete single.m.liveTournamentTableIdsWithPlayers;
+      queriedRelations.length = 0;
+      await single.m.prepareFreshTableBalance();
+      expect(queriedRelations.sort()).toEqual(['table_seats', 'tables']);
     });
   });
 });

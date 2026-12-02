@@ -78,6 +78,15 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import type { Tournament } from '../../types/database.types';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import './TournamentDetails.css';
+/* #SmarterDesign (2026-11-27): the arena workspace kit, then this lobby's
+   re-dress of its own classes with it. See TournamentLobbySmarterDesign.css. */
+import '../../components/lobby/ArenaWorkspace.css';
+import './TournamentLobbySmarterDesign.css';
+/* #SmarterDesign batch T1 (2026-11-28): the routed page's mast and its empty,
+   error and loading states on the workspace kit. See TournamentDetailsArena.css. */
+import '../../components/ops/ArenaOps.css';
+import './TournamentDetailsArena.css';
+import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
 import { useToast } from '../../components/common/Toast';
@@ -276,6 +285,9 @@ export default function TournamentDetails({
   const [isRegistered, setIsRegistered] = useState(false);
   /** Fires the auto-open-my-table navigation exactly once per tournament. */
   const autoOpenedTableRef = useRef(false);
+  /** Fires the ?watch=1 / ?seat=1 intent at most once per tournament. */
+  const watchIntentDoneRef = useRef(false);
+  const seatIntentDoneRef = useRef(false);
   /** Set once this page has seen the event BAGGED (multi-day, between days). */
   const [sawBagged, setSawBagged] = useState(false);
   const [tables, setTables] = useState<TournamentTable[]>([]);
@@ -436,6 +448,8 @@ export default function TournamentDetails({
     };
     snapshotOwnerRef.current = owner;
     autoOpenedTableRef.current = false;
+    watchIntentDoneRef.current = false;
+    seatIntentDoneRef.current = false;
     setSawBagged(false);
     setTournament(null);
     setEntries([]);
@@ -449,7 +463,10 @@ export default function TournamentDetails({
     return () => {
       owner.active = false;
       owner.pending = false;
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+      if (lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
+      }
     };
   }, [tournamentId, user?.id]);
 
@@ -474,7 +491,10 @@ export default function TournamentDetails({
    * `make_interval(mins => v_t.late_reg_mins)`. Mirror that here.
    */
   useEffect(() => {
-    if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+    if (lateRegTimerRef.current) {
+      clearInterval(lateRegTimerRef.current);
+      lateRegTimerRef.current = null;
+    }
     const t = tournament as unknown as TournamentEntryWindowRow | null;
     setLateRegCountdown('');
     if (!t || !isLateStatus(tournament?.status)) return;
@@ -483,16 +503,21 @@ export default function TournamentDetails({
     const lateRegLevels = window.mode === 'levels' ? window.cap : 0;
     const lateRegMins = window.mode === 'minutes' ? window.minutes : 0;
 
+    let active = true;
     const stop = () => {
+      active = false;
       setLateRegCountdown('');
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+      if (lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
+      }
     };
 
     const tick = () => {
       // Entry requires both configured bounds, just like the database and lobby.
       if (!tournamentEntryWindowOpen(t, serverNow())) return stop();
       if (t.add_on_available === true) {
-        setLateRegCountdown('open through add-on');
+        setLateRegCountdown('Open Through Add-On');
         return;
       }
       if (!lateRegLevels) {
@@ -502,7 +527,7 @@ export default function TournamentDetails({
         if (!Number.isFinite(startedMs)) return setLateRegCountdown('');
         const minsLeft = Math.ceil((startedMs + lateRegMins * 60_000 - serverNow()) / 60_000);
         if (minsLeft <= 0) return stop();
-        setLateRegCountdown(`${minsLeft} min${minsLeft !== 1 ? 's' : ''} remaining`);
+        setLateRegCountdown(`${minsLeft} Min${minsLeft !== 1 ? 's' : ''} Remaining`);
         return;
       }
       /* `current_level` is a 0-BASED INDEX; so is the level cutoff the engine
@@ -512,21 +537,32 @@ export default function TournamentDetails({
       const currentLevel = Math.max(0, Number(t?.current_level) || 0);
       if (currentLevel >= lateRegLevels) return stop();
       const levelsRemaining = lateRegLevels - currentLevel;
-      setLateRegCountdown(`${levelsRemaining} level${levelsRemaining !== 1 ? 's' : ''} remaining`);
+      setLateRegCountdown(`${levelsRemaining} Level${levelsRemaining !== 1 ? 's' : ''} Remaining`);
     };
     tick();
-    // Every 10 seconds: fast enough for a level flip, cheap enough to ignore.
-    lateRegTimerRef.current = setInterval(tick, 10000);
+    // Only arm the interval if the window is still open after the initial check.
+    if (active) {
+      // Every 10 seconds: fast enough for a level flip, cheap enough to ignore.
+      lateRegTimerRef.current = setInterval(tick, 10000);
+    }
     return () => {
-      if (lateRegTimerRef.current) clearInterval(lateRegTimerRef.current);
+      active = false;
+      if (lateRegTimerRef.current) {
+        clearInterval(lateRegTimerRef.current);
+        lateRegTimerRef.current = null;
+      }
     };
   }, [
+    tournamentId,
     tournament?.status,
     (tournament as unknown as { current_level?: number } | null)?.current_level,
     (tournament as unknown as { late_reg_levels?: number } | null)?.late_reg_levels,
     (tournament as unknown as { late_reg_mins?: number } | null)?.late_reg_mins,
     (tournament as unknown as TournamentEntryWindowRow | null)?.rebuy_levels,
     (tournament as unknown as TournamentEntryWindowRow | null)?.prize_pool_finalized,
+    (tournament as unknown as TournamentEntryWindowRow | null)?.add_on_available,
+    (tournament as unknown as TournamentEntryWindowRow | null)?.addon_period_started_at,
+    (tournament as unknown as TournamentEntryWindowRow | null)?.addon_period_ends_at,
     (tournament as unknown as { started_at?: string | null } | null)?.started_at,
   ]);
 
@@ -920,7 +956,7 @@ export default function TournamentDetails({
       'TOURNAMENT_BREAK',
       (event) => {
         if (event.payload.tournamentId !== tournamentId || !isCurrent()) return;
-        toast.info('Tournament break - play resumes shortly');
+        toast.info('Tournament Break - Play Resumes Shortly');
       },
       300
     );
@@ -929,13 +965,13 @@ export default function TournamentDetails({
       'TOURNAMENT_BREAK_END',
       (event) => {
         if (event.payload.tournamentId !== tournamentId || !isCurrent()) return;
-        toast.info('Break over - play resuming');
+        toast.info('Break Over - Play Resuming');
       },
       300
     );
 
     return () => {
-      masterBus.removeRegisteredChannel(channelKey);
+      masterBus.removeRegisteredChannel(channelKey, channel);
       unsubElim();
       unsubBreak();
       unsubBreakEnd();
@@ -1515,7 +1551,6 @@ export default function TournamentDetails({
    *  - it required `status === 'RUNNING'`, so a LATE_REG event — dealing, with
    *    players seated — ignored the intent entirely. See `isWatchable`.
    */
-  const watchIntentDoneRef = useRef(false);
   useEffect(() => {
     if (!snapshotReady || tournament?.id !== tournamentId || watchIntentDoneRef.current) return;
     const params = new URLSearchParams(search);
@@ -1573,7 +1608,6 @@ export default function TournamentDetails({
    * It IS gated on the table having resolved, so the effect simply waits for
    * the tables query rather than dropping the intent.
    */
-  const seatIntentDoneRef = useRef(false);
   const isSeatFirstTournament = useMemo(() => {
     return isSeatFirstTournamentFormat(tournament);
   }, [tournament]);
@@ -1706,11 +1740,13 @@ export default function TournamentDetails({
 
   const handleReEnter = async () => {
     if (!tournament || !user || isReEntering) return;
+    const owner = snapshotOwnerRef.current;
     const token = reEntryTokenRef.current ?? uuid();
     reEntryTokenRef.current = token;
     setIsReEntering(true);
     try {
       await tournamentService.processRebuy(tournament.id, user.id, token);
+      if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reEntryTokenRef.current = null;
       setReEntryOffer(null);
       toast.success(
@@ -1720,21 +1756,22 @@ export default function TournamentDetails({
       );
       void loadTournament(undefined, { quiet: true });
     } catch (error) {
+      if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.reentry_failed');
       toast.error(
         // Maintenance break refusal is definitive (2026-10-16).
         platformFrozenMessage(error) ??
-          `Re-Entry failed: ${(error as Error).message || 'Unknown error'}`
+          `Re-Entry Failed: ${(error as Error).message || 'Unknown Error'}`
       );
     } finally {
-      setIsReEntering(false);
+      if (owner?.active && snapshotOwnerRef.current === owner) setIsReEntering(false);
     }
   };
 
   const handleUnregister = async () => {
     if (isProcessing || !tournament) return;
     if (!user) {
-      toast.error('Loading your profile... please try again in a moment');
+      toast.error('Loading Your Profile... Please Try Again In A Moment');
       return;
     }
     const owner = snapshotOwnerRef.current;
@@ -1749,8 +1786,8 @@ export default function TournamentDetails({
     } catch (error) {
       if (!owner?.active || snapshotOwnerRef.current !== owner) return;
       reportError(error, 'TournamentDetails.Unregistration_failed');
-      const msg = (error as Error).message || 'Unknown error';
-      toast.error(`Unregister failed: ${msg}`);
+      const msg = (error as Error).message || 'Unknown Error';
+      toast.error(`Unregister Failed: ${msg}`);
     } finally {
       if (owner?.active && snapshotOwnerRef.current === owner) setIsProcessing(false);
     }
@@ -1899,20 +1936,24 @@ export default function TournamentDetails({
     if (!Array.isArray(raw)) return [];
     const rows = raw as Parameters<typeof blindLevelMinutes>[0];
     return raw.map((row: Record<string, unknown>, i: number) => {
-      const level = Number(row.level ?? i + 1);
+      const rawLevel = Number(row.level ?? i + 1);
+      const level = Number.isFinite(rawLevel) && rawLevel > 0 ? rawLevel : i + 1;
       const isBreak = Boolean(row.isBreak ?? row.is_break ?? false);
-      const duration =
+      const rawDuration =
         playableLevelSeconds(
           blindLevelMinutes(rows, level) * 60,
           tournament?.buy_in_amount,
           isBreak
         ) / 60;
+      const rawSb = Number(row.smallBlind ?? row.small_blind ?? 0);
+      const rawBb = Number(row.bigBlind ?? row.big_blind ?? 0);
+      const rawAnte = Number(row.ante ?? 0);
       return {
         level,
-        smallBlind: Number(row.smallBlind ?? row.small_blind ?? 0),
-        bigBlind: Number(row.bigBlind ?? row.big_blind ?? 0),
-        ante: Number(row.ante ?? 0),
-        duration,
+        smallBlind: Number.isFinite(rawSb) && rawSb > 0 ? rawSb : 0,
+        bigBlind: Number.isFinite(rawBb) && rawBb > 0 ? rawBb : 0,
+        ante: Number.isFinite(rawAnte) && rawAnte > 0 ? rawAnte : 0,
+        duration: Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration : 0,
         isBreak,
       };
     });
@@ -1981,17 +2022,32 @@ export default function TournamentDetails({
   );
 
   const recoveryNotice = loadError ? (
-    <div role="alert" className="tournament-recovery-notice">
+    <div role="alert" className="tournament-recovery-notice arena-ledger-row">
       <p>{loadError}</p>
-      <button
-        type="button"
-        className="btn btn-primary"
-        onClick={() => void loadTournament(undefined, { quiet: true })}
-      >
-        Try Again
-      </button>
+      <div className="arena-switch arena-ops-primary tournament-recovery-notice__keys">
+        <button type="button" onClick={() => void loadTournament(undefined, { quiet: true })}>
+          Try Again
+        </button>
+      </div>
     </div>
   ) : null;
+
+  /* THE MAST (#SmarterDesign batch T1, 2026-11-28). Only where no event band
+     heads the route: loading, a failed read, Tournament Not Found and the club
+     join step. Once the event is read, the event band (MttEventHeader, the
+     event art and its h1) heads the page, so a mast there would say it twice,
+     add a second h1 and take its height from the tab panel, the band that
+     #12341 had to win back. Never in the in-game popup or the lobby tab, which
+     keep the event band alone (Dan 2026-10-04: "remove all these large
+     frames"). */
+  const mast =
+    isEmbedded || onClose ? null : (
+      <ArenaWorkspaceHeader
+        area="dashboard"
+        title="Tournament Lobby"
+        summary="Read The Event, Its Blinds, Entries, Tables And Prizes, And Register, Watch Or Take Your Seat From One Place."
+      />
+    );
 
   /* The way out of the popup. Drawn in EVERY state the shell can be in - a
      full screen popup that is still loading, or failed to load, with no
@@ -2018,17 +2074,26 @@ export default function TournamentDetails({
 
   if (isLoading) {
     return (
-      <div className="tournament-details loading" role="status" aria-live="polite" aria-busy="true">
+      <div
+        className="tournament-details arena-workspace loading"
+        role="status"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        {mast}
         {closeButton}
-        <div className="loader-spinner" aria-hidden="true" />
-        <p>Loading Tournament...</p>
+        <div className="arena-case arena-ops-case tournament-details__state">
+          <div className="loader-spinner" aria-hidden="true" />
+          <p>Loading Tournament...</p>
+        </div>
       </div>
     );
   }
 
   if (loadError && !snapshotOwnerRef.current?.hasSnapshot) {
     return (
-      <div className="tournament-details error">
+      <div className="tournament-details arena-workspace error">
+        {mast}
         {closeButton}
         {recoveryNotice}
       </div>
@@ -2049,7 +2114,8 @@ export default function TournamentDetails({
       : parseTournamentInviteParams(tournamentId, search);
     if (clubJoin?.inviteCode) {
       return (
-        <div className="tournament-details error">
+        <div className="tournament-details arena-workspace error">
+          {mast}
           {closeButton}
           <TournamentClubJoinGate
             inviteCode={clubJoin.inviteCode}
@@ -2059,21 +2125,24 @@ export default function TournamentDetails({
       );
     }
     return (
-      <div className="tournament-details error">
+      <div className="tournament-details arena-workspace error">
+        {mast}
         {closeButton}
-        <h2>Tournament Not Found</h2>
-        {/* Dan 2026-08-28: "Back To Clubs" is a real anchor to a route OUTSIDE
+        <div className="arena-case arena-ops-case tournament-details__state">
+          <h2 className="arena-section-title">Tournament Not Found</h2>
+          {/* Dan 2026-08-28: "Back To Clubs" is a real anchor to a route OUTSIDE
             /table/*, so in the in-tab lobby it did the exact thing this whole
             change exists to stop - one 404 satellite and the action bar, the
             tab strip and every running game's container were gone. In the tab
             the way back is MultiTablePage's own "Lobby" pill, rendered
             directly above this; offering a second, destructive one is worse
             than offering none. On the real route the link is unchanged. */}
-        {!tournamentIdOverride && (
-          <Link to="/clubs" className="btn btn-primary">
-            Back To Clubs
-          </Link>
-        )}
+          {!tournamentIdOverride && (
+            <div className="arena-switch arena-ops-primary tournament-details__state-keys">
+              <Link to="/clubs">Back To Clubs</Link>
+            </div>
+          )}
+        </div>
       </div>
     );
   }
@@ -2372,7 +2441,7 @@ export default function TournamentDetails({
   return (
     <PageErrorBoundary pageName="TournamentDetails">
       <div
-        className="tournament-details console-lobby"
+        className="tournament-details console-lobby arena-workspace"
         ref={shellRef}
         data-active-tab={activeTab}
         data-embedded={isEmbedded}
@@ -2384,7 +2453,7 @@ export default function TournamentDetails({
         {goneTournamentId && (
           <div
             role="status"
-            className="tournament-recovery-notice tournament-recovery-notice--next-game"
+            className="tournament-recovery-notice tournament-recovery-notice--next-game arena-ledger-row"
             data-testid="tournament-next-game"
           >
             <p>
@@ -2399,22 +2468,23 @@ export default function TournamentDetails({
                   ? 'No New One Is Open Yet.'
                   : 'Looking For An Open One.'}
             </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              data-testid="tournament-next-game-btn"
-              disabled={!nextGameAnswer}
-              onClick={() => {
-                if (!nextGameAnswer) return;
-                navigate(
-                  nextGameAnswer.game
-                    ? nextOpenGamePath(nextGameAnswer.game)
-                    : openGamesListPath(tournament)
-                );
-              }}
-            >
-              {nextGameAnswer?.game ? 'Play New Game' : 'Browse Open Games'}
-            </button>
+            <div className="arena-switch arena-ops-primary tournament-recovery-notice__keys">
+              <button
+                type="button"
+                data-testid="tournament-next-game-btn"
+                disabled={!nextGameAnswer}
+                onClick={() => {
+                  if (!nextGameAnswer) return;
+                  navigate(
+                    nextGameAnswer.game
+                      ? nextOpenGamePath(nextGameAnswer.game)
+                      : openGamesListPath(tournament)
+                  );
+                }}
+              >
+                {nextGameAnswer?.game ? 'Play New Game' : 'Browse Open Games'}
+              </button>
+            </div>
           </div>
         )}
         {/* THE HEADER (Dan 2026-10-04: "remove all these large frames, and make
@@ -2439,10 +2509,15 @@ export default function TournamentDetails({
             </p>
           }
           terms={[
-            tournament.starting_chips &&
-              `${Number(tournament.starting_chips).toLocaleString()} Starting Stack`,
-            tabProps.blindLevels?.[0]?.duration && `${tabProps.blindLevels[0].duration} Min Levels`,
-            tournament.late_reg_levels && `Late Reg Through Lv ${tournament.late_reg_levels}`,
+            Number.isFinite(Number(tournament.starting_chips)) &&
+              Number(tournament.starting_chips) > 0 &&
+              `${Math.trunc(Number(tournament.starting_chips)).toLocaleString()} Starting Stack`,
+            Number.isFinite(tabProps.blindLevels?.[0]?.duration) &&
+              (tabProps.blindLevels?.[0]?.duration ?? 0) > 0 &&
+              `${tabProps.blindLevels[0].duration} Min Levels`,
+            Number.isFinite(Number(tournament.late_reg_levels)) &&
+              Number(tournament.late_reg_levels) > 0 &&
+              `Late Reg Through Lv ${Math.trunc(Number(tournament.late_reg_levels))}`,
           ]
             .filter(Boolean)
             .join('　·　')}

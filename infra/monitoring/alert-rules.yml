@@ -707,6 +707,36 @@ groups:
         annotations:
           summary: 'Disk <10% free on {{ $labels.host }}'
 
+      - alert: ClusterHostDiskCritical
+        expr: |
+          (node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 < 5
+        for: 5m
+        labels:
+          severity: critical
+          component: infra
+        annotations:
+          summary: 'Disk <5% free on {{ $labels.host }}'
+          description: |
+            Root filesystem free capacity fell below 5% on {{ $labels.host }}.
+            Inspect Docker image/BuildKit cache, journald logs, and engine
+            artifacts immediately before writes or container restarts fail.
+          runbook: docs/runbooks/engine-memory.md
+
+      - alert: ClusterHostInodeNearlyFull
+        expr: |
+          (node_filesystem_files_free{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_files{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100 < 10
+        for: 15m
+        labels:
+          severity: warning
+          component: infra
+        annotations:
+          summary: 'Inodes <10% free on {{ $labels.host }}'
+          description: |
+            Root filesystem free inodes fell below 10% on {{ $labels.host }}.
+            Even with free bytes remaining, inode exhaustion breaks container
+            builds, lock files, and log rotation.
+          runbook: docs/runbooks/engine-memory.md
+
       - alert: HostCPUSaturated
         expr: |
           100 - (avg by (host) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
@@ -1451,6 +1481,8 @@ groups:
           (
             poker_event_loop_delay_p50_ms > 40
             or poker_main_event_loop_governor_sampler_late_ms > 40
+            or poker_event_loop_delay_p99_ms > 150
+            or poker_main_event_loop_governor_scale < 1
           )
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
         for: 10m
@@ -1458,14 +1490,17 @@ groups:
           severity: warning
           component: engine
         annotations:
-          summary: 'Engine event loop delay {{ $value | printf "%.0f" }} ms - the core is out of headroom'
+          summary: 'Engine main event loop out of headroom (p50/p99 lag, sampler late, or governor scale < 1)'
           description: |
             The main realtime event loop has been delayed past its first
-            capacity threshold for ten minutes. Human actions, timers, state
-            broadcasts, the cluster controller and discovery share this loop.
-            Check poker_main_event_loop_governor_scale beside it. Horse compute
-            runs on another core; poker_equity_governor_scale reports that
-            worker independently.
+            capacity threshold (p50 > 40 ms, sampler late > 40 ms, p99 > 150 ms,
+            or main-thread governor scale < 1) for ten minutes. Human actions,
+            timers, state broadcasts, the cluster controller and discovery share
+            this loop; tail lag or governor throttling warns before GC or
+            synchronous serialization cascades into fn_ca_hand_gap_watch. Check
+            /health eventLoopDelay, mainEventLoopGovernor, and gcPauseMonitor.
+            Horse compute runs on another core; poker_equity_governor_scale
+            reports that worker independently.
           runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/runbooks/tournament-scheduler-and-engine-saturation.md'
 
       # Both gauges have the same scrape-target labels and no intrinsic
@@ -2836,9 +2871,12 @@ groups:
             and GET /v1/projects/kuklfnapbkmacvwxktbh/health?services=db
             first. While the database is down the critical emails are the
             only channel that reaches a person, and they do not depend on
-            the database. A `clientError` is a 4xx, usually the bearer
-            secret (/opt/smarter-poker-monitoring/cron_secret against World
-            Hub CRON_SECRET). This alert goes to email for the same reason.
+            the database. A `clientError` is a 4xx: check FIRST for HTTP 402
+            (`x-vercel-error: DEPLOYMENT_DISABLED` / Vercel billing pause on
+            team `smarter-poker`, https://vercel.com/smarter-poker/~/settings/invoices
+            - 2026-12-02 incident e00ab6af), then 401/403 bearer secret drift
+            (/opt/smarter-poker-monitoring/cron_secret against World Hub
+            CRON_SECRET). This alert goes to email for the same reason.
           runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/changelog/2026-09-11-the-pager-is-watched.md'
 
       - alert: CriticalEmailDeliveryFailing
@@ -3342,3 +3380,73 @@ groups:
             are counted and not read by this rule.
             This alert reports a producer defect; it starts no repair.
           runbook: docs/runbooks/hand-memory-domain-missing.md
+
+  # ═══════════════════════════════════════════════════════════════════════
+  # WAVE D-G PLAYER EXPERIENCE & ENGINE BOOT TELEMETRY (2026-12-02)
+  # ═══════════════════════════════════════════════════════════════════════
+  # Bridged from Club Arena engine `/health` (`playerExperience` +
+  # `bootPhases.dealerReadyMs`) by infra/monitoring/engine-health-exporter.mjs.
+  # Unobserved fields emit `-1` (never fabricated `0`), so `> threshold` rules
+  # remain quiet until real observations breach SLO bounds.
+  - name: player-experience-and-boot
+    interval: 30s
+    rules:
+      - alert: ClubArenaFleetReconnectP95High
+        expr: |
+          poker_player_experience_reconnect_p95_ms > 5000
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Player WS reconnect p95 latency > 5000ms ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Rolling 5m p95 WebSocket reconnect handshake latency exceeded 5s for
+            10 minutes. Inspect engine event-loop lag, auth latency, and WS
+            upgrade contention via /health playerExperience and engine logs.
+          runbook: docs/runbooks/tables-say-reconnecting.md
+
+      - alert: ClubArenaFleetWsDisconnectRateHigh
+        expr: |
+          poker_player_experience_ws_disconnect_rate_pct > 15
+        for: 10m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Abnormal WebSocket disconnect rate > 15% ({{ $value | printf "%.1f" }}%)'
+          description: |
+            Rolling 5m abnormal WebSocket close rate exceeded 15% for 10 minutes
+            (normal closes 1000/1001/1012/4401/4403/4404/4426 excluded). Inspect
+            backpressure evictions, Caddy proxy health, and client reconnect churn.
+          runbook: docs/runbooks/tables-say-reconnecting.md
+
+      - alert: EngineReleaseFirstHandAfterThawSlow
+        expr: |
+          poker_player_experience_first_hand_after_thaw_ms > 30000
+        for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'First hand dealt after maintenance thaw took > 30s ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Elapsed time from maintenance resume-wave start to the first hand
+            dealt exceeded 30 seconds. Check post-thaw hydration, DB pool
+            saturation, and resume wave pacing.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+      - alert: EngineReleaseBootDealerReadySlow
+        expr: |
+          poker_boot_dealer_ready_ms > 45000
+        for: 5m
+        labels:
+          severity: warning
+          component: engine
+        annotations:
+          summary: 'Engine boot dealerReadyMs exceeded 45s ({{ $value | printf "%.0f" }}ms)'
+          description: |
+            Cold boot time until dealerPrerequisitesReady opened exceeded 45s.
+            Inspect /health bootPhases breakdown to identify which startup phase
+            regressed against the cutover readiness budget.
+          runbook: docs/runbooks/engine-and-realtime-diagnostics.md

@@ -61,7 +61,7 @@
   padding: 0 8px 2px;
   font-size: 9px;
   letter-spacing: 0.6px;
-  text-transform: uppercase;
+  text-transform: none;
   color: rgba(255, 255, 255, 0.32);
 }
 
@@ -143,8 +143,8 @@
   height: 17px;
   padding: 0 4px;
   border-radius: 4px;
-  background: rgba(240, 185, 11, 0.16);
-  color: #f0b90b;
+  background: rgba(116, 223, 255, 0.16);
+  color: var(--sd-ice-strong);
   font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.3px;
@@ -197,8 +197,8 @@
 }
 
 .hdv__act--discard {
-  background: rgba(190, 150, 255, 0.13);
-  color: rgba(206, 178, 255, 0.9);
+  background: rgba(159, 186, 204, 0.14);
+  color: #c9d6e2;
 }
 
 .hdv__act--check {
@@ -213,8 +213,8 @@
 
 .hdv__act--bet,
 .hdv__act--raise {
-  background: rgba(255, 149, 0, 0.16);
-  color: #ff9500;
+  background: rgba(116, 223, 255, 0.18);
+  color: var(--sd-ice-strong);
 }
 
 .hdv__act--all_in {
@@ -236,8 +236,8 @@
 }
 
 .hdv__act--show {
-  background: rgba(240, 185, 11, 0.16);
-  color: #f0b90b;
+  background: rgba(116, 223, 255, 0.16);
+  color: var(--sd-ice-strong);
 }
 
 .hdv__cards {
@@ -337,7 +337,7 @@
 }
 
 .hdv__sd.is-winner {
-  background: rgba(240, 185, 11, 0.05);
+  background: rgba(116, 223, 255, 0.05);
 }
 
 .hdv__sd-who {
@@ -455,16 +455,16 @@
 /* THE BAD BEAT. The hand the jackpot was paid for is the story of the rundown,
    and it was drawn identically to every other row. */
 .hdv__sd.is-badbeat {
-  background: rgba(240, 185, 11, 0.07);
-  box-shadow: inset 3px 0 0 #f0b90b;
+  background: rgba(116, 223, 255, 0.07);
+  box-shadow: inset 3px 0 0 var(--sd-ice-strong);
 }
 
 .hdv__sd-tag {
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(240, 185, 11, 0.2);
-  color: #f0b90b;
+  background: rgba(116, 223, 255, 0.2);
+  color: var(--sd-ice-strong);
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -515,8 +515,8 @@
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(214, 173, 82, 0.16);
-  color: #d6ad52;
+  background: rgba(116, 223, 255, 0.16);
+  color: var(--sd-ice-strong);
   font-size: 8px;
   font-weight: 800;
   letter-spacing: 0.5px;
@@ -525,7 +525,7 @@
 }
 
 .hdv__cards .hdv-private {
-  outline: 1px dashed rgba(214, 173, 82, 0.55);
+  outline: 1px dashed rgba(116, 223, 255, 0.55);
   outline-offset: 1px;
   border-radius: 3px;
 }
@@ -549,7 +549,7 @@
 }
 
 .hdv__fact.is-you .hdv__fact-name {
-  color: #d6ad52;
+  color: var(--sd-ice-strong);
 }
 
 .hdv__fact-name {
@@ -569,15 +569,15 @@
 .hdv__fact-note {
   font-size: 9px;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: none;
   color: rgba(255, 255, 255, 0.4);
 }
 
 .hdv__allin {
   padding: 8px 10px 10px;
   border-radius: 8px;
-  background: rgba(214, 173, 82, 0.06);
-  border: 1px solid rgba(214, 173, 82, 0.28);
+  background: rgba(116, 223, 255, 0.06);
+  border: 1px solid rgba(116, 223, 255, 0.28);
 }
 
 .hdv__allin-grid {
@@ -599,7 +599,7 @@
 .hdv__allin-label {
   font-size: 9px;
   letter-spacing: 0.1em;
-  text-transform: uppercase;
+  text-transform: none;
   color: rgba(255, 255, 255, 0.5);
 }
 
@@ -630,4 +630,107 @@
   .hdv__allin-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #SMARTERDESIGN leftovers (2026-11-28). Inside a #SmarterDesign console (the
+   table's Hand History and Hand Detail, ConsoleSkinProvider) the record wears
+   the skin's inks: a position is a chrome-ice tag, and the action tags keep a
+   distinct look per verb from ice, cyan, silver and white only. Dan: "YELLOW
+   IS NOT A APPROVED COLOR". Green and red stay where they mean a real result
+   (the all-in won/lost figures above). Off a console nothing here applies.
+   ═══════════════════════════════════════════════════════════════════════════ */
+/* The column key (Player / Action / Amount / Stack) is silver support ink:
+   #9fbacc on the console's lightest navy (#12273b) is 7.5:1, well above 4.5:1.
+   Off the skin it is a 0.32 white wash, too faint to read on navy. */
+.sc--sd .hdv__colkey {
+  color: var(--sd-silver-dim);
+  font-weight: 600;
+}
+/* The hand's serial number was the 0.4 white wash below: 3.5:1 on the meta
+   strip's navy, under AA for 11px type (rendered ink guard,
+   tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts). Silver support
+   ink, like the column key. */
+.sc--sd .hdv__meta-sn {
+  color: var(--sd-silver-dim);
+}
+.sc--sd .hdv__pos {
+  border: 1px solid rgba(116, 223, 255, 0.42);
+  background: rgba(116, 223, 255, 0.1);
+  color: #d6f6ff;
+}
+.sc--sd .hdv__pos:empty {
+  border-color: transparent;
+  background: transparent;
+}
+.sc--sd .hdv__name.is-you,
+.sc--sd .hdv__fact.is-you .hdv__fact-name {
+  color: var(--sd-ice-strong);
+}
+/* Passive verbs read silver, money going in reads ice, a raise reads the
+   strong cyan with a cyan rim, and all-in is white on cobalt. */
+.sc--sd .hdv__act {
+  background: rgba(159, 186, 204, 0.12);
+  color: #dce5ef;
+}
+.sc--sd .hdv__act--fold,
+.sc--sd .hdv__act--muck,
+.sc--sd .hdv__act--unknown {
+  background: rgba(159, 186, 204, 0.06);
+  color: rgba(159, 186, 204, 0.72);
+}
+.sc--sd .hdv__act--discard,
+.sc--sd .hdv__act--sb,
+.sc--sd .hdv__act--bb,
+.sc--sd .hdv__act--ante,
+.sc--sd .hdv__act--straddle,
+.sc--sd .hdv__act--return {
+  background: rgba(159, 186, 204, 0.14);
+  color: #c9d6e2;
+}
+.sc--sd .hdv__act--check {
+  background: rgba(159, 186, 204, 0.16);
+  color: var(--sd-ink);
+}
+.sc--sd .hdv__act--call {
+  background: rgba(116, 223, 255, 0.12);
+  color: #a9ebff;
+}
+.sc--sd .hdv__act--bet,
+.sc--sd .hdv__act--raise {
+  background: rgba(116, 223, 255, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(116, 223, 255, 0.55);
+  color: var(--sd-ice-strong);
+}
+.sc--sd .hdv__act--all_in {
+  background: linear-gradient(
+    var(--sd-cobalt-top),
+    var(--sd-cobalt-mid) 55%,
+    var(--sd-cobalt-deep)
+  );
+  color: #fff;
+}
+.sc--sd .hdv__act--show {
+  background: rgba(116, 223, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(116, 223, 255, 0.35);
+  color: #d6f6ff;
+}
+.sc--sd .hdv__sd.is-winner {
+  background: rgba(116, 223, 255, 0.06);
+}
+.sc--sd .hdv__sd.is-badbeat {
+  background: rgba(116, 223, 255, 0.08);
+  box-shadow: inset 3px 0 0 var(--sd-ice-strong);
+}
+.sc--sd .hdv__sd-tag,
+.sc--sd .hdv__private-tag {
+  background: rgba(116, 223, 255, 0.16);
+  color: var(--sd-ice-strong);
+}
+.sc--sd .hdv__cards .hdv-private {
+  outline-color: rgba(116, 223, 255, 0.55);
+}
+.sc--sd .hdv__allin {
+  background: rgba(116, 223, 255, 0.05);
+  border-color: rgba(116, 223, 255, 0.28);
 }

@@ -16,7 +16,13 @@ import {
 } from './handlers/tournamentOriginalRecovery.js';
 import { mttGuaranteeEntryAmount } from './services/mttHorseArrivalPlan.js';
 import { tournamentStallExposure } from './observability/tournamentStallExposure.js';
-import { snapshotEventLoopDelay } from './observability/eventLoopMonitor.js';
+import { snapshotEventLoopDelay, startEventLoopMonitor } from './observability/eventLoopMonitor.js';
+import {
+  summarizeHorseActionClamped,
+  summarizeHorseUpgradeAuthorities,
+} from './observability/horseTelemetrySummary.js';
+import { horseDecisionJournalHealth } from './services/HorseDecisionJournal.js';
+import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
   completeF06Custody,
@@ -37,6 +43,7 @@ import {
 import { spinSngBoardsOpen } from './maintenance/dailyWindow.js';
 import { BulkClosureRefusedError, bulkClosureRefusal } from './maintenance/bulkClosureGuard.js';
 import { horseRiverValueAlarmSnapshot } from './engine/HorseRiverValueAudit.js';
+import { horseHandReceiptsSnapshot } from './services/HorseHandReceipts.js';
 import {
   peekBrainWatchcounters,
   renderBrainWatchcountersPrometheus,
@@ -81,6 +88,7 @@ import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
 } from './services/supabase/eventDatabaseBulkhead.js';
+import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
   f06CustodyRefusalKey,
@@ -254,7 +262,11 @@ import {
   leaseRenewalLoopRunning,
   leaseRenewalLoopRelaunchesTotal,
 } from './observability/engineInstruments.js';
-import { processMemoryHealth, sampleProcessMemory } from './observability/processMemory.js';
+import {
+  buildMemoryHealthBreakdown,
+  processMemoryHealth,
+  sampleProcessMemory,
+} from './observability/processMemory.js';
 import { MemoryGovernor } from './observability/memoryGovernor.js';
 import {
   pendingPostCommitObservation,
@@ -4743,6 +4755,9 @@ export class GameServer {
     // hand_history reveals from outside. Insert-only; a failure is reported
     // by MaintenanceBreak and never delays the resume.
     recordOutcome: async (o) => {
+      if (o.thawOk) {
+        playerExperienceTelemetry.observeThawStarted(o.breakEndedAtMs);
+      }
       try {
         const { error } = await supabase.from('engine_maintenance_break_log').insert({
           break_started_at: new Date(o.breakStartedAtMs).toISOString(),
@@ -4895,6 +4910,12 @@ export class GameServer {
       const { data, error } = await supabase.rpc('ca_stats_health');
       if (error) throw new Error(error.message);
       return data;
+    },
+    catchUpIndex: async () => {
+      const { error } = await supabase.rpc('ca_refresh_hand_player_index', {
+        p_max_hands: 60000,
+      });
+      if (error) throw new Error(error.message);
     },
     raise: (a) => raiseEngineAlert(a),
     resolve: (name, component, note) => resolveEngineAlert(name, component, note),
@@ -6169,11 +6190,17 @@ export class GameServer {
    */
   getLiveness(): { running: boolean; liveness: 'ok' | 'standby' | 'dead' } {
     const now = Date.now();
-    const tables: Array<{ dealable: number; paused: boolean; msSinceProgress: number }> = [];
+    const tables: Array<{
+      dealable: number;
+      paused: boolean;
+      liveDecisionClock: boolean;
+      msSinceProgress: number;
+    }> = [];
     for (const engine of this.tableEngines.values()) {
       tables.push({
         dealable: engine.dealableCount(),
         paused: engine.isPausedByDesign(),
+        liveDecisionClock: engine.hasLiveDecisionClock?.() === true,
         msSinceProgress: engine.msSinceProgress(),
       });
     }
@@ -6204,6 +6231,7 @@ export class GameServer {
       livenessQuery?.kind === 'tables' ? new Set(livenessQuery.tableIds) : undefined
     );
     const liveStalledTables = tableLiveness
+      .filter((t) => !t.liveDecisionClock)
       .filter((t) => t.dealable >= 2 && !t.paused && t.msSinceProgress > 120_000)
       .map((t) => ({
         tableId: t.tableId,
@@ -6432,6 +6460,7 @@ export class GameServer {
         : 0;
     // Bible V8 §9.1: Aggregate action performance metrics
     let totalActionProcessingMs = 0;
+    let totalActionBroadcastMs = 0;
     let actionCount = 0;
     let processingViolations = 0;
     let broadcastViolations = 0;
@@ -6440,10 +6469,17 @@ export class GameServer {
       const perf = engine.getPerformanceSummary();
       if (perf) {
         totalActionProcessingMs += perf.avgProcessingMs * perf.actionCount;
+        totalActionBroadcastMs += perf.avgBroadcastMs * perf.actionCount;
         actionCount += perf.actionCount;
         processingViolations += perf.processingViolations;
         broadcastViolations += perf.broadcastViolations;
       }
+    }
+    let journalCatalogBytes: number | null = null;
+    try {
+      journalCatalogBytes = horseDecisionJournalHealth()?.catalogBytes ?? null;
+    } catch {
+      journalCatalogBytes = null;
     }
 
     return {
@@ -6569,10 +6605,14 @@ export class GameServer {
       // Still useful, but a different question: can the realtime table loop
       // service sockets, clocks, leases and state broadcasts without delay?
       mainEventLoopGovernor: equityGovernor.snapshot(),
-      // Whole-process RSS and main-isolate memory, rounded to decimal MB.
-      // Unavailable /proc observations are null. The legacy arena field is
-      // [heap] virtual extent, not RSS or allocation ownership.
-      memory: processMemoryHealth(),
+      // Whole-process RSS and main-isolate memory, rounded to decimal MB,
+      // enriched with non-heap attribution (arrayBuffersMb, nonHeapRssMb,
+      // decision worker V8 heaps, and Horse decision journal catalog size).
+      memory: buildMemoryHealthBreakdown(
+        processMemoryHealth(),
+        liveHorseDecision.workers,
+        journalCatalogBytes
+      ),
       // Phase 6: what the process is DOING about that memory (soft: no new
       // cash tables + journal ring bounded; hard: controlled hand-off).
       memoryGovernor: this.memoryGovernor?.health() ?? null,
@@ -6584,7 +6624,17 @@ export class GameServer {
       // running (handsAudited, riverActionsAudited) and whether it is firing.
       horseRiverValueAlarm: horseRiverValueAlarmSnapshot(),
       horseWatchcounters: peekBrainWatchcounters(),
+      horseActionClampedSummary: summarizeHorseActionClamped(
+        peekBrainWatchcounters().poker_horse_action_clamped_total
+      ),
+      // Per-hand option receipt writes (2026-11-26): attempted, written, failed
+      // and the last failure class, so a lost receipt is visible without a shell.
+      // Pure counter read; it cannot throw.
+      horseHandReceipts: horseHandReceiptsSnapshot(),
       horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
+      horseAuthoritySummary: summarizeHorseUpgradeAuthorities(
+        computeHorseUpgradeActivationManifest()
+      ),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
       // HTTP and WebSocket handlers are reachable before the leader boot has
@@ -6610,7 +6660,7 @@ export class GameServer {
       // by a restart while a human's could not. This counts tables actually
       // mid-hand, whoever is sitting at them, and is what the gate reads now.
       handsInFlightTotal: tableLiveness.filter(
-        (t) => t.dealable >= 2 && !t.paused && t.msSinceProgress < 120_000
+        (t) => t.dealable >= 2 && !t.paused && (t.liveDecisionClock || t.msSinceProgress < 120_000)
       ).length,
       /**
        * THE RESTART GATE (Dan 2026-09-01).
@@ -6625,6 +6675,7 @@ export class GameServer {
        * than a race the workflow observes.
        */
       maintenance: { ...this.maintenanceBreak.snapshot(), dbClockSkewMs: this.lastDbSkewMs },
+      playerExperience: playerExperienceTelemetry.snapshot(now),
       weeklyPayout: (() => {
         const state = this.weeklyPayoutPause.snapshot();
         if (!state) return null;
@@ -6788,6 +6839,7 @@ export class GameServer {
       performance: {
         avgActionProcessingMs:
           actionCount > 0 ? Math.round(totalActionProcessingMs / actionCount) : 0,
+        avgBroadcastMs: actionCount > 0 ? Math.round(totalActionBroadcastMs / actionCount) : 0,
         totalActionsRecorded: actionCount,
         processingThresholdViolations: processingViolations,
         broadcastThresholdViolations: broadcastViolations,
@@ -6838,7 +6890,9 @@ export class GameServer {
        could deal and did not is a stall, which is the definition the liveness
        verdict and the alerts already use. */
     const stalledSamples = liveness
-      .filter((t) => t.dealable >= 2 && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS)
+      .filter(
+        (t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS
+      )
       .sort((a, b) => b.msSinceProgress - a.msSinceProgress)
       .slice(0, PER_TABLE_LIVENESS_SAMPLE_CAP);
     const undealableSamples = liveness
@@ -6857,7 +6911,7 @@ export class GameServer {
         : {}),
     });
     const stalled = liveness.filter(
-      (t) => t.dealable >= 2 && !t.paused && t.msSinceProgress > 120_000
+      (t) => t.dealable >= 2 && !t.paused && !t.liveDecisionClock && t.msSinceProgress > 120_000
     );
     const pausedCount = liveness.filter((t) => t.paused).length;
     const failingAdmission = this.tournamentTablesFailingAdmission(now);
@@ -7136,7 +7190,7 @@ export class GameServer {
       `poker_fleet_table_stall_max_ms ${fleetStallMaxMs(liveness)}`,
       '# HELP poker_fleet_tables_stalled Dealable tables (two or more seats that can be dealt) that have made no observable progress for at least 30s; a table below its deal minimum is waiting, not stalled',
       '# TYPE poker_fleet_tables_stalled gauge',
-      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
+      `poker_fleet_tables_stalled ${liveness.filter((t) => t.dealable >= 2 && !t.liveDecisionClock && t.msSinceProgress >= STALL_SAMPLE_FLOOR_MS).length}`,
       '# HELP poker_fleet_dealable_seats Seats able to be dealt into, summed across every table',
       '# TYPE poker_fleet_dealable_seats gauge',
       `poker_fleet_dealable_seats ${liveness.reduce((sum, t) => sum + t.dealable, 0)}`,
@@ -7237,6 +7291,18 @@ export class GameServer {
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
       ...eventDbBulkheadPrometheusLines(),
+      // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
+      ...(() => {
+        let parked = 0;
+        let oldestMs = 0;
+        for (const tm of this.tournamentEngines.values()) {
+          const s = tm.getGapBalanceParkedSummary?.(now);
+          if (!s) continue;
+          parked += s.parked;
+          if (s.oldestMs > oldestMs) oldestMs = s.oldestMs;
+        }
+        return gapBalancePrometheusLines({ parked, oldestMs });
+      })(),
       // ── REPLICATION OBSERVABILITY (2026-09-04) ───────────────────────
       // How far behind the realtime replication slot is, in bytes, per slot.
       // See services/ReplicationMetrics.ts.
@@ -7298,7 +7364,7 @@ export class GameServer {
       '# HELP poker_human_tables_ms_since_progress_max Worst time-since-progress among tables with a human seated',
       '# TYPE poker_human_tables_ms_since_progress_max gauge',
       `poker_human_tables_ms_since_progress_max ${liveness
-        .filter((t) => t.humans > 0)
+        .filter((t) => t.humans > 0 && !t.liveDecisionClock)
         .reduce((m, t) => Math.max(m, t.msSinceProgress), 0)}`,
       // ── AUTH REFUSALS (2026-09-04) ───────────────────────────────────
       // Every socket Dan opened was refused for 22 hours and nothing paged,
@@ -7658,6 +7724,7 @@ export class GameServer {
           ? { postHandTiming: engine.postHandTimingSnapshot?.() ?? null }
           : {}),
         paused: engine.isPausedByDesign(),
+        liveDecisionClock: engine.hasLiveDecisionClock?.() === true,
         // Registered, and never started once. See hasNeverStarted() on the
         // engine base for why this could not be inferred from the fields
         // above: such a table reports dealable 0, so it is outside every
@@ -11061,7 +11128,11 @@ export class GameServer {
         const dealerless = !engine || !engine.isRunning() || failing.has(tableId);
         if (!dealerless) {
           // A dealer that is running again ends the table's hand-off budget.
-          if (engine && engine.msSinceProgress() < 120_000) handoffs$.delete(tableId);
+          if (
+            engine &&
+            (engine.hasLiveDecisionClock?.() === true || engine.msSinceProgress() < 120_000)
+          )
+            handoffs$.delete(tableId);
           continue;
         }
         seen.add(tableId);
@@ -15084,6 +15155,7 @@ export class GameServer {
     this.dealerPrerequisitesReady = true;
     this.settleDealerPrerequisiteGate(generation, true);
     this.bootTimeline.markDealerReady();
+    startEventLoopMonitor();
     return true;
   }
 

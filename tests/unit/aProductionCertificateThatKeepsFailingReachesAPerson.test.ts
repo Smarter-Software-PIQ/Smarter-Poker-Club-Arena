@@ -23,6 +23,14 @@ import {
   SUPERSEDED_STEP,
   // @ts-expect-error untyped CI module
 } from '../../scripts/ci/certification-failure-streak.mjs';
+import {
+  assertReceiptOrigins,
+  retainedOriginMidMove,
+  retainedRuntimeSupersededBy,
+  settleRetainedOrigins,
+  // @ts-expect-error untyped CI module
+} from '../../scripts/ci/client-runtime-retention.mjs';
+import { createHash } from 'node:crypto';
 
 const DIR = join(process.cwd(), '.github', 'workflows');
 type Step = { name?: string; run?: string; if?: string; env?: Record<string, string> };
@@ -299,6 +307,34 @@ describe('a newer publish is not a failed certificate (2026-11-25)', () => {
     expect(certificateConclusion({ jobs: [superseded] }, 'certify')).toBeNull();
   });
 
+  it('a GREEN run in which the superseded step ran is no verdict, so it cannot break a streak', () => {
+    const green = {
+      name: 'certify',
+      conclusion: 'success',
+      steps: [
+        { name: 'Wait For This Exact Revision On Both Public Endpoints', conclusion: 'success' },
+        { name: SUPERSEDED_STEP, conclusion: 'success' },
+        { name: 'Certify Authenticated Club Creation And Cleanup', conclusion: 'skipped' },
+      ],
+    };
+    expect(certificateConclusion({ jobs: [green] }, 'certify')).toBeNull();
+    // A real pass (the superseded step skipped) is still a pass.
+    expect(
+      certificateConclusion(
+        {
+          jobs: [
+            {
+              name: 'certify',
+              conclusion: 'success',
+              steps: [{ name: SUPERSEDED_STEP, conclusion: 'skipped' }],
+            },
+          ],
+        },
+        'certify'
+      )
+    ).toBe('success');
+  });
+
   it('every other failure is still a failure, whatever else was skipped', () => {
     expect(
       certificateConclusion(
@@ -373,7 +409,14 @@ describe('a newer publish is not a failed certificate (2026-11-25)', () => {
 
     const stop = steps.find((step) => step.name === SUPERSEDED_STEP) as Step;
     expect(stop.if).toBe("steps.live.outputs.superseded == 'true'");
-    expect(stop.run).toContain('exit 1');
+    // Not red (2026-11-26): it ends green and every fixture step is skipped.
+    expect(stop.run).not.toMatch(/exit [1-9]/);
+    const fixtureSteps = steps
+      .slice(names.indexOf(SUPERSEDED_STEP) + 1)
+      .filter((step) => !String(step.if || '').includes('always()'));
+    expect(fixtureSteps.length).toBeGreaterThanOrEqual(4);
+    for (const step of fixtureSteps)
+      expect(step.if, step.name).toBe("steps.live.outputs.superseded != 'true'");
     // It stops the run before the first fixture, account or club is created.
     expect(names.indexOf(SUPERSEDED_STEP)).toBe(names.indexOf(wait.name) + 1);
     expect(names.indexOf(SUPERSEDED_STEP)).toBeLessThan(
@@ -383,6 +426,187 @@ describe('a newer publish is not a failed certificate (2026-11-25)', () => {
     expect(certify.outputs?.superseded).toBe('${{ steps.live.outputs.superseded }}');
     expect(wf.jobs['certification-verdict'].if).toContain(
       "needs.certify.outputs.superseded != 'true'"
+    );
+  });
+});
+
+/* A RETAINED RUNTIME A NEWER PUBLISH REPLACED IS NOT RED (2026-11-26).
+   Runs 45758383418, 45770507484 (wait step, `harness`) and 45774223349,
+   45892509266 (Resolve step, `receive`) failed with "The actual origin no
+   longer serves retained runtime ..." although both endpoints already served a
+   protected-main descendant of it (8db042af -> a5e97180, abf538c6 -> 14bd55d8,
+   73243beb -> cc88b0de, 2238a163 -> ffbc3e3d): the retained-runtime check ran
+   before the wait's supersede rule. It now stands down the same way. */
+describe('a retained runtime replaced by a newer main publish stands down as superseded', () => {
+  const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+  const info = (sha: string, run: string) =>
+    Buffer.from(JSON.stringify({ ca_sha: sha, run_id: run, built_by: 'publish-club-arena.yml' }));
+  const manifest = Buffer.from('retained manifest');
+  const retained = info('8'.repeat(40), '45755697806');
+  const receipt = {
+    runtimeSha: '8'.repeat(40),
+    verificationSha: 'c'.repeat(40),
+    originalPublisherRunId: '45755697806',
+    buildInfoSHA256: sha256(retained),
+    manifestSHA256: sha256(manifest),
+  };
+  const movedTo = (a: Buffer, b: Buffer) => {
+    try {
+      assertReceiptOrigins(receipt, [a, b], [Buffer.from('newer'), Buffer.from('newer')]);
+    } catch (error) {
+      return error;
+    }
+    throw new Error('origin did not move');
+  };
+  const newer = 'a'.repeat(40);
+  const onMainAbove = (ancestor: string, descendant: string) =>
+    descendant === newer && [receipt.runtimeSha, receipt.verificationSha].includes(ancestor);
+
+  it('both endpoints on one main descendant of the runtime and its source: superseded by it', () => {
+    const error = movedTo(info(newer, '45757794102'), info(newer, '45757794102'));
+    expect(retainedRuntimeSupersededBy(error, receipt, onMainAbove)).toBe(newer);
+  });
+
+  it('endpoints that disagree, one endpoint still on the runtime, or garbage: still a failure', () => {
+    const other = 'b'.repeat(40);
+    expect(
+      retainedRuntimeSupersededBy(movedTo(info(newer, '1'), info(other, '2')), receipt, () => true)
+    ).toBeNull();
+    expect(
+      retainedRuntimeSupersededBy(movedTo(info(newer, '1'), retained), receipt, () => true)
+    ).toBeNull();
+    expect(
+      retainedRuntimeSupersededBy(
+        movedTo(Buffer.from('{}'), Buffer.from('{}')),
+        receipt,
+        () => true
+      )
+    ).toBeNull();
+  });
+
+  it('a revision that is not a main descendant of BOTH the runtime and its source: still a failure', () => {
+    const error = movedTo(info(newer, '1'), info(newer, '1'));
+    expect(retainedRuntimeSupersededBy(error, receipt, () => false)).toBeNull();
+    expect(
+      retainedRuntimeSupersededBy(error, receipt, (a: string) => a === receipt.runtimeSha)
+    ).toBeNull();
+    expect(
+      retainedRuntimeSupersededBy(error, receipt, (a: string) => a === receipt.verificationSha)
+    ).toBeNull();
+  });
+
+  it('any other receipt failure is never called superseded', () => {
+    expect(
+      retainedRuntimeSupersededBy(
+        new Error('The complete client backlog differs from its receipt.'),
+        receipt,
+        () => true
+      )
+    ).toBeNull();
+  });
+
+  // 2026-11-27: a read between a publish's two origin writes sees one origin on
+  // the retained runtime and one on the newer revision; it re-reads instead of failing.
+  it('names exactly the mid-move shape: one origin retained, the other on another full revision', () => {
+    const other = 'b'.repeat(40);
+    expect(retainedOriginMidMove(movedTo(info(newer, '1'), retained), receipt)).toBe(true);
+    expect(retainedOriginMidMove(movedTo(retained, info(newer, '1')), receipt)).toBe(true);
+    expect(retainedOriginMidMove(movedTo(info(newer, '1'), info(newer, '1')), receipt)).toBe(false);
+    expect(retainedOriginMidMove(movedTo(info(newer, '1'), info(other, '2')), receipt)).toBe(false);
+    expect(retainedOriginMidMove(movedTo(Buffer.from('{}'), retained), receipt)).toBe(false);
+    expect(retainedOriginMidMove(new Error('backlog differs'), receipt)).toBe(false);
+  });
+
+  it('a mid-move read settles: onto the newer revision it stands down, back on the runtime it passes', async () => {
+    const reads = [
+      movedTo(info(newer, '1'), retained),
+      movedTo(info(newer, '1'), info(newer, '1')),
+    ];
+    const sleeps: number[] = [];
+    const check = async () => {
+      throw reads.shift();
+    };
+    const settled = await settleRetainedOrigins(receipt, {
+      check,
+      sleep: async (ms: number) => void sleeps.push(ms),
+    }).catch((e: unknown) => e);
+    expect(sleeps).toHaveLength(1);
+    expect(retainedRuntimeSupersededBy(settled, receipt, onMainAbove)).toBe(newer);
+
+    let n = 0;
+    const back = async () => {
+      n += 1;
+      if (n === 1) throw movedTo(retained, info(newer, '1'));
+      return 'current';
+    };
+    expect(await settleRetainedOrigins(receipt, { check: back, sleep: async () => {} })).toBe(
+      'current'
+    );
+  });
+
+  it('only a mid-move read waits, and never past its re-read budget', async () => {
+    let calls = 0;
+    const broken = async () => {
+      calls += 1;
+      throw new Error('The complete client backlog differs from its receipt.');
+    };
+    await expect(
+      settleRetainedOrigins(receipt, { check: broken, sleep: async () => {} })
+    ).rejects.toThrow('backlog');
+    expect(calls).toBe(1);
+
+    calls = 0;
+    const stuck = async () => {
+      calls += 1;
+      throw movedTo(info(newer, '1'), retained);
+    };
+    const error = await settleRetainedOrigins(receipt, {
+      check: stuck,
+      rereads: 3,
+      sleep: async () => {},
+    }).catch((e: unknown) => e);
+    expect(calls).toBe(4);
+    expect(retainedOriginMidMove(error, receipt)).toBe(true);
+    expect(retainedRuntimeSupersededBy(error, receipt, onMainAbove)).toBeNull();
+  });
+
+  it('the retention script stands down only when the caller opts in', () => {
+    const body = readFileSync(
+      join(process.cwd(), 'scripts/ci/client-runtime-retention.mjs'),
+      'utf8'
+    );
+    expect(body).toContain(
+      "const standDown = process.env.RETAINED_RUNTIME_SUPERSEDE === 'stand-down';"
+    );
+    expect(body).toContain('if (!standDown) throw error;');
+    // Only the opt-in caller waits out a mid-move read.
+    expect(body).toMatch(
+      /if \(standDown\)\s+await settleRetainedOrigins\(receipt, \{ check: requireCurrentReceipt/
+    );
+    expect(body).toContain('else await requireCurrentReceipt(receipt);');
+    expect(body.match(/await requireCurrentOrSuperseded\(receipt\)/g)?.length).toBe(2);
+    // Other workflows that receive or harness a retained runtime keep the strict refusal.
+    for (const file of readdirSync(DIR).filter((f) => f !== 'club-create-certification.yml'))
+      expect(readFileSync(join(DIR, file), 'utf8'), file).not.toContain(
+        'RETAINED_RUNTIME_SUPERSEDE'
+      );
+  });
+
+  it('club-create-certification.yml opts in on Resolve and the wait, and carries a Resolve stand-down', () => {
+    const wf = parse(readFileSync(join(DIR, 'club-create-certification.yml'), 'utf8')) as Workflow;
+    const steps = (wf.jobs?.certify.steps || []) as (Step & { id?: string })[];
+    const resolve = steps.find((step) => step.id === 'published') as Step;
+    const wait = steps.find((step) => step.id === 'live') as Step;
+    expect(resolve.env?.RETAINED_RUNTIME_SUPERSEDE).toBe('stand-down');
+    expect(wait.env?.RETAINED_RUNTIME_SUPERSEDE).toBe('stand-down');
+    expect(resolve.run).toContain('client-runtime-retention.mjs receive');
+    const run = wait.run || '';
+    const standDown = run.indexOf("'${{ steps.published.outputs.superseded }}' = 'true'");
+    expect(standDown).toBeGreaterThan(-1);
+    expect(standDown).toBeLessThan(run.indexOf('client-runtime-retention.mjs harness'));
+    expect(run).toContain('echo "superseded_by=${{ steps.published.outputs.superseded_by }}"');
+    expect(run).toMatch(
+      /harness[^\n]*\n\s*if grep -qx 'superseded=true' "\$GITHUB_OUTPUT"; then exit 0; fi/
     );
   });
 });

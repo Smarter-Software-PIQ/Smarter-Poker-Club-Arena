@@ -36,8 +36,8 @@ import { readClubContextParam } from '../utils/clubScopedPath';
 import { isDiamondArenaClubKey } from '../lib/constants';
 import DiamondArenaWallet from '../components/arena/DiamondArenaWallet';
 import { masterBus } from '../core/MasterBus';
-import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
-import RewardsSurfaceHeader from '../components/rewards/RewardsSurfaceHeader';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import ChipStatement from '../components/wallet/ChipStatement';
 import RakebackWeekSoFar from '../components/wallet/RakebackWeekSoFar';
 import './TransactionHistoryPage.css';
@@ -48,38 +48,62 @@ export const TRANSACTION_PAGE_SIZE = 100;
 
 export default function TransactionHistoryPage() {
   usePageTitle('Transactions');
-  // A fresh read is a remount of the statement: it re-asks the RPC from the
-  // newest leg, exactly as the old page reset to its first page.
+  // A wallet change re-reads the statement's newest movements in place
+  // (ChipStatement refreshKey): Load More pages and the scroll stay.
   const [generation, setGeneration] = useState(0);
   const location = useLocation();
   // This selects a self-only reader, never an identity or a wallet entitlement.
   const diamondHistory = isDiamondArenaClubKey(readClubContextParam(location.search));
-  useVisibilityRefresh(() => setGeneration((g) => g + 1));
 
-  // A cash-out, rakeback claim or chip send elsewhere in the app changes the
-  // wallet; read the statement again so this page does not go stale.
+  /* THE STATEMENT IS READ AGAIN WHEN THE WALLET CHANGED, NOT WHEN THE TAB CAME
+     BACK (2026-11-29). A fresh read remounts the statement, which drops every
+     Load More page and the scroll. It ran on every tab return after thirty
+     seconds, and on the BALANCE_UPDATED that every realtime rejoin sent, so a
+     player who had paged back through a week of movements lost them each time
+     they looked away. Neither says the wallet moved. A cash-out, a rakeback
+     claim, a chip send or a buy-in does, and arrives as WALLET_REFRESHED,
+     BALANCE_UPDATED or CHIPS_ADDED; a rejoin now announces a balance only when
+     it found one that moved (PostgresSyncHooks). A change while the tab is
+     hidden is read once, when the tab is visible again. */
   useEffect(() => {
-    const refresh = () => setGeneration((g) => g + 1);
+    let missedWhileHidden = false;
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      setGeneration((g) => g + 1);
+    };
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible' || !missedWhileHidden) return;
+      missedWhileHidden = false;
+      setGeneration((g) => g + 1);
+    };
     const unsubWallet = masterBus.subscribeDebounced('WALLET_REFRESHED', refresh, 500);
     const unsubBalance = masterBus.subscribeDebounced('BALANCE_UPDATED', refresh, 500);
     const unsubChipsAdded = masterBus.subscribeDebounced('CHIPS_ADDED', refresh, 500);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       unsubWallet();
       unsubBalance();
       unsubChipsAdded();
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
 
   return (
-    <div className="transaction-history-page">
-      <RewardsSurfaceHeader
+    <div className="transaction-history-page arena-workspace">
+      {/* #SmarterDesign (Dan 2026-11-27): the arena mast carries the title and
+          the chrome "?", whose panel holds what the ledger is. The journal's
+          live state is the statement's own Reconciled / Review word below. */}
+      <ArenaWorkspaceHeader
+        area="finance"
         title="Transaction Ledger"
-        description={
+        summary={
           diamondHistory
             ? 'Your Diamond Movements, Available Balance And Diamonds In The Arena, Read From Your Own Diamond History.'
             : 'Every Chip That Came Into Or Went Out Of Your Wallet, Newest First, Read From The Chip Journal, With The Nightly Check That Your Balance Adds Up.'
         }
-        status={diamondHistory ? 'DIAMOND JOURNAL // LIVE' : 'CHIP JOURNAL // LIVE'}
       />
       <div className="transaction-history-page__statement">
         {diamondHistory ? (
@@ -88,12 +112,13 @@ export default function TransactionHistoryPage() {
           <DiamondArenaWallet key="diamond-history" initialOpen />
         ) : (
           <>
-            <RakebackWeekSoFar key={`week-${generation}`} />
+            <RakebackWeekSoFar refreshKey={generation} />
             <ChipStatement
-              key={generation}
+              refreshKey={generation}
               scope="player"
               pageSize={TRANSACTION_PAGE_SIZE}
               title="Your Chip Statement"
+              arena
             />
           </>
         )}

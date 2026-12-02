@@ -3,7 +3,16 @@
  *  SETTLEMENT HISTORY PAGE — Historical Settlement Timeline & Trends
  * ═══════════════════════════════════════════════════════════════════════════════
  *  Shows past settlement cycles with trend comparison.
+ *
+ *  #SmarterDesign (batch O2, 2026-11-28): off the painted shark console onto
+ *  the arena workspace. Back is a chrome key above the finance mast, the cycle
+ *  count rides the live line, the three totals are chrome readout tiles, the
+ *  timeline and the cycles are chrome cases and every cycle is a chrome row.
+ *  Every figure, word, region and control is unchanged
+ *  (tests/components/settlementHistoryPageIsPinned.test.tsx).
  */
+
+const SUMMARY = 'Weekly Settlement Cycles And Revenue Trends For This Club.';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -11,7 +20,9 @@ import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useToast } from '../components/common/Toast';
-import { SpadeConsole } from '../components/console/SpadeConsole';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import { ArenaReadings } from '../components/ops/ArenaOps';
+import { useClubStore } from '../stores/useClubStore';
 import PageBar from '../components/help/PageBar';
 import { useAuthUser } from '../hooks/useAuthUser';
 
@@ -23,7 +34,7 @@ import { clubScoped, useFinancialAdminScope } from '../hooks/useFinancialAdminSc
 import { compactChips } from '../utils/format';
 import { parseSettlementHistory, type SettlementHistoryCycle } from '../utils/settlementHistory';
 import { titleCase } from '../utils/titleCase';
-import styles from './SettlementHistoryPage.module.css';
+import './SettlementHistoryPage.css';
 import { chipCents } from '../utils/cashierAmount';
 
 export default function SettlementHistoryPage() {
@@ -55,103 +66,113 @@ export default function SettlementHistoryPage() {
   activeScopeRef.current = readScope;
   const cycles = loadedScope === readScope ? storedCycles : [];
 
+  const loadedScopeRef = useRef<string | null>(null);
+  loadedScopeRef.current = loadedScope;
   const requestSequence = useRef(0);
 
-  const loadHistory = useCallback(async () => {
-    if (
-      scopeStatus !== 'ready' ||
-      !user?.id ||
-      scope.userId !== user.id ||
-      !scopeClubId ||
-      scopePlatformWide
-    )
-      return;
-    const requestScope = readScope;
-    const request = ++requestSequence.current;
-    const current = () =>
-      requestSequence.current === request &&
-      isMounted.current &&
-      activeScopeRef.current === requestScope;
-    setLoading(true);
-    setLoadError(null);
-    setCycles([]);
-    setLoadedScope(null);
-    setVisibleRows(new Set());
-    staggerTimersRef.current.forEach(clearTimeout);
-    staggerTimersRef.current = [];
-    try {
-      // SWEEP #3 (2026-07-23): repointed off the phantom club_settlements table
-      // onto settlement_invoices. gross_amount = rake collected in the period;
-      // net_amount = the union's hold (union tax); breakdown.club_retained =
-      // what the club kept.
-      // FIX 2026-08-19: this query had NO invoice_type filter, and the mapper
-      // assumes every row is a union rake-hold invoice (reading
-      // breakdown.union_hold_amount / breakdown.club_retained). A
-      // 'union_club_pnl' row — the new weekly player win/loss settlement — has
-      // neither key and gross_amount == net_amount, so it rendered as
-      // "Rake: X / Fee: -X / Net: 0", i.e. "the union took 100% of your rake",
-      // and it corrupted every summary tile and the chart scale. Scope to the
-      // rake-hold invoices this screen is actually about.
-      const { data, error } = await clubScoped(
-        supabase
-          .from('settlement_invoices')
-          .select(
-            'id, club_id, period_id, invoice_type, gross_amount, net_amount, breakdown, status, created_at'
-          )
-          .eq('invoice_type', 'union_to_club')
-          // invoice_type records transfer direction, so later rakeback and
-          // commission documents also use union_to_club. A settlement cycle
-          // is the narrower rake-split record with both duplicated split
-          // fields. Filter before ordering and limiting so unrelated transfer
-          // documents cannot displace valid history or corrupt its totals.
-          .not('breakdown->>union_hold_amount', 'is', null)
-          .not('breakdown->>club_retained', 'is', null),
-        { status: scopeStatus, clubId: scopeClubId, platformWide: scopePlatformWide }
+  const loadHistory = useCallback(
+    async (options?: { background?: boolean }) => {
+      if (
+        scopeStatus !== 'ready' ||
+        !user?.id ||
+        scope.userId !== user.id ||
+        !scopeClubId ||
+        scopePlatformWide
       )
-        .order('created_at', { ascending: false })
-        .limit(50);
-      if (error) throw error;
-
-      if (current()) {
-        const mapped = parseSettlementHistory(data, scopeClubId);
-        if (!mapped) throw new Error('Settlement history response was malformed');
-        setCycles(mapped);
-        setLoadedScope(requestScope);
-        // Clear previous stagger timers before starting new ones
+        return;
+      const requestScope = readScope;
+      const isBackground = options?.background === true && loadedScopeRef.current === requestScope;
+      const request = ++requestSequence.current;
+      const current = () =>
+        requestSequence.current === request &&
+        isMounted.current &&
+        activeScopeRef.current === requestScope;
+      if (!isBackground) {
+        setLoading(true);
+        setLoadError(null);
+        setCycles([]);
+        setLoadedScope(null);
+        setVisibleRows(new Set());
         staggerTimersRef.current.forEach(clearTimeout);
-        staggerTimersRef.current = mapped.map((_, i) =>
-          setTimeout(() => {
-            if (current()) setVisibleRows((prev) => new Set(prev).add(i));
-          }, i * 50)
-        );
+        staggerTimersRef.current = [];
       }
-    } catch (err) {
-      if (!current()) return;
-      reportError(err, 'SettlementHistoryPage.Load_failed');
-      setCycles([]);
-      setLoadedScope(requestScope);
-      setLoadError(
-        safeErrorMessage(
-          err,
-          'The Settlement History Could Not Be Loaded. Nothing Has Been Changed.'
+      try {
+        // SWEEP #3 (2026-07-23): repointed off the phantom club_settlements table
+        // onto settlement_invoices. gross_amount = rake collected in the period;
+        // net_amount = the union's hold (union tax); breakdown.club_retained =
+        // what the club kept.
+        // FIX 2026-08-19: this query had NO invoice_type filter, and the mapper
+        // assumes every row is a union rake-hold invoice (reading
+        // breakdown.union_hold_amount / breakdown.club_retained). A
+        // 'union_club_pnl' row — the new weekly player win/loss settlement — has
+        // neither key and gross_amount == net_amount, so it rendered as
+        // "Rake: X / Fee: -X / Net: 0", i.e. "the union took 100% of your rake",
+        // and it corrupted every summary tile and the chart scale. Scope to the
+        // rake-hold invoices this screen is actually about.
+        const { data, error } = await clubScoped(
+          supabase
+            .from('settlement_invoices')
+            .select(
+              'id, club_id, period_id, invoice_type, gross_amount, net_amount, breakdown, status, created_at'
+            )
+            .eq('invoice_type', 'union_to_club')
+            // invoice_type records transfer direction, so later rakeback and
+            // commission documents also use union_to_club. A settlement cycle
+            // is the narrower rake-split record with both duplicated split
+            // fields. Filter before ordering and limiting so unrelated transfer
+            // documents cannot displace valid history or corrupt its totals.
+            .not('breakdown->>union_hold_amount', 'is', null)
+            .not('breakdown->>club_retained', 'is', null),
+          { status: scopeStatus, clubId: scopeClubId, platformWide: scopePlatformWide }
         )
-      );
-      toast.error('Failed to load settlement history');
-    } finally {
-      if (current()) setLoading(false);
-    }
-  }, [
-    scopeStatus,
-    scopeClubId,
-    scopePlatformWide,
-    scope.userId,
-    user?.id,
-    readScope,
-    toast,
-    isMounted,
-  ]);
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (error) throw error;
 
-  useVisibilityRefresh(() => loadHistory());
+        if (current()) {
+          const mapped = parseSettlementHistory(data, scopeClubId);
+          if (!mapped) throw new Error('Settlement history response was malformed');
+          setCycles(mapped);
+          setLoadedScope(requestScope);
+          // Clear previous stagger timers before starting new ones
+          staggerTimersRef.current.forEach(clearTimeout);
+          staggerTimersRef.current = mapped.map((_, i) =>
+            setTimeout(() => {
+              if (current()) setVisibleRows((prev) => new Set(prev).add(i));
+            }, i * 50)
+          );
+        }
+      } catch (err) {
+        if (!current()) return;
+        reportError(err, 'SettlementHistoryPage.Load_failed');
+        if (!isBackground) {
+          setCycles([]);
+          setLoadedScope(requestScope);
+          setLoadError(
+            safeErrorMessage(
+              err,
+              'The Settlement History Could Not Be Loaded. Nothing Has Been Changed.'
+            )
+          );
+          toast.error('Failed to load settlement history');
+        }
+      } finally {
+        if (current()) setLoading(false);
+      }
+    },
+    [
+      scopeStatus,
+      scopeClubId,
+      scopePlatformWide,
+      scope.userId,
+      user?.id,
+      readScope,
+      toast,
+      isMounted,
+    ]
+  );
+
+  useVisibilityRefresh(() => void loadHistory({ background: true }));
 
   useEffect(() => {
     void loadHistory();
@@ -170,8 +191,12 @@ export default function SettlementHistoryPage() {
     };
   }, []);
 
+  const loadHistoryRef = useRef(loadHistory);
+  loadHistoryRef.current = loadHistory;
+
   useEffect(() => {
-    // WebSocket: live settlement updates
+    // WebSocket: live settlement updates scoped to this exact club, debounced,
+    // and deferred while hidden so weekly batch runs never blank the screen.
     if (
       scopeStatus !== 'ready' ||
       !user?.id ||
@@ -180,23 +205,41 @@ export default function SettlementHistoryPage() {
       scopePlatformWide
     )
       return;
-    const channelKey = `settlement-history-updates:${scopeClubId ?? 'platform'}`;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let missedWhileHidden = false;
+    const scheduleBackground = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        void loadHistoryRef.current({ background: true });
+      }, 1000);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && missedWhileHidden) {
+        missedWhileHidden = false;
+        scheduleBackground();
+      }
+    };
+    const channelKey = `settlement-history-updates:${scopeClubId}`;
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
       .on(
         'postgres_changes',
         {
-          // SWEEP #3 (2026-07-23): club_settlements never existed — the real
-          // club settlement record is settlement_invoices (union<->club wires).
-          // 2026-08-19: scope to the invoice type this screen renders, so the
-          // new weekly player-P&L rows do not trigger a full reload of a list
-          // they are not part of.
           event: '*',
           schema: 'public',
           table: 'settlement_invoices',
-          filter: 'invoice_type=eq.union_to_club',
+          filter: `club_id=eq.${scopeClubId}`,
         },
-        () => loadHistory()
+        (payload: { new?: { invoice_type?: string }; old?: { invoice_type?: string } }) => {
+          const invoiceType = payload?.new?.invoice_type ?? payload?.old?.invoice_type;
+          if (invoiceType && invoiceType !== 'union_to_club') return;
+          scheduleBackground();
+        }
       )
       .subscribe((status: string, err?: Error) => {
         if (status === 'CHANNEL_ERROR') {
@@ -207,164 +250,219 @@ export default function SettlementHistoryPage() {
           console.warn('[SettlementHistoryPage] Realtime channel timed out');
         }
       });
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
       masterBus.removeRegisteredChannel(channelKey);
     };
-  }, [loadHistory, scopeStatus, scopeClubId, scopePlatformWide, scope.userId, user?.id]);
+  }, [scopeStatus, scopeClubId, scopePlatformWide, scope.userId, user?.id]);
+
+  // The mast names the club the scope chose, from the membership already held;
+  // with none held the line stays blank rather than naming another club.
+  const clubName = useClubStore(
+    (state) => state.memberships.find((m) => m.club?.id === scopeClubId)?.club?.name
+  );
 
   const totalRakeAllTime = chipCents(cycles.reduce((s, c) => s + c.totalRake, 0));
   const totalSettled = chipCents(cycles.reduce((s, c) => s + c.netSettlement, 0));
   const maxRake = Math.max(...cycles.map((c) => c.totalRake), 1);
 
   if (scope.status !== 'ready' || scope.userId !== user?.id) {
-    return <FinancialAdminScopeState scope={scope} />;
+    return <FinancialAdminScopeState scope={scope} arena />;
   }
 
   if (!scopeClubId || scopePlatformWide) {
     return (
-      <main className={styles.page}>
-        <SpadeConsole
-          className={styles.console}
-          family="shark"
-          crest="flat"
+      <main className="settlement-history-page arena-workspace">
+        <div className="arena-switch arena-ops-keys settlement-history-page__back">
+          <button type="button" onClick={() => navigate(-1)}>
+            Back
+          </button>
+        </div>
+        <ArenaWorkspaceHeader
+          area="finance"
           title="Settlement History Needs A Club"
           subtitle="Open This Console From A Club Financial Scope"
-          pill="Club Required"
-          pillInk="gold"
-          plates={{ primary: { label: 'Back', onClick: () => navigate(-1) } }}
-        >
-          <p className="sc-copy sc-copy--center" role="status">
+          summary={SUMMARY}
+        />
+        <PageBar
+          title="Settlement History Needs A Club"
+          titleAs={false}
+          showHelp={false}
+          status="Club Required"
+          statusTone="attention"
+        />
+        <section className="arena-case arena-ops-case settlement-history-page__case">
+          <p className="settlement-history-page__state" role="status">
             Platform-Wide Rows Are Never Combined Into One Club Settlement History.
           </p>
-        </SpadeConsole>
+        </section>
       </main>
     );
   }
 
   return (
-    <main className={styles.page}>
-      {/* Dan, 2026-10-17: "PAGES DON'T NEED TITLES LIKE THIS". The eyebrow and
-          the descriptive subtitle moved behind the painted "?"; the head keeps
-          its title and its live pill. */}
+    <main className="settlement-history-page arena-workspace">
+      <div className="arena-switch arena-ops-keys settlement-history-page__back">
+        <button type="button" onClick={() => navigate(-1)}>
+          Back
+        </button>
+      </div>
+      {/* Dan, 2026-10-17: "PAGES DON'T NEED TITLES LIKE THIS". What this page
+          is lives behind the chrome "?"; the live line keeps the cycle count. */}
+      <ArenaWorkspaceHeader
+        area="finance"
+        title="Settlement History"
+        context={clubName || undefined}
+        summary={SUMMARY}
+      />
       <PageBar
         title="Settlement History"
         titleAs={false}
-        summary="Weekly Settlement Cycles And Revenue Trends For This Club."
+        showHelp={false}
+        status={loading ? 'Loading' : loadError ? 'Unavailable' : `${cycles.length} Cycles`}
+        statusTone={loadError ? 'danger' : loading ? 'default' : 'live'}
       />
-      <SpadeConsole
-        className={styles.console}
-        family="shark"
-        title="Settlement History"
-        pill={loading ? 'Loading' : loadError ? 'Unavailable' : `${cycles.length} Cycles`}
-        pillInk={loadError ? 'red' : loading ? 'blue' : 'green'}
-        plates={{ primary: { label: 'Back', onClick: () => navigate(-1) } }}
+      <section
+        className={
+          loadError
+            ? 'settlement-history-page__summary settlement-history-page__summary--failed'
+            : 'settlement-history-page__summary'
+        }
+        aria-label="Settlement Summary"
       >
-        <section className={styles.summary} aria-label="Settlement Summary">
-          <div className={styles.fact}>
-            <span className="sc-label sc-ink--blue">Total Rake</span>
-            <strong className="sc-ink--silver">
-              {loadError ? 'Unavailable' : compactChips(totalRakeAllTime)}
-            </strong>
+        <ArenaReadings
+          readings={[
+            {
+              id: 'rake',
+              label: 'Total Rake',
+              value: loadError
+                ? 'Unavailable'
+                : loading && loadedScope !== readScope
+                  ? '-'
+                  : compactChips(totalRakeAllTime),
+            },
+            {
+              id: 'net',
+              label: 'Net Settled',
+              value: loadError
+                ? 'Unavailable'
+                : loading && loadedScope !== readScope
+                  ? '-'
+                  : compactChips(totalSettled),
+            },
+            {
+              id: 'cycles',
+              label: 'Cycles',
+              value: loadError
+                ? 'Unavailable'
+                : loading && loadedScope !== readScope
+                  ? '-'
+                  : compactChips(cycles.length),
+            },
+          ]}
+        />
+      </section>
+
+      {cycles.length > 0 && (
+        <section
+          className="arena-case arena-ops-case settlement-history-page__timeline"
+          aria-label="Revenue Timeline"
+        >
+          <h2 className="arena-section-title">Revenue Timeline</h2>
+          <div className="settlement-history-page__bars">
+            {cycles
+              .slice(0, 20)
+              .reverse()
+              .map((cycle) => (
+                <span
+                  key={cycle.id}
+                  className="settlement-history-page__bar"
+                  data-complete={String(cycle.status === 'completed')}
+                  style={{ height: `${Math.max(4, (cycle.totalRake / maxRake) * 60)}px` }}
+                  title={`Rake: ${compactChips(cycle.totalRake)}`}
+                />
+              ))}
           </div>
-          <div className={styles.fact}>
-            <span className="sc-label sc-ink--blue">Net Settled</span>
-            <strong className="sc-ink--green">
-              {loadError ? 'Unavailable' : compactChips(totalSettled)}
-            </strong>
-          </div>
-          <div className={styles.fact}>
-            <span className="sc-label sc-ink--blue">Cycles</span>
-            <strong className="sc-ink--silver">
-              {loadError ? 'Unavailable' : compactChips(cycles.length)}
-            </strong>
+          <div className="settlement-history-page__axis">
+            <span>Oldest</span>
+            <span>Most Recent</span>
           </div>
         </section>
+      )}
 
-        {cycles.length > 0 && (
-          <section className={styles.timeline} aria-label="Revenue Timeline">
-            <div className="sc-label sc-ink--blue">Revenue Timeline</div>
-            <div className={styles.bars}>
-              {cycles
-                .slice(0, 20)
-                .reverse()
-                .map((cycle) => (
-                  <span
-                    key={cycle.id}
-                    className={styles.bar}
-                    data-complete={String(cycle.status === 'completed')}
-                    style={{ height: `${Math.max(4, (cycle.totalRake / maxRake) * 60)}px` }}
-                    title={`Rake: ${compactChips(cycle.totalRake)}`}
-                  />
-                ))}
-            </div>
-            <div className={styles.timelineAxis}>
-              <span>Oldest</span>
-              <span>Most Recent</span>
-            </div>
-          </section>
-        )}
-
-        <div className={`${styles.sectionLabel} sc-label sc-ink--blue`}>Settlement Cycles</div>
+      <section className="arena-case arena-ops-case settlement-history-page__case">
+        <h2 className="arena-section-title">Settlement Cycles</h2>
         {loading && cycles.length === 0 && !loadError ? (
-          <div className={styles.state} role="status">
+          <div className="settlement-history-page__state" role="status">
             Loading Settlement Cycles...
           </div>
         ) : loadError ? (
-          <div className={`${styles.state} sc-ink--red`} role="alert">
+          <div className="settlement-history-page__state" role="alert">
             <div>{loadError}</div>
-            <button
-              type="button"
-              onClick={() => void loadHistory()}
-              className={`${styles.word} sc-ink--white`}
-            >
-              Retry
-            </button>
+            <div className="arena-switch arena-ops-keys arena-ops-primary settlement-history-page__retry">
+              <button type="button" onClick={() => void loadHistory()}>
+                Retry
+              </button>
+            </div>
           </div>
         ) : cycles.length === 0 ? (
-          <div className={`${styles.state} sc-ink--muted`}>No Settlement Cycles Yet</div>
+          <div className="settlement-history-page__state">No Settlement Cycles Yet</div>
         ) : (
-          <ol className={styles.cycles}>
+          <ol className="settlement-history-page__cycles">
             {cycles.map((cycle, idx) => (
               <li
                 key={cycle.id}
-                className={styles.cycle}
+                className="arena-ledger-row settlement-history-page__cycle"
                 data-visible={String(visibleRows.has(idx))}
               >
-                <div className={styles.cycleHead}>
+                <div className="settlement-history-page__cycle-head">
                   <div>
-                    <strong className="sc-ink--silver">
+                    <strong>
                       {cycle.periodNumber !== null
                         ? `Period ${cycle.periodNumber.toLocaleString()}`
                         : 'Settlement Cycle'}
                     </strong>
-                    <time className="sc-ink--muted" dateTime={cycle.createdAt}>
+                    <time dateTime={cycle.createdAt}>
                       {new Date(cycle.createdAt).toLocaleDateString()}
                     </time>
                   </div>
-                  <span className={cycle.status === 'completed' ? 'sc-ink--green' : 'sc-ink--gold'}>
+                  <span
+                    className={
+                      cycle.status === 'completed'
+                        ? 'settlement-history-page__status settlement-history-page__status--done'
+                        : 'settlement-history-page__status'
+                    }
+                  >
                     {titleCase(cycle.status)}
                   </span>
                 </div>
-                <div className={styles.amounts}>
+                <div className="settlement-history-page__amounts">
                   <span>
-                    Rake <strong className="sc-ink--silver">{compactChips(cycle.totalRake)}</strong>
+                    Rake <strong>{compactChips(cycle.totalRake)}</strong>
                   </span>
                   {cycle.unionTax > 0 && (
                     <span>
-                      Fee <strong className="sc-ink--red">-{compactChips(cycle.unionTax)}</strong>
+                      Fee{' '}
+                      <strong className="settlement-history-page__fee">
+                        -{compactChips(cycle.unionTax)}
+                      </strong>
                     </span>
                   )}
                   <span>
                     Net{' '}
-                    <strong className="sc-ink--green">{compactChips(cycle.netSettlement)}</strong>
+                    <strong className="settlement-history-page__net">
+                      {compactChips(cycle.netSettlement)}
+                    </strong>
                   </span>
                 </div>
               </li>
             ))}
           </ol>
         )}
-      </SpadeConsole>
+      </section>
     </main>
   );
 }

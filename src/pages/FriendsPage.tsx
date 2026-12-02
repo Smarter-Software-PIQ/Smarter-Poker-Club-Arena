@@ -1,7 +1,9 @@
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import CommunitySurfaceHeader from '../components/community/CommunitySurfaceHeader';
+import PageBar from '../components/help/PageBar';
+import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import '../components/ops/ArenaOps.css';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { useToast } from '../components/common/Toast';
 import FriendActivityFeed from '../components/social/FriendActivityFeed';
@@ -15,7 +17,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { exportToCSV } from '../lib/export';
-import { mayLeaveCurrentPage } from '../lib/navigationGuard';
+import { holdUnsavedWork, mayLeaveCurrentPage } from '../lib/navigationGuard';
 import { supabase } from '../lib/supabase';
 import { readPresence } from '../lib/ownProfile';
 import { generateAvatarSvg, sizedStorageUrl } from '../utils/avatarGenerator';
@@ -159,9 +161,15 @@ export default function FriendsPage() {
   const [challengeTarget, setChallengeTarget] = useState<{ id: string; name: string } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<Friend | null>(null);
   const [removingFriend, setRemovingFriend] = useState(false);
+  const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const loadFriendsRef = useRef(async () => {});
   const hasDataRef = useRef(false);
   const loadingRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  activeUserIdRef.current = user?.id ?? null;
+
+  useEffect(() => (challengeTarget ? holdUnsavedWork() : undefined), [challengeTarget]);
 
   useEffect(() => {
     document.title = 'Community Connections | Smarter Poker';
@@ -186,8 +194,22 @@ export default function FriendsPage() {
     setSearchParams(next);
   };
 
+  // Reset account-scoped state immediately when switching accounts or signing out.
   useEffect(() => {
-    if (!user?.id) return;
+    requestSeqRef.current += 1;
+    loadingRef.current = false;
+    hasDataRef.current = false;
+    setFriends([]);
+    setPendingRequests([]);
+    setLoadError(null);
+    setChallengeTarget(null);
+    setRemoveTarget(null);
+    setBusyRequestId(null);
+    setConnectionDiagnostics({ unavailableProfiles: 0 });
+    if (!user?.id) {
+      setLoading(false);
+      return;
+    }
     const cached = getCachedFriends(user.id);
     if (cached && cached.length > 0) {
       setFriends(cached);
@@ -196,6 +218,8 @@ export default function FriendsPage() {
       });
       hasDataRef.current = true;
       setLoading(false);
+    } else {
+      setLoading(true);
     }
   }, [user?.id]);
 
@@ -233,6 +257,7 @@ export default function FriendsPage() {
      pending row announces itself. */
   const handleFriendshipChange = useCallback(
     (payload?: { eventType?: string; new?: { status?: string | null } | null }) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       loadFriendsRef.current();
       const isNewPendingRequest =
         payload?.eventType === 'INSERT' && payload?.new?.status === 'pending';
@@ -258,6 +283,7 @@ export default function FriendsPage() {
     let active = true;
     const handler = () => {
       if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       setIsRefreshing(true);
       loadFriendsRef.current().finally(() => {
         if (active) setIsRefreshing(false);
@@ -278,8 +304,15 @@ export default function FriendsPage() {
 
   const loadFriends = useCallback(
     async (getIsMounted?: () => boolean) => {
-      if (!user?.id || loadingRef.current) return;
+      const targetUserId = user?.id;
+      if (!targetUserId || loadingRef.current) return;
       loadingRef.current = true;
+      const reqSeq = ++requestSeqRef.current;
+      const isCurrent = () =>
+        (!getIsMounted || getIsMounted()) &&
+        isMounted.current &&
+        activeUserIdRef.current === targetUserId &&
+        requestSeqRef.current === reqSeq;
       if (!hasDataRef.current) setLoading(true);
 
       try {
@@ -414,10 +447,10 @@ export default function FriendsPage() {
           });
         });
 
-        if ((getIsMounted && !getIsMounted()) || !isMounted.current) return;
+        if (!isCurrent()) return;
         const nextFriends = Array.from(unique.values());
         setFriends(nextFriends);
-        setCachedFriends(user.id, nextFriends);
+        setCachedFriends(targetUserId, nextFriends);
         setConnectionDiagnostics({
           unavailableProfiles: nextFriends.filter((friend) => !friend.profile_available).length,
         });
@@ -448,13 +481,13 @@ export default function FriendsPage() {
         setLoadError(null);
       } catch (error) {
         reportError(error, 'FriendsPage.Failed_to_load_friends');
-        toast.error('Failed to load friends');
-        if ((!getIsMounted || getIsMounted()) && isMounted.current) {
+        if (isCurrent()) {
+          toast.error('Failed to load friends');
           setLoadError('Your Connections Could Not Be Reached');
         }
       } finally {
-        loadingRef.current = false;
-        if ((!getIsMounted || getIsMounted()) && isMounted.current) setLoading(false);
+        if (requestSeqRef.current === reqSeq) loadingRef.current = false;
+        if (isCurrent()) setLoading(false);
       }
     },
     [isMounted, toast, user?.id]
@@ -469,6 +502,8 @@ export default function FriendsPage() {
   }, [loadFriends, user?.id]);
 
   const acceptRequest = async (friendshipId: string) => {
+    if (busyRequestId) return;
+    setBusyRequestId(friendshipId);
     try {
       const { data, error } = await supabase.rpc('accept_friendship', {
         p_friendship_id: friendshipId,
@@ -477,14 +512,18 @@ export default function FriendsPage() {
       if (data?.success !== true) throw new Error(data?.error || 'Friend request was not accepted');
       masterBus.emit('FRIEND_REQUEST_ACCEPTED', { friendshipId });
       await loadFriends();
-      toast.success('Friend request accepted!');
+      if (isMounted.current) toast.success('Friend request accepted!');
     } catch (error) {
       reportError(error, 'FriendsPage.Failed_to_accept_request');
-      toast.error('Failed to accept request');
+      if (isMounted.current) toast.error('Failed to accept request');
+    } finally {
+      if (isMounted.current) setBusyRequestId(null);
     }
   };
 
   const declineRequest = async (friendshipId: string) => {
+    if (busyRequestId) return;
+    setBusyRequestId(friendshipId);
     try {
       const { error } = await supabase
         .from('friendships')
@@ -493,10 +532,12 @@ export default function FriendsPage() {
         .eq('friend_id', user?.id);
       if (error) throw error;
       await loadFriends();
-      toast.success('Friend request declined');
+      if (isMounted.current) toast.success('Friend request declined');
     } catch (error) {
       reportError(error, 'FriendsPage.Failed_to_decline_request');
-      toast.error('Failed to decline request');
+      if (isMounted.current) toast.error('Failed to decline request');
+    } finally {
+      if (isMounted.current) setBusyRequestId(null);
     }
   };
 
@@ -573,10 +614,19 @@ export default function FriendsPage() {
   };
 
   return (
-    <main className="friends-page">
-      <CommunitySurfaceHeader
+    <main className="friends-page arena-workspace">
+      {/* #SmarterDesign (Dan 2026-11-27): the chrome mast carries the title and
+          the chrome "?" (the description behind it); the live counts ride
+          under it as chrome readouts with the page's two keys. */}
+      <ArenaWorkspaceHeader
+        area="members"
         title="Your Poker Circle"
-        description="Manage Relationships, Respond To Players, Track Shared Activity, And Launch Friendly Competitions Without Losing The Game."
+        summary="Manage Relationships, Respond To Players, Track Shared Activity, And Launch Friendly Competitions Without Losing The Game."
+      />
+      <PageBar
+        titleAs={false}
+        showHelp={false}
+        title="Your Poker Circle"
         metrics={[
           { label: 'Friends', value: friends.length },
           { label: 'Online', value: onlineCount, tone: 'live' },
@@ -586,31 +636,35 @@ export default function FriendsPage() {
             tone: pendingRequests.length ? 'attention' : 'default',
           },
         ]}
-        actions={
-          <>
-            <button
-              className="friends-hero-action"
-              type="button"
-              onClick={() => navigate('/search?type=players')}
-            >
-              Find Players
-            </button>
-            <button
-              className="friends-hero-action is-primary"
-              type="button"
-              onClick={() => navigate('/messages')}
-            >
-              Open Messenger
-            </button>
-          </>
-        }
-      />
+      >
+        <div className="friends-hero-keys arena-switch">
+          <button
+            className="friends-hero-action"
+            type="button"
+            onClick={() => navigate('/search?type=players')}
+          >
+            Find Players
+          </button>
+          <button
+            className="friends-hero-action is-primary"
+            type="button"
+            onClick={() => navigate('/messages')}
+          >
+            Open Messenger
+          </button>
+        </div>
+      </PageBar>
 
-      <section className="friends-command" aria-labelledby="friends-command-title">
+      <section
+        className="friends-command arena-case arena-ops-case"
+        aria-labelledby="friends-command-title"
+      >
         <div className="friends-command-heading">
           <div>
-            <p>Relationship Command</p>
-            <h2 id="friends-command-title">Connections</h2>
+            <p className="arena-ops-eyebrow">Relationship Command</p>
+            <h2 id="friends-command-title" className="arena-section-title">
+              Connections
+            </h2>
           </div>
           {isRefreshing && (
             <span className="friends-refreshing" role="status">
@@ -619,7 +673,7 @@ export default function FriendsPage() {
           )}
         </div>
 
-        <div className="friends-tab-rail" role="tablist" aria-label="Connection Views">
+        <div className="friends-tab-rail arena-switch" role="tablist" aria-label="Connection Views">
           {FRIEND_TABS.map((tab) => {
             const count =
               tab.id === 'friends'
@@ -656,6 +710,7 @@ export default function FriendsPage() {
               <label htmlFor="friends-search">Filter Your Friends</label>
               <div>
                 <input
+                  className="arena-ops-well"
                   id="friends-search"
                   type="search"
                   value={searchQuery}
@@ -663,15 +718,17 @@ export default function FriendsPage() {
                   placeholder="Search By Player Name"
                 />
                 {filteredFriends.length > 0 && (
-                  <button type="button" onClick={exportFriends}>
-                    Export CSV
-                  </button>
+                  <span className="friends-keys arena-switch">
+                    <button type="button" onClick={exportFriends}>
+                      Export CSV
+                    </button>
+                  </span>
                 )}
               </div>
             </div>
 
             {connectionDiagnostics.unavailableProfiles > 0 && (
-              <div className="friends-integrity-notice" role="status">
+              <div className="friends-integrity-notice arena-ledger-row" role="status">
                 {/* Each branch is a WHOLE phrase. Splitting the word across
                     the ternary ("Relationship" + "s Need") produced a browser
                     -painted fragment starting lower-case, which check-title-case
@@ -693,7 +750,7 @@ export default function FriendsPage() {
             {loading ? (
               <div className="friends-skeleton-list" role="status" aria-label="Loading Friends">
                 {Array.from({ length: 5 }).map((_, index) => (
-                  <div className="friends-skeleton-row" key={index}>
+                  <div className="friends-skeleton-row arena-ledger-row" key={index}>
                     <span />
                     <div>
                       <i />
@@ -711,9 +768,11 @@ export default function FriendsPage() {
                 <span aria-hidden="true">!</span>
                 <h3>{loadError}</h3>
                 <p>Your Connections Are Safe. This Is A Problem Reaching Them, Not Losing Them.</p>
-                <button type="button" onClick={() => void loadFriends()}>
-                  Try Again
-                </button>
+                <div className="friends-keys arena-switch arena-ops-primary">
+                  <button type="button" onClick={() => void loadFriends()}>
+                    Try Again
+                  </button>
+                </div>
               </div>
             ) : filteredFriends.length === 0 ? (
               <div className="friends-empty">
@@ -724,9 +783,11 @@ export default function FriendsPage() {
                     ? 'Clear The Filter Or Search The Wider Community.'
                     : 'Find Players You Trust, Then Message, Challenge, And Follow Their Activity Here.'}
                 </p>
-                <button type="button" onClick={() => navigate('/search?type=players')}>
-                  Find Players
-                </button>
+                <div className="friends-keys arena-switch arena-ops-primary">
+                  <button type="button" onClick={() => navigate('/search?type=players')}>
+                    Find Players
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="friends-groups">
@@ -761,16 +822,21 @@ export default function FriendsPage() {
                     <span aria-live="polite">
                       Showing {visibleFriends.length} Of {filteredFriends.length} Friends
                     </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setVisibleFriendCount((current) => current + FRIENDS_PAGE_SIZE)
-                      }
-                    >
-                      Load{' '}
-                      {Math.min(FRIENDS_PAGE_SIZE, filteredFriends.length - visibleFriends.length)}{' '}
-                      More
-                    </button>
+                    <span className="friends-keys arena-switch">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setVisibleFriendCount((current) => current + FRIENDS_PAGE_SIZE)
+                        }
+                      >
+                        Load{' '}
+                        {Math.min(
+                          FRIENDS_PAGE_SIZE,
+                          filteredFriends.length - visibleFriends.length
+                        )}{' '}
+                        More
+                      </button>
+                    </span>
                   </div>
                 )}
               </div>
@@ -785,19 +851,34 @@ export default function FriendsPage() {
             role="tabpanel"
             aria-labelledby="friends-tab-requests"
           >
-            {pendingRequests.length === 0 ? (
+            {loading && pendingRequests.length === 0 ? (
+              <div className="friends-empty">
+                <p>Loading Connection Requests...</p>
+              </div>
+            ) : loadError && pendingRequests.length === 0 ? (
+              <div className="friends-empty" role="alert">
+                <h3>{loadError}</h3>
+                <div className="friends-keys arena-switch arena-ops-primary">
+                  <button type="button" onClick={() => void loadFriends()}>
+                    Retry
+                  </button>
+                </div>
+              </div>
+            ) : pendingRequests.length === 0 ? (
               <div className="friends-empty">
                 <span aria-hidden="true">⌁</span>
                 <h3>No Pending Requests</h3>
                 <p>Incoming Connection Requests Will Appear Here With Clear Review Controls.</p>
-                <button type="button" onClick={() => navigate('/search?type=players')}>
-                  Discover Players
-                </button>
+                <div className="friends-keys arena-switch arena-ops-primary">
+                  <button type="button" onClick={() => navigate('/search?type=players')}>
+                    Discover Players
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="friends-request-list">
                 {requestsWithStatus.map((request) => (
-                  <article className="friends-request-row" key={request.id}>
+                  <article className="friends-request-row arena-ledger-row" key={request.id}>
                     <button
                       className="friends-request-profile"
                       type="button"
@@ -812,16 +893,20 @@ export default function FriendsPage() {
                         <small>Wants To Connect</small>
                       </span>
                     </button>
-                    <div className="friends-request-actions">
+                    <div className="friends-request-actions arena-switch">
                       <button
                         className="is-accept"
                         type="button"
-                        disabled={!request.profile_available}
+                        disabled={!request.profile_available || busyRequestId !== null}
                         onClick={() => acceptRequest(request.id)}
                       >
-                        Accept
+                        {busyRequestId === request.id ? 'Working...' : 'Accept'}
                       </button>
-                      <button type="button" onClick={() => declineRequest(request.id)}>
+                      <button
+                        type="button"
+                        disabled={busyRequestId !== null}
+                        onClick={() => declineRequest(request.id)}
+                      >
                         Decline
                       </button>
                     </div>
@@ -841,15 +926,17 @@ export default function FriendsPage() {
           >
             <div className="friends-panel-intro">
               <div>
-                <p>Network Pulse</p>
-                <h3>Activity & Discovery</h3>
+                <p className="arena-ops-eyebrow">Network Pulse</p>
+                <h3 className="arena-section-title">Activity & Discovery</h3>
               </div>
-              <button type="button" onClick={() => navigate('/search?type=players')}>
-                Search All Players
-              </button>
+              <div className="friends-keys arena-switch arena-ops-primary">
+                <button type="button" onClick={() => navigate('/search?type=players')}>
+                  Search All Players
+                </button>
+              </div>
             </div>
-            <FriendActivityFeed friends={friends} />
-            <FriendSuggestions />
+            <FriendActivityFeed friends={friends} arena />
+            <FriendSuggestions arena />
           </div>
         )}
 
@@ -861,7 +948,7 @@ export default function FriendsPage() {
             aria-labelledby="friends-tab-challenges"
           >
             {user?.id ? (
-              <FriendChallengesPanel userId={user.id} />
+              <FriendChallengesPanel userId={user.id} arena />
             ) : (
               <div className="friends-empty">
                 <p>Sign In To View Friend Challenges.</p>
@@ -919,13 +1006,16 @@ function FriendGroup({
       className="friend-group"
       aria-labelledby={`friend-group-${label.replace(/\s/g, '-').toLowerCase()}`}
     >
-      <h3 id={`friend-group-${label.replace(/\s/g, '-').toLowerCase()}`}>
+      <h3
+        id={`friend-group-${label.replace(/\s/g, '-').toLowerCase()}`}
+        className="arena-section-title"
+      >
         {label}
         <span>{totalCount}</span>
       </h3>
       <div className="friend-group-list">
         {friends.map((friend) => (
-          <article className="friend-row" key={friend.id}>
+          <article className="friend-row arena-ledger-row" key={friend.id}>
             <button
               className="friend-profile"
               type="button"
@@ -945,7 +1035,7 @@ function FriendGroup({
               </span>
             </button>
             <div
-              className={`friend-actions ${friend.profile_available ? '' : 'is-unavailable'}`}
+              className={`friend-actions arena-switch ${friend.profile_available ? '' : 'is-unavailable'}`}
               aria-label={`Actions For ${friend.username}`}
             >
               {friend.profile_available && (

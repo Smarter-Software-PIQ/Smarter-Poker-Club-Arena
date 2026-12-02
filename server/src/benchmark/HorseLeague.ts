@@ -813,6 +813,29 @@ export function finalTableMttWithStacksContext(seats: number, stackBB: number): 
   };
 }
 
+/**
+ * 2026-11-26 (tourney-postflop): a Sit & Go on the bubble: `seats` left, one fewer paid (65 / 35 at three left), with
+ * the stack list and seat identities the live feed sends, so the pay-jump bubble factor is priced (heroBubbleFactor).
+ */
+function sngBubbleWithStacksContext(seats: number, stackBB: number): LeagueGameContext {
+  const ctx = sixMaxSngContext(seats, stackBB);
+  const start = stackBB * BB;
+  return {
+    ...ctx,
+    tournament: {
+      ...ctx.tournament!,
+      spotsPaid: seats - 1,
+      payoutPct: [65, 35, 0, 0, 0, 0].slice(0, seats - 1),
+      entrants: 6,
+      nearBubble: true,
+      stacks: Array.from({ length: seats }, () => start),
+      stackByUser: Object.fromEntries(
+        Array.from({ length: seats }, (_, s) => [`league-${s + 1}`, start])
+      ),
+    },
+  };
+}
+
 const DEFAULT_SEATS = 6;
 const BB = 2;
 const SB = 1;
@@ -3407,9 +3430,190 @@ export const HOLDEM_TOURNAMENT_AGGRESSION_PRICED_CARDS: readonly LeagueMatchup[]
  * nightly card may not seat, or when it is a development candidate card graded by
  * name only.
  */
+/**
+ * 2026-11-24 PLO-OWNER lead-6 grade cards (development: dealt by name only, never nightly). The corrected PLO4/PLO5
+ * facing-bet price as a set and in its three parts, at heads-up, 6-max and 9-max: b is today's live facing-bet
+ * verdicts (omahaFacingBetEv, omahaFlopFacingBetEv), a adds the options. Same seeds both sides (duplicate pairs).
+ */
+const PLO_FACING_BET_PRICED_GRADE_PARTS: ReadonlyArray<readonly [string, HorseDecideOpts]> = [
+  [
+    'all',
+    {
+      omahaFacingBetRangeIsMeasuredByLine: true,
+      omahaFacingBetIndifferenceCalls: true,
+      omahaFlopRealizationIsPriced: true,
+      omahaFacingBetMinimumDefencePrior: true,
+      omahaFacingBetFieldIsJoint: true,
+      omahaMultiwayCallNeedsNutShare: true,
+      omahaMultiwayValueBetIsPriced: true,
+    },
+  ],
+  ['f3', { omahaFlopRealizationIsPriced: true }],
+  [
+    'f1f2f6',
+    {
+      omahaFacingBetRangeIsMeasuredByLine: true,
+      omahaFacingBetIndifferenceCalls: true,
+      omahaFacingBetMinimumDefencePrior: true,
+    },
+  ],
+  [
+    'm1m2m3',
+    {
+      omahaFacingBetFieldIsJoint: true,
+      omahaMultiwayCallNeedsNutShare: true,
+      omahaMultiwayValueBetIsPriced: true,
+    },
+  ],
+  ['m3', { omahaMultiwayValueBetIsPriced: true }],
+];
+const PLO_FACING_BET_PRICED_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] as const).flatMap(
+  (variant) =>
+    PLO_FACING_BET_PRICED_GRADE_PARTS.flatMap(([part, on]) =>
+      ([2, 6, 9] as const).map((seats) => ({
+        name: `${variant}_omaha_facing_bet_priced_grade_${part}_${seats === 2 ? 'hu' : seats + 'max'}`,
+        variant,
+        seats,
+        pairs: 6000,
+        productionStyles: true,
+        a: { omahaFacingBetEv: true, omahaFlopFacingBetEv: true, ...on },
+        b: { omahaFacingBetEv: true, omahaFlopFacingBetEv: true },
+      }))
+    )
+);
+/**
+ * The flop call tree against the live switches of 2026-11-24 after 07:08Z (omahaFacingBetEv on, omahaFlopFacingBetEv
+ * off): b is that live set, a adds omahaFlopRealizationIsPriced alone. Development cards, dealt by name only.
+ */
+const PLO_FLOP_CALL_TREE_VS_LIVE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] as const).flatMap(
+  (variant) =>
+    ([2, 6, 9] as const).map((seats) => ({
+      name: `${variant}_omaha_facing_bet_priced_grade_f3live_${seats === 2 ? 'hu' : seats + 'max'}`,
+      variant,
+      seats,
+      pairs: 6000,
+      productionStyles: true,
+      a: { omahaFacingBetEv: true, omahaFlopRealizationIsPriced: true },
+      b: { omahaFacingBetEv: true },
+    }))
+);
+/**
+ * 2026-11-26 PLO-OWNER lead-7 lane plo-postflop: the live PLO4/PLO5 option rows of 2026-11-26 05:45Z as decide options
+ * (the omaha* rows on, and horseActionTimeIsPublicOnly), the b arm of the river opening cards below.
+ */
+export const OMAHA_LIVE_OPTIONS_20261126: HorseDecideOpts = Object.freeze({
+  horseActionTimeIsPublicOnly: true,
+  omahaBareOverpairOopFlopCheck: true,
+  omahaBigBetIsPotShare: true,
+  omahaBigDrawAggression: true,
+  omahaBlanketRowsOffInPlo45Cash: true,
+  omahaCardImpact: true,
+  omahaEliteContinuesVsMeasuredWideThreeBettor: true,
+  omahaFacingBetEv: true,
+  omahaMadeHandDefenseVsValueLeader: true,
+  omahaManiacReRaiseWidthMeasured: true,
+  omahaMathCorePlo5Flop: true,
+  omahaNoCallColdFourBetWithoutPremium: true,
+  omahaNoDrawRaiseOutOfPosition: true,
+  omahaOopReraisedPotStrongRange: true,
+  omahaOpponentLifetimeHud: true,
+  omahaOverpairNoOopBarrelVsValueLeader: true,
+  omahaPairedBoardFoldRespectsPrice: true,
+  omahaPairedRiverNoThinLeadVsValueLeader: true,
+  omahaPairedTurnNoBarrelWithoutBoatVsValueLeader: true,
+  omahaPreflopReraiseDefencePricedInPosition: true,
+  omahaPricedRaiseNeverMakesNonNutRaise: true,
+  omahaReraiseRangeEarlyPosition: true,
+  omahaRiverCurrentNutsCallFloor: true,
+  omahaRiverMediumBetStrongHandCalls: true,
+  omahaStrategyInTournaments: true,
+  omahaStrongHandValue: true,
+  omahaTurnRiverRaiseIsPriced: true,
+  omahaTurnRiverRaiseNeedsNuts: true,
+  omahaValueSizeIsUnreadable: true,
+  omahaVpipFloorByLimp: true,
+} as HorseDecideOpts);
+/**
+ * 2026-11-26 PLO-OWNER lead-7 lane plo-postflop grade cards (development: dealt by name only, never nightly): the
+ * heads-up river opening bet (omahaRiverValueBetInPositionIsPriced, omahaRiverBluffIsPricedOnBlockers), each alone,
+ * heads-up and 6-max: b is the live set of 2026-11-26, a adds the option. Same seeds both sides (duplicate pairs).
+ */
+const PLO_RIVER_OPENING_GRADE_PARTS: ReadonlyArray<readonly [string, HorseDecideOpts]> = [
+  ['value', { omahaRiverValueBetInPositionIsPriced: true }],
+  ['bluff', { omahaRiverBluffIsPricedOnBlockers: true }],
+  ['tripsboat', { omahaRiverTripsBoardBoatIsNotNutClass: true }],
+  ['flopraise', { omahaFlopRaiseIsPriced: true }],
+];
+const PLO_RIVER_OPENING_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] as const).flatMap(
+  (variant) =>
+    PLO_RIVER_OPENING_GRADE_PARTS.flatMap(([part, on]) =>
+      ([2, 6] as const).map((seats) => ({
+        name: `${variant}_${part === 'flopraise' ? 'omaha_flop_raise_priced' : 'omaha_river_opening_' + part}_${seats === 2 ? 'hu' : '6max'}`,
+        variant,
+        seats,
+        pairs: 6000,
+        productionStyles: true,
+        a: { ...OMAHA_LIVE_OPTIONS_20261126, ...on },
+        b: { ...OMAHA_LIVE_OPTIONS_20261126 },
+      }))
+    )
+);
+/**
+ * 2026-11-26 PLO-OWNER lead-7 lane plo-bluffs grade cards (development: dealt by name only, never nightly): the
+ * heads-up turn and river opening bluff (omahaTurnBluffIsPricedOnBlockers, omahaTurnBluffIsPricedOnRangeAdvantage,
+ * omahaRiverBluffIsPricedOnRangeAdvantage, and omahaRiverBluffIsPricedOnBlockers with people's fold prior), each alone, heads-up and 6-max: b is the live set of 2026-11-26, a adds
+ * the option. Same seeds both sides (duplicate pairs).
+ */
+const PLO_OPENING_BLUFF_GRADE_PARTS: ReadonlyArray<readonly [string, HorseDecideOpts]> = [
+  ['turn_blockers', { omahaTurnBluffIsPricedOnBlockers: true }],
+  ['turn_range', { omahaTurnBluffIsPricedOnRangeAdvantage: true }],
+  ['river_blockers', { omahaRiverBluffIsPricedOnBlockers: true }],
+  ['river_range', { omahaRiverBluffIsPricedOnRangeAdvantage: true }],
+];
+const PLO_OPENING_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] as const).flatMap(
+  (variant) =>
+    PLO_OPENING_BLUFF_GRADE_PARTS.flatMap(([part, on]) =>
+      ([2, 6] as const).map((seats) => ({
+        name: `${variant}_omaha_opening_bluff_${part}_${seats === 2 ? 'hu' : '6max'}`,
+        variant,
+        seats,
+        pairs: 6000,
+        productionStyles: true,
+        a: { ...OMAHA_LIVE_OPTIONS_20261126, ...on },
+        b: { ...OMAHA_LIVE_OPTIONS_20261126 },
+      }))
+    )
+);
+/**
+ * 2026-11-27 PLO-OWNER lead-9 lane underbluff grade cards (development: dealt by name only, never nightly): the
+ * multiway river opening bluff (omahaMultiwayRiverBluffIsPricedOnBlockers) alone, 6-max: b is the live set of
+ * 2026-11-26, a adds the option. Same seeds both sides (duplicate pairs).
+ */
+const PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] as const).flatMap(
+  (variant) =>
+    (
+      [
+        ['three_way', { omahaMultiwayRiverBluffIsPricedOnBlockers: true }],
+        ['four_way_plus', { omahaFourWayPlusRiverBluffIsPricedOnBlockers: true }],
+      ] as ReadonlyArray<readonly [string, HorseDecideOpts]>
+    ).map(([part, on]) => ({
+      name: `${variant}_omaha_multiway_river_bluff_${part}_6max`,
+      variant,
+      seats: 6,
+      pairs: 6000,
+      productionStyles: true,
+      a: { ...OMAHA_LIVE_OPTIONS_20261126, ...on },
+      b: { ...OMAHA_LIVE_OPTIONS_20261126 },
+    }))
+);
 export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze([
+  ...PLO_RIVER_OPENING_GRADE_CARDS,
+  ...PLO_OPENING_BLUFF_GRADE_CARDS,
+  ...PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS,
   ...VALUE_LEADER_FIELD_CARDS,
   ...HOLDEM_BLANKET_OFF_CANDIDATE_CARDS,
+  ...PLO_FACING_BET_PRICED_GRADE_CARDS,
+  ...PLO_FLOP_CALL_TREE_VS_LIVE_CARDS,
   // 2026-11-21 Horse Switch lane (holdemPersonaPostflopIsPriced V2 empirical priors, default OFF, dark):
   // both arms carry holdemPersonaPostflop on (its production row); a prices the four V87 spots it scales
   // (range c-bet, turn takeaway, OOP check-trap, check-raise into a stabber) by EV against the line range
@@ -4509,6 +4713,45 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaPreflopReraiseDefencePricedInPosition: true },
     b: { ...OMAHA_LIVE_OPTIONS_20261118 },
   })),
+  // 2026-11-24 (PLO lead-6): omahaReraisedPotCallIsPriced and omahaReraisedPotReraiseIsPriced, default OFF: facing a
+  // 3-bet or more the call, fold and re-raise priced against the whole field by position, depth and players. Both arms
+  // carry production's live set; a adds the two options. Graded ON vs OFF at 100 and 300 bb, 6-max and heads-up, and
+  // against scripted probes (docs/horse-option-authority.d/omahaReraisedPotCallIsPriced.md).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_reraised_pot_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      ...OMAHA_LIVE_OPTIONS_20261118,
+      omahaReraisedPotCallIsPriced: true,
+      omahaReraisedPotReraiseIsPriced: true,
+    },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
+  })),
+  // 2026-11-27 (lead-8 lane preflop): omahaReraisedPotFoldReraiseIsPriced, default OFF: facing a 3-bet or more
+  // heads-up against the re-raiser, a standing fold priced against the pot-size re-raise. Both arms carry
+  // production's live set; a adds the option (docs/horse-option-authority.d/omahaReraisedPotFoldReraiseIsPriced.md).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_reraised_pot_fold_reraise_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaReraisedPotFoldReraiseIsPriced: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
+  })),
+  // 2026-11-27 (owner order 12:48 PM Chicago, lead-8 lane limprr): omahaLimpReraiseVsIsoRaiser, default OFF: a strong
+  // first-in raise may become the priced limp and the Horse's own limp, raised heads-up, the priced pot re-raise, only in
+  // position or with a connected rundown. Both arms carry production's live set; a adds the option
+  // (docs/horse-option-authority.d/omahaLimpReraiseVsIsoRaiser.md).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_limp_reraise_vs_iso_raiser`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaLimpReraiseVsIsoRaiser: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
+  })),
   // 2026-11-15 OMAHA OUT-OF-POSITION RE-RAISED POT STRONG RANGE (default OFF):
   // a preflop call of a 3-bet or more out of position against the last raiser
   // stands only with suited aces, as a priced commitment, or with a
@@ -4825,6 +5068,344 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { omahaPreflopJamFacingReraiseIsPriced: true },
     b: {},
   })),
+  // 2026-11-24 PLO-OWNER lead-6 (default OFF, PLO4/PLO5 cash): the corrected facing-bet price on measured ranges
+  // (F1-F3, F6, multiway M1-M3); each card's a adds one option to the b that carries what it acts inside.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_range_is_measured_by_line`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetRangeIsMeasuredByLine: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_indifference_calls`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetIndifferenceCalls: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_flop_realization_is_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFlopRealizationIsPriced: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_minimum_defence_prior`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetRangeIsMeasuredByLine: true,
+      omahaFlopRealizationIsPriced: true,
+      omahaFacingBetMinimumDefencePrior: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetRangeIsMeasuredByLine: true,
+      omahaFlopRealizationIsPriced: true,
+    },
+  })),
+  // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): heads-up on the flop facing one bet, the V40 class cap
+  // in the reference call-or-fold check priced against the bettor's range on people-only flop shares
+  // (HorseOmahaFlopPressureCapPriced).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_flop_pressure_cap_is_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFlopPressureCapIsPriced: true },
+    b: {},
+  })),
+  // 2026-11-29 PLO-OWNER lead-11 lane bluff (default OFF, PLO4/PLO5 cash): the unpriced bluff rolls yield to the price
+  // (HorseOmahaBluffRollIsPriced) and the river math leg (omahaRiverBluffIsPricedOnPeopleFolds), each alone against the
+  // live river bluff options.
+  ...(['plo4', 'plo5'] as const).flatMap((variant) =>
+    (
+      [
+        ['omaha_river_bluff_roll_is_priced', { omahaRiverBluffRollIsPriced: true }],
+        ['omaha_flop_turn_bluff_roll_is_priced', { omahaFlopTurnBluffRollIsPriced: true }],
+        ['omaha_barrel_plan_roll_is_priced', { omahaBarrelPlanRollIsPriced: true }],
+        [
+          'omaha_river_bluff_is_priced_on_people_folds',
+          { omahaRiverBluffIsPricedOnPeopleFolds: true },
+        ],
+        ['omaha_flop_turn_bluff_is_line_priced', { omahaFlopTurnBluffIsLinePriced: true }],
+        ['omaha_raise_fold_is_people_measured', { omahaRaiseFoldIsPeopleMeasured: true }],
+      ] as const
+    ).map(([name, on]) => ({
+      name: `${variant}_${name}`,
+      variant,
+      pairs: 6000,
+      productionStyles: true,
+      a: {
+        omahaRiverBluffIsPricedOnBlockers: true,
+        omahaRiverBluffIsPricedOnRangeAdvantage: true,
+        ...on,
+      },
+      b: { omahaRiverBluffIsPricedOnBlockers: true, omahaRiverBluffIsPricedOnRangeAdvantage: true },
+    }))
+  ),
+  // 2026-12-01 PLO-OWNER lead-12 RR-FLOP (default OFF, PLO4/PLO5 cash): a re-raised-pot flop fold priced against
+  // people's re-raised flop wagers; fold -> call only (HorseOmahaReraisedFlopFoldPriced).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_reraised_flop_fold_is_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaReraisedFlopFoldIsPriced: true },
+    b: {},
+  })),
+  // 2026-11-28 PLO-OWNER lead-10 (default OFF, PLO4/PLO5 cash): the heads-up single-raised flop call-or-fold check
+  // reads the people-priced equity instead of min(sampler, priced) (HorseOmahaFlopFacingBetPeopleEquity).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_flop_facing_bet_equity_is_people_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFlopPressureCapIsPriced: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaFlopFacingBetEquityIsPeoplePriced: true,
+    },
+    b: { omahaFlopPressureCapIsPriced: true, omahaPeoplePriorCountsHiddenBets: true },
+  })),
+  // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): the bettor's non-value share anchored to the balanced
+  // share for the price, moved only by his own shown bets (HorseOmahaEquilibriumAnchor).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_prior_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  // 2026-11-27 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): the multiway field of the facing-bet price measured on
+  // people (HorseOmahaMultiwayPeopleField).
+  // 2026-11-27 lead-8 lane OFA (default OFF, PLO4/PLO5 cash): the flop / turn people cells count people's hidden bets
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_people_prior_counts_hidden_bets`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaFlopPressureCapIsPriced: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaFlopPressureCapIsPriced: true,
+    },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_multiway_field_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaMultiwayFieldIsPeopleMeasured: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  // 2026-11-27 lead-8 lane OFB (default OFF, PLO4/PLO5 cash): the turn bettor priced on the people cell of the flop
+  // line (checked through / wagered), heads-up and multiway (HorseOmahaTurnLinePeoplePrior).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_facing_bet_prior_is_line_split`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaTurnFacingBetPriorIsLineSplit: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+  })),
+  // 2026-11-27 lead-9 lanes MWR + RV + RV2 (default OFF, PLO4/PLO5 cash, 6-max): a multiway river first bet priced on
+  // the bettor's own shown river bets over the people-only multiway river cell.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_multiway_river_bet_prior_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaMultiwayRiverBetPriorIsPeopleMeasured: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  // 2026-11-27 lead-9 lane HUOOP (default OFF, PLO4/PLO5 cash): the hidden part of the heads-up turn bettor's
+  // non-value share priced as give-ups (weakest half, full realization), on top of the hidden-bets people prior.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_hidden_bets_are_priced_as_give_ups`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaHiddenBetsArePricedAsGiveUps: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+    },
+  })),
+  // 2026-11-27 lead-9 lane RV2 (default OFF, PLO4/PLO5 cash): the heads-up river bet of a re-raised pot priced on
+  // people's re-raised-pot river bets, on top of the people-measured facing-bet prior.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_river_bet_prior_is_pot_type_split`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaRiverBetPriorIsPotTypeSplit: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+  })),
+  // 2026-11-27 lead-9 lane RFQ (default OFF, PLO4/PLO5 cash): the heads-up river bettor's own river first-bet frequency
+  // as the prior of his shown record, on top of the people-measured facing-bet prior.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_river_bet_prior_reads_his_frequency`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaRiverBetPriorReadsHisFrequency: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+  })),
+  // 2026-11-29 PLO-OWNER lead-11 lane LINEREC (default OFF, PLO4/PLO5 cash): the heads-up river bettor's own record on
+  // the checked-turn line as the prior of his shown record, on top of the people-measured facing-bet prior.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_river_checked_turn_bet_reads_his_line_frequency`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaRiverCheckedTurnBetReadsHisLineFrequency: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_field_is_joint`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetFieldIsJoint: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  // 2026-11-27 lead-9 lane HU2 (default OFF, PLO4/PLO5 cash): the bare-overpair flop continuation priced on the
+  // people-measured flop range (the flop pressure cap's own price) instead of the sampler's aggressor tiers.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_bare_overpair_continuation_is_people_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaBareOverpairOopFlopCheck: true,
+      omahaFlopPressureCapIsPriced: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaBareOverpairContinuationIsPeoplePriced: true,
+    },
+    b: {
+      omahaBareOverpairOopFlopCheck: true,
+      omahaFlopPressureCapIsPriced: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+    },
+  })),
+  // 2026-11-27 lead-9 lane HU2 (default OFF, PLO4/PLO5 cash): the call on a give-up-priced heads-up turn bet at
+  // EV >= 0 instead of EV > the safety margin.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_give_up_priced_turn_call_is_at_indifference`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaHiddenBetsArePricedAsGiveUps: true,
+      omahaGiveUpPricedTurnCallIsAtIndifference: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaHiddenBetsArePricedAsGiveUps: true,
+    },
+  })),
+  // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN (default OFF, PLO4/PLO5 cash): a re-raised pot's turn bet priced on
+  // people's re-raised-pot turn bets of the bettor's flop line; fold -> call only.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_bet_prior_is_pot_type_split`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnFacingBetPriorIsLineSplit: true,
+      omahaTurnBetPriorIsPotTypeSplit: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnFacingBetPriorIsLineSplit: true,
+    },
+  })),
+  // 2026-11-29 PLO-OWNER lead-11 lane TURN (default OFF, PLO4/PLO5 cash): the heads-up checked-flop turn bettor's own
+  // record is his checked-through cell, the line its people cell measures.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_checked_flop_record_is_line_cell`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaTurnCheckedFlopRecordIsLineCell: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+    },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_multiway_call_needs_nut_share`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetFieldIsJoint: true,
+      omahaMultiwayCallNeedsNutShare: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetFieldIsJoint: true },
+  })),
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_multiway_value_bet_is_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaMultiwayValueBetIsPriced: true },
+    b: {},
+  })),
   // 2026-11-20 EMERG lane STAB-DEFENCE (default OFF, PLO4/PLO5 cash): omahaStabDefenceIsPriced; a on, b today. The
   // option reads a lifetime record: without a provider fed by the harness both arms decide alike.
   ...(['plo4', 'plo5'] as const).map((variant) => ({
@@ -4858,6 +5439,47 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaRiverBetFoldIsHisRecord: true,
     },
     b: { omahaRiverFirstToActBetIsPriced: true, omahaRiverCheckedToBetIsMeasured: true },
+  })),
+  // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): omahaRiverBetFoldIsPeopleMeasured over the two river bet
+  // rules with his record; a on, b the same set without it (the answer curve re-measured on people's answers).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_river_bet_fold_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaRiverFirstToActBetIsPriced: true,
+      omahaRiverCheckedToBetIsMeasured: true,
+      omahaRiverBetFoldIsHisRecord: true,
+      omahaRiverBetFoldIsPeopleMeasured: true,
+    },
+    b: {
+      omahaRiverFirstToActBetIsPriced: true,
+      omahaRiverCheckedToBetIsMeasured: true,
+      omahaRiverBetFoldIsHisRecord: true,
+    },
+  })),
+  // 2026-11-26 PLO-OWNER lead-7 lane river-station (default OFF, PLO4/PLO5 cash): omahaRiverBetCheckIsHisRecord over
+  // the two river bet rules with his record and the people curve; a on, b the same set without it (his checks read
+  // through his own unopened bet record).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_river_bet_check_his_record`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaRiverFirstToActBetIsPriced: true,
+      omahaRiverCheckedToBetIsMeasured: true,
+      omahaRiverBetFoldIsHisRecord: true,
+      omahaRiverBetFoldIsPeopleMeasured: true,
+      omahaRiverBetCheckIsHisRecord: true,
+    },
+    b: {
+      omahaRiverFirstToActBetIsPriced: true,
+      omahaRiverCheckedToBetIsMeasured: true,
+      omahaRiverBetFoldIsHisRecord: true,
+      omahaRiverBetFoldIsPeopleMeasured: true,
+    },
   })),
   // 2026-11-21 PLO-OWNER lead-4 lane LEAKS-RULES (default OFF, PLO4/PLO5 cash): #18 omahaBigBetSizeIsPriced
   // (replaces #18 omahaBigBetIsPotShare with continuous pot-share/HUD aggressor range + priced limped-pot bet sizing).
@@ -4981,6 +5603,148 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemOopReraiseRangeHoldsVsReraise: true },
     b: {},
   },
+  // 2026-11-25 plo-lead7 (default OFF): the Hold'em opening side priced, each option alone; a switches it on, b is
+  // today's brain. Graded by the lane's own mirror and probes (docs/horse-option-authority.d).
+  {
+    name: 'nlh_holdem_opening_value_bet_is_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemOpeningValueBetIsPriced: true },
+    b: {},
+  },
+  {
+    name: 'nlh_holdem_opening_bluff_is_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemOpeningBluffIsPriced: true },
+    b: {},
+  },
+  // 2026-11-26 plo-lead7 (default OFF): the first bet of the turn or river against two or more opponents priced,
+  // each option alone at a six-handed table (heads-up they never act); a switches it on, b is today's brain. Graded
+  // by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
+  {
+    name: 'nlh6_holdem_multiway_opening_bluff_is_priced',
+    variant: 'nlh',
+    seats: 6,
+    pairs: 6000,
+    a: { holdemMultiwayOpeningBluffIsPriced: true },
+    b: {},
+  },
+  {
+    name: 'nlh6_holdem_multiway_opening_value_bet_is_priced',
+    variant: 'nlh',
+    seats: 6,
+    pairs: 6000,
+    a: { holdemMultiwayOpeningValueBetIsPriced: true },
+    b: {},
+  },
+  // 2026-11-27 lead-8 (default OFF): the NLH cash heads-up river bluff priced on people's river fold; a switches it
+  // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
+  {
+    name: 'nlh_holdem_river_bluff_is_priced_on_people',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemRiverBluffIsPricedOnPeople: true },
+    b: {},
+  },
+  // 2026-11-27 lead-9 (default OFF): a fold facing the first bet of a heads-up NLH cash river re-priced on people's
+  // measured river bets; a switches it on, b is today's brain. Graded by the lane's own mirror, probes and replay.
+  {
+    name: 'nlh_holdem_river_facing_bet_prior_is_people_measured',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemRiverFacingBetPriorIsPeopleMeasured: true },
+    b: {},
+  },
+  // 2026-11-29 lead-11 (default OFF): inside the river facing-bet prior, the call's margin is the error of people's
+  // mean; a switches it on over the river prior, b is the river prior alone. Graded by the lane's own cards.
+  {
+    name: 'nlh_holdem_river_facing_bet_margin_is_people_mean_error',
+    variant: 'nlh',
+    pairs: 6000,
+    a: {
+      holdemRiverFacingBetPriorIsPeopleMeasured: true,
+      holdemRiverFacingBetMarginIsPeopleMeanError: true,
+    },
+    b: { holdemRiverFacingBetPriorIsPeopleMeasured: true },
+  },
+  // 2026-11-28 lead-10 (default OFF): a fold facing a heads-up NLH cash turn stab after a checked flop priced with the
+  // river played to a plan; a switches it on, b is today's brain. Graded by the lane's own mirror, probes and replay.
+  {
+    name: 'nlh_holdem_turn_facing_bet_after_checked_flop_is_people_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: true },
+    b: {},
+  },
+  // 2026-11-27 lead-9 (default OFF): the NLH cash heads-up turn bluff priced on people's turn fold; a switches it
+  // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
+  {
+    name: 'nlh_holdem_turn_bluff_is_priced_on_people',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemTurnBluffIsPricedOnPeople: true },
+    b: {},
+  },
+  // 2026-11-26 plo-lead7 tourney-postflop (default OFF): the Hold'em tournament bluff after the flop, each option
+  // alone, in the format it moves most (six-max MTT far from the money, 30bb) and on the three-left Sit & Go bubble
+  // (bubble factor priced from the stacks); a switches it on, b is today's brain. Graded by the lane's own mirror,
+  // probes and replay (docs/horse-option-authority.d).
+  ...(['holdemTournamentRiverBluffIsPriced', 'holdemTournamentTurnBluffIsPriced'] as const).flatMap(
+    (opt) => [
+      {
+        name: `mtt6_${opt === 'holdemTournamentRiverBluffIsPriced' ? 'river' : 'turn'}_bluff_is_priced_30bb`,
+        seats: 6,
+        stackBB: 30,
+        context: bigBlindAnteMttContext(6, 30),
+        pairs: 6000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed' as const,
+        a: { [opt]: true },
+        b: {},
+      },
+      {
+        name: `sng3_bubble_${opt === 'holdemTournamentRiverBluffIsPriced' ? 'river' : 'turn'}_bluff_is_priced_20bb`,
+        seats: 3,
+        stackBB: 20,
+        context: sngBubbleWithStacksContext(3, 20),
+        pairs: 6000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed' as const,
+        a: { [opt]: true },
+        b: {},
+      },
+    ]
+  ),
+  // 2026-11-24 PLO-LEAD-6 (default OFF): the same rules reading the opener's own record of answering a 3-bet
+  // (omaha/holdemOopReraiseRangeReadsOpenerRecord); a switches both on, b is today's brain. Declared, not run.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_oop_reraise_range_reads_opener_record`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaOopReraiseRangeHoldsVsReraise: true, omahaOopReraiseRangeReadsOpenerRecord: true },
+    b: {},
+  })),
+  {
+    name: 'nlh_holdem_oop_reraise_range_reads_opener_record',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemOopReraiseRangeHoldsVsReraise: true, holdemOopReraiseRangeReadsOpenerRecord: true },
+    b: {},
+  },
+  // 2026-11-26 PLO lead-7 plo-preflop (default OFF, PLO4/PLO5 cash): omahaReraisedPositionVsEveryoneToAct (the priced
+  // call of a re-raise holds position against every live player still to see the flop, not the re-raiser alone). Both
+  // arms carry production's live set (omahaOopReraisedPotStrongRange on, whose priced call reads the position); a adds
+  // the option. Graded 6-max, 3-handed and heads-up at 100 and 300 bb (authority file).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_reraised_position_vs_everyone_to_act`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaReraisedPositionVsEveryoneToAct: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
+  })),
   // 2026-11-20 EMERG lane PREFLOP-UNCONTESTED (default OFF, PLO4/PLO5 cash): omahaFourBetFoldPricedCall (a final
   // preflop fold after the Horse's own raise, facing a 4-bet or more heads-up, becomes the call where the priced call of
   // a re-raise is positive); a switches it on, b is today's brain.
@@ -5056,6 +5820,27 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     productionStyles: true,
     a: { omahaAcesReraiseIsMeasured: true },
     b: {},
+  })),
+  // 2026-11-29 PLO-OWNER lead-11 lane aces (default OFF, PLO4/PLO5 cash only; owner order 2026-11-28 6:50 PM):
+  // omahaAcesReraiseWhenCommitted (a final call of aces facing a 3-bet or more becomes the pot-size re-raise where
+  // that re-raise commits the stack). Both arms carry production's live set; a adds the option.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_aces_reraise_when_committed`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaAcesReraiseWhenCommitted: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
+  })),
+  // 2026-11-29 PLO-OWNER lead-11 lane aces-folds (default OFF, PLO4/PLO5 cash only): omahaAcesFoldReraisesWhenCommitted
+  // (a heads-up fold of aces facing a 3-bet or more becomes the pot-size re-raise where it commits the stack).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_aces_fold_reraises_when_committed`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261118, omahaAcesFoldReraisesWhenCommitted: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261118 },
   })),
   // 2026-11-20 EMERG lane PREFLOP-2 (default OFF, PLO4/PLO5 cash only): omahaReraiseRangeIsMeasured (a final call
   // of kings facing a 3-bet in position becomes the pot-size 4-bet, the one cell of the measured re-raise range);
@@ -7533,7 +8318,8 @@ export const UNMEASURABLE_MATCHUPS: readonly UnmeasurableMatchup[] = Object.free
       'history, so both arms see an absent HUD packet and play the same hands. Measured instead on the learning ' +
       'bench with SPARRING_HUD=1 and seeded priors (CRITERIA-HUD-B4-V3-SIXMAX-PREFLOP, V303 PASS); in this league ' +
       '0 of 0 pairs were dealt for it (not run: no seat has a lifetime history). The option is DEFAULT OFF ' +
-      '(read as === true). What would change this: a league that seeds each opponent with a lifetime history.',
+      '(read as === true). Measured 2026-11-27 by running this refused matchup through runMatchup (seed ' +
+      '20261127, 300 pairs): 0 of 300 pairs diverged. What would change this: a league that seeds each opponent with a lifetime history.',
   })),
   // 2026-11-15 (PLO Strategy, owner 12:16): horseActionTimeIsPublicOnly,
   // default off. Refused, not dealt: this league has no clock.
@@ -7664,6 +8450,25 @@ export const UNMEASURABLE_MATCHUPS: readonly UnmeasurableMatchup[] = Object.free
       "and each seat's judged VPIP; until it is built, HorseVpipFloorLimpOnlyTenHandWindow.test.ts " +
       'and the sitting evaluation of HorseVpipFloorLimpOnly.test-support.ts (audit archive ' +
       'repairs/TENHAND) are the evidence.',
+  })),
+  // 2026-11-27 (lead-8 lane preflop): vpipFloorLimpFoldsToARaise, default off. Refused, not dealt:
+  // this league seats no VPIP-floor table, so no floor limp is ever made or remembered.
+  ...(['nlh', 'plo4', 'plo5', 'plo6'] as const).map((variant) => ({
+    name: `${variant}_vpip_floor_limp_folds_to_a_raise`,
+    variant,
+    a: { vpipFloorLimpOnly: true, vpipFloorLimpFoldsToARaise: true },
+    b: { vpipFloorLimpOnly: true },
+    reason:
+      'Unanswerable by this league: the option acts only on a Horse whose own accepted limp of the hand was ' +
+      "the VPIP floor's (gs.ownVpipFloorLimpThisHand, remembered by the table engine from the mark the " +
+      'limp-only step sets), and playHand builds its decision state with no vpipFloor, vpipWindowHands, ' +
+      'ownVpip or ownVpipFloorLimpThisHand, so the two arms play identical poker. The option is DEFAULT OFF ' +
+      '(read as === true). Measured 2026-11-27 by running this refused matchup through runMatchup (seed ' +
+      '20261127, 300 pairs): 0 of 300 pairs diverged. ' +
+      "What would change this: a league table that carries a VPIP floor, each seat's " +
+      'judged VPIP and the per-hand memory of a floor limp; until it is built, ' +
+      'aVpipFloorLimpFoldsToARaise.law.test.ts (real replayed nodes) and the floored mirror recorded in ' +
+      'docs/horse-option-authority.d/vpipFloorLimpFoldsToARaise.md are the evidence.',
   })),
   // 2026-11-15 (Hold'em Strategy lane): the long shown river memory. Refused, not
   // dealt: the evidence it reads does not exist in a league hand.
@@ -8761,12 +9566,25 @@ async function claimProducedRows(job: string, date: string): Promise<boolean | n
 export async function claimNightlyJob(job: string, date: string): Promise<boolean> {
   const me = process.env.HOSTNAME ?? 'engine';
   try {
-    const { error } = await supabase
+    // THE CLAIM ASKS, IT DOES NOT COLLIDE (2026-11-26). A plain INSERT made
+    // every losing claim a Postgres unique_violation: five ERROR lines and five
+    // PostgREST 409s on horse_job_runs_pkey in the 24 hours to 2026-11-26
+    // 21:45 UTC, each one the designed "somebody owns it" answer. ON CONFLICT
+    // DO NOTHING keeps the primary key as the lock (exactly one INSERT wins)
+    // and reports the loss as zero returned rows instead of an error.
+    const { data: claimed, error } = await supabase
       .from('horse_job_runs')
-      .insert({ job, run_date: date, claimed_by: me });
-    if (!error) return true;
-    const code = (error as { code?: string }).code;
-    if (code !== '23505') throw new Error(error.message);
+      .upsert(
+        { job, run_date: date, claimed_by: me },
+        { onConflict: 'job,run_date', ignoreDuplicates: true }
+      )
+      .select('job');
+    if (error) {
+      const code = (error as { code?: string }).code;
+      if (code !== '23505') throw new Error(error.message);
+    } else if ((claimed?.length ?? 0) > 0) {
+      return true;
+    }
 
     // Somebody owns it. Is that owner alive?
     const { data: existing, error: readErr } = await supabase

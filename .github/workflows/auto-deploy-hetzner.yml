@@ -195,7 +195,7 @@ jobs:
           git merge-base --is-ancestor "$RESOLVED_SHA" "$MAIN_SHA" \
             || { echo "::error::target is not contained in protected main $MAIN_SHA"; exit 1; }
           LATEST_REQUIRED="$(git log "$MAIN_SHA" -1 --format=%H -- \
-            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**')"
+            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**')"
           [[ "$LATEST_REQUIRED" =~ ^[0-9a-f]{40}$ ]] \
             || { echo '::error::latest engine component SHA is unreadable'; exit 1; }
           # Protected-main containment is mandatory. A newer merge alone cannot
@@ -387,7 +387,14 @@ jobs:
           E2E_CLUB_ID: a41434bb-8d0c-400a-8f0d-e8b3d65afed4
           CUTOVER_SPECTATOR_TARGET: ${{ needs.preflight.outputs.target_sha }}
         run: |
-          npx playwright test tests/e2e/production-live-table-realtime.spec.ts --grep 'an authenticated spectator spans' --project=webkit-live-table-realtime --workers=1 --retries=0 --reporter=line
+          set +e
+          npx playwright test tests/e2e/production-live-table-realtime.spec.ts --grep 'an authenticated spectator spans' --project=webkit-live-table-realtime --workers=1 --retries=0 --reporter=line 2>&1 | tee "$RUNNER_TEMP/cutover-spectator-observe.log"
+          pw_rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$pw_rc" -ne 0 ] && [ ! -f cutover-spectator.json ] && [ ! -f cutover-spectator-not-observed.json ]; then
+            node scripts/ci/correlate-cutover-spectator.mjs --record-setup-failure "$RUNNER_TEMP/cutover-spectator-observe.log" || true
+          fi
+          exit "$pw_rc"
       - name: Retire and verify only this fixture
         id: retired
         if: always() && steps.account.outcome != 'skipped'
@@ -429,9 +436,12 @@ jobs:
             # Exit 3 is the named third outcome. It is never a sealed artifact.
             mv correlated.json spectator-not-observed.json
             reason="$(jq -er .reason spectator-not-observed.json)"
+            outcome_kind="$(jq -r '.outcome // "not-observed-late"' spectator-not-observed.json)"
+            label="NOT OBSERVED (late)"
+            if [ "$outcome_kind" = "not-observed-setup" ]; then label="NOT OBSERVED (setup)"; fi
             echo "outcome=not-observed" >> "$GITHUB_OUTPUT"
-            echo "::warning::NOT OBSERVED (late): $reason. Spectator continuity for this release is unverified."
-            printf '\nNOT OBSERVED (late): %s\nSpectator continuity for this release is unverified. No sealed-spectator artifact exists.\n' "$reason" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::${label}: $reason. Spectator continuity for this release is unverified."
+            printf '\n%s: %s\nSpectator continuity for this release is unverified. No sealed-spectator artifact exists.\n' "$label" "$reason" >> "$GITHUB_STEP_SUMMARY"
           else
             rm -f correlated.json
             exit "$code"
@@ -515,7 +525,8 @@ jobs:
       exit_error: ${{ steps.exit_path.outputs.error || '' }}
       superseded_by: ${{ steps.release.outputs.superseded_by || '' }}
       verified: ${{ steps.verify.outputs.verified || 'false' }}
-      shipped: ${{ (steps.release.outputs.result == 'sealed' || steps.release.outputs.result == 'already-released') && steps.verify.outputs.verified == 'true' }}
+      canary_passed: ${{ steps.canary.outputs.passed || '' }}
+      shipped: ${{ (steps.release.outputs.result == 'sealed' || steps.release.outputs.result == 'already-released') && steps.verify.outputs.verified == 'true' && steps.canary.outputs.passed != 'false' }}
     env:
       HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
       SSH_USER: root
@@ -587,7 +598,7 @@ jobs:
           git merge-base --is-ancestor "$CONTROL_SHA" "$MAIN_SHA" \
             || { echo '::error::workflow control commit left protected-main history'; exit 1; }
           LATEST_REQUIRED="$(git log "$MAIN_SHA" -1 --format=%H -- \
-            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**')"
+            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**')"
           [[ "$LATEST_REQUIRED" =~ ^[0-9a-f]{40}$ ]] \
             || { echo '::error::latest engine component SHA is unreadable'; exit 1; }
           # Protected-main containment is mandatory. A newer merge alone cannot
@@ -695,7 +706,7 @@ jobs:
             git -C "$REPO_DIR" merge-base --is-ancestor "$commit" "$MAIN_SHA"
           done
           LATEST_REQUIRED="$(git -C "$REPO_DIR" log "$MAIN_SHA" -1 --format=%H -- \
-            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**')"
+            'server/**' ':(exclude)server/**/*.test.ts' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**')"
           [[ "$LATEST_REQUIRED" =~ ^[0-9a-f]{40}$ ]] \
             || { echo '::error::latest engine component SHA is unreadable'; exit 1; }
           # Protected-main containment is mandatory. A newer merge alone cannot
@@ -866,6 +877,222 @@ jobs:
               echo "superseded_by=$PREPARE_SUPERSEDED" >> "$GITHUB_OUTPUT"
             fi
           fi
+
+      - name: Read-only host posture and image pre-flight
+        id: host_posture
+        if: steps.prepare.outputs.superseded_by == ''
+        env:
+          PREPARED_IMAGE: ${{ needs.preflight.outputs.image_id }}
+          ROLLBACK_IMAGE: ${{ needs.preflight.outputs.rollback_image_id }}
+        run: |
+          set -euo pipefail
+          POSTURE_REMAINING=$((RELEASE_DISPATCH_DEADLINE_EPOCH - $(date +%s)))
+          [ "$POSTURE_REMAINING" -gt 5 ] \
+            || { echo '::error::host posture pre-flight exhausted the absolute deploy budget'; exit 70; }
+          POSTURE_TIMEOUT=$((POSTURE_REMAINING - 5))
+          [ "$POSTURE_TIMEOUT" -le 60 ] || POSTURE_TIMEOUT=60
+          POSTURE_SCRIPT_B64="$(base64 -w 0 scripts/release/check-host-posture.sh)"
+          [[ "$POSTURE_SCRIPT_B64" =~ ^[A-Za-z0-9+/]*={0,2}$ ]]
+          POSTURE_OUT="$RUNNER_TEMP/host-posture-$RUN_KEY.json"
+          set +e
+          timeout --signal=TERM --kill-after=5s "${POSTURE_TIMEOUT}s" \
+            "$HSSH" "TARGET_SHA='$SHA' RUN_KEY='$RUN_KEY' PREPARED_IMAGE='$PREPARED_IMAGE' ROLLBACK_IMAGE='$ROLLBACK_IMAGE' POSTURE_SCRIPT_B64='$POSTURE_SCRIPT_B64' bash -se" <<'REMOTE' > "$POSTURE_OUT"
+          set -euo pipefail
+          STAGE="/var/lib/club-arena/control-staging/$RUN_KEY"
+          CANDIDATE_IMG="$PREPARED_IMAGE"
+          ROLLBACK_IMG="$ROLLBACK_IMAGE"
+          if [ -r "$STAGE/prepared-image" ]; then
+            CANDIDATE_IMG="$(sed -n '3p' "$STAGE/prepared-image" || echo "$PREPARED_IMAGE")"
+            ROLLBACK_IMG="$(sed -n '4p' "$STAGE/prepared-image" || echo "$ROLLBACK_IMAGE")"
+          fi
+          DESIRED_SHA="$(/usr/local/lib/club-arena/engine-control/engine-release-seal.py get desired-sha 2>/dev/null || true)"
+          DESIRED_IMAGE="$(/usr/local/lib/club-arena/engine-control/engine-release-seal.py get desired-image-id 2>/dev/null || true)"
+          RUNNING_IMAGE="$(docker container inspect -f '{{if .State.Running}}{{.Image}}{{end}}' club-arena-engine 2>/dev/null || true)"
+          REQ_IMG_ARGS=()
+          if [[ "$CANDIDATE_IMG" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            REQ_IMG_ARGS+=(--require-image "$CANDIDATE_IMG")
+          fi
+          if [[ "$ROLLBACK_IMG" =~ ^sha256:[0-9a-f]{64}$ ]] \
+            && ! { [ "$DESIRED_SHA" = "$TARGET_SHA" ] && [ "$DESIRED_IMAGE" = "$CANDIDATE_IMG" ] && [ "$RUNNING_IMAGE" = "$CANDIDATE_IMG" ]; }; then
+            REQ_IMG_ARGS+=(--require-image "$ROLLBACK_IMG")
+          fi
+          exec bash <(printf '%s' "$POSTURE_SCRIPT_B64" | base64 -d) \
+            --local --min-free-gib 15 --max-inode-pct 85 --warn-inode-pct 70 \
+            --max-clock-skew-ms 250 --docker-log-rotation warn "${REQ_IMG_ARGS[@]}"
+          REMOTE
+          POSTURE_RC=$?
+          set -e
+          cat "$POSTURE_OUT" || true
+          if [ -s "$POSTURE_OUT" ] && jq -e 'type == "object"' "$POSTURE_OUT" >/dev/null 2>&1; then
+            while IFS= read -r w; do
+              [ -n "$w" ] && echo "::warning title=Host Posture Warning::$w"
+            done < <(jq -r '.warnings[]? // empty' "$POSTURE_OUT")
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo '### Pre-Flight Host Posture Check (Read-Only)'
+                echo ''
+                jq -r '
+                  "- **Verdict:** `" + (if .ok then "PASS" else "FAIL (exit " + (.exitCode|tostring) + ")" end) + "`",
+                  "- **Disk free:** `" + ((.checks.disk.freeGiB // "unknown")|tostring) + " GiB` (min `>= 15 GiB`)",
+                  "- **Inodes used:** `" + ((.checks.inode.inodeUsedPct // "unknown")|tostring) + "%` (warn `>= 70%`, fail `>= 85%`)",
+                  "- **Clock skew:** `" + ((.checks.clockSkew.skewMs // "unknown")|tostring) + " ms` (max `< 250 ms`, synced `" + ((.checks.clockSkew.synchronized // "unknown")|tostring) + "`)",
+                  "- **Swap used:** `" + ((.checks.swap.swapUsedPct // "unknown")|tostring) + "%` (max `< 50%`)",
+                  "- **Docker log rotation:** `" + (if .checks.dockerLogRotation.warning then "WARN (container --log-opt)" elif .checks.dockerLogRotation.ok then "OK" else "FAIL" end) + "`",
+                  "- **Required images present:** `" + (((.checks.requiredImages.present // [])|length)|tostring) + "/" + (((.checks.requiredImages.requested // [])|length)|tostring) + "`",
+                  (if ((.warnings // [])|length) > 0 then "- **Warnings:** " + ((.warnings // [])|join("; ")) else empty end),
+                  (if ((.failures // [])|length) > 0 then "- **Failures:** " + ((.failures // [])|join("; ")) else empty end)
+                ' "$POSTURE_OUT"
+                echo ''
+              } >> "$GITHUB_STEP_SUMMARY" || true
+            fi
+          else
+            echo '::error title=Host Posture Unreadable::check-host-posture.sh returned no readable JSON (fail-closed).'
+            exit 3
+          fi
+          if [ "$POSTURE_RC" -ne 0 ] || ! jq -e '.ok == true' "$POSTURE_OUT" >/dev/null 2>&1; then
+            echo "::error title=Host Posture Pre-Flight Refused::Host posture check failed closed (exit $POSTURE_RC); refusing cutover before freeze notice."
+            exit "$([ "$POSTURE_RC" -ne 0 ] && echo "$POSTURE_RC" || echo 1)"
+          fi
+
+      - name: Pre-freeze offline container boot smoke on ca-engine
+        id: offline_boot_smoke
+        if: steps.prepare.outputs.superseded_by == ''
+        env:
+          PREPARED_IMAGE: ${{ needs.preflight.outputs.image_id }}
+        run: |
+          set -euo pipefail
+          SMOKE_REMAINING=$((RELEASE_DISPATCH_DEADLINE_EPOCH - $(date +%s)))
+          [ "$SMOKE_REMAINING" -gt 5 ] \
+            || { echo '::error::offline container boot smoke exhausted the absolute deploy budget'; exit 70; }
+          SMOKE_TIMEOUT=$((SMOKE_REMAINING - 5))
+          [ "$SMOKE_TIMEOUT" -le 45 ] || SMOKE_TIMEOUT=45
+          read -r -d '' SMOKE_JS <<'NODE' || true
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const cp = require('node:child_process');
+          const { createRequire } = require('node:module');
+          const appDir = process.env.SMOKE_APP_DIR || '/app';
+          const pkgPath = path.join(appDir, 'package.json');
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+            throw new Error('package.json did not parse as a JSON object');
+          }
+          const entry = path.join(appDir, 'dist', 'index.js');
+          const st = fs.statSync(entry);
+          if (!st.isFile() || st.size <= 0) {
+            throw new Error('compiled dist/index.js missing or empty');
+          }
+          cp.execFileSync(process.execPath, ['--check', entry], { stdio: 'pipe' });
+          const req = createRequire(pkgPath);
+          const candidates = [
+            path.join(appDir, 'native', 'build', 'public_hist215_wtl.node'),
+            path.join(appDir, 'native', 'legacy-census', 'legacy-census.node'),
+          ];
+          const addonsLoaded = [];
+          for (const addon of candidates) {
+            if (!fs.existsSync(addon)) {
+              throw new Error(`required native addon missing: ${addon}`);
+            }
+            const loaded = req(addon);
+            if (!loaded || typeof loaded !== 'object') {
+              throw new Error(`native addon returned invalid exports: ${addon}`);
+            }
+            addonsLoaded.push(path.basename(addon));
+          }
+          console.log(JSON.stringify({
+            ok: true,
+            node: process.version,
+            platform: process.platform,
+            arch: process.arch,
+            abi: process.versions.modules,
+            entrypoint: entry,
+            entrypointBytes: st.size,
+            addonsLoaded,
+          }));
+          NODE
+          SMOKE_JS_B64="$(printf '%s' "$SMOKE_JS" | base64 -w 0)"
+          [[ "$SMOKE_JS_B64" =~ ^[A-Za-z0-9+/]*={0,2}$ ]]
+          SMOKE_OUT="$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.json"
+          SMOKE_ERR="$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.err"
+          set +e
+          timeout --signal=TERM --kill-after=5s "${SMOKE_TIMEOUT}s" \
+            "$HSSH" "RUN_KEY='$RUN_KEY' PREPARED_IMAGE='$PREPARED_IMAGE' SMOKE_JS_B64='$SMOKE_JS_B64' bash -se" <<'REMOTE' > "$SMOKE_OUT" 2> "$SMOKE_ERR"
+          set -euo pipefail
+          [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]] \
+            || { echo 'offline boot smoke missing valid run key' >&2; exit 1; }
+          STAGE="/var/lib/club-arena/control-staging/$RUN_KEY"
+          PREPARED_IMAGE_REF="$PREPARED_IMAGE"
+          if [ -r "$STAGE/prepared-image" ]; then
+            PREPARED_IMAGE_REF="$(sed -n '3p' "$STAGE/prepared-image" || echo "$PREPARED_IMAGE")"
+          fi
+          [[ "$PREPARED_IMAGE_REF" =~ ^sha256:[0-9a-f]{64}$ ]] \
+            || { echo 'offline boot smoke missing immutable prepared image digest' >&2; exit 1; }
+          SMOKE_CODE="$(printf '%s' "$SMOKE_JS_B64" | base64 -d)"
+          trap 'docker rm -f "club-arena-boot-smoke-$RUN_KEY" >/dev/null 2>&1 || true' EXIT
+          trap 'exit 143' HUP TERM
+          timeout --signal=TERM --kill-after=5s 30s \
+            docker run --rm --name "club-arena-boot-smoke-$RUN_KEY" --network=none --read-only --memory=512m --pids-limit=128 \
+            -e NODE_OPTIONS=--max-old-space-size=256 \
+            -e UV_THREADPOOL_SIZE=2 \
+            --entrypoint node "$PREPARED_IMAGE_REF" -e "$SMOKE_CODE"
+          REMOTE
+          SMOKE_RC=$?
+          set -e
+          cat "$SMOKE_OUT" || true
+          [ ! -s "$SMOKE_ERR" ] || cat "$SMOKE_ERR" >&2
+          SMOKE_OK=false
+          if [ "$SMOKE_RC" -eq 0 ] && [ -s "$SMOKE_OUT" ] && jq -e '.ok == true' "$SMOKE_OUT" >/dev/null 2>&1; then
+            SMOKE_OK=true
+          fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo '### Pre-Freeze Offline Container Boot Smoke (Read-Only)'
+              echo ''
+              if [ "$SMOKE_OK" = true ]; then
+                jq -r '
+                  "- **Verdict:** `PASS`",
+                  "- **Runtime:** `" + (.node // "unknown") + "` (`" + (.platform // "?") + "/" + (.arch // "?") + "`, ABI `" + ((.abi // "?")|tostring) + "`)",
+                  "- **Entrypoint:** `" + (.entrypoint // "unknown") + "` (`" + ((.entrypointBytes // 0)|tostring) + "` bytes, `--check` OK)",
+                  "- **Native addons loaded:** `" + (if ((.addonsLoaded // [])|length) > 0 then (.addonsLoaded | join(", ")) else "none present" end) + "`"
+                ' "$SMOKE_OUT"
+              else
+                echo "- **Verdict:** \`FAIL (exit ${SMOKE_RC})\`"
+                echo '- **Action:** Refused before activation floor / maintenance announcement.'
+              fi
+              echo ''
+            } >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          if [ "$SMOKE_OK" != true ]; then
+            echo "::error title=Offline Container Boot Smoke Refused::Staged image failed read-only offline boot smoke on ca-engine (exit $SMOKE_RC); refusing cutover before freeze notice."
+            exit "$([ "$SMOKE_RC" -ne 0 ] && echo "$SMOKE_RC" || echo 1)"
+          fi
+
+      - name: Capture pre-cutover /health baseline snapshot
+        id: pre_cutover_health
+        if: steps.prepare.outputs.superseded_by == ''
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          PRE_FILE="$RUNNER_TEMP/pre-cutover-health-$RUN_KEY.json"
+          if curl -fsS --max-time 15 -H 'Cache-Control: no-cache, no-store' \
+              "$ENGINE_URL/health?nocache=$(date +%s%N)" -o "$PRE_FILE" \
+            && jq -e 'type == "object"' "$PRE_FILE" >/dev/null 2>&1; then
+            echo 'captured=true' >> "$GITHUB_OUTPUT"
+            echo "Captured pre-cutover /health baseline snapshot ($PRE_FILE)."
+          else
+            rm -f -- "$PRE_FILE"
+            echo '::warning title=Pre-Cutover Snapshot Unreadable::Could not capture pre-cutover /health baseline snapshot; post-cutover diff will fail-safe as unreadable.'
+          fi
+
+      - name: Retain pre-cutover /health baseline snapshot
+        if: steps.pre_cutover_health.outputs.captured == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-cutover-health-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pre-cutover-health-${{ github.run_id }}-${{ github.run_attempt }}.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Wait for the immutable activation floor before creating any intake
         id: floor
@@ -1146,6 +1373,141 @@ jobs:
           [ "$PUBLIC_INSTANCE" = "$LOCAL_INSTANCE" ]
           echo 'verified=true' >> "$GITHUB_OUTPUT"
 
+      - name: Deterministic post-swap live canary check and rollback guard
+        id: canary
+        if: steps.release.outputs.result == 'sealed' && steps.verify.outputs.verified == 'true'
+        env:
+          ROLLBACK_IMAGE: ${{ needs.preflight.outputs.rollback_image_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          CANARY_REMAINING=$((RELEASE_RECEIPT_DEADLINE_EPOCH - $(date +%s) - 90))
+          CANARY_DURATION=120
+          if [ "$CANARY_REMAINING" -lt "$CANARY_DURATION" ]; then
+            CANARY_DURATION="$CANARY_REMAINING"
+          fi
+          [ "$CANARY_DURATION" -ge 15 ] || CANARY_DURATION=15
+          CANARY_JSON="$RUNNER_TEMP/canary-$RUN_KEY.json"
+          CANARY_MD="$RUNNER_TEMP/canary-$RUN_KEY.md"
+          set +e
+          python3 -B scripts/release/post-swap-canary.py \
+            --url "$ENGINE_URL/health" \
+            --expected-sha "$SHA" \
+            --duration-seconds "$CANARY_DURATION" \
+            --interval-seconds 15 \
+            --json-out "$CANARY_JSON" \
+            --markdown-out "$CANARY_MD"
+          CANARY_RC=$?
+          set -e
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -r "$CANARY_MD" ]; then
+            cat "$CANARY_MD" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          if [ "$CANARY_RC" -eq 0 ]; then
+            echo 'passed=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo 'passed=false' >> "$GITHUB_OUTPUT"
+          if [ "$CANARY_RC" -eq 3 ]; then
+            echo '::error title=Post-Swap Canary Unreadable::/health was unreadable during the post-swap canary window; failing closed without blind rollback.'
+            exit 1
+          fi
+          BREACH_SUMMARY="$(jq -r '(.breaches // ["hard SLO breach"]) | join("; ")' "$CANARY_JSON" 2>/dev/null || echo 'hard SLO breach')"
+          echo "::error title=Post-Swap Canary Hard SLO Breach::$BREACH_SUMMARY — triggering deterministic rollback."
+          RB_RUN_KEY="${GITHUB_RUN_ID}-$((GITHUB_RUN_ATTEMPT + 1000))"
+          RB_REASON="$(printf 'post-swap canary SLO breach: %s' "$BREACH_SUMMARY" | tr -cd '[:print:]' | cut -c1-128)"
+          RB_REASON_B64="$(printf '%s' "$RB_REASON" | base64 -w 0)"
+          RB_ACTOR_B64="$(printf '%s' "$RUN_ACTOR" | base64 -w 0)"
+          RB_NOT_AFTER="$(( $(date +%s) + 14400 ))"
+          RB_REMAINING=$((RELEASE_REMOTE_CLEANUP_DEADLINE_EPOCH - $(date +%s) - 10))
+          [ "$RB_REMAINING" -gt 15 ] || { echo '::error::insufficient budget for deterministic canary rollback handoff'; exit 1; }
+          [ "$RB_REMAINING" -le 90 ] || RB_REMAINING=90
+          timeout --signal=TERM --kill-after=5s "${RB_REMAINING}s" \
+            "$HSSH" "TARGET_SHA='$SHA' CONTROL_SHA='$CONTROL_SHA' RUN_KEY='$RUN_KEY' RB_RUN_KEY='$RB_RUN_KEY' RB_ACTOR_B64='$RB_ACTOR_B64' RB_REASON_B64='$RB_REASON_B64' RB_NOT_AFTER='$RB_NOT_AFTER' ROLLBACK_IMAGE='$ROLLBACK_IMAGE' REPO_DIR='$REPO_DIR' bash -se" <<'REMOTE'
+          set -euo pipefail
+          CONTROL=/usr/local/lib/club-arena/engine-control
+          STAGE="/var/lib/club-arena/control-staging/$RUN_KEY"
+          CURRENT_SHA="$($CONTROL/engine-release-seal.py get desired-sha)"
+          if [ "$CURRENT_SHA" != "$TARGET_SHA" ]; then
+            echo "Desired release already moved to $CURRENT_SHA (expected $TARGET_SHA); skipping rollback handoff." >&2
+            exit 1
+          fi
+          EFFECTIVE_ROLLBACK_IMAGE="$ROLLBACK_IMAGE"
+          if [ -r "$STAGE/prepared-image" ]; then
+            EFFECTIVE_ROLLBACK_IMAGE="$(sed -n '4p' "$STAGE/prepared-image" || echo "$ROLLBACK_IMAGE")"
+          fi
+          [[ "$EFFECTIVE_ROLLBACK_IMAGE" =~ ^sha256:[0-9a-f]{64}$ ]]
+          ROLLBACK_SHA="$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$EFFECTIVE_ROLLBACK_IMAGE")"
+          [[ "$ROLLBACK_SHA" =~ ^[0-9a-f]{40}$ ]] && [ "$ROLLBACK_SHA" != "$TARGET_SHA" ]
+          RB_ACTOR="$(printf '%s' "$RB_ACTOR_B64" | base64 -d)"
+          RB_STAGE="/var/lib/club-arena/control-staging/$RB_RUN_KEY"
+          [[ "$RB_STAGE" =~ ^/var/lib/club-arena/control-staging/[1-9][0-9]*-[1-9][0-9]*$ ]]
+          trap 'if [ -n "${RB_STAGE:-}" ] && ! systemctl is-enabled "club-arena-engine-intake-v1@$RB_RUN_KEY.service" >/dev/null 2>&1; then rm -rf -- "$RB_STAGE"; fi' EXIT
+          rm -rf -- "$RB_STAGE"
+          install -d -m 0700 /var/lib/club-arena /var/lib/club-arena/control-staging "$RB_STAGE"
+          GIT_NO_REPLACE_OBJECTS=1 git -c tar.umask=0022 -C "$REPO_DIR" archive "$CONTROL_SHA" server/scripts \
+            | tar --no-same-owner -xf - -C "$RB_STAGE"
+          chmod 0755 "$RB_STAGE/server/scripts/"*.sh
+          "$RB_STAGE/server/scripts/install-engine-drill.sh" \
+            --mode rollback --canary-recovery --target-sha "$ROLLBACK_SHA" --control-sha "$CONTROL_SHA" \
+            --run-id "$RB_RUN_KEY" --actor "$RB_ACTOR" --reason-b64 "$RB_REASON_B64" \
+            --not-after-epoch "$RB_NOT_AFTER"
+          echo "DETERMINISTIC CANARY ROLLBACK HANDED TO SEALED INTAKE: target $ROLLBACK_SHA (run $RB_RUN_KEY, canary-recovery=immediate)."
+          for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            ! systemctl is-enabled "club-arena-engine-intake-v1@$RB_RUN_KEY.service" >/dev/null 2>&1 && break
+            sleep 1
+          done
+          REMOTE
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            echo "- **Automatic Rollback:** Handed deterministic rollback to sealed intake (\`install-engine-drill.sh --mode rollback --canary-recovery\`, run \`$RB_RUN_KEY\`) after canary hard SLO breach." >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          exit 1
+
+      - name: Run pre/post cutover /health baseline diff
+        id: baseline_diff
+        if: steps.release.outputs.result == 'sealed' && steps.verify.outputs.verified == 'true' && steps.canary.outputs.passed == 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          PRE_FILE="$RUNNER_TEMP/pre-cutover-health-$RUN_KEY.json"
+          POST_FILE="$RUNNER_TEMP/post-cutover-health-$RUN_KEY.json"
+          DIFF_JSON="$RUNNER_TEMP/baseline-diff-$RUN_KEY.json"
+          DIFF_MD="$RUNNER_TEMP/baseline-diff-$RUN_KEY.md"
+          curl -fsS --max-time 15 -H 'Cache-Control: no-cache, no-store' \
+            "$ENGINE_URL/health?nocache=$(date +%s%N)" -o "$POST_FILE" || : > "$POST_FILE"
+          set +e
+          WARMUP_ARGS=()
+          if python3 -B scripts/release/post-cutover-baseline-diff.py --help 2>/dev/null | grep -q -- '--warmup-mode'; then
+            WARMUP_ARGS+=(--warmup-mode)
+          fi
+          python3 -B scripts/release/post-cutover-baseline-diff.py \
+            --pre "$PRE_FILE" --post "$POST_FILE" \
+            --json-out "$DIFF_JSON" --markdown-out "$DIFF_MD" \
+            "${WARMUP_ARGS[@]}"
+          DIFF_RC=$?
+          set -e
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -r "$DIFF_MD" ]; then
+            cat "$DIFF_MD" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          case "$DIFF_RC" in
+            0) echo "Post-cutover baseline diff: HEALTHY." ;;
+            2) echo "::warning title=Post-Cutover Baseline Regression Warning::Relative telemetry regression detected (non-fatal exit 2); see job summary." ;;
+            1) echo "::error title=Post-Cutover Hard SLO Breach::Hard SLO breach detected in post-cutover baseline diff (exit 1); see job summary." ;;
+            3) echo "::warning title=Post-Cutover Baseline Diff Unreadable::Pre or post /health snapshot unreadable (fail-safe exit 3); see job summary." ;;
+            *) echo "::warning title=Post-Cutover Baseline Diff Unexpected Exit::Unexpected exit code $DIFF_RC." ;;
+          esac
+
+      - name: Retain cutover baseline diff artifact
+        if: steps.baseline_diff.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: cutover-baseline-diff-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/baseline-diff-${{ github.run_id }}-${{ github.run_attempt }}.json
+            ${{ runner.temp }}/baseline-diff-${{ github.run_id }}-${{ github.run_attempt }}.md
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Read original sealed runtime for the post-deploy gameplay observer
         id: gameplay_receipt
         if: steps.release.outputs.result == 'sealed' && steps.verify.outputs.verified == 'true'
@@ -1155,6 +1517,92 @@ jobs:
           [[ "$RUN_KEY" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]
           receipt="$(timeout 8s "$HSSH" "cat /var/lib/club-arena/engine-release-results/$RUN_KEY.json" | jq -ce --arg run "$RUN_KEY" --arg sha "$SHA" 'select(.runId==$run and .sha==$sha and .result=="sealed") | {runId,sha,result,instanceId,startedAt,completionRuntime:{instanceId:.completionRuntime.instanceId}}')"
           echo "receipt=$receipt" >> "$GITHUB_OUTPUT"
+
+      - name: Surface freeze-drain histogram in job summary
+        id: freeze_drain_summary
+        if: always() && steps.release.outcome != 'skipped'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
+          HIST_LINE=''
+          LOG_FILE="${RUNNER_TEMP:-}/engine-release-${RUN_KEY:-}.log"
+          if [ -r "$LOG_FILE" ]; then
+            HIST_LINE="$(grep '\[engine-release-transaction\] freezeDrainHistogram: ' "$LOG_FILE" 2>/dev/null | tail -1 || true)"
+          fi
+          if [ -z "$HIST_LINE" ] && [ -n "${HSSH:-}" ] && [ -x "$HSSH" ] && [[ "${RUN_KEY:-}" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]; then
+            HIST_LINE="$(timeout --signal=TERM --kill-after=2s 10s "$HSSH" "journalctl -u 'club-arena-engine-release-v1@$RUN_KEY.service' --no-pager -o cat -n 400 2>/dev/null | grep '\\[engine-release-transaction\\] freezeDrainHistogram: ' | tail -1 || true" 2>/dev/null || true)"
+          fi
+          [ -n "$HIST_LINE" ] || exit 0
+          SUMMARY_LINE="$(python3 -B - "$HIST_LINE" <<'PY' 2>/dev/null || true
+          import json, sys
+          raw = sys.argv[1].strip()
+          marker = "freezeDrainHistogram: "
+          idx = raw.find(marker)
+          if idx < 0:
+              raise SystemExit(0)
+          try:
+              data = json.loads(raw[idx + len(marker):])
+          except Exception:
+              raise SystemExit(0)
+          if not isinstance(data, dict):
+              raise SystemExit(0)
+          top = data.get("topSlowest") if isinstance(data.get("topSlowest"), list) else []
+          top_durs = sorted(
+              int(r["drainSeconds"]) for r in top
+              if isinstance(r, dict) and isinstance(r.get("drainSeconds"), (int, float)) and not isinstance(r.get("drainSeconds"), bool)
+          )
+          def pick_num(key, fallback):
+              v = data.get(key)
+              if isinstance(v, (int, float)) and not isinstance(v, bool):
+                  return int(v)
+              return fallback
+          def pct(arr, p):
+              if not arr:
+                  return 0
+              return arr[max(0, min(len(arr) - 1, (len(arr) * p + 99) // 100 - 1))]
+          samples = pick_num("totalTablesTracked", len(top_durs))
+          p50 = pick_num("p50DrainSeconds", pct(top_durs, 50))
+          p95 = pick_num("p95DrainSeconds", pct(top_durs, 95))
+          max_s = pick_num("maxDrainSeconds", top_durs[-1] if top_durs else pick_num("totalDrainSeconds", 0))
+          blockers = pick_num("remainingBlockers", sum(1 for r in top if isinstance(r, dict) and r.get("drained") is False))
+          suffix = " (timed out)" if data.get("timedOut") is True else ""
+          print(f"- **Freeze-Drain Histogram:** p50=`{p50}s`, p95=`{p95}s`, max=`{max_s}s`, samples=`{samples}`, remaining blockers=`{blockers}`{suffix}")
+          PY
+          )"
+          if [ -n "$SUMMARY_LINE" ]; then
+            printf '\n%s\n' "$SUMMARY_LINE" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+
+      - name: Surface audit receipt backup checksum in job summary
+        id: audit_backup_summary
+        if: always() && steps.release.outcome != 'skipped'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
+          BACKUP_LINE=''
+          LOG_FILE="${RUNNER_TEMP:-}/engine-release-${RUN_KEY:-}.log"
+          if [ -r "$LOG_FILE" ]; then
+            BACKUP_LINE="$(grep '\[retain-engine-images\] audit backup: ' "$LOG_FILE" 2>/dev/null | tail -1 || true)"
+          fi
+          if [ -z "$BACKUP_LINE" ] && [ -n "${HSSH:-}" ] && [ -x "$HSSH" ] && [[ "${RUN_KEY:-}" =~ ^[1-9][0-9]*-[1-9][0-9]*$ ]]; then
+            BACKUP_LINE="$(timeout --signal=TERM --kill-after=2s 10s "$HSSH" "journalctl -u 'club-arena-engine-release-v1@$RUN_KEY.service' --no-pager -o cat -n 400 2>/dev/null | grep '\\[retain-engine-images\\] audit backup: ' | tail -1 || true" 2>/dev/null || true)"
+          fi
+          [ -n "$BACKUP_LINE" ] || exit 0
+          SUMMARY_LINE="$(BACKUP_LINE="$BACKUP_LINE" python3 -B - <<'PY' 2>/dev/null || true
+          import os, re
+          line = os.environ.get("BACKUP_LINE", "")
+          m = re.search(r"audit backup:\s*day=(\d{4}-\d{2}-\d{2})\s+audit_sha256=([0-9a-f]{64}|absent)\s+seal_sha256=([0-9a-f]{64}|absent)\s+retained=(\d+)\s+pruned=(\d+)", line)
+          if not m:
+              raise SystemExit(0)
+          day, audit_sha, seal_sha, retained, pruned = m.groups()
+          print(f"- **Audit Receipt Backup:** day=`{day}`, audit_sha256=`{audit_sha}`, seal_sha256=`{seal_sha}`, retained=`{retained}` (pruned `{pruned}`)")
+          PY
+          )"
+          if [ -n "$SUMMARY_LINE" ]; then
+            printf '\n%s\n' "$SUMMARY_LINE" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
 
       - name: Remove exact staging and ephemeral SSH material
         if: always()
@@ -1166,7 +1614,16 @@ jobs:
             rm -rf -- "${SSH_DIR:-$RUNNER_TEMP/club-arena-ssh-$RUN_KEY}" || true
             rm -f -- "${HSSH:-$RUNNER_TEMP/hssh-$RUN_KEY}" \
               "$RUNNER_TEMP/engine-release-$RUN_KEY.log" \
-              "$RUNNER_TEMP/engine-public-health-$RUN_KEY.json" || true
+              "$RUNNER_TEMP/engine-public-health-$RUN_KEY.json" \
+              "$RUNNER_TEMP/host-posture-$RUN_KEY.json" \
+              "$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.json" \
+              "$RUNNER_TEMP/offline-boot-smoke-$RUN_KEY.err" \
+              "$RUNNER_TEMP/pre-cutover-health-$RUN_KEY.json" \
+              "$RUNNER_TEMP/post-cutover-health-$RUN_KEY.json" \
+              "$RUNNER_TEMP/canary-$RUN_KEY.json" \
+              "$RUNNER_TEMP/canary-$RUN_KEY.md" \
+              "$RUNNER_TEMP/baseline-diff-$RUN_KEY.json" \
+              "$RUNNER_TEMP/baseline-diff-$RUN_KEY.md" || true
           }
           # Local credentials are removed even when the remote cleanup cannot
           # start or is killed at its absolute deadline.
@@ -1214,9 +1671,12 @@ jobs:
             ssh=${{ steps.ssh.outcome }}
             stage=${{ steps.stage.outcome }}
             prepare=${{ steps.prepare.outcome }}
+            host_posture=${{ steps.host_posture.outcome }}
+            offline_boot_smoke=${{ steps.offline_boot_smoke.outcome }}
             floor=${{ steps.floor.outcome }}
             release=${{ steps.release.outcome }}
             verify=${{ steps.verify.outcome }}
+            canary=${{ steps.canary.outcome }}
           RELEASE_RESULT: ${{ steps.release.outputs.result || '' }}
           RELEASE_FAILED_STAGE: ${{ steps.release.outputs.failed_stage || '' }}
           VERIFIED: ${{ steps.verify.outputs.verified || 'false' }}
@@ -1303,7 +1763,7 @@ jobs:
           # Prerequisite refusal, skipped/cancelled deployment and sealed-release
           # proof are distinct outcomes. A job that never reached host intake
           # cannot claim the transaction sealed or describe production identity.
-          REASON: ${{ needs['engine-doors'].result != 'success' && format('release refused before host intake; production database prerequisite job ended {0}; {1}', needs['engine-doors'].result, needs['engine-doors'].outputs.refusal || 'the refusal did not name itself') || needs.deploy.outputs.release_result == 'already-released' && needs.deploy.outputs.verified == 'true' && 'production already proved this exact release' || needs.deploy.outputs.release_result == 'sealed' && needs.deploy.outputs.verified == 'true' && 'Hetzner transaction sealed and independently verified' || needs.deploy.outputs.release_result == 'superseded' && format('stood down before cutover; protected main had moved to {0}', needs.deploy.outputs.superseded_by) || needs.deploy.result == 'cancelled' && 'deployment job cancelled before a sealed release was independently proved' || needs.deploy.result == 'skipped' && 'deployment job did not run; no host intake or production identity was proved' || needs.deploy.outputs.release_failure && format('the durable Hetzner release step failed at stage {0}; read its owning state and current production identity before retrying', needs.deploy.outputs.release_failure) || needs.deploy.outputs.release_result == 'not completed' && 'this attempt did not prove a completed durable Hetzner release transaction; read its owning state and current production identity before retrying' || (needs.deploy.outputs.release_result == 'sealed' || needs.deploy.outputs.release_result == 'already-released') && 'the release sealed but production identity could not be independently proved' || 'release outcome unknown; no sealed production identity was established' }}
+          REASON: ${{ needs['engine-doors'].result != 'success' && format('release refused before host intake; production database prerequisite job ended {0}; {1}', needs['engine-doors'].result, needs['engine-doors'].outputs.refusal || 'the refusal did not name itself') || needs.deploy.outputs.canary_passed == 'false' && 'post-swap canary failed; deterministic rollback requested' || needs.deploy.outputs.release_result == 'already-released' && needs.deploy.outputs.verified == 'true' && 'production already proved this exact release' || needs.deploy.outputs.release_result == 'sealed' && needs.deploy.outputs.verified == 'true' && 'Hetzner transaction sealed and independently verified' || needs.deploy.outputs.release_result == 'superseded' && format('stood down before cutover; protected main had moved to {0}', needs.deploy.outputs.superseded_by) || needs.deploy.result == 'cancelled' && 'deployment job cancelled before a sealed release was independently proved' || needs.deploy.result == 'skipped' && 'deployment job did not run; no host intake or production identity was proved' || needs.deploy.outputs.release_failure && format('the durable Hetzner release step failed at stage {0}; read its owning state and current production identity before retrying', needs.deploy.outputs.release_failure) || needs.deploy.outputs.release_result == 'not completed' && 'this attempt did not prove a completed durable Hetzner release transaction; read its owning state and current production identity before retrying' || (needs.deploy.outputs.release_result == 'sealed' || needs.deploy.outputs.release_result == 'already-released') && 'the release sealed but production identity could not be independently proved' || 'release outcome unknown; no sealed production identity was established' }}
         run: |
           set -euo pipefail
           RECEIPT_REMAINING=$((RELEASE_RECEIPT_DEADLINE_EPOCH - $(date +%s)))
@@ -1357,7 +1817,7 @@ jobs:
           EXIT_OUTCOME: ${{ needs.deploy.outputs.exit_outcome }}
           EXIT_ERROR: ${{ needs.deploy.outputs.exit_error }}
           RELEASE_RESULT: ${{ needs.deploy.outputs.release_result }}
-          REASON: ${{ needs['engine-doors'].result != 'success' && format('release refused before host intake; production database prerequisite job ended {0}; {1}', needs['engine-doors'].result, needs['engine-doors'].outputs.refusal || 'the refusal did not name itself') || needs.deploy.result == 'cancelled' && 'deployment job cancelled before a sealed release was independently proved' || needs.deploy.result == 'skipped' && 'deployment job did not run; no host intake or production identity was proved' || needs.deploy.outputs.release_failure && format('the durable Hetzner release step failed at stage {0}', needs.deploy.outputs.release_failure) || needs.deploy.outputs.release_result == 'not completed' && 'this attempt did not prove a completed durable Hetzner release transaction' || (needs.deploy.outputs.release_result == 'sealed' || needs.deploy.outputs.release_result == 'already-released') && 'the release sealed but production identity could not be independently proved' || 'release outcome unknown; no sealed production identity was established' }}
+          REASON: ${{ needs['engine-doors'].result != 'success' && format('release refused before host intake; production database prerequisite job ended {0}; {1}', needs['engine-doors'].result, needs['engine-doors'].outputs.refusal || 'the refusal did not name itself') || needs.deploy.outputs.canary_passed == 'false' && 'post-swap canary failed; deterministic rollback requested' || needs.deploy.result == 'cancelled' && 'deployment job cancelled before a sealed release was independently proved' || needs.deploy.result == 'skipped' && 'deployment job did not run; no host intake or production identity was proved' || needs.deploy.outputs.release_failure && format('the durable Hetzner release step failed at stage {0}', needs.deploy.outputs.release_failure) || needs.deploy.outputs.release_result == 'not completed' && 'this attempt did not prove a completed durable Hetzner release transaction' || (needs.deploy.outputs.release_result == 'sealed' || needs.deploy.outputs.release_result == 'already-released') && 'the release sealed but production identity could not be independently proved' || 'release outcome unknown; no sealed production identity was established' }}
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=5s 60s node scripts/ci/record-engine-release-alert.mjs || true
@@ -1429,6 +1889,7 @@ jobs:
         if: always()
         env:
           SHIPPED: ${{ needs.deploy.outputs.shipped }}
+          CANARY_PASSED: ${{ needs.deploy.outputs.canary_passed }}
           TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
           RELEASE_RESULT: ${{ needs.deploy.outputs.release_result }}
           SUPERSEDED_BY: ${{ needs.deploy.outputs.superseded_by }}
@@ -1440,10 +1901,14 @@ jobs:
             exit 0
           fi
           DETAIL="durable transaction result '$RELEASE_RESULT', independent proof '$VERIFIED'"
-          if [ -n "$SUPERSEDED_BY" ]; then
+          if [ "${CANARY_PASSED:-}" = 'false' ]; then
+            DETAIL="post-swap canary failed; deterministic rollback requested"
+          elif [ -n "$SUPERSEDED_BY" ]; then
             DETAIL="stood down before cutover; protected main had moved to $SUPERSEDED_BY"
           fi
-          if [ "$RELEASE_RESULT" = sealed ] || [ "$RELEASE_RESULT" = already-released ]; then
+          if [ "${CANARY_PASSED:-}" = 'false' ]; then
+            echo "::warning title=CANARY FAILED::$TARGET_SHA sealed and verified live, but post-swap canary failed; deterministic rollback requested."
+          elif [ "$RELEASE_RESULT" = sealed ] || [ "$RELEASE_RESULT" = already-released ]; then
             echo "::warning title=NOT VERIFIED::$TARGET_SHA has a sealed release outcome but no independent production proof ($DETAIL). Activation may have occurred; read current production identity before any retry."
           else
             echo "::warning title=NOT DEPLOYED::$TARGET_SHA was not proved shipped by this attempt ($DETAIL)."
@@ -1457,11 +1922,29 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   certify-production:
-    if: "!(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')"
+    # THE ESTATE APP STARTS THE NEXT CYCLE (2026-11-27). This job's one
+    # dispatch starts Post-Deploy E2E and, after a seal, "Backup after seal
+    # <run>-<attempt>". Sent with the job token, that Backup's completion
+    # raised no workflow_run event (GitHub raises none for a run the job token
+    # started), so it never started the next cycle's election although Stage
+    # has admitted it since O25. The dispatch is now sent as the estate GitHub
+    # App (smarter-poker-autopilot[bot]), whose runs do raise workflow_run.
+    # The App key lives only in the main-only environment github-app-main;
+    # this job held no environment and no secret before, reads nothing but
+    # the dispatch-intent script at this commit, and the token is scoped to
+    # this repository and to contents: write (what a repository_dispatch
+    # needs) and used for the one POST. Both receivers prove the same intent
+    # record whoever sent it.
+    # FAIL-SAFE. The seal is already decided when this job starts, so a
+    # missing App token never fails it: the mint step may fail and the send
+    # then goes out with the job token exactly as before this change, said
+    # plainly in the log.
+    if: ((github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') || (github.event_name == 'repository_dispatch' && github.event.action == 'deploy-club-arena-engine')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     name: Dispatch Exact Cross-Artifact Production Certification
     needs: [preflight, deploy, record-receipt]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
+    environment: github-app-main
     permissions:
       actions: read
       contents: write
@@ -1495,9 +1978,22 @@ jobs:
           path: ${{ runner.temp }}/dispatch-intents
           if-no-files-found: error
           retention-days: 7
+      - name: Mint the estate App token for this one dispatch
+        id: app-token
+        # Never fatal: the next step falls back to the job token.
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.AUTOPILOT_APP_ID }}
+          private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: Smarter-Poker-Club-Arena
+          permission-contents: write
       - name: Dispatch and prove the exact post-deploy E2E receiver
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
           ENGINE_SHA: ${{ needs.preflight.outputs.target_sha }}
           RELEASE_RESULT: ${{ needs.deploy.outputs.release_result }}
           GAMEPLAY_RECEIPT: ${{ needs.deploy.outputs.gameplay_receipt }}
@@ -1511,14 +2007,48 @@ jobs:
           jq -e --arg sha "$ENGINE_SHA" '.event_type == "run-post-deploy-e2e" and .client_payload.engine_sha == $sha' \
             "$RUNNER_TEMP/certification-dispatch.json" >/dev/null
           SENT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          gh api --method POST "repos/$REPO/dispatches" --input "$RUNNER_TEMP/certification-dispatch.json"
-          echo "Production E2E dispatch accepted for exact engine component $ENGINE_SHA."
+          # One POST of the recorded body, with the token named by $1.
+          send() {
+            GH_TOKEN="$1" gh api --method POST "repos/$REPO/dispatches" --input "$RUNNER_TEMP/certification-dispatch.json"
+          }
+          # The E2E run this dispatch started, read with the job token.
+          receiver() {
+            gh api \
+              "repos/$REPO/actions/workflows/post-deploy-e2e.yml/runs?event=repository_dispatch&per_page=30" \
+              --jq "[.workflow_runs[] | select(.display_title == \"Post-Deploy E2E $ENGINE_SHA $INTENT_NONCE\" and .created_at >= \"$SENT_AT\")][0].id // empty"
+          }
+          SENDER='the job token'
+          if [ -n "$APP_TOKEN" ]; then
+            if send "$APP_TOKEN"; then
+              SENDER='the estate App'
+            else
+              # A refused or failed App POST. GitHub may still have accepted it
+              # and list the run late, so look six times, five seconds apart,
+              # before sending again: the intent is honoured once, and a second
+              # run would go red for nothing.
+              seen=''
+              for _ in $(seq 1 6); do
+                sleep 5
+                seen=$(receiver || true)
+                [ -z "$seen" ] || break
+              done
+              if [ -n "$seen" ]; then
+                SENDER='the estate App'
+                echo '::warning title=ESTATE APP DISPATCH ANSWER LOST::GitHub answered the estate App dispatch with an error and started the receiver anyway; nothing is sent again.'
+              else
+                echo '::warning title=ESTATE APP DISPATCH FAILED, JOB TOKEN FALLBACK::GitHub did not accept the estate App dispatch. Sending the certification with the job token exactly as before 2026-11-27: both receivers still run, but the completion of the post-seal Backup starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on.'
+                send "$GH_TOKEN"
+              fi
+            fi
+          else
+            echo '::warning title=NO ESTATE APP TOKEN, JOB TOKEN FALLBACK::No estate App token could be minted (see the step above). Sending the certification with the job token exactly as before 2026-11-27: both receivers still run, but the completion of the post-seal Backup starts no election. The operator fallback on the Mac is the cover for the next cycle while that Mac is on.'
+            send "$GH_TOKEN"
+          fi
+          echo "Production E2E dispatch accepted for exact engine component $ENGINE_SHA (sent by $SENDER)."
 
           RECEIVER_ID=''
           for _ in $(seq 1 12); do
-            RECEIVER_ID="$(gh api \
-              "repos/$REPO/actions/workflows/post-deploy-e2e.yml/runs?event=repository_dispatch&per_page=30" \
-              --jq "[.workflow_runs[] | select(.display_title == \"Post-Deploy E2E $ENGINE_SHA $INTENT_NONCE\" and .created_at >= \"$SENT_AT\")][0].id // empty")"
+            RECEIVER_ID="$(receiver || true)"
             [ -n "$RECEIVER_ID" ] && break
             sleep 5
           done
@@ -1529,14 +2059,23 @@ jobs:
           if [ "$RELEASE_RESULT" = sealed ]; then
             title="Backup after seal $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
             backup_id=''
+            backup_actor=unknown
             for _ in $(seq 1 8); do
-              backup_id=$(gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=repository_dispatch&per_page=30" |
-                jq -r --arg title "$title" '[.workflow_runs[] | select(.display_title==$title)][0].id // empty')
+              read -r backup_id backup_actor <<< "$(gh api "repos/$REPO/actions/workflows/backup-engine.yml/runs?event=repository_dispatch&per_page=30" |
+                jq -r --arg title "$title" '[.workflow_runs[] | select(.display_title==$title)] | sort_by(.id)[0] | if . == null then empty else "\(.id) \(.triggering_actor.login // .actor.login // "unknown")" end')" || true
               [ -z "$backup_id" ] || break
               sleep 5
             done
             [[ "$backup_id" =~ ^[1-9][0-9]*$ ]] || { echo '::error::No Backup run accepted the original sealed release event'; exit 1; }
             echo "Backup run $backup_id accepted sealed receiver $GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT for $ENGINE_SHA"
+            # WHO STARTED IT, READ BACK (CLAUDE.md 10.86). Only a run GitHub
+            # records under the App's name raises workflow_run.
+            if [ "$backup_actor" = 'smarter-poker-autopilot[bot]' ]; then
+              echo "Backup run $backup_id was started by $backup_actor: its completion starts the next cycle's election."
+            else
+              echo "Backup run $backup_id was started by $backup_actor: its completion does not start the election (a job-token run fires no workflow_run)."
+              [ "$SENDER" != 'the estate App' ] || echo "::warning title=ESTATE APP RUN NOT ATTRIBUTED::The dispatch was sent as the estate App but GitHub records Backup run $backup_id as started by $backup_actor."
+            fi
           fi
 
   cutover-log:

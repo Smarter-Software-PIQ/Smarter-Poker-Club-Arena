@@ -58,6 +58,7 @@ import { SpadeConsole } from '../components/console/SpadeConsole';
 import lobbyButtonArt from '../assets/lobby-button.webp';
 import { serverNow } from '../utils/serverClock';
 import { isSitOutUrgent } from '../lib/sitOutDeadline';
+import { holdLiveTables } from '../lib/liveTableHold';
 import LiveTablesBar from '../components/table/LiveTablesBar';
 import {
   InTabLobbyContext,
@@ -82,6 +83,7 @@ import { tableSizingOwnsNumberRow } from '../hooks/useTableKeyboard';
 import { formatGameTitle } from '../utils/formatGameTitle';
 import { useToast } from '../components/common/Toast';
 import { supabase } from '../lib/supabase';
+import { isUUID } from '../utils/clubIdResolver';
 import { gameCode, gameCodeFromName, isTournamentGameCode } from '../utils/gameCode';
 import { readTournamentTabInfo, tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
 import { reportError } from '../utils/errorReporter';
@@ -945,6 +947,10 @@ export default function MultiTablePage() {
   });
 
   const tables = useMemo(() => storedTables.filter(visibleRetirementTab), [storedTables]);
+  // Tables stay live on every route (PersistentTableLayer), so the New Version
+  // Available auto-reload asks this hold, not the URL (src/lib/liveTableHold.ts).
+  const holdsOpenTable = tables.some(isTableTab);
+  useEffect(() => (holdsOpenTable ? holdLiveTables() : undefined), [holdsOpenTable]);
   const setTables = useCallback((next: React.SetStateAction<TableInstance[]>) => {
     setStoredTables((previous) => {
       const proposed = typeof next === 'function' ? next(previous) : next;
@@ -4050,10 +4056,14 @@ export default function MultiTablePage() {
    * table's club is now only a candidate; commitHomeClub decides.
    */
   useEffect(() => {
+    /* tables.id is a uuid. A tab opened from a route segment that is not one
+       (`/table/demo`, `/table/nonexistent-table-id`) has no club to find, and
+       one such id in the list was Postgres 22P02 for the whole `in (...)`
+       read, so no tab's club resolved (2026-11-26). */
     const unresolved = tables
       .filter((t) => isTableTab(t))
       .map((t) => t.id)
-      .filter((id) => !clubLookupCacheRef.current.has(id));
+      .filter((id) => isUUID(id) && !clubLookupCacheRef.current.has(id));
     if (unresolved.length === 0) return;
 
     let cancelled = false;

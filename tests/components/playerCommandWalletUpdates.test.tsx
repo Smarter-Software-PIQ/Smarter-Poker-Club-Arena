@@ -15,6 +15,10 @@ const f = vi.hoisted(() => ({
   report: vi.fn(),
   memberSignal: null as null | ((payload: unknown) => void),
   walletSignal: null as null | ((payload: unknown) => void),
+  walletChannel: null as null | {
+    onSubscriptionError?: (status: string) => void;
+    onSubscriptionStatus?: (status: string) => void;
+  },
   balanceSignal: null as null | ((payload: unknown) => void),
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => f.actor }));
@@ -36,8 +40,15 @@ vi.mock('../../src/hooks/useMasterBusBroadcastChannel', () => ({
   // Only the roster's own wallet channel. PlayerChangeHistory renders inside
   // the page with a broadcast channel of its own, and capturing every caller
   // let any re-render of the page hand these cases the wrong handler.
-  useMasterBusBroadcastChannel: (config: { event?: string; onPayload: (p: unknown) => void }) => {
-    if (config.event === 'wallet_changed') f.walletSignal = config.onPayload;
+  useMasterBusBroadcastChannel: (config: {
+    event?: string;
+    onPayload: (p: unknown) => void;
+    onSubscriptionError?: (status: string) => void;
+    onSubscriptionStatus?: (status: string) => void;
+  }) => {
+    if (config.event !== 'wallet_changed') return;
+    f.walletSignal = config.onPayload;
+    f.walletChannel = config;
   },
 }));
 vi.mock('../../src/components/common/Toast', () => ({ useToast: () => f.toast }));
@@ -121,7 +132,7 @@ async function ready() {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(0);
   });
-  expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
+  expect(screen.getByRole('searchbox', { name: 'Search Club Members' })).toBeEnabled();
 }
 beforeEach(() => {
   vi.useFakeTimers();
@@ -150,6 +161,7 @@ beforeEach(() => {
   f.actor.user = { id: 'viewer-a' };
   f.memberSignal = null;
   f.walletSignal = null;
+  f.walletChannel = null;
   f.balanceSignal = null;
   f.detail.mockReset();
   f.detail.mockResolvedValue(receipt);
@@ -188,6 +200,59 @@ it('never offers or reads promo progress from the roster', async () => {
   expect(screen.queryByRole('button', { name: /Promo Progress/ })).toBeNull();
   expect(screen.queryByText(/Promo|Withdrawable Balance/)).toBeNull();
   expect(f.promo).not.toHaveBeenCalled();
+});
+
+it('a wallet channel reconnect waits for the 180-second floor instead of reading every wallet', async () => {
+  // Dan 2026-11-29, Player Management "KEEPS RESETTING". Every tab return
+  // revives the realtime socket, so every channel errors and rejoins. The
+  // wallet channel's rejoin used to read every loaded player's wallet at once
+  // (80 reads in one second, measured live); it now waits for the floor and
+  // re-reads the window, wallets included, in one page read.
+  liveRosterRefreshPolicy.minIntervalMs = 180_000;
+  const others = [1, 2, 3, 4].map((i) => ({
+    ...row,
+    user_id: `member-${i}`,
+    alias: `Player ${i}`,
+    username: `player${i}`,
+  }));
+  f.page.mockResolvedValue({
+    items: [row, ...others],
+    next_cursor: null,
+    has_more: false,
+    filtered_total: 5,
+  });
+  render(tree());
+  await ready();
+  const reads = f.page.mock.calls.length;
+  act(() => {
+    f.walletChannel?.onSubscriptionError?.('CHANNEL_ERROR');
+    f.walletChannel?.onSubscriptionStatus?.('SUBSCRIBED');
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+  expect(f.detail).not.toHaveBeenCalled();
+  expect(f.page).toHaveBeenCalledTimes(reads);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(180_000);
+  });
+  expect(f.detail).not.toHaveBeenCalled();
+  expect(f.page).toHaveBeenCalledTimes(reads + 1);
+});
+
+it('a wallet signal reads one day, never the all-history totals, to learn one balance', async () => {
+  render(tree());
+  await ready();
+  act(() => signal());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(f.detail).toHaveBeenCalled();
+  const range = f.detail.mock.calls[0][2] as { from: string | null; to: string | null };
+  // RANGE_OVERALL is { from: null, to: null }: every signal used to compute
+  // the member's lifetime totals only to read the wallet.
+  expect(range?.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(range?.to).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
 it('updates an authorized player wallet absolutely without starting another directory read', async () => {
@@ -242,7 +307,10 @@ it('keeps a newer wallet event when a previously started directory read answers'
   });
   expect(screen.getByText('Wallet Balance 175.00')).toBeInTheDocument();
 });
-it('rejects wallet answers after a search scope reset', async () => {
+// 2026-12-01: balances do not depend on the query. Keyed on the typed text,
+// every keystroke cancelled the pending wallet reads and dropped the newer
+// balance; the answer for a player still on screen now lands.
+it('keeps a wallet answer across a search edit: balances do not depend on the query', async () => {
   const old = deferred();
   f.detail.mockReturnValue(old.promise);
   render(tree());
@@ -254,7 +322,7 @@ it('rejects wallet answers after a search scope reset', async () => {
   await act(async () => {
     old.resolve(receipt);
   });
-  expect(screen.queryByText('Agent Wallet 350.00')).not.toBeInTheDocument();
+  expect(screen.getByText('Agent Wallet 350.00')).toBeInTheDocument();
 });
 it('does not expose wallets for identity-only rows even if signals carry balances', async () => {
   f.page.mockResolvedValue({

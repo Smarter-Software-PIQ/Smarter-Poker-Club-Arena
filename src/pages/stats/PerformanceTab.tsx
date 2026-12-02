@@ -8,11 +8,12 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
+import './StatsReadouts.css';
 import { Suspense, lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
-import { NOT_YET_MEASURED, SCOPE_CASH, ratioOrUnmeasured, aggressionFactorLabel } from './format';
+import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './format';
 import type { OverallStats } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
 import { formatRateEvidence, formatSampleEvidence } from './binomialConfidence';
@@ -65,7 +66,7 @@ export default function PerformanceTab({
   const threeBetMeasured = Boolean(exactThreeBet && exactThreeBet.opportunities > 0);
   const cbetMeasured = Boolean(exactCbet && exactCbet.opportunities > 0);
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+    <div className="stats-workbench stats-readouts">
       {/* Luck first. Every number below it is a rate the player can act
           on; this is the one that tells them whether the results they are
           staring at were earned or dealt. Owner only: it is derived from
@@ -101,14 +102,14 @@ export default function PerformanceTab({
       )}
 
       {/* Preflop */}
-      <div>
+      <section className="stats-workbench-surface stats-rate-report" aria-label="Preflop">
         <div className="stats-section-header">
           <h3>Preflop</h3>
         </div>
         {/* STATS CONTRACT TRUTH (2026-09-20): every grid on this tab mixes
             cash-only money with counts over every hand, so each row carries
             its scope, and an empty sample says Not Yet Measured. */}
-        <div className="stats-grid">
+        <div className="stats-rate-grid">
           <StatRow
             label="VPIP"
             value={ratioOrUnmeasured(
@@ -116,8 +117,7 @@ export default function PerformanceTab({
               overall.total_hands,
               (v) => `${(v * 100).toFixed(1)}%`
             )}
-            color="#00d4ff"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(overall.vpip, overall.total_hands)}
           />
           <StatRow
@@ -127,8 +127,7 @@ export default function PerformanceTab({
               overall.total_hands,
               (v) => `${(v * 100).toFixed(1)}%`
             )}
-            color="#55b4ed"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(overall.pfr, overall.total_hands)}
           />
           <StatRow
@@ -142,8 +141,7 @@ export default function PerformanceTab({
                   ? NOT_YET_MEASURED
                   : `${(overall.three_bet_percent * 100).toFixed(1)}%`
             }
-            color="#86c9e8"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(
               exactThreeBet && threeBetMeasured
                 ? exactThreeBet.actions / exactThreeBet.opportunities
@@ -159,8 +157,7 @@ export default function PerformanceTab({
                 ? NOT_YET_MEASURED
                 : `${(overall.fold_to_three_bet * 100).toFixed(1)}%`
             }
-            color="#ef4444"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(
               overall.fold_to_three_bet,
               metricAvailability?.fold_to_three_bet_opportunities,
@@ -168,13 +165,13 @@ export default function PerformanceTab({
             )}
           />
         </div>
-      </div>
+      </section>
       {/* Postflop */}
-      <div>
+      <section className="stats-workbench-surface stats-rate-report" aria-label="Postflop">
         <div className="stats-section-header">
           <h3>Postflop</h3>
         </div>
-        <div className="stats-grid">
+        <div className="stats-rate-grid">
           <StatRow
             label="C-Bet Flop"
             value={
@@ -186,8 +183,7 @@ export default function PerformanceTab({
                   ? NOT_YET_MEASURED
                   : `${(overall.cbet_flop * 100).toFixed(1)}%`
             }
-            color="#55b4ed"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(
               exactCbet && cbetMeasured
                 ? exactCbet.actions / exactCbet.opportunities
@@ -203,8 +199,7 @@ export default function PerformanceTab({
                 ? NOT_YET_MEASURED
                 : `${(overall.wtsd * 100).toFixed(1)}%`
             }
-            color="#99bde6"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(
               overall.wtsd,
               metricAvailability?.wtsd_opportunities,
@@ -221,8 +216,7 @@ export default function PerformanceTab({
                     v.toFixed(1)
                   )
             }
-            color="#86c9e8"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatSampleEvidence(
               metricAvailability?.aggression_factor_denominator,
               'Passive Action',
@@ -233,72 +227,52 @@ export default function PerformanceTab({
           <StatRow
             label="Showdown Win %"
             value={showdownWinRate}
-            color="#22c55e"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
             evidence={formatRateEvidence(
               overall.showdowns_won / overall.showdowns_total,
               overall.showdowns_total
             )}
           />
         </div>
-      </div>
+      </section>
       {/* Results */}
-      <div>
+      <section className="stats-workbench-surface stats-rate-report" aria-label="Results">
         <div className="stats-section-header">
           <h3>Results</h3>
         </div>
-        <div className="stats-grid">
+        <div className="stats-rate-grid">
           <StatRow
-            label="Cash Profit"
+            label="Profit"
             value={compactChips(overall.total_profit)}
-            color="#22c55e"
+            color="#c0e7ff"
             highlight
           />
           <StatRow
-            label="BB/100"
+            label="BB/100 Hands"
             value={ratioOrUnmeasured(overall.bb_per_100, overall.cash_hands, (v) => v.toFixed(1))}
-            color="#80baff"
-            scope={SCOPE_CASH}
-            evidence={formatSampleEvidence(overall.cash_hands, 'Cash Hand')}
+            color="#c0e7ff"
+            evidence={formatSampleEvidence(overall.cash_hands, 'Hand')}
           />
-          <StatRow
-            label="Total Won"
-            value={compactChips(overall.total_winnings)}
-            color="#10b981"
-            scope={SCOPE_CASH}
-          />
+          <StatRow label="Total Won" value={compactChips(overall.total_winnings)} color="#c0e7ff" />
           <StatRow
             label="Total Invested"
             value={compactChips(overall.total_invested)}
-            color="#06b6d4"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
           />
           <StatRow
             label="Biggest Pot Won"
             value={compactChips(overall.biggest_pot_won)}
-            color="#10b981"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
           />
           <StatRow
             label="Biggest Hand Loss"
             value={compactChips(overall.biggest_hand_loss)}
-            color="#ef4444"
-            scope={SCOPE_CASH}
+            color="#c0e7ff"
           />
-          <StatRow
-            label="Hands Won"
-            value={overall.hands_won.toLocaleString()}
-            color="#22c55e"
-            scope={SCOPE_CASH}
-          />
-          <StatRow
-            label="Hands Lost"
-            value={overall.hands_lost.toLocaleString()}
-            color="#ef4444"
-            scope={SCOPE_CASH}
-          />
+          <StatRow label="Hands Won" value={overall.hands_won.toLocaleString()} color="#c0e7ff" />
+          <StatRow label="Hands Lost" value={overall.hands_lost.toLocaleString()} color="#c0e7ff" />
         </div>
-      </div>
+      </section>
     </div>
   );
 }

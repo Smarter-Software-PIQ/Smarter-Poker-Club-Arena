@@ -86,6 +86,31 @@ const PRESUME_ROSTER =
   'humanUserIds (Dan 2026-10-25, "TAG THEM ALL FROM THE START, UNLESS OTHERWISE PROVEN DIFFERENTLY", PLO only) hands the horse brain the roster of seats a person plays, so presumedAggressorRead can read each PERSON as an aggressive raiser until their own hands prove otherwise. It is IDENTIFICATION passed as data to the brain\'s opponent read: no horse is denied, paid, timed or treated differently by it, and it is recorded as the owner exception in CLAUDE.md 10.5. See docs/changelog/2026-10-25-plo-every-person-is-an-aggressive-raiser-until-proven-otherwise.md.';
 
 const REGISTER = {
+  'server/src/services/StableHand.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: 'eligibleHorseBodies (2026-12-01) counts the population the curve takes its share of: the owner set the night cap as 5% of the HORSE population (2026-09-04), so the count keeps the members who are Horses and passes over the people. It is the one count the Stable Hand planner and the fleet seeder now share; before it the planner counted Horses (1,000) and the seeder counted every member (1,177), so the seeder seated Horses the planner stood up again within a minute. No horse is seated, stood, paid or timed by this line: it returns a number. A person is still counted as a body on the host (bodiesOnHostFrom, uniqueLive) and is never refused by the cap. See docs/changelog/2026-12-01-the-fleet-and-the-stable-hand-count-the-same-horses.md.',
+  },
+  'server/src/engine/HorseHoldemMultiwayOpeningIsPriced.law.test.ts': {
+    allowed: 1,
+    kind: 'EQUAL OUTCOME',
+    why: 'The law of the multiway opening bet price (2026-11-26) flips is_horse on every opponent of a recorded audited node and asserts that the decision and its size are the same, which proves a Horse opponent and a person opponent are priced exactly alike. It is a test: it seats, pays, times and decides nothing for any horse.',
+  },
+  'server/src/engine/anOmahaFlopPressureCapIsPriced.law.test.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: 'The law of omahaFlopPressureCapIsPriced (2026-11-26) checks that the PLO4/PLO5 flop population the option prices with is fitted on PEOPLE\'s play only (owner order 2026-11-26: "the stats need to be used against human players, not horses"): it reads the fit script\'s filter text. The filter chooses whose hands a population statistic is measured from; every bettor, person or Horse, is priced by the same function, and no horse is seated, paid, timed or denied anything by it. It is a test: it decides nothing.',
+  },
+  'server/src/engine/anOmahaFacingBetPriorIsPeopleMeasured.law.test.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: 'The law of omahaFacingBetPriorIsPeopleMeasured (2026-11-26) checks that the generated PLO4/PLO5 facing-bet population is fitted on PEOPLE\'s play only (owner order 2026-11-26: "the stats need to be used against human players, not horses"): it reads the fit script\'s filter text. The filter chooses whose hands a population statistic is measured from; every bettor, person or Horse, is priced by the same function, and no horse is seated, paid, timed or denied anything by it. It is a test: it decides nothing.',
+  },
+  'server/src/engine/anOmahaFacingBetPriceNeverKeysOnIdentity.law.test.ts': {
+    allowed: 1,
+    kind: 'EQUAL OUTCOME',
+    why: 'The identity law of the PLO4/PLO5 facing-bet price (2026-11-24) flips is_horse on every other seat of a recorded state and asserts that every verdict, EV and receipt is byte-identical, which proves a Horse opponent and a person opponent get exactly the same price. It is a test: it seats, pays, times and decides nothing for any horse.',
+  },
   'server/src/benchmark/ReplayOpponentMemory.ts': {
     allowed: 1,
     kind: 'IDENTIFICATION',
@@ -161,7 +186,7 @@ const REGISTER = {
   'server/src/lightning/LightningBankTheWin.ts': {
     allowed: 1,
     kind: 'IDENTIFICATION',
-    why: "Bank the win on Lightning (owner 2026-11-10): picks the horses whose committed pool hand put them at their 4-6x line, one orbit after a big pot and due for the big blind, and stands them up through the ordinary Leave door a person uses (hit-and-run included). The same fleet steering the Classic settlement step does; it denies a horse nothing.",
+    why: 'Bank the win on Lightning (owner 2026-11-10): picks the horses whose committed pool hand put them at their 4-6x line, one orbit after a big pot and due for the big blind, and stands them up through the ordinary Leave door a person uses (hit-and-run included). The same fleet steering the Classic settlement step does; it denies a horse nothing.',
   },
   'server/src/engine/ServerTableEngineSettlement.ts': {
     allowed: 2,
@@ -220,6 +245,11 @@ const REGISTER = {
     allowed: 2,
     kind: 'IDENTIFICATION',
     why: 'Horse-ONLY again: writes the per-hand leak review rows for the fleet, and (2026-09-05) touches ca_horse_fleet_state - a table that has a row per horse and none per human - with the settlement time. Horses get MORE here than humans do, not less.',
+  },
+  'server/src/engine/aPloFacingBetPriorTableNamesItsPeopleFit.law.test.ts': {
+    allowed: 1,
+    kind: 'IDENTIFICATION',
+    why: "The law that every PLO facing-bet bluff/fold prior table names its fit (2026-11-26) checks that a fitted population table's generator measures PEOPLE's play only (owner order 2026-11-26: \"the stats need to be used against human players, not horses\"): one fixture line is a generator's filter text, a string the law reads, not code that runs. It chooses whose hands a statistic is measured from; every bettor, person or Horse, is priced by the same function, and no horse is seated, paid, timed or denied anything by it. It is a test: it decides nothing.",
   },
 };
 

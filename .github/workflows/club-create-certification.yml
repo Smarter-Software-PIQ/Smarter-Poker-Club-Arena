@@ -43,10 +43,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Checkout Trusted Default Branch Cleanup
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event.repository.default_branch }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Install Maintained Cleanup Dependencies
@@ -76,7 +76,7 @@ jobs:
       mode: ${{ steps.mode.outputs.mode }}
     steps:
       - name: Checkout Trusted Certification Resolver
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Decide Whether This Publisher Run Published Anything
         id: mode
         env:
@@ -122,7 +122,7 @@ jobs:
       # with the shared provenance verifier; never certify the trigger SHA or
       # whichever unrelated revision happens to be live later.
       - name: Checkout Trusted Certification Resolver
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - name: Resolve The Exact Revision Published By This Run
@@ -133,6 +133,9 @@ jobs:
           SOURCE_RUN_ID: ${{ github.event.workflow_run.id }}
           SOURCE_TRIGGER_SHA: ${{ github.event.workflow_run.head_sha }}
           REPOSITORY_ID: ${{ github.repository_id }}
+          # A retained runtime that a newer publish replaced on both endpoints
+          # stands down as superseded (client-runtime-retention.mjs).
+          RETAINED_RUNTIME_SUPERSEDE: stand-down
         shell: bash
         run: |
           set -euo pipefail
@@ -163,11 +166,11 @@ jobs:
           SELECTED_SHA: ${{ steps.published.outputs.verification_sha || steps.published.outputs.sha || '' }}
         run: bash scripts/ci/selected-revision-is-on-main.sh "$SOURCE_TRIGGER_SHA" "$SELECTED_SHA"
       - name: Checkout The Exact Published Revision
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ steps.published.outputs.verification_sha || steps.published.outputs.sha || github.event.repository.default_branch }}
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
           cache: npm
@@ -177,12 +180,26 @@ jobs:
       - name: Wait For This Exact Revision On Both Public Endpoints
         id: live
         shell: bash
+        env:
+          RETAINED_RUNTIME_SUPERSEDE: stand-down
         run: |
           set -euo pipefail
+          # A RETAINED RUNTIME A NEWER PUBLISH REPLACED IS NOT RED (2026-11-26).
+          # Runs 45758383418, 45770507484, 45774223349 and 45892509266 failed
+          # here or in the Resolve step because the retained-runtime check
+          # refused before the supersede rule below could run. Resolve or the
+          # harness now stand down the same way when both endpoints serve one
+          # main descendant of the retained runtime and its source.
+          if [ '${{ steps.published.outputs.superseded }}' = 'true' ]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "superseded_by=${{ steps.published.outputs.superseded_by }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           expected='${{ steps.published.outputs.sha }}'
           if [ -z "$expected" ]; then expected="$(git rev-parse HEAD)"; fi
           if [ '${{ steps.published.outputs.retained }}' = 'true' ]; then
             node scripts/ci/client-runtime-retention.mjs harness "$expected" "$(git rev-parse HEAD)" "$RUNNER_TEMP/create-retained-runtime/retained-runtime.json" '${{ github.event.workflow_run.id }}' '${{ github.event.workflow_run.head_sha }}' '${{ github.repository_id }}'
+            if grep -qx 'superseded=true' "$GITHUB_OUTPUT"; then exit 0; fi
           fi
           for attempt in $(seq 1 40); do
             origin="$(curl -fsS -H 'Cache-Control: no-cache' "https://ca-static.smarter.poker/build-info.json?cert=$RANDOM" || true)"
@@ -217,15 +234,20 @@ jobs:
           done
           echo "::error::Both public endpoints did not converge on exact revision $expected."
           exit 1
-      # Red on purpose, and named: the run stops before any fixture exists, and
-      # scripts/ci/certification-failure-streak.mjs passes over a run whose
-      # failed step is this one (SUPERSEDED_STEP) when it looks for a streak.
+      # A SUPERSEDED RUN IS NOT RED (2026-11-26). It stood down with exit 1 so
+      # no later step ran; 11 of the 16 red Club Create Certification runs of
+      # 2026-11-25/26 were this non-verdict, and a run red for a reason that is
+      # not a failure is how a real failure becomes invisible. It now ends
+      # green and certifies nothing: every step that creates a fixture is
+      # skipped (if: superseded != 'true'), the verdict job stands down, and
+      # scripts/ci/certification-failure-streak.mjs reads a run in which this
+      # step RAN as no verdict at all, so it can never break a failing streak.
       - name: A Newer Publish Superseded This Revision
         if: steps.live.outputs.superseded == 'true'
         run: |
           echo "::notice::Revision superseded by ${{ steps.live.outputs.superseded_by }}; this run certified nothing."
-          exit 1
       - name: Verify Opening Grant Capacity Before Creating Fixtures
+        if: steps.live.outputs.superseded != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -235,6 +257,7 @@ jobs:
           CLUB_CREATE_CERT_REQUIRED_GRANTS: '3'
         run: node scripts/ci/check-club-create-capacity.mjs
       - name: Certify Authenticated Club Creation And Cleanup
+        if: steps.live.outputs.superseded != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -243,12 +266,14 @@ jobs:
           CLUB_CREATE_CERT_ASSET_URL: https://smarter.poker/hub/club-arena/club-logos/preset-19.webp
         run: node scripts/ci/certify-club-create.mjs
       - name: Provision A Brand-New Player
+        if: steps.live.outputs.superseded != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/ci/production-e2e-account.mjs create
       - name: Create A Club Through The Published User Interface
+        if: steps.live.outputs.superseded != 'true'
         env:
           BASE_URL: https://smarter.poker/hub/club-arena/
           E2E_NEW_CLUB_CERT: '1'
@@ -274,7 +299,7 @@ jobs:
         run: node scripts/ci/production-e2e-account.mjs cleanup
       - name: Upload Create Club Evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: create-club-production-evidence
           path: |
@@ -318,13 +343,13 @@ jobs:
     steps:
       # Full commit history, no blobs: a pass closes an episode only when its
       # release descends from every release the episode failed on.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Decide whether this run starts or continues a failure streak
         id: streak

@@ -201,6 +201,18 @@ export interface OmahaFacingBetEvRead {
    *  frequency (HorseOmahaStabDefence.omahaStabDefenceShare). When present it IS the share used; absent = the
    *  reads above, as before */
   pricedShare?: number | null;
+  /** omahaFacingBetPriorIsPeopleMeasured (default off), river only: the bettor's measured weights on the three regions
+   *  (core value region / middle / weakest pool; sum 1). With them the river verdict prices each region apart. */
+  pricedRegions?: { core: number; middle: number; bottom: number } | null;
+  /** omahaHiddenBetsArePricedAsGiveUps (default off), turn only: the part of pricedShare that is the give-up class
+   *  (people's hidden bets: he checked and folded later, or mucked). The turn verdict prices it as his weakest
+   *  OMAHA_EV_BLUFF_POOL of holdings at the verdict's own realization: that factor already averages over every river
+   *  line of the bettor, his check-downs and give-ups included, so the give-up class gets no second realization. */
+  pricedGiveUp?: number | null;
+  /** omahaGiveUpPricedTurnCallIsAtIndifference (default off), turn only, with pricedGiveUp: the call is made at
+   *  EV >= 0 instead of EV > the safety margin (2% of the final pot). The price is an exact count on a measured
+   *  range; the hands between zero and the margin are the ones a bluffer's price makes indifferent. */
+  pricedIndifference?: boolean;
 }
 export const OMAHA_EV_UNKNOWN_READ: OmahaFacingBetEvRead = Object.freeze({
   measured: false,
@@ -765,6 +777,46 @@ function topShareThreshold(
   return { t: sorted[pick], above: aboveOf(pick) };
 }
 
+/**
+ * The region of holdings whose share of holdings that beat them is below `edge` (the measured tables' strength scale,
+ * HorseOmahaFacingBetRangeTables.json): a block of holdings tied on one score belongs wholly to the side its own
+ * beat share falls on. topShareThreshold instead picks the block boundary nearest a wanted share, which for a top
+ * tie block bigger than the edge (a nut straight many holdings share) leaves the region empty. Used only through
+ * omahaEvHandCountsByBeatShare (the corrected facing-bet price); today's verdicts never reach it.
+ */
+function beatShareThreshold(
+  core: EvCore,
+  edge: number,
+  memo: Map<number, number>
+): { t: number; above: number } {
+  const { scores, sorted, m, n, total } = core;
+  const aboveOf = (idx: number): number => {
+    let v = memo.get(idx);
+    if (v === undefined) {
+      v = core.above.get(idx);
+      if (v === undefined) {
+        v = total - countHoldingsWithout(m, n, pairsAbove(scores, m, sorted[idx], false));
+        core.above.set(idx, v);
+      }
+      memo.set(idx, v);
+    }
+    return v;
+  };
+  const want = edge * total;
+  // sorted ascending; the block AT sorted[idx] is beaten by aboveOf(idx) holdings. The lowest idx whose block is
+  // beaten by fewer than `want` opens the region: every holding scoring at least sorted[idx].
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (aboveOf(mid) < want) hi = mid;
+    else lo = mid + 1;
+  }
+  if (lo >= sorted.length) return { t: sorted[sorted.length - 1], above: 0 };
+  if (lo === 0) return { t: sorted[0] - 1, above: total };
+  return { t: sorted[lo - 1], above: aboveOf(lo - 1) };
+}
+
 export interface OmahaEvShares {
   win: number;
   tie: number;
@@ -790,6 +842,20 @@ export interface OmahaEvHandCounts {
   top: (share: number) => OmahaEvShares & { share: number };
   /** turn only: OMAHA_RUNOUT_ROW numbers per river card (HorseOmahaRunoutRealization) */
   runout?: Float64Array;
+  /** river only: against three disjoint regions of holdings: core = the value region (no thin band), bottom = the
+   *  weakest OMAHA_EV_BLUFF_POOL, middle = between (empty when the value region reaches the pool). Read only when a
+   *  priced read carries region weights (omahaFacingBetPriorIsPeopleMeasured). A method, not a getter: the six-card
+   *  guard copies the counts with a spread, which would evaluate a getter on every PLO6 river hand. */
+  regionsOf?: () => {
+    core: OmahaEvShares;
+    middle: OmahaEvShares;
+    bottom: OmahaEvShares;
+    /** the value region reaches the weakest pool: no holding lies between them */
+    middleEmpty?: boolean;
+  };
+  /** turn only: against the weakest OMAHA_EV_BLUFF_POOL of holdings as they rank on the turn board, averaged over
+   *  every river card. Counted only when asked (omahaHiddenBetsArePricedAsGiveUps). */
+  bottomOf?: () => OmahaEvShares;
 }
 
 /**
@@ -823,6 +889,22 @@ export function omahaEvHandCountsSixCardTurn(
   valueShare: number
 ): OmahaEvHandCounts | null {
   return evHandCountsGuarded(hole, board, dead, valueShare, true);
+}
+
+/**
+ * The exact counts with every region cut on the beat-share scale of the measured tables (beatShareThreshold): the
+ * value region of `edge` and every top(s) region hold exactly the holdings beaten by less than that share. Four and
+ * five card hands only. Used by the corrected facing-bet price (HorseOmahaFacingBetPriced.omahaPricedBinShares).
+ */
+export function omahaEvHandCountsByBeatShare(
+  hole: Card[],
+  board: Card[],
+  dead: Card[],
+  edge: number
+): OmahaEvHandCounts | null {
+  if (!Array.isArray(hole) || (hole.length !== 4 && hole.length !== 5)) return null;
+  if (!(edge > 0 && edge < 1)) return null;
+  return evHandCounts(hole, board, dead, edge, false, true);
 }
 
 function evHandCountsGuarded(
@@ -871,7 +953,8 @@ function evHandCounts(
   board: Card[],
   dead: Card[],
   valueShare: number,
-  sixCardTurn: boolean
+  sixCardTurn: boolean,
+  byBeatShare = false
 ): OmahaEvHandCounts | null {
   if (!Array.isArray(hole) || !Array.isArray(board)) return null;
   // Six cards: the river; the turn only where PLO6_FACING_BET_EV_TURN admits
@@ -904,7 +987,9 @@ function evHandCounts(
     return c;
   };
   const share = Math.max(0.01, Math.min(0.95, valueShare));
-  const v = topShareThreshold(core, share, memo);
+  const v = byBeatShare
+    ? beatShareThreshold(core, valueShare, memo)
+    : topShareThreshold(core, share, memo);
 
   if (board.length === 5) {
     const hero = scoreOmahaHiPartial(hole, board);
@@ -961,12 +1046,31 @@ function evHandCounts(
         return { win: part(core0.win, all.win), tie: part(core0.tie, all.tie) };
       })(),
       other: againstBelow(pool.t, pool.above),
+      regionsOf() {
+        const coreS = againstAbove(v.t, v.above);
+        const botN = total - pool.above;
+        const bottom = againstBelow(pool.t, pool.above);
+        const midN = pool.above - v.above;
+        if (!(midN > 0))
+          return { core: coreS, middle: { win: 0, tie: 0 }, bottom, middleEmpty: true };
+        const allWin = noBT;
+        const allTie = noB - noBT;
+        const midWin = (allWin - coreS.win * v.above - bottom.win * botN) / midN;
+        const midTie = (allTie - coreS.tie * v.above - bottom.tie * botN) / midN;
+        return {
+          core: coreS,
+          middle: { win: Math.max(0, Math.min(1, midWin)), tie: Math.max(0, Math.min(1, midTie)) },
+          bottom,
+        };
+      },
       valueShare: v.above / total,
       top: (s: number) => {
         const k = Math.round(s * 1000);
         let r = topMemo.get(k);
         if (!r) {
-          const th = topShareThreshold(core, s, memo);
+          const th = byBeatShare
+            ? beatShareThreshold(core, s, memo)
+            : topShareThreshold(core, s, memo);
           r = { ...againstAbove(th.t, th.above), share: th.above / total };
           topMemo.set(k, r);
         }
@@ -1065,6 +1169,7 @@ function evHandCounts(
   const noBnow = cnt('B', () => Bnow);
   const noBTnow = cnt('BT', () => BTnow);
   const topMemo = new Map<number, OmahaEvShares & { share: number }>();
+  let bottomShares: OmahaEvShares | null = null;
   return {
     street: 'turn',
     unseen: m,
@@ -1079,11 +1184,41 @@ function evHandCounts(
     other: othN > 0 ? { win: othWin / othN, tie: othTie / othN } : { win: 0, tie: 0 },
     valueShare: v.above / total,
     runout,
+    bottomOf() {
+      if (bottomShares) return bottomShares;
+      const pool = topShareThreshold(core, 1 - OMAHA_EV_BLUFF_POOL, memo);
+      const P = pairsAbove(scores, m, pool.t, false);
+      let bN = 0;
+      let bWin = 0;
+      let bTie = 0;
+      for (let k = 0; k < m; k++) {
+        const { B, BT } = rivers[k];
+        const one = (name: string, bar: () => PairSet): number => {
+          counts++;
+          let c = core.counted.get(name);
+          if (c === undefined) {
+            c = countHoldingsWithout(m, n, bar(), k);
+            core.counted.set(name, c);
+          }
+          return c;
+        };
+        const noP = one(`${k}:P${pool.t}`, () => P);
+        const noBP = one(`${k}:B+P${pool.t}`, () => B.union(P));
+        const noBTP = one(`${k}:BT+P${pool.t}`, () => BT.union(P));
+        bN += noP;
+        bWin += noBTP;
+        bTie += noBP - noBTP;
+      }
+      bottomShares = bN > 0 ? { win: bWin / bN, tie: bTie / bN } : { win: 0, tie: 0 };
+      return bottomShares;
+    },
     top: (s: number) => {
       const kk = Math.round(s * 1000);
       let r = topMemo.get(kk);
       if (!r) {
-        const th = topShareThreshold(core, s, memo);
+        const th = byBeatShare
+          ? beatShareThreshold(core, s, memo)
+          : topShareThreshold(core, s, memo);
         if (!(th.above > 0) || heroNow <= th.t) r = { win: 0, tie: 0, share: th.above / total };
         else {
           const S = pairsAbove(scores, m, th.t, false);
@@ -1454,6 +1589,10 @@ export interface OmahaFacingBetEvVerdict {
   riverBluffCatch?: OmahaRiverBluffCatchVerdict;
   /** omahaTurnCallRealizationByRunout: the runout factor, when it was the one read */
   runoutRealization?: number;
+  /** omahaHiddenBetsArePricedAsGiveUps: the give-up share priced as the weakest pool (at the verdict's realization) */
+  giveUp?: number;
+  /** omahaGiveUpPricedTurnCallIsAtIndifference: the call was decided at EV >= 0 (margin is still reported) */
+  indifference?: true;
   /** pot odds of the call, for the record */
   price: number;
   /** omahaPairedBoardRiverIsPriced: present when call, ev, pWin and pTie were priced on the bettor's
@@ -1467,6 +1606,12 @@ export interface OmahaFacingBetEvVerdict {
 export interface OmahaFacingBetEvContext {
   /** the marginal rake on the pot, as a fraction (0 when capped or none) */
   rake?: number;
+  /**
+   * omahaTurnBetPriorIsPotTypeSplit (re-raised pots only): the paired-turn realization of a non-boat hand is the
+   * measured check-down share after people's called turn bets on a paired turn (HorseOmahaTurnPotPrior), in place of
+   * the constant 0.42. Absent: unchanged.
+   */
+  pairedTurnRealization?: number;
   /**
    * omahaStrategyInTournaments: the tournament survival premium on this call
    * (HorseOmahaTournamentScope.omahaTournamentIcmPremium), in equity. It is
@@ -1511,6 +1656,12 @@ export interface OmahaFacingBetEvContext {
    * (HorseOmahaRiverBluffCatch). `mixUnit` from public state only.
    */
   riverBluffCatch?: { mixUnit: number; rows?: readonly OmahaRiverRow[] };
+  /**
+   * omahaMultiwayFieldIsPeopleMeasured (default off): present only with the option on, in a PLO4/PLO5 cash spot with
+   * a caller or a player still to act. A caller then holds the strongest `callerWidth` of holdings and a player
+   * still to act continues at `behindContinue` with the strongest `callerWidth` (HorseOmahaMultiwayPeopleField).
+   */
+  peopleField?: { callerWidth: number; behindContinue: number };
 }
 
 /**
@@ -1562,6 +1713,21 @@ export function omahaFacingBetEvVerdict(
   const q = omahaEvBluffShare(spot.priorBluff, read, spot.street);
   let pWin = q * counted.other.win + (1 - q) * counted.value.win;
   let pTie = q * counted.other.tie + (1 - q) * counted.value.tie;
+  // omahaFacingBetPriorIsPeopleMeasured (default off): on the river the bettor is three measured regions, not a
+  // value region plus a bluff pool; the middle (hands a strong bluff-catcher beats) is no longer counted as value.
+  const reg = spot.street === 'river' ? read?.pricedRegions : null;
+  const r = reg && counted.regionsOf ? counted.regionsOf() : null;
+  if (reg && r) {
+    const w = reg.core + reg.middle + reg.bottom;
+    if (w > 0) {
+      // no holding between the value region and the weakest pool on this board: the measured middle share is
+      // priced with the value region (the conservative side), never as hands the Horse loses to by default
+      const cw = r.middleEmpty ? reg.core + reg.middle : reg.core;
+      const mw = r.middleEmpty ? 0 : reg.middle;
+      pWin = (cw * r.core.win + mw * r.middle.win + reg.bottom * r.bottom.win) / w;
+      pTie = (cw * r.core.tie + mw * r.middle.tie + reg.bottom * r.bottom.tie) / w;
+    }
+  }
   // The field: each must be beaten too. A player already in is always there;
   // a player still to act is there only with the share he continues with.
   let field = 1;
@@ -1574,12 +1740,20 @@ export function omahaFacingBetEvVerdict(
   // keeps no showdown record of a player's calls by wager size, so there is
   // no per-caller read to move it (audit 2026-11-15, item 8: the unfed
   // callerShown input was removed).
-  const baseCallerShare = OMAHA_EV_CALLER_SHARE[spot.street];
+  // omahaMultiwayFieldIsPeopleMeasured (default off): the caller width and the continue rate behind are the
+  // people-measured ones (HorseOmahaMultiwayPeopleField); absent, the stated constants exactly.
+  const peopleField = hole.length !== 6 ? ctx.peopleField : undefined;
+  const baseCallerShare = peopleField
+    ? peopleField.callerWidth
+    : OMAHA_EV_CALLER_SHARE[spot.street];
   const callerShare =
     spot.potFrac < 0.25 ? 1 - (1 - baseCallerShare) * (spot.potFrac / 0.25) : baseCallerShare;
   if (spot.callers > 0) field *= need(callerShare, true) ** spot.callers;
   if (spot.allIns > 0) field *= need(OMAHA_EV_ALL_IN_SHARE, true) ** spot.allIns;
-  if (spot.behind > 0) field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
+  if (spot.behind > 0 && peopleField) {
+    const t = counted.top(callerShare);
+    field *= (1 - peopleField.behindContinue * (1 - (t.win + t.tie * 0.5))) ** spot.behind;
+  } else if (spot.behind > 0) field *= need(OMAHA_EV_BEHIND_SHARE, false) ** spot.behind;
   pWin *= field;
   pTie *= field;
   let realization = spot.final
@@ -1623,7 +1797,11 @@ export function omahaFacingBetEvVerdict(
     if (boatOuts === 0)
       realization = Math.min(
         realization,
-        continuousSize ? omahaPricedRealizationCap(spot.potFrac, 0.2, 0.6, 0.42) : 0.42
+        Number.isFinite(ctx.pairedTurnRealization)
+          ? Math.max(0, Math.min(1, ctx.pairedTurnRealization as number))
+          : continuousSize
+            ? omahaPricedRealizationCap(spot.potFrac, 0.2, 0.6, 0.42)
+            : 0.42
       );
   }
   // Hand #59749333: on a non-final turn facing a >= 70%-pot barrel from an
@@ -1651,6 +1829,28 @@ export function omahaFacingBetEvVerdict(
   }
   pWin *= realization;
   pTie *= realization;
+  // omahaHiddenBetsArePricedAsGiveUps (default off): heads-up turn bet, the give-up part g of the non-value share q is
+  // priced as his weakest pool instead of the non-value region, at the SAME realization as the rest of the range. The
+  // realization above is the caller's average over every river line of the bettor, his check-downs and give-ups
+  // included (the paired-board and aggressor caps say so: "realizing equity only on river check-downs"); granting the
+  // give-up class realization 1 on top of it counted those rivers twice and over-called most where the factor is
+  // smallest: the bettor who also bet the flop (lead-10 lane EFIX 2026-11-28, l10-efix/BUILD.md).
+  let giveUpPriced: number | undefined;
+  const g0 = spot.street === 'turn' && !spot.isRaise ? read?.pricedGiveUp : null;
+  if (
+    typeof g0 === 'number' &&
+    g0 > 0 &&
+    q > 0 &&
+    hole.length !== 6 &&
+    spot.callers + spot.allIns + spot.behind === 0 &&
+    counted.bottomOf
+  ) {
+    const g = Math.min(q, g0);
+    const bottom = counted.bottomOf();
+    pWin += g * (bottom.win - counted.other.win) * realization;
+    pTie += g * (bottom.tie - counted.other.tie) * realization;
+    giveUpPriced = g;
+  }
   const rake = Math.max(0, Math.min(0.2, Number.isFinite(ctx.rake) ? ctx.rake! : 0));
   const win = spot.winnable * (1 - rake);
   const pLose = Math.max(0, 1 - pWin - pTie);
@@ -1771,8 +1971,11 @@ export function omahaFacingBetEvVerdict(
       counts: counted.counts,
     };
   }
+  // omahaGiveUpPricedTurnCallIsAtIndifference (default off): only where the give-up share was priced above
+  const atIndifference = giveUpPriced !== undefined && read?.pricedIndifference === true;
   return {
-    call: ev > margin && !plo6FoldStands,
+    call: (atIndifference ? ev >= 0 : ev > margin) && !plo6FoldStands,
+    ...(atIndifference ? { indifference: true as const } : {}),
     ...(plo6FoldStands ? { plo6FoldStands: true } : {}),
     ev,
     margin,
@@ -1785,6 +1988,7 @@ export function omahaFacingBetEvVerdict(
     field,
     realization,
     ...(runoutRealization !== undefined ? { runoutRealization } : {}),
+    ...(giveUpPriced !== undefined ? { giveUp: giveUpPriced } : {}),
     price: spot.paid / (spot.winnable + spot.paid),
     pairsScored: counted.pairsScored,
     counts: counted.counts,

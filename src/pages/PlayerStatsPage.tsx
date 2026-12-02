@@ -22,6 +22,7 @@ import {
   lazy,
   Suspense,
 } from 'react';
+import { StatsPersonalRevision } from '../hooks/useStatsFactRead';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { tabTransition, instant } from '../components/stats/statsMotion';
 import { statsGameMode, type StatsGameMode } from '../services/statsGameMode';
@@ -75,8 +76,10 @@ import { useStatsRefreshInputs } from './stats/useStatsRefreshInputs';
 import { useStatsPulse } from '../hooks/useStatsPulse';
 import StatsLiveRecords from './stats/StatsLiveRecords';
 import { resolvedTimeZone } from '../lib/localTime';
+import { statsEvidenceWindow } from '../lib/handHistoryDrilldown';
 import { useSwipeTabs } from '../hooks/useSwipeTabs';
 import './PlayerStatsPage.css';
+import './stats/StatsWorkbench.css';
 import { reportError } from '../utils/errorReporter';
 import { AgentRakeService, type AgentRoleRow } from '../services/AgentRakeService';
 import type { CashOpportunityStats, PlayerRakeStats } from '../services/StatsFactsService';
@@ -89,7 +92,6 @@ import {
   type StatsClubId,
 } from '../services/statsScope';
 import PageBar from '../components/help/PageBar';
-import type { TutorialStep } from '../components/help/PageHelp';
 import { getUserMemberships } from '../services/ClubsService';
 import { useArenaStatsScope } from './stats/arenaStatsScope';
 import {
@@ -100,6 +102,7 @@ import { buildStatsIntelligenceBrief } from '../components/stats/statsIntelligen
 import { capture } from '../lib/analytics';
 import {
   buildStatsCashEvidencePath,
+  rememberStatsEvidenceOrigin,
   restoreStatsEvidenceScroll,
 } from '../lib/statsEvidenceNavigation';
 // The shared-profile branch is not part of the owner's overview route.
@@ -128,38 +131,6 @@ import {
 import { usePageTitle } from '../hooks/usePageTitle';
 /** ?statsClub=all: the player chose All Clubs while ?club= names a club. */
 const ALL_CLUBS_PARAM = 'all';
-
-/* The hero's paragraph and the section descriptions live behind the "?" now
-   (Dan, 2026-10-17). Each step lights the control it names; a step whose
-   target is not on screen (the club console in the Diamond Arena) shows its
-   words without lighting anything. */
-const STATS_TOUR: TutorialStep[] = [
-  {
-    title: 'Club Scope',
-    body: 'Pick All Clubs Or One Club. Every Readout Below Is Restricted To The Club You Choose.',
-    target: '.stats-club-command',
-  },
-  {
-    title: 'Analysis Window',
-    body: 'Choose The Range Every Figure On This Page Is Measured Over, And See When It Last Updated.',
-    target: '.stats-range-control',
-  },
-  {
-    title: 'Headline Performance',
-    body: 'Hands Won, Total Hands, Cash Result And BB/100 For The Window You Picked.',
-    target: '.stats-hero',
-  },
-  {
-    title: 'Evidence At A Glance',
-    body: 'Sample-Aware Facts From This Window. Coaching Requires A Persisted Assistant Report.',
-    target: '#stats-brief-title',
-  },
-  {
-    title: 'Deep Analysis',
-    body: 'Switch Between Overview, Performance, Positions, Hands And The Rest Of Your Dossier.',
-    target: '.stats-pill-tabs',
-  },
-];
 
 export default function PlayerStatsPage() {
   const [params] = useSearchParams();
@@ -357,43 +328,31 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       document.removeEventListener('visibilitychange', release);
     };
   }, [printing]);
+  const toast = useToast();
+  const isMounted = useIsMounted();
   const printTimerRef = useRef<number | null>(null);
   const printDossier = useCallback(async () => {
     setPrinting(true);
     // Preload idempotent lazy chunks before the 1200ms chart-layout window so
     // a cold-cache PDF never captures Suspense text. Do not clear printing on
     // a timer: mobile print() returns before its preview closes.
-    await Promise.all([
-      import('./stats/RakeTab'),
-      import('./stats/OverviewTab'),
-      import('./stats/PerformanceTab'),
-      import('./stats/PositionsTab'),
-      import('./stats/HandsTab'),
-      import('./stats/TrophiesTab'),
-      import('./stats/TournamentsTab'),
-      import('./stats/TournamentPlayingStats'),
-      import('./stats/AnalysisTab'),
-      import('../components/stats/StatsCharts'),
-      import('../components/stats/StatsPositionPiePlot'),
-      import('../components/stats/EVLuckChart'),
-      import('../components/stats/BankrollTracker'),
-      import('../components/stats/PositionWinRates'),
-      import('../components/stats/PositionalRadar'),
-      import('../components/stats/HoleCardHeatmap'),
-      import('../components/stats/NemesisPanel'),
-      import('../components/stats/BenchmarkPanel'),
-      import('../components/stats/TrophyRoom'),
-      import('../components/stats/StatsShareCard'),
-      import('../components/stats/SessionHistory'),
-      import('../components/stats/AdvancedStatsSummary'),
-      import('../components/agent/DownlineRakePanel'),
-    ]).catch(() => undefined);
+    try {
+      const { prepareStatsDossier } = await import('./statsDossierPrint');
+      await prepareStatsDossier();
+    } catch {
+      if (isMounted.current) {
+        setPrinting(false);
+        toast.error('Could Not Load The Complete Dossier. Please Try Again.');
+      }
+      return;
+    }
+    if (!isMounted.current) return;
     if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
     printTimerRef.current = window.setTimeout(() => {
       printTimerRef.current = null;
       window.print();
     }, 1200);
-  }, []);
+  }, [isMounted, toast]);
   useEffect(
     () => () => {
       if (printTimerRef.current !== null) window.clearTimeout(printTimerRef.current);
@@ -673,25 +632,30 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   ]);
   const openCashEvidence = useCallback(
     (metric: CashEvidenceMetric) => {
-      let from: string | null = null;
-      let to: string | null = null;
-      if (windowDays) {
-        const end = new Date();
-        const start = new Date(end);
-        start.setDate(start.getDate() - windowDays + 1);
-        from = start.toISOString().slice(0, 10);
-        to = end.toISOString().slice(0, 10);
-      }
+      rememberStatsEvidenceOrigin(location, window.scrollY);
       navigate(
         buildStatsCashEvidencePath(metric, {
           clubId: selectedClubId,
           asset: statsScope,
-          from,
-          to,
+          ...statsEvidenceWindow(
+            windowDays,
+            statsTimezone,
+            full?.contract.generated_at,
+            cashOpportunityStats?.coverage.from
+          ),
         })
       );
     },
-    [navigate, selectedClubId, statsScope, windowDays]
+    [
+      location,
+      navigate,
+      selectedClubId,
+      statsScope,
+      windowDays,
+      statsTimezone,
+      full?.contract.generated_at,
+      cashOpportunityStats?.coverage.from,
+    ]
   );
   const canSeeRake = (agentRoles?.length ?? 0) > 0;
   const TABS = useMemo<StatCategory[]>(() => {
@@ -750,8 +714,6 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     },
     [changeCategory]
   );
-  const toast = useToast();
-  const isMounted = useIsMounted();
   const hasStatsRef = useRef(false);
   const statsLoadingRef = useRef(false);
   // A refresh arriving while one is in flight is remembered and replayed once
@@ -835,26 +797,44 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       if (filters.position) params.set('position', filters.position);
       if (filters.bigBlind) params.set('bigBlind', String(filters.bigBlind));
       if (selectedClubId) params.set('statsClub', selectedClubId);
-      if (windowDays) {
-        const to = new Date();
-        const from = new Date(to);
-        from.setDate(from.getDate() - windowDays + 1);
-        params.set('from', from.toISOString().slice(0, 10));
-        params.set('to', to.toISOString().slice(0, 10));
-      }
+      const bounds = statsEvidenceWindow(windowDays, statsTimezone, full?.contract.generated_at);
+      if (bounds.from) params.set('from', bounds.from);
+      if (bounds.to) params.set('to', bounds.to);
+      rememberStatsEvidenceOrigin(location, window.scrollY);
       navigate(`/hand-history?${params.toString()}`);
     },
-    [navigate, windowDays, selectedClubId, gameMode, statsScope]
+    [
+      location,
+      navigate,
+      windowDays,
+      selectedClubId,
+      gameMode,
+      statsScope,
+      statsTimezone,
+      full?.contract.generated_at,
+    ]
   );
   const openLeakFinder = useCallback(() => {
-    const formatQuery =
-      gameMode === 'cash' || gameMode === 'tournament' ? `&format=${gameMode}` : '';
-    const path = `/hub/personal-assistant/leaks?source=club-arena-stats${formatQuery}`;
-    if (Number(document.body?.dataset.caLiveTables ?? '0') > 0) {
-      masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: user?.id ?? targetUserId });
-      toast.info('Opening Leak Finder (Live Detection Locked While Seated)');
-    } else {
-      openInBrowser(`${WEB_ORIGIN}${path}`, 'noopener,noreferrer');
+    try {
+      const formatQuery =
+        gameMode === 'cash' || gameMode === 'tournament' ? `&format=${gameMode}` : '';
+      const path = `/hub/personal-assistant/leaks?source=club-arena-stats${formatQuery}`;
+      if (Number(document.body?.dataset.caLiveTables ?? '0') > 0) {
+        masterBus.emit('OPEN_HUB_TAB', { path, requestedBy: user?.id ?? targetUserId });
+        toast.info('Opening Leak Finder (Live Detection Locked While Seated)');
+      } else {
+        const url = `${WEB_ORIGIN}${path}`;
+        const opened = openInBrowser(url, 'noopener,noreferrer') as unknown;
+        if (opened === null) {
+          window.location.assign(url);
+          toast.info('Opening Personal Assistant Leak Finder (Opened In Current Tab)');
+        } else {
+          toast.info('Opening Personal Assistant Leak Finder');
+        }
+      }
+    } catch (error) {
+      reportError(error, 'PlayerStatsPage.open_leak_finder_failed');
+      toast.error('Could Not Open Personal Assistant Leak Finder');
     }
   }, [user?.id, targetUserId, gameMode, toast]);
   // The index refresh is a WRITE. Un-throttled it fired on every bus refresh and
@@ -1057,13 +1037,16 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       statsTimezone,
     ]
   );
+  const loadedHandsQuery = useRef<string | null>(null);
   // Notable hands. Loaded only when the Analysis tab is actually open — the
   // 'biggest' modes score the whole analysis window, so this is not free.
   useEffect(() => {
     if (gameMode !== 'cash' || !targetUserId || !isOwnProfile || category !== 'analysis') return;
     let alive = true;
-    setHandsLoading(true);
-    setHandsError(false);
+    const query = JSON.stringify([targetUserId, selectedClubId, statsScope, handMode]);
+    const hasVerifiedForQuery = loadedHandsQuery.current === query;
+    setHandsLoading(!hasVerifiedForQuery);
+    if (!hasVerifiedForQuery) setHandsError(false);
     Promise.all([
       supabase
         .rpc(statsRpcName('ca_player_hands_separated', selectedClubId), {
@@ -1082,10 +1065,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           // An empty list and a failed read are different statements. This
           // used to render both as "No Hands In This Range Yet." - the same
           // lie about a player's history that this page was rebuilt to stop
-          // telling, reintroduced one section further down.
+          // telling, reintroduced one section further down. On a background
+          // refresh of already-verified hands, preserve them instead of blanking.
           reportError(error, 'PlayerStatsPage.rpc_ca_player_hands_v2');
-          setHandsError(true);
-          setHands([]);
+          if (!hasVerifiedForQuery) {
+            setHandsError(true);
+            setHands([]);
+          }
         } else {
           const verifiedHands = normalizeHands(data, {
             targetUserId,
@@ -1099,9 +1085,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
               new Error('notable hands payload did not match its v2 request contract'),
               'PlayerStatsPage.rpc_ca_player_hands_v2_shape'
             );
-            setHandsError(true);
-            setHands([]);
+            if (!hasVerifiedForQuery) {
+              setHandsError(true);
+              setHands([]);
+            }
           } else {
+            loadedHandsQuery.current = query;
+            setHandsError(false);
             setHands(verifiedHands);
           }
         }
@@ -1110,8 +1100,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       (err: unknown) => {
         if (!alive || !isMounted.current) return;
         reportError(err, 'PlayerStatsPage.rpc_ca_player_hands_v2');
-        setHandsError(true);
-        setHands([]);
+        if (!hasVerifiedForQuery) {
+          setHandsError(true);
+          setHands([]);
+        }
         setHandsLoading(false);
       }
     );
@@ -1123,7 +1115,17 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     // range change fired an identical, expensive query whose result could not
     // differ. The list is all-time and the empty state now says so.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetUserId, isOwnProfile, category, handMode, handsReload, statsScope, selectedClubId]);
+  }, [
+    targetUserId,
+    isOwnProfile,
+    gameMode,
+    category,
+    handMode,
+    handsReload,
+    statsScope,
+    selectedClubId,
+    liveRevision,
+  ]);
   /**
    * Keep the selected pill visible. The strip scrolls now (see the CSS), and
    * both the swipe gesture and the Arrow keys can move `category` to a tab that
@@ -1523,13 +1525,13 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
         <Suspense
           fallback={
             <>
-              <StatsWorkspaceHeader context="Shared Club" />
+              <StatsWorkspaceHeader context="Shared Club" shared />
               <PageSkeleton variant="stats" />
             </>
           }
         >
           <SharedClubStatsView
-            renderMast={(context) => <StatsWorkspaceHeader context={context} />}
+            renderMast={(context) => <StatsWorkspaceHeader context={context} shared />}
             targetUserId={targetUserId!}
             asset={statsScope}
             gameMode={gameMode}
@@ -1564,7 +1566,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     return (
       <div className="stats-page arena-workspace">
         {mast}
-        <div className="stats-empty-state">
+        <div className="stats-empty-state stats-workbench-surface">
           <span className="empty-status">Readout Unavailable</span>
           <span className="empty-title">Couldn't Load Your Stats</span>
           <span className="empty-description">
@@ -1589,7 +1591,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
     return (
       <div className="stats-page arena-workspace" aria-busy={failed ? undefined : true}>
         {mast}
-        <div className="stats-empty-state" role={failed ? 'alert' : 'status'}>
+        <div
+          className="stats-empty-state stats-workbench-surface"
+          role={failed ? 'alert' : 'status'}
+        >
           <span className="empty-description">
             {failed
               ? 'Your Privacy Preference Could Not Be Verified. Private Detail Remains Hidden.'
@@ -1609,7 +1614,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
   }
   const hasData = overall.total_hands > 0 || (gameMode === 'tournament' && tourn.entries > 0);
   const emptyState = (
-    <div className="stats-empty-state">
+    <div className="stats-empty-state stats-workbench-surface">
       <span className="empty-status">Awaiting Hand Ledger</span>
       <span className="empty-title">No Stats Yet</span>
       <span className="empty-description">
@@ -1620,7 +1625,7 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       </button>
     </div>
   );
-  return (
+  const dashboard = (
     <div
       className={`stats-page arena-workspace${privacyPresentationMode ? ' stats-page--presentation' : ''}`}
     >
@@ -1638,15 +1643,12 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
       <PageBar
         titleAs={false}
         title="Player Intelligence"
-        summary="Your Recorded Analysis Sample, Distilled Into Patterns You Can Use At The Next Table."
+        showHelp={false}
         status={statsScope === DIAMOND_STATS ? 'Figures In Diamonds' : undefined}
-        steps={STATS_TOUR}
       />
-      <div className="stats-notice" role="status">
-        {gameMode === 'cash'
-          ? 'Cash Games Only. Tournament Hands And Stacks Are Excluded.'
-          : 'Tournament Hands And Results Only. Tournament Stacks Are Not Cash Profit.'}
-      </div>
+      {/* The mode notice ("Cash Games Only...") moved behind the header's "?"
+          (Dan, 2026-11-27): the Cash Games / Tournaments switch already says
+          which hands every figure below counts. */}
       {gameMode === 'cash' && (
         <StatsHeadlineDeck
           refreshing={refreshing}
@@ -1679,59 +1681,66 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           ))}
         </div>
       )}
-      <div
-        className="stats-pill-tabs"
-        role="tablist"
-        aria-label="Statistics Sections"
-        onKeyDown={(e) => {
-          /* A ROVING TABINDEX MUST ACTUALLY MOVE FOCUS.
-             Each tab is `tabIndex={category === cat ? 0 : -1}`, so selecting a
-             new one drops the OLD button to -1. Without the focus() below, focus
-             stayed on that old button - now removed from the tab order - so a
-             keyboard user got no announcement of the new tab, and their next Tab
-             press jumped somewhere unrelated. The ARIA tablist pattern requires
-             focus to follow selection; selection alone is only half of it.
-             focus() is safe to call before React re-renders: programmatic focus
-             works on a tabIndex={-1} element, and the attribute updates to 0 in
-             the same commit. */
-          const KEYS = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
-          if (!KEYS.includes(e.key)) return;
-          e.preventDefault();
-          const i = TABS.indexOf(category);
-          const next =
-            e.key === 'Home'
-              ? TABS[0]
-              : e.key === 'End'
-                ? TABS[TABS.length - 1]
-                : e.key === 'ArrowRight'
-                  ? TABS[(i + 1) % TABS.length]
-                  : TABS[(i - 1 + TABS.length) % TABS.length];
-          changeCategory(next);
-          document.getElementById(`stats-tab-${next}`)?.focus();
-        }}
-      >
-        {TABS.map((cat) => (
-          <button
-            key={cat}
-            role="tab"
-            id={`stats-tab-${cat}`}
-            aria-selected={category === cat}
-            aria-controls={`stats-panel-${cat}`}
-            tabIndex={category === cat ? 0 : -1}
-            className={category === cat ? 'active' : ''}
-            onClick={() => changeCategory(cat)}
-          >
-            {TAB_LABELS[cat]}
-          </button>
-        ))}
-      </div>
+      {/* ONE SECTION, NO BAR (Dan, 2026-11-27). Tournament mode has a single
+          section, and a full-width "Tournaments" pill under the Tournaments
+          switch said the same word twice. The bar renders only when there is
+          more than one section to choose. */}
+      {TABS.length > 1 && (
+        <div
+          className="stats-pill-tabs"
+          role="tablist"
+          aria-label="Statistics Sections"
+          onKeyDown={(e) => {
+            /* A ROVING TABINDEX MUST ACTUALLY MOVE FOCUS.
+               Each tab is `tabIndex={category === cat ? 0 : -1}`, so selecting a
+               new one drops the OLD button to -1. Without the focus() below, focus
+               stayed on that old button - now removed from the tab order - so a
+               keyboard user got no announcement of the new tab, and their next Tab
+               press jumped somewhere unrelated. The ARIA tablist pattern requires
+               focus to follow selection; selection alone is only half of it.
+               focus() is safe to call before React re-renders: programmatic focus
+               works on a tabIndex={-1} element, and the attribute updates to 0 in
+               the same commit. */
+            const KEYS = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+            if (!KEYS.includes(e.key)) return;
+            e.preventDefault();
+            const i = TABS.indexOf(category);
+            const next =
+              e.key === 'Home'
+                ? TABS[0]
+                : e.key === 'End'
+                  ? TABS[TABS.length - 1]
+                  : e.key === 'ArrowRight'
+                    ? TABS[(i + 1) % TABS.length]
+                    : TABS[(i - 1 + TABS.length) % TABS.length];
+            changeCategory(next);
+            document.getElementById(`stats-tab-${next}`)?.focus();
+          }}
+        >
+          {TABS.map((cat) => (
+            <button
+              key={cat}
+              role="tab"
+              id={`stats-tab-${cat}`}
+              aria-selected={category === cat}
+              aria-controls={`stats-panel-${cat}`}
+              tabIndex={category === cat ? 0 : -1}
+              className={category === cat ? 'active' : ''}
+              onClick={() => changeCategory(cat)}
+            >
+              {TAB_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+      )}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={category}
           role="tabpanel"
           id={`stats-panel-${category}`}
-          aria-labelledby={`stats-tab-${category}`}
-          className="stats-content"
+          aria-labelledby={TABS.length > 1 ? `stats-tab-${category}` : undefined}
+          aria-label={TABS.length > 1 ? undefined : TAB_LABELS[category]}
+          className="stats-content stats-workbench"
           variants={reduceMotion ? undefined : tabTransition}
           initial="initial"
           animate="animate"
@@ -1941,9 +1950,8 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
             </div>
           </div>
           <div className="stats-brief-grid">
-            {intelligenceBrief.map((item, index) => (
+            {intelligenceBrief.map((item) => (
               <article className={`stats-brief-item tone-${item.tone}`} key={item.id}>
-                <span className="stats-brief-index">{String(index + 1).padStart(2, '0')}</span>
                 <span className="stats-brief-label">{item.label}</span>
                 <strong>{item.value}</strong>
                 <p>{item.detail}</p>
@@ -1964,5 +1972,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
         </section>
       )}
     </div>
+  );
+  return (
+    <StatsPersonalRevision.Provider value={liveRevision}>
+      {dashboard}
+    </StatsPersonalRevision.Provider>
   );
 }

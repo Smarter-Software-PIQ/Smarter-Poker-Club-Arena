@@ -71,7 +71,8 @@ const BASELINE = new Map<string, number>([
   ['src/services/AgentService.ts', 2],
   // 10 -> 8: union route/account authorization now reports both canonical
   // operator lookup failures instead of discarding them during a stale load.
-  ['src/pages/UnionDashboardPage.tsx', 7],
+  // 7 -> 6: Round 2 bound and reported an additional discarded read error.
+  ['src/pages/UnionDashboardPage.tsx', 6],
   // 11 -> 9: Table Management's owner/admin authority read now binds both
   // the union-owner and appointed-admin query errors instead of converting an
   // unreadable answer into a confident access denial.
@@ -146,7 +147,8 @@ const BASELINE = new Map<string, number>([
   ['src/components/agent/AgentCommissionDashboard.tsx', 0],
   ['src/utils/settlementLock.ts', 2],
   ['src/stores/useHeaderDataStore.ts', 1],
-  ['src/services/WalletService.ts', 2],
+  // The bank-scoped mint now uses the permission RPC and binds its error.
+  ['src/services/WalletService.ts', 0],
   // TournamentTimerService now binds and reports both observer read errors.
   ['src/services/TournamentTimerService.ts', 0],
   ['src/services/ThrowableService.ts', 0],
@@ -215,7 +217,8 @@ const BASELINE = new Map<string, number>([
   ['src/pages/MemberManagementPage.tsx', 0],
   ['src/pages/MarketplacePage.tsx', 0],
   ['src/pages/InvitePage.tsx', 1],
-  ['src/pages/CreateUnionPage.tsx', 1],
+  // 1 -> 0: Round 2 bound and reported the remaining discarded read error.
+  ['src/pages/CreateUnionPage.tsx', 0],
   ['src/lib/authToken.ts', 1],
   ['src/hooks/useTableChat.ts', 1],
   // 1 -> 0: a failed club-price read stays unknown instead of implying inheritance.

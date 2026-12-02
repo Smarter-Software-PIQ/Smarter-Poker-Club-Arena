@@ -5,6 +5,8 @@
 // held audit max 189: the law that compares the two only sees what someone commits. These tests pin that
 // the records change is computed from the live rows, produced after a verified write and never after a dry
 // run or a refused write, and that it keeps the machine-read phrases other tools parse.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AUTHORITY_DOCS_WRITTEN_BEFORE_THE_STATE_TOKEN,
@@ -20,6 +22,7 @@ import {
   buildRecordsChange,
   formatRecordsPr,
   insertAuthorityDocState,
+  recordsWorkRoot,
   rewriteAuthorityDocState,
 } from '../../scripts/ops/horse-option-switch-records.mjs';
 import { runCli } from '../../scripts/ops/horse-option-switch.mjs';
@@ -422,12 +425,55 @@ describe('set opens the records PR after a verified write, and only then', () =>
     expect(m.stdout.join('\n')).toContain(`finish with: ${RECORDS_FINISH_COMMAND}`);
   });
 
-  it('--no-records-pr skips it and says how to finish', async () => {
+  it('an executed write cannot skip the records step (--no-records-pr is refused, 2026-12-01)', async () => {
     const m = mockDeps();
-    const res = await runCli([...SET_ARGS, '--no-records-pr'], m.deps);
-    expect(res.data.executed).toBe(true);
+    await expect(runCli([...SET_ARGS, '--no-records-pr'], m.deps)).rejects.toThrow(
+      /always runs the records step/
+    );
+    expect(m.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_set'))).toBe(false);
     expect(m.openRecordsPr).not.toHaveBeenCalled();
-    expect(m.stdout.join('\n')).toContain(`run ${RECORDS_FINISH_COMMAND}`);
+  });
+
+  it('an on write has the database read the authority file first, as its exact bytes (20261201101524)', async () => {
+    const m = mockDeps();
+    const res = await runCli(SET_ARGS, m.deps);
+    expect(res.data.executed).toBe(true);
+    const iAuth = m.executedSql.findIndex((s) =>
+      s.includes('fn_ca_horse_option_switch_record_authority')
+    );
+    const iSet = m.executedSql.findIndex((s) => s.includes('fn_ca_horse_option_switch_set'));
+    expect(iAuth).toBeGreaterThanOrEqual(0);
+    expect(iAuth).toBeLessThan(iSet);
+    const bytes = Buffer.from(
+      '# styleTightPlayerExploit\n\n**State: OFF**. Evidence MET (replay row below).\n'
+    );
+    expect(m.executedSql[iAuth]).toContain(
+      `'docs/horse-option-authority.d/styleTightPlayerExploit.md', convert_from(decode('${bytes.toString('base64')}', 'base64'), 'UTF8')`
+    );
+  });
+
+  it('a rollback and an off write make no authority check (the database admits them as today)', async () => {
+    const m = mockDeps();
+    await runCli([...SET_ARGS, '--rollback'], m.deps);
+    expect(
+      m.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_record_authority'))
+    ).toBe(false);
+    const off = mockDeps();
+    await runCli(
+      [
+        'set',
+        'styleTightPlayerExploit',
+        'off',
+        '--reason',
+        'off test',
+        '--changed-by',
+        'Horse SWITCH lane (Antigravity 151f9a34)',
+      ],
+      off.deps
+    );
+    expect(
+      off.executedSql.some((s) => s.includes('fn_ca_horse_option_switch_record_authority'))
+    ).toBe(false);
   });
 
   it('`records` runs on demand for a write made by any wrapper, and its dry run writes nothing', async () => {
@@ -445,5 +491,64 @@ describe('set opens the records PR after a verified write, and only then', () =>
     expect(dry.exitCode).toBe(0);
     expect(d.openRecordsPr).not.toHaveBeenCalled();
     expect(dry.data.dryRun).toBe(true);
+  });
+});
+
+// 2026-11-26: the records worktree defaulted to the system temp folder, which on the operations Mac is the
+// internal disk agents never write to, and its commit skipped the repository's hooks.
+describe('the records worktree goes where agents may write, and its commit runs the hooks', () => {
+  it('uses CA_RECORDS_ROOT when set, the external volume that holds the checkout on the Mac, and refuses otherwise', () => {
+    expect(
+      recordsWorkRoot({
+        env: { CA_RECORDS_ROOT: '/x/y' },
+        platform: 'darwin',
+        repoRoot: '/srv/repo',
+      })
+    ).toBe('/x/y');
+    expect(
+      recordsWorkRoot({
+        env: {},
+        platform: 'darwin',
+        repoRoot: '/Volumes/SmarterWork/agent-work/extreme-capacity/lane/wt',
+      })
+    ).toBe('/Volumes/SmarterWork/agent-work/extreme-capacity/lane');
+    expect(() =>
+      recordsWorkRoot({
+        env: {},
+        platform: 'darwin',
+        repoRoot: '/srv/club-arena',
+      })
+    ).toThrow(/CA_RECORDS_ROOT/);
+    expect(() => recordsWorkRoot({ env: {}, platform: 'darwin', repoRoot: '/Volumes/wt' })).toThrow(
+      /CA_RECORDS_ROOT/
+    );
+    expect(
+      typeof recordsWorkRoot({ env: {}, platform: 'linux', repoRoot: '/opt/runner/repo' })
+    ).toBe('string');
+  });
+
+  it('never bypasses the commit hooks', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../scripts/ops/horse-option-switch-records.mjs'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/--no-verify/);
+    expect(src).not.toMatch(/\|\|\s*tmpdir\(\)/);
+  });
+});
+
+// 2026-11-26: the records tree borrowed node_modules from the operator's checkout by symbolic link. npm writes
+// through a link, so one `npm ci` in that tree (the remedy the pre-push hook prints) empties the source for every
+// tree that shares it, which is how the shared clone's copy went empty on 2026-11-24.
+describe('the records tree installs its own packages and links none', () => {
+  it('the module never links node_modules and installs through its injectable installer', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../scripts/ops/horse-option-switch-records.mjs'),
+      'utf8'
+    );
+    expect(src).not.toMatch(/symlinkSync/);
+    expect(src).not.toMatch(/ln -s/);
+    expect(src).toMatch(/installTreeDeps\(tree\)/);
+    expect(src).toMatch(/'ci', '--ignore-scripts', '--no-audit', '--no-fund'/);
   });
 });

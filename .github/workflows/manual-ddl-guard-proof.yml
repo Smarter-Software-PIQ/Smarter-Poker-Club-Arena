@@ -15,7 +15,12 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
+      - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
+      - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
       - 'scripts/ci/test-manual-ddl-guard-postgres.py'
+      - 'scripts/ci/test-backup-export-ddl-guard-postgres.py'
+      - 'tests/a-backup-export-is-never-invalidated-by-out-of-band-ddl.law.test.ts'
+      - '.github/workflows/backup-engine.yml'
       - 'scripts/ci/migration-session-identity.mjs'
       - 'scripts/ci/apply-recorded-migration.mjs'
       - '.github/actions/install-postgres-17/**'
@@ -24,7 +29,12 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261119053515_a_manual_session_never_locks_the_live_tables.sql'
+      - 'supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql'
+      - 'supabase/migrations/20260910154446_the_database_refuses_migrations_inside_the_break_window.sql'
       - 'scripts/ci/test-manual-ddl-guard-postgres.py'
+      - 'scripts/ci/test-backup-export-ddl-guard-postgres.py'
+      - 'tests/a-backup-export-is-never-invalidated-by-out-of-band-ddl.law.test.ts'
+      - '.github/workflows/backup-engine.yml'
       - 'scripts/ci/migration-session-identity.mjs'
       - 'scripts/ci/apply-recorded-migration.mjs'
       - '.github/workflows/manual-ddl-guard-proof.yml'
@@ -40,9 +50,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: 22
       # ubuntu-latest carries no PostgreSQL 16 of its own; both majors come
@@ -64,9 +74,16 @@ jobs:
           python3 -B scripts/ci/test-manual-ddl-guard-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
             --out artifacts/manual-ddl-guard/pg17.json | tee artifacts/manual-ddl-guard/pg17.log
           grep -q '^PASS  every manual-DDL guard assertion held$' artifacts/manual-ddl-guard/pg17.log
+      - name: Prove the Backup export lock and DDL guard on PostgreSQL 17
+        run: |
+          set -euo pipefail
+          export TMPDIR=$(mktemp -d "$RUNNER_TEMP/backup-export-proof.XXXXXX")
+          python3 -B scripts/ci/test-backup-export-ddl-guard-postgres.py --pg-bin /usr/lib/postgresql/17/bin \
+            --out artifacts/manual-ddl-guard/backup-export-pg17.json | tee artifacts/manual-ddl-guard/backup-export-pg17.log
+          grep -q '^PASS  every backup-export DDL guard assertion held$' artifacts/manual-ddl-guard/backup-export-pg17.log
       - name: Retain the proof evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: manual-ddl-guard-proof
           path: artifacts/manual-ddl-guard/

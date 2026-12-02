@@ -100,6 +100,9 @@ interface Cell {
   bets: number;
   shown: number;
   value: number;
+  /** omahaPeoplePriorCountsHiddenBets: his bets never shown although he did not win them uncontested (he folded
+   *  later in the hand, or reached the showdown and mucked): public events only; read only with that option on */
+  hidden: number;
 }
 interface Row {
   seen: Record<OmahaBetReadStreet, number>;
@@ -117,7 +120,7 @@ interface Row {
   cellR: Record<OmahaBetReadStreet, Cell>;
 }
 function cell0(): Cell {
-  return { bets: 0, shown: 0, value: 0 };
+  return { bets: 0, shown: 0, value: 0, hidden: 0 };
 }
 const streetCells = (): Record<OmahaBetReadStreet, Record<OmahaBetReadBucket, Cell>> => ({
   flop: { small: cell0(), mid: cell0(), big: cell0() },
@@ -146,10 +149,43 @@ export function omahaBetReadFitDecay(person: number, pop: number): void {
 }
 
 /** Per opponent: `${userId lower}|${variant}`; population: `*|${variant}`. */
-const rows = new Map<string, Row>();
+let rows = new Map<string, Row>();
 /** The rows whose streets were also counted in the population (a person's; a Horse's never are). */
-const mePerson = new Set<string>();
-const handsSeen = new Set<string>();
+let mePerson = new Set<string>();
+let handsSeen = new Set<string>();
+
+/**
+ * GRADING SEAM (no production caller; server/src/benchmark/HorseGradeHarness.ts only): the learner's whole state as
+ * one opaque store, so a grading harness can give each simulated world its OWN read. Production keeps the one
+ * module store it starts with and never calls these. Root of the probe/mirror null drift (2026-11-27): with one
+ * shared store, the world that plays a deal second read the first world's learning of that same deal.
+ */
+export interface OmahaBetReadStore {
+  readonly __omahaBetReadStore: true;
+}
+interface StoreState {
+  rows: Map<string, Row>;
+  mePerson: Set<string>;
+  handsSeen: Set<string>;
+}
+/** A new, empty store (not installed). */
+export function omahaBetReadNewStore(): OmahaBetReadStore {
+  const st: StoreState = { rows: new Map(), mePerson: new Set(), handsSeen: new Set() };
+  return st as unknown as OmahaBetReadStore;
+}
+/** A deep copy of a store (not installed). */
+export function omahaBetReadCloneStore(store: OmahaBetReadStore): OmahaBetReadStore {
+  return structuredClone(store as unknown as StoreState) as unknown as OmahaBetReadStore;
+}
+/** Install `store` as the one every learn/read uses; returns the store that was installed before. */
+export function omahaBetReadUseStore(store: OmahaBetReadStore): OmahaBetReadStore {
+  const before: StoreState = { rows, mePerson, handsSeen };
+  const st = store as unknown as StoreState;
+  rows = st.rows;
+  mePerson = st.mePerson;
+  handsSeen = st.handsSeen;
+  return before as unknown as OmahaBetReadStore;
+}
 const HANDS_SEEN_MAX = 50000;
 
 const rowKey = (userId: string, variant: string): string => `${userId.toLowerCase()}|${variant}`;
@@ -288,7 +324,13 @@ export interface OmahaBetReadIncrement {
   /** he made the first bet of the previous street (a bet here is his second or later barrel) */
   barrelOpp: boolean;
   street: OmahaBetReadStreet;
-  bet: { bucket: OmahaBetReadBucket; shown: boolean; value: boolean } | null;
+  bet: {
+    bucket: OmahaBetReadBucket;
+    shown: boolean;
+    value: boolean;
+    /** omahaPeoplePriorCountsHiddenBets: not shown, and he folded later or the hand reached a showdown */
+    hidden?: boolean;
+  } | null;
   /** omahaBetReadIsModeSplit: nobody wagered on the previous postflop street (always false on the flop) */
   checkedThrough?: boolean;
   /** omahaBetReadIsModeSplit: he acted facing a wager he had not made (not the first bettor of the street) */
@@ -407,6 +449,33 @@ export function omahaBetReadIncrementsOf(hand: OmahaBetReadHand): OmahaBetReadIn
     pot += amount;
   }
   flush();
+  // omahaPeoplePriorCountsHiddenBets: a bet not shown is hidden when it ended in a VOLUNTARY give-up (he checked a
+  // street and then folded to a bet on it) or a muck at the showdown (he never folded, two or more players listed);
+  // a fold facing a raise of his own wager is not counted (a value hand can be outdrawn or priced out), nor a bet he
+  // won uncontested (public events only; lead ruling 2026-11-27)
+  const foldedUids = new Set<string>();
+  const giveUps = new Set<string>();
+  let st = '';
+  let checked = new Set<string>();
+  for (const a of hand.actions) {
+    if (!a || typeof a.stage !== 'string') continue;
+    if (a.stage !== st) {
+      st = a.stage;
+      checked = new Set();
+    }
+    const uid = (a.userId ?? a.user_id)?.toLowerCase();
+    if (!uid) continue;
+    if (a.action === 'fold') {
+      if (checked.has(uid)) giveUps.add(uid);
+      foldedUids.add(uid);
+    } else if (a.action === 'check') checked.add(uid);
+  }
+  const showdownHeld = (hand.showdown ?? []).filter((s) => s && s.user_id).length >= 2;
+  for (const inc of out)
+    if (inc.bet && !inc.bet.shown) {
+      const u = inc.userId.toLowerCase();
+      inc.bet.hidden = giveUps.has(u) || (!foldedUids.has(u) && showdownHeld);
+    }
   return out;
 }
 
@@ -445,12 +514,14 @@ export function omahaBetReadLearn(hand: OmahaBetReadHand): boolean {
           c.bets *= d;
           c.shown *= d;
           c.value *= d;
+          c.hidden *= d;
         }
         if (inc.bet) {
           const c = r.cells[inc.street][inc.bet.bucket];
           c.bets += 1;
           if (inc.bet.shown) c.shown += 1;
           if (inc.bet.value) c.value += 1;
+          if (inc.bet.hidden === true) c.hidden += 1;
         }
         if (inc.checkedThrough === true) {
           r.seenX[inc.street] = r.seenX[inc.street] * d + 1;
@@ -459,12 +530,14 @@ export function omahaBetReadLearn(hand: OmahaBetReadHand): boolean {
             c.bets *= d;
             c.shown *= d;
             c.value *= d;
+            c.hidden *= d;
           }
           if (inc.bet) {
             const c = r.cellsX[inc.street][inc.bet.bucket];
             c.bets += 1;
             if (inc.bet.shown) c.shown += 1;
             if (inc.bet.value) c.value += 1;
+            if (inc.bet.hidden === true) c.hidden += 1;
           }
         }
         if (inc.facedWager === true) {
@@ -473,6 +546,7 @@ export function omahaBetReadLearn(hand: OmahaBetReadHand): boolean {
           c.bets *= d;
           c.shown *= d;
           c.value *= d;
+          c.hidden *= d;
           if (inc.raise) {
             c.bets += 1;
             if (inc.raise.shown) c.shown += 1;
@@ -486,12 +560,14 @@ export function omahaBetReadLearn(hand: OmahaBetReadHand): boolean {
             c.bets *= d;
             c.shown *= d;
             c.value *= d;
+            c.hidden *= d;
           }
           if (inc.bet) {
             const c = r.cells2[inc.street][inc.bet.bucket];
             c.bets += 1;
             if (inc.bet.shown) c.shown += 1;
             if (inc.bet.value) c.value += 1;
+            if (inc.bet.hidden === true) c.hidden += 1;
           }
         }
       }
@@ -851,4 +927,50 @@ export function omahaBetReadIsLaterBarrel(
       return a.seat === seat && a.action !== 'raise';
   }
   return false;
+}
+
+/**
+ * omahaFacingBetRangeIsMeasuredByLine (PLO-OWNER lead-6 2026-11-24): his OWN shown record of the first bet of this
+ * street and size (no population, no comparison with anyone): the shown bets and how many were value. `laterBarrel`
+ * reads the cells of a bet made after his own wager of the street before. Null with no row. Pure read.
+ */
+export function omahaBetReadOwnCellOf(
+  userId: string | null | undefined,
+  variant: string,
+  street: string,
+  potFrac: number,
+  laterBarrel: boolean,
+  /** omahaPeoplePriorCountsHiddenBets: his hidden bets count as shown not-value bets (in the record's unit) */
+  countHidden = false
+): { shown: number; value: number } | null {
+  const v = String(variant ?? '').toLowerCase();
+  if (!userId || !OMAHA_BET_READ_VARIANTS.has(v) || !Number.isFinite(potFrac)) return null;
+  if (street !== 'flop' && street !== 'turn' && street !== 'river') return null;
+  const me = rows.get(rowKey(userId, v));
+  if (!me) return null;
+  const c = (laterBarrel ? me.cells2 : me.cells)[street][omahaBetReadBucketOf(potFrac)];
+  return { shown: c.shown + (countHidden ? c.hidden : 0), value: c.value };
+}
+
+/**
+ * omahaTurnCheckedFlopRecordIsLineCell (PLO-OWNER lead-11 lane TURN 2026-11-29): his OWN first bets of this street
+ * and size made after a street that checked through (the cell omahaBetReadModeOf reads for the line 'x'), in the same
+ * unit as omahaBetReadOwnCellOf. It is the record of the line the people checked-flop cell measures, so the two are
+ * compared in one unit. Null with no row. Pure read.
+ */
+export function omahaBetReadOwnCheckedCellOf(
+  userId: string | null | undefined,
+  variant: string,
+  street: string,
+  potFrac: number,
+  /** omahaPeoplePriorCountsHiddenBets: his hidden bets count as shown not-value bets (in the record's unit) */
+  countHidden = false
+): { shown: number; value: number } | null {
+  const v = String(variant ?? '').toLowerCase();
+  if (!userId || !OMAHA_BET_READ_VARIANTS.has(v) || !Number.isFinite(potFrac)) return null;
+  if (street !== 'flop' && street !== 'turn' && street !== 'river') return null;
+  const me = rows.get(rowKey(userId, v));
+  if (!me) return null;
+  const c = me.cellsX[street][omahaBetReadBucketOf(potFrac)];
+  return { shown: c.shown + (countHidden ? c.hidden : 0), value: c.value };
 }

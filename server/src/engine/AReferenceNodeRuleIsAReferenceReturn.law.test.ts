@@ -41,6 +41,7 @@ import {
   HorseLogic,
   lightningVpipFloorLimpOnlyInputs,
   vpipFloorCallDown,
+  vpipFloorLimpFoldsToARaiseStep,
   vpipFloorLimpOnlyApplies,
   vpipFloorLimpOnlyStep,
   vpipLimpTargetFor,
@@ -77,6 +78,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'receipt_only',
     proof: 'spreads the decision, adds a receipt',
   },
+  {
+    owner: 'raisedFloorLimp.decision',
+    kind: 'post_route',
+    proof:
+      'vpipFloorLimpFoldsToARaise (default OFF): returns the decision it was given unless the option is on and the Horse faces a raise after its own remembered floor limp; then it returns a FOLD and nothing else, and a fold of a price to call is a reference return on every route (raisedFloorLimpFold below)',
+  },
   { owner: 'limpOnly.decision', kind: 'post_route', proof: 'tableLimp (vpipFloorLimpOnly)' },
   {
     owner: 'limpOnly.decision',
@@ -89,6 +96,18 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof: 'callDownLimpTarget (omahaVpipFloorByLimp)',
   },
   { owner: 'vpipFloorCallDown', kind: 'post_route', proof: 'callDown' },
+  {
+    owner: 'lrLimp.decision',
+    kind: 'post_route',
+    proof:
+      'omahaLimpReraiseVsIsoRaiser (default OFF): PLO4/PLO5 cash preflop, first in; a raise becomes the call of exactly the price; never on chart_bb_defend, and after chart_open_jam or variant_price the route is reset to the active preflop reference owner (intent_engine under V7, legacy_preflop otherwise), which admits any proposal',
+  },
+  {
+    owner: 'lrRaise.decision',
+    kind: 'post_route',
+    proof:
+      "omahaLimpReraiseVsIsoRaiser (default OFF): the Horse's own limp facing one raise heads-up; a fold or call becomes the pot re-raise; same route rule as lrLimp",
+  },
   { owner: 'decidePostflop', kind: 'postflop', proof: 'no preflop receipt exists postflop' },
   {
     owner: 'classCapFloorKeepsTheCall',
@@ -101,6 +120,36 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       'holdemValueAndCallsArePriced (default OFF): postflop only, heads-up NLH cash; returns the decision it was given unless the option is on and the spot is priced',
+  },
+  {
+    owner: 'holdemOpeningPriced',
+    kind: 'postflop',
+    proof:
+      'holdemOpeningValueBetIsPriced / holdemOpeningBluffIsPriced (default OFF): postflop only, heads-up NLH cash, not facing a wager; returns the decision it was given unless an option is on and a bet prices above the check (HorseHoldemOpeningIsPriced.law.test.ts)',
+  },
+  {
+    owner: 'holdemMultiwayOpeningPriced',
+    kind: 'postflop',
+    proof:
+      'holdemMultiwayOpeningBluffIsPriced / holdemMultiwayOpeningValueBetIsPriced (default OFF): turn and river only, NLH cash against two or more opponents, nobody has bet the street; returns the decision it was given unless an option is on and a bet prices above the check (HorseHoldemMultiwayOpeningIsPriced.law.test.ts)',
+  },
+  {
+    owner: 'holdemTurnRiverPlanOnPeople',
+    kind: 'postflop',
+    proof:
+      "holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced (default OFF): turn and river only, heads-up NLH cash after a checked flop, facing the turn's first bet or that bettor's river bet after a called stab; returns the decision it was given unless the option is on, the decision is a fold and the river plan prices the call (aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts)",
+  },
+  {
+    owner: 'holdemRiverFacingBetOnPeople',
+    kind: 'postflop',
+    proof:
+      "holdemRiverFacingBetPriorIsPeopleMeasured (default OFF): river only, heads-up NLH cash, facing the river's first bet; returns the decision it was given unless the option is on, the decision is a fold and the call clears its error (aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts)",
+  },
+  {
+    owner: 'holdemTournamentBluffPriced',
+    kind: 'postflop',
+    proof:
+      'holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default OFF): postflop only, heads-up NLH tournaments, not facing a wager; returns the decision it was given unless an option is on and a bluff prices above the check (HorseHoldemTournamentLateIsPriced.law.test.ts)',
   },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },
@@ -505,6 +554,77 @@ describe('every floor rule of the reference node is admitted on every route it c
       admitted++;
     }
     expect(admitted).toBeGreaterThan(50);
+  });
+});
+
+describe('the raised floor limp of the reference node (vpipFloorLimpFoldsToARaise, default OFF)', () => {
+  it('raisedFloorLimpFold: it only ever returns a fold, and a fold of a price to call is a reference return on every named route', () => {
+    // its only outputs: the decision it was given, or a fold (HorseLogic.vpipFloorLimpFoldsToARaiseStep)
+    const given: HorseDecision = { action: 'call', amount: 7, thinkTime: 1 };
+    const hist = [
+      { stage: 'preflop', seat: 4, action: 'call' },
+      { stage: 'preflop', seat: 6, action: 'raise', isFullRaise: true },
+    ];
+    const me = { seat: 4, bet: 2 };
+    const facing = {
+      stage: 'preflop',
+      currentBet: 9,
+      ownVpipFloorLimpThisHand: true,
+      actionHistory: hist,
+    };
+    expect(vpipFloorLimpFoldsToARaiseStep(given, me, facing, {}).decision).toBe(given);
+    expect(
+      vpipFloorLimpFoldsToARaiseStep(
+        given,
+        me,
+        { ...facing, ownVpipFloorLimpThisHand: false },
+        {
+          vpipFloorLimpFoldsToARaise: true,
+        }
+      ).decision
+    ).toBe(given);
+    for (const action of ['call', 'raise', 'all_in', 'fold'] as const) {
+      const out = vpipFloorLimpFoldsToARaiseStep({ ...given, action }, me, facing, {
+        vpipFloorLimpFoldsToARaise: true,
+      }).decision;
+      expect([action, out.action, out.amount]).toEqual([
+        action,
+        'fold',
+        action === 'fold' ? 7 : undefined,
+      ]);
+    }
+    // a fold facing chips to call is admitted on every named route, on every state of the grid
+    let states = 0;
+    for (const snap of grid('nlh', TABLE_FLOORS)) {
+      const toCall = snap.gameState.currentBet - snap.player.bet;
+      if (!(toCall > 0)) continue;
+      states++;
+      for (const route of NAMED) {
+        const receipt = { route, referenceProposal: { action: 'fold', amount: null } } as never;
+        expect(referenceReturnShape(receipt, { ...snap, opts: {} })).toBe(true);
+      }
+    }
+    expect(states).toBeGreaterThan(100);
+  });
+});
+
+describe('the limp re-raise of the reference node (omahaLimpReraiseVsIsoRaiser, default OFF)', () => {
+  it('never acts on chart_bb_defend, and resets a named open-jam or variant_price route to the active reference owner when it changes the proposal', () => {
+    expect(SOURCE).toMatch(
+      /opts\.omahaLimpReraiseVsIsoRaiser === true &&\s*phase6Reference\.route !== 'chart_bb_defend'/
+    );
+    expect(SOURCE).toMatch(
+      /decision !== beforeLimpReraise &&\s*\(phase6Reference\.route === 'chart_open_jam' \|\|\s*phase6Reference\.route === 'variant_price'\)\s*\) \{\s*phase6Reference\.route =\s*\(opts\.v7Preflop \?\? opts\.v7 !== false\) \? 'intent_engine' : 'legacy_preflop';\s*phase6Reference\.lookup = null;/
+    );
+    expect(
+      referenceReturnShape(
+        {
+          route: 'intent_engine',
+          referenceProposal: { action: 'raise', amount: 18 },
+        } as never,
+        { gameState: { currentBet: 6, actionHistory: [] }, player: { bet: 2, stack: 198 } } as never
+      )
+    ).toBe(true);
   });
 });
 
