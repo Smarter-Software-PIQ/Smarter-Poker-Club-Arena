@@ -34,7 +34,7 @@ describe('OpenClawOperationalAlert login-bridge-probe classification and runbook
     expect((MIG.match(/^BEGIN;$/gm) ?? []).length).toBe(1);
     expect((MIG.match(/^COMMIT;$/gm) ?? []).length).toBe(1);
     expect(MIG).toContain("SET LOCAL lock_timeout = '3s';");
-    expect(MIG).toContain("SET LOCAL statement_timeout = '30s';");
+    expect(MIG).toContain("SET LOCAL statement_timeout = '8s';");
     expect(MIG).not.toMatch(/ALTER TABLE public\.(hand_history|tables|clubs|tournaments)\b/i);
     expect(MIG).not.toMatch(/\bcron\.(?:schedule|alter_job|unschedule)\b/i);
   });
