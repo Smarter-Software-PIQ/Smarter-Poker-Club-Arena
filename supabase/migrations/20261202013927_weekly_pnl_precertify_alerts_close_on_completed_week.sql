@@ -19,7 +19,7 @@
 -- union_accounting_scheduler alerts, and smarter_private.financial_alerts_proven_over
 -- (last updated 2026-11-24, two days before weekly_pnl_precertify existed) had
 -- branches (a)-(e) for weekly_club_accounting, union_accounting_scheduler,
--- lightning_alerts, and BBJ payouts — none for weekly_pnl_precertify. As a
+-- lightning_alerts, and BBJ payouts - none for weekly_pnl_precertify. As a
 -- result, the resolved block kept paging indefinitely.
 --
 -- THE FIX. Add branch (f) to smarter_private.financial_alerts_proven_over(boolean,

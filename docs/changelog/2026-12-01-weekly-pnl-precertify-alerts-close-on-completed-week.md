@@ -1,4 +1,4 @@
-# 2026-12-01 — Weekly P&L Precertify Alerts Close On Verified Union Week Completion
+# 2026-12-01 - Weekly P&L Precertify Alerts Close On Verified Union Week Completion
 
 ## Incident
 
