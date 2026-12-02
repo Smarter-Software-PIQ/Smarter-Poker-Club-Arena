@@ -21,7 +21,7 @@
 --
 -- Attribution, referral credit, downline placement, stats and the join notice
 -- (and its push) are unchanged: both bodies are the installed ones minus the
--- notify call. Functions only (CREATE OR REPLACE keeps owner and grants); no
+-- notify call. Functions and their installed grants only; no
 -- table DDL and no lock on a hot table, so this does not wait for the break.
 -- Rows already delivered stay in history. Proof:
 -- scripts/ci/club-invite-attribution/run.sh; pinned by
@@ -245,5 +245,15 @@ EXCEPTION WHEN OTHERS THEN
   -- A notification is never allowed to undo a signup, a verification or a join.
   RAISE WARNING 'fn_club_invite_notify(%) failed: %', p_type, SQLERRM;
 END $$;
+
+-- Grants restated exactly as installed (CREATE OR REPLACE keeps them; this is
+-- for a rebuild and for the DEFINER authorization gate). A player claims for
+-- themselves (auth.uid()); verification and the notifier are never a browser's.
+REVOKE ALL ON FUNCTION public.fn_club_invite_claim(text, text, timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_invite_claim(text, text, timestamptz) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.fn_club_invite_mark_verified(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_club_invite_mark_verified(uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_club_invite_notify(uuid, text, text, text, text, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_club_invite_notify(uuid, text, text, text, text, jsonb) TO service_role;
 
 COMMIT;
