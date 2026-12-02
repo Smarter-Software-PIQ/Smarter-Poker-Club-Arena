@@ -1614,8 +1614,8 @@ describe('standby connection-pool spike and host clock-skew telemetry', () => {
         certified_player_swap '${shaA}' '${shaB}'
       ) &
       swap_pid=$!
-      for _ in $(seq 1 50); do
-        [ -s "$STATE_DIR/sampler-pid" ] && break
+      for _ in $(seq 1 100); do
+        [ -s "$STATE_DIR/witness-name" ] && break
         sleep 0.05
       done
       kill -TERM "$swap_pid" 2>/dev/null || true
