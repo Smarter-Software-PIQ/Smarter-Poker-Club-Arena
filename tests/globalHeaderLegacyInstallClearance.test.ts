@@ -25,28 +25,36 @@ const css = readFileSync(
 
 const CLEARANCE =
   'calc\\(max\\(env\\(safe-area-inset-top, 0px\\), 24px\\) \\+ min\\(44px, env\\(safe-area-inset-top, 0px\\) \\* 1000\\)\\)';
+const IOS_STANDALONE =
+  '@supports \\(-webkit-touch-callout: none\\)\\s*\\{\\s*@media \\(display-mode: standalone\\)\\s*\\{\\s*';
 
 describe('global header clearance on legacy translucent Home Screen installs', () => {
-  const start = css.indexOf('@supports (-webkit-touch-callout: none)');
-  const block = css.slice(start, start + 900);
-
-  it('is scoped to the iOS installed app', () => {
-    expect(start).toBeGreaterThan(-1);
-    expect(block).toMatch(/@media \(display-mode: standalone\)/);
+  it('moves the padding, the black band and the hit plane together, for the iOS installed app only', () => {
+    expect(css).toMatch(
+      new RegExp(
+        IOS_STANDALONE +
+          `\\.header\\s*\\{\\s*padding-top:\\s*${CLEARANCE};\\s*\\}\\s*` +
+          `\\.header::before\\s*\\{\\s*height:\\s*${CLEARANCE};\\s*\\}\\s*` +
+          `\\.headerControls\\s*\\{\\s*top:\\s*${CLEARANCE};\\s*\\}`
+      )
+    );
   });
 
-  it('moves the padding, the black band and the hit plane by the same amount', () => {
-    expect(block).toMatch(new RegExp(`\\.header\\s*\\{\\s*padding-top:\\s*${CLEARANCE}`));
-    expect(block).toMatch(new RegExp(`\\.header::before\\s*\\{\\s*height:\\s*${CLEARANCE}`));
-    expect(block).toMatch(new RegExp(`\\.headerControls\\s*\\{\\s*top:\\s*${CLEARANCE}`));
+  it('leaves the header inside a "+" tab at zero in the same state', () => {
+    expect(css).toMatch(
+      new RegExp(
+        IOS_STANDALONE +
+          '\\.header\\.inTab\\s*\\{\\s*padding-top:\\s*0;\\s*\\}\\s*' +
+          '\\.header\\.inTab::before\\s*\\{\\s*height:\\s*0;\\s*\\}\\s*' +
+          '\\.header\\.inTab \\.headerControls\\s*\\{\\s*top:\\s*0;\\s*\\}'
+      )
+    );
   });
 
-  it('leaves the header inside a "+" tab at zero, after the clearance block', () => {
-    const last = css.lastIndexOf('@supports (-webkit-touch-callout: none)');
-    expect(last).toBeGreaterThan(start);
-    const tab = css.slice(last, last + 400);
-    expect(tab).toMatch(/\.header\.inTab\s*\{\s*padding-top:\s*0;/);
-    expect(tab).toMatch(/\.header\.inTab::before\s*\{\s*height:\s*0;/);
-    expect(tab).toMatch(/\.header\.inTab \.headerControls\s*\{\s*top:\s*0;/);
+  it('declares the tab reset after the clearance so it wins at equal specificity', () => {
+    const clearanceAt = css.search(new RegExp(IOS_STANDALONE + '\\.header\\s*\\{'));
+    const tabAt = css.search(new RegExp(IOS_STANDALONE + '\\.header\\.inTab\\s*\\{'));
+    expect(clearanceAt).toBeGreaterThan(-1);
+    expect(tabAt).toBeGreaterThan(clearanceAt);
   });
 });
