@@ -241,6 +241,11 @@ test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push time
     5,
     'all 5 client and server Vitest invocations in .husky/pre-push must run under vitest-stall-guard'
   );
+  assert.match(
+    prePush,
+    /\$\{CA_VITEST_GUARD_CMD\[@\].*?\} node --test --test-concurrency=4 \$NODE_TESTS/,
+    'pre-push node --test invocation must also run under vitest-stall-guard'
+  );
 
   assert.match(agentPush, /AGENT_PUSH_PUSH_TIMEOUT_SECONDS=\$\{AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-1800\}/);
   assert.match(agentPush, /trap 'request_stop "push step exceeded .*?" 124' USR2/);
@@ -248,19 +253,64 @@ test('pre-push hook and agent-push.sh wire vitest-stall-guard, bounded push time
   assert.match(agentPush, /if \[ -n "\$gone" \]; then[\s\S]*?push-lock\.mjs|if \[ -n "\$gone" \]; then[\s\S]*?\$PUSH_LOCK_JS" release --pid "\$MAIN_PID"/);
 });
 
+/**
+ * Create an isolated push-lock wrapper that executes the real `runPushLock`
+ * against a lock dir inside `dir` (off `/Volumes` virtually) so harness tests
+ * work under any external-SSD `TMPDIR` and never contend with the host's live
+ * `ca-push-lock` or `shepherd.lock`.
+ */
+function writeIsolatedPushLockShim(dir) {
+  const shimPath = join(dir, 'isolated-push-lock.mjs');
+  const pushLockUrl = new URL('../../scripts/ops/push-lock.mjs', import.meta.url).href;
+  const virtualGitDir = '/isolated-boot-clone/.git';
+  const virtualLockDir = `${virtualGitDir}/ca-push-lock`;
+  const realLockDir = join(dir, 'ca-push-lock');
+
+  writeFileSync(
+    shimPath,
+    `import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runPushLock } from ${JSON.stringify(pushLockUrl)};
+
+const VIRTUAL_LOCK = ${JSON.stringify(virtualLockDir)};
+const REAL_LOCK = ${JSON.stringify(realLockDir)};
+const mapPath = (p) => (p === VIRTUAL_LOCK ? REAL_LOCK : p.startsWith(VIRTUAL_LOCK + '/') ? REAL_LOCK + p.slice(VIRTUAL_LOCK.length) : p);
+
+process.exitCode = runPushLock(process.argv.slice(2), {
+  gitCommonDir: () => ${JSON.stringify(virtualGitDir)},
+  probe: { exists: (p) => existsSync(mapPath(p)), dev: () => 1, bootDev: 1 },
+  mkdir: (d) => mkdirSync(mapPath(d)),
+  writeFile: (f, s) => writeFileSync(mapPath(f), s),
+  readFile: (f) => readFileSync(mapPath(f), 'utf8'),
+  removeLock: (d) => {
+    const rd = mapPath(d);
+    rmSync(join(rd, 'owner'), { force: true });
+    rmdirSync(rd);
+  },
+  statMtimeMs: (d) => {
+    try { return statSync(mapPath(d)).mtimeMs; } catch { return null; }
+  },
+  pidAlive: (pid) => {
+    try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
+  },
+  now: () => new Date(),
+  stdout: (s) => console.log(s),
+  parentOf: () => null,
+  sleep: () => {},
+  gateState: () => ({ state: 'clear', output: 'clear' }),
+});
+`
+  );
+  return { shimPath, lockDir: realLockDir };
+}
+
 test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=push exceeds AGENT_PUSH_PUSH_TIMEOUT_SECONDS', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agent-push-timeout-'));
   try {
-    // Initialize a disposable git repo so push-lock.mjs resolves its own isolated gitCommonDir.
-    const repo = join(dir, 'repo');
-    mkdirSync(repo, { recursive: true });
-    const gitInit = spawnSync('git', ['init', '-q', repo], { encoding: 'utf8' });
-    assert.equal(gitInit.status, 0, gitInit.stderr);
-    const lockDir = join(repo, '.git', 'ca-push-lock');
+    const { shimPath, lockDir } = writeIsolatedPushLockShim(dir);
     const childPidFile = join(dir, 'hung-child.pid');
 
     const agentPushSrc = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
-    // Slice through the WATCHER startup so we exercise the exact real traps, owned(), WATCHER, and release_push_lock.
     const watcherEnd = agentPushSrc.indexOf('\nWATCHER=$!\n');
     assert.ok(watcherEnd > 0, 'WATCHER=$! marker must exist in scripts/agent-push.sh');
     const preamble = agentPushSrc.slice(0, watcherEnd + '\nWATCHER=$!\n'.length);
@@ -270,20 +320,19 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
       harness,
       [
         preamble,
-        'SCRIPT_DIR=' + JSON.stringify(join(ROOT, 'scripts')),
-        'PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"',
+        `PUSH_LOCK_JS=${JSON.stringify(shimPath)}`,
         'PUSH_LOCK_TAKEN=1',
         'node "$PUSH_LOCK_JS" acquire --owner "test-timeout push of branch sha" --pid "$MAIN_PID" >/dev/null',
         'PHASE=push',
-        `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setInterval(() => {}, 10000);'`,
+        `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setTimeout(() => process.exit(0), 60000);'`,
       ].join('\n'),
       { mode: 0o755 }
     );
 
     const run = spawnSync('bash', [harness], {
-      cwd: repo,
+      cwd: dir,
       encoding: 'utf8',
-      timeout: 15_000,
+      timeout: 20_000,
       env: {
         ...process.env,
         AGENT_PUSH_DETACHED: '1',
@@ -294,7 +343,7 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
 
     assert.equal(run.status, 124, `expected timeout exit 124, got ${run.status}: ${run.stderr}`);
     assert.match(run.stderr, /STOPPED: push step exceeded 2s timeout/);
-    assert.equal(existsSync(lockDir), false, 'ca-push-lock must be released on push timeout');
+    assert.equal(existsSync(lockDir), false, `ca-push-lock must be released on push timeout: ${run.stderr}`);
 
     const childPid = Number(readFileSync(childPidFile, 'utf8').trim());
     assert.equal(pidExists(childPid), false, 'hung child process must be terminated on timeout');
@@ -306,11 +355,10 @@ test('agent-push.sh releases ca-push-lock and terminates child tree when PHASE=p
 test('agent-push.sh releases ca-push-lock and terminates child tree immediately on SIGTERM abort', async () => {
   const { spawn } = await import('node:child_process');
   const dir = mkdtempSync(join(tmpdir(), 'agent-push-sigterm-'));
+  let proc;
+  let childPid = null;
   try {
-    const repo = join(dir, 'repo');
-    mkdirSync(repo, { recursive: true });
-    assert.equal(spawnSync('git', ['init', '-q', repo], { encoding: 'utf8' }).status, 0);
-    const lockDir = join(repo, '.git', 'ca-push-lock');
+    const { shimPath, lockDir } = writeIsolatedPushLockShim(dir);
     const childPidFile = join(dir, 'child.pid');
 
     const agentPushSrc = readFileSync(join(ROOT, 'scripts/agent-push.sh'), 'utf8');
@@ -322,18 +370,17 @@ test('agent-push.sh releases ca-push-lock and terminates child tree immediately 
       harness,
       [
         preamble,
-        'SCRIPT_DIR=' + JSON.stringify(join(ROOT, 'scripts')),
-        'PUSH_LOCK_JS="$SCRIPT_DIR/ops/push-lock.mjs"',
+        `PUSH_LOCK_JS=${JSON.stringify(shimPath)}`,
         'PUSH_LOCK_TAKEN=1',
         'node "$PUSH_LOCK_JS" acquire --owner "test-sigterm push of branch sha" --pid "$MAIN_PID" >/dev/null',
         'PHASE=push',
-        `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setInterval(() => {}, 10000);'`,
+        `owned node -e 'require("node:fs").writeFileSync(${JSON.stringify(childPidFile)}, String(process.pid)); setTimeout(() => process.exit(0), 60000);'`,
       ].join('\n'),
       { mode: 0o755 }
     );
 
-    const proc = spawn('bash', [harness], {
-      cwd: repo,
+    proc = spawn('bash', [harness], {
+      cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -348,23 +395,37 @@ test('agent-push.sh releases ca-push-lock and terminates child tree immediately 
     });
 
     // Wait until the lock and child PID exist.
-    const waitDeadline = Date.now() + 8_000;
+    const waitDeadline = Date.now() + 20_000;
     while (Date.now() < waitDeadline && (!existsSync(lockDir) || !existsSync(childPidFile))) {
       await new Promise((r) => setTimeout(r, 50));
     }
-    assert.equal(existsSync(lockDir), true, 'lock should be held while child runs');
-    assert.equal(existsSync(childPidFile), true, 'child should have started');
+    assert.equal(existsSync(lockDir), true, `lock should be held while child runs (${stderr})`);
+    assert.equal(existsSync(childPidFile), true, `child should have started (${stderr})`);
 
-    const childPid = Number(readFileSync(childPidFile, 'utf8').trim());
+    childPid = Number(readFileSync(childPidFile, 'utf8').trim());
     proc.kill('SIGTERM');
 
     const code = await new Promise((resolveExit) => proc.on('close', (c) => resolveExit(c)));
     assert.equal(code, 143, `expected exit 143 on SIGTERM, got ${code}: ${stderr}`);
     assert.match(stderr, /STOPPED: received SIGTERM/);
-    assert.equal(existsSync(lockDir), false, 'ca-push-lock must be released on SIGTERM abort');
+    assert.equal(existsSync(lockDir), false, `ca-push-lock must be released on SIGTERM abort (${stderr})`);
     await new Promise((r) => setTimeout(r, 150));
     assert.equal(pidExists(childPid), false, 'child process must be terminated on SIGTERM abort');
   } finally {
+    if (proc && proc.exitCode === null) {
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // Ignore
+      }
+    }
+    if (childPid && pidExists(childPid)) {
+      try {
+        process.kill(childPid, 'SIGKILL');
+      } catch {
+        // Ignore
+      }
+    }
     rmSync(dir, { recursive: true, force: true });
   }
 });

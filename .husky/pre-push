@@ -1402,7 +1402,7 @@ if [ -n "$CHANGED_TESTS$CHANGED_SRC$NODE_TESTS" ]; then
     fi
     if [ -n "$NODE_TESTS" ]; then
       echo "[club-arena pre-push] running affected Node test contracts..."
-      if ! node --test --test-concurrency=4 $NODE_TESTS; then
+      if ! ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} node --test --test-concurrency=4 $NODE_TESTS; then
         echo "[club-arena pre-push] BLOCKED: an affected Node contract failed."
         FAIL=1
       fi
