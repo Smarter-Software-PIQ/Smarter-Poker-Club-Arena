@@ -41,7 +41,7 @@
 --    hourly closures (18:39-19:58 CST) draining unnecessary 4th-7th feeders back
 --    down. Now a 4th+ feeder (`nt.ordinal > 3`) yields for 45 seconds after
 --    floor pacing expires whenever any dormant `deep = false` candidate yields
---    in the slot plan — giving the Horse fleet one full cycle to start the
+--    in the slot plan - giving the Horse fleet one full cycle to start the
 --    higher-ranked game while never deadlocking on non-Horse games.
 --
 -- Functions only, no table DDL, no hot-table lock, no money moves. All three
