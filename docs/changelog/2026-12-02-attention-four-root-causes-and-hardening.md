@@ -1,4 +1,4 @@
-# 2026-12-02 — Needs Your Attention (4): Root Causes, Fixes & Hardening
+# 2026-12-02 - Needs Your Attention (4): Root Causes, Fixes & Hardening
 
 This changelog records why each of the four 2026-12-01 Needs Your Attention items broke, how it was fixed at its authoritative source, and which guards prevent regression.
 

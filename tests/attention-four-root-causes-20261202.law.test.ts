@@ -1,5 +1,5 @@
 /**
- * NEEDS YOUR ATTENTION (4) — ROOT-CAUSE FIXES AND HARDENING (2026-12-02)
+ * NEEDS YOUR ATTENTION (4) - ROOT-CAUSE FIXES AND HARDENING (2026-12-02)
  *
  * Pins the four source fixes in migration
  * `20261202192940_attention_four_root_causes_local_proof_drill_disposed_phone.sql`

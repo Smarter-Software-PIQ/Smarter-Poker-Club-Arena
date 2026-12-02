@@ -2,7 +2,7 @@
 --
 -- ROOT-CAUSE FIXES AND HARDENING FOR THE 2026-12-01 NEEDS-YOUR-ATTENTION SET:
 --
--- 1. public.fn_sp_original_alert_proof(bigint) (events 451406, 451429 —
+-- 1. public.fn_sp_original_alert_proof(bigint) (events 451406, 451429 -
 --    LocalScraperRuntimeFailure):
 --    WHY IT BROKE: fn_sp_digest_attention recognises local.%-runtime :resolved
 --    twins (status='resolved', payload->>'resolves' = original.event_key), and
@@ -45,7 +45,7 @@
 --    when a complete drill run passes every arm (never closing critical
 --    alarm-drill-failed:% silent-detector incidents).
 --
--- 4. public.fn_sp_digest_attention(date, jsonb) (alert 451856 —
+-- 4. public.fn_sp_digest_attention(date, jsonb) (alert 451856 -
 --    DailyDigest.phone_verification_low):
 --    WHY IT BROKE: Since phone verification became optional (2026-10-07),
 --    fn_sp_digest_attention kept its pre-optional trigger (v_elig >= 2 AND
@@ -686,9 +686,12 @@ BEGIN
     RAISE EXCEPTION 'post-image of public.fn_sp_digest_attention is not the qualified body (got %)', md5(pg_get_functiondef(v_fn))
       USING ERRCODE = '55000';
   END IF;
-  -- Preserve mirror-alert collapsing (drift_incident:|financial_alerts:) and existing service_role-only ACL.
+  -- Preserve mirror-alert collapsing (drift_incident:|financial_alerts:), horse-fleet run rule (max_degraded_run), and existing service_role-only ACL.
   IF pg_get_functiondef(v_fn) !~ 'drift_incident:\|financial_alerts:' THEN
     RAISE EXCEPTION 'public.fn_sp_digest_attention lost mirror-alert collapse rule' USING ERRCODE = '55000';
+  END IF;
+  IF pg_get_functiondef(v_fn) NOT LIKE '%max_degraded_run%' THEN
+    RAISE EXCEPTION 'public.fn_sp_digest_attention lost horse-fleet max_degraded_run rule' USING ERRCODE = '55000';
   END IF;
 END $edit_digest_attention$;
 
