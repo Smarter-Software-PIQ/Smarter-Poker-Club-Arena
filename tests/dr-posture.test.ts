@@ -2338,7 +2338,7 @@ EV2B
           ps) echo '' ;;
           inspect) echo false ;;
           cp)
-            if [[ "$*" == *"/tmp/seed"* ]]; then echo "FRESH_SEED_COPIED" >> "$STATE_DIR/ops"; fi
+            if [[ "$*" == *":/"*seed* ]]; then echo "FRESH_SEED_COPIED" >> "$STATE_DIR/ops"; fi
             return 0
             ;;
           exec|restart|stop|start) return 0 ;;
