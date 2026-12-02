@@ -10,7 +10,7 @@
 --     1. The vpip_evicted block ran FIRST and updated cash_rejoin_constraints
 --        with left_at = v_now.
 --     2. Ten lines later, the returning-player check re-selected v_c and
---        compared v_s.opened_at >= v_c.left_at — which was ALWAYS FALSE
+--        compared v_s.opened_at >= v_c.left_at - which was ALWAYS FALSE
 --        because v_c.left_at had just been overwritten to v_now (> opened_at).
 --     3. Consequently, required_stack stayed pinned at the stale pre-loss
 --        high-water mark instead of dropping to p_stack (or 0.01 on bust while
