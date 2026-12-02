@@ -3,7 +3,8 @@
  *   npx tsx scripts/horse-grade.ts mirror <variant> <seats> <stackBB> <pairs> <seed> <onJson>
  *   npx tsx scripts/horse-grade.ts probe <kind> <variant> <seats> <stackBB> <deals> <seed> <onJson>
  * kinds: caller (calls every postflop bet, never bets), neverfold (the production Horse that never folds postflop),
- *        people (people-calibrated PLO answers), nobluff | balanced | overbluff | folder | riverbluff (turn/river opener;
+ *        people (plo4 | plo5: people-calibrated PLO answers; nlh: the people opponent, PeopleHoldemOpponent.ts, every
+ *        decision at people's measured Hold'em cash frequencies), nobluff | balanced | overbluff | folder | riverbluff (turn/river opener;
  *        riverbluff: value only on the turn, every hand on a river after a checked turn) | barrel3 (every hand flop, turn, river),
  *        flop-nobluff | flop-balanced | flop-overbluff | flop-folder (flop opener),
  *        raisesmall | raisesmalllow | raisevalue (pot-raises a first flop/turn wager under 0.4 pot: always / on low boards /
@@ -62,7 +63,9 @@ if (mode === 'mirror') {
       : k === 'neverfold'
         ? G.gradeCallerPolicy(base)
         : k === 'people'
-          ? G.gradePeoplePloPolicy(base, variant as 'plo4' | 'plo5')
+          ? variant === 'nlh'
+            ? (await import('../src/benchmark/PeopleHoldemOpponent.js')).gradePeopleHoldemPolicy()
+            : G.gradePeoplePloPolicy(base, variant as 'plo4' | 'plo5')
           : k === 'raisesmall' || k === 'raisesmalllow' || k === 'raisevalue'
             ? G.gradeRaiserPolicy({
                 base,
