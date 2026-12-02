@@ -1184,7 +1184,15 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
   const FALLBACK = 'f'.repeat(40);
   const OLD_EVICTABLE = 'a'.repeat(40);
 
-  it('pins the 3rd fallback_sha argument, never evicts it, and runs bounded BuildKit storage pruning non-fatally', () => {
+  it('pins the 3rd fallback_sha argument, never evicts it, uses BuildKit -a --max-used-space (never --keep-storage), and logs prune stderr non-fatally', () => {
+    const script = readFileSync(root(STANDBY), 'utf8');
+    expect(script).toContain(
+      'docker builder prune -a -f --filter "until=${BACKUP_DISK_KEEP_HOURS}h"'
+    );
+    expect(script).toContain(
+      'docker builder prune -a -f --max-used-space "$BACKUP_BUILDER_KEEP_STORAGE"'
+    );
+    expect(script).not.toContain('--keep-storage');
     const result = standbyShell(`
       docker() {
         echo "$*" >> "$STATE_DIR/docker-calls"
@@ -1196,7 +1204,7 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
             esac ;;
           "image inspect") date -u -d '-5 days' +%FT%TZ ;;
           "builder prune")
-            case "$*" in *--keep-storage*) return 1 ;; esac ;;
+            case "$*" in *--max-used-space*) echo "buildkit prune simulated stderr" >&2; return 1 ;; esac ;;
           "info -f") echo "$STATE_DIR" ;;
         esac
         return 0
@@ -1210,7 +1218,9 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
     expect(result.stdout).not.toContain(`image rm club-arena-engine-standby:${FALLBACK}`);
     expect(result.stdout).not.toContain(`image rm club-arena-engine-standby:${SERVING}`);
     expect(result.stdout).not.toContain(`image rm club-arena-engine-standby:${CANDIDATE}`);
-    expect(result.stdout).toContain('builder prune -f --keep-storage 6GB');
+    expect(result.stdout).toContain('builder prune -a -f --filter until=24h');
+    expect(result.stdout).toContain('builder prune -a -f --max-used-space 6GB');
+    expect(result.stderr).toContain('buildkit prune simulated stderr');
     expect(result.stderr).toContain(`kept serving ${SERVING.slice(0, 12)}`);
     expect(result.stderr).toContain(`kept fallback ${FALLBACK.slice(0, 12)}`);
   });
@@ -1389,6 +1399,52 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
     `);
     expect(unknown.status, unknown.stderr).toBe(0);
     expect(unknown.stdout).not.toContain('image rm club-arena-engine-standby:');
+
+    // Case 4 (N+1 off-by-one fix): when $IMAGE_REPO:$keep does NOT exist on disk yet before
+    // cmd_build, reclaim_backup_disk reserves 1 slot for $keep so total images AFTER build never
+    // exceed BACKUP_DISK_KEEP_IMAGES (4): 2 protected (SERVING, FALLBACK) + 1 reserved ($keep)
+    // leaves room for only 1 fresh image (FRESH_1); FRESH_2 and FRESH_3 are evicted.
+    const reserveSlot = standbyShell(`
+      docker() {
+        echo "$*" >> "$STATE_DIR/docker-calls"
+        case "$1 $2" in
+          "ps -a"|"ps -aq") return 0 ;;
+          "image ls")
+            case "$*" in
+              *club-arena-engine-standby*)
+                printf '%s\\n' \\
+                  club-arena-engine-standby:${SERVING} \\
+                  club-arena-engine-standby:${FALLBACK} \\
+                  club-arena-engine-standby:${FRESH_1} \\
+                  club-arena-engine-standby:${FRESH_2} \\
+                  club-arena-engine-standby:${FRESH_3} ;;
+              *standby-freeze*) ;;
+            esac ;;
+          "image inspect")
+            case "$*" in
+              *"{{.Id}}"*) echo "sha256:${'9'.repeat(64)}" ;;
+              *${FRESH_1}*) date -u -d '-10 minutes' +%FT%TZ ;;
+              *${FRESH_2}*) date -u -d '-20 minutes' +%FT%TZ ;;
+              *${FRESH_3}*) date -u -d '-30 minutes' +%FT%TZ ;;
+              *) date -u -d '-1 hour' +%FT%TZ ;;
+            esac ;;
+          "info -f") echo "$STATE_DIR" ;;
+        esac
+        return 0
+      }
+      df() { printf 'Filesystem 1G-blocks Used Available Capacity Mounted\\n/dev/sda 300G 200G 100G 67%% /\\n'; }
+      reclaim_backup_disk ${CANDIDATE} ${SERVING} ${FALLBACK}
+      cat "$STATE_DIR/docker-calls"
+    `);
+    expect(reserveSlot.status, reserveSlot.stderr).toBe(0);
+    const reserveRemoved = reserveSlot.stdout
+      .split('\n')
+      .filter((l) => l.startsWith('image rm club-arena-engine-standby:'));
+    expect(reserveRemoved).toContain(`image rm club-arena-engine-standby:${FRESH_2}`);
+    expect(reserveRemoved).toContain(`image rm club-arena-engine-standby:${FRESH_3}`);
+    expect(reserveRemoved.join('\n')).not.toContain(FRESH_1);
+    expect(reserveRemoved.join('\n')).not.toContain(SERVING);
+    expect(reserveRemoved.join('\n')).not.toContain(FALLBACK);
   });
 
   it('newest_certified_fallback_sha selects the newest passing certificate and ignores late failed runs', () => {
@@ -1558,8 +1614,8 @@ describe('standby connection-pool spike and host clock-skew telemetry', () => {
         certified_player_swap '${shaA}' '${shaB}'
       ) &
       swap_pid=$!
-      for _ in $(seq 1 50); do
-        [ -s "$STATE_DIR/sampler-pid" ] && break
+      for _ in $(seq 1 100); do
+        [ -s "$STATE_DIR/witness-name" ] && break
         sleep 0.05
       done
       kill -TERM "$swap_pid" 2>/dev/null || true
@@ -1804,23 +1860,33 @@ describe('the Backup rig proves its own sign-in before it judges a build', () =>
   });
 });
 
-describe('CoW snapshot/restore helper binds schema evidence and falls back fail-closed', () => {
+describe('CoW pre-seed semantic schema-only snapshot helper binds semantic schema digest and falls back fail-closed', () => {
   const dumpSha = createHash('sha256').update('fixture').digest('hex');
-  const snapshotValidCopy = {
-    ...validCopy,
+  const preSeedValidCopy = {
     'database.json': {
-      ...validCopy['database.json'],
+      restoredAt: '2026-11-06T17:00:00Z',
+      dump: 'schema.dump',
       dumpSha256: dumpSha,
+      publicTables: 10,
+      publicFunctions: 20,
+      restoreErrors: 0,
+      restoreValidated: false,
+      ownersSha256: validCopy['database.json'].ownersSha256,
     },
   };
+  const schemaStreamDouble = `
+      dump_schema_sql_stream() {
+        cat "$1"
+      }`;
 
-  it('cmd_snapshot_copy creates a validated manifest and cmd_restore_snapshot restores it via CoW', () => {
+  it('cmd_snapshot_copy creates a pre-seed semantic v2 manifest and cmd_restore_snapshot restores it via CoW', () => {
     const result = standbyShell(
       `
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { :; }
-      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata"
       printf 'pg-marker-v1' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
       docker() {
@@ -1830,26 +1896,29 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
           inspect) echo false ;;
           start) echo "db-started" >> "$STATE_DIR/ops" ;;
           restart) echo "rest-restarted" >> "$STATE_DIR/ops" ;;
+          cp|exec) return 0 ;;
         esac
         return 0
       }
       psql_db() { echo 1; return 0; }
-      cmd_snapshot_copy "$STATE_DIR/snap" > "$STATE_DIR/snap-out.json"
-      # Mutate live PGDATA, then restore from the validated snapshot.
+      cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" > "$STATE_DIR/snap-out.json"
+      # Mutate live PGDATA, then restore from the validated pre-seed schema snapshot.
       printf 'mutated' > "$STATE_DIR/pgdata/PG_VERSION"
-      cmd_restore_snapshot "$STATE_DIR/schema.dump" "$STATE_DIR/seed" "$STATE_DIR/snap" > "$STATE_DIR/restore-out.json"
+      cmd_restore_snapshot "$STATE_DIR/schema.dump" "" "$STATE_DIR/snap" > "$STATE_DIR/restore-out.json"
       cat "$STATE_DIR/pgdata/PG_VERSION"
       echo ""
       cat "$STATE_DIR/restore-out.json"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     const [marker, jsonOut] = result.stdout.trim().split('\n');
     expect(marker).toBe('pg-marker-v1');
     const receipt = JSON.parse(jsonOut);
     expect(receipt.restoredFromSnapshot).toBe(true);
+    expect(receipt.mode).toBe('pre-seed-schema-only');
     expect(receipt.dumpSha256).toBe(dumpSha);
+    expect(receipt.semanticSchemaDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 
   // 2026-11-29, Backup runs 46307999770 and 46309935114: the helpers restarted
@@ -1867,6 +1936,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
           inspect) echo false ;;
           start) echo "start:$2" >> "$STATE_DIR/ops" ;;
           restart) echo "restart:$2" >> "$STATE_DIR/ops" ;;
+          cp|exec) return 0 ;;
         esac
         return 0
       }`;
@@ -1883,17 +1953,18 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { :; }
-      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata"
       printf 'pg-marker-v1' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
       ${stackDocker}
       psql_db() { echo 1; return 0; }
-      cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null
+      cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null
       echo "--- restore" >> "$STATE_DIR/ops"
-      cmd_restore_snapshot "$STATE_DIR/schema.dump" "$STATE_DIR/seed" "$STATE_DIR/snap" >/dev/null
+      cmd_restore_snapshot "$STATE_DIR/schema.dump" "" "$STATE_DIR/snap" >/dev/null
       cat "$STATE_DIR/ops"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     const [capture, restore] = result.stdout.trim().split('--- restore\n');
@@ -1915,19 +1986,20 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { :; }
-      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata"
       printf 'pg-marker-v1' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
       ${stackDocker}
       psql_db() { echo 1; return 0; }
       copy_tree_cow() { return 1; }
-      rc=0; cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null || rc=$?
+      rc=0; cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null || rc=$?
       echo "failed-capture rc=$rc"
       cat "$STATE_DIR/ops"; : > "$STATE_DIR/ops"
       rc=0; cmd_restore_snapshot "$STATE_DIR/schema.dump" "" "$STATE_DIR/no-such-snapshot" >/dev/null 2>&1 || rc=$?
       echo "refused-restore rc=$rc ops=$(wc -l < "$STATE_DIR/ops" | tr -d ' ')"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('failed-capture rc=1');
@@ -1936,19 +2008,20 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
   });
 
   it.each([
-    'missing-manifest',
-    'schema-evidence-drift',
-    'dump-drift',
-    'tampered-seed',
-    'post-restore-verify-fails',
+    ['missing-manifest', 'snapshot_rejected:manifest_missing'],
+    ['schema-evidence-drift', 'snapshot_rejected:schema_evidence_invalid'],
+    ['dump-ddl-drift', 'snapshot_rejected:dump_schema_mismatch'],
+    ['forbidden-post-seed-file', 'snapshot_rejected:post_seed_snapshot_forbidden'],
+    ['post-restore-verify-fails', 'post_restore_schema_evidence_failed'],
   ])(
-    'cmd_restore_snapshot falls back fail-closed to full cmd_restore + cmd_seed on %s',
-    (fault) => {
+    'cmd_restore_snapshot falls back fail-closed to full cmd_restore + cmd_seed on %s and logs rejection reason',
+    (fault, expectedReason) => {
       const result = standbyShell(
         `
         assert_isolated() { return 0; }
         verify_schema_evidence() { return 0; }
         log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+        ${schemaStreamDouble}
         mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
         printf 'pg-live' > "$STATE_DIR/pgdata/PG_VERSION"
         printf '{"copied":[]}' > "$STATE_DIR/seed/manifest.json"
@@ -1964,22 +2037,25 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         cmd_restore() { echo "fallback:cmd_restore:$1" >> "$STATE_DIR/fallback"; return 0; }
         cmd_seed() { echo "fallback:cmd_seed:$1" >> "$STATE_DIR/fallback"; return 0; }
         if [ '${fault}' != missing-manifest ]; then
-          cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null
+          cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null
         fi
         case '${fault}' in
           schema-evidence-drift) printf '{"drifted":true}' > "$STATE_DIR/schema-evidence.json" ;;
-          dump-drift) printf 'different-dump' > "$STATE_DIR/schema.dump" ;;
-          tampered-seed) printf '{"tablesFailed":1}' > "$STATE_DIR/snap/seed.json" ;;
+          dump-ddl-drift) printf 'CREATE TABLE public.drifted(id int);\\n' > "$STATE_DIR/schema.dump" ;;
+          forbidden-post-seed-file) printf '{"tablesFailed":0}' > "$STATE_DIR/snap/seed.json" ;;
           post-restore-verify-fails) verify_schema_evidence() { return 1; } ;;
         esac
         cmd_restore_snapshot "$STATE_DIR/schema.dump" "$STATE_DIR/seed" "$STATE_DIR/snap"
         cat "$STATE_DIR/fallback"
+        echo "---LOG---"
+        cat "$STATE_DIR/log"
       `,
-        snapshotValidCopy
+        preSeedValidCopy
       );
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout).toContain(`fallback:cmd_restore:`);
       expect(result.stdout).toContain(`fallback:cmd_seed:`);
+      expect(result.stdout).toContain(expectedReason);
     }
   );
 
@@ -1995,7 +2071,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       cmd_restore_snapshot "$STATE_DIR/schema.dump" "" "$STATE_DIR/missing-snap" || rc=$?
       printf 'rc=%s marker=%s\\n' "$rc" "$(cat "$STATE_DIR/pgdata/PG_VERSION")"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe('rc=1 marker=untouched');
@@ -2007,6 +2083,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      ${schemaStreamDouble}
       mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
       printf 'good-live-pgdata' > "$STATE_DIR/pgdata/PG_VERSION"
       printf '{"copied":[]}' > "$STATE_DIR/seed/manifest.json"
@@ -2033,7 +2110,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         return 0
       }
       cmd_seed() { echo "fallback:cmd_seed" >> "$STATE_DIR/ops"; return 0; }
-      cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null
+      cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null
       # Corrupt snapshot PGDATA so booting it fails, while live PGDATA has known-good marker
       printf 'corrupted-snap-pgdata' > "$STATE_DIR/snap/pgdata/PG_VERSION"
       printf 'good-live-pgdata' > "$STATE_DIR/pgdata/PG_VERSION"
@@ -2041,7 +2118,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       cat "$STATE_DIR/ops"
       echo "FINAL_PGDATA=$(cat "$STATE_DIR/pgdata/PG_VERSION")"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('docker:start:2:corrupted-snap-pgdata');
@@ -2056,7 +2133,8 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { :; }
-      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata"
       printf 'pg-v1' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
       docker() {
@@ -2067,7 +2145,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         return 0
       }
       psql_db() { echo 1; return 0; }
-      cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null
+      cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null
       printf 'pg-v2' > "$STATE_DIR/pgdata/PG_VERSION"
       # Fail the second mv (staging -> snap_dir) after snap_dir was moved to .prev.$$
       mv() {
@@ -2077,25 +2155,83 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         command mv "$@"
       }
       rc=0
-      cmd_snapshot_copy "$STATE_DIR/snap" >/dev/null || rc=$?
+      cmd_snapshot_copy "$STATE_DIR/snap" "$STATE_DIR/schema.dump" >/dev/null || rc=$?
       printf 'rc=%s preserved=%s\\n' "$rc" "$(cat "$STATE_DIR/snap/pgdata/PG_VERSION" 2>/dev/null || echo GONE)"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout.trim()).toBe('rc=1 preserved=pg-v1');
   });
 
-  it('BACKUP_COW_SNAPSHOT=1 auto-captures best-effort on cmd_seed, fast-restores matching dumpSha on cmd_restore, and falls back on mismatch or boot error', () => {
+  it('semantic schema digest hits across capturedAt / pg_dump timestamp / \\restrict noise and misses on DDL, function, migration, or owners diffs while logging exact snapshot_rejected:<reason>', () => {
+    const dump1 = [
+      '--',
+      '-- PostgreSQL database dump',
+      '--',
+      '\\restrict AAAA1111bbbb2222cccc3333',
+      '-- Dumped from database version 17.6',
+      '-- Dumped by pg_dump version 17.11',
+      '-- Started on 2026-12-01 22:09:41 UTC',
+      'CREATE TABLE public.tables (id uuid primary key);',
+      '-- Completed on 2026-12-01 22:09:45 UTC',
+      '\\unrestrict ZZZZ9999yyyy8888xxxx7777',
+      '',
+    ].join('\n');
+    const dump2SameSchemaDifferentTimestamps = [
+      '--',
+      '-- PostgreSQL database dump',
+      '--',
+      '\\restrict QQQQ5555wwww6666eeee7777',
+      '-- Dumped from database version 17.6',
+      '-- Dumped by pg_dump version 17.11',
+      '-- Started on 2026-12-01 23:49:36 UTC',
+      'CREATE TABLE public.tables (id uuid primary key);',
+      '-- Completed on 2026-12-01 23:49:40 UTC',
+      '\\unrestrict MMMM3333nnnn4444oooo5555',
+      '',
+    ].join('\n');
+    const dump3DdlDiff = dump2SameSchemaDifferentTimestamps.replace(
+      'CREATE TABLE public.tables (id uuid primary key);',
+      'CREATE TABLE public.tables (id uuid primary key, stakes text);'
+    );
+    const dump1Sha = createHash('sha256').update(dump1).digest('hex');
+    const dump2Sha = createHash('sha256').update(dump2SameSchemaDifferentTimestamps).digest('hex');
+    const dump3Sha = createHash('sha256').update(dump3DdlDiff).digest('hex');
+    expect(dump1Sha).not.toBe(dump2Sha);
+
+    const ev1 = {
+      ...schemaEvidenceFixture,
+      capturedAt: '2026-12-01T22:09:41Z',
+      dumpSha256: dump1Sha,
+    };
+    const ev2 = {
+      ...schemaEvidenceFixture,
+      capturedAt: '2026-12-01T23:49:36Z',
+      dumpSha256: dump2Sha,
+    };
+    const ev3Ddl = { ...ev2, dumpSha256: dump3Sha };
+    const evFnDiff = {
+      ...ev2,
+      functions: {
+        ...ev2.functions,
+        'public.fn_ca_guarantee_funding(uuid)': 'b'.repeat(64),
+      },
+    };
+    const evMigDiff = {
+      ...ev2,
+      migrations: [...ev2.migrations, ['20261202000000', 'new_migration']],
+    };
+
     const result = standbyShell(
       `
       assert_isolated() { return 0; }
       assert_restore_quiet() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
-      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
-      printf 'pg-v1-seeded' > "$STATE_DIR/pgdata/PG_VERSION"
-      printf '{"copied":[]}' > "$STATE_DIR/seed/manifest.json"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata"
+      printf 'pg-schema-only-v1' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
       SNAPSHOT_DIR="$STATE_DIR/snap"
       docker() {
@@ -2107,67 +2243,139 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         return 0
       }
       psql_db() { echo 1; return 0; }
-      # 1) Create a validated snapshot first (simulating end of full restore+seed).
-      cmd_snapshot_copy "$SNAPSHOT_DIR" >/dev/null
-      printf 'mutated-before-restore' > "$STATE_DIR/pgdata/PG_VERSION"
+      cat > "$STATE_DIR/schema.dump" <<'SQL1'
+${dump1}SQL1
+      cat > "$STATE_DIR/schema-evidence.json" <<'EV1'
+${JSON.stringify(ev1)}
+EV1
+      cmd_snapshot_copy "$SNAPSHOT_DIR" "$STATE_DIR/schema.dump" >/dev/null
 
-      # 2) cmd_restore with BACKUP_COW_SNAPSHOT=1 and matching dump+schema-evidence MUST take CoW fast path!
-      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" > "$STATE_DIR/restore1.json"
-      echo "RESTORE1_PGDATA=$(cat "$STATE_DIR/pgdata/PG_VERSION")"
-      echo "RESTORE1_JSON=$(cat "$STATE_DIR/restore1.json")"
+      # (a1) Second export differing ONLY in capturedAt, dumpSha256, pg_dump timestamps, and \\restrict tokens -> MUST HIT!
+      printf 'mutated-pgdata' > "$STATE_DIR/pgdata/PG_VERSION"
+      cat > "$STATE_DIR/schema.dump" <<'SQL2'
+${dump2SameSchemaDifferentTimestamps}SQL2
+      cat > "$STATE_DIR/schema-evidence.json" <<'EV2'
+${JSON.stringify(ev2)}
+EV2
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" > "$STATE_DIR/hit.json"
+      echo "HIT_PGDATA=$(cat "$STATE_DIR/pgdata/PG_VERSION")"
+      echo "HIT_DB_DUMP_SHA=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["dumpSha256"])' "$STATE_DIR/database.json")"
+      echo "HIT_DB_VALIDATED=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["restoreValidated"])' "$STATE_DIR/database.json")"
 
-      # 3) Subsequent cmd_seed with BACKUP_COW_SNAPSHOT=1 skips redundant seed because CoW snapshot already validated it!
-      BACKUP_COW_SNAPSHOT=1 cmd_seed "$STATE_DIR/seed" > "$STATE_DIR/seed1.json"
-      echo "SEED1_SKIPPED=$(grep -c 'skipping redundant seed' "$STATE_DIR/log" || true)"
-
-      # 4) Mismatched dumpSha256 falls back to full pg_restore path (verify-dump fails fast on dummy schema-evidence tool -> proves full path entered!).
-      printf 'different-dump-content' > "$STATE_DIR/other.dump"
+      # Intercept verify-dump on misses so full pg_restore aborts fast after logging exact snapshot_rejected:<reason>
       python3() {
-        if [[ "$*" == *"verify-dump"* ]]; then
-          echo "ENTERED_FULL_PG_RESTORE_ON_MISMATCH" >> "$STATE_DIR/fallback-hit"
-          return 1
-        fi
+        if [[ "$*" == *"verify-dump"* ]]; then return 1; fi
         command python3 "$@"
       }
-      rc_mismatch=0
-      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/other.dump" >/dev/null || rc_mismatch=$?
-      echo "MISMATCH_RC=$rc_mismatch"
-      cat "$STATE_DIR/fallback-hit" 2>/dev/null || true
+
+      # (a2) DDL diff -> MUST MISS with snapshot_rejected:dump_schema_mismatch
+      cat > "$STATE_DIR/schema.dump" <<'SQL3'
+${dump3DdlDiff}SQL3
+      cat > "$STATE_DIR/schema-evidence.json" <<'EV3'
+${JSON.stringify(ev3Ddl)}
+EV3
+      : > "$STATE_DIR/log"
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "DDL_MISS=$(grep -o 'snapshot_rejected:[a-z0-9_]*' "$STATE_DIR/log" | head -1)"
+
+      # (a3) Function hash diff -> MUST MISS with snapshot_rejected:canonical_evidence_mismatch
+      cat > "$STATE_DIR/schema.dump" <<'SQL2B'
+${dump2SameSchemaDifferentTimestamps}SQL2B
+      cat > "$STATE_DIR/schema-evidence.json" <<'EVFN'
+${JSON.stringify(evFnDiff)}
+EVFN
+      : > "$STATE_DIR/log"
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "FN_MISS=$(grep -o 'snapshot_rejected:[a-z0-9_]*' "$STATE_DIR/log" | head -1)"
+
+      # (a4) Migration list diff -> MUST MISS with snapshot_rejected:canonical_evidence_mismatch
+      cat > "$STATE_DIR/schema-evidence.json" <<'EVMIG'
+${JSON.stringify(evMigDiff)}
+EVMIG
+      : > "$STATE_DIR/log"
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "MIG_MISS=$(grep -o 'snapshot_rejected:[a-z0-9_]*' "$STATE_DIR/log" | head -1)"
+
+      # (a5) owners.sql diff -> MUST MISS with snapshot_rejected:owners_sha_mismatch
+      cat > "$STATE_DIR/schema-evidence.json" <<'EV2B'
+${JSON.stringify(ev2)}
+EV2B
+      printf '%s\\n' '-- modified owners' > "$STATE_DIR/custom-owners.sql"
+      owners_file() { printf '%s\\n' "$STATE_DIR/custom-owners.sql"; }
+      : > "$STATE_DIR/log"
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "OWNERS_MISS=$(grep -o 'snapshot_rejected:[a-z0-9_]*' "$STATE_DIR/log" | head -1)"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('RESTORE1_PGDATA=pg-v1-seeded');
-    expect(result.stdout).toContain('"restoredFromSnapshot": true');
-    expect(result.stdout).toContain('SEED1_SKIPPED=1');
-    expect(result.stdout).toContain('ENTERED_FULL_PG_RESTORE_ON_MISMATCH');
+    expect(result.stdout).toContain('HIT_PGDATA=pg-schema-only-v1');
+    expect(result.stdout).toContain(`HIT_DB_DUMP_SHA=${dump2Sha}`);
+    expect(result.stdout).toContain('HIT_DB_VALIDATED=False');
+    expect(result.stdout).toContain('DDL_MISS=snapshot_rejected:dump_schema_mismatch');
+    expect(result.stdout).toContain('FN_MISS=snapshot_rejected:canonical_evidence_mismatch');
+    expect(result.stdout).toContain('MIG_MISS=snapshot_rejected:canonical_evidence_mismatch');
+    expect(result.stdout).toContain('OWNERS_MISS=snapshot_rejected:owners_sha_mismatch');
   });
 
-  it('BACKUP_COW_SNAPSHOT=1 auto-captures snapshot best-effort at end of cmd_seed without failing cmd_seed if capture errors', () => {
+  it('cmd_seed ALWAYS loads fresh seed/ after CoW schema hit, never replays a spentBy room, and cmd_snapshot_copy refuses seeded or spentBy state', () => {
     const result = standbyShell(
       `
       assert_isolated() { return 0; }
       assert_restore_quiet() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
-      mkdir -p "$STATE_DIR/seed"
-      printf '{"copied":[]}' > "$STATE_DIR/seed/manifest.json"
+      ${schemaStreamDouble}
+      mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
+      printf 'pg-clean-schema' > "$STATE_DIR/pgdata/PG_VERSION"
+      printf '{"copied":["public.clubs"]}' > "$STATE_DIR/seed/manifest.json"
       printf 'id\\n' > "$STATE_DIR/seed/auth.users.csv"
       printf 'id\\n' > "$STATE_DIR/seed/public.clubs.csv"
-      docker() { return 0; }
+      PGDATA_HOST_DIR="$STATE_DIR/pgdata"
+      SNAPSHOT_DIR="$STATE_DIR/snap"
+      docker() {
+        case "$1" in
+          ps) echo '' ;;
+          inspect) echo false ;;
+          cp)
+            if [[ "$*" == *":/"*seed* ]]; then echo "FRESH_SEED_COPIED" >> "$STATE_DIR/ops"; fi
+            return 0
+            ;;
+          exec|restart|stop|start) return 0 ;;
+        esac
+        return 0
+      }
       psql_db() { echo 1; return 0; }
-      cmd_snapshot_copy() { echo "CALLED_SNAP_COPY:$1" >> "$STATE_DIR/snap-calls"; return 1; }
-      BACKUP_COW_SNAPSHOT=1 SNAPSHOT_DIR="$STATE_DIR/snap" cmd_seed "$STATE_DIR/seed" > "$STATE_DIR/seed-out.json"
+      # 1) Capture clean pre-seed schema snapshot
+      cmd_snapshot_copy "$SNAPSHOT_DIR" "$STATE_DIR/schema.dump" >/dev/null
+      # 2) Simulate a refused certification that marked live database.json with spentBy and left seed.json behind
+      mark_copy_spent "${'a'.repeat(40)}" '{"cause":"certificate_refused","reasons":["hand_gap_unintended_delay_exceeded"]}'
+      printf '{"tablesFailed":0}' > "$STATE_DIR/seed.json"
+      # 3) cmd_snapshot_copy MUST refuse while seeded or spentBy!
+      rc_snap_seeded=0
+      cmd_snapshot_copy "$SNAPSHOT_DIR" "$STATE_DIR/schema.dump" >/dev/null 2>&1 || rc_snap_seeded=$?
+      echo "SNAP_SEEDED_RC=$rc_snap_seeded"
+      rm -f "$STATE_DIR/seed.json"
+      rc_snap_spent=0
+      cmd_snapshot_copy "$SNAPSHOT_DIR" "$STATE_DIR/schema.dump" >/dev/null 2>&1 || rc_snap_spent=$?
+      echo "SNAP_SPENT_RC=$rc_snap_spent"
+      # 4) Next refresh: CoW restore hits clean pre-seed schema (no spentBy), then cmd_seed ALWAYS loads fresh seed/
+      BACKUP_COW_SNAPSHOT=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null
+      echo "HAS_SPENT_AFTER_RESTORE=$(python3 -c 'import json,sys; print("spentBy" in json.load(open(sys.argv[1])))' "$STATE_DIR/database.json")"
+      BACKUP_COW_SNAPSHOT=1 cmd_seed "$STATE_DIR/seed" >/dev/null
       echo "SEED_RC=$?"
-      cat "$STATE_DIR/snap-calls"
-      grep -o 'WARNING best-effort CoW snapshot capture failed' "$STATE_DIR/log"
+      cat "$STATE_DIR/ops"
+      echo "SKIP_LOG_COUNT=$(grep -c 'skipping redundant seed' "$STATE_DIR/log" || true)"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('SNAP_SEEDED_RC=1');
+    expect(result.stdout).toContain('SNAP_SPENT_RC=1');
+    expect(result.stdout).toContain('HAS_SPENT_AFTER_RESTORE=False');
     expect(result.stdout).toContain('SEED_RC=0');
-    expect(result.stdout).toContain('CALLED_SNAP_COPY:');
-    expect(result.stdout).toContain('WARNING best-effort CoW snapshot capture failed');
+    expect(result.stdout).toContain('FRESH_SEED_COPIED');
+    expect(result.stdout).toContain('SKIP_LOG_COUNT=0');
   });
 
   it('cmd_restore with BACKUP_COW_SNAPSHOT=1 preserves #12380 old_pgdata recovery and falls back to full pg_restore when snapshot fails to boot', () => {
@@ -2176,6 +2384,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       assert_isolated() { return 0; }
       verify_schema_evidence() { return 0; }
       log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      ${schemaStreamDouble}
       mkdir -p "$STATE_DIR/pgdata" "$STATE_DIR/seed"
       printf 'known-good-pg' > "$STATE_DIR/pgdata/PG_VERSION"
       PGDATA_HOST_DIR="$STATE_DIR/pgdata"
@@ -2193,14 +2402,18 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
         return 0
       }
       psql_db() { echo 1; return 0; }
-      cmd_snapshot_copy "$SNAPSHOT_DIR" >/dev/null
+      cmd_snapshot_copy "$SNAPSHOT_DIR" "$STATE_DIR/schema.dump" >/dev/null
       printf 'bad-snap-pg' > "$SNAPSHOT_DIR/pgdata/PG_VERSION"
       printf 'known-good-pg' > "$STATE_DIR/pgdata/PG_VERSION"
       # Intercept full pg_restore entry point after fallback to prove both old_pgdata recovery and full fallback entry.
       python3() {
         if [[ "$*" == *"verify-dump"* ]]; then
-          echo "FALLBACK_PGDATA=$(cat "$STATE_DIR/pgdata/PG_VERSION")" >> "$STATE_DIR/fallback-hit"
-          return 1
+          if [ -f "$STATE_DIR/boot-attempted" ]; then
+            echo "FALLBACK_PGDATA=$(cat "$STATE_DIR/pgdata/PG_VERSION")" >> "$STATE_DIR/fallback-hit"
+            return 1
+          fi
+          touch "$STATE_DIR/boot-attempted"
+          return 0
         fi
         command python3 "$@"
       }
@@ -2209,7 +2422,7 @@ describe('CoW snapshot/restore helper binds schema evidence and falls back fail-
       cat "$STATE_DIR/fallback-hit" 2>/dev/null || true
       echo "FALLBACK_LOG=$(grep -c 'CoW snapshot restore failed; falling back to full pg_restore' "$STATE_DIR/log" || true)"
     `,
-      snapshotValidCopy
+      preSeedValidCopy
     );
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain('FALLBACK_PGDATA=known-good-pg');
@@ -2473,5 +2686,636 @@ SH
       expect(result.stdout, label).toContain('REACHED_ASSERT_VALID_COPY');
       expect(result.stdout, label).not.toContain('backup_host_posture_unhealthy');
     }
+  });
+});
+
+describe('ephemeral stdin-auth cmd_pull_prestaged in standby-engine.sh', () => {
+  const sha = 'a'.repeat(40);
+  const validDigest = `sha256:${'b'.repeat(64)}`;
+  const validRef = `ghcr.io/smarter-software-piq/club-arena-engine@${validDigest}`;
+
+  it('exposes pull-prestaged CLI subcommand and keeps credentials strictly ephemeral via stdin and temp DOCKER_CONFIG', () => {
+    const script = readFileSync(root(STANDBY), 'utf8');
+    expect(script).toContain('pull-prestaged) cmd_pull_prestaged "${2:?sha}" "${3:?ref}" ;;');
+    const fn = script.slice(
+      script.indexOf('cmd_pull_prestaged() {'),
+      script.indexOf('cmd_build() {')
+    );
+    expect(fn).toContain('IFS= read -r token');
+    expect(fn).toContain('mktemp -d /tmp/standby-ghcr.XXXXXX');
+    expect(fn).toContain('chmod 700 "$tmp_cfg"');
+    expect(fn).toContain('docker login ghcr.io -u x-access-token --password-stdin');
+    expect(fn).toContain('docker logout ghcr.io');
+    expect(fn).toContain('org.opencontainers.image.revision');
+    expect(fn).not.toContain('/root/.docker/config.json');
+  });
+
+  it('logs in via stdin into ephemeral DOCKER_CONFIG, verifies revision, tags image, logs out, and removes temp config without touching HOME/.docker', () => {
+    const result = standbyShell(`
+      HOME="$STATE_DIR/fake-home"
+      mkdir -p "$HOME"
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      docker() {
+        case "$1" in
+          image)
+            if [ "$2" = inspect ] && [[ "$*" == *"org.opencontainers.image.revision"* ]]; then
+              echo "${sha}"
+              return 0
+            fi
+            return 1
+            ;;
+          login)
+            local stdin_tok=''
+            IFS= read -r stdin_tok || true
+            echo "LOGIN:cfg=\${DOCKER_CONFIG:-unset}:perm=$(stat -c '%a' "$DOCKER_CONFIG" 2>/dev/null || stat -f '%Lp' "$DOCKER_CONFIG"):tok=$stdin_tok" >> "$STATE_DIR/ops"
+            printf '%s\\n' "$DOCKER_CONFIG" > "$STATE_DIR/cfg-path"
+            mkdir -p "$DOCKER_CONFIG"
+            printf '{"auths":{"ghcr.io":{}}}\\n' > "$DOCKER_CONFIG/config.json"
+            return 0
+            ;;
+          pull)
+            echo "PULL:cfg=\${DOCKER_CONFIG:-unset}:ref=$2" >> "$STATE_DIR/ops"
+            return 0
+            ;;
+          tag)
+            echo "TAG:$2->$3" >> "$STATE_DIR/ops"
+            return 0
+            ;;
+          logout)
+            echo "LOGOUT:cfg=\${DOCKER_CONFIG:-unset}:reg=$2" >> "$STATE_DIR/ops"
+            return 0
+            ;;
+        esac
+        return 1
+      }
+      printf 'ghs_secret_stdin_token\\n' | cmd_pull_prestaged "${sha}" "${validRef}"
+      echo "RC=$?"
+      cfg=$(cat "$STATE_DIR/cfg-path")
+      echo "CFG_EXISTS=$([ -e "$cfg" ] && echo yes || echo no)"
+      echo "HOME_DOCKER_EXISTS=$([ -e "$HOME/.docker" ] && echo yes || echo no)"
+      cat "$STATE_DIR/ops"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('RC=0');
+    expect(result.stdout).toContain('CFG_EXISTS=no');
+    expect(result.stdout).toContain('HOME_DOCKER_EXISTS=no');
+    expect(result.stdout).toMatch(
+      /LOGIN:cfg=\/tmp\/standby-ghcr\.[^:]+:perm=700:tok=ghs_secret_stdin_token/
+    );
+    expect(result.stdout).toMatch(
+      new RegExp(`PULL:cfg=/tmp/standby-ghcr\\.[^:]+:ref=${validRef.replace(/[.+]/g, '\\$&')}`)
+    );
+    expect(result.stdout).toContain(`TAG:${validRef}->club-arena-engine-standby:${sha}`);
+    expect(result.stdout).toMatch(/LOGOUT:cfg=\/tmp\/standby-ghcr\.[^:]+:reg=ghcr\.io/);
+  });
+
+  it('short-circuits immediately without login/pull when $IMAGE_REPO:$sha is already present locally', () => {
+    const result = standbyShell(`
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      docker() {
+        case "$1:$2" in
+          image:inspect) return 0 ;;
+          *) echo "UNEXPECTED_DOCKER:$*" >> "$STATE_DIR/ops"; return 1 ;;
+        esac
+      }
+      printf 'unused-token\\n' | cmd_pull_prestaged "${sha}" "${validRef}"
+      echo "RC=$?"
+      cat "$STATE_DIR/ops" 2>/dev/null || true
+      cat "$STATE_DIR/log"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('RC=0');
+    expect(result.stdout).not.toContain('UNEXPECTED_DOCKER');
+    expect(result.stdout).toContain('already present locally');
+  });
+
+  it.each([
+    ['invalid-sha', 'not-a-sha', validRef, 'tok', 'valid', true, true],
+    ['invalid-registry', sha, `docker.io/evil/engine@${validDigest}`, 'tok', 'valid', true, true],
+    [
+      'path-traversal',
+      sha,
+      `ghcr.io/smarter-software-piq/../engine@${validDigest}`,
+      'tok',
+      'valid',
+      true,
+      true,
+    ],
+    ['empty-stdin-token', sha, validRef, '', 'valid', true, true],
+    ['login-failed', sha, validRef, 'tok', 'valid', false, true],
+    ['pull-failed', sha, validRef, 'tok', 'valid', true, false],
+    ['revision-mismatch', sha, validRef, 'tok', 'c'.repeat(40), true, true],
+  ])(
+    'fails open (return 0) and cleans up ephemeral DOCKER_CONFIG on %s',
+    (_caseName, testSha, testRef, token, labelVal, loginOk, pullOk) => {
+      const actualLabel = labelVal === 'valid' ? testSha : labelVal;
+      const result = standbyShell(`
+        log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+        docker() {
+          case "$1" in
+            image)
+              if [ "$2" = inspect ] && [[ "$*" == *"org.opencontainers.image.revision"* ]]; then
+                printf '%s\\n' "${actualLabel}"
+                return 0
+              fi
+              return 1
+              ;;
+            login)
+              printf '%s\\n' "$DOCKER_CONFIG" > "$STATE_DIR/cfg-path"
+              ${loginOk ? 'return 0' : 'return 1'}
+              ;;
+            pull)
+              ${pullOk ? 'return 0' : 'return 1'}
+              ;;
+            tag)
+              echo "UNEXPECTED_TAG:$*" >> "$STATE_DIR/ops"
+              return 0
+              ;;
+            logout)
+              echo "LOGOUT_RAN" >> "$STATE_DIR/ops"
+              return 0
+              ;;
+          esac
+          return 1
+        }
+        printf '%s' "${token ? `${token}\\n` : ''}" | cmd_pull_prestaged "${testSha}" "${testRef}"
+        echo "RC=$?"
+        if [ -f "$STATE_DIR/cfg-path" ]; then
+          cfg=$(cat "$STATE_DIR/cfg-path")
+          echo "CFG_EXISTS=$([ -e "$cfg" ] && echo yes || echo no)"
+        else
+          echo "CFG_EXISTS=no"
+        fi
+        cat "$STATE_DIR/ops" 2>/dev/null || true
+        cat "$STATE_DIR/log"
+      `);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('RC=0');
+      expect(result.stdout).toContain('CFG_EXISTS=no');
+      expect(result.stdout).not.toContain('UNEXPECTED_TAG');
+      expect(result.stdout).toContain('failing open');
+    }
+  );
+
+  it('drains piped stdin under set -o pipefail on early returns (invalid-sha and already-present) without SIGPIPE 141', () => {
+    const validSha = 'a'.repeat(40);
+    const validRef = `ghcr.io/smarter-software-piq/club-arena-engine@sha256:${'b'.repeat(64)}`;
+    const result = standbyShell(`
+      set -o pipefail
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      docker() {
+        if [ "$1" = image ] && [ "$2" = inspect ]; then
+          return 0
+        fi
+        return 1
+      }
+      # Generate >128 KiB (> Linux 64 KiB pipe buffer) so an unread close deterministically
+      # triggers SIGPIPE (141) under set -o pipefail!
+      big_pipe() {
+        python3 -B -c 'import sys; sys.stdout.write("ghs_token\\n" + ("x" * 200000) + "\\n")'
+      }
+      rc_invalid=0
+      big_pipe | cmd_pull_prestaged "not-a-sha" "${validRef}" || rc_invalid=$?
+      echo "RC_INVALID=$rc_invalid"
+
+      rc_present=0
+      big_pipe | cmd_pull_prestaged "${validSha}" "${validRef}" || rc_present=$?
+      echo "RC_PRESENT=$rc_present"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('RC_INVALID=0');
+    expect(result.stdout).toContain('RC_PRESENT=0');
+  });
+});
+
+describe('Docker log rotation codified for all standby Supabase and engine containers', () => {
+  it('codifies server/standby/docker-daemon.json with json-file max-size=50m and max-file=3', () => {
+    const daemonPath = root('server/standby/docker-daemon.json');
+    expect(existsSync(daemonPath), 'server/standby/docker-daemon.json must exist').toBe(true);
+    const parsed = JSON.parse(readFileSync(daemonPath, 'utf8'));
+    expect(parsed['log-driver']).toBe('json-file');
+    expect(parsed['log-opts']?.['max-size']).toBe('50m');
+    expect(parsed['log-opts']?.['max-file']).toBe('3');
+  });
+
+  it('every docker run invocation across server/standby/ carries bounded json-file log rotation', () => {
+    for (const rel of ['server/standby/standby-engine.sh', 'server/standby/standby-trials.sh']) {
+      const content = readFileSync(root(rel), 'utf8');
+      const lines = content.split('\n');
+      let found = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const codeOnly = lines[i].replace(/#.*$/, '');
+        if (!/\bdocker run\b/.test(codeOnly)) continue;
+        // Collect backslash-continued command block
+        let block = lines[i];
+        let j = i;
+        while (block.trimEnd().endsWith('\\') && j + 1 < lines.length) {
+          j++;
+          block += '\n' + lines[j];
+        }
+        found++;
+        expect(block, `${rel}:${i + 1} missing --log-driver json-file`).toContain(
+          '--log-driver json-file'
+        );
+        expect(block, `${rel}:${i + 1} missing --log-opt max-size=`).toMatch(
+          /--log-opt max-size=\d+[kmg]/
+        );
+        expect(block, `${rel}:${i + 1} missing --log-opt max-file=`).toMatch(
+          /--log-opt max-file=\d+/
+        );
+      }
+      expect(found, `${rel} must contain at least one docker run invocation`).toBeGreaterThan(0);
+    }
+  });
+
+  it('cmd_configure_log_rotation merges max-size=50m & max-file=3 into daemon.json, audits all supabase_*_standby containers, and recreates unbounded ones when requested', () => {
+    const result = standbyShell(`
+      DOCKER_DAEMON_JSON="$STATE_DIR/etc-docker/daemon.json"
+      DB_DIR="$STATE_DIR/standby-db"
+      mkdir -p "$STATE_DIR/etc-docker" "$DB_DIR"
+      printf '{"live-restore":true}\\n' > "$DOCKER_DAEMON_JSON"
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      systemctl() { echo "SYSTEMCTL:$*" >> "$STATE_DIR/ops"; return 0; }
+      stop_for_restore() { echo "STOP_ENGINE" >> "$STATE_DIR/ops"; return 0; }
+      wait_db_ready() { return 0; }
+      echo 0 > "$STATE_DIR/recreated"
+      supabase() {
+        echo "SUPABASE:$*" >> "$STATE_DIR/ops"
+        if [ "$1" = start ]; then echo 1 > "$STATE_DIR/recreated"; fi
+        return 0
+      }
+      docker() {
+        if [ "$1" = inspect ]; then
+          local c="$4"
+          if [ "$(cat "$STATE_DIR/recreated")" = 1 ] || [ "$c" = "$CONTAINER" ]; then
+            printf '/%s|json-file|50m|3\\n' "$c"
+          else
+            printf '/%s|json-file||\\n' "$c"
+          fi
+          return 0
+        fi
+        return 0
+      }
+      out=$(cmd_configure_log_rotation --recreate-supabase)
+      echo "OUT=$out"
+      echo "---DAEMON---"
+      cat "$DOCKER_DAEMON_JSON"
+      echo "---OPS---"
+      cat "$STATE_DIR/ops"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    const outLine = result.stdout.split('\n').find((l) => l.startsWith('OUT=')) ?? '';
+    const audit = JSON.parse(outLine.slice(4));
+    expect(audit.ok).toBe(true);
+    expect(audit.unbounded).toEqual([]);
+    expect(audit.containers.map((c: any) => c.name)).toEqual(
+      expect.arrayContaining([
+        'supabase_db_standby',
+        'supabase_kong_standby',
+        'supabase_rest_standby',
+        'supabase_auth_standby',
+        'supabase_realtime_standby',
+        'supabase_storage_standby',
+        'club-arena-engine-standby',
+      ])
+    );
+    const daemonJson = JSON.parse(
+      result.stdout.split('---DAEMON---')[1].split('---OPS---')[0].trim()
+    );
+    expect(daemonJson['live-restore']).toBe(true);
+    expect(daemonJson['log-driver']).toBe('json-file');
+    expect(daemonJson['log-opts']).toEqual({ 'max-size': '50m', 'max-file': '3' });
+    expect(result.stdout).toContain('SYSTEMCTL:restart docker');
+    expect(result.stdout).toContain('SUPABASE:stop --no-backup');
+    expect(result.stdout).toContain('SUPABASE:start');
+  });
+
+  it('cmd_restore auto-invokes cmd_configure_log_rotation --recreate-supabase when log rotation is missing, and skips when already bounded', () => {
+    const result = standbyShell(`
+      DOCKER_DAEMON_JSON="$STATE_DIR/etc-docker/daemon.json"
+      DB_DIR="$STATE_DIR/standby-db"
+      mkdir -p "$STATE_DIR/etc-docker" "$DB_DIR"
+      printf 'fake-dump' > "$STATE_DIR/schema.dump"
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      systemctl() { echo "SYSTEMCTL:$*" >> "$STATE_DIR/ops"; return 0; }
+      stop_for_restore() { echo "STOP_ENGINE" >> "$STATE_DIR/ops"; return 0; }
+      wait_db_ready() { return 0; }
+      assert_isolated() { echo "ASSERT_ISOLATED" >> "$STATE_DIR/ops"; return 99; }
+      echo 0 > "$STATE_DIR/recreated"
+      supabase() {
+        echo "SUPABASE:$*" >> "$STATE_DIR/ops"
+        if [ "$1" = start ]; then echo 1 > "$STATE_DIR/recreated"; fi
+        return 0
+      }
+      docker() {
+        if [ "$1" = inspect ]; then
+          local c="$4"
+          if [ "$(cat "$STATE_DIR/recreated")" = 1 ] || [ "$c" = "$CONTAINER" ]; then
+            printf '/%s|json-file|50m|3\\n' "$c"
+          else
+            printf '/%s|json-file||\\n' "$c"
+          fi
+          return 0
+        fi
+        return 0
+      }
+      # First restore: daemon.json missing -> MUST configure + recreate before assert_isolated
+      STANDBY_AUTO_CONFIGURE_LOG_ROTATION=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "FIRST_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+      # Second restore: daemon.json + all containers now bounded -> MUST NOT restart docker or supabase
+      : > "$STATE_DIR/ops"
+      STANDBY_AUTO_CONFIGURE_LOG_ROTATION=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      echo "SECOND_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('SYSTEMCTL:restart docker');
+    expect(result.stdout).toContain('SUPABASE:stop --no-backup');
+    expect(result.stdout).toContain('SUPABASE:start');
+    expect(result.stdout).toContain('ASSERT_ISOLATED');
+    const secondOps = result.stdout.split('\n').find((l) => l.startsWith('SECOND_OPS=')) ?? '';
+    expect(secondOps).toContain('ASSERT_ISOLATED');
+    expect(secondOps).not.toContain('SYSTEMCTL:restart docker');
+    expect(secondOps).not.toContain('SUPABASE:stop');
+  });
+
+  it('ensure_standby_db_lock_capacity raises max_locks_per_transaction to >=4096 with restart when Postgres defaults to 64, no-ops when >=4096, and fails closed if restart keeps 64', () => {
+    const script = readFileSync(root(STANDBY), 'utf8');
+    expect(script).toContain('ensure_standby_db_lock_capacity');
+
+    const result = standbyShell(`
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      wait_db_ready() { echo "WAIT_DB_READY:$1" >> "$STATE_DIR/ops"; return 0; }
+      echo 64 > "$STATE_DIR/locks"
+      echo 0 > "$STATE_DIR/pending_locks"
+      docker() {
+        case "$1" in
+          exec)
+            if [[ "$*" == *"SHOW max_locks_per_transaction"* ]]; then
+              cat "$STATE_DIR/locks"
+              return 0
+            fi
+            if [[ "$*" == *"ALTER SYSTEM SET max_locks_per_transaction = 4096"* ]]; then
+              echo "ALTER_SYSTEM_4096" >> "$STATE_DIR/ops"
+              echo 4096 > "$STATE_DIR/pending_locks"
+              return 0
+            fi
+            return 0
+            ;;
+          restart)
+            echo "RESTART:$2" >> "$STATE_DIR/ops"
+            if [ "$(cat "$STATE_DIR/pending_locks")" = 4096 ] && [ ! -f "$STATE_DIR/stick_at_64" ]; then
+              echo 4096 > "$STATE_DIR/locks"
+            fi
+            return 0
+            ;;
+        esac
+        return 0
+      }
+      # 1) Default 64 -> must ALTER SYSTEM, restart DB container, wait_db_ready, and confirm 4096
+      ensure_standby_db_lock_capacity
+      echo "FIRST_RC=$?"
+      echo "FIRST_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+      # 2) Already 4096 -> must be a read-only no-op (no ALTER SYSTEM, no restart)
+      : > "$STATE_DIR/ops"
+      ensure_standby_db_lock_capacity
+      echo "SECOND_RC=$?"
+      echo "SECOND_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+      # 3) Stuck at 64 after restart -> must fail closed (non-zero)
+      echo 64 > "$STATE_DIR/locks"
+      echo 0 > "$STATE_DIR/pending_locks"
+      touch "$STATE_DIR/stick_at_64"
+      rc_stuck=0
+      ensure_standby_db_lock_capacity || rc_stuck=$?
+      echo "STUCK_RC=$rc_stuck"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('FIRST_RC=0');
+    expect(result.stdout).toContain('ALTER_SYSTEM_4096');
+    expect(result.stdout).toContain('RESTART:supabase_db_standby');
+    expect(result.stdout).toContain('WAIT_DB_READY:60');
+    expect(result.stdout).toContain('SECOND_RC=0');
+    expect(result.stdout).toContain('SECOND_OPS=');
+    const secondOps = result.stdout.split('\n').find((l) => l.startsWith('SECOND_OPS=')) ?? '';
+    expect(secondOps).toBe('SECOND_OPS=');
+    expect(result.stdout).toContain('STUCK_RC=1');
+  });
+
+  it('ensure_standby_db_lock_capacity restarts DB dependents after Postgres bounce, fails closed on non-numeric output when STANDBY_REQUIRE_LOCK_CAPACITY=1, and runs AFTER PGDATA swap in _cmd_restore_snapshot', () => {
+    // 1) Static ordering check inside _cmd_restore_snapshot:
+    //    ensure_standby_db_lock_capacity MUST run AFTER docker start + wait_db_ready on swapped PGDATA,
+    //    not before docker stop/swap.
+    const script = readFileSync(root(STANDBY), 'utf8');
+    const fnStart = script.indexOf('_cmd_restore_snapshot() {');
+    const fnEnd = script.indexOf('\n}\n', fnStart);
+    expect(fnStart).toBeGreaterThan(-1);
+    expect(fnEnd).toBeGreaterThan(fnStart);
+    const fnBody = script.slice(fnStart, fnEnd);
+    const dbStartIdx = fnBody.indexOf('docker start "$DB_CONTAINER"');
+    const waitReadyIdx = fnBody.indexOf('wait_db_ready 60', dbStartIdx);
+    const lockCapIdx = fnBody.indexOf('ensure_standby_db_lock_capacity');
+    expect(dbStartIdx).toBeGreaterThan(-1);
+    expect(waitReadyIdx).toBeGreaterThan(dbStartIdx);
+    expect(lockCapIdx).toBeGreaterThan(waitReadyIdx);
+
+    // 2) Behavioral check: restarting DB container in ensure_standby_db_lock_capacity restarts
+    //    supabase_auth_standby & siblings via restart_db_dependents, and non-numeric/empty SHOW
+    //    output fails closed when STANDBY_REQUIRE_LOCK_CAPACITY=1.
+    const result = standbyShell(`
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      wait_db_ready() { echo "WAIT_DB_READY:$1" >> "$STATE_DIR/ops"; return 0; }
+      echo 64 > "$STATE_DIR/locks"
+      docker() {
+        case "$1" in
+          exec)
+            if [[ "$*" == *"SHOW max_locks_per_transaction"* ]]; then
+              cat "$STATE_DIR/locks"
+              return 0
+            fi
+            if [[ "$*" == *"ALTER SYSTEM SET max_locks_per_transaction = 4096"* ]]; then
+              echo "ALTER_SYSTEM" >> "$STATE_DIR/ops"
+              echo 4096 > "$STATE_DIR/pending"
+              return 0
+            fi
+            return 0
+            ;;
+          restart)
+            echo "RESTART:$2" >> "$STATE_DIR/ops"
+            if [ "$2" = "$DB_CONTAINER" ] && [ -f "$STATE_DIR/pending" ]; then
+              cat "$STATE_DIR/pending" > "$STATE_DIR/locks"
+            fi
+            return 0
+            ;;
+          ps)
+            printf '%s\\n' supabase_db_standby supabase_auth_standby supabase_rest_standby club-arena-engine-standby
+            return 0
+            ;;
+        esac
+        return 0
+      }
+      ensure_standby_db_lock_capacity
+      echo "TUNE_RC=$?"
+      echo "TUNE_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+
+      # Empty/non-numeric output with STANDBY_REQUIRE_LOCK_CAPACITY=1 MUST fail closed (rc=1)
+      printf '' > "$STATE_DIR/locks"
+      rc_empty=0
+      STANDBY_REQUIRE_LOCK_CAPACITY=1 ensure_standby_db_lock_capacity || rc_empty=$?
+      echo "EMPTY_REQ_RC=$rc_empty"
+
+      printf 'ERROR: connection refused\\n' > "$STATE_DIR/locks"
+      rc_nonnum=0
+      STANDBY_REQUIRE_LOCK_CAPACITY=1 ensure_standby_db_lock_capacity || rc_nonnum=$?
+      echo "NONNUM_REQ_RC=$rc_nonnum"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('TUNE_RC=0');
+    const tuneOps = result.stdout.split('\n').find((l) => l.startsWith('TUNE_OPS=')) ?? '';
+    expect(tuneOps).toContain('RESTART:supabase_db_standby');
+    expect(tuneOps).toContain('RESTART:supabase_auth_standby');
+    expect(tuneOps).toContain('RESTART:supabase_rest_standby');
+    expect(tuneOps.indexOf('RESTART:supabase_auth_standby')).toBeGreaterThan(
+      tuneOps.indexOf('RESTART:supabase_db_standby')
+    );
+    expect(result.stdout).toContain('EMPTY_REQ_RC=1');
+    expect(result.stdout).toContain('NONNUM_REQ_RC=1');
+  });
+
+  it('check_standby_supabase_log_rotation ignores stopped unbounded engine container and cmd_configure_log_rotation refreshes DOCKER-USER egress-lock after subnet drift', () => {
+    const result = standbyShell(`
+      DOCKER_DAEMON_JSON="$STATE_DIR/etc-docker/daemon.json"
+      DB_DIR="$STATE_DIR/standby-db"
+      mkdir -p "$STATE_DIR/etc-docker" "$DB_DIR"
+      printf '{"log-driver":"json-file","log-opts":{"max-size":"50m","max-file":"3"}}\\n' > "$DOCKER_DAEMON_JSON"
+      printf 'fake-dump' > "$STATE_DIR/schema.dump"
+      log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+      systemctl() { echo "SYSTEMCTL:$*" >> "$STATE_DIR/ops"; return 0; }
+      stop_for_restore() { echo "STOP_ENGINE" >> "$STATE_DIR/ops"; return 0; }
+      wait_db_ready() { return 0; }
+      assert_isolated() { echo "ASSERT_ISOLATED" >> "$STATE_DIR/ops"; return 99; }
+      supabase() { echo "SUPABASE:$*" >> "$STATE_DIR/ops"; return 0; }
+
+      # Case 1: All STANDBY_SUPABASE_CONTAINERS are bounded, ONLY stopped $CONTAINER is unbounded.
+      # Neither cmd_restore nor cmd_configure_log_rotation --recreate-supabase may wipe Supabase!
+      docker() {
+        if [ "$1" = inspect ]; then
+          local c="$4"
+          if [ "$c" = "$CONTAINER" ]; then
+            printf '/%s|json-file||\\n' "$c"
+          else
+            printf '/%s|json-file|50m|3\\n' "$c"
+          fi
+          return 0
+        fi
+        return 0
+      }
+      check_standby_supabase_log_rotation >/dev/null
+      echo "SUPA_AUDIT_RC=$?"
+      STANDBY_AUTO_CONFIGURE_LOG_ROTATION=1 cmd_restore "$STATE_DIR/schema.dump" >/dev/null 2>&1 || true
+      cmd_configure_log_rotation --recreate-supabase >/dev/null 2>&1 || true
+      echo "CASE1_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+
+      # Case 2: Supabase containers ARE unbounded -> recreate runs -> subnet drifts to 172.19.0.0/16
+      # and standby-egress-lock still only has 172.18.0.0/16 -> must insert DOCKER-USER REJECT for 172.19.0.0/16!
+      : > "$STATE_DIR/ops"
+      echo 0 > "$STATE_DIR/recreated"
+      echo 0 > "$STATE_DIR/has_172_19"
+      supabase() {
+        echo "SUPABASE:$*" >> "$STATE_DIR/ops"
+        if [ "$1" = start ]; then echo 1 > "$STATE_DIR/recreated"; fi
+        return 0
+      }
+      docker() {
+        if [ "$1" = network ] && [ "$2" = inspect ]; then
+          echo '172.19.0.0/16'
+          return 0
+        fi
+        if [ "$1" = inspect ]; then
+          local c="$4"
+          if [ "$(cat "$STATE_DIR/recreated")" = 1 ] || [ "$c" = "$CONTAINER" ]; then
+            printf '/%s|json-file|50m|3\\n' "$c"
+          else
+            printf '/%s|json-file||\\n' "$c"
+          fi
+          return 0
+        fi
+        return 0
+      }
+      iptables() {
+        echo "IPTABLES:$*" >> "$STATE_DIR/ops"
+        if [ "$1" = -C ] && [[ "$*" == *"172.19.0.0/16"* ]] && [[ "$*" == *"-j REJECT"* ]]; then
+          [ "$(cat "$STATE_DIR/has_172_19")" = 1 ]
+          return $?
+        fi
+        if [ "$1" = -I ] && [[ "$*" == *"172.19.0.0/16"* ]] && [[ "$*" == *"-j REJECT"* ]]; then
+          echo 1 > "$STATE_DIR/has_172_19"
+          return 0
+        fi
+        return 0
+      }
+      cmd_configure_log_rotation --recreate-supabase >/dev/null
+      echo "CASE2_RC=$?"
+      echo "CASE2_HAS_RULE=$(cat "$STATE_DIR/has_172_19")"
+      echo "CASE2_OPS=$(tr '\\n' ',' < "$STATE_DIR/ops")"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('SUPA_AUDIT_RC=0');
+    const case1Ops = result.stdout.split('\n').find((l) => l.startsWith('CASE1_OPS=')) ?? '';
+    expect(case1Ops).toContain('ASSERT_ISOLATED');
+    expect(case1Ops).not.toContain('SUPABASE:stop');
+    expect(case1Ops).not.toContain('SUPABASE:start');
+    expect(result.stdout).toContain('CASE2_RC=0');
+    expect(result.stdout).toContain('CASE2_HAS_RULE=1');
+    const case2Ops = result.stdout.split('\n').find((l) => l.startsWith('CASE2_OPS=')) ?? '';
+    expect(case2Ops).toContain('IPTABLES:-I DOCKER-USER');
+    expect(case2Ops).toContain('172.19.0.0/16');
+    expect(case2Ops).toContain('-j REJECT');
+  });
+
+  it('reclaim_backup_disk prunes certify-*.log older than 3 days while keeping newest 30 files and caps standby.log', () => {
+    const result = standbyShell(`
+      mkdir -p "$LOG_DIR"
+      # Create 35 old certify-*.log files (5 days old) and 5 recent ones (1 day old) -> 40 total.
+      # Newest 30 must be kept (all 5 recent + 25 newest old); oldest 10 must be pruned!
+      python3 -B - "$LOG_DIR" <<'PY'
+import os, sys, time
+log_dir = sys.argv[1]
+now = time.time()
+for i in range(35):
+    p = os.path.join(log_dir, f'certify-old-{i:02d}.log')
+    with open(p, 'w') as fh:
+        fh.write('old')
+    ts = now - (5 * 86400) + i * 60
+    os.utime(p, (ts, ts))
+for i in range(5):
+    p = os.path.join(log_dir, f'certify-new-{i:02d}.log')
+    with open(p, 'w') as fh:
+        fh.write('new')
+    ts = now - 3600 + i * 60
+    os.utime(p, (ts, ts))
+standby_log = os.path.join(log_dir, 'standby.log')
+with open(standby_log, 'w') as fh:
+    for line_no in range(500):
+        fh.write(f'line-{line_no:04d}-' + ('x' * 30) + '\\n')
+PY
+      docker() { return 0; }
+      df() { printf 'Filesystem 1G-blocks Used Available Capacity Mounted\\n/dev/sda 300G 200G 100G 67%% /\\n'; }
+      BACKUP_STANDBY_LOG_MAX_BYTES=4096 reclaim_backup_disk "${'a'.repeat(40)}" ""
+      echo "CERTIFY_COUNT=$(find "$LOG_DIR" -maxdepth 1 -type f -name 'certify-*.log' | wc -l | tr -d ' ')"
+      echo "OLDEST_EXISTS=$([ -f "$LOG_DIR/certify-old-00.log" ] && echo yes || echo no)"
+      echo "NEWEST_OLD_EXISTS=$([ -f "$LOG_DIR/certify-old-34.log" ] && echo yes || echo no)"
+      echo "RECENT_EXISTS=$([ -f "$LOG_DIR/certify-new-04.log" ] && echo yes || echo no)"
+      echo "STANDBY_BYTES=$(wc -c < "$LOG_DIR/standby.log" | tr -d ' ')"
+      echo "STANDBY_HAS_TAIL=$(grep -q 'line-0499-' "$LOG_DIR/standby.log" && echo yes || echo no)"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('CERTIFY_COUNT=30');
+    expect(result.stdout).toContain('OLDEST_EXISTS=no');
+    expect(result.stdout).toContain('NEWEST_OLD_EXISTS=yes');
+    expect(result.stdout).toContain('RECENT_EXISTS=yes');
+    const bytesLine = result.stdout.split('\n').find((l) => l.startsWith('STANDBY_BYTES=')) ?? '';
+    const standbyBytes = Number(bytesLine.split('=')[1]);
+    expect(standbyBytes).toBeGreaterThan(0);
+    expect(standbyBytes).toBeLessThanOrEqual(4096);
+    expect(result.stdout).toContain('STANDBY_HAS_TAIL=yes');
   });
 });
