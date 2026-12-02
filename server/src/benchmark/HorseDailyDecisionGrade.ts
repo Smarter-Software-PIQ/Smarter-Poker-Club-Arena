@@ -2977,6 +2977,51 @@ export interface RangeValidation extends RangeValidationVerdict {
    * how many players were in the pot when the Horse decided. Information: it decides nothing.
    */
   byPlayers?: Array<{ key: string; check: RangeValidationCheck }>;
+  /**
+   * G2 only, on the chips-in truth (G2_GROUPS, 2026-12-01): two-way and three-or-more are
+   * validated SEPARATELY under the same bar, and `verdict` above is PASS only when at least
+   * one of them passes on its own. A group that fails alone is NOT GRADED: its decisions are
+   * not in the G2 rows, so it can no longer ride on the other group.
+   */
+  groups?: Array<RangeValidationVerdict & { key: 'two-way' | 'three or more'; decisions: number }>;
+}
+
+/**
+ * G2 IS TWO VALIDATED GROUPS (2026-12-01).
+ *
+ * WHY. Two-way and three-or-more were validated as ONE group. On the unselected chips-in
+ * truth the range error sits in two-way pots (gap +0.4 to +1.7 bb on five of seven windows)
+ * while three-or-more reads within 0.26. As one group the larger group's accuracy hid the
+ * smaller group's error on some days (Nov 29: whole G2 passed with two-way +0.84 off), and
+ * the smaller group's error sank the larger on others (Nov 26, 30, Dec 1: whole G2 failed
+ * and 1,500 to 2,200 well-priced three-or-more decisions went ungraded).
+ *
+ * WHAT. Each group meets the unchanged bar ALONE (all decisions and again with its own most
+ * frequent person excluded, n >= 60) or is NOT GRADED. G2's verdict, which the flag rule and
+ * the pooled section read, is PASS only when at least one group passed alone, and the G2
+ * rows then hold the passing groups' decisions only, under the same row keys. The whole-G2
+ * figure is still printed, for information; it decides nothing. Without the chips-in truth
+ * (a read that did not select it) G2 is one group on the showdown sample, as before.
+ *
+ * NOT SHIPPED (measured the same day, see the changelog): pricing people on MEASURED ranges
+ * fitted from the chips-in truth of earlier windows. It bought one window in seven for
+ * three-or-more, did not cure two-way, and stored range data derived from never-shown cards.
+ */
+export const G2_GROUPS = ['two-way', 'three or more'] as const;
+/** The G2 groups that passed on their own; null = G2 is not split (no chips-in truth). */
+export function gradedG2Groups(validation: readonly RangeValidation[]): Set<string> | null {
+  const g2 = validation.find((v) => v.group === 'G2 preflop_r1');
+  if (!g2?.groups) return null;
+  return new Set(g2.groups.filter((g) => g.verdict === 'PASS').map((g) => g.key));
+}
+/** What the declared bar says of one sample's own checks (the whole-G2 row, shown for information). */
+function ownVerdict(v: RangeValidationVerdict): RangeValidationVerdict['verdict'] {
+  const e = v.excludingTopPerson;
+  return v.all.n < RANGE_GRADE.validation.minN
+    ? 'INCONCLUSIVE'
+    : v.all.v1 && v.all.v2 && (e === null || (e.v1 && e.v2))
+      ? 'PASS'
+      : 'FAIL';
 }
 
 /**
@@ -3092,14 +3137,32 @@ export function validateRangeGrade(decisions: readonly RangeGradedDecision[]): R
             }))
           )
         : undefined;
-    if (chipsInRead)
+    if (chipsInRead) {
+      const whole = judge(inGroup, chipsInReal);
+      const split = G2_GROUPS.map((key) => {
+        const mine = (d: RangeGradedDecision) => inGroup(d) && playersInPot(d.base) === key;
+        return {
+          key,
+          decisions: decisions.filter((d) => mine(d) && d.rangeLossBb !== null).length,
+          ...judge(mine, chipsInReal),
+        };
+      });
+      // the same bar, each group alone: PASS when one passes, never on the whole alone
+      const verdict: RangeValidation['verdict'] = split.some((g) => g.verdict === 'PASS')
+        ? 'PASS'
+        : split.every((g) => g.verdict === 'INCONCLUSIVE')
+          ? 'INCONCLUSIVE'
+          : 'FAIL';
       return {
         group,
-        ...judge(inGroup, chipsInReal),
+        ...whole,
+        verdict,
         truth: 'chips_in',
         showdownOnly: showdown,
         byPlayers,
+        groups: split,
       };
+    }
     return { group, ...showdown, truth: 'showdown', ...(byPlayers ? { byPlayers } : {}) };
   });
 }
@@ -3159,7 +3222,13 @@ export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSe
   const all = asGraded(graded);
   const top = mostFrequentPerson(all);
   const g1 = asGraded(graded.filter((d) => d.family !== 'preflop_r1'));
-  const g2 = asGraded(graded.filter((d) => d.family === 'preflop_r1'));
+  const validation = validateRangeGrade(decisions);
+  // G2_GROUPS: a group that failed alone is not in the G2 rows. When no group passed, the
+  // rows keep every decision and are all marked "not graded", as before.
+  const passed = gradedG2Groups(validation);
+  const inG2Rows = (d: RangeGradedDecision) =>
+    passed === null || passed.size === 0 || passed.has(playersInPot(d.base));
+  const g2 = asGraded(graded.filter((d) => d.family === 'preflop_r1' && inG2Rows(d)));
   const drop = (xs: GradedDecision[]) =>
     top ? xs.filter((d) => !d.persons.includes(top.alias)) : xs;
   return {
@@ -3172,7 +3241,7 @@ export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSe
       unshown: cover((d) => d.base.ungraded === 'person_cards_not_shown'),
       realised: cover((d) => d.base.basis === 'realised'),
     },
-    validation: validateRangeGrade(decisions),
+    validation,
     topPerson: top,
     rollupG1: classTable(g1, rangeRollupKey, true),
     rollupG1ExcludingTopPerson: classTable(drop(g1), rangeRollupKey),
@@ -3185,7 +3254,7 @@ export function rangeSection(decisions: readonly RangeGradedDecision[]): RangeSe
       ...classTable(drop(g2), () => 'ALL G2, most frequent person excluded'),
     ],
     people: personCounts(all),
-    rollupG2ByPlayers: byPlayersRows(g2),
+    rollupG2ByPlayers: byPlayersRows(asGraded(graded.filter((d) => d.family === 'preflop_r1'))),
   };
 }
 
@@ -3263,9 +3332,16 @@ export function renderRangeSection(s: RangeSection): string[] {
   );
   const rows: Array<[string, RangeValidationVerdict]> = [];
   for (const v of s.validation) {
-    rows.push([v.truth === 'chips_in' ? `${v.group} (chips-in cards)` : v.group, v]);
+    rows.push([
+      v.truth === 'chips_in'
+        ? `${v.group} (chips-in cards${v.groups ? ', all, information' : ''})`
+        : v.group,
+      v.groups ? { ...v, verdict: ownVerdict(v) } : v,
+    ]);
     if (v.showdownOnly) rows.push([`${v.group} (showdown only, comparison)`, v.showdownOnly]);
   }
+  for (const v of s.validation)
+    for (const g of v.groups ?? []) rows.push([`${v.group}, ${g.key} ALONE (decides)`, g]);
   for (const [group, v] of rows) {
     const a = v.all;
     const e = v.excludingTopPerson;
@@ -3277,7 +3353,7 @@ export function renderRangeSection(s: RangeSection): string[] {
   const g2 = s.validation.find((v) => v.group.startsWith('G2'));
   if (g2?.truth === 'chips_in')
     L.push(
-      `G2 is judged on the row marked "chips-in cards": the ${g2.all.n} of its ${s.byFamily.preflop_r1 ?? 0} range-graded decisions where every live person already had chips in the pot when the Horse decided, priced on the cards the hand facts store for those chips, whether or not the person later folded. Nothing after the decision selects that sample. The bar is the same one (V1 sign agreement, V2 mean gap, all decisions and again without the most frequent person). The "showdown only" row is the earlier sample (cards shown at showdown, selected toward holdings that went on); it is printed for comparison and decides nothing. Those stored cards are read for these validation totals only: no decision is graded on them and none is printed.`,
+      `G2 is judged on the two rows marked "ALONE", on the chips-in cards: the ${g2.all.n} of its ${s.byFamily.preflop_r1 ?? 0} range-graded decisions where every live person already had chips in the pot when the Horse decided, priced on the cards the hand facts store for those chips, whether or not the person later folded. Nothing after the decision selects that sample. The bar is the same one (V1 sign agreement, V2 mean gap, all decisions and again without the most frequent person). The "showdown only" row is the earlier sample (cards shown at showdown, selected toward holdings that went on); it is printed for comparison and decides nothing. Those stored cards are read for these validation totals only: no decision is graded on them and none is printed.`,
       ''
     );
   if (g2?.byPlayers?.some((r) => r.check.n > 0)) {
@@ -3303,12 +3379,43 @@ export function renderRangeSection(s: RangeSection): string[] {
   // A group that did not pass is NOT GRADED: say plainly which check missed and by how much,
   // and carry no flag for it below (2026-11-27: G2 was printed with FLAGGED marks under a
   // "not trusted" heading, and its miss was only readable by working the table).
+  type Judged = RangeValidationVerdict & {
+    label: string;
+    n: number;
+    truth?: string;
+    showdownOnly?: RangeValidationVerdict;
+  };
+  const judged: Judged[] = [];
   for (const v of s.validation) {
+    const name = v.group.split(' ')[0];
+    if (v.groups) {
+      // each group stands or falls alone
+      for (const g of v.groups)
+        judged.push({ ...g, label: `${v.group}, ${g.key}`, n: g.decisions, truth: v.truth });
+      const ok = v.groups.filter((g) => g.verdict === 'PASS').map((g) => g.key);
+      if (ok.length === 1)
+        L.push(
+          `G2 is two groups, each validated alone under the same bar. Only **${ok[0]}** passed: the G2 rows below hold the ${ok[0]} decisions only.`,
+          ''
+        );
+      else if (ok.length === 2)
+        L.push('G2 is two groups, each validated alone under the same bar. Both passed.', '');
+      else
+        L.push(
+          'G2 is two groups, each validated alone under the same bar. Neither passed: no G2 row is graded.',
+          ''
+        );
+    } else
+      judged.push({
+        ...v,
+        label: v.group,
+        n: name === 'G2' ? (s.byFamily.preflop_r1 ?? 0) : s.graded - (s.byFamily.preflop_r1 ?? 0),
+      });
+  }
+  for (const v of judged) {
     if (v.verdict === 'PASS') continue;
     const V = RANGE_GRADE.validation;
-    const name = v.group.split(' ')[0];
-    const n =
-      name === 'G2' ? (s.byFamily.preflop_r1 ?? 0) : s.graded - (s.byFamily.preflop_r1 ?? 0);
+    const n = v.n;
     const misses: string[] = [];
     const why = (c: RangeValidationCheck, who: string) => {
       if (!c.v1)
@@ -3333,10 +3440,10 @@ export function renderRangeSection(s: RangeSection): string[] {
     }
     const whyNot =
       v.truth === 'chips_in'
-        ? `The bar is unchanged. This is the unselected sample (every live person had chips in before the Horse decided, priced on the stored chips-in cards), so the miss is range error, not showdown selection. On the showdown-only sample the same bar reads ${v.showdownOnly ? `${v.showdownOnly.verdict} (gap ${f(v.showdownOnly.all.diff)} bb on ${v.showdownOnly.all.n} decisions)` : 'n/a'}.`
+        ? `The bar is unchanged. This is the unselected sample (every live person had chips in before the Horse decided, priced on the stored chips-in cards), so the miss is range error, not showdown selection.${v.showdownOnly ? ` On the showdown-only sample the same bar reads ${v.showdownOnly.verdict} (gap ${f(v.showdownOnly.all.diff)} bb on ${v.showdownOnly.all.n} decisions).` : ''}`
         : `The bar is unchanged. Its only ground truth is a person's cards shown at showdown (folded and mucked cards are never stored), so the validation sample is selected toward holdings that went on; the criteria declare this, and with the cards that exist the grade cannot tell that selection apart from range error.`;
     L.push(
-      `**${v.group} is NOT GRADED in this report (${v.verdict}).** ${n} of its range-graded decisions carry no flag below. Missed: ${misses.join('; ')}. ${whyNot}`,
+      `**${v.label} is NOT GRADED in this report (${v.verdict}).** ${n} of its range-graded decisions carry no flag below. Missed: ${misses.join('; ')}. ${whyNot}`,
       ''
     );
   }

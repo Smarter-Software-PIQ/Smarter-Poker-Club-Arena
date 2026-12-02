@@ -3,6 +3,7 @@ import {
   RANGE_GRADE,
   buildReport,
   gradeHand,
+  gradedG2Groups,
   parseCards,
   priceSpot,
   rangeActionWeight,
@@ -428,21 +429,24 @@ describe('range grade: G2 is validated on the stored chips-in cards, an unselect
     if (chipsIn !== undefined) d.realLossChipsInBb = chipsIn;
     return d;
   };
-  const reals = Array.from({ length: 90 }, (_, i) => ((i * 37) % 41) - 20 + 0.5);
+  const reals = Array.from({ length: 180 }, (_, i) => ((i * 37) % 41) - 20 + 0.5);
 
   it('G2 passes on the unselected truth while the showdown-only sample still fails beside it', () => {
     // the showdown sample is biased by 8 bb (selected holdings); the chips-in truth tracks the range
     const s = rangeSection(reals.map((x, i) => dec2(i, x * 0.95 + 0.1, x - 8, x)));
     const g2 = s.validation[1];
     expect(g2).toMatchObject({ group: 'G2 preflop_r1', truth: 'chips_in', verdict: 'PASS' });
-    expect(g2.all.n).toBe(90);
+    expect(g2.all.n).toBe(180);
     expect(g2.showdownOnly).toMatchObject({ verdict: 'FAIL' });
     expect(g2.showdownOnly!.all.v2).toBe(false);
     const md = renderRangeSection(s).join('\n');
-    expect(md).toContain('| G2 preflop_r1 (chips-in cards) | 90 |');
-    expect(md).toContain('| G2 preflop_r1 (showdown only, comparison) | 90 |');
+    expect(md).toContain('| G2 preflop_r1 (chips-in cards, all, information) | 180 |');
+    expect(md).toContain('| G2 preflop_r1 (showdown only, comparison) | 180 |');
     expect(md).toContain('decides nothing');
-    expect(md).not.toContain('G2 preflop_r1 is NOT GRADED');
+    expect(md).not.toMatch(/G2 preflop_r1[^|*]* is NOT GRADED/);
+    expect(md).toContain('| G2 preflop_r1, two-way ALONE (decides) | 90 |');
+    expect(md).toContain('| G2 preflop_r1, three or more ALONE (decides) | 90 |');
+    expect(md).toContain('Both passed.');
     expect(md).toContain('### G2 preflop realisation-1 roll-up\n');
   });
 
@@ -452,11 +456,14 @@ describe('range grade: G2 is validated on the stored chips-in cards, an unselect
     expect(g2).toMatchObject({ truth: 'chips_in', verdict: 'FAIL' });
     expect(g2.showdownOnly).toMatchObject({ verdict: 'PASS' });
     const md = renderRangeSection(s).join('\n');
-    expect(md).toContain('**G2 preflop_r1 is NOT GRADED in this report (FAIL).** 90 of its');
+    expect(md).toContain(
+      '**G2 preflop_r1, two-way is NOT GRADED in this report (FAIL).** 90 of its'
+    );
     expect(md).toContain('so the miss is range error, not showdown selection');
-    expect(md).toContain('On the showdown-only sample the same bar reads PASS');
+    expect(md).toContain('**G2 preflop_r1, three or more is NOT GRADED in this report (FAIL).**');
+    expect(md).toContain('Neither passed: no G2 row is graded.');
     expect(md).not.toContain('FLAGGED');
-    expect(md).toMatch(/\| ALL G2 \(preflop_r1\) \| 90 \|.*\| not graded \|/);
+    expect(md).toMatch(/\| ALL G2 \(preflop_r1\) \| 180 \|.*\| not graded \|/);
     // the thresholds are the declared ones
     expect(RANGE_GRADE.validation).toEqual({
       minN: 60,
@@ -472,27 +479,96 @@ describe('range grade: G2 is validated on the stored chips-in cards, an unselect
     // (the all-equity-realised pricing), so a G2 row must be readable through that split
     const s = rangeSection(reals.map((x, i) => dec2(i, x * 0.95 + 0.1, x - 8, x)));
     expect(s.validation[1].byPlayers!.map((r) => [r.key, r.check.n])).toEqual([
-      ["Hold'em, two-way", 45],
-      ["Hold'em, three or more", 45],
+      ["Hold'em, two-way", 90],
+      ["Hold'em, three or more", 90],
       ['PLO, two-way', 0],
       ['PLO, three or more', 0],
     ]);
     expect(s.validation[0].byPlayers).toBeUndefined();
     expect(s.rollupG2ByPlayers!.map((r) => [r.key, r.n, r.clusters])).toEqual([
-      ['nlh table | preflop | call | three or more', 45, 45],
-      ['nlh table | preflop | call | two-way', 45, 45],
+      ['nlh table | preflop | call | three or more', 90, 90],
+      ['nlh table | preflop | call | two-way', 90, 90],
     ]);
     const md = renderRangeSection(s).join('\n');
     expect(md).toContain('#### G2 validation gap by players in the pot when the Horse decided');
-    expect(md).toContain("| Hold'em, two-way | 45 |");
+    expect(md).toContain("| Hold'em, two-way | 90 |");
     expect(md).not.toContain('| PLO, two-way |');
     expect(md).toContain('### G2 roll-up by players in the pot');
-    expect(md).toContain('| nlh table / preflop / call / two-way | 45 | 45 |');
+    expect(md).toContain('| nlh table / preflop / call / two-way | 90 | 90 |');
     // the split rows carry no mark column: no flag is taken on them
     const row = md.split('\n').find((l) => l.startsWith('| nlh table / preflop / call / two-way'))!;
     expect(row.split('|').length).toBe(7);
-    // and the verdict is the unsplit one
+    // and the verdict is the groups' own (each alone), not this split's
     expect(s.validation[1].verdict).toBe('PASS');
+  });
+
+  it('G2 IS TWO GROUPS: two-way that fails alone is not graded and no longer sinks three-or-more', () => {
+    // three or more tracks the truth; two-way (the even decisions) is 8 bb off
+    const ds = reals.map((x, i) => dec2(i, x * 0.95 + 0.1 + (i % 2 === 0 ? 8 : 0), null, x));
+    const s = rangeSection(ds);
+    const g2 = s.validation[1];
+    expect(g2.groups!.map((g) => [g.key, g.decisions, g.verdict])).toEqual([
+      ['two-way', 90, 'FAIL'],
+      ['three or more', 90, 'PASS'],
+    ]);
+    // as ONE group this day failed and all 180 decisions went ungraded
+    expect(g2.all.v2).toBe(false);
+    // now G2 is graded because one group passed alone, and its rows hold that group only
+    expect(g2.verdict).toBe('PASS');
+    expect(s.rollupG2.reduce((t, r) => t + r.n, 0)).toBe(90);
+    expect(s.overall.find((r) => r.key.startsWith('ALL G2 (preflop_r1)'))!.n).toBe(90);
+    const md = renderRangeSection(s).join('\n');
+    expect(md).toContain(
+      'Only **three or more** passed: the G2 rows below hold the three or more decisions only.'
+    );
+    expect(md).toContain(
+      '**G2 preflop_r1, two-way is NOT GRADED in this report (FAIL).** 90 of its'
+    );
+    expect(md).not.toContain('G2 preflop_r1, three or more is NOT GRADED');
+    expect(md).toContain('| G2 preflop_r1, two-way ALONE (decides) | 90 |');
+    expect(md).toContain('| G2 preflop_r1, three or more ALONE (decides) | 90 |');
+    expect(md).toMatch(
+      /\| G2 preflop_r1 \(chips-in cards, all, information\) \| 180 \|.*\*\*FAIL\*\* \|/
+    );
+    // the split table still shows both, for reading
+    expect(s.rollupG2ByPlayers!.map((r) => r.n)).toEqual([90, 90]);
+    // the mirror: only two-way passes
+    const t = rangeSection(
+      reals.map((x, i) => dec2(i, x * 0.95 + 0.1 + (i % 2 === 0 ? 0 : 8), null, x))
+    );
+    expect(t.validation[1].groups!.map((g) => g.verdict)).toEqual(['PASS', 'FAIL']);
+    expect(t.rollupG2.reduce((u, r) => u + r.n, 0)).toBe(90);
+  });
+
+  it('a whole-G2 pass is not enough: a group is never graded on the strength of the other', () => {
+    // 100 decisions, 50 in each group: the whole passes its own checks, each group is under the minimum n
+    const ds = reals.slice(0, 100).map((x, i) => dec2(i, x * 0.95 + 0.1, null, x));
+    const g2 = validateRangeGrade(ds)[1];
+    expect(g2.all).toMatchObject({ n: 100, v1: true, v2: true });
+    expect(g2.groups!.map((g) => g.verdict)).toEqual(['INCONCLUSIVE', 'INCONCLUSIVE']);
+    expect(g2.verdict).toBe('INCONCLUSIVE');
+    expect([...gradedG2Groups([g2])!]).toEqual([]);
+    const md = renderRangeSection(rangeSection(ds)).join('\n');
+    expect(md).toContain('**G2 preflop_r1, two-way is NOT GRADED in this report (INCONCLUSIVE).**');
+    expect(md).toMatch(
+      /\| G2 preflop_r1 \(chips-in cards, all, information\) \| 100 \|.*\*\*PASS\*\* \|/
+    );
+    // each group is judged with ITS OWN most frequent person excluded, under the declared thresholds
+    const both = validateRangeGrade(reals.map((x, i) => dec2(i, x * 0.95 + 0.1, null, x)))[1];
+    for (const g of both.groups!) {
+      expect(g.all.n).toBe(90);
+      expect(g.excludingTopPerson!.n).toBeLessThan(90);
+      expect(g.verdict).toBe('PASS');
+    }
+    expect(RANGE_GRADE.validation).toMatchObject({ minN: 60, seMultiple: 2, relTolerance: 0.25 });
+  });
+
+  it('without the chips-in truth G2 stays one group on the showdown sample, as before', () => {
+    const g2 = validateRangeGrade(reals.map((x, i) => dec2(i, x * 0.95 + 0.1, x)))[1];
+    expect(g2.groups).toBeUndefined();
+    expect(gradedG2Groups([g2])).toBeNull();
+    const s = rangeSection(reals.map((x, i) => dec2(i, x * 0.95 + 0.1, x)));
+    expect(s.rollupG2.reduce((t, r) => t + r.n, 0)).toBe(180);
   });
 
   it('too few unselected decisions is INCONCLUSIVE, never a pass borrowed from the showdown sample', () => {
