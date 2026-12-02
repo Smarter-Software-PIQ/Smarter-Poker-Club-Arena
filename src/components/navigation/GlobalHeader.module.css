@@ -489,6 +489,36 @@
   }
 }
 
+/* LEGACY HOME SCREEN INSTALLS STAY SHARP (2026-12-02)
+   ---------------------------------------------------------------------------
+   An iPhone Home Screen icon keeps the status-bar presentation it was added
+   with. Icons added while the site declared black-translucent still run the
+   page UNDER the status bar (safe-area-inset-top above 0 in standalone), and
+   there iOS 26+ draws its scroll-edge blur about 43pt past the status bar
+   with no page-side switch: the top chrome rail of the artwork came out soft.
+   Icons added without the key start below the status bar (inset 0) and the
+   black band of this sticky header removes the blur.
+
+   So only when the inset is above 0 the black band grows by the depth of the
+   blur and the artwork and its hit plane start under it. With inset 0 the
+   `min()` term is 0 and nothing moves. iOS and iPadOS only.
+   https://github.com/rexdotsh/ios-pwa-top-blur */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .header {
+      padding-top: calc(max(env(safe-area-inset-top, 0px), 24px) + min(44px, env(safe-area-inset-top, 0px) * 1000));
+    }
+
+    .header::before {
+      height: calc(max(env(safe-area-inset-top, 0px), 24px) + min(44px, env(safe-area-inset-top, 0px) * 1000));
+    }
+
+    .headerControls {
+      top: calc(max(env(safe-area-inset-top, 0px), 24px) + min(44px, env(safe-area-inset-top, 0px) * 1000));
+    }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .artButton {
     scroll-behavior: auto;
@@ -528,6 +558,22 @@
 
   .header.inTab .headerControls {
     top: 0;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    .header.inTab {
+      padding-top: 0;
+    }
+
+    .header.inTab::before {
+      height: 0;
+    }
+
+    .header.inTab .headerControls {
+      top: 0;
+    }
   }
 }
 
