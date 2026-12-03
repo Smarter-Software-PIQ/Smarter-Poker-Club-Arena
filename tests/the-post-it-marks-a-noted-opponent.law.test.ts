@@ -110,7 +110,7 @@ describe('the post-it marks a noted opponent', () => {
     expect(modals).not.toContain('onOpenNotes={selectedPlayerForNotes');
     // The menu reads a note only when told there is one (hasNote is false here).
     const picker = read('src/components/table/ThrowableSelector.tsx');
-    expect(picker).toContain('if (!hasNote || !targetUserId || !userId) return;');
+    expect(picker).toContain('if (!hasNoteFromTable || !targetUserId || !userId) {');
   });
 
   it('the marker reads at a glance on a phone and keeps to its corner', () => {
