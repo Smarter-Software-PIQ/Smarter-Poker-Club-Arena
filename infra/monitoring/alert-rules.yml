@@ -2894,13 +2894,14 @@ groups:
             failing, the only remaining signal is MonitoringCanary going absent
             from the dashboard.
 
-      - alert: WorldHubDeploymentPaused
+      - alert: VercelDeploymentFailed
         expr: |
           smarter_poker_web_deployment_paused == 1
         for: 2m
         labels:
           severity: critical
           component: web
+          reason: deployment_paused
         annotations:
           summary: 'smarter.poker deployment is paused (Vercel HTTP 402 / DEPLOYMENT_DISABLED)'
           description: |
