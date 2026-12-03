@@ -80,7 +80,7 @@ describe('V17 positional pressure', () => {
   });
 });
 
-describe('V17 river delayed probe', () => {
+describe('V17 river delayed probe (retired)', () => {
   function riverStabFreq(v17RiverProbe: boolean | undefined, trials = 500): number {
     let bets = 0;
     for (let s = 1; s <= trials; s++) {
@@ -135,16 +135,13 @@ describe('V17 river delayed probe', () => {
     return bets / trials;
   }
 
-  it('probes the capped river measurably more with the layer on', () => {
-    const on = riverStabFreq(true);
+  // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R2): the probe decided 0 production actions
+  // in 14 days (v17_river_probe = 0, Nov 19 - Dec 2) and its code is removed. The option stays registered off-only
+  // and reads nothing: on, off and unset play the same river. Fails if the probe comes back.
+  it('is retired: the option on plays exactly like off and unset on the capped checked-through river', () => {
     const off = riverStabFreq(false);
-    expect(on).toBeGreaterThan(off + 0.04);
-  });
-
-  it('is default OFF: no option plays exactly like the layer off (2026-10-16)', () => {
-    // v17_river_probe resolved negative in the league; the probe is opt-in.
-    expect(riverStabFreq(undefined)).toBe(riverStabFreq(false));
-    expect(riverStabFreq(true)).toBeGreaterThan(riverStabFreq(undefined) + 0.04);
+    expect(riverStabFreq(true)).toBe(off);
+    expect(riverStabFreq(undefined)).toBe(off);
   });
 });
 

@@ -3426,7 +3426,8 @@ export interface HorseDecideOpts {
    *  (-0.11 +/- 0.04 bb/100, 8 runs) and over the 14 runs since 2026-10-03
    *  (-0.10 +/- 0.05); over all 32 runs since 2026-09-15 it is
    *  -0.02 +/- 0.03, i.e. it never earned a positive result either. League
-   *  arm A of v17_river_probe turns it on. */
+   *  arm A of v17_river_probe turns it on. RETIRED 2026-12-03: the probe's code is removed (0 production
+   *  decisions in 14 days); the option stays registered off-only and reads nothing. */
   v17RiverProbe?: boolean;
   /** disable the V17 call-side blocker read: holding the missed front-door
    *  draw yourself removes bluff combos from a big river bettor's range —
@@ -27698,16 +27699,8 @@ export class HorseLogic {
     // and a probe/delayed c-bet prints. Turn only (river probes are thinner).
     const prevChecked =
       useHR && street === 'turn' && HorseMind.streetCheckedThrough(gs.actionHistory, 'flop');
-    // V17: the same capped-field read one street later. The V5 probe stopped
-    // at the turn ("river probes are thinner") — thinner is a frequency, not
-    // a reason to play zero. 2026-10-16: opt-in. The league measured it
-    // negative over the last two weeks and never positive; see the
-    // v17RiverProbe option.
-    const riverPrevChecked =
-      opts.v17RiverProbe === true &&
-      useHR &&
-      street === 'river' &&
-      HorseMind.streetCheckedThrough(gs.actionHistory, 'turn');
+    // V17 river delayed probe: RETIRED 2026-12-03 (RETIRE-LIST R2). It was opt-in (v17RiverProbe, off-only since
+    // 2026-10-16, measured harm) and decided 0 production actions in 14 days; its read and its roll are removed.
 
     // ═══ V15 OMAHA NUT DISCIPLINE (Dan 2026-08-26) ═══
     // "I watched a horse call off 800 chips with a 9-high flush in PLO6 —
@@ -32676,26 +32669,9 @@ export class HorseLogic {
       // omahaBluffRollIsPriced: in its scope the river probe and the generic river bluff ladder below do not roll; the
       // final check meets the priced river bluff rules.
       if (isRiver && bluffRollYields('river_ladder')) return { action: 'check', thinkTime: 0 };
-      if (
-        riverPrevChecked &&
-        oppCount <= 2 &&
-        !scare.any &&
-        equity >= 0.15 &&
-        equity < 0.5 &&
-        fastRandom() < 0.28 * Math.min(1.3, bluffScaleAt(0.4))
-      ) {
-        if (tele15) noteFire('v17_river_probe');
-        return this.betSize(
-          planHandKey,
-          pot,
-          0.35 + fastRandom() * 0.1,
-          player,
-          gs,
-          vi,
-          params,
-          useSizing
-        );
-      }
+      // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R2): the V17 river delayed probe roll
+      // (`fastRandom() < 0.28 * ...` after a checked turn) decided 0 actions in production over 14 days (receipt
+      // v17_river_probe = 0, Nov 19 - Dec 2, every game, tables and Lightning). Removed; the census law refuses it back.
       let cbetFreqMult = boardFavorsAggressor ? 1.35 : 1.0;
       // horsePlayStyles: the pressure style in position c-bets and barrels more often.
       if (styleCbetMul !== 1) cbetFreqMult *= styleCbetMul;
@@ -35167,15 +35143,10 @@ export class HorseLogic {
         !(dangered && cat < 6) &&
         opts.smallPotNearNutRiverValue === true &&
         smallPotNearNutRiverValue(player, gs);
-      const v86NearNutValueRaise =
-        !originalValueRaise &&
-        !nearNutValueRaise &&
-        !(dangered && cat < 6) &&
-        v86SmallPotNearNut &&
-        !raisedAfterAggr &&
-        toCall <= 4 * v86PostflopBb &&
-        v86Hash01(v86SeedKey, 8638) < 0.88;
-      if (originalValueRaise || nearNutValueRaise || v86NearNutValueRaise) {
+      // RETIRED 2026-12-03 (RETIRE-LIST R3): the V86 small-pot near-nut value raise dial (v86Hash01 8638 < 0.88)
+      // raised 0 times in production over 14 days (v86_small_pot_near_nut_raise = 0): production passes the feature
+      // flag smallPotNearNutRiverValue = false, so v86SmallPotNearNut (which needs it undefined) is never true there.
+      if (originalValueRaise || nearNutValueRaise) {
         // omahaPressureNeedsPostflopAggression (default off): the `dangered`
         // guard above needs a FRESH scare card. On the turn or river a hand a
         // possible straight or flush already beats, not nut class, calls. No
@@ -35195,15 +35166,12 @@ export class HorseLogic {
           return { action: 'call', amount: toCall, thinkTime: 0 };
         }
         if (telemetryOn(opts) && nearNutValueRaise) noteFire('small_pot_near_nut_value_raise');
-        if (tele15 && v86NearNutValueRaise) noteFire('v86_small_pot_near_nut_raise');
         if (tele15 && pressure53 && cat >= 3) noteFire('v53_pressure_value_raise');
         if (tele15 && flOneBetRaise93 && originalValueRaise)
           noteFire('fixed_limit_river_one_bet_value_raise');
         // V18 EXPLOIT SIZING: on the river, a station (valueThinMod > 1)
         // pays a bigger raise; a nit calls only what a smaller one asks.
-        let sizeF = v86NearNutValueRaise
-          ? 0.85 + v86Hash01(v86SeedKey, 8640) * 0.25
-          : 0.7 + fastRandom() * 0.4;
+        let sizeF = 0.7 + fastRandom() * 0.4;
         if ((opts.v18ExploitSize ?? true) !== false && isRiver) {
           sizeF *= 1 + (exploit.valueThinMod - 1) * 0.5;
           if (tele15 && Math.abs(exploit.valueThinMod - 1) > 0.03) {
@@ -35228,30 +35196,9 @@ export class HorseLogic {
         return raised;
       }
       return { action: 'call', amount: toCall, thinkTime: 0 };
-    } else if (
-      v86SmallPotNearNut &&
-      !bluffCatch64 &&
-      !quartered &&
-      !(dangered && cat < 6) &&
-      !raisedAfterAggr &&
-      !planCallOnly23 &&
-      !raisedWeakMade21 &&
-      toCall <= 4 * v86PostflopBb &&
-      eq15 >= 0.62 &&
-      v86Hash01(v86SeedKey, 8639) < 0.85
-    ) {
-      const sizeF86 = 0.85 + v86Hash01(v86SeedKey, 8641) * 0.25;
-      const raiseTo86 = currentBet + (pot + toCall) * sizeF86;
-      const raised86 = this.raiseTo(
-        planHandKey,
-        raiseTo86 * params.sizingMultiplier,
-        player,
-        gs,
-        vi
-      );
-      if (tele15 && raised86.action === 'raise') noteFire('v86_small_pot_near_nut_raise');
-      return raised86;
     }
+    // RETIRED 2026-12-03 (RETIRE-LIST R3): the V86 small-pot near-nut raise branch (v86Hash01 8639 < 0.85) raised
+    // 0 times in production over 14 days (v86_small_pot_near_nut_raise = 0); see the retired dial above.
 
     const v78PricedScope =
       opts.v78NoCommittingBluffRaiseIsPriced === true &&

@@ -697,7 +697,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag('v17Pos', 'players-behind bluff pressure', 'V17'),
   flag(
     'v17RiverProbe',
-    'river probe into a capped field; DEFAULT OFF since 2026-10-16 (v17_river_probe -0.11 +/- 0.04 pooled over 8 nights)',
+    'RETIRED 2026-12-03 (code removed: 0 production decisions in 14 days, receipt v17_river_probe = 0); was the river probe into a capped field, DEFAULT OFF since 2026-10-16 (v17_river_probe -0.11 +/- 0.04 pooled over 8 nights)',
     'V17'
   ),
   flag('v17CatchBlock', 'call-side blocker on missed-flush rivers', 'V17'),
