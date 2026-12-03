@@ -433,19 +433,19 @@ $patch_render$;
 -- ===========================================================================
 
 INSERT INTO smarter_private.reliability_alert_classes
-  (id, priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class,
+  (priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class,
    default_severity, escalate_immediately, is_incident, note, runbook_ref, triage_hint)
 VALUES
-  ((SELECT max(c.id) + 1 FROM smarter_private.reliability_alert_classes c), 50, 'engine-crash-alarm', 'EngineCrashed', '%', '%', 'engine_crash',
+  (50, 'engine-crash-alarm', 'EngineCrashed', '%', '%', 'engine_crash',
    'critical', false, true, 'outside watcher (20261203042144): the live engine restarted with no planned window',
    'docs/runbooks/engine-down.md', 'Read the Cause line: it is the stopped instance''s own exit record.'),
-  ((SELECT max(c.id) + 2 FROM smarter_private.reliability_alert_classes c), 50, 'engine-crash-alarm', 'EngineUnreachable', '%', '%', 'engine_crash',
+  (50, 'engine-crash-alarm', 'EngineUnreachable', '%', '%', 'engine_crash',
    'critical', false, true, 'outside watcher (20261203042144): the live engine stopped answering /health for 25 seconds',
    'docs/runbooks/engine-down.md', 'Read Where it failed: process, host or network.'),
-  ((SELECT max(c.id) + 3 FROM smarter_private.reliability_alert_classes c), 50, 'engine-crash-alarm', 'EngineCrashAlarmDrill', '%', '%', 'engine_crash',
+  (50, 'engine-crash-alarm', 'EngineCrashAlarmDrill', '%', '%', 'engine_crash',
    'critical', false, true, 'outside watcher drill (20261203042144): made-up readings, never the live engine',
    'docs/runbooks/engine-down.md', 'A drill. Nothing to fix.'),
-  ((SELECT max(c.id) + 4 FROM smarter_private.reliability_alert_classes c), 50, 'engine-crash-alarm', 'EngineCrashAlarmSilent', '%', '%', 'monitoring_self',
+  (50, 'engine-crash-alarm', 'EngineCrashAlarmSilent', '%', '%', 'monitoring_self',
    'critical', false, true, 'outside watcher self-check (20261203042144): the 15-second engine crash watch stopped running',
    'docs/runbooks/engine-down.md', 'Check cron.job ca-engine-crash-watch-15s and its cron.job_run_details.')
 ON CONFLICT (source_pattern, alertname_pattern, severity_pattern, job_pattern) DO UPDATE
