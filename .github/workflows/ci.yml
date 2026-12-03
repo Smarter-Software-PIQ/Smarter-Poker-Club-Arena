@@ -365,11 +365,45 @@ jobs:
     with:
       source_sha: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
 
+  # ── A LIVE CREDENTIAL NEVER LANDS (2026-12-02) ──────────────────────────
+  #
+  # This repository is public. On 2026-08-22 the production Postgres password
+  # was committed inline in a workflow and stayed in history after the file was
+  # deleted; only rotation closed it. This job scans the lines a pull request
+  # (or queued merge group) ADDS for credential shapes and fails without
+  # printing any value. TypeScript Check, a required check, refuses unless this
+  # job succeeded, so a pull request that adds a credential cannot merge.
+  # Fast (seconds) and ungated on purpose: it runs for every head.
+  # Rules: scripts/ci/live-credential-scan.mjs. Law:
+  # tests/a-live-credential-never-lands-in-a-tracked-file.law.test.ts.
+  credential_gate:
+    name: No live credential in the change
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: (github.event_name == 'pull_request' || github.event_name == 'merge_group')
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/ci/live-credential-scan.mjs
+          persist-credentials: false
+      - name: Refuse a change that adds a live credential
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: node scripts/ci/live-credential-scan.mjs --diff "$CI_BASE_SHA" "$CI_HEAD_SHA"
+
   # Keep the existing required check name, but never allow a skipped native
   # prerequisite to masquerade as successful verification of affected source.
   typecheck:
     name: TypeScript Check
-    needs: [typecheck_compile, typecheck_chip_journal, typecheck_fleet_throughput, changes, fixture_native]
+    needs: [typecheck_compile, typecheck_chip_journal, typecheck_fleet_throughput, changes, fixture_native, credential_gate]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -384,6 +418,16 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/fixture-native-gate.mjs
+      # Required-check carrier for credential_gate (see that job). Fail closed:
+      # skipped, cancelled or failed all refuse.
+      - name: Require that the change adds no live credential
+        env:
+          CREDENTIAL_RESULT: ${{ needs.credential_gate.result }}
+        run: |
+          if [ "$CREDENTIAL_RESULT" != "success" ]; then
+            echo "::error::No live credential in the change reported '$CREDENTIAL_RESULT'. Open that job: it names the file, line and rule (never the value)."
+            exit 1
+          fi
       - name: Require compilation and every applicable native fixture proof
         env:
           CI_EVENT_NAME: ${{ github.event_name }}
@@ -5609,7 +5653,7 @@ jobs:
           # The JSON report beside the line reporter feeds the flaky-case
           # summary step below: these suites have run with one retry since
           # before 2026-09-26, and a case that passed only on retry is named.
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/css-beats-report.json" node scripts/ci/ui-test-selection.mjs browser tests/e2e/multi-table.spec.ts tests/e2e/live-animations.spec.ts tests/e2e/card-squeeze-visual-regression.spec.ts tests/e2e/card-squeeze-mobile.spec.ts tests/e2e/river-squeeze-interactive.spec.ts tests/e2e/spin-wheel-on-a-phone.spec.ts tests/e2e/hero-card-row.spec.ts tests/e2e/table-proportions.spec.ts tests/e2e/css/the-chairs-never-change-order.spec.ts tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts tests/e2e/top-rail-seat.spec.ts tests/e2e/pot-above-chips.spec.ts tests/e2e/flop-fan-open.spec.ts tests/e2e/hero-cards-no-glitch.spec.ts tests/e2e/raise-panel-covers-chat.spec.ts tests/e2e/customization-controls.spec.ts tests/e2e/diamond-checkout-mobile.spec.ts tests/e2e/css/diamond-wheel-reveal.spec.ts tests/e2e/tap-sweep-rules.spec.ts tests/e2e/club-mobile-wallet-reach.spec.ts tests/e2e/mobile-lobby-chrome.spec.ts tests/e2e/css/club-lobby-sticky-selector.spec.ts tests/e2e/css/club-members-containment.spec.ts tests/e2e/css/player-detail-containment.spec.ts tests/e2e/css/hand-review-awards.spec.ts tests/e2e/css/club-data-report.spec.ts tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts tests/e2e/footer-visual-regression.spec.ts tests/e2e/footer-route.spec.ts tests/e2e/header-portrait-frame.spec.ts --project=chromium --project=webkit-footer --reporter=line,json --retries=1 --grep="$CSS_BEAT_GREP" --shard=${{ matrix.shard }}/10
 
       # The CSS Beat suites run with one retry: a case that passed only on
       # retry is named, never counted as clean.

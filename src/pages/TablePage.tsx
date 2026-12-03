@@ -309,6 +309,7 @@ import {
   cashBuyInRange,
   cashBuyInRefusalText,
   cashBuyInSeatConflictText,
+  parseRejoinFloorExpiresAt,
 } from '../lib/cashBuyIn';
 import {
   cashBuyInJournal,
@@ -1319,6 +1320,8 @@ const BOUNTY_SETTLE_REREAD_MS = 8_000;
 const BOUNTY_HEAD_POLL_MS = 30_000;
 /** Stable empty roster for the profile sync at an anonymous table (2026-09-07). */
 const NO_SEATED_IDS: readonly (string | undefined)[] = [];
+/** What every seat reads at an anonymous table: no note on anyone. */
+const NO_NOTED_PLAYERS: ReadonlyMap<string, string> = new Map<string, string>();
 
 // Props for embedded multi-table mode
 interface TablePageProps {
@@ -5265,7 +5268,13 @@ function LiveTablePage({
   /* THE POST-IT (Dan 2026-11-04): the ids of every opponent the hero holds a
      private note on, kept current by the notes service as notes are saved and
      deleted. Each villain seat reads one bit from it. */
-  const notedPlayerIds = usePlayerNoteMarkers(userId);
+  const ownNotedPlayerIds = usePlayerNoteMarkers(userId);
+  /* ANONYMOUS TABLES (2026-12-02): the engine scrubs names and portraits but
+     the seats still carry user ids, and the notes are keyed on those ids. A
+     post-it, an Edit Note door or a note opened from a seat would each say
+     who is sitting there, so at an anonymous table no seat reads a note at
+     all. The hero hub's library door (no seat target) is unaffected. */
+  const notedPlayerIds = tableIsAnonymous ? NO_NOTED_PLAYERS : ownNotedPlayerIds;
   const [selectedPlayerForNotes, setSelectedPlayerForNotes] = useState<{
     id: string;
     name: string;
@@ -9971,6 +9980,9 @@ function LiveTablePage({
   }, []);
   // FIX 136: 2-hour re-entry restriction — minimum buy-in from recent cashout
   const [cashoutMinBuyIn, setCashoutMinBuyIn] = useState(0);
+  const [cashoutMinExpiresAt, setCashoutMinExpiresAt] = useState<number | null>(null);
+  const lastLeaveNoticeAtRef = useRef(0);
+  const lastSettlementNoticeHandRef = useRef<number | null>(null);
   /* CHIP CONTINUITY (2026-09-04): the rejoin floor is re-read every time the
      buy-in sheet opens, and cleared when none applies. It used to be read once
      at mount and only ever raised, so a floor earned at another table of the
@@ -10006,7 +10018,9 @@ function LiveTablePage({
         return;
       }
       const floorMin = Number(d?.min ?? 0);
-      setCashoutMinBuyIn(d?.floor_applied === true && floorMin > 0 ? floorMin : 0);
+      const floorActive = d?.floor_applied === true && floorMin > 0;
+      setCashoutMinBuyIn(floorActive ? floorMin : 0);
+      setCashoutMinExpiresAt(floorActive ? parseRejoinFloorExpiresAt(d) : null);
     })();
     return () => {
       live = false;
@@ -19207,6 +19221,7 @@ function LiveTablePage({
               floorMin > 0
             ) {
               setCashoutMinBuyIn(floorMin);
+              setCashoutMinExpiresAt(parseRejoinFloorExpiresAt(effectiveBuyIn));
             }
           }
         }
@@ -20659,6 +20674,44 @@ function LiveTablePage({
         setClusterRefreshKey((k) => k + 1);
         if (d?.user_id !== userId || !d?.message) break;
         toast.info(d.message);
+        break;
+      }
+      case 'LEAVE_BLOCKED': {
+        const d = evt.data as { user_id?: string; hands_remaining?: number };
+        if (d?.user_id !== userId) break;
+        if (hitRunConfirmHands != null) break;
+        const now = Date.now();
+        if (now - lastLeaveNoticeAtRef.current < 4000) break;
+        lastLeaveNoticeAtRef.current = now;
+        const owed = Number(d?.hands_remaining ?? heroHandsOwedRef.current ?? 0);
+        toast.info(
+          owed > 0
+            ? blindOffLeaveText(owed)
+            : 'Your Leave Is Held While Hands Are Remaining. Your Seat Will Blind Off Until Complete.'
+        );
+        break;
+      }
+      case 'LEAVE_BLIND_OFF': {
+        const d = evt.data as { user_id?: string; hands_remaining?: number };
+        if (d?.user_id !== userId) break;
+        setHeroSitsOutPerRow(true);
+        setSitOutNextHand(true);
+        const now = Date.now();
+        if (now - lastLeaveNoticeAtRef.current < 4000) break;
+        lastLeaveNoticeAtRef.current = now;
+        const owed = Number(d?.hands_remaining ?? heroHandsOwedRef.current ?? 1);
+        toast.info(blindOffLeaveText(owed > 0 ? owed : 1));
+        break;
+      }
+      case 'SETTLEMENT_STATUS': {
+        const d = evt.data as { reason?: string; hand_number?: number };
+        if (d?.reason !== 'settlement_delayed' && d?.reason !== 'settlement_refused') break;
+        const handNo = Number(d?.hand_number ?? 0);
+        if (handNo > 0 && lastSettlementNoticeHandRef.current === handNo) break;
+        if (handNo > 0) lastSettlementNoticeHandRef.current = handNo;
+        toast.info(
+          `Hand Settlement Is Being Verified. Your ${seatUnits(tableStateRef.current.arenaAsset)} Are Protected.`
+        );
         break;
       }
 
@@ -32383,7 +32436,7 @@ function LiveTablePage({
                       );
                       if (v8Settings.emoji_enabled || !tableState.tournamentId)
                         setShowThrowableSelector(true);
-                      else if (displayPlayer) setShowPlayerNotes(true);
+                      else if (displayPlayer && !tableIsAnonymous) setShowPlayerNotes(true);
                     }
                   }}
                   isDealing={isSeatDealing}
@@ -34016,6 +34069,7 @@ function LiveTablePage({
                 : 'Observers Cannot Chat'
           }
           isMuted={isChatMuted}
+          onUnmute={() => setIsChatMuted(false)}
           isDisabled={isChatBanned || !canChatAsObserver}
           unreadCount={unreadCount}
         />
@@ -34057,6 +34111,8 @@ function LiveTablePage({
           buttons in its header, driving the existing HandReplayPlayer and
           ShareHand modals. */}
       <HandDetailModal
+        /* An anonymous table hides who a seat is; the note post-it would say. */
+        anonymousTable={tableIsAnonymous}
         currentUserName={username || null}
         isOpen={showHandDetail}
         onClose={() => {
@@ -34290,6 +34346,7 @@ function LiveTablePage({
         selectedPlayerHasNote={
           !!selectedPlayerForNotes && notedPlayerIds.has(selectedPlayerForNotes.id)
         }
+        seatNotesHidden={tableIsAnonymous}
         onClosePlayerNotes={() => setShowPlayerNotes(false)}
         onOpenPlayerNotes={() => {
           setShowThrowableSelector(false);
@@ -34458,6 +34515,7 @@ function LiveTablePage({
         accountBalance={accountBalance}
         onRetryAccountBalance={retryAccountBalance}
         cashoutMinBuyIn={cashoutMinBuyIn}
+        cashoutMinExpiresAt={cashoutMinExpiresAt}
         buyInProcessingRef={buyInProcessingRef}
         onCloseCashier={() => setShowCashier(false)}
         onAddChips={(amount, opId, onTerminalRefusal) =>
