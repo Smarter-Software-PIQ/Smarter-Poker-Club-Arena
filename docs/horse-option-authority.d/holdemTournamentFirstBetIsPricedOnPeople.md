@@ -40,7 +40,7 @@ Exposure to a never-seen never-folder (memory off, reported for the owner): -42.
 
 ## Replay
 
-- Replay: lane held-out memory-on replay (the committed audited-decision scorer has no tournament adapter): results above.
+- Replay: NOT RUN (the committed audited-decision scorer has no adapter for tournament audit decisions; the lane's held-out memory-on replay of 4,250 tournament nodes is recorded above)
 
 ## Root cause
 

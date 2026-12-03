@@ -2931,19 +2931,6 @@
       "prefixes": [],
       "unlessOn": ["holdemTournamentTurnBluffIsPriced"]
     },
-    "holdemTournamentTurnBluffIsPriced": {
-      "releaseDefault": "off",
-      "source": "ledger",
-      "keys": [
-        "holdem_tourney_bluff_no_edge",
-        "holdem_tourney_bluff_payout_unpriced",
-        "holdem_tourney_bluff_unpriced",
-        "holdem_tourney_river_bluff_bet",
-        "holdem_tourney_turn_bluff_bet"
-      ],
-      "prefixes": [],
-      "unlessOn": ["holdemTournamentRiverBluffIsPriced"]
-    },
     "holdemTournamentFirstBetIsPricedOnPeople": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -2956,6 +2943,19 @@
       ],
       "prefixes": [],
       "unlessOn": []
+    },
+    "holdemTournamentTurnBluffIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_bluff_no_edge",
+        "holdem_tourney_bluff_payout_unpriced",
+        "holdem_tourney_bluff_unpriced",
+        "holdem_tourney_river_bluff_bet",
+        "holdem_tourney_turn_bluff_bet"
+      ],
+      "prefixes": [],
+      "unlessOn": ["holdemTournamentRiverBluffIsPriced"]
     },
     "fixedLimitReadIgnoresProbes": {
       "releaseDefault": "off",
