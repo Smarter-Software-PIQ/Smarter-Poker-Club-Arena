@@ -1202,7 +1202,7 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
               *club-arena-engine-standby*) printf '%s\\n' club-arena-engine-standby:${OLD_EVICTABLE} club-arena-engine-standby:${FALLBACK} club-arena-engine-standby:${CANDIDATE} club-arena-engine-standby:${SERVING} ;;
               *standby-freeze*) ;;
             esac ;;
-          "image inspect") date -u -d '-5 days' +%FT%TZ ;;
+          "image inspect") echo "${new Date(Date.now() - 5 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
           "builder prune")
             case "$*" in *--max-used-space*) echo "buildkit prune simulated stderr" >&2; return 1 ;; esac ;;
           "info -f") echo "$STATE_DIR" ;;
@@ -1276,16 +1276,16 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
                 esac ;;
               *)
                 case "$*" in
-                  *${CANDIDATE}*) date -u -d '-10 minutes' +%FT%TZ ;;
-                  *${FRESH_1}*) date -u -d '-20 minutes' +%FT%TZ ;;
-                  *${SERVING}*) date -u -d '-1 hour' +%FT%TZ ;;
-                  *${FRESH_2}*) date -u -d '-2 hours' +%FT%TZ ;;
-                  *${FALLBACK}*) date -u -d '-3 hours' +%FT%TZ ;;
-                  *${FRESH_3}*) date -u -d '-4 hours' +%FT%TZ ;;
-                  *${FRESH_4}*) date -u -d '-5 hours' +%FT%TZ ;;
-                  *${FRESH_5}*) date -u -d '-6 hours' +%FT%TZ ;;
-                  *${FRESH_6}*) date -u -d '-7 hours' +%FT%TZ ;;
-                  *${FRESH_7}*) date -u -d '-8 hours' +%FT%TZ ;;
+                  *${CANDIDATE}*) echo "${new Date(Date.now() - 10 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_1}*) echo "${new Date(Date.now() - 20 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${SERVING}*) echo "${new Date(Date.now() - 1 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_2}*) echo "${new Date(Date.now() - 2 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FALLBACK}*) echo "${new Date(Date.now() - 3 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_3}*) echo "${new Date(Date.now() - 4 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_4}*) echo "${new Date(Date.now() - 5 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_5}*) echo "${new Date(Date.now() - 6 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_6}*) echo "${new Date(Date.now() - 7 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_7}*) echo "${new Date(Date.now() - 8 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
                 esac ;;
             esac ;;
           "info -f") echo "$STATE_DIR" ;;
@@ -1346,10 +1346,10 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
                 esac ;;
               *)
                 case "$*" in
-                  *${CONTAINER_HELD}*) date -u -d '-5 days' +%FT%TZ ;;
-                  *${FRESH_1}*) date -u -d '-1 hour' +%FT%TZ ;;
-                  *${FRESH_2}*) date -u -d '-2 hours' +%FT%TZ ;;
-                  *) date -u -d '-10 minutes' +%FT%TZ ;;
+                  *${CONTAINER_HELD}*) echo "${new Date(Date.now() - 5 * 86_400_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_1}*) echo "${new Date(Date.now() - 1 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *${FRESH_2}*) echo "${new Date(Date.now() - 2 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+                  *) echo "${new Date(Date.now() - 10 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
                 esac ;;
             esac ;;
           "info -f") echo "$STATE_DIR" ;;
@@ -1388,7 +1388,7 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
                   club-arena-engine-standby:${FRESH_4} \\
                   club-arena-engine-standby:${FRESH_5} ;;
             esac ;;
-          "image inspect") date -u -d '-1 hour' +%FT%TZ ;;
+          "image inspect") echo "${new Date(Date.now() - 1 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
           "info -f") echo "$STATE_DIR" ;;
         esac
         return 0
@@ -1423,10 +1423,10 @@ describe('reclaim_backup_disk pins fallback SHA, bounds qualification history, a
           "image inspect")
             case "$*" in
               *"{{.Id}}"*) echo "sha256:${'9'.repeat(64)}" ;;
-              *${FRESH_1}*) date -u -d '-10 minutes' +%FT%TZ ;;
-              *${FRESH_2}*) date -u -d '-20 minutes' +%FT%TZ ;;
-              *${FRESH_3}*) date -u -d '-30 minutes' +%FT%TZ ;;
-              *) date -u -d '-1 hour' +%FT%TZ ;;
+              *${FRESH_1}*) echo "${new Date(Date.now() - 10 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+              *${FRESH_2}*) echo "${new Date(Date.now() - 20 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+              *${FRESH_3}*) echo "${new Date(Date.now() - 30 * 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
+              *) echo "${new Date(Date.now() - 1 * 3600_000).toISOString().replace(/\.\d{3}Z$/, 'Z')}" ;;
             esac ;;
           "info -f") echo "$STATE_DIR" ;;
         esac

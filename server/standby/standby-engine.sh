@@ -2180,6 +2180,25 @@ except OSError:
 PY_PRUNE_LOGS
 }
 
+iso_to_epoch() {
+  local ts="${1:-}" epoch=''
+  [ -n "$ts" ] || return 1
+  if epoch=$(date -d "$ts" +%s 2>/dev/null) && [[ "$epoch" =~ ^[0-9]+$ ]]; then
+    printf '%s\n' "$epoch"
+    return 0
+  fi
+  epoch=$(python3 - "$ts" <<'PY' 2>/dev/null
+import datetime, sys
+s = sys.argv[1].strip()
+if s.endswith('Z'):
+    s = s[:-1] + '+00:00'
+print(int(datetime.datetime.fromisoformat(s).timestamp()))
+PY
+  ) || return 1
+  [[ "$epoch" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "$epoch"
+}
+
 reclaim_backup_disk() {  # candidate sha, serving sha (may be empty), fallback sha (may be empty)
   local keep="$1" serving="${2:-}" fallback="${3:-}" now cutoff tag created_epoch removed=0 removed_by_count=0 kept_serving='' kept_fallback=''
   local keep_images="$BACKUP_DISK_KEEP_IMAGES"
@@ -2245,7 +2264,7 @@ reclaim_backup_disk() {  # candidate sha, serving sha (may be empty), fallback s
         protected_count=$((protected_count + 1))
         continue
       fi
-      created_epoch=$(date -d "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)" +%s 2>/dev/null) || continue
+      created_epoch=$(iso_to_epoch "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)") || continue
       if [ "$created_epoch" -lt "$cutoff" ]; then
         # No -f: an image a container still uses is refused and kept.
         if docker image rm "$tag" >/dev/null 2>&1; then removed=$((removed + 1)); fi
@@ -2379,7 +2398,7 @@ prune_standby_docker_cache() { # target_sha [serving_sha] [fallback_sha]
         fi
         continue
       fi
-      created_epoch=$(date -d "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)" +%s 2>/dev/null) || created_epoch=0
+      created_epoch=$(iso_to_epoch "$(docker image inspect -f '{{.Created}}' "$tag" 2>/dev/null)") || created_epoch=0
       candidates="${candidates}${created_epoch}"$'\t'"${tag}"$'\t'"${img_id}"$'\n'
     done < <(docker image ls --filter "reference=$IMAGE_REPO:*" --format '{{.Repository}}:{{.Tag}}' 2>/dev/null || true)
 
