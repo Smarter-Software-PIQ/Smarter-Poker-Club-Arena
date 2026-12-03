@@ -56,6 +56,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_river_people_bluff_bet: 'holdemRiverBluffIsPricedOnPeople',
   holdem_turn_people_bluff_bet: 'holdemTurnBluffIsPricedOnPeople',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
+  omaha_thin_value_priced_bet: 'omahaThinValueBetIsPricedOnContinuingRange',
+  omaha_thin_value_priced_check: 'omahaThinValueBetIsPricedOnContinuingRange',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -80,6 +82,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemRiverBluffIsPricedOnPeople',
   'holdemTurnBluffIsPricedOnPeople',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
+  'omahaThinValueBetIsPricedOnContinuingRange',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
