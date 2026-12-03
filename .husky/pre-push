@@ -778,6 +778,18 @@ $FILES"
     fi
   fi
 
+  # A MERGED MIGRATION NEVER LOCKS A LIVE TABLE DURING PLAY (2026-12-03,
+  # DDL rule 10). A writer-blocking lock on a live schema or hot table waits
+  # for the daily window; exit 2 (could not tell) blocks like a refusal.
+  if [ -f scripts/ci/check-migration-live-table-locks.mjs ]; then
+    LTL_BASE=$(git merge-base HEAD origin/main 2>/dev/null || echo "HEAD~1")
+    if ! node scripts/ci/check-migration-live-table-locks.mjs "$LTL_BASE"; then
+      echo "[club-arena pre-push] BLOCKED: a migration would lock a live table during play."
+      echo "                      Declare the daily window or move the statement. See above."
+      FAIL=1
+    fi
+  fi
+
   # NO BAND-AIDS (10.12). A repair, back-pay, re-drive, catch-up, backfill or
   # heal path is not a fix; it is the defect happening for ever with paperwork.
   if [ -f scripts/ci/check-no-new-band-aids.mjs ]; then

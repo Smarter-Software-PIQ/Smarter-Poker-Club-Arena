@@ -1,0 +1,3 @@
+# tests/a-merged-migration-never-locks-a-live-table-during-play.law.test.ts
+
+A migration a branch adds or changes may not take a writer-blocking lock (SHARE, SHARE ROW EXCLUSIVE, EXCLUSIVE, ACCESS EXCLUSIVE) on any relation in a live schema (smarter_private.ca_live_schemas) or on a hot public table (smarter_private.ca_live_tables) unless it declares `-- @install-window: daily-maintenance`; scripts/ci/check-migration-live-table-locks.mjs refuses it in CI and pre-push with file, line, statement and remedy, its constants equal the registry rows on the tree, and could-not-tell is never a pass (2026-12-02 22:40 UTC DROP/CREATE TRIGGER on hand_submission_dispositions froze three events).
