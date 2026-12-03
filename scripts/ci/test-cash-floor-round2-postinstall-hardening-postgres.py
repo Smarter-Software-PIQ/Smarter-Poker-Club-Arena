@@ -33,7 +33,7 @@ if SETUP_END not in body:
     raise SystemExit('Round 2 proof changed its setup marker; requalify this proof')
 r2_setup = textwrap.dedent(body.split(SETUP_END, 1)[0])
 ns = {'__file__': str(R2_PROOF), '__name__': 'r2_postinstall_setup'}
-exec(compile(head.replace('hc-r2-', 'hc-r2-post-'), str(R2_PROOF), 'exec'), ns)
+exec(compile(head.replace('hc-r2-', 'hc-p2-'), str(R2_PROOF), 'exec'), ns)
 q, check, attempt, uid, game, live_table, empty_table, floor_clock_passes, beat, feeder_ok = (
     ns[k] for k in ['q', 'check', 'attempt', 'uid', 'game', 'live_table', 'empty_table',
                     'floor_clock_passes', 'beat', 'feeder_ok'])
