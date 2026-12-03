@@ -493,4 +493,66 @@ DO $verify$ BEGIN
    AND md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='d3d5a761a6f9706bdc8b634e009ab4a1'
  ) THEN RAISE EXCEPTION 'weekly_document_installation_changed'; END IF;
 END $verify$;
+
+-- Restate the existing API grants on each replaced public reporting routine.
+REVOKE ALL ON FUNCTION public.fn_union_club_invoice(uuid,timestamptz,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_union_club_invoice(uuid,timestamptz,timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_union_club_statement_of_account(uuid,uuid,timestamptz) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_union_club_statement_of_account(uuid,uuid,timestamptz) TO authenticated, service_role;
+
+-- @probe-for: public.fn_union_club_invoice
+DO $probe$
+BEGIN
+  IF EXISTS (SELECT FROM public.fn_union_club_invoice(gen_random_uuid(), now(), now())) THEN
+    RAISE EXCEPTION 'empty invoice window returned a club';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_union_issue_weekly_invoices
+DO $probe$
+DECLARE actor uuid := gen_random_uuid(); result jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub',actor::text,true),
+          set_config('request.jwt.claims',jsonb_build_object('sub',actor)::text,true);
+  IF auth.uid() IS DISTINCT FROM actor THEN RAISE EXCEPTION 'invoice probe actor mismatch'; END IF;
+  result := public.fn_union_issue_weekly_invoices(gen_random_uuid(),now(),now(),false);
+  IF result->>'error' IS DISTINCT FROM 'not authorized' THEN RAISE EXCEPTION 'unowned invoice issue accepted'; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.union_weekly_invoice_body
+DO $probe$
+DECLARE document uuid;
+BEGIN
+  SELECT id INTO document FROM public.settlement_invoices WHERE invoice_type='union_weekly_squareup' LIMIT 1;
+  BEGIN
+    PERFORM smarter_private.union_weekly_invoice_body(document);
+  EXCEPTION WHEN check_violation THEN
+    IF document IS NOT NULL OR SQLERRM <> 'union_weekly_invoice_body_wrong_document' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.ca_club_data_union_weeks
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.ca_club_data_union_weeks(gen_random_uuid(),NULL,NULL);
+    RAISE EXCEPTION 'invalid club report accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'not authorized for this club' THEN RAISE; END IF;
+  WHEN invalid_parameter_value THEN
+    IF SQLERRM <> 'invalid Club Data window' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;

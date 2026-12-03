@@ -11,3 +11,9 @@ CREATE TABLE agent_credit_weekly_basis(agent_id uuid,club_id uuid,period_start t
 CREATE FUNCTION ca_can_view_club_finances(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
 CREATE FUNCTION fn_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION smarter_private.weekly_zero_balance_document(settlement_invoices) RETURNS boolean LANGUAGE sql AS $$SELECT $1.net_amount=0$$;
+-- Resolve the installer probe's transaction-local signed-in subject.
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+ SELECT coalesce(nullif(current_setting('request.jwt.claim.sub',true),''),
+                 nullif(current_setting('test.uid',true),''))::uuid
+$$;
+CREATE FUNCTION ca_can_view_whole_club_report(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
