@@ -177,7 +177,7 @@ systemctl daemon-reload || retry 'systemd daemon-reload failed'
 # ProtectSystem=full, where /etc is read-only except /etc/systemd/system, and
 # the release v1 hygiene drop-in binds /etc/systemd/journald.conf.d with a "-"
 # prefix, which silently skips a directory that does not exist. On 2026-12-03
-# (run 47174687783-1, incident b5780288) the installer's own
+# (run 47174687783-1, incident b5780288) the installer's own unconditional
 # `install -d /etc/systemd/journald.conf.d` inside that sandbox failed with
 # "cannot change permissions ... No such file or directory" and the release
 # died at observe. Pinned by
