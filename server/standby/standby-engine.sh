@@ -3038,6 +3038,15 @@ cmd_certify() {
   fi
   fi
 
+  # THE CERTIFICATE IS THE LAST LINE THIS COMMAND WRITES (2026-12-02). The
+  # Backup workflow captures this session with 2>&1, and until 2026-12-02 it
+  # took the last line as the certificate. #12552 pruned the Docker cache
+  # after printing it, the prune's `log` line landed last, and every passing
+  # build was written up as "Backup Engine refused: see run": the 16:00 and
+  # 19:00 CST cycles kept serving. The prune runs here, before the
+  # certificate; nothing that can write a line may follow the print below.
+  # Law: tests/the-backup-certificate-is-read-by-its-schema.law.test.ts.
+  prune_standby_docker_cache "$sha" "${serving:-$reclaim_serving}" "$reclaim_fallback" >/dev/null || true
   local reasons_json="[]"
   [ ${#reasons[@]} -eq 0 ] || reasons_json=$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
   local script_sha256
@@ -3061,7 +3070,6 @@ doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": 
 open(sys.argv[1], "w").write(json.dumps(doc, indent=2) + "\n")
 print(json.dumps(doc))
 PY
-  prune_standby_docker_cache "$sha" "${serving:-$reclaim_serving}" "$reclaim_fallback" >/dev/null || true
   [ "$verdict" = pass ]
 }
 
