@@ -52,6 +52,8 @@ const COVERED = [
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
+  // 2026-12-02 FACERAISE (#12514): its section names its law and cost guards
+  'omahaRaisedOwnBetReadsRaiserRecord',
 ];
 
 /** Where a bare test file name is looked up. */
