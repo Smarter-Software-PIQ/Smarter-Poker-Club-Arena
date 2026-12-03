@@ -244,6 +244,10 @@ function Scene() {
                 ref={scalerRef}
                 style={{ '--table-w': `${size.w}px`, '--table-h': `${size.h}px` } as never}
               >
+                {/* The felt the table's wager solver measures against. */}
+                <div className="table-surface">
+                  <div className="community-area" />
+                </div>
                 {positions.map((p, i) => {
                   const player = players[i];
                   const hasNote = !!player && !player.isHero && noted.has(player.id);

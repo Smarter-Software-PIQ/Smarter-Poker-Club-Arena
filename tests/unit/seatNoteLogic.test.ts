@@ -16,6 +16,7 @@ import {
   type FacedAggressorInput,
 } from '../../src/components/table/notes/seatNoteLogic';
 import { placeSeatNotePreview } from '../../src/components/table/notes/SeatNotePreview';
+import { slideClearOfNoteMarker } from '../../src/lib/protectedWagerPlacement';
 
 const seat = (id: string, status = 'active', isHero = false) => ({ id, name: id, status, isHero });
 
@@ -294,5 +295,46 @@ describe('where the note preview goes', () => {
       floor: 646,
     });
     expect(shifted).toEqual({ left: 32, top: 128 });
+  });
+});
+
+describe('a wager slides clear of the post-it', () => {
+  const marker = { left: 100, top: 100, width: 20, height: 20 };
+  const wager = (left: number, top: number) => ({ left, top, width: 24, height: 24 });
+
+  it('does not move a wager that already clears it', () => {
+    expect(slideClearOfNoteMarker(wager(123, 100), marker, [])).toEqual({ dx: 0, dy: 0 });
+    expect(slideClearOfNoteMarker(wager(300, 300), marker, [])).toEqual({ dx: 0, dy: 0 });
+  });
+
+  it('takes the shortest straight move that leaves three pixels of air', () => {
+    expect(slideClearOfNoteMarker(wager(109, 100), marker, [])).toEqual({ dx: 14, dy: 0 });
+    expect(slideClearOfNoteMarker(wager(98, 112), marker, [])).toEqual({ dx: 0, dy: 11 });
+  });
+
+  it('passes over a move that would land on a plate, a tag or another wager', () => {
+    const plate = { left: 120, top: 90, width: 60, height: 30 };
+    // Right is shortest but lands on the plate: down is next.
+    expect(slideClearOfNoteMarker(wager(109, 104), marker, [plate])).toEqual({ dx: 0, dy: 19 });
+  });
+
+  it('still clears the post-it when every move touches something: the shortest move', () => {
+    const wall = { left: 0, top: 0, width: 400, height: 400 };
+    expect(slideClearOfNoteMarker(wager(109, 100), marker, [wall])).toEqual({ dx: 14, dy: 0 });
+  });
+
+  it('whatever it answers, the moved box no longer reaches the post-it', () => {
+    for (let left = 70; left <= 125; left += 5)
+      for (let top = 70; top <= 125; top += 5) {
+        const box = wager(left, top);
+        const { dx, dy } = slideClearOfNoteMarker(box, marker, []);
+        const moved = { ...box, left: box.left + dx, top: box.top + dy };
+        const overlaps =
+          moved.left < marker.left + marker.width &&
+          moved.left + moved.width > marker.left &&
+          moved.top < marker.top + marker.height &&
+          moved.top + moved.height > marker.top;
+        expect(overlaps, `${left},${top}`).toBe(false);
+      }
   });
 });

@@ -100,10 +100,29 @@ without opening the editor.
     anonymous table; the sat-down toast.
 - WebKit was not run here (no WebKit build on this machine).
 
-## Known gap
+## The post-it is never under a wager (follow-up, same day)
 
-On a desktop full ring, an all-in wager on a mid-side chair (chairs 3 and 8)
-rests against the inboard shoulder and covers part of the post-it. It was
-already so on the right-hand chairs. The wager's resting place belongs to the
-table's wager solver (`src/hooks/useProtectedCardLayout.ts`), outside this
-lane; the spec carries a `test.fixme` naming it.
+The gap first recorded here is closed. Off the portrait phone no wager solver
+runs: a wager rests where the seat geometry puts it, and on a desktop full
+ring the mid-side chairs (3 and 8) rest an all-in puck on the inboard shoulder
+the post-it stands on (9 to 15 of its 25 sample points covered at 1024, 1280
+and 1440 wide).
+
+- `src/hooks/useProtectedCardLayout.ts`: on a portrait phone the solver's
+  obstacle lists now include `.seat__note-marker`. Everywhere else a new step,
+  `clearWagersOfNoteMarkers`, slides a wager (or the all-in group that carries
+  it) clear of its own seat's post-it, recomputed from the inherited rest
+  point on every pass. A wager that already clears the post-it, and every
+  wager on a seat without one, is not touched; no portrait is.
+- `src/lib/protectedWagerPlacement.ts`: `slideClearOfNoteMarker`, the shortest
+  straight move that leaves 3px of air and lands on no plate, tag, badge,
+  card, board, pot or other wager.
+- The spec's `test.fixme` is replaced by cases that put every chair all in at
+  1024, 1280 and 1440 wide, six-max and full ring, and the desktop live scene
+  is all in too.
+
+## Still not true
+
+On a phone held sideways (844 by 390) the hero's own seat is drawn over chair
+2, post-it included, with or without a wager. That is the landscape seat
+layout, not the post-it or the wager, and it is not changed here.

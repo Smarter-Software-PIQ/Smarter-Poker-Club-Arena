@@ -161,15 +161,13 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
         test.setTimeout(60_000);
         const errors = await mount(
           page,
-          /* The raiser is all in on a phone. On a desktop he has raised: there
-             an all-in wager on a mid-side chair still rests over part of the
-             post-it (the fixme below), which is the wager solver's to fix. */
+          // The raiser is all in: the puck and the wager rest on the felt.
           {
             seats,
             action: 'facing',
             notes: NOTES,
             heroCards: 6,
-            aggressorAllIn: vp.width <= 480,
+            aggressorAllIn: true,
             dim: true,
           },
           vp
@@ -288,7 +286,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           expect(b.filters, `${who}: the post-it is filtered`).toEqual([]);
         }
         // The all-in aggressor's seat was among them, wager on the felt.
-        if (vp.width <= 480) expect(read.some((b) => b.status.includes('seat--all_in'))).toBe(true);
+        expect(read.some((b) => b.status.includes('seat--all_in'))).toBe(true);
 
         // A real tap on every post-it opens that player's preview and never
         // the player menu; the same tap again closes it.
@@ -310,16 +308,113 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
         expect(errors).toEqual([]);
       });
 
-  /* KNOWN GAP, measured 2026-12-03 and left visible here. On a desktop full
-     ring (1024 to 1440 wide), when the player on a mid-side chair (chairs 3
-     and 8) is all in, the all-in puck and the wager rest against the inboard
-     shoulder and paint over 9 to 15 of the post-it's 25 sample points. It
-     was already so on the right-hand chairs; since the post-it left the card
-     side it is so on the mirrored left chair too (where the card backs
-     covered it before). The wager's resting place belongs to the table's
-     wager solver (src/hooks/useProtectedCardLayout.ts), which does not yet
-     treat `.seat__note-marker` as a box to keep clear. */
-  test.fixme('desktop full ring: an all-in wager on a mid-side chair never rests over the post-it', () => {});
+  /* THE POST-IT IS NEVER UNDER A WAGER (2026-12-03). Off the portrait phone
+     no wager solver runs: a wager rests where the seat geometry puts it, and
+     on a desktop full ring the mid-side chairs (3 and 8) rest it on the
+     inboard shoulder the post-it stands on. An all-in puck there covered 9 to
+     15 of the post-it's 25 sample points at 1024, 1280 and 1440 wide. The
+     table's layout pass now slides such a wager clear
+     (useProtectedCardLayout `clearWagersOfNoteMarkers`). Every chair is put
+     all in here, one at a time; a seat with no post-it, and a wager that was
+     already clear, must rest exactly where the geometry put it.
+     (A phone held sideways is not seated here: at 844 by 390 the hero's own
+     seat is drawn over chair 2, post-it and all, with or without a wager.) */
+  for (const vp of [
+    { label: 'small desktop', width: 1024, height: 768 },
+    DESKTOP,
+    { label: 'wide desktop', width: 1440, height: 900 },
+  ])
+    for (const seats of [6, 9] as const)
+      test(`${vp.label}, ${seats}-max: an all-in wager never rests over the post-it, on any chair`, async ({
+        page,
+      }) => {
+        test.setTimeout(180_000);
+        const measure = (chair: number) =>
+          page.evaluate((seatNumber) => {
+            const seat = document.querySelector<HTMLElement>(`[data-seat-num="${seatNumber}"]`)!;
+            const marker = seat.querySelector<HTMLElement>('.seat__note-marker');
+            const group = seat.querySelector<HTMLElement>('.seat__wager-group')!;
+            const wager =
+              getComputedStyle(group).display !== 'contents'
+                ? group
+                : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
+            const w = wager.getBoundingClientRect();
+            let covered = 0;
+            if (marker) {
+              const g = marker.getBoundingClientRect();
+              for (let p = 1; p < 6; p++)
+                for (let q = 1; q < 6; q++) {
+                  const hit = document.elementFromPoint(
+                    g.left + (g.width * p) / 6,
+                    g.top + (g.height * q) / 6
+                  );
+                  if (!hit || !marker.contains(hit)) covered++;
+                }
+            }
+            const others = Array.from(
+              document.querySelectorAll(
+                '.seat__info, .seat__position-badge, .seat__action, .seat__cards .seat__card'
+              )
+            ).filter((el) => {
+              const o = el.getBoundingClientRect();
+              return (
+                o.width > 0 &&
+                w.left < o.right &&
+                o.left < w.right &&
+                w.top < o.bottom &&
+                o.top < w.bottom
+              );
+            }).length;
+            return {
+              covered,
+              allIn: seat.classList.contains('seat--all_in'),
+              puck: !!seat.querySelector('.seat__allin-puck'),
+              box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
+              slid: wager.style.getPropertyValue('--bet-offset-x') !== '',
+              others,
+            };
+          }, chair);
+        let slides = 0;
+        for (let aggressor = 1; aggressor < seats; aggressor++) {
+          const chair = aggressor + 1;
+          const who = `${vp.label} ${seats}-max chair ${chair}`;
+          // The same shove with no note on anybody: where the geometry rests it.
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await mount(
+            page,
+            { seats, action: 'facing', notes: {}, aggressorAllIn: true, aggressor },
+            vp
+          );
+          const plain = await measure(chair);
+          expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
+          expect(plain.slid, `${who}: a wager moved on a seat with no post-it`).toBe(false);
+
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await mount(
+            page,
+            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+            vp
+          );
+          const noted = await measure(chair);
+          expect(noted.covered, `${who}: sample points of the post-it under the wager`).toBe(0);
+          if (noted.slid) {
+            slides++;
+            // It made room without landing on a plate, a tag or a card.
+            expect(noted.others, `${who}: the slid wager rests on another box`).toBeLessThanOrEqual(
+              plain.others
+            );
+            expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
+              plain.box.slice(2)
+            );
+          } else {
+            // Already clear: exactly where it rested without the note.
+            expect(noted.box, `${who}: a clear wager moved`).toEqual(plain.box);
+          }
+        }
+        // The full-ring desktop is where the old layout failed (chairs 3 and 8).
+        if (seats === 9 && vp.width >= 1024)
+          expect(slides, 'the mid-side chairs needed the slide').toBeGreaterThanOrEqual(2);
+      });
 
   for (const vp of [...PHONES, DESKTOP])
     test(`${vp.label}: the note preview opens on the post-it, stays where it is put, and never covers the action bar`, async ({
