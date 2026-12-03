@@ -176,6 +176,68 @@ describe('the post-it marks a noted opponent', () => {
     expect(modals).toContain('targetUserId={selectedPlayerForNotes?.id}');
   });
 
+  it('the player menu prints the note text in a two-line clamp, and nothing on a failed read', () => {
+    /* 2026-12-02: the text joined the colour and tags in the menu. It prints
+       only from a confirmed read of the viewer's own row; a failed read clears
+       the preview instead of leaving a stale or default one. */
+    const picker = read('src/components/table/ThrowableSelector.tsx');
+    expect(picker).toContain('className="throwable-selector__note-text"');
+    expect(picker).toContain('{onOpenNotes && hasNote && notePreview?.text && (');
+    expect(picker).toContain('if (!cancelled) setNotePreview(null);');
+    const css = read('src/components/table/ThrowableSelector.css');
+    const rule = css.slice(css.indexOf('.throwable-selector__note-text {'));
+    expect(rule.slice(0, rule.indexOf('}'))).toMatch(/-webkit-line-clamp: 2;/);
+  });
+
+  it('the one-tap colour tag writes the colour only and announces it after the write', () => {
+    /* 2026-12-02: a tap in the menu must never carry the note's text or tags
+       in its payload (it would overwrite the editor's work with what the menu
+       happened to hold), must never leave a blank row behind, and must tell
+       the seat marker only once the database has answered. */
+    const quickTag = read('src/services/playerNoteQuickTag.ts');
+    expect(quickTag).toContain(
+      '.update({ color_label: colorLabel, updated_at: new Date().toISOString() })'
+    );
+    expect(quickTag).toContain('if (readError) throw readError;');
+    expect(quickTag).toContain(
+      "if (colorLabel === 'none' && text.trim() === '' && tags.length === 0) {"
+    );
+    expect(quickTag).toContain('await playerNotesService.deleteNote(userId, targetUserId);');
+    expect(
+      quickTag.match(
+        /if \(error\) throw error;\s*playerNotesService\.clearCache\(\);\s*playerNotesService\.notifyChanged\(\{ userId, targetUserId, hasNote: true, colorLabel \}\);/g
+      )?.length
+    ).toBe(2);
+    const picker = read('src/components/table/ThrowableSelector.tsx');
+    expect(picker).toContain('aria-label={`Tag This Player ${color.name}`}');
+    expect(picker).toContain('aria-label="Clear This Player\'s Color Tag"');
+    expect(picker).toContain('disabled={tagging || sending}');
+    expect(picker).toContain("toast.error('Could Not Tag This Player. Please Try Again.');");
+  });
+
+  it('the first-use hint shows only on a confirmed empty library and is remembered per player', () => {
+    const picker = read('src/components/table/ThrowableSelector.tsx');
+    expect(picker).toContain('Tap Add Note To Keep A Private Read On This Player');
+    expect(picker).toContain("'playerNotes.addNoteHintDismissed',");
+    expect(picker).toContain(
+      'const showNoteHint = hintCouldShow && hasAnyNote === false && !hasNote;'
+    );
+    expect(picker).not.toContain('localStorage');
+    expect(panel).toContain("'playerNotes.addNoteHintDismissed',");
+    expect(panel).toContain('setNoteHintDismissed(true);');
+  });
+
+  it('the editor and the library say who can see a note, and the editor dates it', () => {
+    expect(panel.match(/Only You Can See Your Notes/g)?.length).toBe(2);
+    expect(panel).toContain(
+      ".select('id, user_id, target_user_id, notes, color_label, tags, created_at, updated_at')"
+    );
+    expect(panel).toContain(
+      'formatNotedLine(visibleNoteDates?.created, visibleNoteDates?.updated)'
+    );
+    expect(panel).toContain("'playerNotes.librarySort',");
+  });
+
   it('tags are free: the notes panel neither checks VIP nor sells a tag pack', () => {
     expect(panel).not.toContain('tag_pack');
     expect(panel).not.toContain('checkVIPStatus');
