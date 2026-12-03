@@ -1295,7 +1295,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemFacingWagerIsPricedBothWays: [
     HOLDEM,
     "NLH cash (table and Lightning), heads-up, turn and river, facing the street's first bet or a raise of the Horse's own wager, the decision a fold or a call",
-    "the call is priced on his own record of that wager, then people's, then equilibrium: call when it clears its error, fold when it is below zero by more than its error; never a raise",
+    "the call priced on his own record of the wager, then people's, then equilibrium: call above its error, fold below it, else unchanged; never a raise",
   ],
   holdemTurnBluffIsPricedOnPeople: [
     HOLDEM,
