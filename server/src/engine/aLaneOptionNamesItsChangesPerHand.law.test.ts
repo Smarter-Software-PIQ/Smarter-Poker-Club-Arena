@@ -22,6 +22,7 @@
  * options registered ON-capable before this law, which may only shrink. A new decision option therefore cannot be
  * registered ON-capable until its change sites record a per-hand receipt.
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HorseDecision, SeatPlayer } from '../types.js';
 import {
@@ -32,7 +33,7 @@ import {
   withSecondLookFireCapture,
   type DecisionRuleReceipt,
 } from './BrainTelemetry.js';
-import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
+import { HorseLogic, receiptWagerRuleStage, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
 import {
@@ -41,6 +42,7 @@ import {
   type HandOptionReceipt,
 } from './HorseHandOptionReceipts.js';
 import { OPTION_SWITCH_REGISTRY } from './HorseOptionSwitch.js';
+import { noteOmahaPeopleRaiseFoldRead } from './HorseOmahaPricedWiring.js';
 import { horsePlanHandKey } from './HorseDecisionEffects.js';
 import { horsePlanContextKey } from './HorsePlanHandIdentity.js';
 import { loadReraisedFlopFoldNodes } from './HorseOmahaReraisedFlopFold.test-support.js';
@@ -652,5 +654,46 @@ describe('LAW: an option registered ON-capable names its changes per hand', () =
       'newOn',
       'newOnShadow',
     ]);
+  });
+});
+
+describe("LAW: the turn, river and sampled raise prices name the stage change people's raise fold was read in", () => {
+  const call: HorseDecision = { action: 'call', amount: 10, thinkTime: 0 };
+  const raise: HorseDecision = { action: 'raise', amount: 40, thinkTime: 0 };
+  const stage = (read: boolean, after: HorseDecision) => {
+    enableBrainTelemetry();
+    return withDecisionFireScope(() =>
+      receiptWagerRuleStage(true, 'omaha_draw_rules', raise, () => {
+        if (read) noteOmahaPeopleRaiseFoldRead();
+        return after;
+      })
+    );
+  };
+  const mine = (r: readonly DecisionRuleReceipt[]) =>
+    (handOptionReceiptsOf(r) ?? []).filter((x) => x.option === 'omahaRaiseFoldIsPeopleMeasured');
+
+  it('a stage that changed the action after a read names the option, raise -> call', () => {
+    const r = stage(true, call);
+    expect(r.value).toBe(call);
+    expect(mine(r.ruleReceipts)).toEqual([
+      { option: 'omahaRaiseFoldIsPeopleMeasured', before: 'raise', after: 'call' },
+    ]);
+  });
+
+  it('no read, or no change, names nothing; telemetry off runs the stage untouched', () => {
+    expect(mine(stage(false, call).ruleReceipts)).toEqual([]);
+    expect(mine(stage(true, raise).ruleReceipts)).toEqual([]);
+    expect(receiptWagerRuleStage(false, 'omaha_draw_rules', raise, () => call)).toBe(call);
+  });
+
+  it('both raise prices count the read beside their telemetry-gated receipt (source)', () => {
+    const src = readFileSync(new URL('./HorseOmahaPricedWiring.ts', import.meta.url), 'utf8');
+    for (const k of ['turn_river', 'sampled'])
+      expect(
+        new RegExp(
+          `noteFire\\('omaha_raise_fold_people_measured_${k}'\\);\\s*noteOmahaPeopleRaiseFoldRead\\(\\);`
+        ).test(src),
+        k
+      ).toBe(true);
   });
 });

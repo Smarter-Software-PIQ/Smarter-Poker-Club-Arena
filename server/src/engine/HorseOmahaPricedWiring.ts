@@ -329,6 +329,10 @@ let peopleRaiseFoldReads = 0;
 export function omahaPeopleRaiseFoldReadCount(): number {
   return peopleRaiseFoldReads;
 }
+/** One read of people's fold to a raise by a raise price, telemetry on (called only beside its receipt). */
+export function noteOmahaPeopleRaiseFoldRead(): void {
+  peopleRaiseFoldReads++;
+}
 
 function raiseVerdictOf(
   decision: HorseDecision,
@@ -349,7 +353,7 @@ function raiseVerdictOf(
       : null;
   if (peopleFold && telemetryOn(opts)) {
     noteFire('omaha_raise_fold_people_measured_turn_river');
-    peopleRaiseFoldReads++;
+    noteOmahaPeopleRaiseFoldRead();
   }
   const peek = omahaPricedRaise(player, state, {
     rake: deps.rake,
@@ -680,7 +684,7 @@ function sampledVerdict(
 ) {
   if (opts.omahaRaiseFoldIsPeopleMeasured === true && telemetryOn(opts)) {
     noteFire('omaha_raise_fold_people_measured_sampled');
-    peopleRaiseFoldReads++;
+    noteOmahaPeopleRaiseFoldRead();
   }
   return omahaPricedSampledRaise({
     street: spot.street,
