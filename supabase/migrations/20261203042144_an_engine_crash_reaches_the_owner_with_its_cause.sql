@@ -5,6 +5,8 @@
 -- a minute with the cause"; "if the engine restarts unexpectedly, you hear
 -- about it with the cause, within a minute").
 --
+-- periodic-work: a detector, not compensation. The 15-second watch reads the live engine's /health from outside its host and the once-a-minute self-check confirms that watch ran; neither moves money, retries, repairs or backfills anything. The schedule is the product: an engine that died together with its host can only be noticed by something that keeps asking from outside, and "within a minute" can only be delivered by a clock.
+--
 -- WHAT WAS THERE:
 --   * Prometheus on engine-01 fires EngineDown / EngineScrapeDown (1 minute
 --     after the scrape fails) and EngineRestartedOutsideTheBreak (1 minute
@@ -950,5 +952,90 @@ REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_drill() FROM PUBLIC, anon
 SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname IN ('ca-engine-crash-watch-15s', 'ca-engine-crash-watch-selfcheck');
 SELECT cron.schedule('ca-engine-crash-watch-15s', '15 seconds', 'SELECT public.fn_ca_engine_crash_watch_tick()');
 SELECT cron.schedule('ca-engine-crash-watch-selfcheck', '* * * * *', 'SELECT public.fn_ca_engine_crash_watch_selfcheck()');
+
+-- ===========================================================================
+-- 10. Probes: every new or changed definer function runs once before COMMIT,
+--     inside a subtransaction that is always undone (drill rows only).
+-- ===========================================================================
+
+-- @probe-for: public.fn_ca_engine_exit_cause
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_engine_exit_cause('probe-no-such-instance',
+    '{"memory": {"rssMb": 1024, "hostTotalMb": 65536}, "uptime": 60}'::jsonb);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_engine_crash_watch_step
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_engine_crash_watch_step('drill',
+    '{"http_status": 200, "health": {"uptime": 60, "instanceId": "probe-a", "version": "probe000"}}'::jsonb);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_engine_crash_watch_selfcheck
+DO $probe$
+BEGIN
+  UPDATE smarter_private.ca_engine_crash_watch_state SET last_run_at = clock_timestamp() WHERE watch_key = 'live';
+  PERFORM public.fn_ca_engine_crash_watch_selfcheck();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.ca_engine_crash_emit
+DO $probe$
+DECLARE v_event bigint;
+BEGIN
+  INSERT INTO smarter_private.ca_engine_crash_events (watch_key, kind, crashed_instance, new_instance, release, cause, snapshot)
+  VALUES ('drill', 'restart', 'probe-a', 'probe-b', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb)
+  RETURNING id INTO v_event;
+  PERFORM smarter_private.ca_engine_crash_emit('drill', 'EngineCrashAlarmDrill', 'probe:drill:emit', v_event, 'install probe');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.ca_engine_crash_followup
+DO $probe$
+DECLARE v_down bigint; v_back bigint;
+BEGIN
+  INSERT INTO smarter_private.ca_engine_crash_events (watch_key, kind, crashed_instance, release, cause, snapshot)
+  VALUES ('drill', 'outage', 'probe-a', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb)
+  RETURNING id INTO v_down;
+  PERFORM smarter_private.ca_engine_crash_emit('drill', 'EngineCrashAlarmDrill', 'probe:drill:down', v_down, 'install probe');
+  INSERT INTO smarter_private.ca_engine_crash_events (watch_key, kind, crashed_instance, new_instance, release, cause, snapshot)
+  VALUES ('drill', 'restart', 'probe-a', 'probe-b', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb)
+  RETURNING id INTO v_back;
+  PERFORM smarter_private.ca_engine_crash_followup(v_down, v_back, 'install probe');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.reliability_render_escalation
+DO $probe$
+DECLARE v_event bigint; v_emit jsonb; v_text text;
+BEGIN
+  INSERT INTO smarter_private.ca_engine_crash_events (watch_key, kind, crashed_instance, new_instance, release, cause, snapshot)
+  VALUES ('drill', 'restart', 'probe-a', 'probe-b', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb)
+  RETURNING id INTO v_event;
+  v_emit := smarter_private.ca_engine_crash_emit('drill', 'EngineCrashAlarmDrill', 'probe:drill:render', v_event, 'install probe');
+  IF v_emit->>'incident_id' IS NULL THEN
+    RAISE EXCEPTION 'engine crash probe: the drill alert opened no incident: %', v_emit;
+  END IF;
+  v_text := smarter_private.reliability_render_escalation((v_emit->>'incident_id')::uuid, 'escalation', NULL);
+  IF position('DRILL, not a real crash.' IN coalesce(v_text, '')) = 0 THEN
+    RAISE EXCEPTION 'engine crash probe: the renderer did not take the engine crash branch: %', left(coalesce(v_text, '<null>'), 200);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

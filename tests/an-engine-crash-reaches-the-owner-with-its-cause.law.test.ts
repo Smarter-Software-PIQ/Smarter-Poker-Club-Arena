@@ -28,6 +28,10 @@ const files = readdirSync(DIR)
   .sort();
 const sql = readFileSync(join(DIR, ROOT), 'utf8');
 const AM = readFileSync(join(ROOT_DIR, 'infra', 'monitoring', 'alertmanager.yml'), 'utf8');
+const LAW_DOC = readFileSync(
+  join(ROOT_DIR, 'docs', 'laws.d', 'an-engine-crash-reaches-the-owner-with-its-cause.md'),
+  'utf8',
+);
 const ROUTES = readFileSync(join(ROOT_DIR, 'infra', 'monitoring', 'test-tournament-routes.sh'), 'utf8');
 
 function body(name: string): string {
@@ -143,7 +147,12 @@ describe('an engine crash reaches the owner with its cause', () => {
   it('Alertmanager emails the owner for the three engine crash alerts, then keeps the critical email', () => {
     expect(AM).toContain('alertname=~"EngineDown|EngineScrapeDown|EngineRestartedOutsideTheBreak"');
     expect(AM).toContain('receiver: email-engine-crash');
-    expect(AM).toContain("- to: 'daniel@bekavactrading.com'");
+    // The recipient is named once, in the law's own entry (docs/laws.d), and
+    // the email-engine-crash receiver must send to exactly that address.
+    const owner = /Alertmanager also emails (\S+@\S+) for/.exec(LAW_DOC)?.[1];
+    expect(owner, 'docs/laws.d entry names the owner address').toBeTruthy();
+    const receiver = AM.slice(AM.indexOf('- name: email-engine-crash'));
+    expect(receiver.slice(0, 300)).toContain(`- to: '${owner}'`);
     const route = AM.slice(AM.indexOf('receiver: email-engine-crash'), AM.indexOf('receiver: email-engine-crash') + 200);
     expect(route).toContain('continue: true');
     expect(AM.indexOf('receiver: email-engine-crash')).toBeLessThan(AM.lastIndexOf('receiver: email-critical\n      group_wait: 10s'));
