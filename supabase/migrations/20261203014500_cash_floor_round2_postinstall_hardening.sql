@@ -1,5 +1,5 @@
 -- @live-proof: (SELECT position('generate_series(2, v_n + 2)' IN pg_get_functiondef('public.fn_cash_cluster_open_table(uuid,text,integer,text,uuid)'::regprocedure)) > 0 AND position('PARTITION BY cd.beats_worst, cd.host_id' IN pg_get_functiondef('public.fn_cash_hourly_slot_plan()'::regprocedure)) > 0 AND position('(SELECT o.n FROM owed o) > 0' IN pg_get_functiondef('public.fn_cash_hourly_feeder_admissible(uuid)'::regprocedure)) > 0 AND position('COALESCE(p0.is_horse, false) = false' IN pg_get_functiondef('public.fn_cash_game_roster_track()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_cash_hourly_slot_plan()', 'EXECUTE') AND (SELECT hourly_fingerprint IS NOT NULL FROM public.fn_lightning_admission_policy()))
--- 20261202223000_cash_floor_round2_postinstall_hardening.sql
+-- 20261203014500_cash_floor_round2_postinstall_hardening.sql
 --
 -- POST-INSTALL LINE-BY-LINE AUDIT HARDENING OF CASH FLOOR ROUND 2 (20261202174000).
 --
@@ -69,7 +69,7 @@ DECLARE
   s text;
   anchor constant text := $a$    -- LIGHTNING POOL TABLES ARE NUMBERED PEER RINGS (20261202174000).
     WHEN g.cluster_mode = 'lightning' THEN left(g.name, 50) || ' Table ' || (v_n + 1)$a$;
-  repl constant text := $r$    -- LIGHTNING POOL TABLES ARE NUMBERED PEER RINGS, COLLISION-FREE (20261202223000).
+  repl constant text := $r$    -- LIGHTNING POOL TABLES ARE NUMBERED PEER RINGS, COLLISION-FREE (20261203014500).
     WHEN g.cluster_mode = 'lightning' THEN left(g.name, 50) || ' Table ' || (
       SELECT min(gs) FROM generate_series(2, v_n + 2) gs
        WHERE NOT EXISTS (
@@ -224,7 +224,7 @@ DECLARE
        ) AS blocked
   )$a$;
   repl constant text := $r$  deep_yields_to_first_three AS (
-    -- Same-host first-three-tables priority without people-only deadlock (20261202223000):
+    -- Same-host first-three-tables priority without people-only deadlock (20261203014500):
     -- on free slots, a 4th+ Horse-only feeder yields whenever the fleet lists an
     -- owed start or during the 45 s post-pacing / top-of-hour fleet grace window.
     SELECT (SELECT nt.ordinal > 3 FROM next_table nt)

@@ -1,5 +1,5 @@
 /**
- * LAW - CASH FLOOR ROUND 2 POST-INSTALL AUDIT HARDENING (20261202223000).
+ * LAW - CASH FLOOR ROUND 2 POST-INSTALL AUDIT HARDENING (20261203014500).
  *
  * Locks four edge-case defects found during line-by-line live forensic audit of
  * Cash Floor Round 2 (20261202174000) so none can regress:
@@ -21,10 +21,10 @@ const ROOT = join(__dirname, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 const MIGRATION = read(
-  'supabase/migrations/20261202223000_cash_floor_round2_postinstall_hardening.sql'
+  'supabase/migrations/20261203014500_cash_floor_round2_postinstall_hardening.sql'
 );
 
-describe('cash floor round 2 post-install audit hardening (20261202223000)', () => {
+describe('cash floor round 2 post-install audit hardening (20261203014500)', () => {
   it('picks the lowest unused Lightning Table N >= 2 instead of colliding on v_n + 1', () => {
     expect(MIGRATION).toContain('SELECT min(gs) FROM generate_series(2, v_n + 2) gs');
     expect(MIGRATION).toContain("AND existing.name = left(g.name, 50) || ' Table ' || gs");

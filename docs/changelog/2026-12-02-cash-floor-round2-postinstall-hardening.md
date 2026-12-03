@@ -11,7 +11,7 @@ Line-by-line post-install forensic audit of `20261202174000` (PR #12551) against
 
 ## What Changed
 
-- **`supabase/migrations/20261202223000_cash_floor_round2_postinstall_hardening.sql`**:
+- **`supabase/migrations/20261203014500_cash_floor_round2_postinstall_hardening.sql`**:
   - Picks `min(gs)` from `generate_series(2, v_n + 2)` unused by active tables in the cluster for Lightning pool ring names.
   - Tallies `+1` in `cash_game_human_days` on the exact `1 -> 2` seated transition of an `opening` table whenever at least one of the two players is human (covering both Human+Horse and multi-table Human+Human openings), while lone taps, Horse-only openings, and 3rd+ seats remain `0`.
   - Projects `coalesce(cg.union_id, cg.club_id) AS host_id` in `fn_cash_hourly_slot_plan()` and partitions `dense_rank()` by `(cd.beats_worst, cd.host_id)`.

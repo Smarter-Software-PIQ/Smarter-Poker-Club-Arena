@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CASH FLOOR ROUND 2 POST-INSTALL AUDIT HARDENING (20261202223000), proved on PG17.
+"""CASH FLOOR ROUND 2 POST-INSTALL AUDIT HARDENING (20261203014500), proved on PG17.
 
 Rebuilds production's exact predecessor chain through 20261202174000 on a disposable
 PostgreSQL 17 instance, then proves RED before / GREEN after for all four forensic
@@ -24,7 +24,7 @@ ROOT = P(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
 R2_PROOF = ROOT / 'scripts/ci/test-cash-floor-lifecycle-depth-and-cap-hardening-postgres.py'
 R2_MIG = MIG / '20261202174000_cash_floor_lifecycle_depth_and_cap_hardening.sql'
-CANDIDATE = MIG / '20261202223000_cash_floor_round2_postinstall_hardening.sql'
+CANDIDATE = MIG / '20261203014500_cash_floor_round2_postinstall_hardening.sql'
 SETUP_END = '    # 1. Verify ALL 7 pinned preimage MD5s in the candidate match the installed chain.'
 
 src = R2_PROOF.read_text()
@@ -82,7 +82,7 @@ try:
     # Apply Round 2 (20261202174000) verbatim so we stand at exact live production HEAD.
     q(R2_MIG.read_text())
 
-    # 1. Verify ALL 4 pinned preimage MD5s in 20261202223000 match the installed chain verbatim.
+    # 1. Verify ALL 4 pinned preimage MD5s in 20261203014500 match the installed chain verbatim.
     cand_sql = CANDIDATE.read_text()
     pins = dict(re.findall(r"\('([^']+\([^)]*\))',\s*'([0-9a-f]{32})'\)", cand_sql))
     check(len(pins) == 4, f'candidate pins all 4 predecessors (got {len(pins)})')
@@ -209,7 +209,7 @@ try:
     # (Candidate does not modify fn_cash_hourly_table_range, so it stays intact either way.)
 
     # ------------------------------------------------------------------
-    # 3. APPLY THE CANDIDATE MIGRATION (20261202223000) VERBATIM.
+    # 3. APPLY THE CANDIDATE MIGRATION (20261203014500) VERBATIM.
     # ------------------------------------------------------------------
     q(cand_sql)
 
