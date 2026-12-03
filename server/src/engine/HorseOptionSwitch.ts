@@ -612,6 +612,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
   'holdemTournamentRiverBluffIsPriced',
   'holdemTournamentTurnBluffIsPriced',
+  // 2026-12-04 PLO-OWNER lead-14 MTTBET: the NLH tournament first bet of a street (flop, turn, river, heads-up,
+  // nothing to call) priced on his record -> people's measured fold in tournaments -> equilibrium (ships dark)
+  'holdemTournamentFirstBetIsPricedOnPeople',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1233,6 +1236,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, SNG, Spin, heads-up), heads-up in the pot, turn, not facing a wager",
     "a check becomes a bluff only when it prices above the check (losses weighted by the pay-jump bubble factor) and blockers or the range advantage are the Horse's",
+  ],
+  holdemTournamentFirstBetIsPricedOnPeople: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, heads-up; not all-in-or-fold, not satellites), heads-up in the pot, flop / turn / river, nothing to call",
+    "a check becomes the size whose gain over the check on his record -> people's measured tournament fold -> equilibrium (losses weighted by the bubble factor) clears the error of his fold",
   ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,
