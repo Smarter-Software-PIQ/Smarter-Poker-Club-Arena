@@ -1,4 +1,4 @@
--- 20261203060615_deep_stack_society_pays_its_22_horses_the_seventy_percent_back_pay.sql
+-- 20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
@@ -48,7 +48,7 @@
 --
 -- @already-made-whole-guard: refuses if any rakeback, settlement or adjustment credit other than a weekly round payout reached any of the 22 horses after the owner's order at 2026-12-03 05:51 UTC.
 -- @rehearsal-schema-only-exempt: pays 22 live horses from live weekly rakeback rows and a live club bank; a schema-only restore holds none of those rows, so the population check refuses by design.
--- @live-proof: (SELECT count(*) FROM public.ca_manual_adjustments WHERE decision_note = 'migration 20261203060615_deep_stack_society_pays_its_22_horses_the_seventy_percent_back_pay' AND status = 'settled') = 22 AND (SELECT sum(amount) FROM public.ca_manual_adjustments WHERE decision_note = 'migration 20261203060615_deep_stack_society_pays_its_22_horses_the_seventy_percent_back_pay' AND status = 'settled') = 31781.45 AND (SELECT count(*) FROM public.ca_manual_adjustments a JOIN public.chip_ledger l ON l.idempotency_key = 'horse_seventy_backpay:20261102-20261123:' || a.target_id::text WHERE a.decision_note = 'migration 20261203060615_deep_stack_society_pays_its_22_horses_the_seventy_percent_back_pay' AND l.amount = a.amount AND l.category = 'settlement' AND l.from_type = 'club_treasury' AND l.from_entity_id = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3' AND l.to_type = 'player_wallet' AND l.to_entity_id = a.target_id) = 22
+-- @live-proof: (SELECT count(*) FROM public.ca_manual_adjustments WHERE decision_note = 'migration 20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay' AND status = 'settled') = 22 AND (SELECT sum(amount) FROM public.ca_manual_adjustments WHERE decision_note = 'migration 20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay' AND status = 'settled') = 31781.45 AND (SELECT count(*) FROM public.ca_manual_adjustments a JOIN public.chip_ledger l ON l.idempotency_key = 'horse_seventy_backpay:20261102-20261123:' || a.target_id::text WHERE a.decision_note = 'migration 20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay' AND l.amount = a.amount AND l.category = 'settlement' AND l.from_type = 'club_treasury' AND l.from_entity_id = '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3' AND l.to_type = 'player_wallet' AND l.to_entity_id = a.target_id) = 22
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -56,7 +56,7 @@ SET LOCAL statement_timeout = '10s';
 
 DO $settle$
 DECLARE
-  c_mig    constant text := '20261203060615_deep_stack_society_pays_its_22_horses_the_seventy_percent_back_pay';
+  c_mig    constant text := '20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay';
   c_actor  constant uuid := '2d1cd6c3-5700-4af9-a271-d4863fdab20d';
   c_club   constant uuid := '2a1132b9-5ba2-42e6-9f01-30a7fcffebe3';
   c_order  constant timestamptz := '2026-12-03 05:51:00+00';
