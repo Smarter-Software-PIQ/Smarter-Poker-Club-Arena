@@ -1545,7 +1545,7 @@
       "supabase/migrations/20261118025205_madness_plo5_vpip_floor_is_forty.sql",
       "supabase/migrations/20261121005533_horse_option_switch_lightning_participation_holdem_harm.sql",
       "supabase/migrations/20261123002808_the_promo_a_refund_took_goes_back_to_the_two_members.sql",
-      "supabase/migrations/20261124195144_exact_profile_keeps_how_an_opener_answers_a_3_bet.sql"
+      "supabase/migrations/20261203054231_signup_bonus_asks_the_door_on_a_union_club_join.sql"
     ],
     "hub": [
       "supabase/migrations/.template.sql",
@@ -1873,6 +1873,16 @@
       "supabase/migrations/20261117203100_escalated_cashouts_settle_to_club_bank.sql",
       "supabase/migrations/20261117211500_schema_manifest_function_contracts.sql",
       "supabase/migrations/20261117212500_weekly_club_statement_complete_details.sql",
+      "supabase/migrations/20261128060000_training_leaderboard_minimum_sample.sql",
+      "supabase/migrations/20261202232200_invoice_outstanding_reader_and_one_tap_mark_paid.sql",
+      "supabase/migrations/20261203005106_union_balance_board_and_paid_history.sql",
+      "supabase/migrations/20261203005628_agent_weekly_statement_ledger.sql",
+      "supabase/migrations/20261203005629_agent_weekly_statement_card_and_monday_delivery.sql",
+      "supabase/migrations/20261203010000_unpaid_invoice_reminders_tables.sql",
+      "supabase/migrations/20261203010100_unpaid_invoice_reminders.sql",
+      "supabase/migrations/20261203013843_agent_weekly_statement_ledger_grants.sql",
+      "supabase/migrations/20261203070000_growth_reddit_welcome_and_arena_referral.sql",
+      "supabase/migrations/20261203083000_weekly_hand_breakdown_email.sql",
       "supabase/migrations/ZZZZ_snapshot_home_games_schema.sql",
       "supabase/migrations/_obsolete/training_api_indexes.sql",
       "supabase/migrations/archive/004_build_god_mode_library.sql",

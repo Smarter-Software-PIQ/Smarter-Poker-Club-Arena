@@ -34,6 +34,12 @@ try:
  try:fidelity.restore_omitted_invalid_index(sql,changed,catalog())
  except ValueError:pass
  else:raise AssertionError('Changed captured definition was accepted')
+ sql('ALTER TABLE public.chip_transactions DROP CONSTRAINT '+name+';')
+ target=next(r for r in catalog()['relations'] if r['name']=='chip_transactions')
+ expected=dict(next(r for r in reference['relations'] if r['name']=='chip_transactions')['indexes'][0], ready=False)
+ assert fidelity.restore_reviewed_invalid_index(sql,'chip_transactions',expected,target)==1
+ actual=next(r for r in catalog()['relations'] if r['name']=='chip_transactions')['indexes'][0]
+ assert actual==expected, 'An unready captured index was restored with a different descriptor'
  print('PASS: native pg_dump omits actual invalid index; missing fails, exact isolated metadata repair passes; changed definition/readiness/unique constraint refuse.')
 finally:
  if started:subprocess.run([str(pg/'pg_ctl'),'-D',str(work/'d'),'-m','immediate','-w','stop'],capture_output=True,env=env,timeout=30)

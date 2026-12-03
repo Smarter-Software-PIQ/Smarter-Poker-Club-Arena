@@ -7,7 +7,7 @@ from pathlib import Path
 import fidelity
 ROOT=Path(__file__).resolve().parents[2]
 BASE=ROOT/'supabase/bootstrap'
-AUDITED_SOURCE_REVISION='60c5d39b7d8b282460a359f20754cf8345a663c5'
+AUDITED_SOURCE_REVISION='9d15966fd1fa33ac659c46992bffc83c18b17b71'
 QUALIFICATION_SCOPE='observed shared schema captured read-only at fixed source cutoffs; no migration replay'
 class Refused(RuntimeError):pass
 def q(x):return '"'+x.replace('"','""')+'"'

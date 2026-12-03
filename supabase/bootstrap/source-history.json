@@ -1,7 +1,7 @@
 {
   "repositories": {
     "arena": {
-      "revision": "60c5d39b7d8b282460a359f20754cf8345a663c5",
+      "revision": "9d15966fd1fa33ac659c46992bffc83c18b17b71",
       "files": [
         {
           "path": "supabase/migrations/001_club_arena_schema.sql",
@@ -28936,6 +28936,10 @@
           "sha256": "64fcb654136e7058ae9ddd645711d7ae7026cf270937ef0e595e173a0bf9f36f"
         },
         {
+          "path": "supabase/migrations/20261126160142_horse_option_register_holdem_multiway_opening_priced.sql",
+          "sha256": "93dcad99f15620f565d472645765535469e84d55255a34765e17f6bc23b58559"
+        },
+        {
           "path": "supabase/migrations/20261126160519_spin_cancellation_readers_count_fee_and_reserve_reversals.sql",
           "sha256": "932220fd70b113b6cb3bdeaf31b6b081469f606005063d20993a937b2648bd41"
         },
@@ -28950,11 +28954,475 @@
         {
           "path": "supabase/migrations/20261126175930_weekly_prep_waits_for_the_closed_week_cash_and_late_admissio.sql",
           "sha256": "0cc3077d15ce09582bf18f05753a6b12e528062876889a53bdb264766978ba97"
+        },
+        {
+          "path": "supabase/migrations/20261126175935_horse_option_register_plo_facing_bet_people_measured.sql",
+          "sha256": "96d83c8aef7a4d0eaa43ca2294d39b27b81b51521ec6885e066d1ecb7edcaa4e"
+        },
+        {
+          "path": "supabase/migrations/20261126181638_weekly_pnl_is_certified_before_the_money.sql",
+          "sha256": "77d89384217d0b95d8426afb6150ca88f623f6674cdaab539bbeb45fb0d3ec6a"
+        },
+        {
+          "path": "supabase/migrations/20261126185500_training_game_favorites.sql",
+          "sha256": "645de056ba3363c4a89230dfc1621ce2496b85b19304fd5caeaeef341c996d7d"
+        },
+        {
+          "path": "supabase/migrations/20261126190606_club_card_active_shows_union_floor_by_default.sql",
+          "sha256": "79696b68f75e2dfb24ddefce204085b423c7cf7be58ad26af99f398f47435aeb"
+        },
+        {
+          "path": "supabase/migrations/20261126191556_the_browser_writes_no_club_member_row.sql",
+          "sha256": "af05425fb3708c556e9f1b42af676328bdb597cc5af098c2c20076494407125c"
+        },
+        {
+          "path": "supabase/migrations/20261126191910_club_member_held_and_locked_chips_never_go_below_zero.sql",
+          "sha256": "542cae56f0dbf03dcd3a701230fe3e14feca8459527ebba290b9ecd1b338ec26"
+        },
+        {
+          "path": "supabase/migrations/20261126193038_horse_option_register_plo_opening_bluffs.sql",
+          "sha256": "9d958b9506acb13ec8956d367c72f912ad71b2816145105a3b6cce5973c77223"
+        },
+        {
+          "path": "supabase/migrations/20261126195422_the_spin_reserve_gauge_reads_each_table_once.sql",
+          "sha256": "610f232e367de1b4d53ba38d91a18238d1dad7e3531f682a75f7e865f7fe023e"
+        },
+        {
+          "path": "supabase/migrations/20261126215730_lightning_event_log_keeps_thirty_days.sql",
+          "sha256": "5484302536c57045e93899f3092e35d67233bd4d3450765e3d1815cfeeb19736"
+        },
+        {
+          "path": "supabase/migrations/20261126215837_the_spin_reserve_pool_lookup_writes_only_a_missing_pool.sql",
+          "sha256": "a0b11d9300f29d617fb62866f3169c73d5113d0d137179446766c430a8711e52"
+        },
+        {
+          "path": "supabase/migrations/20261126220210_horse_option_register_river_bet_check_record.sql",
+          "sha256": "1c8d298a42b649794d1b10eca05ae21d817f89a55ab2df2c87b5b8a4aa920c0d"
+        },
+        {
+          "path": "supabase/migrations/20261126220630_a_browser_binds_once_per_account_so_switching_accounts_never.sql",
+          "sha256": "806666eec7607912bdbe9a6ca0f2002612314d0eeebcba9d68c4202fd73884f7"
+        },
+        {
+          "path": "supabase/migrations/20261126220936_monitor_and_report_reads_are_bounded_by_their_indexes.sql",
+          "sha256": "4c2e59cc9c0d9b246fdd7dfd87cefeb60ed9f70e24935bfa444051f206efe287"
+        },
+        {
+          "path": "supabase/migrations/20261126220941_conservation_scan_reads_tournaments_and_rake_by_index.sql",
+          "sha256": "ce69bd4a6dd3d2e624f9d6747d8b546ae19903a5b14a53e52e5b2f3d0a87c656"
+        },
+        {
+          "path": "supabase/migrations/20261126222226_the_bbj_drift_alarm_installs_inside_its_budget.sql",
+          "sha256": "f6e289f92ce311c9253638d757c3ebd1e3bb99c20c7cd09882fc3d1a18a0cd3c"
+        },
+        {
+          "path": "supabase/migrations/20261126232411_a_profile_post_count_asks_the_post_policy_set_wise.sql",
+          "sha256": "c6020879567ef8853e158af19c31539bb1f217e1fa8cefce989bdad2b832accd"
+        },
+        {
+          "path": "supabase/migrations/20261126233138_a_lightning_settlement_takes_its_host_table_before_its_ancho.sql",
+          "sha256": "89ed0a1784ca6a6730cf983873da1caf8b3119ea2c8eac8248d2d5fb926542a4"
+        },
+        {
+          "path": "supabase/migrations/20261126233144_a_rebuy_takes_the_seat_table_cap_before_the_daily_missions_k.sql",
+          "sha256": "8a775861733e86c2fbd274f53e812eda55a9f9725708d3c289c3b103d8c53e7f"
+        },
+        {
+          "path": "supabase/migrations/20261127004231_a_diamond_spins_payout_locks_the_club_bank_without_blocking_.sql",
+          "sha256": "1abcf041714b5a22c7dabf18c42aea6a5d4046277a0bc06d4bb2633adffb080f"
+        },
+        {
+          "path": "supabase/migrations/20261127005018_invoker_functions_pin_their_search_path.sql",
+          "sha256": "c334a6a9c1bef4769e393dab7a6ebf36fe45080ec3de76ea44380d87b7792c84"
+        },
+        {
+          "path": "supabase/migrations/20261127010543_horse_option_register_plo_multiway_field_people_measured.sql",
+          "sha256": "c73f7e3a1cefc6566b49e221a9d22252732f135254a633057ea0b4882e2c295c"
+        },
+        {
+          "path": "supabase/migrations/20261127023632_horse_option_register_plo_flop_pressure_cap_priced.sql",
+          "sha256": "99e13b7cd8ad1342cffb9a45498a103bfd106a146469eed1309bdabcd6cb3193"
+        },
+        {
+          "path": "supabase/migrations/20261127043816_three_monitors_read_their_windows_by_index_instead_of_per_ro.sql",
+          "sha256": "a4838d6c1e9d552eccf4b6622e6b8e53fe214ec62f301ade741e159f5f80692f"
+        },
+        {
+          "path": "supabase/migrations/20261127053041_horse_option_register_vpip_floor_limp_folds_to_a_raise.sql",
+          "sha256": "184db19f93e441a85725e78da84248cab2d5199d209aae7b3c19b953de763671"
+        },
+        {
+          "path": "supabase/migrations/20261127053906_horse_option_register_holdem_river_bluff_on_people.sql",
+          "sha256": "5b351bf14d49f915f75746e552299af5a1cd06458956c60ceff32df656e7c764"
+        },
+        {
+          "path": "supabase/migrations/20261127060337_horse_option_register_reraised_pot_fold_reraise_priced.sql",
+          "sha256": "8024fe61e313f2192e18a76066ebbab19ed2222f3764bf1cb759b4841efd4b70"
+        },
+        {
+          "path": "supabase/migrations/20261127172908_cron_watchers_materialize_and_prune_without_deadlock.sql",
+          "sha256": "3658caf2fb1742ffbeff344f1b0a27e5bc5914231421471b3aec924f4050d9ef"
+        },
+        {
+          "path": "supabase/migrations/20261127185416_horse_option_register_people_prior_counts_hidden_bets.sql",
+          "sha256": "9d971230cd9c1c74730a8774379dbd98dbe1e46c4dacf3f3c5e2b77195116392"
+        },
+        {
+          "path": "supabase/migrations/20261127185719_horse_option_register_turn_facing_bet_prior_line_split.sql",
+          "sha256": "13794d0cb9776af9f86a0b02af7b66c8a78247b74c51598baf4a430e1546a16b"
+        },
+        {
+          "path": "supabase/migrations/20261127190349_horse_option_register_limp_reraise_vs_iso_raiser.sql",
+          "sha256": "3936d66a935b0e79015f08c31f13bf62a1ef1e273781492cd202e79b4e189ac1"
+        },
+        {
+          "path": "supabase/migrations/20261127203959_rename_union_mystery_bounty_to_afternoon.sql",
+          "sha256": "05a6947ace16909b4ce1be7c41b6388c50a7a3f6ced8be0a263e166251e1a5f7"
+        },
+        {
+          "path": "supabase/migrations/20261127210438_allow_prestart_display_rename_and_rename_afternoon_mystery_bounty.sql",
+          "sha256": "2ed228520b26508b2554cc12e4da18bd75db4ceb8b7da19c011cd284a2e832ab"
+        },
+        {
+          "path": "supabase/migrations/20261127221054_afternoon_mystery_bounty_keep_engine_template_key.sql",
+          "sha256": "728873fc1333ac83b575164ec1fe4918ff994c0581ba77fd5998fc2df8e0eb67"
+        },
+        {
+          "path": "supabase/migrations/20261127221116_cancel_empty_duplicate_union_mystery_bounty_nov28.sql",
+          "sha256": "4a13099565bbafb54ed27a9ca065c197b9d2f7a31f3315d77ca3b249b5cf1c7f"
+        },
+        {
+          "path": "supabase/migrations/20261127221125_cancel_empty_duplicate_union_mystery_bounty_nov30.sql",
+          "sha256": "810694dd0c0bbb5072c654a3196bdc7f98223affb02697a51465c295ce606c82"
+        },
+        {
+          "path": "supabase/migrations/20261127230230_horse_option_register_multiway_river_bluff_on_blockers.sql",
+          "sha256": "537d52fb3ce7fcf10f99baab72cce8588dd05a9301b6d5f946e05149be6af9a6"
+        },
+        {
+          "path": "supabase/migrations/20261127230642_horse_option_register_holdem_turn_bluff_on_people.sql",
+          "sha256": "d63100d1489f5f7f26c093c20d9d3305f2f41070f7034ffbda1607ec659e20dd"
+        },
+        {
+          "path": "supabase/migrations/20261127230931_horse_option_register_hidden_bets_are_priced_as_give_ups.sql",
+          "sha256": "af81d743420d71001febb0c86e491f2d06a86da13ce6fbba8540ce92a2585dba"
+        },
+        {
+          "path": "supabase/migrations/20261127231811_horse_option_register_holdem_river_facing_bet_prior_people.sql",
+          "sha256": "c5dcf8056b610bfbe7cfaf9c97b6056ddcc7dd4c9fbd07991e3bc2b8cd1c883f"
+        },
+        {
+          "path": "supabase/migrations/20261128002321_horse_option_register_river_bet_prior_is_pot_type_split.sql",
+          "sha256": "2a937d59ef0e5cd86cd0c81647ce4c76bc8ee6487243cb40220692a4507918e3"
+        },
+        {
+          "path": "supabase/migrations/20261128003231_horse_option_register_multiway_river_bet_prior_is_people_mea.sql",
+          "sha256": "c452a6d60d95c81d3ea0796780f2f45495ff26aeff1dc9a4636e8b594932a7d6"
+        },
+        {
+          "path": "supabase/migrations/20261128004123_horse_option_register_bare_overpair_people_price_and_give_up.sql",
+          "sha256": "47780d5e0bf2e4d31882a12ec92ff030a8e73e6158890df1353a705f2321b9f5"
+        },
+        {
+          "path": "supabase/migrations/20261128031156_horse_option_register_river_bet_prior_reads_his_frequency.sql",
+          "sha256": "2b35ebf13369d35907610c0035ad36fb8a59879bff0abd376931b65dbbb3e10b"
+        },
+        {
+          "path": "supabase/migrations/20261128073148_horse_option_register_holdem_turn_facing_bet_after_checked_f.sql",
+          "sha256": "1eaacc8b496de8d9eebdd48d5f49a9ffeba93eac5aa575e2c5e9a788fc5d34f5"
+        },
+        {
+          "path": "supabase/migrations/20261128074415_reliability_incidents_record_engine_release_sha.sql",
+          "sha256": "227f1d08a765a316bab151b6c33325ee8632655a1a81e8c2a03a338c75b10d7e"
+        },
+        {
+          "path": "supabase/migrations/20261128075041_mtt_launch_lateness_measures_from_bounded_maintenance_thaw.sql",
+          "sha256": "e810ad688f529bebd675ef51e981f1ca7e25967a72938eaebf810ddfdb80083d"
+        },
+        {
+          "path": "supabase/migrations/20261128075816_stall_watch_honors_bounded_synchronized_break_resume.sql",
+          "sha256": "cf788c2d8777b6c68b20700d196da43f288849e925564a417c4befaf5d831be2"
+        },
+        {
+          "path": "supabase/migrations/20261128123653_horse_option_register_flop_facing_bet_equity_is_people_price.sql",
+          "sha256": "e4b5f30f318021a71a0c32ae7bc733c6e318cbbdae617732e4ae08f4f6e3ae62"
+        },
+        {
+          "path": "supabase/migrations/20261128161915_mtt_launch_lateness_tolerates_maintenance_start_jitter.sql",
+          "sha256": "7d87edd9a7847ebe22b716bf8e31716d1a7858e89d26324bbafd3186910c5a9e"
+        },
+        {
+          "path": "supabase/migrations/20261128170942_training_leaderboard_board_v1.sql",
+          "sha256": "e2375edad4282330fa3ac23d6fad32fa4cc7c82fbd231c51592679905250c92f"
+        },
+        {
+          "path": "supabase/migrations/20261129045324_lightning_pending_addons_wait_for_live_hands_and_never_doubl.sql",
+          "sha256": "7f98f1dd3774450f235a72a8329e275fbb97449d6bd7f6dc16a09c09ff36c1ed"
+        },
+        {
+          "path": "supabase/migrations/20261129195532_horse_option_register_aces_reraise_when_committed.sql",
+          "sha256": "df3803107e0fc9bb6f515c56f2d764ddd43fbdabdb6295dfe0607136fdb171c2"
+        },
+        {
+          "path": "supabase/migrations/20261129200437_horse_option_register_holdem_river_facing_bet_margin_is_peop.sql",
+          "sha256": "ea42b3fc91dbcf3238f948abc62c47d327dd2aa50c4f79a46129ee1b3e7ad934"
+        },
+        {
+          "path": "supabase/migrations/20261129201656_horse_option_register_turn_checked_flop_record_is_line_cell.sql",
+          "sha256": "e5994b46f8e54e37a01d9fdc0c95d62ddf4fb29726ef4714becf9767f891ebb7"
+        },
+        {
+          "path": "supabase/migrations/20261129205843_horse_option_register_bluff_roll_is_priced.sql",
+          "sha256": "67d4026f619946f9080d902dcadbf42fb730a27aed817bc16ee3492e6da93af7"
+        },
+        {
+          "path": "supabase/migrations/20261129220330_a_table_never_breaks_within_thirty_minutes_of_its_last_human.sql",
+          "sha256": "f1007b2a053a452dbaadecc65d4394b077ba31534de2f2663535c412379e8f41"
+        },
+        {
+          "path": "supabase/migrations/20261129223443_weekends_run_a_third_more_cash_tables.sql",
+          "sha256": "a96c183b36ddb00b39113166bc0c91a302aa530e8c6dc7d0e18f6d0f5b2c703d"
+        },
+        {
+          "path": "supabase/migrations/20261129225316_popular_games_get_the_tables.sql",
+          "sha256": "7eeb74095d5a5f058e50979566a54fade225582ac4de559cec6111088f989a41"
+        },
+        {
+          "path": "supabase/migrations/20261129230548_horse_option_register_aces_fold_reraises_when_committed.sql",
+          "sha256": "2713485efadccc114642cb421f3e35c1c2c98166af95966722efa9b0d44f68d8"
+        },
+        {
+          "path": "supabase/migrations/20261129233011_horse_option_register_river_line_frequency.sql",
+          "sha256": "f20fdac586465ec019c5a813694e2be92be825fece93866c5df275ce108617b5"
+        },
+        {
+          "path": "supabase/migrations/20261130015136_a_lightning_pool_opens_its_next_table.sql",
+          "sha256": "ead11ab799e58bc487679240f5d940b805e4971a9cfd5d8d0d16aa359b0e3e9d"
+        },
+        {
+          "path": "supabase/migrations/20261130050431_horse_option_register_flop_turn_bluff_is_line_priced.sql",
+          "sha256": "0eab63dd048e2e8acc5b35965da88bc0f65d17fb9d8362fd8be17796b9b1bb33"
+        },
+        {
+          "path": "supabase/migrations/20261130132056_a_lock_queue_never_stalls_the_schema_cache_and_an_internal_e.sql",
+          "sha256": "e2ddfb19aadcb65c498ebb04e0a5d2a8c6f069a45cf6f179348378d710524376"
+        },
+        {
+          "path": "supabase/migrations/20261130132634_weekly_payout_books_at_the_reset.sql",
+          "sha256": "8e5ef1945adee4e8cd0085bbdbff69fbaa08a6c2292c207cfae8469797620c5e"
+        },
+        {
+          "path": "supabase/migrations/20261130132934_a_backup_export_is_never_invalidated_by_out_of_band_ddl.sql",
+          "sha256": "5c93abef412d231df6abc210dd15bee964d335022493fc313becf4719d4f38b7"
+        },
+        {
+          "path": "supabase/migrations/20261130134439_a_horse_is_never_funded_over_a_pending_rebuy.sql",
+          "sha256": "85268c79d3702030bccbd0bc72b0c18d138ef541cad194731bbe701c806c18a8"
+        },
+        {
+          "path": "supabase/migrations/20261130214012_closed_table_held_obligations_rejoin_the_projection_pass.sql",
+          "sha256": "02141491d4f1df9c7d6d4908aa46dc9fef393cff9e2a334863f69ca6be521aa1"
+        },
+        {
+          "path": "supabase/migrations/20261201054411_the_tick_never_breaks_a_table_inside_its_human_wait.sql",
+          "sha256": "0d7e952d5cea20e48a6bec434f29d120946549db776f141f03b9b4f58adc2444"
+        },
+        {
+          "path": "supabase/migrations/20261201101524_the_horse_option_switch_on_needs_a_server_checked_authority.sql",
+          "sha256": "7494eea25e5c626dc71be9b67c0843727998974e672c6d83fdb788028d1d818e"
+        },
+        {
+          "path": "supabase/migrations/20261201102410_horse_option_register_barrel_plan_roll_is_priced.sql",
+          "sha256": "7cdc2c1a464e72a8c38560edaecbe1da8d01c295bcd77c5ccba40570a924d137"
+        },
+        {
+          "path": "supabase/migrations/20261201125158_horse_option_register_turn_bet_prior_is_pot_type_split.sql",
+          "sha256": "8d053a6424fd03357e3189ed38ea3a7376be54dffa60d39e67c26b5a281ba519"
+        },
+        {
+          "path": "supabase/migrations/20261201130726_horse_option_register_reraised_flop_fold_is_priced.sql",
+          "sha256": "c6a20ea4e5c53908cc7d35d668217377f58dfa444218af4c159833957c72aee1"
+        },
+        {
+          "path": "supabase/migrations/20261201152918_a_new_table_holds_its_slot_for_thirty_minutes.sql",
+          "sha256": "034085a6813deec02d54a270e6216de99aa5cdd54bc9b4b887ef6faad6ad4cd1"
+        },
+        {
+          "path": "supabase/migrations/20261201153659_a_lightning_pool_fills_its_fullest_table_first.sql",
+          "sha256": "7447009f519293eddce7c9f38b7e8f9b62e047bd8c03106f1e13cd2dae6e8917"
+        },
+        {
+          "path": "supabase/migrations/20261201162014_horse_option_register_raise_fold_is_people_measured.sql",
+          "sha256": "9813d1075dea28fa9fd6ce1721d8af6195211c37136e522582ec9d9ba41f618c"
+        },
+        {
+          "path": "supabase/migrations/20261201163132_a_lightning_hand_can_be_the_escrow_predecessor_inside_its_bu.sql",
+          "sha256": "b9dafd84e9eba119dd067f22253958019ef2ca91fe4e2c5d05368355a7c17157"
+        },
+        {
+          "path": "supabase/migrations/20261201164409_a_horse_keeps_an_opponent_s_bet_record_past_the_boot_window.sql",
+          "sha256": "02ae6b1f0ddba6115e23839ed0378ef1e404b93bf6853c10da0bd59849d733bf"
+        },
+        {
+          "path": "supabase/migrations/20261201165502_horse_option_register_own_record_reads_long_window.sql",
+          "sha256": "7e3590f329a692e9b1575bf922e58bb8882c80c01b37126efef4242788107924"
+        },
+        {
+          "path": "supabase/migrations/20261201181242_horse_option_register_raised_own_bet_reads_raiser_record.sql",
+          "sha256": "cf564be9bf76ca6a8f47318b1aad28fb8dd0a02dfe7213351741422eb4ada5f0"
+        },
+        {
+          "path": "supabase/migrations/20261201194358_the_horse_option_switch_keeps_paired_options_in_order.sql",
+          "sha256": "64217133148d1a0b4b2124c9ce2354b262ba55874284b87766808a3d60876ad7"
+        },
+        {
+          "path": "supabase/migrations/20261202003458_promo_integrity_accept_hand_skips_seated_non_participants.sql",
+          "sha256": "acb8f05342c8ccc3f81a6aed4c19fdc928f304d5469d31049fc11214e55de2f0"
+        },
+        {
+          "path": "supabase/migrations/20261202003459_retire_generate_trivia_questions_cron_job.sql",
+          "sha256": "b188a23599234e0f5749269daa7252a232aaa822df9db460837a356910d431cf"
+        },
+        {
+          "path": "supabase/migrations/20261202003500_promo_integrity_hand_accepts_only_dealt_participants.sql",
+          "sha256": "a4c69a6a2087e157b485e180e1b57a36a3e834c086e4778a234960ed40e967a1"
+        },
+        {
+          "path": "supabase/migrations/20261202003510_promo_integrity_stranded_cash_hand_settles_once.sql",
+          "sha256": "98fede23329aa1a366558c94d3b96d2955df955255c8d177cb6aad52403e9b8f"
+        },
+        {
+          "path": "supabase/migrations/20261202003520_rejoin_floor_follows_returning_players_actual_exit_stack.sql",
+          "sha256": "bc8f60423e23416275e608a011f60e856e3a04e2499a8b2b1d67ab25deca800b"
+        },
+        {
+          "path": "supabase/migrations/20261202013927_weekly_pnl_precertify_alerts_close_on_completed_week.sql",
+          "sha256": "66e37a05f39e9acf1d6b7fcdbefc00374664d408e2082a8a8ef62a0ec0a8f92f"
+        },
+        {
+          "path": "supabase/migrations/20261202031501_retire_unthrottled_hand_history_compact_vacuum.sql",
+          "sha256": "1289608f77ee206eb9e92b5b4763e95736a5966aa2619a6a72c80f410430fd40"
+        },
+        {
+          "path": "supabase/migrations/20261202040731_cash_doors_honour_dwell_pool_packing_and_first_three_tables.sql",
+          "sha256": "a2caf511f7b6b4515b72f823da795cc8870783ebfac3a3d632d8071206423abe"
+        },
+        {
+          "path": "supabase/migrations/20261202060724_promo_integrity_scopes_custody_to_players_hand_place.sql",
+          "sha256": "60390c2a7f0438f15e2145430fd8f43e2b079ac7aafba0fc78d9b1661e1209f5"
+        },
+        {
+          "path": "supabase/migrations/20261202060953_rejoin_floor_preserves_prior_exit_across_vpip_eviction.sql",
+          "sha256": "5e7f847910ea33d2bfc207082ccad960a67761db4b91c722e5d69ca9f268dc0d"
+        },
+        {
+          "path": "supabase/migrations/20261202065752_financial_alerts_late_resolution_is_proved_by_verified_rows.sql",
+          "sha256": "cbeb63893d085e2a11cdf931a2c1a9298263fbe09258377cc543888fe8b39f5c"
+        },
+        {
+          "path": "supabase/migrations/20261202102638_training_cache_drift_audit_inspects_in_bounded_batches.sql",
+          "sha256": "ea7537ca3d433f7cffcb0781ef058c38b74230d627a7fa1bf13281814d6da6c7"
+        },
+        {
+          "path": "supabase/migrations/20261202174000_cash_floor_lifecycle_depth_and_cap_hardening.sql",
+          "sha256": "80c63f436f28532e0a19ed357e1059b1c7bfcf3f563167c7adae9d100ee4c8e1"
+        },
+        {
+          "path": "supabase/migrations/20261202180430_reliability_route_login_bridge_probe.sql",
+          "sha256": "ba4695dac194921287f24390758d59b12d8f672318585b1ddad346b296e5b20d"
+        },
+        {
+          "path": "supabase/migrations/20261202192940_attention_four_root_causes_local_proof_drill_disposed_phone.sql",
+          "sha256": "f431f2aedbb0e6ae69850fec0fcffd1b377738c70d07b5f86ff5456e6bffb51c"
+        },
+        {
+          "path": "supabase/migrations/20261202214530_horse_option_register_opener_facing_three_bet_realised_price.sql",
+          "sha256": "8a1eb1f902ae4005cc28dae1c73568fb2c019b74cc2d83dcde896fcf54fb01fa"
+        },
+        {
+          "path": "supabase/migrations/20261202221439_club_invite_notifies_the_inviter_only_on_join.sql",
+          "sha256": "82daffdef53629ad336ce686480fee779d1da09402b09b432824b674a49f9754"
+        },
+        {
+          "path": "supabase/migrations/20261202223138_the_database_pair_list_carries_the_turn_pot_type_split_pair.sql",
+          "sha256": "a74e200795d7c799d6a283dfe9d054d87b04733e50e46a8940042930f4490afa"
+        },
+        {
+          "path": "supabase/migrations/20261202223843_attention_hardening_metrics_reliability_drill_dispositions.sql",
+          "sha256": "6e8565c706bdc057500f88823aae826e5c8cb86ebf01d5cdf7f5cafdbeba5fbe"
+        },
+        {
+          "path": "supabase/migrations/20261202231328_horses_hold_flat_seventy_and_weekly_rakeback_sends_one_push.sql",
+          "sha256": "72f628ef5235e54c1cf73f1779a6b57350b3dacec9b354e37e49a72e881e507e"
+        },
+        {
+          "path": "supabase/migrations/20261202231735_the_writer_lock_sentinel_guards_every_schema_and_ends_an_idl.sql",
+          "sha256": "80f2b8c78549b4cb75532d0b0d6bc8c6ce312355e5824f9711f1741c16a06736"
+        },
+        {
+          "path": "supabase/migrations/20261202233707_a_manual_session_never_locks_smarter_private.sql",
+          "sha256": "4b6acc0c6142686cb647081eb57a0bab6c43c94caa774fe1833b8db9c5c8ec3f"
+        },
+        {
+          "path": "supabase/migrations/20261203005800_monday_close_blockers_are_flagged_nightly_and_rehearsed_sund.sql",
+          "sha256": "7020b140f759aa6221729e83e72da9172285378649b9cdc916c2c8fc52eaec30"
+        },
+        {
+          "path": "supabase/migrations/20261203010144_kingfish_signup_bonus_25_chips_from_union_promo_wallet.sql",
+          "sha256": "bc546cc2cc0d7f2325321ce50064be27e652abf540dbfd4314f77c0820b95c46"
+        },
+        {
+          "path": "supabase/migrations/20261203014500_cash_floor_round2_postinstall_hardening.sql",
+          "sha256": "3baa16650aaccb6ddc5da63effeb35ac5e67238d161140b69f1c223bd25bb643"
+        },
+        {
+          "path": "supabase/migrations/20261203020813_a_low_vpip_boot_bars_the_game_for_one_hour.sql",
+          "sha256": "f9ed194bfbe3fcf98c1ad5b81e51128263ab8bd41bdf0011b244701f85cfc450"
+        },
+        {
+          "path": "supabase/migrations/20261203033836_player_notes_remember_when_the_noted_player_was_last_seen_at.sql",
+          "sha256": "dacc96a38e07c31efd079b3dee33c412f151c7cc4d405100268ee58155df04ad"
+        },
+        {
+          "path": "supabase/migrations/20261203041307_weekly_rakeback_receipts_show_only_what_the_player_received.sql",
+          "sha256": "2c9e834f6b26753c21169815e15e142eeee4d373f154bf1e11b1fa6a26db032b"
+        },
+        {
+          "path": "supabase/migrations/20261203041312_monday_close_check_and_weekly_settlement_summary.sql",
+          "sha256": "ef52591781d25a0f65aeb2b3ac439f850ef5f459e60d1f39de16d44b85d0eb64"
+        },
+        {
+          "path": "supabase/migrations/20261203042144_an_engine_crash_reaches_the_owner_with_its_cause.sql",
+          "sha256": "1b0f3a5dfc6be839daf9566c9d61ba5a356d1f52ac09cbe927ef6b9924638c19"
+        },
+        {
+          "path": "supabase/migrations/20261203042248_monthly_club_p_l_from_the_closed_weeks_and_agents_read_their.sql",
+          "sha256": "1b4b2f0aed12794cabf98b665189b41d75dc807f744350198eaf5cb462dae1db"
+        },
+        {
+          "path": "supabase/migrations/20261203051228_bankroll_challenge_25_to_1k_stand_alone_tracker.sql",
+          "sha256": "f941a317b99a642518c1289262514a03e337ffc07d420ebb9e5e4d9559be8b65"
+        },
+        {
+          "path": "supabase/migrations/20261203054231_signup_bonus_asks_the_door_on_a_union_club_join.sql",
+          "sha256": "277d936bafd8b49d1b9d7687908b54e3fa08a85de4c0c6646fed175c32762628"
+        },
+        {
+          "path": "supabase/migrations/20261203060615_dss_pays_its_22_horses_the_seventy_percent_back_pay.sql",
+          "sha256": "819fe57099fde4fa6660ccd529aca2b5b6eef65209418e3eebf514db07de4feb"
+        },
+        {
+          "path": "supabase/migrations/20261203082941_attention_audit_drift_mirror_otp_cohort_noisy_firing.sql",
+          "sha256": "51ac49c091de2085b579cbfb5587e73d06f3ae3dc4a700a92863cc8eb646860c"
+        },
+        {
+          "path": "supabase/migrations/20261203102431_roster_funding_lateral_selftest_timeout_and_horse_lightning_.sql",
+          "sha256": "b5a23dfece37da0fe3cc892acd810e414b7229fb0eab38d1e2e6f4471900eba8"
         }
       ]
     },
     "hub": {
-      "revision": "3d9f880d53f23a9a2a3634cf76c1b134cddbd596",
+      "revision": "f9a8fd5f75694a28ed85bbe704a12abfdec27669",
       "files": [
         {
           "path": "supabase/migrations/.template.sql",
@@ -34471,6 +34939,530 @@
         {
           "path": "supabase/migrations/20261126191500_training_game_favorites_hardened.sql",
           "sha256": "4b9440e33a37ad3384b2143e00c1ba4383d959fd15fbf4b7cd43ea2cfca660b2"
+        },
+        {
+          "path": "supabase/migrations/20261127024200_trivia_ops_rpc_perf_and_indexes.sql",
+          "sha256": "ef5a3eea339173d96f3af2088c323454ed2604706cfcd9e681a92de3541e61f3"
+        },
+        {
+          "path": "supabase/migrations/20261127074620_vip_complimentary_term_does_not_block_card_subscription.sql",
+          "sha256": "b38897f84c12aec328d54720f20e39f4af9c622c5e15dc8b2e420df6a78e40f4"
+        },
+        {
+          "path": "supabase/migrations/20261127081342_vip_first_month_card_and_comeback_ledgers.sql",
+          "sha256": "1a6e3a4fdaeaa9b08c8b7f1051f295d449d2162eb1acd7e8cc905362ca838c06"
+        },
+        {
+          "path": "supabase/migrations/20261127171926_vip_failed_renewal_revokes_card_vip.sql",
+          "sha256": "a7ffa85f17782bc09580fcc8d32fc651b5b0fc61e0ebe1cd857e6ee12feec949"
+        },
+        {
+          "path": "supabase/migrations/20261127230000_trivia_pvp_30s_horse_and_full_nightly_bracket.sql",
+          "sha256": "3fa2815397c9793a8a5a1429511d6fb6400e40eb867d6bc42a9332c005b99a8e"
+        },
+        {
+          "path": "supabase/migrations/20261128030000_video_chapters_placeholder_cleared.sql",
+          "sha256": "e143ddc269a176e324794ab2824ac52224044b062f49054442094c3c64524b78"
+        },
+        {
+          "path": "supabase/migrations/20261128060000_training_leaderboard_minimum_sample.sql",
+          "sha256": "e39fa3816336a2d38725ec430b8f413559f901385542a67765383e5ff1241f86"
+        },
+        {
+          "path": "supabase/migrations/20261128100327_staking_sessions_update_delete_grant.sql",
+          "sha256": "5ac953150320fd00b8a0bff82dd801249615214151275d2258fd02bfaeb9e9cf"
+        },
+        {
+          "path": "supabase/migrations/20261128101052_pnm_missouri_listed_rooms.sql",
+          "sha256": "cfc8c042c193cc4600df9a295f57fb4b7293d8428469db90f190914a006716d5"
+        },
+        {
+          "path": "supabase/migrations/20261128101635_fn_profile_settings_set_key.sql",
+          "sha256": "7ec393b84a8063b8d6233549444449373d40e035fb3f266d93c272851acb2b69"
+        },
+        {
+          "path": "supabase/migrations/20261128101707_fn_bankroll_totals.sql",
+          "sha256": "0bee2b82cc7cbc3aa103eef396dc1707ba8288aa95ff8b2d7d5c98d41f367cbb"
+        },
+        {
+          "path": "supabase/migrations/20261128101805_bankroll_ledger_changes.sql",
+          "sha256": "73fdf7781387ce50c00b22c6c2cf433afa00557353db2d3a59dad8ed01cdd491"
+        },
+        {
+          "path": "supabase/migrations/20261128101825_bankroll_ledger_entry_currency.sql",
+          "sha256": "dadc98694fc880cdd38d2d2fc277a15e1e50ae881cac816426aa125a9c35aa70"
+        },
+        {
+          "path": "supabase/migrations/20261128101849_staking_share_links.sql",
+          "sha256": "ab7a213faf18f398a979834bdceb89702dc7549c4a49df6b2f63572403c869ae"
+        },
+        {
+          "path": "supabase/migrations/20261128101901_bankroll_ledger_external_ref.sql",
+          "sha256": "74013173859c2dd6dc92a5bf190057c7f656449b9069b80bd5b400850323ac73"
+        },
+        {
+          "path": "supabase/migrations/20261128102249_bankroll_new_tables_explicit_boundary.sql",
+          "sha256": "adf2b12391fc80f43942dcb3eb2dc7874efb8b1f018bd7f6322a234fbb7d16f0"
+        },
+        {
+          "path": "supabase/migrations/20261128102637_bankroll_new_tables_service_role_read.sql",
+          "sha256": "7467823ea39b507e0d6618605a9b53267f1474b5d81408cacf80a08d51ec2d8c"
+        },
+        {
+          "path": "supabase/migrations/20261128103322_fn_bankroll_totals_expense_rule.sql",
+          "sha256": "c3b7ebb910e0d9abeff160f961789c936956d45283abaa609c17c5e3319d31b8"
+        },
+        {
+          "path": "supabase/migrations/20261128110431_bankroll_owner_delete_policies.sql",
+          "sha256": "4a47f95f3dafafbb5c1dc8d6416c23486ad908c47fbcb090dae73404cce91afa"
+        },
+        {
+          "path": "supabase/migrations/20261128112757_touring_series_rows_are_not_rooms.sql",
+          "sha256": "8d86f620b3fca72c2c65830e2cdc0cd1e5b834437f34d8e308f9c7c37483b532"
+        },
+        {
+          "path": "supabase/migrations/20261128120608_fn_staking_link_is_active.sql",
+          "sha256": "0df60f06ff338da5b1e096e91e6550d1835d72a3d092dc8f681ce770c3bf0863"
+        },
+        {
+          "path": "supabase/migrations/20261128164243_venue_games_catalog_mapping_functions.sql",
+          "sha256": "6c330b4f8b40cb4be8ef8c0f351803a6100086817dfe4e145fc5f888feea93c6"
+        },
+        {
+          "path": "supabase/migrations/20261128164318_venue_games_catalog_fill_trigger.sql",
+          "sha256": "f49fa1cf06b33319aef2908058ca27ba508e7da12e14c95c570573e85e8bf7de"
+        },
+        {
+          "path": "supabase/migrations/20261128164501_venue_games_catalog_backfill.sql",
+          "sha256": "c64c2e7e8761969792040db9d072c98befaced2f3f6b2ad7b511b246984e97ff"
+        },
+        {
+          "path": "supabase/migrations/20261128164646_pokeratlas_slugs_from_the_rooms_own_page.sql",
+          "sha256": "b18f9d1516542b83f809fa06d941002f9d6eba89963d0fbf19f9d021e112e014"
+        },
+        {
+          "path": "supabase/migrations/20261128164731_duplicate_rooms_retired_into_their_canonical_row.sql",
+          "sha256": "bc515d268b68ed634055224981949077bd978c97602c176fd3c54517b85e0529"
+        },
+        {
+          "path": "supabase/migrations/20261128170421_pnm_missouri_room_coordinates.sql",
+          "sha256": "e9263695db2cb4abf8f269a8397b6f3682ddb670757c7018a02562f9419981fe"
+        },
+        {
+          "path": "supabase/migrations/20261128170447_bankroll_restore_puts_links_back.sql",
+          "sha256": "7e7e4843354b9e5533616f6ab11b9ca9b78e4eda345e8ccc03b071fcb1e6dc45"
+        },
+        {
+          "path": "supabase/migrations/20261128171031_pokeratlas_slug_fix_1_staging.sql",
+          "sha256": "1d54653ab0de92ca5474e85aa60ef841d7f5c8dc62b9a4d344a9f36947a5e411"
+        },
+        {
+          "path": "supabase/migrations/20261128171102_pokeratlas_slug_fix_2_corrections_a.sql",
+          "sha256": "214695180d021a8828b4ce2bc3acea01e6e6cf4c95758c1c7397b0ecf4e38f82"
+        },
+        {
+          "path": "supabase/migrations/20261128171133_pokeratlas_slug_fix_3_corrections_b.sql",
+          "sha256": "89124913081096f8eb5232e7d09054cdea2dfbb12b3050e5cfb9fc6d6b6271c9"
+        },
+        {
+          "path": "supabase/migrations/20261128171211_pokeratlas_slug_fix_4_retire_stubs.sql",
+          "sha256": "6427639c13f2da63a83d0fa56936ff9869069516fab8d867a7f409d8fffe5fc5"
+        },
+        {
+          "path": "supabase/migrations/20261128173000_trivia_question_bank_accuracy_cleanup.sql",
+          "sha256": "858db39bed012a4257a50eaf6dba545b2aee9849a7c941a87b0f7421074a7855"
+        },
+        {
+          "path": "supabase/migrations/20261128182240_pokeratlas_slug_fix_5_slugs_and_games.sql",
+          "sha256": "4885f0d317c1041c0de75a61827482927a7ecc6dc1bb8f7122cdb3226956b315"
+        },
+        {
+          "path": "supabase/migrations/20261128182358_pokeratlas_slug_fix_6_drop_staging.sql",
+          "sha256": "2aafa07da836be739764461e1644ee8b3ea720daa270e4443cebdd309d56377c"
+        },
+        {
+          "path": "supabase/migrations/20261128182700_gto_chart_study_sessions.sql",
+          "sha256": "311805c33b2f0015280b43ac281c5cdd5b023153e25ded6e6acc4ec665d5e106"
+        },
+        {
+          "path": "supabase/migrations/20261128182701_gto_chart_study_is_awarded.sql",
+          "sha256": "324cb37275be36c1d2338ea456cbdbb0414f0fe8e746a15b5fe2b9ef04190c9e"
+        },
+        {
+          "path": "supabase/migrations/20261128191500_trivia_deep_poker_evaluator_audit.sql",
+          "sha256": "87d74032ec258c6c6f66c8349d0e7627a9a5804c645bd6343fa7fa281dbdb857"
+        },
+        {
+          "path": "supabase/migrations/20261128210000_trivia_phase7_final_bank_perfection.sql",
+          "sha256": "21241ab628001043c57b0c23e42f0c1d851d7845c3a754cd3e9af23a72789629"
+        },
+        {
+          "path": "supabase/migrations/20261129204630_training_nash_charts_blind_vs_blind_bb_ante.sql",
+          "sha256": "31cbeaf2b3c57ba4bbe2984219a12613f875ba8f69af71c421cfd0836170689b"
+        },
+        {
+          "path": "supabase/migrations/20261129211629_trivia_nightly_100_entry_mint_and_3_minute_push.sql",
+          "sha256": "38d7ba900e279a8df1f9159173f1da653334892f09f42245718e9a179b3987b9"
+        },
+        {
+          "path": "supabase/migrations/20261129211833_trivia_nightly_recycle_and_round_live_triggers.sql",
+          "sha256": "00c2d10d94208804bbb4f5d5a09d009eabaa108bae7529e6646e0d9d7a4bfaa5"
+        },
+        {
+          "path": "supabase/migrations/20261129212432_trivia_quarantine_unverified_action_decisions.sql",
+          "sha256": "8b5f2e197d270410443df9d073fd5fd76ed2e7b60c32672991e5bf97feec07c5"
+        },
+        {
+          "path": "supabase/migrations/20261129214340_trivia_nightly_nov28_noshow_make_whole.sql",
+          "sha256": "31201c88e14a44027aa8a5bee3e4cf73d6e51ea980f12f2af85d596478586588"
+        },
+        {
+          "path": "supabase/migrations/20261129220507_training_nash_charts_9max_first_in_bb_ante.sql",
+          "sha256": "69edfdd403275b1ccdfe1e9cb1efe7ea8b4d16de3c38a2c85eba37439682dfb8"
+        },
+        {
+          "path": "supabase/migrations/20261129220522_pnm_venue_websites_names_and_closures.sql",
+          "sha256": "d16ab1ef8035cc4ef4a41d0e00a1e3def422a6dfeac49b92d61d0ba13ba3f5e0"
+        },
+        {
+          "path": "supabase/migrations/20261129231312_pnm_series_december_january_windows.sql",
+          "sha256": "eb3d5b3a5d92442977c6d27fe2371098ada4b792180f82ec1002341ccc93e76a"
+        },
+        {
+          "path": "supabase/migrations/20261129231426_training_nash_charts_6max_3max_first_in_bb_ante.sql",
+          "sha256": "e0712d63f8b5c53c52b28756ae8cb3837866de013913201075d131b13d39b164"
+        },
+        {
+          "path": "supabase/migrations/20261129231638_trivia_question_audit_apply.sql",
+          "sha256": "13395aef01d31f682e2d6c95d73d5e34eeba58baf7afc70faeec3014696b34f5"
+        },
+        {
+          "path": "supabase/migrations/20261129232817_trivia_questions_never_repeat_within_60_days.sql",
+          "sha256": "431a3ee0e25f56d9909f25a3ef62d93ba1655bc73c7ef66205a847b136e774cb"
+        },
+        {
+          "path": "supabase/migrations/20261129232951_trivia_question_bank_verified_math.sql",
+          "sha256": "215cbe6f392bbeda330852f37de52b2ad408a2fc0e8e2c27d0d9cbf26fcac59e"
+        },
+        {
+          "path": "supabase/migrations/20261129233234_trivia_chart_verified_pushfold_questions.sql",
+          "sha256": "2281d968c14033fa276cf2dc66268997372cc40d2fcf9337f363659c4cd3f9f6"
+        },
+        {
+          "path": "supabase/migrations/20261130001542_trivia_quarantine_last_kept_cash_action_questions.sql",
+          "sha256": "dc9258ef1e755f253b70a8c4cd7216c93dc1ebdd6e29aac489e9c554fe2dfeb6"
+        },
+        {
+          "path": "supabase/migrations/20261130001905_pnm_series_venetian_2017_and_rock_n_roll_duplicates.sql",
+          "sha256": "3e8774a35c540d96ae5b6b9b77db6f2f961947a278d59d158e204a339435f450"
+        },
+        {
+          "path": "supabase/migrations/20261130003701_trivia_question_bank_sourced_verified.sql",
+          "sha256": "68f3d006445690dcc6c7b7f54ccd974f2ead128c13db1ef84d96db617c5b3b98"
+        },
+        {
+          "path": "supabase/migrations/20261130004313_training_nash_charts_blinds_facing_first_in_jam.sql",
+          "sha256": "454edd7276bdd2b63426e50c84d227fc0c4e473f12142db01e5715752c31b442"
+        },
+        {
+          "path": "supabase/migrations/20261130020428_training_question_cache_quarantine_unbacked_answer_keys.sql",
+          "sha256": "1f5bfd6ec4a25b1db1d3ddebaab0d0a7898fb7d8f62055c0d2119d7f6c0ff94c"
+        },
+        {
+          "path": "supabase/migrations/20261130021325_pnm_series_borgata_december_location.sql",
+          "sha256": "f268b549ba47fb4d31bdfd528b4e01ee27302808bf4d522c70aa22c7a3fb1cc0"
+        },
+        {
+          "path": "supabase/migrations/20261130030453_training_nash_charts_chip_and_chair_short_stacks.sql",
+          "sha256": "ff8beb495ab3aedefbf45b7251766f369506b9dcf39e54655dc8a47d35c348bc"
+        },
+        {
+          "path": "supabase/migrations/20261130040706_trivia_eligibility_requires_full_review.sql",
+          "sha256": "a2c21471526bc5f798a884f2a65c2292dfbccf9d2751c9c13948ee0d4db07bcf"
+        },
+        {
+          "path": "supabase/migrations/20261130040718_training_nash_charts_folded_cards_guard.sql",
+          "sha256": "8f4c3b683448b397c6600d1dc987ed6403896a05ccd54b071342e9a56889e489"
+        },
+        {
+          "path": "supabase/migrations/20261130040805_trivia_quarantine_chart_questions_inside_folded_cards_margin.sql",
+          "sha256": "c48c52e33685a8eb076f146bfe722df9bafb4ad174dc06d4acb8a646b54f000e"
+        },
+        {
+          "path": "supabase/migrations/20261130040904_trivia_daily_no_repeat_and_horse_parity.sql",
+          "sha256": "24462900502443bc4e1afde95addb7fe0a776624d418fd5c4b74f4a4835a56ef"
+        },
+        {
+          "path": "supabase/migrations/20261130040950_pnm_borrowed_addresses_stale_series_and_dead_tournament_rows.sql",
+          "sha256": "54f38e726ded7596356a1d0ea464de7871fceb1e90824e800ac30025eecdef5a"
+        },
+        {
+          "path": "supabase/migrations/20261130041232_trivia_health_sees_supply_and_repeats.sql",
+          "sha256": "b4ea93a25f4ee5301a17c4223d9e5fc2dd556e389d3ae4b9da7053419e991028"
+        },
+        {
+          "path": "supabase/migrations/20261130041358_trivia_fk_indexes.sql",
+          "sha256": "97fbcf3afde7c32930cdabbc3424e136349a2a52dcd3d2b038482345ec67e0df"
+        },
+        {
+          "path": "supabase/migrations/20261130041730_trivia_nightly_reminder_lead_is_three_minutes.sql",
+          "sha256": "ec42d66b46bd787781c72fca6785c51ac5c62774c0af2550ecb71c5d1ac22e69"
+        },
+        {
+          "path": "supabase/migrations/20261130042056_trivia_eligibility_view_explicit_access.sql",
+          "sha256": "aa666ab1c122916f0f1f917bcf1846d25f24a6ab4d62745f5baf1a0cfef76b9c"
+        },
+        {
+          "path": "supabase/migrations/20261130042451_trivia_quarantine_icm_half_dollar_answers.sql",
+          "sha256": "aa0b5f0abc0775cffb911d69301ee76c1c569551d878e04eeb092385b69e42c2"
+        },
+        {
+          "path": "supabase/migrations/20261130043705_pnm_unlisted_venues_cannot_list_tournaments.sql",
+          "sha256": "999b543de9f2256e48a08754c6c4131fa5e84b449b3f817ef1d535878c57726a"
+        },
+        {
+          "path": "supabase/migrations/20261130043940_pnm_verified_venue_addresses_and_rooms_without_poker.sql",
+          "sha256": "447a44f51a763dda0110cedca9f8bd0e4a0a5ed41d3fdbeffd1beb54617ae66a"
+        },
+        {
+          "path": "supabase/migrations/20261130050334_trivia_icm_easy_medium_verified_backfill.sql",
+          "sha256": "3021a7b4c1e1bdaa124f2ccab4356eae4acead855a7ac2591debba7bb44e15ac"
+        },
+        {
+          "path": "supabase/migrations/20261130051253_trivia_thin_cells_verified_backfill.sql",
+          "sha256": "cbd96d49c90d17ab2e580d97ae760872a89b486aae7985c3295c1d404cfe68b3"
+        },
+        {
+          "path": "supabase/migrations/20261130052617_trivia_operator_approval_is_a_full_review.sql",
+          "sha256": "10b8e8ed168812f67ecfe8d165104aceb6ecc4c0615d894342e21dcec6ef0daa"
+        },
+        {
+          "path": "supabase/migrations/20261130134010_training_cache_quarantine_moves_in_bounded_batches.sql",
+          "sha256": "4e47706afa9f4cf1e8cfa96be3e5bd2f0a529056207995a79be5dbe223bf225f"
+        },
+        {
+          "path": "supabase/migrations/20261201102212_training_nash_charts_early_seats_short_stacks.sql",
+          "sha256": "b84d626984aabc32567b27bbfb6800ab043e73eb7b7f768985889901d0eca361"
+        },
+        {
+          "path": "supabase/migrations/20261201114826_trivia_horse_gates_mint_before_refusing.sql",
+          "sha256": "84a746155218a16914aedeb5b420ad3c359c236cfce2a25fd891d34ec57b40e8"
+        },
+        {
+          "path": "supabase/migrations/20261201114836_pnm_listed_room_pokeratlas_slugs.sql",
+          "sha256": "3ba8e83d0d564a2042774120f367f8dcff1547653219840cb37d59fe692bd8ec"
+        },
+        {
+          "path": "supabase/migrations/20261201114838_trivia_park_unreviewed_model_backlog.sql",
+          "sha256": "f10b4930e4162a991b42bba13ae2bf01ed0ce870f4cf04e48bfc651caf5fb177"
+        },
+        {
+          "path": "supabase/migrations/20261201115029_pnm_directory_lists_every_pokeratlas_room.sql",
+          "sha256": "cd142921f626e7e3ff1fdeb5010cafb7e21924a5e9ed748a636f570d01abd2ec"
+        },
+        {
+          "path": "supabase/migrations/20261201115824_pnm_listed_room_pokeratlas_slugs_explicit_grants.sql",
+          "sha256": "7ce4166c07f403f60ad71b45570577b9745bda733cb2042b1f0819f9733f72e5"
+        },
+        {
+          "path": "supabase/migrations/20261201120000_training_poker_academy_tables.sql",
+          "sha256": "5b9dbb52612a566e9ec115fb45a44e7ed89eacfad86aaf6227483fd160163446"
+        },
+        {
+          "path": "supabase/migrations/20261201120100_training_poker_academy_rewards.sql",
+          "sha256": "80097f672c262f801acb22d30d28ef044952c5ac1dffcb5c90211ce1df814751"
+        },
+        {
+          "path": "supabase/migrations/20261201121327_pnm_a_venue_website_is_never_a_directory_page.sql",
+          "sha256": "4724b376fe0c85e0a870e2b18788473a0cca1973e416b1301d34eb9d564e0b5b"
+        },
+        {
+          "path": "supabase/migrations/20261201130400_pnm_directory_lists_the_remaining_pokeratlas_rooms.sql",
+          "sha256": "bfd7fbfa2e4c617383c9f4693058ad441abea2a731d02ca7c36ccc8f2a2249a3"
+        },
+        {
+          "path": "supabase/migrations/20261201152044_pnm_venue_reports_and_player_notes.sql",
+          "sha256": "65734ba6cf7e07ab1c578c5d55126659fcdf5d4ab35938858bc10817cd4fc182"
+        },
+        {
+          "path": "supabase/migrations/20261201152400_pnm_one_tournament_start_time_spelling.sql",
+          "sha256": "4909f9c55b19e8ad423d9d78209fca5ba0a017618ce37a0515d562a6d1472867"
+        },
+        {
+          "path": "supabase/migrations/20261201152625_pnm_search_gaps.sql",
+          "sha256": "dd52c89dce414a563d83ef7b2378d0e3dc733f2d7907ffe3dc9bd0e072bc7592"
+        },
+        {
+          "path": "supabase/migrations/20261201152646_trivia_one_valid_report_pulls_a_question.sql",
+          "sha256": "f308184574a2c9f369cf5c7469d72a399c4240ad6083c8cbbe43647bdf751536"
+        },
+        {
+          "path": "supabase/migrations/20261201152725_pnm_follow_alerts.sql",
+          "sha256": "01ed21fb22e3c66e3e438142b7261fc162bca235c25c7aac051378f0d294b979"
+        },
+        {
+          "path": "supabase/migrations/20261201153750_pnm_listed_rooms_carry_their_pokeratlas_slugs.sql",
+          "sha256": "2866eba95b63563b1cc98f359df5543ffc61237314e8c587ab24593690202cf8"
+        },
+        {
+          "path": "supabase/migrations/20261201154614_pnm_venue_logos_for_every_listed_room.sql",
+          "sha256": "d062d9f756b7892320f82b90554e0f87880839932b503d6b338bd119fe61a210"
+        },
+        {
+          "path": "supabase/migrations/20261201154759_trivia_gto_scenarios_solved_spot_questions_probe.sql",
+          "sha256": "c92e389689531ab01a6f0177496575eaa72152f5910a85ef7389cbd752d6a020"
+        },
+        {
+          "path": "supabase/migrations/20261201154929_trivia_gto_scenarios_solved_spot_questions.sql",
+          "sha256": "4d3afa0aa522cc762f010afbe6e6e24159610940c045d38b5d9461de7bdebd8c"
+        },
+        {
+          "path": "supabase/migrations/20261201160557_pnm_follow_alerts_per_recipient.sql",
+          "sha256": "192c3819b199a3336f233aae52ac2cee5d97bd47cacde8069ac6a4088e6cf03f"
+        },
+        {
+          "path": "supabase/migrations/20261201190637_trivia_nightly_first_entry_grants_table.sql",
+          "sha256": "e7b545603e5029c5088c75da2a6cf43448b3d3e5f85c336d8e76859a4126aabc"
+        },
+        {
+          "path": "supabase/migrations/20261201190639_trivia_nightly_projected_pool_and_first_entry_free.sql",
+          "sha256": "25a77f440d2623786982e264e995bf17377656aaa2f7d6fede5992512ff16b85"
+        },
+        {
+          "path": "supabase/migrations/20261201190641_trivia_nightly_invite_once_per_night_index.sql",
+          "sha256": "7ff6fce0120ff274a2a13b2813ef8c784f7f21f28222f57a1e0223fb7c25f015"
+        },
+        {
+          "path": "supabase/migrations/20261201190642_trivia_nightly_acquisition_invites.sql",
+          "sha256": "58d74b6972074cdc5a543f13d5821a64c434dc686879c733ef74c20a8e407c4f"
+        },
+        {
+          "path": "supabase/migrations/20261201191122_trivia_difficulty_from_player_answers.sql",
+          "sha256": "db7fe9ef638bd1e3bdd93ebd6f0576dcf4e38bbad02b4837a382454da0a50fee"
+        },
+        {
+          "path": "supabase/migrations/20261201191336_trivia_question_bank_sourced_verified_20261201.sql",
+          "sha256": "d43abf325488fd97b5331c4cff9f8e9245bf2a3ea620050b24e1775888bb987a"
+        },
+        {
+          "path": "supabase/migrations/20261201191340_trivia_retire_same_fact_duplicates_and_wrong_details_20261201.sql",
+          "sha256": "cdecb31b53863a0b9823b239b7e95399131a037bb3fa12c7ec53d5a04e1ef1b4"
+        },
+        {
+          "path": "supabase/migrations/20261201191651_trivia_answer_stats_explicit_service_role_grants.sql",
+          "sha256": "8384afb7908c57ed1acc4ec03305608076874439edc905fdf6b96e52690b0f98"
+        },
+        {
+          "path": "supabase/migrations/20261201210610_training_nash_charts_resteal_wars.sql",
+          "sha256": "9f6e54cbaf4e47c1fa007f6b2ffa4c39c8dbd0c2266c8e694c1814bc535d9f39"
+        },
+        {
+          "path": "supabase/migrations/20261202015500_pnm_venue_slug_trigger.sql",
+          "sha256": "28dc1669ad52cf97b43aebc9c0c5cd0a1bd8330d80bdd246343848469c489ae0"
+        },
+        {
+          "path": "supabase/migrations/20261202015600_pnm_directory_truth_borgata_and_closed_rooms.sql",
+          "sha256": "8fc8a7b667a730c410c787c2df4e3a7c1d2fae440cf159a86e91381be95419b3"
+        },
+        {
+          "path": "supabase/migrations/20261202020000_training_icm_ev_grade_parity.sql",
+          "sha256": "d740a0ef22dbf7449090cf707dbca960bb5a031755e2e6646434406b7bfc8617"
+        },
+        {
+          "path": "supabase/migrations/20261202024200_training_nash_charts_pko_bounty.sql",
+          "sha256": "fd0a7899d1fa7baf5b009a7052eab063699dbadabb890c049559665e88a9088f"
+        },
+        {
+          "path": "supabase/migrations/20261202030000_training_poker_academy_phase4_telemetry.sql",
+          "sha256": "9a9324d88ef5d34e66938e1a2f7992128b738ea826ae10d060590ae73d244691"
+        },
+        {
+          "path": "supabase/migrations/20261202042000_pnm_wave3_data_truth_tz_entities_coords.sql",
+          "sha256": "d206d37f83eb24b77f2889ab9794f27a15c5ebff6b8f73a473d3fe0b33e79dcf"
+        },
+        {
+          "path": "supabase/migrations/20261202042100_pnm_follow_alerts_series_route_offset.sql",
+          "sha256": "b3463855f4225625bb4a1080bcf6575b6000f8381237642ebbb4ad3c1ad86e30"
+        },
+        {
+          "path": "supabase/migrations/20261202070000_pnm_r3_series_venue_id_and_stakes_backfill.sql",
+          "sha256": "e7de374ebdb36e32c68c3b0a68932daa8ef28686b516d7fdbe880b8744863182"
+        },
+        {
+          "path": "supabase/migrations/20261202075500_training_nash_charts_pko_late_multiway.sql",
+          "sha256": "3c44a9446c40cd0d442a8d3f2470d137e03b6b7397f9dd0959ad9e54d708d495"
+        },
+        {
+          "path": "supabase/migrations/20261202173000_training_wave7_indexes_pvp_and_queue.sql",
+          "sha256": "23c8e363121f7d715c6ba1084447893dc47c2f743483431b8f6a84ca6e3b23bf"
+        },
+        {
+          "path": "supabase/migrations/20261202182500_training_wave7_explicit_table_grants.sql",
+          "sha256": "968abb47c8f2c7bdb5c96a393c388f38d1da00c37f17d5ec54e4cd6116a8b299"
+        },
+        {
+          "path": "supabase/migrations/20261202200000_training_poker_academy_analytics_duels.sql",
+          "sha256": "470767642fea7d4519fb34486efecb647d2aa31643f4029172505eb0ea0611f7"
+        },
+        {
+          "path": "supabase/migrations/20261202221500_training_wave9_pvp_and_queue_indexes.sql",
+          "sha256": "2d1065ef16d00424bb121944d29c7df32b3b993565caf7acc53aefa017465956"
+        },
+        {
+          "path": "supabase/migrations/20261202232200_invoice_outstanding_reader_and_one_tap_mark_paid.sql",
+          "sha256": "5555f068230aae692b79e94a6aab291e28ce5a6823a6f6dd5ad2c366d3de3d3c"
+        },
+        {
+          "path": "supabase/migrations/20261203005106_union_balance_board_and_paid_history.sql",
+          "sha256": "989479e9640e2b45f81b26667e2223b3764585276cf17167637b9668a27a43c7"
+        },
+        {
+          "path": "supabase/migrations/20261203005628_agent_weekly_statement_ledger.sql",
+          "sha256": "a26f5f1396d024232294f8251612d22338fe09703df390bf3a9f1a7c69d20eef"
+        },
+        {
+          "path": "supabase/migrations/20261203005629_agent_weekly_statement_card_and_monday_delivery.sql",
+          "sha256": "07efa037f254cbb86b9b259af7aa01517d4806d263c4b5988a3a7a9da1d0dd3b"
+        },
+        {
+          "path": "supabase/migrations/20261203010000_unpaid_invoice_reminders_tables.sql",
+          "sha256": "1e5ceada783cce3ae522d9a00b4d4a01bd1a6e68fc4cc772f0b401f013d6cd48"
+        },
+        {
+          "path": "supabase/migrations/20261203010100_unpaid_invoice_reminders.sql",
+          "sha256": "f23035099d730f23f0349d66903a291358ada727f2d5f5a1562e105d51cd906b"
+        },
+        {
+          "path": "supabase/migrations/20261203011652_digest_rakeback_and_invoices_week_label_books_as_of.sql",
+          "sha256": "efe260715bbe71f7adff4134538e83fc469fdff165dcaac250d01f3770e8fd11"
+        },
+        {
+          "path": "supabase/migrations/20261203013843_agent_weekly_statement_ledger_grants.sql",
+          "sha256": "afc66e1121a6b2b2e52dd065d63dc97a97e3215c58c0e26b219971515331ad83"
+        },
+        {
+          "path": "supabase/migrations/20261203024000_training_wave9_hardening_rpc_realtime_indexes.sql",
+          "sha256": "2ef9e92eeb9c17e3a2e1418e167396ce182b372beb64dc9d46b66820ec3f7b63"
+        },
+        {
+          "path": "supabase/migrations/20261203024716_digest_rakeback_invoices_split_by_side.sql",
+          "sha256": "3b9236ff675015bb29c7c84796217eb5917ab67e270118f9338f87824a9cbba8"
+        },
+        {
+          "path": "supabase/migrations/20261203041039_trivia_second_daily_start_flagged.sql",
+          "sha256": "9947d5dc37025e8edf773485fdefd97fbfc322c7ea7ed2e21accd411d9f6658d"
+        },
+        {
+          "path": "supabase/migrations/20261203070000_growth_reddit_welcome_and_arena_referral.sql",
+          "sha256": "b377a029f8763135acdfce1738d7c3bf2f548e8bf9291113a209b3ecd689fd2d"
+        },
+        {
+          "path": "supabase/migrations/20261203083000_weekly_hand_breakdown_email.sql",
+          "sha256": "e0cf3890e0325260075f3dea88de59edf9aa1fcb0968044bf1a23d00afb1ed89"
+        },
+        {
+          "path": "supabase/migrations/20261203162500_messenger_payment_requires_receiving_side.sql",
+          "sha256": "1663639c458b10cf96b84c3a47d54113aa15cb753650225c7572fca2211489a3"
         },
         {
           "path": "supabase/migrations/ZZZZ_snapshot_home_games_schema.sql",

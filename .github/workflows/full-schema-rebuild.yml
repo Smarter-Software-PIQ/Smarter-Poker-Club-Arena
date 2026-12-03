@@ -29,14 +29,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Smarter-Poker/Smarter-Poker-World-Hub
-          ref: 3d9f880d53f23a9a2a3634cf76c1b134cddbd596
+          ref: f9a8fd5f75694a28ed85bbe704a12abfdec27669
           path: shared-hub-source
           sparse-checkout: supabase/migrations
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: Smarter-Software-PIQ/Smarter-Poker-Club-Arena
-          ref: 60c5d39b7d8b282460a359f20754cf8345a663c5
+          ref: 9d15966fd1fa33ac659c46992bffc83c18b17b71
           path: audited-arena-source
           sparse-checkout: supabase/migrations
           persist-credentials: false

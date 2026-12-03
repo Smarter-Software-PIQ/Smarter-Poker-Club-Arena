@@ -8,7 +8,7 @@ def main():
  inventory=json.loads((BASE/'source-history.json').read_text())['repositories']
  if any(inventory[repo]['revision']!=manifest['sourceRevision'+repo.capitalize()] for repo in ('arena','hub')):
   raise ValueError('Baseline and inventory source cutoffs differ')
- if manifest.get('auditedSourceRevision')!='60c5d39b7d8b282460a359f20754cf8345a663c5' or manifest.get('sourceRevisionArena')!=manifest['auditedSourceRevision'] or manifest.get('laterMigrationsExcluded') is not True:raise ValueError('Fixed audit cutoff differs')
+ if manifest.get('auditedSourceRevision')!='9d15966fd1fa33ac659c46992bffc83c18b17b71' or manifest.get('sourceRevisionArena')!=manifest['auditedSourceRevision'] or manifest.get('laterMigrationsExcluded') is not True:raise ValueError('Fixed audit cutoff differs')
  source=(BASE/manifest['schemaFile']).read_bytes()
  if len(source)!=manifest['bytes'] or hashlib.sha256(source).hexdigest()!=manifest['schemaSHA256']:raise ValueError('Native baseline bytes differ from provenance')
  for name,expected in [('pokeriq-catalog-reference.json',manifest['catalogSHA256']),('source-history.json',manifest['sourceHistorySHA256']),('pokeriq-platform-contract.json',manifest['platformContractSHA256']),('pokeriq-extension-runtime.json',manifest['extensionRuntimeSHA256']),('pokeriq-role-contract.json',manifest['roleContractSHA256']),('historical-ledger-reconciliation.json',manifest['historicalLedgerReconciliationSHA256']),('forward-schema.json',manifest['forwardSchemaSHA256'])]:

@@ -1,5 +1,5 @@
 """Restore independently captured metadata only inside the owned empty cluster."""
-import copy,json,re
+import copy,hashlib,json,re
 
 def q(value):return '"'+value.replace('"','""')+'"'
 def lit(value):return "'"+value.replace("'","''")+"'"
@@ -93,23 +93,57 @@ def restore_inherited_primary_keys(sql,reference,actual):
    changed+=1
  return changed
 
+# Exact definitions and readiness from the independently captured native catalog.
+INVALID_INDEX_CONTRACTS = {
+ ('chip_transactions', 'idx_chip_tx_bbj_promo_sweep_amount'): ('d529e8fba2f6cd2c01af7359d65ad8117f1df9e708eff45bcc7947eead466a57', True),
+ ('hand_atomic_commits', 'ca_club_bbj_only_commit_receipt_span'): ('24b9bc7aad36a5e9365540714ebcc4d9cb4b714003c6375ac8dace1ea3c27630', False),
+ ('hand_atomic_commits', 'ca_club_bbj_only_commit_span'): ('4e1a3803f10c4af4834b3806f88eb227ef6141672c4a43a49db77b55e1021a62', False),
+ ('hand_atomic_commits', 'ca_club_bbj_only_commit_span_nov9'): ('5eebfb66037ff542a58b3f84ad275594b64ddd9078df32e86886fe0accefb3f4', False),
+ ('hand_atomic_commits', 'ca_club_bbj_only_receipt_budget_span'): ('ce1d27762286e9d9669cec6ea48e27dd02a7e0cd26e1bdef9d7bf54e274670fa', True),
+}
+
 def restore_omitted_invalid_index(sql,reference,actual):
- # Native pg_dump deliberately omits invalid indexes. Preserve this one
- # captured planner-denied, write-maintained index only in the owned cluster.
- name='idx_chip_tx_bbj_promo_sweep_amount';table='chip_transactions'
- definition="CREATE INDEX idx_chip_tx_bbj_promo_sweep_amount ON public.chip_transactions USING btree (transaction_type) INCLUDE (amount) WHERE (transaction_type = 'bbj_promo_sweep'::text)"
- relation=next(r for r in reference['relations'] if r['schema']=='public' and r['name']==table)
- indexes=[i for i in relation['indexes'] if i['name']==name]
- if len(indexes)!=1:raise ValueError('Captured invalid index contract is absent or ambiguous')
- expected=dict(name=name,definition=definition,valid=False,ready=True,clustered=False,replica_identity=False,options=[],tablespace=None)
- if indexes[0]!=expected or relation['owner']!='postgres' or relation['kind']!='r':raise ValueError('Unreviewed invalid index source descriptor')
- target=next(r for r in actual['relations'] if r['schema']=='public' and r['name']==table)
- existing=[i for i in target['indexes'] or [] if i['name']==name]
+ # Native pg_dump omits invalid indexes. Reconstruct only reviewed nonunique
+ # indexes in the owned cluster, including their captured readiness flags.
+ count=0
+ targets={(relation['schema'],relation['name']):relation for relation in actual['relations']}
+ for relation in reference['relations']:
+  for index in relation['indexes'] or []:
+   if index['valid']:continue
+   table,name=relation['name'],index['name']
+   contract=INVALID_INDEX_CONTRACTS.get((table,name))
+   if (relation['schema']!='public' or relation['owner']!='postgres' or relation['kind']!='r'
+       or contract!=(hashlib.sha256(index['definition'].encode()).hexdigest(),index['ready'])):
+    raise ValueError('Unreviewed invalid index source descriptor: '+name)
+   target=targets.get(('public',table))
+   if not target or target['owner']!='postgres' or target['kind']!='r':
+    raise ValueError('Invalid index target table differs: '+table)
+   count+=restore_reviewed_invalid_index(sql,table,index,target)
+ return count
+
+def restore_reviewed_invalid_index(sql,table,expected,target):
+ name=expected['name']
+ definition=expected['definition']
+ existing=[index for index in target['indexes'] or [] if index['name']==name]
  if existing:
   if existing!=[expected]:raise ValueError('Existing invalid index descriptor differs')
   return 0
- if target['owner']!='postgres' or target['kind']!='r':raise ValueError('Invalid index target table differs')
- if sql("SELECT to_regclass('public."+name+"') IS NULL;",phase='invalid-index-absence')!='t':raise ValueError('Invalid index name is already occupied')
+ index_identity=lit('public.'+name)
+ table_identity=lit('public.'+table)+'::regclass'
+ if sql('SELECT to_regclass('+index_identity+') IS NULL;',phase='invalid-index-absence')!='t':
+  raise ValueError('Invalid index name is already occupied')
  descriptor="jsonb_build_object('name',ic.relname,'definition',pg_get_indexdef(i.indexrelid),'valid',i.indisvalid,'ready',i.indisready,'clustered',i.indisclustered,'replica_identity',i.indisreplident,'options',ARRAY(SELECT x FROM unnest(ic.reloptions) x ORDER BY x),'tablespace',CASE WHEN ic.reltablespace=0 THEN NULL ELSE (SELECT spcname FROM pg_tablespace WHERE oid=ic.reltablespace) END)"
- sql("BEGIN;SET LOCAL ROLE postgres;"+definition+";RESET ROLE;DO $index_restore$ DECLARE v_oid oid;v_rows int;v_descriptor jsonb;BEGIN v_oid:='public."+name+"'::regclass;SELECT "+descriptor+" INTO v_descriptor FROM pg_index i JOIN pg_class ic ON ic.oid=i.indexrelid WHERE i.indexrelid=v_oid AND i.indrelid='public.chip_transactions'::regclass AND ic.relowner='postgres'::regrole;IF v_descriptor IS DISTINCT FROM "+lit(json.dumps(dict(expected,valid=True)))+"::jsonb OR EXISTS(SELECT FROM pg_constraint WHERE conindid=v_oid) THEN RAISE EXCEPTION 'invalid_index_restore_descriptor_changed';END IF;UPDATE pg_catalog.pg_index SET indisvalid=false WHERE indexrelid=v_oid AND indrelid='public.chip_transactions'::regclass AND indisvalid AND indisready AND indislive AND NOT(indisunique OR indisprimary OR indisexclusion);GET DIAGNOSTICS v_rows=ROW_COUNT;IF v_rows<>1 THEN RAISE EXCEPTION 'invalid_index_restore_state_changed';END IF;END $index_restore$;COMMIT;",phase='invalid-index-exact-restore',index=name)
+ freshly_created=lit(json.dumps(dict(expected,valid=True,ready=True)))+'::jsonb'
+ ready='true' if expected['ready'] else 'false'
+ sql("BEGIN;SET LOCAL ROLE postgres;"+definition+";RESET ROLE;"
+     "DO $index_restore$ DECLARE v_oid oid;v_rows int;v_descriptor jsonb;BEGIN "
+     "v_oid:="+index_identity+"::regclass;SELECT "+descriptor+" INTO v_descriptor "
+     "FROM pg_index i JOIN pg_class ic ON ic.oid=i.indexrelid "
+     "WHERE i.indexrelid=v_oid AND i.indrelid="+table_identity+" AND ic.relowner='postgres'::regrole;"
+     "IF v_descriptor IS DISTINCT FROM "+freshly_created+" OR EXISTS(SELECT FROM pg_constraint WHERE conindid=v_oid) "
+     "THEN RAISE EXCEPTION 'invalid_index_restore_descriptor_changed';END IF;"
+     "UPDATE pg_catalog.pg_index SET indisvalid=false,indisready="+ready+" WHERE indexrelid=v_oid AND indrelid="
+     +table_identity+" AND indisvalid AND indisready AND indislive AND NOT(indisunique OR indisprimary OR indisexclusion);"
+     "GET DIAGNOSTICS v_rows=ROW_COUNT;IF v_rows<>1 THEN RAISE EXCEPTION 'invalid_index_restore_state_changed';"
+     "END IF;END $index_restore$;COMMIT;",phase='invalid-index-exact-restore',index=name)
  return 1
