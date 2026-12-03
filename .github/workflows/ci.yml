@@ -1169,6 +1169,28 @@ jobs:
             exit 1
           fi
 
+      # A MERGED MIGRATION NEVER LOCKS A LIVE TABLE DURING PLAY (2026-12-03).
+      #
+      # 2026-12-02 22:40 UTC a DROP/CREATE TRIGGER on
+      # smarter_private.hand_submission_dispositions held ACCESS EXCLUSIVE for
+      # 38 s and froze three events. The database refuses that from a manual
+      # session, but the applier may run DDL, so the same file merged would
+      # install during play. DDL rule 10: a writer-blocking lock on a live
+      # schema or hot table waits for the daily window. Exit 2 is could-not-tell
+      # and fails the step like a refusal.
+      - name: Supabase Invariants - No Live Table Lock During Play
+        run: |
+          set -o pipefail
+          echo "## Live Table Lock Check" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          if node scripts/ci/check-migration-live-table-locks.mjs ${CA_GATE_BASE:+"$CA_GATE_BASE"} 2>&1 | tee /tmp/livetablelocks.log; then
+            echo "OK - no new migration takes a writer-blocking lock on a live table during play." >> $GITHUB_STEP_SUMMARY
+          else
+            echo "A migration would lock a live table during play, or the check could not tell." >> $GITHUB_STEP_SUMMARY
+            echo "Declare -- @install-window: daily-maintenance or move the statement. See the log." >> $GITHUB_STEP_SUMMARY
+            exit 1
+          fi
+
       # A LEASE HOLDER DOES NOT STARVE ITS OWN HEARTBEAT (2026-09-12).
       #
       # heartbeat_table_leases_v4 renews with FOR NO KEY UPDATE ... SKIP LOCKED

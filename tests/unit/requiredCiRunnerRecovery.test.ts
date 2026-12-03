@@ -831,7 +831,10 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
     const fingerprint = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
-    const CREDENTIAL_GATE_FINGERPRINT = 'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+    const CREDENTIAL_GATE_FINGERPRINT =
+      'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+    const LIVE_TABLE_LOCK_STEP_FINGERPRINT =
+      '6041ea0b5c1f98bd7e47e0c37bd5914f45a682ec7e63a4b35d99a98b150db69b';
     const normalized = structuredClone(ci);
     {
       // Added 2026-12-02 (public repository, credential exposure): one fast
@@ -851,9 +854,26 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       expect(typecheck.steps[carrier].env).toEqual({
         CREDENTIAL_RESULT: '${{ needs.credential_gate.result }}',
       });
-      expect(typecheck.steps[carrier].run).toContain('if [ "$CREDENTIAL_RESULT" != "success" ]; then');
+      expect(typecheck.steps[carrier].run).toContain(
+        'if [ "$CREDENTIAL_RESULT" != "success" ]; then'
+      );
       expect(typecheck.steps[carrier].run).toContain('exit 1');
       typecheck.steps.splice(carrier, 1);
+    }
+    {
+      // Added 2026-12-03 (77e3, DDL rule 10): typecheck_compile refuses a new
+      // migration that takes a writer-blocking lock on a live table during
+      // play. Pin that exact step and its place after No Unqualified Writes,
+      // then normalize it away so every prior pin below stays as reviewed.
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const at = steps.findIndex(
+        (step: { name?: string }) =>
+          step.name === 'Supabase Invariants - No Live Table Lock During Play'
+      );
+      expect(at).toBeGreaterThan(0);
+      expect(steps[at - 1].name).toBe('Supabase Invariants \u2014 No Unqualified Writes');
+      expect(fingerprint(steps[at])).toBe(LIVE_TABLE_LOCK_STEP_FINGERPRINT);
+      steps.splice(at, 1);
     }
     {
       // Moved 2026-11-11 (merge queue, review finding 3): typecheck_compile passes
