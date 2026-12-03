@@ -537,7 +537,10 @@ export default function PlayerNotesPanel({
     setTransfer('export');
     try {
       const file = await buildNotesExport(requestedUserId);
-      downloadNotesFile(file);
+      if (!downloadNotesFile(file)) {
+        toast.error('Your Notes Could Not Be Exported. Please Try Again.');
+        return;
+      }
       toast.success(
         `${file.notes.length.toLocaleString()} ${file.notes.length === 1 ? 'Note' : 'Notes'} Exported`
       );

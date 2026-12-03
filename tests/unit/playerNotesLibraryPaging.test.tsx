@@ -19,7 +19,7 @@ vi.mock('../../src/lib/supabase', async () => {
 });
 const mocks = vi.hoisted(() => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
-  download: vi.fn(),
+  download: vi.fn((..._args: unknown[]) => true),
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: { id: ME } }) }));
 vi.mock('../../src/hooks/useStaggerAnimation', () => ({
@@ -350,6 +350,31 @@ describe('export and import at the foot of the library', () => {
     expect(file.format).toBe('smarter-poker-player-notes');
     expect(file.notes).toHaveLength(137);
     expect(mocks.toast.success).toHaveBeenCalledWith('137 Notes Exported');
+  });
+
+  it('a file that could not be handed over says so, and never claims an export', async () => {
+    seed(3);
+    mocks.download.mockReturnValueOnce(false);
+    render(<PlayerNotesPanel onClose={() => {}} />);
+    await screen.findByText('Showing 3 Of 3');
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        'Your Notes Could Not Be Exported. Please Try Again.'
+      )
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalled();
+  });
+
+  it('the file goes through the one door for files, so the native app gets its share sheet', async () => {
+    const { readFileSync } = await import('node:fs');
+    const source = readFileSync(
+      `${process.cwd()}/src/services/notes/playerNotesTransfer.ts`,
+      'utf8'
+    );
+    expect(source).toContain("import { downloadBlob } from '../../utils/downloadCsv';");
+    expect(source).toContain('return downloadBlob(name, blob);');
+    expect(source).not.toMatch(/\.download\s*=/);
   });
 
   it('Export is not offered to a player with no notes; Import is', async () => {

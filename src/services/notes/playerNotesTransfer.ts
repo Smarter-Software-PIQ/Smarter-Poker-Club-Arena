@@ -35,6 +35,7 @@
  */
 
 import { supabase } from '../../lib/supabase';
+import { downloadBlob } from '../../utils/downloadCsv';
 import { reportError } from '../../utils/errorReporter';
 import { NOTE_COLORS, NOTE_TEXT_MAX, PLAYER_TAGS, playerNotesService } from '../PlayerNotesService';
 import { readNameIndex } from './playerNotesLibrary';
@@ -112,19 +113,15 @@ export function notesExportFileName(now: Date = new Date()): string {
   return `${NOTES_FILE_FORMAT}-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.json`;
 }
 
-/** Hands the file to the browser's own download. */
-export function downloadNotesFile(file: NotesFile, name: string = notesExportFileName()): void {
+/**
+ * Hands the file to the player through the app's one door for files
+ * (utils/downloadCsv): a download on the web, the share sheet inside the
+ * native app, where a download attribute does nothing. False when the file
+ * could not be handed over.
+ */
+export function downloadNotesFile(file: NotesFile, name: string = notesExportFileName()): boolean {
   const blob = new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  // After the click has been handled, so the download has its bytes.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  return downloadBlob(name, blob);
 }
 
 export type RowRefusal =
