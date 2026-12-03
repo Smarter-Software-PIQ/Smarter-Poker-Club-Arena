@@ -23,3 +23,7 @@ Bars written and hashed before the build (`l14-bombpot/BARS.md`, sha256 b412832a
 | S1 sizes                                                                  | pot raise (72 bb) or the stack/cap (90 bb), all legal                                |
 
 The cost law, the flag-off check and the law tests are in the pull request. Nothing was re-tuned after the grade.
+
+## Replay
+
+- Replay: NOT RUN (the repository's audited-decision sets carry no bomb-pot decision: the hand audit grades none (audit.mjs skips bomb pots), so off against on is uninformative there; the held-out realised replay of 2,502 real bomb-pot nodes is above and in plo-lead7-01TLQer8/l14-bombpot)
