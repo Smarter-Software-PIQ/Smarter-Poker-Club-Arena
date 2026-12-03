@@ -654,7 +654,7 @@ export function omahaFlopEvCounts(
     0,
     0,
   ];
-  let runTriples = new Int32Array(0);
+  let runTriples: Int32Array = new Int32Array(0);
   const scoreOf = (p: number): number => {
     showdowns++;
     if (keyed[p] === 0) {
