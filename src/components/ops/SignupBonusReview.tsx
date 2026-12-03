@@ -1,5 +1,8 @@
 import { useState } from 'react';
 import { supabase } from '../../lib/supabase';
+// The review row is styled by the Bankroll Challenge page sheet; importing it
+// here makes that a contract rather than chunk luck (classNamesResolve law).
+import '../../pages/BankrollChallengePage.css';
 import {
   SIGNUP_BONUS_EXISTING_REASON,
   SIGNUP_BONUS_REVIEW_ANSWER,
