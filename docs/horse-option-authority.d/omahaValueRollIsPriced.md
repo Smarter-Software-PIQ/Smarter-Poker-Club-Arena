@@ -48,4 +48,4 @@ Authority Replay rows (O), copied unedited from `l13-randval/aud/rows.txt`:
 
 ## Root cause
 
-`docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, P20.
+`docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, P21.
