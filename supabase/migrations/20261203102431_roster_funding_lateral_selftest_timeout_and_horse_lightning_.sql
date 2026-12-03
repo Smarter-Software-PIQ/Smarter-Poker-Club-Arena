@@ -276,7 +276,8 @@ BEGIN
      WHERE NOT EXISTS (
        SELECT 1 FROM public.financial_alerts
         WHERE source = 'fn_bbj_contributions_total_verify'
-          AND resolved IS NOT TRUE);
+          AND resolved IS NOT TRUE
+          AND context->>'metric_key' = v_key);
   END IF;
 
   RETURN jsonb_build_object('metric_key', v_key, 'as_of', v_target,
