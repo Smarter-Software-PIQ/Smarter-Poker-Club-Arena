@@ -27,7 +27,6 @@ const TournamentAutoSeat = lazyWithRetry(
 );
 import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
-import { askSignupBonusOnce } from './lib/signupBonusAsk';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
 import { OfflineQueueService } from './services/OfflineQueueService';
@@ -475,9 +474,14 @@ function FullApp() {
   // ── Signup bonus: a recent player who qualified while the door could not
   // pay is asked again when Club Arena opens (src/lib/signupBonusAsk.ts).
   useEffect(() => {
-    void askSignupBonusOnce();
+    const ask = () => {
+      void import('./lib/signupBonusAsk')
+        .then((m) => m.askSignupBonusOnce())
+        .catch((err) => console.warn('[App] signup bonus ask failed to load', err));
+    };
+    ask();
     const { data } = supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN') void askSignupBonusOnce();
+      if (event === 'SIGNED_IN') ask();
     });
     return () => data.subscription.unsubscribe();
   }, []);

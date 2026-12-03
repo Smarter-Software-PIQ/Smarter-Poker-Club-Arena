@@ -205,7 +205,7 @@ describe('the 25 to 1K bankroll challenge', () => {
     const ask = readFileSync(resolve(ROOT, 'src/lib/signupBonusAsk.ts'), 'utf8');
     expect(ask).toContain("supabase.rpc('fn_bankroll_challenge_my_status')");
     const app = readFileSync(resolve(ROOT, 'src/App.tsx'), 'utf8');
-    expect(app).toContain('void askSignupBonusOnce();');
+    expect(app).toContain("import('./lib/signupBonusAsk')");
   });
 
   it('ends on any diamonds the player did not earn', () => {
