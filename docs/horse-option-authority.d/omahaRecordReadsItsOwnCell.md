@@ -1,0 +1,52 @@
+# omahaRecordReadsItsOwnCell: Authority For The Live Switch
+
+**Evidence NOT MET for PLO4; Evidence NOT MET for PLO5 (2026-12-03).** **State: OFF** (registered by migration 20261203074200, no switch row). Graded once on bars written before the grade. G1 (every change is fold to call or call to fold) FAILS: 1 of the 137 changed decisions is a raise that becomes a call. The option moves the record read inside the flop pressure cap region, and `omahaFlopRaiseIsPriced` (ON) reads that region. Every other bar written passes: G2 real added calls +57.13 +/- 37.48 bb (n 31), G3 real removed calls -8.83 +/- 43.54 bb (n 26), and G4 and G5 show no people-bettor cell crossing 2 SE in either direction. The harness cards, mirrors and the audited replay were not run. Game scope: none published.
+
+Built 2026-12-03 by PLO-OWNER lead-13 worker KEYTYPE (session 01TLQer8rXJAzZpxbzcp9oxk; lane record `plo-lead7-01TLQer8/l13-keytype/BUILD.md`), on the lead ruling that a record compared with a reference in another band system, line family, field, game, pot type or hidden counting is a math error by construction. It ships as its own graded option and never inside the refactor. Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, and scopable per game.
+
+## The Defect It Answers
+
+The shared record key (`HorseRecordKey.ts`, "The Record Key Class Of Bug" in `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`) lists 14 comparison classes in which a price reads a bettor's own record against a people share of another key:
+
+- L1: learner size bands (0.505 / 0.805) against the price's bands (0.4 / 0.7 / 1.1).
+- L2: a shown-only record against a hidden-counted turn line cell.
+- L4: a line-blind or barrel record against another line's cell.
+- L5: a field-pooled record against a heads-up or multiway cell.
+- L7: a per-game record against a game-pooled cell.
+- L8: a pot-blind record against a pot-type split cell.
+- L3 is a line choice, not a key difference: the reader takes the barrel cell for any wager on the street before, while the learner files only his first bet there.
+
+## What It Does
+
+PLO4 and PLO5 cash (tables and Lightning, one board, high only, no bomb pot). Wherever a price reads the bettor's own record (the people-measured turn and river price, the flop-line turn price, the multiway river price, the flop pressure cap and flop raise, the re-raised flop fold, the measured range), the reader asks `omahaOwnRecordOf(user, key, true)`. The record then carries people's share in its OWN cell: the learner's population row of the same game, street, line, size band and hidden counting, covering every person but him, measured by the same writer. The one ratio (`omahaPeoplePriorRecordRatio`), the river frequency and line priors, the flop cap region and the measured range read that share instead of the price's cell.
+
+- With fewer than 12 people's shown bets in the cell, the record is not compared at all.
+- The turn line price reads a hidden-counted record where its cell counts hidden bets (L2).
+- The barrel cell is chosen by the learner's own rule, `omahaBetReadIsLaterBarrel` (L3).
+- Expected value is still computed per hand and the price decides. The option acts in both directions.
+- No clamp, no size rule, no identity input and no unshown card. Receipt: `omaha_record_own_cell_read`.
+
+## What Was Measured
+
+Memory-on real-node replay (`server/scripts/horse-memory-replay.ts`), 6,033 Horse decisions facing a wager in people-present PLO hands, 2026-11-24 06Z to 12-01. Production switch rows of 2026-12-01 (76 ON), seeds 1, 7 and 42, opponent history and the production bet-read learner on. Changed: 137 (2.3%), of which fold to call 80, call to fold 56 and raise to call 1. "Realised" counts only nodes where the Horse really took the action, from that action on, on public results.
+
+| Bar                                                             | Result                                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| G0 flag-off 0 in 28,000                                         | PASS: 0 differences in 28,000 (full set, 5f6cf2c4 against a33ce617)             |
+| G1 direction fold to call or call to fold only                  | FAIL (1 raise to call, flop, hand ce047ad9 ord 13: the flop raise price called) |
+| G2 real added calls not below 0 by 2 SE                         | PASS +57.13 +/- 37.48 (n 31)                                                    |
+| G3 real removed calls not above 0 by 2 SE                       | PASS -8.83 +/- 43.54 (n 26)                                                     |
+| G4 no people cell moves from within 2 SE of break-even to below | PASS                                                                            |
+| G5 no people cell moves from within 2 SE of break-even to above | PASS                                                                            |
+| G6 the record key census with the option on is like with like   | PASS (law)                                                                      |
+| G7 cost bounded                                                 | PASS (law, ratio under 3)                                                       |
+
+Largest cell moves: PLO5 heads-up river under 0.4 pot fold went from 0.357 to 0.196 against a 0.218 break-even (z +2.2 to -0.4). PLO5 heads-up turn 0.7 to 1.1 went from 0.576 to 0.554 against 0.476 (z +5.1 to +3.9). PLO5 heads-up river 0.4 to 0.7 went from 0.526 to 0.611 against 0.337 (z +3.7 to +5.5): the option folds more there.
+
+## Guards
+
+`server/src/engine/anOmahaRecordReadsItsOwnCell.law.test.ts` covers four points. On real decisions it changes at least one decision through the engine decide, carrying its receipt. Every change is fold to call or call to fold. Off never fires the receipt. With the option on, every record comparison of the census agrees on every dimension. Replacing the gate with false fails two of its tests. `server/src/engine/anOmahaRecordOwnCellIsFast.law.test.ts` is the cost law. `aRecordReaderKeyHasAWriter.law.test.ts` keeps listing the mismatch classes while the option is off.
+
+## What Is Not Done
+
+There is no per-hand receipt (`HorseHandOptionReceipts`): the option acts inside the prices, so a before/after change site needs the served verdict computed as well. The harness value-only and people cards, the mirrors and the audited replay were not run by this worker.
