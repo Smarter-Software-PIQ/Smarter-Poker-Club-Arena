@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../components/ops/ArenaOps';
 import { exactChips } from '../utils/format';
+import { sumChips } from '../utils/cashierAmount';
 import {
   BANKROLL_CHALLENGE,
   BANKROLL_CHALLENGE_ENDED_REASON,
@@ -312,7 +313,10 @@ export default function BankrollChallengePage() {
                 id: 'paid-chips',
                 label: 'Chips Paid',
                 value: exactChips(
-                  board.totals.signup_bonus_chips_paid + board.totals.challenge_bonus_chips_paid
+                  sumChips([
+                    board.totals.signup_bonus_chips_paid,
+                    board.totals.challenge_bonus_chips_paid,
+                  ])
                 ),
                 sub: `Signup ${exactChips(board.totals.signup_bonus_chips_paid)}, Challenge ${exactChips(board.totals.challenge_bonus_chips_paid)}`,
               },
