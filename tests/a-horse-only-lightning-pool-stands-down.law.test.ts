@@ -122,8 +122,13 @@ describe('a horse-only Lightning pool stands down to must-move', () => {
     ]) {
       expect(MIGRATION).toContain(`-- @probe-for: public.${fn}\nDO $probe$`);
     }
-    expect(read('.github/workflows/ci.yml')).toContain(
-      'python3 -B scripts/ci/test-a-horse-only-lightning-pool-stands-down-postgres.py'
+    // Chained from the cash floor proof, which test-hourly-cash-caps-postgres.py
+    // (CI server shard 2) runs.
+    expect(read('scripts/ci/test-hourly-cash-caps-postgres.py')).toContain(
+      'scripts/ci/test-cash-floor-round2-postinstall-hardening-postgres.py'
+    );
+    expect(read('scripts/ci/test-cash-floor-round2-postinstall-hardening-postgres.py')).toContain(
+      "'scripts/ci/test-a-horse-only-lightning-pool-stands-down-postgres.py'"
     );
   });
 });
