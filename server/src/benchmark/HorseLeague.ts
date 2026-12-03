@@ -5678,6 +5678,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: true },
     b: {},
   },
+  // 2026-12-03 lead-14 (default OFF): the heads-up NLH cash turn/river call or fold facing his first bet or his raise
+  // priced both ways; a switches it on, b is today's brain. Graded by the lane's own probes, mirrors and replay.
+  {
+    name: 'nlh_holdem_facing_wager_is_priced_both_ways',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemFacingWagerIsPricedBothWays: true },
+    b: {},
+  },
   // 2026-11-27 lead-9 (default OFF): the NLH cash heads-up turn bluff priced on people's turn fold; a switches it
   // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
   {

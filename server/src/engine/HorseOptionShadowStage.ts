@@ -501,6 +501,9 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_cash', 'nlh_lightning'],
     ['turn', 'river']
   ),
+  // lead-14 2026-12-03 (lane NLH2SIDE): a heads-up NLH cash turn/river call or fold facing his first bet or his raise
+  // priced both ways on his own record, people's cell and equilibrium
+  holdemFacingWagerIsPricedBothWays: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn', 'river']),
 });
 
 /**

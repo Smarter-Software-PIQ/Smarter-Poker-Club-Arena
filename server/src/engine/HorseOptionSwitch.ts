@@ -376,6 +376,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-28 PLO-OWNER lead-10 (lane nlt): a fold facing the first bet of a heads-up NLH cash turn after a checked
   // flop priced with the river played to a plan, and the plan's river calls made (ship dark)
   'holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced',
+  // 2026-12-03 PLO-OWNER lead-14 (lane NLH2SIDE): a heads-up NLH cash turn/river call or fold facing his first bet or
+  // his raise priced both ways on his own record (long layer), people's cell and equilibrium (ship dark)
+  'holdemFacingWagerIsPricedBothWays',
   // 2026-11-27 PLO-OWNER lead-9: the NLH cash heads-up turn bluff after a checked-through flop priced on people's
   // turn fold by size and his own turn record by size; blockers or the range advantage required (ship dark)
   'holdemTurnBluffIsPricedOnPeople',
@@ -1288,6 +1291,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "NLH cash (table and Lightning), heads-up, flop checked through, facing the turn's first bet and that bettor's river bet after the call",
     "a fold becomes a call when it beats the fold with the river played to a plan on his own stabs and river bets, then people's; the plan's river calls are made",
+  ],
+  holdemFacingWagerIsPricedBothWays: [
+    HOLDEM,
+    "NLH cash (table and Lightning), heads-up, turn and river, facing the street's first bet or a raise of the Horse's own wager, the decision a fold or a call",
+    "the call is priced on his own record of that wager, then people's, then equilibrium: call when it clears its error, fold when it is below zero by more than its error; never a raise",
   ],
   holdemTurnBluffIsPricedOnPeople: [
     HOLDEM,
