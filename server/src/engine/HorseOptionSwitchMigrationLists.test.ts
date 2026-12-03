@@ -24,6 +24,7 @@ import {
   OPTION_SWITCH_SHADOW_NAMES,
 } from './HorseOptionSwitch.js';
 import {
+  OPTION_SWITCH_APPROVED_UNLOCKS,
   OPTION_SWITCH_LAST_LIST_MIGRATION,
   OPTION_SWITCH_LIST_MARKER,
   OPTION_SWITCH_LIST_MIGRATION_COUNT,
@@ -103,8 +104,16 @@ describe('a Horse option registers itself in the database whitelist', () => {
       DISK.find((f) => f.name === OPTION_SWITCH_LAST_LIST_MIGRATION)!.text
     );
     expect([...lists.style].sort()).toEqual([...STYLE_SWITCH_OPTIONS].sort());
+    // (an option removed by an approved un-lock and removal, OPTION_SWITCH_APPROVED_UNLOCKS, has no row any more)
+    const removed = new Set(
+      OPTION_SWITCH_APPROVED_UNLOCKS.filter((e) => e.includes(':unregister:')).map(
+        (e) => e.split(':')[2]!
+      )
+    );
     for (const name of lists.offOnly)
-      expect(disk().get(name), name).toEqual({ kind: 'plain', lockedBy: [SEED], shadow: 'none' });
+      if (removed.has(name)) expect(disk().has(name), name).toBe(false);
+      else
+        expect(disk().get(name), name).toEqual({ kind: 'plain', lockedBy: [SEED], shadow: 'none' });
     // and every other plain option at the shadow level its frozen lists give it (every shadow option takes on_shadow)
     expect(lists.shadow.length).toBeGreaterThan(0);
     expect(lists.onShadow.length).toBeGreaterThan(lists.shadow.length);
@@ -278,7 +287,11 @@ describe('a Horse option registers itself in the database whitelist', () => {
           `SELECT public.fn_ca_horse_option_unregister('${HELD}', '${B}');\nCOMMIT;\n`,
       },
     ]);
-    expect(explicit.explicit).toEqual([`${B}:unlock:${HELD}`, `${B}:unregister:${HELD}`]);
+    // (the disk's own approved calls, OPTION_SWITCH_APPROVED_UNLOCKS, come first; this file's are its own)
+    expect(explicit.explicit.filter((e) => e.startsWith(`${B}:`))).toEqual([
+      `${B}:unlock:${HELD}`,
+      `${B}:unregister:${HELD}`,
+    ]);
     expect(optionSwitchWhitelistDrift(explicit.whitelist)).toContain(
       `not registered in the database: ${HELD}`
     );
@@ -439,7 +452,9 @@ describe('a Horse option registers itself in the database whitelist', () => {
       `SELECT public.fn_ca_horse_option_allow_shadow('${NONE}', 'on_shadow', '${B}');\nCOMMIT;\n`;
     expect(optionSwitchRegisterMigrationRefusal({ name: `${B}.sql`, text })).toBeNull();
     const widened = optionSwitchWhitelistFromMigrations([...DISK, { name: `${B}.sql`, text }]);
-    expect(widened.explicit).toEqual([`${B}:allow_shadow:${NONE}`]);
+    expect(widened.explicit.filter((e) => e.startsWith(`${B}:`))).toEqual([
+      `${B}:allow_shadow:${NONE}`,
+    ]);
     expect(optionSwitchWhitelistDrift(widened.whitelist)).toContain(
       `wider shadow level in the database than in the registry: ${NONE} (on_shadow -> none)`
     );

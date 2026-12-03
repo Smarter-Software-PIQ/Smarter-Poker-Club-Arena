@@ -6,6 +6,8 @@
 import { describe, it, expect } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { seedFastRandom } from './HorseEval.js';
+import { drainFires } from './BrainTelemetry.js';
+import { OPTION_SWITCH_REGISTRY } from './HorseOptionSwitch.js';
 import type { Card, SeatPlayer, ActionRecord } from '../types.js';
 
 const c = (rank: string, suit: string): Card => ({ rank, suit }) as Card;
@@ -81,8 +83,8 @@ describe('V17 positional pressure', () => {
 });
 
 describe('V17 river delayed probe (retired)', () => {
-  function riverStabFreq(v17RiverProbe: boolean | undefined, trials = 500): number {
-    let bets = 0;
+  function riverProbeFires(trials = 500): number {
+    let fires = 0;
     for (let s = 1; s <= trials; s++) {
       seedFastRandom(s * 5081);
       // T9: river equity ~0.2 — inside the probe's [0.15, 0.5) eligibility
@@ -123,25 +125,25 @@ describe('V17 river delayed probe (retired)', () => {
       // checked-through river with no showdown value; this measures the opt-in
       // V17 probe against the brain it was built on, so it is ablated here
       // (HorseRiverBluffRange.law.test.ts pins the baseline).
-      const dec = HorseLogic.decide(
+      drainFires();
+      HorseLogic.decide(
         hero,
         gs,
         'balanced',
         {},
-        { mind: false, v17RiverProbe, riverBluffBaseline: false }
+        { mind: false, telemetry: true, riverBluffBaseline: false }
       );
-      if (dec.action === 'bet') bets++;
+      if (drainFires().some((f) => f.feature === 'v17_river_probe')) fires++;
     }
-    return bets / trials;
+    return fires;
   }
 
   // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R2): the probe decided 0 production actions
-  // in 14 days (v17_river_probe = 0, Nov 19 - Dec 2) and its code is removed. The option stays registered off-only
-  // and reads nothing: on, off and unset play the same river. Fails if the probe comes back.
-  it('is retired: the option on plays exactly like off and unset on the capped checked-through river', () => {
-    const off = riverStabFreq(false);
-    expect(riverStabFreq(true)).toBe(off);
-    expect(riverStabFreq(undefined)).toBe(off);
+  // in 14 days (v17_river_probe = 0, Nov 19 - Dec 2); its code and its option are removed. On the capped
+  // checked-through river it used to probe, nothing fires it and no switch option names it. Fails if it comes back.
+  it('is retired: the capped checked-through river never fires the probe, and no switch option names it', () => {
+    expect(riverProbeFires()).toBe(0);
+    expect(OPTION_SWITCH_REGISTRY.some((e) => e.name === 'v17RiverProbe')).toBe(false);
   });
 });
 

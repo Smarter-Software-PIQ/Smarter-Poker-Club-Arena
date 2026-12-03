@@ -106,7 +106,12 @@ export const OPTION_SWITCH_REGISTER_COMMAND =
  * removing an option or letting an option take shadow / on_shadow is never a side effect of registering something
  * else: it is its own call, in its own migration, and listed here by hand.
  */
-export const OPTION_SWITCH_APPROVED_UNLOCKS: readonly string[] = [];
+export const OPTION_SWITCH_APPROVED_UNLOCKS: readonly string[] = [
+  // 2026-12-03 PLO-OWNER lead-13 worker RETIRE (RETIRE-LIST R2, lead approval): the V17 river probe and its option are
+  // retired (0 production decisions in 14 days); its seed off-only hold is lifted by name and the option removed.
+  '20261203062245_horse_option_retire_v17_river_probe:unlock:v17RiverProbe',
+  '20261203062245_horse_option_retire_v17_river_probe:unregister:v17RiverProbe',
+];
 
 /**
  * FROZEN HISTORICAL CHAIN CONSTANTS (2026-11-20, #11553; reconciled with whitelist-as-rows 2026-11-22).

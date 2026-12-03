@@ -957,7 +957,6 @@ describe('the owner order of 2026-11-14 22:01: every ledger option has an on/off
     for (const name of [
       'commitUnderPot',
       'v16Hu',
-      'v17RiverProbe',
       'v23ShortDeck',
       'v32FacingDefense',
       'v33DepthCeiling',

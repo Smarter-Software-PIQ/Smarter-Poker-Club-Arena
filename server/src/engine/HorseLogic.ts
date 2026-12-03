@@ -3419,16 +3419,6 @@ export interface HorseDecideOpts {
    *  (`HorsePlayersBehindBluffPriced.pricePlayersBehindBluff`). Draws no random number. OFF, river,
    *  Omaha, Short Deck, Fixed Limit, pot-limit, pineapple, multi-board and bomb pots: byte-identical. */
   v17PosIsPriced?: boolean;
-  /** ENABLE the V17 river delayed probe: when the turn checked through, the
-   *  capped field gets attacked on the river too, at a lower frequency than
-   *  the turn probe. DEFAULT OFF since 2026-10-16: v17_river_probe resolved
-   *  NEGATIVE in the league pooled over the audit's 7-day window
-   *  (-0.11 +/- 0.04 bb/100, 8 runs) and over the 14 runs since 2026-10-03
-   *  (-0.10 +/- 0.05); over all 32 runs since 2026-09-15 it is
-   *  -0.02 +/- 0.03, i.e. it never earned a positive result either. League
-   *  arm A of v17_river_probe turns it on. RETIRED 2026-12-03: the probe's code is removed (0 production
-   *  decisions in 14 days); the option stays registered off-only and reads nothing. */
-  v17RiverProbe?: boolean;
   /** disable the V17 call-side blocker read: holding the missed front-door
    *  draw yourself removes bluff combos from a big river bettor's range —
    *  fold more (default: enabled) */
@@ -27699,8 +27689,9 @@ export class HorseLogic {
     // and a probe/delayed c-bet prints. Turn only (river probes are thinner).
     const prevChecked =
       useHR && street === 'turn' && HorseMind.streetCheckedThrough(gs.actionHistory, 'flop');
-    // V17 river delayed probe: RETIRED 2026-12-03 (RETIRE-LIST R2). It was opt-in (v17RiverProbe, off-only since
-    // 2026-10-16, measured harm) and decided 0 production actions in 14 days; its read and its roll are removed.
+    // V17 river delayed probe: RETIRED 2026-12-03 (RETIRE-LIST R2). It was opt-in (the option v17RiverProbe,
+    // off-only since 2026-10-16, measured harm) and decided 0 production actions in 14 days; its read, its roll and
+    // the option are removed (migration unregisters the option).
 
     // ═══ V15 OMAHA NUT DISCIPLINE (Dan 2026-08-26) ═══
     // "I watched a horse call off 800 chips with a 9-high flush in PLO6 —
