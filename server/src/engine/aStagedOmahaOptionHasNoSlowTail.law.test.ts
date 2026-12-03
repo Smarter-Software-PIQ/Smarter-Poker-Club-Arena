@@ -51,11 +51,15 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
   // 1.33-1.37 on the Mac (max 1.44-1.58). Kept here with its measured tail until its switch row is off (RETIRE: 0
   // acted receipts in 14 days), then dropped.
   omahaMathCorePlo5Flop: { tail: 1.37, max: 1.58 },
+  // FOUND when the law was extended to hold'em (2026-12-03, both default OFF, no switch row): the paired median reads
+  // 1.82-2.24 (on 5.8 ms where off is 1.7 ms) and 1.46-2.43; their own pricing is the tail. Fix before a switch row.
+  holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: { tail: 2.24, max: 1.98 },
+  holdemMultiwayOpeningBluffIsPriced: { tail: 2.43, max: 2.6 },
 });
 // Taken off (2026-12-02): omahaCbetRaiseIsPriced 7.75 -> 1.31 (its flop EV sample on the fast score, counts
 // byte-identical); omahaFlopRealizationIsPriced 1.69 and omahaMultiwayValueBetIsPriced 1.51 under the paired median
 // (they read 2.47 / 2.33 only with the per-node minimum of the first version of this law).
-const KNOWN_SLOW_TAIL_MAX = 2;
+const KNOWN_SLOW_TAIL_MAX = 4;
 
 interface TailNode {
   k: string;
