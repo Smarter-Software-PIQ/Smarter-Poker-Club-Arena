@@ -196,24 +196,38 @@ describe('the post-it marks a noted opponent', () => {
        in its payload (it would overwrite the editor's work with what the menu
        happened to hold), must never leave a blank row behind, and must tell
        the seat marker only once the database has answered. */
+    /* 2026-12-03, ONE WRITER: the rules are unchanged and now live in the
+       notes service's colour-only write; the menu's file calls it and keeps
+       the report (the menu itself may not report). */
     const quickTag = read('src/services/playerNoteQuickTag.ts');
     expect(quickTag).toContain(
+      'return await playerNotesService.setNoteColor(userId, targetUserId, colorLabel);'
+    );
+    expect(quickTag).not.toContain("from('player_notes')");
+    expect(quickTag).toContain(
+      "reportError(error, `playerNoteQuickTag.${playerNoteFailureStage(error) ?? 'write'}`);"
+    );
+    const colourWrite = service.slice(
+      service.indexOf('async setNoteColor('),
+      service.indexOf('async appendNoteLine(')
+    );
+    expect(colourWrite).toContain(
       '.update({ color_label: colorLabel, updated_at: new Date().toISOString() })'
     );
-    // A failed read still throws (never "no note yet"); since round two it
-    // is reported first, because the menu that calls this may not report.
-    expect(quickTag).toMatch(
-      /if \(readError\) \{\s*reportError\(readError, 'playerNoteQuickTag\.read'\);\s*throw readError;\s*\}/
+    // A failed read still throws (never "no note yet").
+    expect(colourWrite).toContain('const existing = await this.readRow(userId, targetId);');
+    expect(service).toContain("if (error) failAt('read', error);");
+    expect(colourWrite).toContain(
+      "if (colorLabel === 'none' && existing.text.trim() === '' && existing.tags.length === 0) {"
     );
-    expect(quickTag).toContain(
-      "if (colorLabel === 'none' && text.trim() === '' && tags.length === 0) {"
-    );
-    expect(quickTag).toContain('await playerNotesService.deleteNote(userId, targetUserId);');
+    expect(colourWrite).toContain('return this.removeRow(userId, targetId);');
+    // Announced only through the step that runs after the database answered.
     expect(
-      quickTag.match(
-        /if \(error\) \{\s*reportError\(error, 'playerNoteQuickTag\.(?:insert|update)'\);\s*throw error;\s*\}\s*playerNotesService\.clearCache\(\);\s*playerNotesService\.notifyChanged\(\{ userId, targetUserId, hasNote: true, colorLabel \}\);/g
+      colourWrite.match(
+        /if \(error\) failAt\('(?:insert|update)', error\);\s*return this\.confirmed\(/g
       )?.length
     ).toBe(2);
+    expect(colourWrite).not.toContain('notifyChanged');
     const picker = read('src/components/table/ThrowableSelector.tsx');
     expect(picker).toContain('aria-label={`Tag This Player ${color.name}`}');
     expect(picker).toContain('aria-label="Clear This Player\'s Color Tag"');
@@ -306,9 +320,14 @@ describe('the post-it marks a noted opponent', () => {
     expect(service).toContain(
       'this.notifyChanged({ userId, targetUserId: targetId, hasNote: false });'
     );
-    expect(panel.match(/playerNotesService\.notifyChanged\(/g)?.length ?? 0).toBeGreaterThanOrEqual(
-      2
+    /* 2026-12-03, ONE WRITER: the editor and the library write through the
+       service and never write the table or announce a change themselves. */
+    expect(panel).not.toContain('playerNotesService.notifyChanged(');
+    expect(panel).not.toMatch(/\.(?:upsert|insert|update|delete)\(/);
+    expect(panel).toContain('await playerNotesService.saveNote(requestedUserId, targetUserId, {');
+    expect(panel).toContain('await playerNotesService.clearNote(requestedUserId, targetUserId);');
+    expect(panel).toContain(
+      'await playerNotesService.deleteNote(requestedUserId, removed.targetUserId);'
     );
-    expect(panel).toContain('await playerNotesService.deleteNote(requestedUserId, targetUserId);');
   });
 });
