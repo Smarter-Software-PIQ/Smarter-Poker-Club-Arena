@@ -133,7 +133,7 @@ async function openLobby(page: Page) {
   if (await greeting.isVisible())
     await prepareCashLobbyActions(page, { retainInvitationHandler: false });
   await expect(greeting).toHaveCount(0);
-  const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+  const allGames = page.getByRole('tab', { name: 'All Games', exact: true });
   if (await allGames.count()) await allGames.click();
   const rows = page.locator(LIGHTNING_ROWS);
   await expect(rows.first(), 'the member lobby lists a Lightning game').toBeVisible({

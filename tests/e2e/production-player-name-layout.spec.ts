@@ -141,7 +141,7 @@ test('live spectator player names stay complete on one line inside their plates'
   });
   await settleDiamondSpinsOffer(page, offer);
   await openLobbyGameSection(page, 'ALL');
-  await page.getByRole('tab', { name: 'ALL', exact: true }).click();
+  await page.getByRole('tab', { name: 'All Games', exact: true }).click();
   const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
   await expect(cards.first()).toBeVisible();
   const ids = (await cards.evaluateAll((rows) => rows.map((row) => row.getAttribute('data-id'))))

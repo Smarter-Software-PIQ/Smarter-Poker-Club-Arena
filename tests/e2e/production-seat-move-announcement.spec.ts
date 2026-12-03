@@ -263,7 +263,7 @@ test('the published table explains controlled seat moves without moving a player
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+    const allGames = page.getByRole('tab', { name: 'All Games', exact: true });
     await allGames.click();
     await expect(allGames).toHaveAttribute('aria-selected', 'true');
     const allStatuses = page

@@ -245,14 +245,12 @@ for (const [orientation, viewport] of ORIENTATIONS) {
           })
         ).toBeVisible();
         await expect(page.getByTestId('lobby-game-row')).toHaveCount(0);
-        await expect(page.getByRole('tab', { name: 'ALL', exact: true })).toHaveCount(0);
-        test
-          .info()
-          .annotations.push({
-            type: 'arena-authority',
-            description:
-              'Server returned null; retired or absent arena renders the closed route without playable games.',
-          });
+        await expect(page.getByRole('tab', { name: 'All Games', exact: true })).toHaveCount(0);
+        test.info().annotations.push({
+          type: 'arena-authority',
+          description:
+            'Server returned null; retired or absent arena renders the closed route without playable games.',
+        });
         return;
       }
       expect(seats.error, 'own seat state could not be verified').toBeNull();
@@ -261,7 +259,7 @@ for (const [orientation, viewport] of ORIENTATIONS) {
       // This case certifies both cash and tournament doors. The account's saved
       // MTT tab legitimately hides cash, so choose the complete board explicitly.
       await openLobbyGameSection(page, 'ALL');
-      const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+      const allGames = page.getByRole('tab', { name: 'All Games', exact: true });
       await allGames.click();
       await expect(allGames).toHaveAttribute('aria-selected', 'true');
       const allStatuses = page

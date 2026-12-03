@@ -2,14 +2,18 @@ import { openLobbyGameSection } from './lobbyGameSections';
 import type { Page, Request, Response } from '@playwright/test';
 import { lobbySaveAccepted, preferenceCall, requestOwner } from './preferenceSaveProof';
 
+// The tabs as the lobby letters them (GAME_TYPE_TABS in ClubHomePage.tsx).
+// #12582 (2026-12-02) relabelled ALL, MTT'S, LIMIT, SPINS and SIT N GO'S;
+// every production spec that named a tab by its old lettering then failed.
 const TAB_KEYS: Record<string, string> = {
-  ALL: 'ALL',
-  "MTT'S": 'MTT',
+  'All Games': 'ALL',
+  MTTs: 'MTT',
   NLH: 'HOLDEM',
   PLO: 'OMAHA',
-  LIMIT: 'LIMIT',
-  SPINS: 'SPIN',
-  'HEADS UP': 'SNG',
+  Limit: 'LIMIT',
+  Spins: 'SPIN',
+  'Sit & Go': 'SNG',
+  Satellites: 'SATELLITE',
 };
 const SAVE_TIMEOUT_MS = 30_000;
 // Reads come from the account's row; every change goes through the owner-only

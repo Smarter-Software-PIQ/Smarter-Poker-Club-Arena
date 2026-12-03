@@ -127,7 +127,7 @@ test('both club views keep receiving rows and one survives the other unmounting'
     })
     .catch(() => null);
   await openLobby(page);
-  await page.getByRole('tab', { name: 'ALL', exact: true }).click();
+  await page.getByRole('tab', { name: 'All Games', exact: true }).click();
   const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);
   const shown = await cards
     .first()

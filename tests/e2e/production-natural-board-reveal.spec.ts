@@ -278,7 +278,7 @@ test('one natural cash hand owes the full turn and river reveal', async ({
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 20_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const all = page.getByRole('tab', { name: 'ALL', exact: true });
+    const all = page.getByRole('tab', { name: 'All Games', exact: true });
     await all.click();
     await expect(all).toHaveAttribute('aria-selected', 'true');
     const statuses = page

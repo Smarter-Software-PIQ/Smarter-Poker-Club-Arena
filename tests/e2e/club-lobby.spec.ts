@@ -52,7 +52,7 @@ async function lobbySettled(page: Page): Promise<void> {
 /** Cash-door cases must not inherit another case's durable MTT/PLO filter. */
 async function selectAllGames(page: Page): Promise<void> {
   await openLobbyGameSection(page, 'ALL');
-  const all = page.getByRole('tab', { name: 'ALL', exact: true });
+  const all = page.getByRole('tab', { name: 'All Games', exact: true });
   await all.click();
   await expect(all).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.club-home__games .lt-row[data-kind="cash"]').first()).toBeVisible({
@@ -237,7 +237,7 @@ test.describe('Club lobby', () => {
     // includes registering/late entries; use the actual MTT category instead
     // of silently skipping when that subset is temporarily empty.
     await openLobbyGameSection(page, 'MTT');
-    await page.getByRole('tab', { name: "MTT'S", exact: true }).click();
+    await page.getByRole('tab', { name: 'MTTs', exact: true }).click();
     await expect(page.locator('.club-home__games .lt-row[data-kind="mtt"]').first()).toBeVisible({
       timeout: 45_000,
     });
@@ -388,7 +388,7 @@ for (const width of [393, 1440]) {
     await expect(page).not.toHaveURL(/\/auth(?:\/|\?|$)/);
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const all = page.getByRole('tab', { name: 'ALL', exact: true });
+    const all = page.getByRole('tab', { name: 'All Games', exact: true });
     await expect(all).toBeVisible({ timeout: 45_000 });
     await settleDiamondSpinsOffer(page, offer);
     await all.click();
