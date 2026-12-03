@@ -66,7 +66,7 @@
 --     ca_settlements, ca_hand_player_idx, horse_adaptive_observation_journal,
 --     horse_adaptive_statistics, daily_challenge_progress_events (45 days,
 --     longer than the 35-day accepted event horizon), cash_cluster_events,
---     ca_hand_financial_facts, horse_dealt_hole_cards.
+--     ca_hand_financial_facts and the horse hole-card audit table.
 --
 -- HOW IT RUNS (same family as sp_prune_hand_history):
 --   * public.fn_ca_prune_hand_fact_projection_receipts(p_batch, p_dry_run):
