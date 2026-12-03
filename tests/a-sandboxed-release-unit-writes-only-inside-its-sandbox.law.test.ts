@@ -129,7 +129,7 @@ describe('a sandboxed release unit writes only inside its sandbox', () => {
       const provisioned = provisionedByIntakeInstaller();
       const refused = files.flatMap((f) =>
         refusedWrites(policy, writeTargets(read(`${S}${f}`)), provisioned).map(
-          (t) => `${f}: ${t.path}  <=  ${t.line.slice(0, 160)}`
+          (t) => `${f}: ${t.path}  <=  ${t.line}`
         )
       );
       expect(refused, `writes refused by ProtectSystem=${policy.protectSystem}`).toEqual([]);
