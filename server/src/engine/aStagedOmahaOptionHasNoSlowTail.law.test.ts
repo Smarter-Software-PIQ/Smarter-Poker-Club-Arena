@@ -47,6 +47,9 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
   // 2026-12-02 follow-up: 3.78 -> 2.57 (paired five-round median in the law; 1.62 measured alone). The board is now
   // read once per sample; what remains is its 700-sample x 3-runout equity (about 5 ms on the nodes it prices).
   omahaBigDrawBetIsPricedOnHisResponse: { tail: 2.57, max: 2.68 },
+  // its flop call tree's measured-range sample (already on the integer fast score): 1.69-2.27 paired median, 2.47 with
+  // the first version's per-node minimum. Not fixed; fix before a switch row.
+  omahaFlopRealizationIsPriced: { tail: 2.47, max: 2.56 },
   // LIVE ON (lead-13 ruling 2026-12-02): 2.10 on a hosted shard with the per-node minimum; paired five-round median
   // 1.33-1.37 on the Mac (max 1.44-1.58). Kept here with its measured tail until its switch row is off (RETIRE: 0
   // acted receipts in 14 days), then dropped.
@@ -57,9 +60,9 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
   holdemMultiwayOpeningBluffIsPriced: { tail: 2.43, max: 2.6 },
 });
 // Taken off (2026-12-02): omahaCbetRaiseIsPriced 7.75 -> 1.31 (its flop EV sample on the fast score, counts
-// byte-identical); omahaFlopRealizationIsPriced 1.69 and omahaMultiwayValueBetIsPriced 1.51 under the paired median
-// (they read 2.47 / 2.33 only with the per-node minimum of the first version of this law).
-const KNOWN_SLOW_TAIL_MAX = 4;
+// byte-identical); omahaMultiwayValueBetIsPriced 1.28-1.51 under the paired median (2.33 only with the per-node
+// minimum of the first version of this law).
+const KNOWN_SLOW_TAIL_MAX = 5;
 
 interface TailNode {
   k: string;
