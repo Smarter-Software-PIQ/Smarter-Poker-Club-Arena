@@ -35646,12 +35646,15 @@ export class HorseLogic {
               realizationFactor({ street: 'flop', inPosition: heroActsLast8 }),
               (d) => this.legalize(d, player, gs, vi),
               opts.mind !== false && mine8 <= 0
-                ? omahaBetReadOwnCellOf(
+                ? omahaOwnRecordOf(
                     opponents[0].user_id,
-                    String(gs.gameVariant ?? ''),
-                    'flop',
-                    his8 / Math.max((gs.pot ?? 0) - his8, 1e-9),
-                    false
+                    omahaOwnRecordKeyOf({
+                      game: String(gs.gameVariant ?? ''),
+                      street: 'flop',
+                      size: potFraction(his8 / Math.max((gs.pot ?? 0) - his8, 1e-9)),
+                      line: 'any',
+                      countsHidden: false,
+                    })
                   )
                 : null,
               { heroActsLast: heroActsLast8 }
