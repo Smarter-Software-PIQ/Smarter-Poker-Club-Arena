@@ -33,18 +33,18 @@ describe('aRecordKeyRefusesMixedUnits: a size in one unit is never read as anoth
     learnerBandOf(0.75);
     // @ts-expect-error a pot fraction is not chips
     potFractionOf(frac, pot);
-    // @ts-expect-error a size in big blinds cannot key a record
     omahaOwnRecordKeyOf({
       game: 'plo5',
       street: 'turn',
+      // @ts-expect-error a size in big blinds cannot key a record
       size: bb,
       line: 'any',
       countsHidden: false,
     });
-    // @ts-expect-error a bare number cannot key a record
     omahaOwnRecordKeyOf({
       game: 'plo5',
       street: 'turn',
+      // @ts-expect-error a bare number cannot key a record
       size: 0.75,
       line: 'any',
       countsHidden: false,
