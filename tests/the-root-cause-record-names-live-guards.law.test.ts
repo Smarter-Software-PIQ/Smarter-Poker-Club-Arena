@@ -52,6 +52,9 @@ const COVERED = [
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
+  // 2026-12-03 (#12507 merged beside #12579): the opponent-record long window section
+  'omahaOwnRecordReadsLongWindow',
+  'holdemOwnRecordReadsLongWindow',
 ];
 
 /** Where a bare test file name is looked up. */
