@@ -379,6 +379,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-27 PLO-OWNER lead-9: the NLH cash heads-up turn bluff after a checked-through flop priced on people's
   // turn fold by size and his own turn record by size; blockers or the range advantage required (ship dark)
   'holdemTurnBluffIsPricedOnPeople',
+  // 2026-12-03 PLO-OWNER lead-14 VALUE-RANDVAL: the NLH cash heads-up flop c-bet roll and pure-bluff roll priced on
+  // people's measured fold (ship dark)
+  'holdemBluffRollIsPricedOnPeople',
   'cashDefenceTrimColdCalls',
   // 2026-11-21: a process switch like fixedLimitBetsAreNeverProbes, read `=== true` (HorseMind.apply...Option)
   'styleShiftReleaseIsNoiseAware',
@@ -1293,6 +1296,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'NLH cash (table and Lightning), heads-up, turn after a checked-through flop, not facing a wager',
     "a check becomes a bluff only when it prices above the check on his turn record by size, then people's, with blockers or the range advantage",
+  ],
+  holdemBluffRollIsPricedOnPeople: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, not facing a wager, at the flop c-bet roll and the pure-bluff roll',
+    "no roll: the size whose lower-bound gain over the check on people's measured fold (his record scaling it) clears the fold's error is bet, else check",
   ],
   holdemCommittedNoPairIsPriced: [
     HOLDEM,

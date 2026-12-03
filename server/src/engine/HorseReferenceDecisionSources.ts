@@ -281,6 +281,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off people-measured Hold'em river fold (lead-8 2026-11-27, holdemRiverBluffIsPricedOnPeople): his fold to a heads-up NLH cash river first bet read size by size, his own lifetime river record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs",
     'src/engine/HorseHoldemPeopleRiverFoldTables.json':
       'the people-only river fold table behind HorseHoldemPeopleRiverFold.ts (answers by people only; scripts/ops/holdem-people-river-fold-fit.mjs)',
+    'src/engine/HorseHoldemBluffRollOnPeople.ts':
+      "the default-off hold'em bluff-roll price on people (PLO-OWNER lead-14 VALUE-RANDVAL 2026-12-03, holdemBluffRollIsPricedOnPeople): people's flop fold table read, the turn/river people fold modules, the lower-bound gain and its scope",
+    'src/engine/HorseHoldemPeopleFlopFoldTables.json':
+      "people's measured fold to a heads-up NLH cash flop first wager by preflop line and size (scripts/ops/holdem-people-flop-fold-fit.mjs), read by holdemBluffRollIsPricedOnPeople",
     'src/engine/HorseHoldemPeopleTurnFold.ts':
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
     'src/engine/HorseHoldemPeopleTurnFoldTables.json':

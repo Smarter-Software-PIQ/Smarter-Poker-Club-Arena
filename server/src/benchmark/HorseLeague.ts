@@ -5680,6 +5680,14 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   },
   // 2026-11-27 lead-9 (default OFF): the NLH cash heads-up turn bluff priced on people's turn fold; a switches it
   // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
+  // 2026-12-03 lead-14 VALUE-RANDVAL (default OFF): the NLH flop c-bet and pure-bluff rolls priced on people's fold; a switches it on, b is today's brain.
+  {
+    name: 'nlh_holdem_bluff_roll_is_priced_on_people',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemBluffRollIsPricedOnPeople: true },
+    b: {},
+  },
   {
     name: 'nlh_holdem_turn_bluff_is_priced_on_people',
     variant: 'nlh',
