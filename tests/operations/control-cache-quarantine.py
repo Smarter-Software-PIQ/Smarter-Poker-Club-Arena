@@ -35,7 +35,11 @@ def fixture_git(*args,input=None):
 subprocess.run(['git','init','--bare','--template=','-q',str(REPO)],env=CLEAN,check=True,timeout=10)
 objects=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','--path-format=absolute','--git-path','objects'],env=CLEAN,timeout=10).decode().strip()
 (REPO/'objects/info/alternates').write_text(objects+'\n')
-main=subprocess.check_output(['git','-C',str(ROOT),'rev-parse','origin/main'],env=CLEAN,timeout=10).strip()
+# Pin the fixture's real protected descendant so its private metadata pack
+# stays bounded as unrelated commits accrue. Verify that main still contains it.
+main=b'60c5d39b7d8b282460a359f20754cf8345a663c5'
+subprocess.run(['git','-C',str(ROOT),'merge-base','--is-ancestor',main.decode(),'origin/main'],
+               env=CLEAN,check=True,timeout=10)
 fixture_git('update-ref','refs/remotes/origin/main',main.decode())
 fixture_git('index-pack','--stdin',input=PACK)
 # Bound the real history once, while the private seed can still read the
