@@ -51,6 +51,13 @@ import { FLOP_RAISE_FIXTURE } from './HorseOmahaFlopRaisePriced.test-support.js'
 import { loadPeopleRaiseFoldNodes } from './HorseOmahaPeopleRaiseFold.test-support.js';
 import { loadBluffRollNodes } from './HorseOmahaBluffRollIsPriced.test-support.js';
 import { loadBarrelPlanRollNodes } from './HorseOmahaBarrelPlanRollIsPriced.test-support.js';
+import {
+  loadRaisedOwnBetNodes,
+  raisedOwnBetPacket,
+} from './HorseOmahaRaisedOwnBetRecord.test-support.js';
+import { FLOP_CAP_MODS } from './HorseOmahaFlopPressureCap.test-support.js';
+import { HUD_PACKET_VERSION, installDecisionHud } from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 
 afterEach(() => {
   drainFires();
@@ -64,6 +71,8 @@ interface Node {
   gs: HorseGameStateV2;
   opts?: Record<string, unknown>;
   plan?: boolean;
+  /** the decision HUD packet production attaches to this request (installed around the decide) */
+  hud?: unknown;
 }
 type Mods = Record<string, number>;
 const UNIT: Mods = { tightness: 1, aggression: 1, bluffFreq: 1, sizingMultiplier: 1 };
@@ -125,15 +134,20 @@ function decide(
   };
   let decision: HorseDecision;
   let rule: readonly DecisionRuleReceipt[] = [];
-  if (!listening) decision = run();
-  else if (!second) {
-    const r = withDecisionFireScope(run);
-    decision = r.value;
-    rule = r.ruleReceipts;
-  } else {
-    const r = withSecondLookFireCapture(run);
-    decision = r.value;
-    rule = r.ruleReceipts;
+  if (n.hud !== undefined) installDecisionHud(n.hud);
+  try {
+    if (!listening) decision = run();
+    else if (!second) {
+      const r = withDecisionFireScope(run);
+      decision = r.value;
+      rule = r.ruleReceipts;
+    } else {
+      const r = withSecondLookFireCapture(run);
+      decision = r.value;
+      rule = r.ruleReceipts;
+    }
+  } finally {
+    if (n.hud !== undefined) installDecisionHud(null);
   }
   return {
     // the whole decision, its wall-clock measurements (latencyMs, elapsedMs) and the think time aside
@@ -223,6 +237,22 @@ const LANES: readonly Lane[] = [
     mods: UNIT,
     base: () => ({ omahaNoDrawRaiseOutOfPosition: true }),
     kinds: decidedInPlace,
+  },
+  // lead-14 RECEIPTS 2026-12-03: #12514 (FACERAISE v2) merged ON-capable while this law was in review; the registry
+  // part below refused it, so its fold -> call names the hand at its source like the seven.
+  {
+    option: 'omahaRaisedOwnBetReadsRaiserRecord',
+    nodes: () =>
+      loadRaisedOwnBetNodes().map((n) => ({
+        k: n.k,
+        player: n.player,
+        gs: n.gs,
+        opts: n.opts,
+        hud: raisedOwnBetPacket(n, { v: HUD_PACKET_VERSION, pv: HUD_PROFILE_VERSION }),
+      })),
+    mods: FLOP_CAP_MODS,
+    base: (n) => ({ ...n.opts }),
+    kinds: callKind,
   },
 ];
 

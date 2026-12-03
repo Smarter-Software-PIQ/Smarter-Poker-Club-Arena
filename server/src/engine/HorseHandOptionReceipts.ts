@@ -67,6 +67,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_river_bluff_roll_priced_decided: 'omahaRiverBluffRollIsPriced',
   omaha_flop_turn_bluff_roll_priced_decided: 'omahaFlopTurnBluffRollIsPriced',
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
+  // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
+  omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -99,6 +101,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaRiverBluffRollIsPriced',
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
+  'omahaRaisedOwnBetReadsRaiserRecord',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
