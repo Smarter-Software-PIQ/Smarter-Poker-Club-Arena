@@ -52,10 +52,10 @@ const COVERED = [
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
-  'omahaThinValueBetIsPricedOnContinuingRange',
-  // the INFRA long-window section (#12507) merged with its heading but not in this list
+  // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
+  'omahaThinValueBetIsPricedOnContinuingRange',
 ];
 
 /** Where a bare test file name is looked up. */
