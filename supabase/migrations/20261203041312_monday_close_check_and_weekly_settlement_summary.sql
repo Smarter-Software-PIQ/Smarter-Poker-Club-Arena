@@ -102,13 +102,15 @@ CREATE FUNCTION smarter_private.weekly_close_check_payouts(p_union uuid, p_perio
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
 -- MONDAY CLOSE CHECK: PAYOUTS AGAINST THE BOOKS (owner, 2026-12-03). Reads the
--- books only; its one write is a transaction-local scratch table.
+-- books only and writes nothing: each scope's rows are read once into a jsonb
+-- set, and every finding is counted from that set.
 DECLARE
   c_tol constant numeric := 0.005;
   v_s timestamptz := public.fn_union_week_start(p_period_end - interval '1 hour');
   v_d date := (public.fn_union_week_start(p_period_end - interval '1 hour') AT TIME ZONE 'America/Los_Angeles')::date;
   r1 public.union_settlement_rounds%ROWTYPE; r2 public.union_settlement_rounds%ROWTYPE; r3 public.union_settlement_rounds%ROWTYPE;
   f jsonb := '[]'::jsonb; k jsonb := '{}'::jsonb; q record; v_n bigint; v_amt numeric; v_x jsonb; v_r2 jsonb;
+  v_p jsonb := '[]'::jsonb; v_a jsonb := '[]'::jsonb;
 BEGIN
   SELECT * INTO r1 FROM public.union_settlement_rounds WHERE union_id=p_union AND period_end=p_period_end AND round_no=1 ORDER BY executed_at DESC LIMIT 1;
   SELECT * INTO r2 FROM public.union_settlement_rounds WHERE union_id=p_union AND period_end=p_period_end AND round_no=2 ORDER BY executed_at DESC LIMIT 1;
@@ -118,10 +120,7 @@ BEGIN
   END IF;
 
   -- 3a. Players: every period owed rakeback was paid once, for exactly what it owed.
-  CREATE TEMP TABLE IF NOT EXISTS pg_temp.wcc_periods(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean,
-    payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) ON COMMIT DROP;
-  TRUNCATE pg_temp.wcc_periods;
-  INSERT INTO pg_temp.wcc_periods
+  SELECT COALESCE(jsonb_agg(to_jsonb(z)),'[]'::jsonb) INTO v_p FROM (
   WITH legs AS (
     SELECT l.metadata->>'payout_id' AS payout_id, count(*) AS n, COALESCE(sum(l.amount),0) AS amt
       FROM public.chip_ledger l
@@ -130,48 +129,48 @@ BEGIN
        AND l.created_at>=p_period_end AND l.created_at<p_period_end+interval '8 days'
        AND l.metadata ? 'payout_id'
      GROUP BY 1)
-  SELECT rp.id, rp.user_id, rp.club_id, COALESCE(rp.rakeback_amount,0), rp.status,
-         (rp.status='closed' AND rp.deferred_reason IS NOT NULL),
-         x.id, x.status, x.payout_amount, COALESCE(lg.n,0), COALESCE(lg.amt,0)
+  SELECT rp.id, rp.user_id, rp.club_id, COALESCE(rp.rakeback_amount,0) AS owed, rp.status,
+         (rp.status='closed' AND rp.deferred_reason IS NOT NULL) AS held,
+         x.id AS payout_id, x.status AS payout_status, x.payout_amount, COALESCE(lg.n,0) AS legs, COALESCE(lg.amt,0) AS leg_amount
     FROM public.rakeback_periods rp
     LEFT JOIN LATERAL (SELECT * FROM public.rakeback_period_payouts y WHERE y.rakeback_period_id=rp.id ORDER BY y.created_at DESC LIMIT 1) x ON true
     LEFT JOIN legs lg ON lg.payout_id=x.id::text
-   WHERE rp.period_start=v_d AND rp.club_id IN (SELECT uc.club_id FROM public.union_clubs uc WHERE uc.union_id=p_union);
+   WHERE rp.period_start=v_d AND rp.club_id IN (SELECT uc.club_id FROM public.union_clubs uc WHERE uc.union_id=p_union)) z;
 
   SELECT count(*) AS periods, count(*) FILTER (WHERE owed>c_tol) AS owed_n, COALESCE(sum(owed),0) AS owed, COALESCE(sum(leg_amount),0) AS paid,
          count(*) FILTER (WHERE held) AS held
-    INTO q FROM pg_temp.wcc_periods;
+    INTO q FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric);
   k := k || jsonb_build_object('player_periods',q.periods,'players_owed',q.owed_n,'player_rakeback_owed',q.owed,'player_rakeback_paid',q.paid,'player_periods_held',q.held);
 
-  SELECT count(*), COALESCE(sum(owed),0) INTO v_n, v_amt FROM pg_temp.wcc_periods
+  SELECT count(*), COALESCE(sum(owed),0) INTO v_n, v_amt FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric)
    WHERE owed>c_tol AND NOT held AND (status IS DISTINCT FROM 'paid' OR payout_id IS NULL OR payout_status IS DISTINCT FROM 'paid' OR legs=0);
   IF v_n>0 THEN
     SELECT jsonb_agg(jsonb_build_object('rakeback_period_id',id,'user_id',user_id,'club_id',club_id,'owed',owed)) INTO v_x
-      FROM (SELECT * FROM pg_temp.wcc_periods WHERE owed>c_tol AND NOT held AND (status IS DISTINCT FROM 'paid' OR payout_id IS NULL OR payout_status IS DISTINCT FROM 'paid' OR legs=0) LIMIT 20) z;
+      FROM (SELECT * FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE owed>c_tol AND NOT held AND (status IS DISTINCT FROM 'paid' OR payout_id IS NULL OR payout_status IS DISTINCT FROM 'paid' OR legs=0) LIMIT 20) z;
     f := f || jsonb_build_object('check','player_not_paid','scope','players','count',v_n,'amount',v_amt,'detail',v_x,
       'summary',format('%s player rakeback payment(s) owed %s were not paid.',v_n,smarter_private.weekly_close_figure(v_amt)));
   END IF;
 
-  SELECT count(*) INTO v_n FROM pg_temp.wcc_periods WHERE payout_id IS NOT NULL AND abs(COALESCE(payout_amount,0)-owed)>c_tol;
+  SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE payout_id IS NOT NULL AND abs(COALESCE(payout_amount,0)-owed)>c_tol;
   IF v_n>0 THEN
     SELECT jsonb_agg(jsonb_build_object('rakeback_period_id',id,'owed',owed,'payout_amount',payout_amount)) INTO v_x
-      FROM (SELECT * FROM pg_temp.wcc_periods WHERE payout_id IS NOT NULL AND abs(COALESCE(payout_amount,0)-owed)>c_tol LIMIT 20) z;
+      FROM (SELECT * FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE payout_id IS NOT NULL AND abs(COALESCE(payout_amount,0)-owed)>c_tol LIMIT 20) z;
     f := f || jsonb_build_object('check','player_payout_differs_from_owed','scope','players','count',v_n,'detail',v_x,
       'summary',format('%s player payout(s) differ from the rakeback the books say was owed.',v_n));
   END IF;
 
-  SELECT count(*) INTO v_n FROM pg_temp.wcc_periods WHERE legs>0 AND abs(leg_amount-COALESCE(payout_amount,0))>c_tol;
+  SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE legs>0 AND abs(leg_amount-COALESCE(payout_amount,0))>c_tol;
   IF v_n>0 THEN
     SELECT jsonb_agg(jsonb_build_object('rakeback_period_id',id,'payout_amount',payout_amount,'credited',leg_amount)) INTO v_x
-      FROM (SELECT * FROM pg_temp.wcc_periods WHERE legs>0 AND abs(leg_amount-COALESCE(payout_amount,0))>c_tol LIMIT 20) z;
+      FROM (SELECT * FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE legs>0 AND abs(leg_amount-COALESCE(payout_amount,0))>c_tol LIMIT 20) z;
     f := f || jsonb_build_object('check','player_credit_differs_from_payout','scope','players','count',v_n,'detail',v_x,
       'summary',format('%s player wallet credit(s) differ from the payout recorded for them.',v_n));
   END IF;
 
-  SELECT count(*) INTO v_n FROM pg_temp.wcc_periods WHERE legs>1;
+  SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE legs>1;
   IF v_n>0 THEN
     SELECT jsonb_agg(jsonb_build_object('rakeback_period_id',id,'user_id',user_id,'credits',legs,'credited',leg_amount)) INTO v_x
-      FROM (SELECT * FROM pg_temp.wcc_periods WHERE legs>1 LIMIT 20) z;
+      FROM (SELECT * FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE legs>1 LIMIT 20) z;
     f := f || jsonb_build_object('check','player_paid_twice','scope','players','count',v_n,'detail',v_x,
       'summary',format('%s player rakeback payment(s) were credited more than once.',v_n));
   END IF;
@@ -181,18 +180,18 @@ BEGIN
      AND l.club_id IN (SELECT uc.club_id FROM public.union_clubs uc WHERE uc.union_id=p_union)
      AND l.created_at>=p_period_end AND l.created_at<p_period_end+interval '8 days'
      AND l.metadata->>'period_end' IS NOT NULL AND (l.metadata->>'period_end')::timestamptz=p_period_end
-     AND NOT EXISTS (SELECT 1 FROM pg_temp.wcc_periods w WHERE w.payout_id::text=l.metadata->>'payout_id');
+     AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE w.payout_id::text=l.metadata->>'payout_id');
   IF v_n>0 THEN
     f := f || jsonb_build_object('check','player_credit_without_payout','scope','players','count',v_n,'amount',v_amt,
       'summary',format('%s player rakeback credit(s) totalling %s match no payout this week.',v_n,smarter_private.weekly_close_figure(v_amt)));
   END IF;
 
-  SELECT COALESCE(sum(leg_amount),0) INTO v_amt FROM pg_temp.wcc_periods;
+  SELECT COALESCE(sum(leg_amount),0) INTO v_amt FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric);
   IF abs(v_amt-r3.amount)>c_tol THEN
     f := f || jsonb_build_object('check','player_round_total','scope','players','count',1,'detail',jsonb_build_object('round',r3.amount,'credited',v_amt),
       'summary',format('Players were credited %s but the payout round recorded %s.',smarter_private.weekly_close_figure(v_amt),smarter_private.weekly_close_figure(r3.amount)));
   END IF;
-  SELECT count(*) INTO v_n FROM pg_temp.wcc_periods WHERE owed>c_tol;
+  SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_p) AS w(id uuid, user_id uuid, club_id uuid, owed numeric, status text, held boolean, payout_id uuid, payout_status text, payout_amount numeric, legs bigint, leg_amount numeric) WHERE owed>c_tol;
   IF r3.payees IS DISTINCT FROM v_n::int AND (r3.detail->>'periods') IS NOT NULL THEN
     f := f || jsonb_build_object('check','player_round_payees','scope','players','count',1,'detail',jsonb_build_object('round_payees',r3.payees,'owed_periods',v_n),
       'summary',format('The payout round paid %s player(s) but the books owed %s.',r3.payees,v_n));
@@ -205,9 +204,7 @@ BEGIN
       'summary','Players were paid but the agent commission round never ran.');
   ELSE
     v_r2 := COALESCE(r2.detail->'latest_attempt', r2.detail);
-    CREATE TEMP TABLE IF NOT EXISTS pg_temp.wcc_agents(club_id uuid, user_id uuid, is_owner boolean, settled numeric, own numeric, paid numeric, legs bigint) ON COMMIT DROP;
-    TRUNCATE pg_temp.wcc_agents;
-    INSERT INTO pg_temp.wcc_agents
+    SELECT COALESCE(jsonb_agg(to_jsonb(z)),'[]'::jsonb) INTO v_a FROM (
     WITH s AS (SELECT a.club_id, a.user_id, sum(a.amount) amt FROM public.agent_commission_settlements a
                 WHERE a.union_id=p_union AND a.period_end=p_period_end GROUP BY 1,2),
          l AS (SELECT c.club_id, c.to_entity_id user_id, sum((c.metadata->>'own_commission')::numeric) own, sum(c.amount) paid, count(*) n
@@ -218,24 +215,25 @@ BEGIN
                   AND c.metadata->>'accounting_scope_id'=p_union::text
                   AND c.metadata->>'period_end' IS NOT NULL AND (c.metadata->>'period_end')::timestamptz=p_period_end
                 GROUP BY 1,2)
-    SELECT COALESCE(s.club_id,l.club_id), COALESCE(s.user_id,l.user_id),
-           COALESCE(s.user_id,l.user_id)=cl.owner_id, COALESCE(s.amt,0), COALESCE(l.own,0), COALESCE(l.paid,0), COALESCE(l.n,0)
-      FROM s FULL JOIN l USING (club_id,user_id) LEFT JOIN public.clubs cl ON cl.id=COALESCE(s.club_id,l.club_id);
+    SELECT COALESCE(s.club_id,l.club_id) AS club_id, COALESCE(s.user_id,l.user_id) AS user_id,
+           COALESCE(s.user_id,l.user_id)=cl.owner_id AS is_owner, COALESCE(s.amt,0) AS settled, COALESCE(l.own,0) AS own,
+           COALESCE(l.paid,0) AS paid, COALESCE(l.n,0) AS legs
+      FROM s FULL JOIN l USING (club_id,user_id) LEFT JOIN public.clubs cl ON cl.id=COALESCE(s.club_id,l.club_id)) z;
 
     SELECT count(*) AS n, COALESCE(sum(settled),0) AS settled, COALESCE(sum(own),0) AS own, COALESCE(sum(paid),0) AS paid,
            COALESCE(sum(settled) FILTER (WHERE is_owner AND legs=0),0) AS kept
-      INTO q FROM pg_temp.wcc_agents;
+      INTO q FROM jsonb_to_recordset(v_a) AS w(club_id uuid, user_id uuid, is_owner boolean, settled numeric, own numeric, paid numeric, legs bigint);
     k := k || jsonb_build_object('agent_rows',q.n,'agent_commission_recorded',q.settled,'agent_commission_paid',q.own,
       'agent_wallet_credits',q.paid,'owner_commission_kept_in_club',q.kept,'agent_round_amount',r2.amount);
 
-    SELECT count(*) INTO v_n FROM pg_temp.wcc_agents WHERE NOT (is_owner AND legs=0) AND abs(settled-own)>c_tol;
+    SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_a) AS w(club_id uuid, user_id uuid, is_owner boolean, settled numeric, own numeric, paid numeric, legs bigint) WHERE NOT (is_owner AND legs=0) AND abs(settled-own)>c_tol;
     IF v_n>0 THEN
       SELECT jsonb_agg(jsonb_build_object('club_id',club_id,'user_id',user_id,'recorded',settled,'paid',own)) INTO v_x
-        FROM (SELECT * FROM pg_temp.wcc_agents WHERE NOT (is_owner AND legs=0) AND abs(settled-own)>c_tol LIMIT 20) z;
+        FROM (SELECT * FROM jsonb_to_recordset(v_a) AS w(club_id uuid, user_id uuid, is_owner boolean, settled numeric, own numeric, paid numeric, legs bigint) WHERE NOT (is_owner AND legs=0) AND abs(settled-own)>c_tol LIMIT 20) z;
       f := f || jsonb_build_object('check','agent_commission_differs','scope','agents','count',v_n,'detail',v_x,
         'summary',format('%s agent commission payment(s) differ from the commission recorded for them.',v_n));
     END IF;
-    SELECT count(*) INTO v_n FROM pg_temp.wcc_agents WHERE legs>1;
+    SELECT count(*) INTO v_n FROM jsonb_to_recordset(v_a) AS w(club_id uuid, user_id uuid, is_owner boolean, settled numeric, own numeric, paid numeric, legs bigint) WHERE legs>1;
     IF v_n>0 THEN
       f := f || jsonb_build_object('check','agent_paid_twice','scope','agents','count',v_n,
         'summary',format('%s agent(s) were credited commission more than once for the week.',v_n));
