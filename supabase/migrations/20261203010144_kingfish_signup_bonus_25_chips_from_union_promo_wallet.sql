@@ -303,9 +303,11 @@ DECLARE
   v_recent uuid;
   v_answer jsonb;
 BEGIN
-  -- An account that does not exist is refused by name.
+  -- An account that does not exist is refused by name. On a schema-only
+  -- rehearsal copy there is no KINGS CLUB row either, and that refusal comes first.
   v_answer := public.fn_ca_kingfish_signup_bonus(gen_random_uuid());
-  IF v_answer ->> 'status' IS DISTINCT FROM 'invalid_user' THEN
+  IF v_answer ->> 'status' NOT IN ('invalid_user', 'club_unavailable')
+     OR (v_answer ->> 'success')::boolean IS NOT FALSE THEN
     RAISE EXCEPTION 'kingfish signup bonus probe: unknown account answered %', v_answer;
   END IF;
   -- A KingFish signup from before the order is read and never paid.
