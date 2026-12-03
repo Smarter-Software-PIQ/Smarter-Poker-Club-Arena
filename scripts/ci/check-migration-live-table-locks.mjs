@@ -661,6 +661,33 @@ export function checkMigration(file, sql, options = {}) {
 }
 
 /**
+ * The .sql files under dir whose text contains needle, sorted. Reading all
+ * ~7,000 migrations from Node takes minutes on a loaded Mac, so ask git grep
+ * (tracked and untracked files) first; if git cannot answer, read every file.
+ */
+function filesNaming(needle, dir) {
+  try {
+    const out = execFileSync(
+      'git',
+      ['grep', '--untracked', '-l', '-F', needle, '--', `${dir}/*.sql`],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 16 * 1024 * 1024 }
+    );
+    return out
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.endsWith('.sql'))
+      .map((l) => l.slice(l.lastIndexOf('/') + 1))
+      .sort();
+  } catch (error) {
+    // git grep exits 1 with no output when nothing matches.
+    if (error.status === 1 && !String(error.stderr ?? '').trim()) return [];
+    return readdirSync(dir)
+      .filter((x) => x.endsWith('.sql'))
+      .sort();
+  }
+}
+
+/**
  * The rows the migrations on the tree put in smarter_private.<registry>
  * (ca_live_schemas or ca_live_tables): the first value of every row of every
  * INSERT INTO it, in file order. Returns { rows, problems }: a DELETE, UPDATE
@@ -671,9 +698,7 @@ export function liveRegistryRowsOnTree(registry, dir = MIGRATION_DIR) {
   const rows = new Set();
   const problems = [];
   const name = `smarter_private\\.${registry}\\b`;
-  for (const f of readdirSync(dir)
-    .filter((x) => x.endsWith('.sql'))
-    .sort()) {
+  for (const f of filesNaming(registry, dir)) {
     const sql = readFileSync(join(dir, f), 'utf8');
     if (!sql.includes(registry)) continue;
     const { masked } = maskExecuted(sql);
