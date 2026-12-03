@@ -297,6 +297,35 @@ BEGIN
 END;
 $function$;
 
+-- @probe-for: public.fn_ca_kingfish_signup_bonus
+DO $probe$
+DECLARE
+  v_recent uuid;
+  v_answer jsonb;
+BEGIN
+  -- An account that does not exist is refused by name.
+  v_answer := public.fn_ca_kingfish_signup_bonus(gen_random_uuid());
+  IF v_answer ->> 'status' IS DISTINCT FROM 'invalid_user' THEN
+    RAISE EXCEPTION 'kingfish signup bonus probe: unknown account answered %', v_answer;
+  END IF;
+  -- A KingFish signup from before the order is read and never paid.
+  SELECT p.id INTO v_recent
+    FROM public.profiles p
+    JOIN public.clubs c ON c.id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND c.owner_id = p.referred_by
+   WHERE p.created_at < '2026-12-03 00:55:00+00'
+   ORDER BY p.created_at DESC
+   LIMIT 1;
+  IF v_recent IS NOT NULL THEN
+    v_answer := public.fn_ca_kingfish_signup_bonus(v_recent);
+    IF v_answer ->> 'status' IS DISTINCT FROM 'signed_up_before_the_law' THEN
+      RAISE EXCEPTION 'kingfish signup bonus probe: earlier signup answered %', v_answer;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 REVOKE ALL ON FUNCTION public.fn_ca_kingfish_signup_bonus(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_kingfish_signup_bonus(uuid) TO service_role;
 
