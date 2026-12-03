@@ -62,6 +62,8 @@ import type { Card } from '../types.js';
 import {
   keyedRecord,
   noteRecordRead,
+  peopleKeyOfRecordKey,
+  withOwnReference,
   noteRecordWrite,
   recordCensusOn,
   recordKeyOf,
@@ -1234,7 +1236,9 @@ export function omahaOwnRecordKeyOf(p: {
  */
 export function omahaOwnRecordOf(
   userId: string | null | undefined,
-  key: RecordKey | null
+  key: RecordKey | null,
+  /** omahaRecordReadsItsOwnCell (default off): carry people's share in this record's own cell (ownReference) */
+  ownCell = false
 ): KeyedRecord<{ shown: number; value: number; window?: OpponentRecordWindow }> | null {
   if (!userId || !key || key.store !== 'omahaBetRead') return null;
   const line = key.line;
@@ -1243,7 +1247,7 @@ export function omahaOwnRecordOf(
   const me = rowGet(rowKey(userId, key.game));
   if (!me) return null;
   const c = familyOf(me, line)[key.street][key.band as OmahaBetReadBucket];
-  return keyedRecord(
+  const rec = keyedRecord(
     {
       shown: c.shown + (key.counts === 'shownAndHidden' ? c.hidden : 0),
       value: c.value,
@@ -1251,6 +1255,24 @@ export function omahaOwnRecordOf(
     },
     key
   );
+  if (!ownCell) return rec;
+  // omahaRecordReadsItsOwnCell: people's not-value share in THIS cell (the population row: every person but him, the
+  // same game, line, band and hidden counting); null below OMAHA_BET_READ_POP_MIN_SHOWN shown bets (then no record is
+  // compared at all: a record is never read against a reference of another cell)
+  const pop = rowGet(`*|${key.game}`);
+  const pc = pop ? familyOf(pop, line)[key.street][key.band as OmahaBetReadBucket] : cell0();
+  const inPop = inPopulation(rowKey(userId, key.game));
+  const hid = key.counts === 'shownAndHidden';
+  const sh = Math.max(
+    0,
+    pc.shown + (hid ? pc.hidden : 0) - (inPop ? c.shown + (hid ? c.hidden : 0) : 0)
+  );
+  const val = Math.max(0, Math.min(sh, pc.value - (inPop ? c.value : 0)));
+  const nt = sh >= OMAHA_BET_READ_POP_MIN_SHOWN ? 1 - val / sh : null;
+  return withOwnReference(rec, {
+    value: nt !== null && nt > 0 && nt < 1 ? nt : null,
+    key: peopleKeyOfRecordKey(key),
+  });
 }
 
 /**

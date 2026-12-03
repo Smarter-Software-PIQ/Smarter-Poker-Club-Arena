@@ -262,6 +262,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     // PAIR (lead-12 2026-12-01): it acts only inside #12116's price (heads-up) and B's (multiway)
     companions: Object.freeze(['omahaFacingBetPriorIsPeopleMeasured']),
   }),
+  omahaRecordReadsItsOwnCell: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   omahaTurnFacingBetPriorIsLineSplit: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
