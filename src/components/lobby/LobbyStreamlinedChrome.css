@@ -617,8 +617,18 @@
   cursor: pointer;
 }
 
+.club-home .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2) .lobby-sortline__prefix {
+  color: var(--sc-ink);
+}
+
 .club-home .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2) .lobby-sortline__value {
   color: var(--sc-blue);
+}
+
+.club-home .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2) .lobby-menu__item-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .club-home

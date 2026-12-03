@@ -33,3 +33,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.lobby-controls__favorites-star {
+  display: block;
+  flex: none;
+}
