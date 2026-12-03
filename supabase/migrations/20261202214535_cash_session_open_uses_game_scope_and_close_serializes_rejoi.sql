@@ -1,5 +1,5 @@
 -- @probe-for: public.fn_cash_session_open, public.fn_cash_session_close
--- @live-proof: (SELECT position('s.cluster_id = v_t.cluster_id' IN pg_get_functiondef('public.fn_cash_session_open(uuid,uuid,numeric)'::regprocedure))>0 AND position('pg_advisory_xact_lock' IN pg_get_functiondef('public.fn_cash_session_close(uuid,uuid,numeric,text)'::regprocedure))>0 AND position('v_prior_left_at' IN pg_get_functiondef('public.fn_cash_session_close(uuid,uuid,numeric,text)'::regprocedure))>0 AND NOT has_function_privilege('anon','public.fn_cash_session_open(uuid,uuid,numeric)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_cash_session_open(uuid,uuid,numeric)','EXECUTE') AND NOT has_function_privilege('anon','public.fn_cash_session_close(uuid,uuid,numeric,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_cash_session_close(uuid,uuid,numeric,text)','EXECUTE'))
+-- @live-proof: (SELECT position('s.cluster_id = v_t.cluster_id' IN pg_get_functiondef('public.fn_cash_session_open(uuid,uuid,numeric)'::regprocedure))>0 AND position('pg_advisory_xact_lock' IN pg_get_functiondef('public.fn_cash_session_close(uuid,uuid,numeric,text)'::regprocedure))>0 AND position('v_prior_left_at' IN pg_get_functiondef('public.fn_cash_session_close(uuid,uuid,numeric,text)'::regprocedure))>0 AND NOT has_function_privilege('anon','public.fn_cash_session_open(uuid,uuid,numeric)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_cash_session_open(uuid,uuid,numeric)','EXECUTE') AND NOT has_function_privilege('anon','public.fn_cash_session_close(uuid,uuid,numeric,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.fn_cash_session_close(uuid,uuid,numeric,text)','EXECUTE') AND position('v_bar_window constant integer := 3600000' IN pg_get_functiondef('public.fn_cash_session_close(uuid,uuid,numeric,text)'::regprocedure))>0)
 --
 -- Sibling hardening for cash sessions and rejoin floors:
 -- 1. fn_cash_session_open: match prior closed session start_basis by game scope
@@ -31,7 +31,7 @@ BEGIN
     IF v_open_md5 <> '0004520685a2659931fcac8e8c86bd87' THEN
       RAISE EXCEPTION 'cash_session_open_preimage_refused: %', v_open_md5;
     END IF;
-    IF v_close_md5 <> '745c2ab6bb017605bcbfbbe6c0025bdb' THEN
+    IF v_close_md5 <> 'eda7d2b00a6ef370a58077a9d492b61e' THEN
       RAISE EXCEPTION 'cash_session_close_preimage_refused: %', v_close_md5;
     END IF;
   END IF;
@@ -114,7 +114,7 @@ CREATE OR REPLACE FUNCTION public.fn_cash_session_close(p_user_id uuid, p_table_
  SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
-  v_t record; v_s public.cash_player_session%ROWTYPE; v_window integer := 7200000; v_exp timestamptz; v_c public.cash_rejoin_constraints%ROWTYPE; v_now timestamptz := clock_timestamp();
+  v_t record; v_s public.cash_player_session%ROWTYPE; v_window integer := 7200000; v_bar_window constant integer := 3600000; v_exp timestamptz; v_c public.cash_rejoin_constraints%ROWTYPE; v_now timestamptz := clock_timestamp();
   v_scope text; v_prior_left_at timestamptz; v_prior_floor numeric;
 BEGIN
   SELECT t.club_id, t.game_variant, t.small_blind, t.big_blind, t.tournament_id
@@ -136,10 +136,12 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('cash_rejoin:' || p_user_id::text || ':' || v_scope, 0));
   END IF;
 
-  -- BOOTED FOR LOW VPIP = BARRED FROM THIS GAME FOR THE WINDOW (Dan 2026-09-05).
+  -- BOOTED FOR LOW VPIP = BARRED FROM THIS GAME FOR ONE HOUR (Dan 2026-12-02;
+  -- two hours from 2026-09-05 until then). The no-rathole floor below keeps
+  -- its own two-hour v_window.
   IF p_reason = 'vpip_evicted' AND v_scope IS NOT NULL AND v_t.club_id IS NOT NULL
      AND v_t.game_variant IS NOT NULL AND v_t.small_blind IS NOT NULL AND v_t.big_blind IS NOT NULL THEN
-    v_exp := v_now + make_interval(secs => v_window / 1000.0);
+    v_exp := v_now + make_interval(secs => v_bar_window / 1000.0);
     SELECT * INTO v_c FROM public.cash_rejoin_constraints c
      WHERE c.player_id = p_user_id AND c.game_scope = v_scope AND c.expires_at > v_now
      ORDER BY c.expires_at DESC LIMIT 1

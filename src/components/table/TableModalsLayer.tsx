@@ -159,6 +159,13 @@ export interface TableModalsLayerProps {
   selectedPlayerForNotes: { id: string; name: string } | null;
   /** The viewer already holds a note on the tapped opponent (2026-11-04). */
   selectedPlayerHasNote?: boolean;
+  /**
+   * Anonymous table (2026-12-02): notes are keyed on the user id the engine
+   * keeps behind a scrubbed seat, so a note opened or offered from a seat
+   * would say who sits there. True hides the note door and gives the dialog
+   * no seat target (it can still open as the hero's own library).
+   */
+  seatNotesHidden?: boolean;
   onClosePlayerNotes: () => void;
   onOpenPlayerNotes: () => void;
 
@@ -338,6 +345,7 @@ export interface TableModalsLayerProps {
   accountBalance: number | null;
   onRetryAccountBalance?: () => void;
   cashoutMinBuyIn: number;
+  cashoutMinExpiresAt?: number | null;
   /** @deprecated unused by this layer — see the note on boardStage */
   buyInProcessingRef: React.MutableRefObject<boolean>;
   onCloseCashier: () => void;
@@ -590,6 +598,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     showPlayerNotes,
     selectedPlayerForNotes,
     selectedPlayerHasNote = false,
+    seatNotesHidden = false,
     onClosePlayerNotes,
     onOpenPlayerNotes,
     // Hand Replay
@@ -694,6 +703,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     accountBalance,
     onRetryAccountBalance,
     cashoutMinBuyIn,
+    cashoutMinExpiresAt,
     onCloseCashier,
     onAddChips,
     // Bust Rebuy
@@ -863,13 +873,16 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
   // catalog used by VIP and Table Studio.
   const [showDiamondTopUp, setShowDiamondTopUp] = React.useState(false);
 
+  // The one place a seat becomes a note target; null at an anonymous table.
+  const noteTarget = seatNotesHidden ? null : selectedPlayerForNotes;
+
   return (
     <>
       {/* Player Notes Modal */}
       {showPlayerNotes && (
         <PlayerNotesDialog
-          targetUserId={selectedPlayerForNotes?.id}
-          targetName={selectedPlayerForNotes?.name}
+          targetUserId={noteTarget?.id}
+          targetName={noteTarget?.name}
           onClose={onClosePlayerNotes}
         />
       )}
@@ -1165,7 +1178,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
             targetName={selectedPlayerForNotes?.name}
             targetUserId={selectedPlayerForNotes?.id}
             hasNote={selectedPlayerHasNote}
-            onOpenNotes={selectedPlayerForNotes ? onOpenPlayerNotes : undefined}
+            onOpenNotes={noteTarget ? onOpenPlayerNotes : undefined}
             onSelect={onThrowableSelect}
             onClose={onThrowableClose}
           />
@@ -1293,6 +1306,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
         onRetryBalance={onRetryAccountBalance}
         bigBlind={safeBB(blinds)}
         cashoutRestriction={cashoutMinBuyIn > 0 ? cashoutMinBuyIn : undefined}
+        cashoutRestrictionExpiresAt={cashoutMinBuyIn > 0 ? cashoutMinExpiresAt : null}
         diamondGamesClubId={diamondGamesClubId}
         onPlayDiamonds={onPlayDiamonds}
         countdown={buyInSecondsLeft ?? undefined}
