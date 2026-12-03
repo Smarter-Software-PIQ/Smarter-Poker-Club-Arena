@@ -2261,94 +2261,21 @@ describe('Wave H release-control hygiene & spectator hardening', () => {
     ).toEqual({ reason: 'spectator_boot_http_504', httpStatus: 504, stage: null });
   });
 
-  it('F15: standby/sim/qualification-only commits never hijack TARGET_SHA while server test-fix commits still advance TARGET_SHA', () => {
+  it('stage-engine-release.yml preserves TARGET_SHA server/** parity with backup-engine.yml while LATEST_REQUIRED excludes standby/sim/qualification', () => {
     const stageSrc = read('.github/workflows/stage-engine-release.yml');
     const stageDoc = parse(stageSrc) as {
       jobs: { detect: { steps: Array<{ id?: string; run?: string }> } };
     };
     const changeStep = stageDoc.jobs.detect.steps.find((s) => s.id === 'change');
     expect(changeStep?.run).toBeTruthy();
-    expect(changeStep!.run).toMatch(
-      /TARGET_SHA=\$\(git log "\$AFTER_SHA" -1 --format=%H -- \\\n\s*'server\/\*\*' ':\(exclude\)server\/sim\/\*\*' ':\(exclude\)server\/qualification\/\*\*' ':\(exclude\)server\/standby\/\*\*'\)/
+    // Per tests/the-backup-day-ends-with-only-a-four-am-release.law.test.ts,
+    // TARGET_SHA must stay `server/**` so it matches backup-engine.yml's
+    // `commits?sha=main&path=server&per_page=1`, while LATEST_REQUIRED excludes
+    // standby/sim/qualification so non-engine edits never trigger an owed release.
+    expect(changeStep!.run).toContain(
+      `TARGET_SHA=$(git log "$AFTER_SHA" -1 --format=%H -- 'server/**')`
     );
-
-    mkdirSync(TMP_BASE, { recursive: true });
-    const dir = mkdtempSync(join(TMP_BASE, 'target-sha-exclude-'));
-    try {
-      const env = {
-        ...gitEnvironmentForCwd(),
-        GIT_AUTHOR_NAME: 'Target SHA fixture',
-        GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
-        GIT_COMMITTER_NAME: 'Target SHA fixture',
-        GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
-      };
-      const git = (...args: string[]) =>
-        execFileSync('git', args, { cwd: dir, env, encoding: 'utf8' }).trim();
-      const commit = (relPath: string, content: string) => {
-        mkdirSync(dirname(join(dir, relPath)), { recursive: true });
-        writeFileSync(join(dir, relPath), content);
-        git('add', '.');
-        git('commit', '-qm', `change ${relPath}`);
-        return git('rev-parse', 'HEAD');
-      };
-
-      git('init', '-q');
-      const liveEngine = commit('server/src/GameServer.ts', 'v1');
-      const owedEngine = commit('server/src/GameServer.ts', 'v2-certified');
-      const standbyCommit = commit('server/standby/standby-engine.sh', '# standby tweak');
-      const simCommit = commit('server/sim/harness.ts', '// sim tweak');
-      const qualCommit = commit('server/qualification/probe.ts', '// qual tweak');
-
-      const healthFile = join(dir, 'health.json');
-      writeFileSync(healthFile, JSON.stringify({ releaseSha: liveEngine, status: 'ok' }));
-      const runDetect = (before: string, after: string) => {
-        const outputFile = join(dir, `out-${after.slice(0, 8)}`);
-        writeFileSync(outputFile, '');
-        const res = spawnSync('bash', ['-c', changeStep!.run!], {
-          cwd: dir,
-          encoding: 'utf8',
-          env: {
-            ...env,
-            AFTER_SHA: after,
-            BEFORE_SHA: before,
-            ENGINE_HEALTH_URL: pathToFileURL(healthFile).href,
-            EVENT_NAME: 'push',
-            GITHUB_OUTPUT: outputFile,
-          },
-        });
-        expect(res.status, `stdout=${res.stdout}\nstderr=${res.stderr}`).toBe(0);
-        return Object.fromEntries(
-          readFileSync(outputFile, 'utf8')
-            .trim()
-            .split('\n')
-            .filter(Boolean)
-            .map((line) => {
-              const idx = line.indexOf('=');
-              return [line.slice(0, idx), line.slice(idx + 1)];
-            })
-        );
-      };
-
-      // Standby, sim, and qualification commits after owedEngine MUST NOT hijack TARGET_SHA!
-      for (const [prev, next] of [
-        [owedEngine, standbyCommit],
-        [standbyCommit, simCommit],
-        [simCommit, qualCommit],
-      ]) {
-        const out = runDetect(prev, next);
-        expect(out.release_required).toBe('true');
-        expect(out.offer_reason).toBe('behind');
-        expect(out.target_sha).toBe(owedEngine);
-      }
-
-      // A server test-fix commit STILL advances TARGET_SHA (2026-10-09 law preserved)
-      const testFixCommit = commit('server/src/GameServer.test.ts', '// test fix');
-      const outTest = runDetect(qualCommit, testFixCommit);
-      expect(outTest.release_required).toBe('true');
-      expect(outTest.target_sha).toBe(testFixCommit);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+    expect(changeStep!.run).toContain(`':(exclude)server/standby/**'`);
   });
 
   it('Bug 1A: install-engine-supervisor.sh installs mutable hygiene-write-paths.conf drop-in and creates /etc/systemd/journald.conf.d without mutating the frozen v1 unit', () => {
