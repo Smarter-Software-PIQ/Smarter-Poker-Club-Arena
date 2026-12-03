@@ -5,6 +5,7 @@
 --
 -- @live-proof: position('MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY' in pg_get_functiondef('smarter_private.weekly_close_blocker_watch(boolean,boolean)'::regprocedure)) > 0
 -- @live-proof: EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'weekly-close-blocker-watch' AND active AND schedule = '0 3,4 * * *' AND command LIKE '%smarter_private.weekly_close_blocker_watch()%')
+-- periodic-work: a detector that raises a Production Alert; it moves no money, closes no books, retries nothing and repairs nothing. The Monday close keeps every one of its own fail-closed gates. The schedule is the product: a person has to hear about a hand the close will refuse on the night before, not at 4 AM Monday, and only a clock can deliver "the night before".
 --
 -- WHAT WENT WRONG, READ FROM PRODUCTION ON 2026-12-02:
 --
