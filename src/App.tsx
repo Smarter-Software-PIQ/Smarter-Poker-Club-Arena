@@ -34,6 +34,11 @@ import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+// Its own chunk: the note dialog host and its store stay out of the entry
+// chunk every player downloads before first paint (entry-chunk-delta).
+const PlayerNoteDialogHost = lazyWithRetry(
+  () => import('./components/common/PlayerNoteDialogHost')
+);
 const IncomingCallAlertHost = lazyWithRetry(
   () => import('./components/common/IncomingCallAlertHost')
 );
@@ -180,6 +185,7 @@ const SettlementPage = lazyWithRetry(() => import('./pages/SettlementPage'));
 const LeaderboardPage = lazyWithRetry(() => import('./pages/LeaderboardPage'));
 const HandHistoryPage = lazyWithRetry(() => import('./pages/HandHistoryPage'));
 const PlayerWalletPage = lazyWithRetry(() => import('./pages/PlayerWalletPage'));
+const BankrollChallengePage = lazyWithRetry(() => import('./pages/BankrollChallengePage'));
 const NotificationsPage = lazyWithRetry(() => import('./pages/NotificationsPage'));
 const MessengerDockHost = lazyWithRetry(() => import('./components/messenger/MessengerDockHost'));
 const NavigateToMessenger = lazyWithRetry(() => import('./pages/NavigateToMessenger'));
@@ -470,6 +476,21 @@ function FullApp() {
   // IdentityDNA handles session loading via onAuthStateChange listener.
   // ═══════════════════════════════════════════════════════════════════════════
 
+  // ── Signup bonus: a recent player who qualified while the door could not
+  // pay is asked again when Club Arena opens (src/lib/signupBonusAsk.ts).
+  useEffect(() => {
+    const ask = () => {
+      void import('./lib/signupBonusAsk')
+        .then((m) => m.askSignupBonusOnce())
+        .catch((err) => console.warn('[App] signup bonus ask failed to load', err));
+    };
+    ask();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN') ask();
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
   // ── Clean up realtime subscriptions on page unload ──
   // Prevents memory leaks and orphaned connections when user navigates away
   useEffect(() => {
@@ -657,6 +678,11 @@ function FullApp() {
         <UnionSkinGuard />
         <BusToastBridge />
         <ConfirmHost />
+        {/* 2026-12-02: the ONE note dialog a tapped post-it beside a name opens,
+          so no surface that prints a post-it carries modal plumbing of its own. */}
+        <Suspense fallback={null}>
+          <PlayerNoteDialogHost />
+        </Suspense>
         {/* Dan 2026-08-25: the ONE tournament buy-in confirmation. Mounted here
           for the same reason ConfirmHost is - every register button in the app
           goes through useTournamentRegistration, which awaits this imperatively,
@@ -1354,6 +1380,17 @@ function FullApp() {
                         <RewardsWorkspacePage />
                       </PageErrorBoundary>
                     </AuthGuard>
+                  }
+                />
+                {/* The 25 To 1K Bankroll Challenge rules and progress (Dan
+                    2026-12-02). Open to everyone: the rules are public and the
+                    progress panel asks a signed-out visitor to sign in. */}
+                <Route
+                  path="bankroll-challenge"
+                  element={
+                    <PageErrorBoundary pageName="Bankroll Challenge">
+                      <BankrollChallengePage />
+                    </PageErrorBoundary>
                   }
                 />
                 <Route
