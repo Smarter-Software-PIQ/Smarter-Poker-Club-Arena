@@ -46,6 +46,13 @@ Authority Replay rows (O), copied unedited from `l13-randval/aud/rows.txt`:
 - Small river first bets (under 40% of the pot): the roll-made ones (the V6 block bet, the T3 block-trap hash and small V7 river thin bets) are among the sites this option replaces with the price. Measured against people (stratified match, lane record): PLO4 -9.49 +/- 4.92 bb a bet (n 15), PLO5 +30.64 +/- 37.68 (n 45), NLH +7.34 +/- 7.40 (n 14); people raise them 23% of the time in PLO against 7-9% for larger bets. No game is proven to lose, so the owner's Nov 19 order (horseRiverNoBlockerBet) stays not switched on, recorded as not proven by the measurement under the owner's Nov 20 rule; PLO4 small river bets are on the scoreboard watch list.
 - V8: every one of the 25 live heads-up PLO5 turn value raises against people was nut class, and there were 0 non-nut raises live or with the option. So the owner's rule that a non-nut hand never raises the turn or river is untested by this data; the rule stands and the nut rule stays in this build.
 
+## Prior anchor
+
+- Baseline: the equilibrium of each price it hands the site to (his fold anchored at the bettor's break-even B / (P + B); the facing-a-wager prices at the street verdict's own anchor); the roll it replaces is the arm it is graded against, never a prior.
+- Own record: his own answer record by size and line, where he has one, leads each price it reads (the thin-value cells, the river opening verdict and the flop/turn raise rules), and dominates once it has a real sample.
+- Population weight: PEOPLE's measured answers only (no Horse answer enters a table it reads), each cell shrunk to its parent and then to the equilibrium anchor by the measured between-player prior strength; the Horse population is never a prior.
+- No unshown cards: every table it reads is built from public actions; ranges are pools ranked by strength or line cells with card removal of the Horse's own cards, never anyone's unshown hole cards.
+
 ## Root cause
 
 `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`, P22.
