@@ -9,6 +9,8 @@
  * printed, so the last line became a log line, the reader answered
  * "installed migrations: Expecting ',' delimiter: line 1 column 6", and the
  * status was written as "Backup Engine refused: see run".
+ * #12569 (19:41 CST) moved the prune before the print; this law keeps it there
+ * and makes the reader independent of the order.
  *
  * Laws:
  *  1. The certify step takes the last line that carries the certificate

@@ -27,11 +27,18 @@ step failed and the status step wrote a refusal. Every certification after
 
 ## The Fix
 
-1. `backup-engine.yml` takes the last line carrying
-   `"schema": "club-arena-standby-certificate/v1"`. A session without one keeps
-   the last-line reading and fails closed as before.
-2. `server/standby/standby-engine.sh` prunes before it prints the certificate.
-   Nothing but the verdict test follows the print.
+1. Host side, #12569 (merged 19:41 CST): `server/standby/standby-engine.sh`
+   prunes before it prints the certificate, so the certificate is the last
+   line again. Every Backup run on a commit below #12569 still ends in the
+   false refusal.
+2. Reader side, this change: `backup-engine.yml` takes the last line carrying
+   `"schema": "club-arena-standby-certificate/v1"`, wherever it sits. A session
+   without one keeps the last-line reading and fails closed as before. A later
+   log line can no longer turn a pass into a refusal.
+
+This change touches a release control, so it merges in the post-cycle window
+(22:10 to 22:27 CST) and not before the 22:00 CST cutoff: merging earlier
+would strand the first certificate #12569 makes possible.
 
 ## Hardening
 
