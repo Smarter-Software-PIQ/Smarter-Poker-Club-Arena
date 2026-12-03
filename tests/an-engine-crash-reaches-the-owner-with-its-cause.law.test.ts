@@ -19,6 +19,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { sliceBetween, sliceYamlEntry } from './helpers/sourceWindow';
 
 const ROOT_DIR = join(__dirname, '..');
 const DIR = join(ROOT_DIR, 'supabase', 'migrations');
@@ -151,9 +152,9 @@ describe('an engine crash reaches the owner with its cause', () => {
     // the email-engine-crash receiver must send to exactly that address.
     const owner = /Alertmanager also emails (\S+@\S+) for/.exec(LAW_DOC)?.[1];
     expect(owner, 'docs/laws.d entry names the owner address').toBeTruthy();
-    const receiver = AM.slice(AM.indexOf('- name: email-engine-crash'));
-    expect(receiver.slice(0, 300)).toContain(`- to: '${owner}'`);
-    const route = AM.slice(AM.indexOf('receiver: email-engine-crash'), AM.indexOf('receiver: email-engine-crash') + 200);
+    expect(sliceYamlEntry(AM, '- name: email-engine-crash')).toContain(`- to: '${owner}'`);
+    // The route entry runs from its receiver line to the next sibling route.
+    const route = sliceBetween(AM, 'receiver: email-engine-crash', '\n    - matchers:');
     expect(route).toContain('continue: true');
     expect(AM.indexOf('receiver: email-engine-crash')).toBeLessThan(AM.lastIndexOf('receiver: email-critical\n      group_wait: 10s'));
     expect(ROUTES).toContain('--verify.receivers=codex-inbox,email-engine-crash,email-critical');
