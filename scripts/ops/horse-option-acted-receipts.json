@@ -1264,6 +1264,13 @@
       "prefixes": ["omaha_reraised_flop_fold_priced"],
       "unlessOn": []
     },
+    "omahaReraisedFlopFoldIsRealisedPrice": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_reraised_flop_realised"],
+      "unlessOn": []
+    },
     "omahaFlopFacingBetEquityIsPeoplePriced": {
       "releaseDefault": "off",
       "source": "declared",
