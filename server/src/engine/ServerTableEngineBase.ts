@@ -9141,14 +9141,18 @@ export abstract class ServerTableEngineBase {
     userId: string;
     action: string;
     run: () => T;
+    armClock?: boolean;
     isAccepted?: (outcome: T) => boolean;
     resolveRecorded?: (outcome: T) => { userId?: string; action?: string } | void;
     onError?: (err: unknown) => void;
   }): { outcome: T | undefined; accepted: boolean; threw: boolean; timingSeq: number | null } {
+    const manageClock = params.armClock !== false;
     const prevClock = this.lastActionAcceptedAtMs ?? 0;
     const prevInFlight = this.actionPerformanceInFlight ?? false;
     const prevBroadcastMs = this.lastActionBroadcastMs ?? null;
-    this.lastActionAcceptedAtMs = Date.now();
+    if (manageClock) {
+      this.lastActionAcceptedAtMs = Date.now();
+    }
     this.lastActionBroadcastMs = null;
     this.actionPerformanceInFlight = true;
     const perfStart = performance.now();
@@ -9172,7 +9176,7 @@ export abstract class ServerTableEngineBase {
       capturedBroadcastMs = this.lastActionBroadcastMs;
       this.actionPerformanceInFlight = prevInFlight;
       this.lastActionBroadcastMs = prevBroadcastMs;
-      if (!accepted) {
+      if (manageClock && !accepted) {
         this.lastActionAcceptedAtMs = prevClock;
       }
     }

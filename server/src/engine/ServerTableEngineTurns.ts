@@ -1048,11 +1048,19 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
           `seat_${seat}`)
         : `seat_${seat}`;
     for (const a of order) {
-      const attempt = this.runTimedPerformAction({
-        userId: seatPlayerId,
-        action: a,
-        run: () =>
-          this.handController!.performAction(
+      const prevClock = this.lastActionAcceptedAtMs ?? 0;
+      const prevInFlight = this.actionPerformanceInFlight ?? false;
+      const prevBroadcastMs = this.lastActionBroadcastMs ?? null;
+      this.lastActionAcceptedAtMs = Date.now();
+      this.lastActionBroadcastMs = null;
+      this.actionPerformanceInFlight = true;
+      const forcePerfStart = performance.now();
+      let fellThrough = false;
+      let threw = false;
+      let capturedBroadcastMs: number | null = null;
+      try {
+        if (
+          this.handController.performAction(
             seat,
             a as any,
             undefined,
@@ -1062,14 +1070,30 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               reason.endsWith('_expired') ? 'timeout' : 'forced',
               reason
             )
-          ),
-        onError: (err) => {
-          reportError(err, 'ServerTableEngine.' + this.tableId + '.force_' + a + '_threw');
-        },
-      });
-      if (attempt.accepted) {
-        this.noteHorseTurnResolvedWithoutDecision(seat, a, reason, brainDecisionPending);
-        return true;
+          )
+        ) {
+          this.noteHorseTurnResolvedWithoutDecision(seat, a, reason, brainDecisionPending);
+          return true;
+        }
+        fellThrough = true;
+      } catch (err) {
+        threw = true;
+        reportError(err, 'ServerTableEngine.' + this.tableId + '.force_' + a + '_threw');
+      } finally {
+        const applied = !threw && !fellThrough;
+        capturedBroadcastMs = this.lastActionBroadcastMs;
+        this.actionPerformanceInFlight = prevInFlight;
+        this.lastActionBroadcastMs = prevBroadcastMs;
+        if (!applied) {
+          this.lastActionAcceptedAtMs = prevClock;
+        } else {
+          this.recordEngineActionTiming(
+            seatPlayerId,
+            a,
+            Math.max(0, Math.round(performance.now() - forcePerfStart)),
+            capturedBroadcastMs
+          );
+        }
       }
     }
     return false;
@@ -2902,24 +2926,46 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // all-in press can be accepted as a call, and the log line below must
       // say what happened to the chips, not which button was pressed.
       const accepted: { record: Readonly<ActionRecord> | null } = { record: null };
-      const { accepted: actionApplied } = this.runTimedPerformAction({
-        userId,
-        action: normalizedAction,
-        run: () =>
-          this.handController!.performAction(
-            seat,
-            normalizedAction as any,
-            amount,
-            origin,
-            (record) => {
-              accepted.record = record;
-              preClock?.(record);
-            }
-          ),
-        resolveRecorded: () => ({
-          action: accepted.record?.action ?? normalizedAction,
-        }),
-      });
+      // Arm the act->broadcast clock BEFORE performAction (LAW 7: performAction
+      // emits PLAYER_ACTION synchronously and calls broadcastCurrentState).
+      const actClockWasArmed = this.lastActionAcceptedAtMs;
+      const prevInFlight = this.actionPerformanceInFlight ?? false;
+      const prevBroadcastMs = this.lastActionBroadcastMs ?? null;
+      this.lastActionAcceptedAtMs = Date.now();
+      this.lastActionBroadcastMs = null;
+      this.actionPerformanceInFlight = true;
+      const humanPerfStart = performance.now();
+      let actionAppliedResult = false;
+      let capturedBroadcastMs: number | null = null;
+      try {
+        const actionApplied = this.handController.performAction(
+          seat,
+          normalizedAction as any,
+          amount,
+          origin,
+          (record) => {
+            accepted.record = record;
+            preClock?.(record);
+          }
+        );
+        actionAppliedResult = actionApplied;
+      } finally {
+        capturedBroadcastMs = this.lastActionBroadcastMs;
+        this.actionPerformanceInFlight = prevInFlight;
+        this.lastActionBroadcastMs = prevBroadcastMs;
+        if (!actionAppliedResult) {
+          this.lastActionAcceptedAtMs = actClockWasArmed;
+        }
+      }
+      const actionApplied = actionAppliedResult;
+      if (actionApplied) {
+        this.recordEngineActionTiming(
+          userId,
+          accepted.record?.action ?? normalizedAction,
+          Math.max(0, Math.round(performance.now() - humanPerfStart)),
+          capturedBroadcastMs
+        );
+      }
       // SWEEP #4 FIX (2026-07-23): performAction returns false (it does NOT throw)
       // when the engine rejects an action the validator let through — most reachably
       // a `raise` that cannot legally reopen betting against a sub-full-raise all-in
@@ -2929,6 +2975,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       // with no clock until the 10-minute HAND_SAFETY_TIMEOUT void (and the acting client
       // was told the action succeeded). Re-arm this player's turn and surface the rejection.
       if (!actionApplied) {
+        this.lastActionAcceptedAtMs = actClockWasArmed;
         console.warn(
           `[ServerTableEngine:${this.tableId}] Engine REJECTED action ${normalizedAction} from ${userId} - re-arming turn timer`
         );
@@ -5767,6 +5814,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               const { accepted: acceptedNow } = this.runTimedPerformAction({
                 userId: authoritativePlayer.user_id,
                 action: attemptedAction,
+                armClock: false,
                 run: () => {
                   const capture = this.horseClockObserver(
                     seat,
@@ -5807,10 +5855,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               });
               return acceptedNow;
             };
+            const horseClockWasArmed = this.lastActionAcceptedAtMs;
             worker.runWithDispatchBarrier(() => {
               if (decision.policyFallback === 'brain_exception') {
                 noteLegalizerCorrection('brain_exception');
               }
+              this.lastActionAcceptedAtMs = Date.now();
               if (!promotedShoveIsIllegal) {
                 applied = attemptAction(
                   action as ActionType,
@@ -5924,6 +5974,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     })
                   : null;
                 applied = false;
+                this.lastActionAcceptedAtMs = Date.now();
                 if (refusedCore?.action === 'call' || refusedCore?.action === 'all_in') {
                   const coreCallAmount =
                     refusedCore.action === 'call' ? snapWagerNearest(toCall) : undefined;
@@ -5944,6 +5995,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     executedAction = 'fold';
                     executedAmount = null;
                   }
+                }
+                if (!applied) {
+                  this.lastActionAcceptedAtMs = horseClockWasArmed;
                 }
               }
               settleHorseExecutionWitness(decision.executionWitness, {

@@ -997,14 +997,8 @@ export async function startLiveHorseDecisionWorker(
       if (options.styleSwitchRead === undefined) startOpponentHudStore();
       styleSwitchFirstDelivery = styleSwitchDelivery.start().catch(() => undefined);
     }
-    if (styleSwitchFirstDelivery) {
-      await styleSwitchFirstDelivery;
-      assertCurrent();
-    }
-    if (singleton !== activePool) {
-      throw new Error('live horse decision worker was stopped during startup');
-    }
-    return activePool;
+    if (styleSwitchFirstDelivery) await styleSwitchFirstDelivery;
+    return singleton;
   } catch (error) {
     if (startedRuntimeSettings && lifecycleGeneration === generation) {
       stopEngineRuntimeSettings();

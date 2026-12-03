@@ -6478,10 +6478,7 @@ export class GameServer {
     } catch {
       journalCatalogBytes = null;
     }
-    const horseWatchcounters = peekBrainWatchcounters();
-    const horseUpgradeManifest = computeHorseUpgradeActivationManifest();
-
-    return {
+    const status = {
       // ── Phase 5.1.4: spec-compliant top-level fields (master plan §8.1.4)
       //   status: 'ok' while the dealer loop is running, 'degraded' otherwise
       //   version: git SHA baked in at build time (GIT_COMMIT_SHA env var)
@@ -6622,16 +6619,12 @@ export class GameServer {
       // Horse river value alarm (2026-10-23): proof the per-hand audit is
       // running (handsAudited, riverActionsAudited) and whether it is firing.
       horseRiverValueAlarm: horseRiverValueAlarmSnapshot(),
-      horseWatchcounters,
-      horseActionClampedSummary: summarizeHorseActionClamped(
-        horseWatchcounters.poker_horse_action_clamped_total
-      ),
+      horseWatchcounters: peekBrainWatchcounters(),
       // Per-hand option receipt writes (2026-11-26): attempted, written, failed
       // and the last failure class, so a lost receipt is visible without a shell.
       // Pure counter read; it cannot throw.
       horseHandReceipts: horseHandReceiptsSnapshot(),
-      horseUpgradeManifest,
-      horseAuthoritySummary: summarizeHorseUpgradeAuthorities(horseUpgradeManifest),
+      horseUpgradeManifest: computeHorseUpgradeActivationManifest(),
       engineStartedAt: new Date(this.startTime).toISOString(),
       adaptiveJournalWorker: horseAdaptiveJournalWorker.status(),
       // HTTP and WebSocket handlers are reachable before the leader boot has
@@ -6834,6 +6827,13 @@ export class GameServer {
       },
       // Bible V8 §9.1 Performance Instrumentation
       performance,
+    };
+    return {
+      ...status,
+      horseActionClampedSummary: summarizeHorseActionClamped(
+        status.horseWatchcounters.poker_horse_action_clamped_total
+      ),
+      horseAuthoritySummary: summarizeHorseUpgradeAuthorities(status.horseUpgradeManifest),
     };
   }
 
