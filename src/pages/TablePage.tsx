@@ -34111,6 +34111,8 @@ function LiveTablePage({
           buttons in its header, driving the existing HandReplayPlayer and
           ShareHand modals. */}
       <HandDetailModal
+        /* An anonymous table hides who a seat is; the note post-it would say. */
+        anonymousTable={tableIsAnonymous}
         currentUserName={username || null}
         isOpen={showHandDetail}
         onClose={() => {
