@@ -52,6 +52,7 @@ const COVERED = [
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
+  'omahaThinValueBetIsPricedOnContinuingRange',
 ];
 
 /** Where a bare test file name is looked up. */

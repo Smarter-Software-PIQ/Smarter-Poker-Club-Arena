@@ -31978,7 +31978,7 @@ export class HorseLogic {
                 )
               : { action: 'check', thinkTime: 0 };
           if (tele15) {
-            noteFire(thinReceipt);
+            noteFire(`omaha_thin_value_priced_${thinPriced.pick.frac > 0 ? 'bet' : 'check'}`);
             // per-hand receipt (#12468): the price produced the action itself (the roll it replaces has no single
             // counterfactual), so before is null
             noteDecisionRuleReceipt(thinReceipt, null, thinDecision);
