@@ -183,9 +183,7 @@ describe('insurance_offers', () => {
   it('falls back to the roster seat when the offer has no hand context', () => {
     const { engine, emitted } = engineFor(true);
     engine.broadcastInsuranceOffers([offer('u-woo')], 200, 20);
-    expect(emitted.find((e) => e.type === 'insurance_offers')!.offers[0].username).toBe(
-      'Player 5'
-    );
+    expect(emitted.find((e) => e.type === 'insurance_offers')!.offers[0].username).toBe('Player 5');
   });
 });
 
@@ -243,9 +241,7 @@ describe('every named table event goes through eventDisplayName', () => {
     const dealing = read('ServerTableEngineDealing.ts');
     const runout = read('ServerTableEngineRunout.ts');
     const base = read('ServerTableEngineBase.ts');
-    expect(dealing).toContain(
-      'username: this.eventDisplayName(p.seat_number, p.username ?? null)'
-    );
+    expect(dealing).toContain('username: this.eventDisplayName(p.seat_number, p.username ?? null)');
     expect(dealing).not.toMatch(/type: 'seat_taken',[\s\S]{0,200}username: p\.username/);
     expect(runout).toContain(
       "username: this.eventDisplayName(player.seat, player.username || 'Unknown')"
