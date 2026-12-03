@@ -137,23 +137,29 @@ BEGIN
    FROM wk LEFT JOIN docs d ON d.mon = wk.mon
    GROUP BY wk.mon, wk.period_end
  ), funded AS (
-   SELECT p.mon, coalesce((
-     SELECT sum(l.amount) FROM public.chip_ledger l
+   -- One pass over the club's treasury sends for the whole month's window,
+   -- grouped by the week each send funded (the treasury index answers it).
+   SELECT f.period_end, sum(f.amount) AS owner_funded
+   FROM (
+     SELECT l.amount, CASE WHEN l.metadata->>'cascade' = 'rakeback-funding-v1'
+       THEN (l.metadata->>'period_end')::timestamptz END AS period_end
+     FROM public.chip_ledger l
      WHERE l.from_type = 'club_treasury' AND l.from_entity_id = p_club AND l.club_id = p_club
-       AND l.created_at >= p.period_end - interval '7 days' AND l.created_at < p.period_end + interval '28 days'
+       AND l.created_at >= (SELECT min(w.period_end) FROM wk w) - interval '7 days'
+       AND l.created_at < (SELECT max(w.period_end) FROM wk w) + interval '28 days'
        AND l.category = 'club_bank_send' AND l.status = 'posted' AND l.to_type = 'agent_wallet'
        AND l.metadata->>'cascade' = 'rakeback-funding-v1' AND l.metadata->>'route' = 'owner_wallet'
-       AND (l.metadata->>'period_end')::timestamptz = p.period_end), 0) AS owner_funded
-   FROM per_week p WHERE p.statements > 0
+   ) f
+   GROUP BY f.period_end
  ), weeks AS (
-   SELECT p.*, coalesce(f.owner_funded, 0) AS owner_funded,
+   SELECT p.*, CASE WHEN p.statements > 0 THEN coalesce(f.owner_funded, 0) ELSE 0 END AS owner_funded,
      p.period_end <= now_ts AS ended,
      p.statements > 0 AND (NOT p.union_scope OR p.squared_up) AS certified,
      -- No statement is still a closed week when the club posted no fee in it.
      p.statements = 0 AND p.period_end <= now_ts AND NOT EXISTS (
        SELECT FROM public.ca_club_acct_fact x WHERE x.club_id = p_club
          AND x.acct_day >= p.mon - 7 AND x.acct_day < p.mon AND x.fee <> 0) AS quiet
-   FROM per_week p LEFT JOIN funded f ON f.mon = p.mon
+   FROM per_week p LEFT JOIN funded f ON f.period_end = p.period_end
  )
  SELECT jsonb_build_object(
    'kind', 'monthly_club_pnl',

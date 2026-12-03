@@ -91,7 +91,7 @@ describe('agent self-serve', () => {
     expect(state.rpc).toHaveBeenCalledWith('fn_my_agent_statements', { p_club_id: 'club-d', p_limit: 26 });
     expect(screen.getByText('Last Statement: Nov 23 To Nov 29')).toBeDefined();
     expect(screen.getAllByText('166.22').length).toBe(2);
-    expect(screen.getByText('195.52')).toBeDefined();
+    expect(screen.getAllByText('195.52').length).toBe(2);
     expect(screen.getByText('30')).toBeDefined();
     expect(screen.getByText(/166\.32 Commission Earned/)).toBeDefined();
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/hub/messenger?conversation=conv-1');
