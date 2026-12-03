@@ -3,7 +3,7 @@
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
--- @live-proof: position('MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY' in pg_get_functiondef('smarter_private.weekly_close_blocker_watch(boolean,boolean)'::regprocedure)) > 0
+-- @live-proof: position('MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY' in pg_get_functiondef('smarter_private.weekly_close_blocker_watch(boolean,boolean,timestamptz)'::regprocedure)) > 0
 -- @live-proof: EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'weekly-close-blocker-watch' AND active AND schedule = '0 3,4 * * *' AND command LIKE '%smarter_private.weekly_close_blocker_watch()%')
 -- periodic-work: a detector that raises a Production Alert; it moves no money, closes no books, retries nothing and repairs nothing. The Monday close keeps every one of its own fail-closed gates. The schedule is the product: a person has to hear about a hand the close will refuse on the night before, not at 4 AM Monday, and only a clock can deliver "the night before".
 --
@@ -85,9 +85,9 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '180s';
+SET LOCAL statement_timeout = '10s';
 
-CREATE OR REPLACE FUNCTION smarter_private.weekly_close_blocker_watch(p_force boolean DEFAULT false, p_full boolean DEFAULT NULL)
+CREATE OR REPLACE FUNCTION smarter_private.weekly_close_blocker_watch(p_force boolean DEFAULT false, p_full boolean DEFAULT NULL, p_now timestamptz DEFAULT NULL)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -97,8 +97,10 @@ AS $function$
 -- MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY (20261203005800): read-only; its
 -- only writes are operational alerts. See that migration's header.
 DECLARE
-  n timestamptz := clock_timestamp();
-  v_local timestamp := clock_timestamp() AT TIME ZONE 'America/Chicago';
+  -- p_now exists for the install probe only: an empty 1970 week, so the probe
+  -- reads nothing live. The cron passes nothing and the watch reads the clock.
+  n timestamptz := COALESCE(p_now, clock_timestamp());
+  v_local timestamp := COALESCE(p_now, clock_timestamp()) AT TIME ZONE 'America/Chicago';
   v_full boolean;
   v_sev text;
   s timestamptz;
@@ -349,22 +351,29 @@ BEGIN
 END
 $function$;
 
-REVOKE ALL ON FUNCTION smarter_private.weekly_close_blocker_watch(boolean, boolean) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.weekly_close_blocker_watch(boolean, boolean, timestamptz) FROM PUBLIC, anon, authenticated;
 
 -- @probe-for: smarter_private.weekly_close_blocker_watch
 DO $probe$
 DECLARE v jsonb;
 BEGIN
+  -- Every call runs against an empty 1970 week (Monday Jan 5, 6 AM Chicago),
+  -- so the probe reads no live hands, money or alerts and fits the install
+  -- budget whenever the migration lands, 10 PM included.
   -- Outside 10 PM Chicago an unforced call does nothing.
-  IF extract(hour FROM clock_timestamp() AT TIME ZONE 'America/Chicago') <> 22
-     AND smarter_private.weekly_close_blocker_watch() IS NOT NULL THEN
+  IF smarter_private.weekly_close_blocker_watch(false, NULL, '1970-01-05 12:00+00'::timestamptz) IS NOT NULL THEN
     RAISE EXCEPTION 'weekly_close_blocker_watch probe: an unforced call ran outside 10 PM Chicago';
   END IF;
-  -- A forced nightly run reads the live week (plan, hands, scope counts, cash
-  -- gate, alert upsert, resolution, run receipt) and is undone with this block.
-  v := smarter_private.weekly_close_blocker_watch(true, false);
+  -- A forced nightly run walks the plan, the week checks, alert resolution and
+  -- the run receipt; all of it is undone with this block.
+  v := smarter_private.weekly_close_blocker_watch(true, false, '1970-01-05 12:00+00'::timestamptz);
   IF (v->>'ran')::boolean IS NOT TRUE OR (v->>'rehearsal')::boolean IS NOT FALSE THEN
-    RAISE EXCEPTION 'weekly_close_blocker_watch probe: %', v;
+    RAISE EXCEPTION 'weekly_close_blocker_watch probe (nightly): %', v;
+  END IF;
+  -- The Sunday rehearsal takes the same path plus the club statement checks.
+  v := smarter_private.weekly_close_blocker_watch(true, true, '1970-01-05 12:00+00'::timestamptz);
+  IF (v->>'ran')::boolean IS NOT TRUE OR (v->>'rehearsal')::boolean IS NOT TRUE THEN
+    RAISE EXCEPTION 'weekly_close_blocker_watch probe (rehearsal): %', v;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
@@ -379,7 +388,7 @@ SELECT cron.schedule('weekly-close-blocker-watch', '0 3,4 * * *',
 
 DO $verify$
 BEGIN
-  IF position('MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY' in pg_get_functiondef('smarter_private.weekly_close_blocker_watch(boolean,boolean)'::regprocedure)) = 0 THEN
+  IF position('MONDAY CLOSE BLOCKERS ARE FOUND DAYS EARLY' in pg_get_functiondef('smarter_private.weekly_close_blocker_watch(boolean,boolean,timestamptz)'::regprocedure)) = 0 THEN
     RAISE EXCEPTION 'weekly_close_blocker_watch body not installed';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'weekly-close-blocker-watch' AND active AND schedule = '0 3,4 * * *') THEN

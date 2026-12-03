@@ -37,11 +37,21 @@ describe('Monday close blockers are found days early', () => {
     expect(sql.match(/^-- @live-proof: /gm)?.length).toBe(2);
   });
 
+  it('proves itself at install on an empty 1970 week, inside the 12 s budget', () => {
+    expect(sql).toContain("SET LOCAL statement_timeout = '10s';");
+    const probe = sql.slice(sql.indexOf('DO $probe$'), sql.indexOf('END $probe$;'));
+    const calls = probe.match(/weekly_close_blocker_watch\(([^)]*)\)/g) ?? [];
+    expect(calls.length).toBe(3);
+    for (const call of calls) expect(call).toContain("'1970-01-05 12:00+00'::timestamptz");
+  });
+
   it('runs at 10 PM Chicago every night, whatever daylight saving does', () => {
     expect(sql).toContain(
       "SELECT cron.schedule('weekly-close-blocker-watch', '0 3,4 * * *',"
     );
-    expect(fn).toContain("v_local timestamp := clock_timestamp() AT TIME ZONE 'America/Chicago'");
+    expect(fn).toContain("v_local timestamp := COALESCE(p_now, clock_timestamp()) AT TIME ZONE 'America/Chicago'");
+    // The cron passes no p_now, so production always reads the real clock.
+    expect(sql).toContain('SELECT smarter_private.weekly_close_blocker_watch();$cron$');
     expect(fn).toContain('extract(hour FROM v_local) <> 22');
     expect(fn).toContain('pg_try_advisory_xact_lock');
   });
