@@ -4,7 +4,7 @@
  * anOmahaOpenerFacingThreeBetRealisedPrice.law.test.ts recomputes every weight and posterior from n, mean and SE.
  *
  * Rows: Horse decisions where the Horse OPENED and faces ONE 3-bet from a PERSON (PLO4/PLO5 people-present cash, heads-up
- * and multiway), the Horse's own stored preflop cards (smarter_private.horse_dealt_hole_cards), 2026-11-20T19:12Z..2026-12-01T15:00Z.
+ * and multiway), the Horse's own stored preflop cards, 2026-11-20T19:12Z..2026-12-01T15:00Z.
  * Residual of a continue = (realised bb from the decision on - the anchor verdict's EV of the action taken, bb) / S, where
  * S = (pot after the call + effective chips behind) / big blind. Level = game|side|branch; cell =
  * game|side|branch|field|equity band (floor(eq*20) within 8..12)|SPR band (0: <8, 1: 8-20, 2: >=20).

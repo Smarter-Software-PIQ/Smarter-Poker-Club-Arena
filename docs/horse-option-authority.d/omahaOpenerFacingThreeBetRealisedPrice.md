@@ -10,7 +10,7 @@ PLO4/PLO5 cash (tables and Lightning), preflop: the Horse opened and faces exact
 
 ## The Measured Table
 
-`HorseOmahaOpenerThreeBetRealisedPrice.data.ts`, generated from 1,778 Horse decisions where the Horse opened and faced one 3-bet from a PERSON (PLO4/PLO5 people-present cash, 2026-11-20 19:12Z to 2026-12-01 15:00Z, the Horse's own stored preflop cards from `smarter_private.horse_dealt_hole_cards`). Residual of a continue = (realised bb from the decision on minus the anchor's EV of the action taken) / chips in play. Three levels, every weight tau^2 / (tau^2 + SE^2) by method of moments, no hand-set prior: level (game, side, branch) shrunk to 0; cell (heads-up or multiway, equity band, SPR band) shrunk to its level.
+`HorseOmahaOpenerThreeBetRealisedPrice.data.ts`, generated from 1,778 Horse decisions where the Horse opened and faced one 3-bet from a PERSON (PLO4/PLO5 people-present cash, 2026-11-20 19:12Z to 2026-12-01 15:00Z, the Horse's own stored preflop cards). Residual of a continue = (realised bb from the decision on minus the anchor's EV of the action taken) / chips in play. Three levels, every weight tau^2 / (tau^2 + SE^2) by method of moments, no hand-set prior: level (game, side, branch) shrunk to 0; cell (heads-up or multiway, equity band, SPR band) shrunk to its level.
 
 | level (share of chips in play) | n       | measured                      | after shrinkage |
 | ------------------------------ | ------- | ----------------------------- | --------------- |
