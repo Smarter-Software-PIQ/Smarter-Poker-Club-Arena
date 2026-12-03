@@ -1,0 +1,3 @@
+# tests/a-manual-ddl-is-observed-before-it-is-refused.law.test.ts
+
+A manual DDL from a postgres-family login that is not a superuser, pg_cron, a GRANT/REVOKE, temporary or the claimed migration applier is recorded in public.ca_manual_ddl_would_refuse by the event triggers ca_manual_ddl_observed and ca_manual_ddl_observed_drops, and is never refused: neither observer contains a RAISE, every internal error is swallowed (recorded as could_not_tell where possible), the 60 s per-pid growth bound lives in the write itself, and the table is RLS on and service_role read only. Refuse mode is a later, separate change. Proved natively by scripts/ci/test-manual-ddl-is-observed-postgres.py on PostgreSQL 16 and 17, beside production's own guards, whose refusals stay byte-identical.
