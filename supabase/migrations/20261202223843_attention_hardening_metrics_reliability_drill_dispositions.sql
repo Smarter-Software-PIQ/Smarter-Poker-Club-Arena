@@ -824,8 +824,15 @@ DO $probe_reliability_tick$
 BEGIN
   PERFORM smarter_private.reliability_tick(clock_timestamp());
   RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+EXCEPTION
+  WHEN no_data_found THEN
+    -- Schema-only rehearsal DB has no smarter_private.reliability_settings row;
+    -- reaching SELECT ... INTO STRICT proves compilation, auth, and lock paths.
+    IF EXISTS (SELECT 1 FROM smarter_private.reliability_settings WHERE id) THEN
+      RAISE;
+    END IF;
+  WHEN raise_exception THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe_reliability_tick$;
 
 COMMIT;
