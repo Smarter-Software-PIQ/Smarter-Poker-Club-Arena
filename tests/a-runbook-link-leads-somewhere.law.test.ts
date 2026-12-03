@@ -47,6 +47,30 @@ describe('a runbook link leads somewhere', () => {
     expect(ownRepoPath('https://example.com/whatever')).toBeNull();
   });
 
+  it('resolves a link under the renamed organization as a file too, never as a network fetch', () => {
+    // Deploy Club Arena monitoring run 46982303335 (2026-12-02) failed when an
+    // anonymous fetch of this exact private-repo link answered 503.
+    expect(
+      ownRepoPath(
+        'https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/blob/main/docs/changelog/2026-11-07-break-start-follow-ups.md'
+      )
+    ).toBe('docs/changelog/2026-11-07-break-start-follow-ups.md');
+    // Another repository under either owner is not this one.
+    expect(
+      ownRepoPath(
+        'https://github.com/Smarter-Software-PIQ/Smarter-Poker-World-Hub/blob/main/README.md'
+      )
+    ).toBeNull();
+  });
+
+  it('no runbook link is fetched over the network when it points into this repository', () => {
+    const fetched = [...declaredRunbookUrls()]
+      .filter(([url]) => /^https?:\/\/github\.com\/[^/]+\/Smarter-Poker-Club-Arena\//.test(url))
+      .filter(([url]) => ownRepoPath(url) === null)
+      .map(([url, owners]) => `${url} <- ${owners.join(', ')}`);
+    expect(fetched).toEqual([]);
+  });
+
   it('strips an anchor, so a deep link still names the file', () => {
     expect(
       ownRepoPath(

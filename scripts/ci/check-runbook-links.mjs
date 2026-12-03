@@ -59,7 +59,15 @@ const MON = join(ROOT, 'infra', 'monitoring');
  * repository, and null when it points anywhere else.
  */
 export function ownRepoPath(url) {
-  const m = /^https?:\/\/github\.com\/Smarter-Poker\/[^/]+\/blob\/[^/]+\/(.+)$/.exec(url);
+  // 2026-12-03: the repository moved to the Smarter-Software-PIQ organization
+  // and TournamentBreakStartedSlow names it there. Matching only the old owner
+  // sent that link to an anonymous network GET of a private repository; a
+  // GitHub 503 then failed Deploy Club Arena monitoring run 46982303335 as a
+  // "dead" runbook whose document exists. Both owners are this repository.
+  const m =
+    /^https?:\/\/github\.com\/(?:Smarter-Poker|Smarter-Software-PIQ)\/Smarter-Poker-Club-Arena\/blob\/[^/]+\/(.+)$/.exec(
+      url
+    );
   return m ? decodeURIComponent(m[1].split('#')[0]) : null;
 }
 
