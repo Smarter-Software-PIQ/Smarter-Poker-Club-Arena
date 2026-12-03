@@ -2615,6 +2615,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: python3 -B scripts/ci/test-lightning-socket-loss-postgres.py
+      # 20261203195013: horses alone never hold or start a Lightning pool;
+      # red on production's captured bodies, green after the migration.
+      - name: A horse-only Lightning pool stands down to must-move
+        if: matrix.shard == 3
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-a-horse-only-lightning-pool-stands-down-postgres.py
       - name: Lightning Phase 2 domain schema carries its invariants as constraints
         if: matrix.shard == 3
         env:
