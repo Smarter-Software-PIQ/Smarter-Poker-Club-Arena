@@ -805,27 +805,33 @@ REVOKE ALL ON FUNCTION smarter_private.weekly_close_tick(timestamptz, boolean, b
 
 -- 10. PROBES: every function runs once, against the empty 1970 week ---------
 -- (Monday Jan 5 1970; the run is due 10:00 UTC), so no probe reads a live
--- week, moves anything or leaves a message, alert or record behind.
+-- week, moves anything or leaves a message, alert or record behind. Each
+-- probe holds on production and on a schema-only copy with no unions, clubs
+-- or Messenger sender: what needs those rows is checked only where they exist.
 
 -- @probe-for: smarter_private.weekly_close_check_payouts
 -- @probe-for: smarter_private.weekly_close_check_square_ups
 -- @probe-for: smarter_private.weekly_settlement_summary_body
 DO $probe$
-DECLARE v jsonb; t text;
+DECLARE v jsonb; t text; v_owner uuid;
 BEGIN
+  SELECT u.owner_id INTO v_owner FROM public.unions u WHERE u.id='fade0000-0000-0000-0000-000000000001'::uuid;
   v := smarter_private.weekly_close_check_payouts('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
   IF (v->>'ready')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'weekly_close_check_payouts probe: %', v; END IF;
   v := smarter_private.weekly_close_check_square_ups('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
   IF (v->>'ready')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'weekly_close_check_square_ups probe: %', v; END IF;
   v := smarter_private.weekly_square_up_delivery_check('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
-  IF (v->>'all_delivered')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'weekly_square_up_delivery_check probe: %', v; END IF;
-  -- Someone who owns no member club and is not the union owner gets no summary.
+  IF (v->>'delivered')::int <> 0
+     OR (v->>'all_delivered')::boolean IS DISTINCT FROM ((v->>'clubs')::int = 0)
+     OR jsonb_array_length(v->'missing') <> (v->>'clubs')::int THEN
+    RAISE EXCEPTION 'weekly_square_up_delivery_check probe: %', v;
+  END IF;
   t := smarter_private.weekly_settlement_summary_body('00000000-0000-0000-0000-00000000c0de'::uuid, 'fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
   IF t IS NOT NULL THEN RAISE EXCEPTION 'weekly_settlement_summary_body probe: a stranger got a summary'; END IF;
-  -- The union owner gets one, whatever the week holds.
-  t := smarter_private.weekly_settlement_summary_body((SELECT u.owner_id FROM public.unions u WHERE u.id='fade0000-0000-0000-0000-000000000001'::uuid),
-         'fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
-  IF t IS NULL OR position('Weekly Settlement Summary' in t) = 0 THEN RAISE EXCEPTION 'weekly_settlement_summary_body probe: %', t; END IF;
+  IF v_owner IS NOT NULL THEN
+    t := smarter_private.weekly_settlement_summary_body(v_owner, 'fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz);
+    IF t IS NULL OR position('Weekly Settlement Summary' in t) = 0 THEN RAISE EXCEPTION 'weekly_settlement_summary_body probe: %', t; END IF;
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -849,39 +855,46 @@ END $probe$;
 -- @probe-for: smarter_private.weekly_close_record
 -- @probe-for: smarter_private.weekly_close_tick
 DO $probe$
-DECLARE v jsonb; r jsonb; v_owner uuid;
+DECLARE v jsonb; r jsonb; v_owner uuid; v_live boolean; v_clubs boolean;
 BEGIN
   SELECT u.owner_id INTO v_owner FROM public.unions u WHERE u.id='fade0000-0000-0000-0000-000000000001'::uuid;
+  v_live := v_owner IS NOT NULL AND EXISTS (SELECT 1 FROM public.invoice_reminder_settings s WHERE s.system_sender_id IS NOT NULL);
+  v_clubs := EXISTS (SELECT 1 FROM public.union_clubs uc WHERE uc.union_id='fade0000-0000-0000-0000-000000000001'::uuid);
   v := smarter_private.weekly_close_post(v_owner, 'probe', 'weekly_close_check', 'Probe', 'Probe', '{}'::jsonb);
-  IF (v->>'sent')::boolean IS NOT TRUE OR (v->>'notification_id') IS NULL THEN RAISE EXCEPTION 'weekly_close_post probe: %', v; END IF;
-
-  -- A mismatch is recorded, raised and posted; the next matching check resolves it.
+  IF v_live AND ((v->>'sent')::boolean IS NOT TRUE OR (v->>'notification_id') IS NULL) THEN RAISE EXCEPTION 'weekly_close_post probe: %', v; END IF;
+  IF NOT v_live AND (v->>'sent')::boolean IS NOT FALSE THEN RAISE EXCEPTION 'weekly_close_post probe: sent with no recipient or sender: %', v; END IF;
   r := jsonb_build_object('ready',true,'all_match',false,'counts','{}'::jsonb,'findings',jsonb_build_array(
          jsonb_build_object('check','probe','scope','union','count',1,'summary','Probe finding.')));
   v := smarter_private.weekly_close_record('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz, 'payouts', r, false);
-  IF (v->>'all_match')::boolean IS NOT FALSE OR NOT EXISTS (SELECT 1) THEN RAISE EXCEPTION 'weekly_close_record preview probe: %', v; END IF;
+  IF (v->>'all_match')::boolean IS NOT FALSE
+     OR EXISTS (SELECT 1 FROM smarter_private.weekly_close_checks w WHERE w.period_end='1970-01-05 08:00+00') THEN
+    RAISE EXCEPTION 'weekly_close_record preview probe: %', v;
+  END IF;
   v := smarter_private.weekly_close_record('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz, 'payouts', r, true);
-  IF (v->>'told_owner')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'weekly_close_record mismatch probe: %', v; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.operational_alert_events ev WHERE ev.source='weekly-payout'
+  IF (v->>'told_owner')::boolean IS DISTINCT FROM v_live
+     OR NOT EXISTS (SELECT 1 FROM smarter_private.weekly_close_checks w WHERE w.period_end='1970-01-05 08:00+00' AND w.part='payouts' AND NOT w.all_match) THEN
+    RAISE EXCEPTION 'weekly_close_record mismatch probe: %', v;
+  END IF;
+  IF v_live AND NOT EXISTS (SELECT 1 FROM public.operational_alert_events ev WHERE ev.source='weekly-payout'
                   AND ev.event_key='close-check:1970-01-05T08:00Z:fade0000-0000-0000-0000-000000000001:payouts' AND ev.status='firing') THEN
     RAISE EXCEPTION 'weekly_close_record probe: no firing alert';
   END IF;
   v := smarter_private.weekly_close_record('fade0000-0000-0000-0000-000000000001'::uuid, '1970-01-05 08:00+00'::timestamptz, 'payouts',
          jsonb_build_object('ready',true,'all_match',true,'counts','{}'::jsonb,'findings','[]'::jsonb), true);
-  IF (v->>'told_owner')::boolean IS NOT TRUE OR EXISTS (SELECT 1 FROM public.operational_alert_events ev WHERE ev.source='weekly-payout'
-                  AND ev.event_key='close-check:1970-01-05T08:00Z:fade0000-0000-0000-0000-000000000001:payouts' AND ev.status='firing') THEN
+  IF (v->>'told_owner')::boolean IS DISTINCT FROM v_live
+     OR EXISTS (SELECT 1 FROM public.operational_alert_events ev WHERE ev.source='weekly-payout'
+                  AND ev.event_key='close-check:1970-01-05T08:00Z:fade0000-0000-0000-0000-000000000001:payouts' AND ev.status='firing')
+     OR NOT EXISTS (SELECT 1 FROM smarter_private.weekly_close_checks w WHERE w.period_end='1970-01-05 08:00+00' AND w.part='payouts'
+                     AND w.all_match AND w.resolved_at IS NOT NULL) THEN
     RAISE EXCEPTION 'weekly_close_record match probe: %', v;
   END IF;
-
-  -- Outside its window an unforced tick does nothing.
   IF smarter_private.weekly_close_tick('1970-01-05 09:00+00'::timestamptz) IS NOT NULL THEN
     RAISE EXCEPTION 'weekly_close_tick probe: an unforced tick ran before the Monday run';
   END IF;
-  -- At 11 AM Chicago Monday the delivery part runs (nothing was issued in 1970).
   v := smarter_private.weekly_close_tick('1970-01-05 17:00+00'::timestamptz, true, true);
   IF (v->>'ran')::boolean IS NOT TRUE THEN RAISE EXCEPTION 'weekly_close_tick probe: %', v; END IF;
-  IF NOT EXISTS (SELECT 1 FROM smarter_private.weekly_close_checks w WHERE w.period_end='1970-01-05 08:00+00'
-                  AND w.part='square_up_delivery' AND NOT w.all_match) THEN
+  IF v_clubs AND NOT EXISTS (SELECT 1 FROM smarter_private.weekly_close_checks w WHERE w.period_end='1970-01-05 08:00+00'
+                  AND w.union_id='fade0000-0000-0000-0000-000000000001'::uuid AND w.part='square_up_delivery' AND NOT w.all_match) THEN
     RAISE EXCEPTION 'weekly_close_tick probe: the missing square-up was not flagged';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
