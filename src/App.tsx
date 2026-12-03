@@ -27,6 +27,7 @@ const TournamentAutoSeat = lazyWithRetry(
 );
 import { MEDIA_BASE } from './utils/mediaBase';
 import { supabase } from './lib/supabase';
+import { askSignupBonusOnce } from './lib/signupBonusAsk';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
 import { OfflineQueueService } from './services/OfflineQueueService';
@@ -470,6 +471,16 @@ function FullApp() {
   // the 'smarter-poker-auth' localStorage key on the same domain.
   // IdentityDNA handles session loading via onAuthStateChange listener.
   // ═══════════════════════════════════════════════════════════════════════════
+
+  // ── Signup bonus: a recent player who qualified while the door could not
+  // pay is asked again when Club Arena opens (src/lib/signupBonusAsk.ts).
+  useEffect(() => {
+    void askSignupBonusOnce();
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_IN') void askSignupBonusOnce();
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
 
   // ── Clean up realtime subscriptions on page unload ──
   // Prevents memory leaks and orphaned connections when user navigates away

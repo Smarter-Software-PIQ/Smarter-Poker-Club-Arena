@@ -39,15 +39,19 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Verify.** Sign up for Club Arena and verify your phone number to get your 25 free signup chips.
-2. **25 Free Chips, Added Automatically.** Your 25 free chips are added to your club wallet the moment you qualify, and your challenge starts there.
-3. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet to receive a 2,500 chip bonus, paid once.
-4. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes and chips from diamonds you earned count.
-5. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit, any rakeback payment and any promo chips end your challenge.
-6. **No Diamond Purchases.** Buying diamonds or receiving diamonds as a gift ends your challenge.
-7. **When They Are Gone, They Are Gone.** If your chips run out, with nothing in your wallet, on a table or in a tournament, your challenge is over.
-8. **Table Chips Count When Cashed Out.** Chips on a table count toward 1,000 when you leave the table and they return to your wallet.
-9. **One Entry Per Person.** One challenge per person, phone number and device.
+1. **Sign Up And Verify.** Sign up for Club Arena and verify your phone number to get your 25 free signup chips, through January 1, 2027. After that, sign up under KingFish and verify your phone and email.
+2. **Starts From Your 25 Alone.** Your challenge starts from your 25 free chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
+3. **25 Free Chips, Added Automatically.** Your 25 free chips are added to your club wallet the moment you qualify, and your challenge starts there.
+4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet to receive a 2,500 chip bonus, paid once.
+5. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes, weekly rakeback earned from your own play and chips from diamonds you earned count. Weekly rakeback earned from your own play counts and does not end your challenge.
+6. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge.
+7. **No Diamond Purchases Or Gifts.** Buying diamonds, or receiving diamonds or chips from anyone, ends your challenge.
+8. **When They Are Gone, They Are Gone.** If your chips run out, with nothing in your wallet, on a table or in a tournament, your challenge is over.
+9. **Table Chips Count When Cashed Out.** Chips on a table count toward 1,000 when you leave the table and they return to your wallet.
+10. **One Entry Per Person.** One challenge per person, phone number and device.
+
+Neither the 25 signup chips nor the 2,500 bonus is tracked hand by hand: the
+promo play-through grant skips both payment ids.
 
 ## How It Is Tracked
 
@@ -55,17 +59,22 @@ One row per player in `public.ca_bankroll_challenge_entries`, judged only at
 wallet and diamond events, never hand by hand. The entry records the club the
 25 chips landed in, and that club's wallet is the one that counts.
 
-| Event                                                                                                                                                                                                                                                    | Result                                                                                                            |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| The signup door pays the 25 chips                                                                                                                                                                                                                        | Entry starts (`active`) in the paid club                                                                          |
-| Wallet inflow from `table_stack` (table_cashout, player_funding, bbj_payout), `prize_liability` (tournament_prize, bounty, refund), `union_wallet` Diamond game prizes (wheel, plinko, crossing, mines, crash), `leaderboard_round` (leaderboard_payout) | Counts; the club wallet at 1,000 or more completes it                                                             |
-| Any other wallet inflow (agent_send, club_bank_send, club_bank_claim, promo_send, promo, rakeback, settlement, transfer, escrow_release, ticket_redeem, any new category)                                                                                | Ends: `transfer`                                                                                                  |
-| A counted inflow that arrives with the wallet already empty and no chips on a table or in a tournament                                                                                                                                                   | Ends: `busted`                                                                                                    |
-| A positive `purchase` or `diamond_gift_received` diamond row                                                                                                                                                                                             | Ends: `diamond_purchase` or `diamond_transfer`                                                                    |
-| Completion                                                                                                                                                                                                                                               | Exactly 2,500 chips from the Midway Union promo wallet into the club wallet, once, with one payment id per player |
+| Event                                                                                                                                                                                                                                                                                                              | Result                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| The signup door pays the 25 chips                                                                                                                                                                                                                                                                                  | Entry starts (`active`) in the paid club                                                                          |
+| The 25 chips arrive in a wallet that already held chips or promo chips, or after any earlier non-organic inflow                                                                                                                                                                                                    | Entry is written already ended (`transfer`); the 25 chips stay paid                                               |
+| Wallet inflow from `table_stack` (table_cashout, player_funding, bbj_payout), `prize_liability` (tournament_prize, bounty, refund), `union_wallet` Diamond game prizes (wheel, plinko, crossing, mines, crash), `leaderboard_round` (leaderboard_payout), weekly `rakeback` from `agent_wallet` or `club_treasury` | Counts; the club wallet at 1,000 or more completes it                                                             |
+| Any promo wallet inflow, and any other wallet inflow (agent_send, club_bank_send, club_bank_claim, promo_send, promo, settlement, transfer, escrow_release, ticket_redeem, any new category)                                                                                                                       | Ends: `transfer`                                                                                                  |
+| A counted inflow that arrives with the wallet already empty and no chips on a table or in a tournament                                                                                                                                                                                                             | Ends: `busted`                                                                                                    |
+| A wallet outflow (not a buy-in, registration or escrow hold) that leaves the club wallet empty with nothing on a table or in a tournament                                                                                                                                                                          | Ends: `busted`                                                                                                    |
+| A positive diamond row that is not an earned type (daily rewards, challenges, reactions, Arena withdrawals, achievements, posts and comments, training, referrals, trivia, wheel, rabbit hunt, refunds)                                                                                                            | Ends: `diamond_purchase` for a purchase, `diamond_transfer` for anything else                                     |
+| Completion                                                                                                                                                                                                                                                                                                         | Exactly 2,500 chips from the Midway Union promo wallet into the club wallet, once, with one payment id per player |
 
 A completion whose payment is refused stays active and is paid on the
-player's next counted inflow. Nothing scheduled pays, ends or repairs an entry.
+player's next counted inflow. A signup the door could not pay (a phone verified
+during a freeze, a refused payment) is asked again when the player opens Club
+Arena: `fn_bankroll_challenge_my_status` asks the door for the signed-in player.
+Nothing scheduled pays, ends or repairs an entry.
 
 ## Monitoring
 

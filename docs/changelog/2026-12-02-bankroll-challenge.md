@@ -88,3 +88,45 @@ Dec 2 under Burls, was refused `not_signed_up_under_kingfish` by the real
 window; the union promo wallet fell by exactly 25 per grant; the owner board
 read as KingFish answered `allowed` and listed the paid signup with club,
 agent, law and `paid`.
+
+## Review fixes (2026-12-03, before install)
+
+An independent money review and a render check of the page, all applied:
+
+- Promo chips end it: the ledger trigger now also watches `promo_wallet`
+  inflows (agent and club promo sends) and ends the entry `transfer`.
+- Starts from the 25 alone: if the wallet held chips when the 25 arrived
+  (`recipient_after` above 25), the player holds promo chips, or any earlier
+  non-organic inflow exists, the entry is written already ended (`transfer`,
+  `chips_before_signup_bonus`). The 25 stay paid. The backfill applies the
+  same test. The signup row is recognised by `chip_ledger.correlation_id`,
+  where `fn_promo_disburse` writes its op id (measured: `metadata.op_id` is
+  empty on those rows).
+- Diamonds: an allowlist of earned types replaces the purchase/gift list; any
+  other positive diamond row ends it (`diamond_purchase` for a purchase,
+  `diamond_transfer` for anything else).
+- Weekly rakeback (`agent_wallet` or `club_treasury`, category `rakeback`) is
+  earned from the player's own play: it counts and does not end it.
+- A wallet outflow that empties the club wallet with nothing on a table or in
+  a tournament ends it `busted` at once; buy-ins, registrations and escrow
+  holds are not judged.
+- A signup the door could not pay (a freeze, a refused payment) is asked again
+  when the player opens Club Arena: `fn_bankroll_challenge_my_status` asks the
+  door for the signed-in player, and the client calls it once per load for
+  accounts created since the KingFish law (`src/lib/signupBonusAsk.ts`).
+- Neither bonus is tracked hand by hand: `fn_ca_promo_play_through_on_ledger`
+  returns before recording a play-through grant for either op id.
+- Completion notice names the paid club. Owner rows are one short line;
+  progress rounds down; the signal column no longer wraps word by word.
+- Accepted: deferred constraints are checked at commit.
+
+Probe (self-aborting, production, rolled back): a clean signup's 25 came
+back `recipient_after 25`, clean, and its ledger row carried the op id in
+`correlation_id` (exempt from play-through); after an earlier 1,000 the same
+test read `recipient_after 1025`, not clean. Weekly rakeback left an entry
+active; a promo wallet agent_send ended it `transfer`; an outflow that emptied
+the wallet ended it `busted`, a buy-in did not; the player-triggered ask paid
+and enrolled a never-asked qualifying player in KINGS CLUB with the caller's
+role restored; the diamond allowlist ended purchase, transfer, mint,
+adjustment and gifts and kept daily, reaction, referral, trivia, wheel and
+Arena withdrawals.

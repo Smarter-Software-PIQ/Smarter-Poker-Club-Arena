@@ -80,22 +80,11 @@ interface Board {
   entries?: BoardEntry[];
 }
 
-const chicago = (iso: string | null | undefined): string => {
-  if (!iso) return '';
-  return new Date(iso).toLocaleString('en-US', {
-    timeZone: 'America/Chicago',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-};
-const yesNo = (v: boolean) => (v ? 'Yes' : 'No');
 const ENDED_SHORT: Record<string, string> = {
   transfer: 'Transfer',
   busted: 'Busted',
   diamond_purchase: 'Diamond Purchase',
-  diamond_transfer: 'Diamond Gift',
+  diamond_transfer: 'Diamonds Received',
 };
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ChallengeStatus };
@@ -305,7 +294,7 @@ export default function BankrollChallengePage() {
                   Object.values(board.totals.ended ?? {}).reduce((a, b) => a + b, 0)
                 ),
                 sub: Object.entries(board.totals.ended ?? {})
-                  .map(([r, n]) => `${ENDED_SHORT[r] ?? 'Other'} ${n}`)
+                  .map(([r, n]) => `${ENDED_SHORT[r] ?? 'Other'} ${exactChips(n)}`)
                   .join(', '),
                 tone: 'attention',
               },
@@ -337,7 +326,7 @@ export default function BankrollChallengePage() {
                 <li key={row.user_id}>
                   <ArenaRow
                     title={row.username ?? 'Player'}
-                    line={`Signed Up ${chicago(row.signed_up_at)} Under ${row.signed_up_under ?? 'No Agent'}${row.club ? ` In ${row.club}` : ''}, ${row.law === 'kingfish' ? 'KingFish Law' : '30 Day Signup Bonus'}, Phone ${yesNo(row.phone_verified)}, Email ${yesNo(row.email_verified)}, Union Club ${yesNo(row.member)}${row.bonus_paid_at ? `, Paid ${chicago(row.bonus_paid_at)}` : ''}`}
+                    line={`${row.club ?? 'No Club Yet'}, ${row.signed_up_under ?? 'No Agent'}, ${row.law === 'kingfish' ? 'KingFish Law' : 'Open Signup Through Jan 1, 2027'}`}
                     signal={
                       row.bonus === 'paid' && row.bonus_amount != null
                         ? `Paid ${exactChips(row.bonus_amount)}`
@@ -365,17 +354,15 @@ export default function BankrollChallengePage() {
                 <li key={row.user_id}>
                   <ArenaRow
                     title={row.username ?? 'Player'}
-                    line={`Started ${chicago(row.started_at)}${row.club ? ` In ${row.club}` : ''}, Wallet ${exactChips(row.wallet_balance)}, On Table ${exactChips(row.on_table)}, ${Math.round(row.progress_pct ?? 0)} Percent Of 1,000${
-                      row.status === 'ended'
-                        ? `, Ended ${chicago(row.ended_at)}: ${BANKROLL_CHALLENGE_ENDED_REASON[row.ended_reason ?? ''] ?? 'Rule Broken'}`
-                        : ''
-                    }${row.status === 'completed' ? `, Completed ${chicago(row.completed_at)}${row.bonus_transaction_id ? ', Bonus Paid' : ''}` : ''}`}
+                    line={`${row.club ?? 'Club'}, Wallet ${exactChips(row.wallet_balance)}, ${Math.floor(row.progress_pct ?? 0)} Percent Of 1,000`}
                     signal={
                       row.status === 'active'
                         ? 'Active'
                         : row.status === 'completed'
-                          ? 'Completed'
-                          : 'Ended'
+                          ? row.bonus_transaction_id
+                            ? 'Bonus Paid'
+                            : 'Completed'
+                          : (ENDED_SHORT[row.ended_reason ?? ''] ?? 'Other')
                     }
                     signalTone={
                       row.status === 'active'

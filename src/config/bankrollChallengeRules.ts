@@ -16,11 +16,15 @@ export const BANKROLL_CHALLENGE = {
 export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[] = [
   {
     title: 'Sign Up And Verify',
-    line: 'Sign Up For Club Arena And Verify Your Phone Number To Get Your 25 Free Signup Chips.',
+    line: 'Sign Up For Club Arena And Verify Your Phone Number To Get Your 25 Free Signup Chips, Through January 1, 2027. After That, Sign Up Under KingFish And Verify Your Phone And Email.',
   },
   {
     title: '25 Free Chips, Added Automatically',
     line: 'Your 25 Free Chips Are Added To Your Club Wallet The Moment You Qualify, And Your Challenge Starts There.',
+  },
+  {
+    title: 'Starts From Your 25 Alone',
+    line: 'Your Challenge Starts From Your 25 Free Chips Only. If Chips Were Added To Your Account Before Your 25 Free Chips, From Anyone, The Challenge Does Not Apply.',
   },
   {
     title: 'Turn 25 Into 1,000',
@@ -28,15 +32,15 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
   },
   {
     title: 'Only Earned Chips Count',
-    line: 'Chips You Win At The Tables, Tournament Prizes, Diamond Game Prizes And Chips From Diamonds You Earned Count.',
+    line: 'Chips You Win At The Tables, Tournament Prizes, Diamond Game Prizes, Weekly Rakeback Earned From Your Own Play And Chips From Diamonds You Earned Count.',
   },
   {
     title: 'No Transfers Or Deposits',
-    line: 'Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit, Any Rakeback Payment And Any Promo Chips End Your Challenge.',
+    line: 'Any Chip Transfer From An Agent, Club, Union Or Player, Any Deposit And Any Promo Chips End Your Challenge.',
   },
   {
-    title: 'No Diamond Purchases',
-    line: 'Buying Diamonds Or Receiving Diamonds As A Gift Ends Your Challenge.',
+    title: 'No Diamond Purchases Or Gifts',
+    line: 'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge.',
   },
   {
     title: 'When They Are Gone, They Are Gone',
@@ -96,6 +100,6 @@ export const KINGFISH_SIGNUP_BONUS_STATE: Record<string, string> = {
 export const BANKROLL_CHALLENGE_ENDED_REASON: Record<string, string> = {
   transfer: 'Chips Were Transferred Into Your Wallet',
   diamond_purchase: 'Diamonds Were Purchased On Your Account',
-  diamond_transfer: 'Diamonds Were Received As A Gift',
+  diamond_transfer: 'Diamonds Were Received That You Did Not Earn',
   busted: 'Your 25 Starting Chips Are Gone',
 };

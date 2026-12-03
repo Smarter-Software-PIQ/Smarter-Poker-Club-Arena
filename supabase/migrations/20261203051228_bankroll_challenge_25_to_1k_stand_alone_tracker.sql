@@ -63,7 +63,7 @@
 --   Triggers are created with a 1 s lock_timeout (precedent 20261116160732);
 --   no hot table is rewritten or scanned.
 --
--- @live-proof: to_regclass('public.ca_bankroll_challenge_entries') IS NOT NULL AND to_regprocedure('public.fn_bankroll_challenge_my_status()') IS NOT NULL AND has_function_privilege('authenticated', 'public.fn_bankroll_challenge_my_status()'::regprocedure, 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_bankroll_challenge_end(uuid,text,text)'::regprocedure, 'EXECUTE') AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_bankroll_challenge_on_ledger' AND tgrelid = 'public.chip_ledger'::regclass) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_bankroll_challenge_on_diamonds' AND tgrelid = 'public.diamond_transactions'::regclass) AND to_regprocedure('public.fn_bankroll_challenge_board()') IS NOT NULL AND NOT has_function_privilege('anon', 'public.fn_bankroll_challenge_board()'::regprocedure, 'EXECUTE') AND position('BANKROLL_CHALLENGE_ENROLLMENT_20261202' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0 AND position('fn_ca_signup_bonus' IN pg_get_functiondef('public.fn_ca_kingfish_signup_bonus(uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_signup_bonus(uuid)'::regprocedure, 'EXECUTE') AND to_regprocedure('public.fn_ca_signup_bonus_on_member()') IS NOT NULL
+-- @live-proof: to_regclass('public.ca_bankroll_challenge_entries') IS NOT NULL AND to_regprocedure('public.fn_bankroll_challenge_my_status()') IS NOT NULL AND has_function_privilege('authenticated', 'public.fn_bankroll_challenge_my_status()'::regprocedure, 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_bankroll_challenge_end(uuid,text,text)'::regprocedure, 'EXECUTE') AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_bankroll_challenge_on_ledger' AND tgrelid = 'public.chip_ledger'::regclass) AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'zz_bankroll_challenge_on_diamonds' AND tgrelid = 'public.diamond_transactions'::regclass) AND to_regprocedure('public.fn_bankroll_challenge_board()') IS NOT NULL AND NOT has_function_privilege('anon', 'public.fn_bankroll_challenge_board()'::regprocedure, 'EXECUTE') AND position('BANKROLL_CHALLENGE_ENROLLMENT_20261202' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0 AND position('fn_ca_signup_bonus' IN pg_get_functiondef('public.fn_ca_kingfish_signup_bonus(uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('authenticated', 'public.fn_ca_signup_bonus(uuid)'::regprocedure, 'EXECUTE') AND to_regprocedure('public.fn_ca_signup_bonus_on_member()') IS NOT NULL AND position('SIGNUP_AND_CHALLENGE_BONUS_EXEMPT_20261203' IN pg_get_functiondef('public.fn_ca_promo_play_through_on_ledger()'::regprocedure)) > 0
 
 BEGIN;
 
@@ -127,13 +127,13 @@ BEGIN
   v_why := CASE p_reason
     WHEN 'transfer' THEN 'Chips Were Transferred Into Your Wallet'
     WHEN 'diamond_purchase' THEN 'Diamonds Were Purchased On Your Account'
-    WHEN 'diamond_transfer' THEN 'Diamonds Were Received As A Gift'
+    WHEN 'diamond_transfer' THEN 'Diamonds Were Received That You Did Not Earn'
     WHEN 'busted' THEN 'Your 25 Starting Chips Are Gone'
     ELSE 'A Challenge Rule Was Broken' END;
   BEGIN
     PERFORM public.fn_raise_notification(
       p_user_id, 'bankroll_challenge_ended', 'Bankroll Challenge Ended',
-      format('Your 25 To 1K Bankroll Challenge Has Ended Because %s. Only Chips You Win At The Tables, Tournament Prizes And Chips From Diamonds You Earned Count.', v_why),
+      format('Your 25 To 1K Bankroll Challenge Has Ended Because %s. Only Chips You Win At The Tables, Tournament Prizes, Weekly Rakeback And Chips From Diamonds You Earned Count.', v_why),
       '/hub/club-arena/bankroll-challenge',
       jsonb_build_object('reason', p_reason, 'promotion', 'bankroll_challenge'));
   EXCEPTION WHEN OTHERS THEN
@@ -171,9 +171,15 @@ DECLARE
     'prize_liability:tournament_prize', 'prize_liability:bounty', 'prize_liability:refund',
     'union_wallet:wheel_prize', 'union_wallet:plinko_prize', 'union_wallet:crossing_prize',
     'union_wallet:mines_prize', 'union_wallet:crash_prize',
-    'leaderboard_round:leaderboard_payout'];
-  v_user    uuid := NEW.to_entity_id;
+    'leaderboard_round:leaderboard_payout',
+    -- weekly rakeback is earned from the player's own play (decided 2026-12-03)
+    'agent_wallet:rakeback', 'club_treasury:rakeback'];
+  -- An inflow is judged for its recipient; an outflow from a wallet for its sender.
+  v_inflow  boolean := NEW.to_type IN ('player_wallet', 'promo_wallet');
+  v_user    uuid := CASE WHEN NEW.to_type IN ('player_wallet', 'promo_wallet')
+                         THEN NEW.to_entity_id ELSE NEW.from_entity_id END;
   v_entry   record;
+  v_club_name text;
   v_source  text := COALESCE(NEW.from_type, '') || ':' || COALESCE(NEW.category, '');
   v_balance numeric;
   v_pre     numeric;
@@ -209,8 +215,23 @@ BEGIN
     PERFORM set_config('request.jwt.claim.sub', '', true);
     PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
 
-    IF NOT (v_source = ANY (v_organic)) THEN
-      PERFORM public.fn_ca_bankroll_challenge_end(v_user, 'transfer', v_source);
+    IF NOT v_inflow THEN
+      -- Chips leaving the wallet for anywhere but a table, a tournament or an
+      -- escrow hold (those come back as table or prize inflows) can empty it:
+      -- an empty wallet with nothing on a table or in a tournament is busted.
+      IF NEW.to_type NOT IN ('table_stack', 'prize_liability', 'escrow')
+         AND NEW.club_id = v_entry.club_id
+         AND COALESCE((SELECT cm.chip_balance FROM public.club_members cm
+                        WHERE cm.club_id = v_entry.club_id AND cm.user_id = v_user), 0) <= 0
+         AND NOT EXISTS (SELECT 1 FROM public.table_seats s
+                          WHERE s.user_id = v_user AND s.left_at IS NULL AND COALESCE(s.stack, 0) > 0)
+         AND NOT EXISTS (SELECT 1 FROM public.tournament_players tp
+                          WHERE tp.user_id = v_user AND tp.status IN ('registered', 'playing')) THEN
+        PERFORM public.fn_ca_bankroll_challenge_end(v_user, 'busted', 'outflow:' || v_source);
+      END IF;
+    ELSIF NEW.to_type = 'promo_wallet' OR NOT (v_source = ANY (v_organic)) THEN
+      -- Promo chips and every non-organic inflow end it.
+      PERFORM public.fn_ca_bankroll_challenge_end(v_user, 'transfer', NEW.to_type || ':' || v_source);
     ELSIF NEW.club_id = v_entry.club_id THEN
       SELECT COALESCE(cm.chip_balance, 0) INTO v_balance
         FROM public.club_members cm
@@ -276,9 +297,11 @@ BEGIN
              WHERE user_id = v_user;
           ELSE
             BEGIN
+              SELECT c.name INTO v_club_name FROM public.clubs c WHERE c.id = v_entry.club_id;
               PERFORM public.fn_raise_notification(
                 v_user, 'bankroll_challenge_completed', 'Bankroll Challenge Complete',
-                'You Turned 25 Chips Into 1,000. Your 2,500 Chip Bonus Has Been Added To Your KINGS CLUB Wallet.',
+                format('You Turned 25 Chips Into 1,000. Your 2,500 Chip Bonus Has Been Added To Your %s Wallet.',
+                       COALESCE(v_club_name, 'Club')),
                 '/hub/club-arena/bankroll-challenge',
                 jsonb_build_object('bonus', v_entry.bonus_amount, 'promotion', 'bankroll_challenge'));
             EXCEPTION WHEN OTHERS THEN
@@ -328,7 +351,7 @@ BEGIN
     PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
     PERFORM public.fn_ca_bankroll_challenge_end(
       NEW.user_id,
-      CASE WHEN NEW.transaction_type = 'diamond_gift_received' THEN 'diamond_transfer' ELSE 'diamond_purchase' END,
+      CASE WHEN NEW.transaction_type = 'purchase' THEN 'diamond_purchase' ELSE 'diamond_transfer' END,
       NEW.transaction_type);
     PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
     PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
@@ -345,7 +368,7 @@ REVOKE ALL ON FUNCTION public.fn_ca_bankroll_challenge_on_diamonds() FROM PUBLIC
 CREATE OR REPLACE FUNCTION public.fn_bankroll_challenge_my_status()
 RETURNS jsonb
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path TO 'public', 'pg_temp'
 AS $function$
@@ -356,11 +379,42 @@ DECLARE
   v_balance numeric;
   v_on_table numeric;
   v_in_event boolean;
+  v_claims text;
+  v_role   text;
+  v_sub    text;
 BEGIN
   IF v_uid IS NULL THEN
     RETURN jsonb_build_object('signed_in', false, 'enrolled', false,
       'start_amount', 25, 'target_amount', 1000, 'bonus_amount', 2500);
   END IF;
+
+  -- A qualifying player the door has not paid yet (a verification during a
+  -- freeze, a refused payment, a door that never ran) is asked again here,
+  -- when the player opens Club Arena. Nothing scheduled asks.
+  IF NOT EXISTS (SELECT 1 FROM public.sp_signup_welcome_back_awards a
+                  WHERE a.user_id = v_uid AND a.status = 'awarded')
+     AND EXISTS (SELECT 1 FROM public.profiles p
+                  WHERE p.id = v_uid AND p.phone_verified IS TRUE
+                    AND ((p.created_at >= '2026-12-03 05:30:00+00' AND p.created_at < '2027-01-02 05:30:00+00')
+                         OR (p.created_at >= '2026-12-03 00:55:00+00'
+                             AND p.referred_by = (SELECT c.owner_id FROM public.clubs c
+                                                   WHERE c.id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4')))) THEN
+    v_claims := current_setting('request.jwt.claims', true);
+    v_role := current_setting('request.jwt.claim.role', true);
+    v_sub := current_setting('request.jwt.claim.sub', true);
+    BEGIN
+      PERFORM set_config('request.jwt.claim.role', 'service_role', true);
+      PERFORM set_config('request.jwt.claim.sub', '', true);
+      PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
+      PERFORM public.fn_ca_signup_bonus(v_uid);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'fn_ca_signup_bonus(%) from status failed: %', v_uid, SQLERRM;
+    END;
+    PERFORM set_config('request.jwt.claim.role', COALESCE(v_role, ''), true);
+    PERFORM set_config('request.jwt.claim.sub', COALESCE(v_sub, ''), true);
+    PERFORM set_config('request.jwt.claims', COALESCE(v_claims, ''), true);
+  END IF;
+
   SELECT * INTO v_entry FROM public.ca_bankroll_challenge_entries WHERE user_id = v_uid;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('signed_in', true, 'enrolled', false,
@@ -651,6 +705,7 @@ DECLARE
   v_err text;
   v_state text;
   v_try integer := 0;
+  v_clean boolean;
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_ca_signup_bonus is service_role only' USING ERRCODE = '42501';
@@ -910,9 +965,34 @@ BEGIN
 
   -- The 25 chips just paid start the player's 25 To 1K Bankroll Challenge in
   -- the club they landed in. Once per player.
+  -- The challenge starts from the 25 alone: chips already in the wallet,
+  -- promo chips, or any earlier non-organic inflow mean it does not apply,
+  -- and the entry is written already ended (the 25 chips stay paid).
   IF NOT COALESCE((v_payment ->> 'replayed')::boolean, false) THEN
-    INSERT INTO public.ca_bankroll_challenge_entries (user_id, club_id, started_at)
-    VALUES (p_user_id, v_club, clock_timestamp())
+    v_clean := COALESCE(NULLIF(v_payment ->> 'recipient_after', '')::numeric, v_amount) <= v_amount
+      AND COALESCE((SELECT cm.promo_balance FROM public.club_members cm
+                     WHERE cm.club_id = v_club AND cm.user_id = p_user_id), 0) <= 0
+      AND NOT EXISTS (
+        SELECT 1 FROM public.chip_ledger l
+         WHERE l.to_entity_id = p_user_id
+           AND l.to_type IN ('player_wallet', 'promo_wallet')
+           AND l.amount > 0
+           AND COALESCE(l.correlation_id::text, l.metadata ->> 'op_id', '') <> v_op::text
+           AND NOT (l.to_type = 'player_wallet'
+                    AND (COALESCE(l.from_type, '') || ':' || COALESCE(l.category, '')) = ANY (ARRAY[
+                      'table_stack:table_cashout', 'table_stack:player_funding', 'table_stack:bbj_payout',
+                      'prize_liability:tournament_prize', 'prize_liability:bounty', 'prize_liability:refund',
+                      'union_wallet:wheel_prize', 'union_wallet:plinko_prize', 'union_wallet:crossing_prize',
+                      'union_wallet:mines_prize', 'union_wallet:crash_prize',
+                      'leaderboard_round:leaderboard_payout',
+                      'agent_wallet:rakeback', 'club_treasury:rakeback'])));
+    INSERT INTO public.ca_bankroll_challenge_entries
+      (user_id, club_id, started_at, status, ended_reason, ended_detail, ended_at)
+    VALUES (p_user_id, v_club, clock_timestamp(),
+            CASE WHEN v_clean THEN 'active' ELSE 'ended' END,
+            CASE WHEN v_clean THEN NULL ELSE 'transfer' END,
+            CASE WHEN v_clean THEN NULL ELSE 'chips_before_signup_bonus' END,
+            CASE WHEN v_clean THEN NULL ELSE clock_timestamp() END)
     ON CONFLICT (user_id) DO NOTHING;
   END IF;
 
@@ -1093,31 +1173,109 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_signup_bonus_on_member() FROM PUBLIC, anon, authenticated;
 
 
--- Anyone the door already paid starts at the moment it paid them.
-INSERT INTO public.ca_bankroll_challenge_entries (user_id, club_id, started_at)
-SELECT a.user_id, COALESCE(a.club_id, 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid), COALESCE(a.awarded_at, clock_timestamp())
+-- Neither bonus is tracked hand by hand (Dan, 2026-12-02: "DO NOT DO WHAT WE
+-- DID BEFORE AND TRACK THIS HAND BY HAND LIKE THE PROMO CHIPS"). The promo
+-- play-through grant trigger skips the 25 signup chips and the 2,500
+-- challenge bonus by their payment id; everything else is unchanged.
+CREATE OR REPLACE FUNCTION public.fn_ca_promo_play_through_on_ledger()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  -- SIGNUP_AND_CHALLENGE_BONUS_EXEMPT_20261203
+  -- fn_promo_disburse writes its op id to chip_ledger.correlation_id.
+  v_op text := COALESCE(NEW.correlation_id::text, NEW.metadata ->> 'op_id',
+                        NULLIF(current_setting('app.ledger_correlation', true), ''));
+BEGIN
+  IF v_op IS NOT NULL AND NEW.to_entity_id IS NOT NULL
+     AND v_op IN (md5('kingfish-signup-bonus:' || NEW.to_entity_id::text)::uuid::text,
+                  md5('bankroll-challenge-bonus:' || NEW.to_entity_id::text)::uuid::text) THEN
+    RETURN NULL;
+  END IF;
+  PERFORM public.fn_ca_promo_play_through_record_grant(
+    NEW.club_id,
+    NEW.to_entity_id,
+    NEW.amount,
+    CASE
+      WHEN NEW.category = 'wheel_prize' THEN 'wheel_prize'
+      WHEN NEW.category LIKE '%\_prize' THEN 'other_promo'
+      WHEN NEW.from_type = 'union_wallet' THEN 'union_promo'
+      WHEN NEW.category = 'promo_send'
+           AND COALESCE(NEW.metadata ->> 'actor_role', '') IN ('super_agent', 'agent', 'sub_agent')
+        THEN 'agent_promo'
+      ELSE 'club_promo'
+    END,
+    'chip_ledger:' || NEW.id::text,
+    NEW.id,
+    NEW.from_type,
+    NEW.from_entity_id,
+    NULL);
+  RETURN NULL;
+END;
+$function$;
+
+-- Anyone the door already paid starts at the moment it paid them, unless
+-- other chips reached them first (then the entry is written already ended).
+INSERT INTO public.ca_bankroll_challenge_entries
+  (user_id, club_id, started_at, status, ended_reason, ended_detail, ended_at)
+SELECT a.user_id, COALESCE(a.club_id, 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid),
+       COALESCE(a.awarded_at, clock_timestamp()),
+       CASE WHEN q.clean THEN 'active' ELSE 'ended' END,
+       CASE WHEN q.clean THEN NULL ELSE 'transfer' END,
+       CASE WHEN q.clean THEN NULL ELSE 'chips_before_signup_bonus' END,
+       CASE WHEN q.clean THEN NULL ELSE clock_timestamp() END
   FROM public.sp_signup_welcome_back_awards a
+  CROSS JOIN LATERAL (
+    SELECT COALESCE((SELECT cm.promo_balance FROM public.club_members cm
+                      WHERE cm.club_id = a.club_id AND cm.user_id = a.user_id), 0) <= 0
+       AND NOT EXISTS (
+         SELECT 1 FROM public.chip_ledger l
+          WHERE l.to_entity_id = a.user_id
+            AND l.to_type IN ('player_wallet', 'promo_wallet')
+            AND l.amount > 0
+            AND l.created_at < COALESCE(a.awarded_at, clock_timestamp())
+            AND COALESCE(l.correlation_id::text, l.metadata ->> 'op_id', '') <> a.op_id::text
+            AND NOT (l.to_type = 'player_wallet'
+                     AND (COALESCE(l.from_type, '') || ':' || COALESCE(l.category, '')) = ANY (ARRAY[
+                       'table_stack:table_cashout', 'table_stack:player_funding', 'table_stack:bbj_payout',
+                       'prize_liability:tournament_prize', 'prize_liability:bounty', 'prize_liability:refund',
+                       'union_wallet:wheel_prize', 'union_wallet:plinko_prize', 'union_wallet:crossing_prize',
+                       'union_wallet:mines_prize', 'union_wallet:crash_prize',
+                       'leaderboard_round:leaderboard_payout',
+                       'agent_wallet:rakeback', 'club_treasury:rakeback']))) AS clean
+  ) q
  WHERE a.status = 'awarded'
    AND a.op_id = md5('kingfish-signup-bonus:' || a.user_id::text)::uuid
 ON CONFLICT (user_id) DO NOTHING;
 
 INSERT INTO public.ca_declared_money_triggers (table_name, trigger_name, note)
 VALUES ('chip_ledger', 'zz_bankroll_challenge_on_ledger',
-        'AFTER INSERT, player_wallet inflows only (20261203051228, Dan 2026-12-02): judges a 25 To 1K Bankroll Challenge entry and pays its 2,500 bonus once through fn_promo_disburse. Leaves on a primary-key miss for anyone not in the challenge; never fails the ledger write.')
+        'AFTER INSERT, player and promo wallet inflows and player wallet outflows (20261203051228, Dan 2026-12-02): judges a 25 To 1K Bankroll Challenge entry and pays its 2,500 bonus once through fn_promo_disburse. Leaves on a primary-key miss for anyone not in the challenge; never fails the ledger write.')
 ON CONFLICT DO NOTHING;
 
 DROP TRIGGER IF EXISTS zz_bankroll_challenge_on_ledger ON public.chip_ledger;
 CREATE TRIGGER zz_bankroll_challenge_on_ledger
   AFTER INSERT ON public.chip_ledger
   FOR EACH ROW
-  WHEN (NEW.to_type = 'player_wallet')
+  WHEN (NEW.to_type IN ('player_wallet', 'promo_wallet') OR NEW.from_type = 'player_wallet')
   EXECUTE FUNCTION public.fn_ca_bankroll_challenge_on_ledger();
 
 DROP TRIGGER IF EXISTS zz_bankroll_challenge_on_diamonds ON public.diamond_transactions;
 CREATE TRIGGER zz_bankroll_challenge_on_diamonds
   AFTER INSERT ON public.diamond_transactions
   FOR EACH ROW
-  WHEN (NEW.amount > 0 AND NEW.transaction_type IN ('purchase', 'diamond_gift_received'))
+  WHEN (NEW.amount > 0 AND NOT (
+    NEW.transaction_type IN (
+      'daily_challenge_claim', 'reaction', 'arena_withdraw', 'strategy_comment', 'social_post',
+      'achievement', 'training_reward', 'first_training_session', 'phone_verified', 'pvp_win',
+      'easter_egg', 'cash_rake_correction', 'wheel_spin', 'wheel_prize', 'rabbit_hunt',
+      'profile_pic', 'profile_complete', 'share_content', 'video_watch', 'video_favorite',
+      'tournament_cancel_refund', 'tournament_entry_refund')
+    OR NEW.transaction_type LIKE 'daily\_%'
+    OR NEW.transaction_type LIKE 'referral\_%'
+    OR NEW.transaction_type LIKE 'trivia\_%'))
   EXECUTE FUNCTION public.fn_ca_bankroll_challenge_on_diamonds();
 
 -- One settlement, at install, for players who qualified before the door

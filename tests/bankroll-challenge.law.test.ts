@@ -127,14 +127,14 @@ describe('the 25 to 1K bankroll challenge', () => {
     expect(enroll).toBeGreaterThan(receipt);
     expect(door).toContain('ON CONFLICT (user_id) DO NOTHING');
     expect(door).toContain("IF NOT COALESCE((v_payment ->> 'replayed')::boolean, false) THEN");
-    expect(door).toContain('VALUES (p_user_id, v_club, clock_timestamp())');
+    expect(door).toContain('VALUES (p_user_id, v_club, clock_timestamp(),');
     expect(ledger).toContain('ELSIF NEW.club_id = v_entry.club_id THEN');
     expect(ledger).not.toContain('v_kings');
   });
 
-  it('is judged only at wallet inflows, leaving at once for anyone not in it', () => {
-    expect(sql).toMatch(
-      /CREATE TRIGGER zz_bankroll_challenge_on_ledger\s+AFTER INSERT ON public\.chip_ledger\s+FOR EACH ROW\s+WHEN \(NEW\.to_type = 'player_wallet'\)/
+  it('is judged only at wallet events, leaving at once for anyone not in it', () => {
+    expect(sql).toContain(
+      "WHEN (NEW.to_type IN ('player_wallet', 'promo_wallet') OR NEW.from_type = 'player_wallet')"
     );
     const exit = ledger.indexOf('RETURN NULL;');
     const lookup = ledger.indexOf("WHERE e.user_id = v_user AND e.status = 'active'");
@@ -156,15 +156,16 @@ describe('the 25 to 1K bankroll challenge', () => {
       'agent_send',
       'club_bank_send',
       'promo_send',
-      'rakeback',
       'settlement',
       ':transfer',
     ]) {
       expect(ledger).not.toContain(transfer);
     }
     expect(ledger).toMatch(
-      /IF NOT \(v_source = ANY \(v_organic\)\) THEN\s+PERFORM public\.fn_ca_bankroll_challenge_end\(v_user, 'transfer'/
+      /ELSIF NEW\.to_type = 'promo_wallet' OR NOT \(v_source = ANY \(v_organic\)\) THEN\s+-- Promo chips and every non-organic inflow end it\.\s+PERFORM public\.fn_ca_bankroll_challenge_end\(v_user, 'transfer'/
     );
+    // weekly rakeback is earned from the player's own play
+    expect(ledger).toContain("'agent_wallet:rakeback', 'club_treasury:rakeback'");
   });
 
   it('ends when the chips are gone and nothing is left on a table or in a tournament', () => {
@@ -173,13 +174,58 @@ describe('the 25 to 1K bankroll challenge', () => {
     );
     expect(ledger).toContain('public.table_seats');
     expect(ledger).toContain("tp.status IN ('registered', 'playing')");
+    // an outflow that empties the wallet is judged at once; buy-ins and holds are not
+    expect(ledger).toContain("IF NEW.to_type NOT IN ('table_stack', 'prize_liability', 'escrow')");
+    expect(ledger).toContain("'busted', 'outflow:' || v_source");
   });
 
-  it('ends on any diamond purchase or diamond gift', () => {
-    expect(sql).toMatch(
-      /CREATE TRIGGER zz_bankroll_challenge_on_diamonds\s+AFTER INSERT ON public\.diamond_transactions\s+FOR EACH ROW\s+WHEN \(NEW\.amount > 0 AND NEW\.transaction_type IN \('purchase', 'diamond_gift_received'\)\)/
+  it('starts only from the 25 alone', () => {
+    expect(door).toContain(
+      "v_clean := COALESCE(NULLIF(v_payment ->> 'recipient_after', '')::numeric, v_amount) <= v_amount"
     );
-    expect(diamonds).toContain("'diamond_transfer' ELSE 'diamond_purchase'");
+    expect(door).toContain("CASE WHEN v_clean THEN NULL ELSE 'chips_before_signup_bonus' END");
+    expect(sql).toContain("CASE WHEN q.clean THEN NULL ELSE 'chips_before_signup_bonus' END");
+  });
+
+  it('never tracks either bonus hand by hand', () => {
+    const grant = body('fn_ca_promo_play_through_on_ledger');
+    expect(grant).toContain("md5('kingfish-signup-bonus:' || NEW.to_entity_id::text)::uuid::text");
+    expect(grant).toContain(
+      "md5('bankroll-challenge-bonus:' || NEW.to_entity_id::text)::uuid::text"
+    );
+    expect(grant.indexOf('RETURN NULL;')).toBeLessThan(
+      grant.indexOf('fn_ca_promo_play_through_record_grant(')
+    );
+  });
+
+  it('asks the door again when the player opens Club Arena, never on a schedule', () => {
+    const status = body('fn_bankroll_challenge_my_status');
+    expect(status).toContain('VOLATILE');
+    expect(status).toContain('PERFORM public.fn_ca_signup_bonus(v_uid);');
+    const ask = readFileSync(resolve(ROOT, 'src/lib/signupBonusAsk.ts'), 'utf8');
+    expect(ask).toContain("supabase.rpc('fn_bankroll_challenge_my_status')");
+    const app = readFileSync(resolve(ROOT, 'src/App.tsx'), 'utf8');
+    expect(app).toContain('void askSignupBonusOnce();');
+  });
+
+  it('ends on any diamonds the player did not earn', () => {
+    expect(sql).toMatch(
+      /CREATE TRIGGER zz_bankroll_challenge_on_diamonds\s+AFTER INSERT ON public\.diamond_transactions\s+FOR EACH ROW\s+WHEN \(NEW\.amount > 0 AND NOT \(\s+NEW\.transaction_type IN \(/
+    );
+    for (const bought of [
+      "'purchase'",
+      "'transfer'",
+      "'mint'",
+      "'adjustment'",
+      "'diamond_gift_received'",
+    ]) {
+      expect(
+        sql.slice(sql.indexOf('CREATE TRIGGER zz_bankroll_challenge_on_diamonds'))
+      ).not.toContain(bought);
+    }
+    expect(diamonds).toContain(
+      "CASE WHEN NEW.transaction_type = 'purchase' THEN 'diamond_purchase' ELSE 'diamond_transfer' END"
+    );
   });
 
   it('pays exactly 2,500 once from the union promo wallet, marked complete before paying', () => {
@@ -243,6 +289,17 @@ describe('the 25 to 1K bankroll challenge', () => {
       'Players Who Sign Up Under KingFish And Verify Their Phone And Email Get 25 Free Chips.'
     );
     expect(rules).toContain('Paid From The Midway Union Promo Wallet');
+    expect(rules).toContain(
+      'If Chips Were Added To Your Account Before Your 25 Free Chips, From Anyone, The Challenge Does Not Apply.'
+    );
+    expect(rules).toContain('Weekly Rakeback Earned From Your Own Play');
+    expect(rules).toContain(
+      'Buying Diamonds, Or Receiving Diamonds Or Chips From Anyone, Ends Your Challenge.'
+    );
+    expect(rules).not.toContain('Any Rakeback Payment');
+    expect(doc).toContain(
+      'Weekly rakeback earned from your own play counts and does not end your challenge.'
+    );
     expect(rules).toContain('Paid Once Per Person, Phone Number And Device.');
     expect(page).toContain('KINGFISH_SIGNUP_BONUS_RULES.map');
   });

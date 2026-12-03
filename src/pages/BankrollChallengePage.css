@@ -33,3 +33,10 @@
     sans-serif;
   letter-spacing: 0.04em;
 }
+
+.arena-workspace .bankroll-challenge-page__rules .arena-ops-row__signal {
+  max-width: 34%;
+  font-size: 13px;
+  line-height: 1.15;
+  text-align: right;
+}
