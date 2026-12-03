@@ -1736,48 +1736,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'the V38 turn scare-card blocker read applied to a Horse holding a drawn barrel plan, the read not depending on the drawn plan (omahaBarrelPlanRollIsPriced)',
     'V94'
   ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_v2',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the version tag of omahaBarrelPlanRollIsPriced v2: V38 chose to bet on the yielded heads-up turn barrel-plan path and the size price ran (every outcome: same size, new size, check or unpriced); separates v2 re-decisions from v1 (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_same',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the priced barrel size equals the size V38 chose (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_moved',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the priced barrel size (people fold / call / raise answers by size, the Horse equity, the raise cost; highest EV minus its error) differs from the size V38 chose (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_check',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the size price made the bet unprofitable: the best priced size is below the check by more than its error, so the Horse checks (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_raise_moved',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the people raise branch changed the priced size: without it the same rule picks another size (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_pick_*',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the priced barrel size placed, in whole percent of the pot (suffix), so a shadow reader can bin v2 sizes by size band (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
-  receipt(
-    'omaha_bluff_roll_priced_barrel_size_unpriced_kept',
-    'HorseLogic.decidePostflop (V38 bet on the yielded turn barrel-plan path, HorseOmahaBarrelPlanSize, omahaBarrelPlanRollIsPriced v2)',
-    'the size price could not price the spot (no heads-up opponent or no measured cell); the V38 size is kept (omahaBarrelPlanRollIsPriced)',
-    '2026-12-03'
-  ),
   flag(
     'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
     "PLO-OWNER lead-9 lane underbluff 2026-11-27. PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, river with three or more opponents live (four-way and wider), nothing to call and no river wager; default off (read === true). A final check becomes the best-priced bet only when the bet, scored as lost whenever anybody continues, beats the check by more than the error of the opponents' fold rates (each opponent: his own lifetime public multiway river fold record -> people's multiway population -> the multiway equilibrium) AND the Horse's cards raise the share of the field that folds AND the Horse beats under half of the hands each opponent folds. Only a check into a bet (HorseOmahaMultiwayRiverBluff.ts).",

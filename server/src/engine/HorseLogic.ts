@@ -891,7 +891,6 @@ import {
 } from './HorseOmahaFlopBetRaiseBranch.js';
 import { omahaCbetRaiseBranchOf } from './HorseOmahaCbetRaisePriced.js';
 import { omahaLineRaiseBranchOf } from './HorseOmahaLineRaiseBranch.js';
-import { omahaBarrelPlanSizePrice } from './HorseOmahaBarrelPlanSize.js';
 import { omahaFlopBetMeasuredFoldShareOf } from './HorseOmahaFlopBetMeasuredFoldShare.js';
 import {
   lightningFoldThroughFrame,
@@ -32145,9 +32144,6 @@ export class HorseLogic {
           );
         }
       }
-      // omahaBarrelPlanRollIsPriced v2: set where the turn barrel-plan roll yielded with the option on; the V38 bet it
-      // reaches then has its size priced (HorseOmahaBarrelPlanSize).
-      let barrelPlanSizeYield = false;
       // V7 BARREL CONTINUATION: hero fired a bluff/semi-bluff on the prior
       // street with a recorded plan. Planned lines keep firing on safe cards
       // (the story stays coherent); unplanned stabs shut down.
@@ -32167,19 +32163,6 @@ export class HorseLogic {
           outlook39 === 'good' ? 1.4 : outlook39 === 'scare' ? (blocker ? 1.2 : 0.5) : 1;
         const outlookReceipt39 = barrelOutlookRiverPending && isRiver;
         if (outlookReceipt39) barrelOutlookRiverPending = false;
-        // omahaBarrelPlanRollIsPriced v2: the size is priced where the barrel-plan roll yields WHATEVER plan was drawn
-        // (the continuation roll's spot with a plan, the give-up roll's without one), so the drawn plan never decides
-        // which size engine runs; elsewhere V38's size stays exactly as v1 (and live) play it.
-        barrelPlanSizeYield =
-          opts.omahaBarrelPlanRollIsPriced === true &&
-          street === 'turn' &&
-          !dangered &&
-          oppCount <= 2 &&
-          (equity >= 0.15 || blocker) &&
-          equity < 0.52 &&
-          omahaBluffRollSiteIsOn(opts, 'barrel_plan', gs.stage) &&
-          omahaBluffRollIsPricedApplies(player, gs) &&
-          omahaBluffRollOpponents(player, gs) === 1;
         if (holdemTourneyAggroPricedActive && (street === 'turn' || street === 'river')) {
           let deepestOppCont = 0;
           let primaryOppId: string | null = null;
@@ -32551,36 +32534,27 @@ export class HorseLogic {
           noteFire('omaha_flop_bet_measured_fold_share_unpriced_kept');
         if (measuredFold38?.kind === 'priced' && tele15)
           noteFire('omaha_flop_bet_measured_fold_share_priced');
-        // Price the same snapped, scaled and legalized wager betSize would send.
-        const normalize38 = (amount: number): number | null => {
-          const fraction = useSizing
-            ? snapFraction(amount / pot, params.familyBias ?? 0.5)
-            : amount / pot;
-          const legal = this.legalize(
-            { action: 'bet', amount: pot * fraction * params.sizingMultiplier, thinkTime: 0 },
-            player,
-            gs,
-            vi
-          );
-          return legal.action === 'all_in'
-            ? stack
-            : legal.action === 'bet'
-              ? (legal.amount ?? null)
-              : null;
-        };
-        // omahaBarrelPlanRollIsPriced v2: the priced size is placed with the same normalizer (unscaled, unsnapped
-        // in the betSize call below), so the priced amount is the amount sent.
-        const normalizeRaw38 = (amount: number): number | null => {
-          const legal = this.legalize({ action: 'bet', amount, thinkTime: 0 }, player, gs, vi);
-          return legal.action === 'all_in'
-            ? stack
-            : legal.action === 'bet'
-              ? (legal.amount ?? null)
-              : null;
-        };
-        const spot38: EvSpot = {
+        const verdict38 = evaluateSpot({
           indifference: indifference38,
-          normalizeWager: indifference38 ? normalize38 : undefined,
+          // Price the same snapped, scaled and legalized wager betSize would send.
+          normalizeWager: indifference38
+            ? (amount) => {
+                const fraction = useSizing
+                  ? snapFraction(amount / pot, params.familyBias ?? 0.5)
+                  : amount / pot;
+                const legal = this.legalize(
+                  { action: 'bet', amount: pot * fraction * params.sizingMultiplier, thinkTime: 0 },
+                  player,
+                  gs,
+                  vi
+                );
+                return legal.action === 'all_in'
+                  ? stack
+                  : legal.action === 'bet'
+                    ? (legal.amount ?? null)
+                    : null;
+              }
+            : undefined,
           equity,
           pot,
           toCall: 0,
@@ -32644,88 +32618,12 @@ export class HorseLogic {
           ...(v38CheckContinuation !== null ? { checkContinuation: v38CheckContinuation } : {}),
           ...(v38LineGate !== null ? { lineGate: v38LineGate } : {}),
           rand: fastRandom,
-        };
-        const verdict38 = evaluateSpot(spot38);
+        });
         if (raiseBranch38?.kind === 'priced' && tele15) {
           noteFire('omaha_flop_bet_raise_branch_priced');
           noteFire(`omaha_flop_bet_raise_branch_${omahaFlopBetRaiseBranchChange(verdict38)}`);
         }
         if (verdict38.pick.kind === 'bet') {
-          // omahaBarrelPlanRollIsPriced v2 (lead-14 BARREL2): the bet V38 chose on the yielded barrel-plan path keeps
-          // V38's bet-versus-check pick; its SIZE is priced on people's answers by size (fold, call and raise), the
-          // Horse's own equity and what a raise costs it (HorseOmahaBarrelPlanSize). Deterministic.
-          let size38 = verdict38.pick.sizeFrac;
-          let raw38 = Boolean(indifference38);
-          if (barrelPlanSizeYield) {
-            if (tele15) noteFire('omaha_bluff_roll_priced_barrel_size_v2');
-            const hist38 = gs.actionHistory ?? [];
-            const opp38 = opponents.length === 1 ? opponents[0] : null;
-            const record38: OmahaV38FoldRecord = { counters: null };
-            if (useMind && opp38) {
-              try {
-                record38.counters = HorseMind.foldToBetCountersOf(opp38.user_id);
-                const rt = HorseMind.omahaStrongHandCheckRecordsOf(
-                  opp38.user_id,
-                  String(gs.gameVariant ?? ''),
-                  'turn',
-                  1
-                );
-                record38.turn = { small: rt.foldSmall, big: rt.foldBig };
-              } catch {
-                /* a record is best-effort: none reads people's cell */
-              }
-            }
-            const sized = opp38
-              ? omahaBarrelPlanSizePrice(
-                  { ...spot38, normalizeWager: normalizeRaw38 },
-                  {
-                    variant: String(gs.gameVariant ?? ''),
-                    line: omahaV38LineOf(hist38, 'turn', player.seat),
-                    potType: omahaV38PotTypeOf(
-                      hist38.filter(
-                        (a) =>
-                          String(a.stage) === 'preflop' &&
-                          (a.action === 'raise' ||
-                            (a.action === 'all_in' && a.isFullRaise === true))
-                      ).length
-                    ),
-                    record: record38,
-                    equity,
-                    inPosition: ip,
-                    rake: spot38.rakeMarg ?? 0,
-                  }
-                )
-              : null;
-            if (sized === null) {
-              if (tele15) noteFire('omaha_bluff_roll_priced_barrel_size_unpriced_kept');
-            } else if (sized.kind === 'check') {
-              if (tele15) {
-                noteFire('omaha_bluff_roll_priced_barrel_size_check');
-                noteFire('v38_ev_check');
-              }
-              return { action: 'check', thinkTime: 0 };
-            } else {
-              if (tele15) {
-                // against the amount v1 would send (betSize snaps and scales the V38 fraction unless indifference)
-                const v1Amount38 = indifference38
-                  ? verdict38.pick.amount
-                  : (normalize38(verdict38.pick.amount) ?? verdict38.pick.amount);
-                noteFire(
-                  Math.abs(sized.pick.amount - v1Amount38) > 0.005
-                    ? 'omaha_bluff_roll_priced_barrel_size_moved'
-                    : 'omaha_bluff_roll_priced_barrel_size_same'
-                );
-                if (sized.pickWithoutRaise.amount !== sized.pick.amount)
-                  noteFire('omaha_bluff_roll_priced_barrel_size_raise_moved');
-                // the priced size in whole percent of the pot (a shadow reader bins it by size band)
-                noteFire(
-                  `omaha_bluff_roll_priced_barrel_size_pick_${Math.round((100 * sized.pick.amount) / pot)}`
-                );
-              }
-              size38 = sized.pick.amount / pot;
-              raw38 = true;
-            }
-          }
           if (tele15) {
             noteFire('v38_ev_bet');
             if (turnScareBlocker86) noteFire('v86_scare_blocker_probe');
@@ -32734,12 +32632,12 @@ export class HorseLogic {
           return this.betSize(
             planHandKey,
             pot,
-            size38,
+            verdict38.pick.sizeFrac,
             player,
             gs,
             vi,
-            raw38 ? { ...params, sizingMultiplier: 1 } : params,
-            raw38 ? false : useSizing
+            indifference38 ? { ...params, sizingMultiplier: 1 } : params,
+            indifference38 ? false : useSizing
           );
         }
         if (
