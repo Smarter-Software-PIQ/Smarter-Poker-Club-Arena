@@ -394,6 +394,81 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_my_agent_statements(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_my_agent_statements(uuid, integer) TO authenticated, service_role;
 
+-- Each new definer body runs once here, inside a subtransaction that is always
+-- undone (scripts/ci/templates/function-probe.sql). Any error but the sentinel
+-- rolls the whole migration back. Real clubs and agents are read where they
+-- exist, so the probes reach the money queries, not just the guards.
+
+-- @probe-for: smarter_private.monthly_club_pnl
+DO $probe$
+DECLARE v_club uuid;
+BEGIN
+  SELECT s.club_id INTO v_club FROM public.settlement_invoices s
+    WHERE s.invoice_type = 'club_weekly_accounting' ORDER BY s.breakdown->>'period_end' DESC LIMIT 1;
+  PERFORM smarter_private.monthly_club_pnl(coalesce(v_club, gen_random_uuid()),
+    (date_trunc('month', clock_timestamp() AT TIME ZONE 'America/Chicago') - interval '1 month')::date, clock_timestamp());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- A month with no closed weeks: the delivery window, lock and club scan run;
+-- nothing is sent (and it would be undone with the probe in any case).
+-- @probe-for: smarter_private.deliver_monthly_club_pnl
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  v := smarter_private.deliver_monthly_club_pnl('2000-01-03 13:00:00+00'::timestamptz);
+  IF (v->>'sent')::integer IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'monthly P&L probe expected nothing to send for December 1999, got %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_club_monthly_pnl
+DO $probe$
+DECLARE v_club uuid; v_owner uuid;
+BEGIN
+  SELECT c.id, c.owner_id INTO v_club, v_owner FROM public.clubs c
+    WHERE c.owner_id IS NOT NULL
+      AND EXISTS (SELECT FROM public.settlement_invoices s
+                  WHERE s.club_id = c.id AND s.invoice_type = 'club_weekly_accounting')
+    ORDER BY c.id LIMIT 1;
+  IF v_club IS NOT NULL
+     AND EXISTS (SELECT FROM public.fn_accounting_invoice_party_users('club', v_club) u WHERE u.user_id = v_owner) THEN
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+    PERFORM public.fn_club_monthly_pnl(v_club, 2);
+  ELSE
+    -- No accounting club to read as its owner: the refusal path still has to run.
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', gen_random_uuid(), 'role', 'authenticated')::text, true);
+    BEGIN
+      PERFORM public.fn_club_monthly_pnl(gen_random_uuid(), 6);
+      RAISE EXCEPTION 'fn_club_monthly_pnl served an outsider';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_my_agent_statements
+DO $probe$
+DECLARE v_agent uuid; v jsonb;
+BEGIN
+  SELECT s.agent_user_id INTO v_agent FROM smarter_private.weekly_agent_statements s
+    ORDER BY s.period_end DESC LIMIT 1;
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', coalesce(v_agent, gen_random_uuid()), 'role', 'authenticated')::text, true);
+  v := public.fn_my_agent_statements(NULL, 26);
+  IF NOT (v->>'success')::boolean THEN RAISE EXCEPTION 'fn_my_agent_statements did not answer: %', v; END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'monthly-club-pnl';
 SELECT cron.schedule('monthly-club-pnl', '15 * 1-7 * *', $cron$SELECT smarter_private.deliver_monthly_club_pnl()$cron$);
 
