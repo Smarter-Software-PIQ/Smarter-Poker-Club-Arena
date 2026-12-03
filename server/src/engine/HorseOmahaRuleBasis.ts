@@ -106,6 +106,17 @@ const FACING_BET_EV: OmahaPricedBasis = {
   price: 'the call against the pot after the projected rake and jackpot deduction',
 };
 /** the card-impact model (HorseOmahaCardImpact.ts, HorseOmahaPricedSites.ts) */
+/** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
+const REALISED_CALL: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the bettors' re-raised flop wagers as they were really made by people (the realised chips of calls against them carry their range; people's shown wagers reported beside it)",
+  equity:
+    "the hand's class: made type x draw x board texture x stack-to-pot band, from its own cards and the board",
+  realization:
+    "the chips the Horses' own calls of a person's re-raised flop wager in that class realised from the call on, empirical-Bayes shrunk to the fold paths' level",
+  price: 'the realised value in pots against 0 (the fold), called only above 0 by more than its SE',
+};
 const CARD_IMPACT: OmahaPricedBasis = {
   kind: 'priced',
   range: 'his range after the new card (the range the card left, card-impact model)',
@@ -298,6 +309,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
+  omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetFieldIsJoint: {
@@ -431,6 +443,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     realization: "the V38 EV engine's fold model for every bet size",
     price:
       'no heads-up flop or turn bluff is drawn by a fixed frequency or a persona dial: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaRaisedOwnBetReadsRaiserRecord: {
+    kind: 'priced',
+    range:
+      "the raiser's range: the verdict's own value region and a non-value share q = 1 - min(rho, (1 - q_people) x rho_people) / rho, rho = his own public raise rate facing a first wager of this size band on this street (narrow side) shrunk toward PEOPLE's measured cell (street x size band x board high card), q_people = people's shown non-value share of such raises; q bounded by his own shown raises and by the call's bluff-catcher indifference share",
+    equity:
+      "the street's facing-bet verdict: the hand's sampled share against that range (flop: its measured raise range; turn: the value region)",
+    realization:
+      "the street verdict's own realization (flop: the measured flop-call realization; turn: the engine's turn factor)",
+    price:
+      'a fold becomes a call only where the verdict calls with q read at the narrow side of his record; never a raise and never a whole-stack call',
   },
   omahaBarrelPlanRollIsPriced: {
     kind: 'priced',
@@ -1128,6 +1151,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
   omaha_flop_people_priced_equity_call: FACING_BET_EV,
+  omaha_reraised_flop_realised_call: REALISED_CALL,
+  omaha_reraised_flop_realised_fold: REALISED_CALL,
   omaha_reraised_flop_fold_priced_call: FACING_BET_EV,
   omaha_reraised_flop_fold_priced_fold: FACING_BET_EV,
   omaha_reraised_flop_fold_priced_inside_error: FACING_BET_EV,
@@ -1285,6 +1310,42 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     realization:
       "his own answer record -> PEOPLE's measured answers to a Horse's heads-up first wager -> equilibrium; each line's realization measured on people's hands (omahaThinValueBetIsPricedOnContinuingRange)",
     price: 'the check: no size beat it by more than the error of the cells it reads',
+  },
+  omaha_raised_own_bet_record_fold: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      'the fold stands where the verdict does not call with q read at the narrow side of his record (omahaRaisedOwnBetReadsRaiserRecord)',
+  },
+  omaha_raised_own_bet_record_own_read: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "the call read the raiser's own lifetime raise record (n > 0) over people's cell (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
+  omaha_raised_own_bet_record_indifference_bound: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against the value region and the non-value part",
+    realization: "the street verdict's own realization",
+    price:
+      "q priced at the call's bluff-catcher indifference share paid / (paid + winnable), below his record's q (omahaRaisedOwnBetReadsRaiserRecord)",
+  },
+  omaha_raised_own_bet_record_call: {
+    kind: 'priced',
+    range:
+      "the raiser's non-value share from his own raise record of this size over people's cells, bounded by his shown raises and the indifference share",
+    equity: "the street's facing-bet verdict against that range",
+    realization: "the street verdict's own realization",
+    price:
+      'the call where the verdict calls at the narrow side of the measurement (omahaRaisedOwnBetReadsRaiserRecord)',
   },
   omaha_raise_fold_people_measured_flop: {
     kind: 'priced',

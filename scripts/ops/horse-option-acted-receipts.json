@@ -1269,6 +1269,13 @@
         "omahaFlopRealizationIsPriced"
       ]
     },
+    "omahaReraisedFlopFoldIsRealisedPrice": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_reraised_flop_realised"],
+      "unlessOn": []
+    },
     "omahaReraisedFlopFoldIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1563,6 +1570,13 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_bluff_roll_priced_"],
+      "unlessOn": []
+    },
+    "omahaRaisedOwnBetReadsRaiserRecord": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_raised_own_bet_record_"],
       "unlessOn": []
     },
     "omahaBarrelPlanRollIsPriced": {

@@ -49,9 +49,13 @@ const COVERED = [
   // 2026-12-02 (hardening audit of the 2026-12-01 merges, P17): every option section is listed here
   'omahaTurnBetPriorIsPotTypeSplit',
   'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 lead-13 FLOP3B
+  'omahaReraisedFlopFoldIsRealisedPrice',
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
+  // 2026-12-02 FACERAISE (#12514): its section names its law and cost guards
+  'omahaRaisedOwnBetReadsRaiserRecord',
   'omahaOpenerFacingThreeBetRealisedPrice',
   // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
   'omahaOwnRecordReadsLongWindow',

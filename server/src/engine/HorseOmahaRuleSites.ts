@@ -534,6 +534,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaFlopPressureCapIsPriced: priced(
     "heads-up on the flop facing one bet, where the V40 class cap prices a weak made hand, the reference call-or-fold check reads the Horse's equity against the bettor's range (value region plus the PEOPLE-ONLY measured flop non-value share, the balanced share weighting a thin cell, moved by his own shown flop bets) in place of the class ceiling; call vs fold only (default OFF; PLO-OWNER lead-7 2026-11-26)"
   ),
+  omahaReraisedFlopFoldIsRealisedPrice: priced(
+    "on the flop in a re-raised pot facing a wager, a fold every rule arrived at becomes a call only where the hand's class (made type x draw x board texture x stack-to-pot band) realised above 0 by more than its SE in the Horses' own calls of people's re-raised flop wagers (a table fitted on realised chips, empirical-Bayes shrunk to the fold paths' level); never a raise"
+  ),
   omahaReraisedFlopFoldIsPriced: priced(
     "on the flop in a re-raised pot facing a wager, heads-up or multiway, a fold any call rule arrived at is priced by the flop facing-bet verdict (the hand's share on sampled runouts against the bettor's range, the field on the same runouts, the measured realization, the two-street tree heads-up facing his first bet) against the bettor's non-value share from his own record, then PEOPLE-ONLY measured re-raised flop wagers of this size and field, then the balanced share; it only turns a fold into a call and never adds a raise (default OFF; PLO-OWNER lead-12 2026-12-01)"
   ),
@@ -635,6 +638,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   ),
   omahaFlopTurnBluffRollIsPriced: priced(
     'a heads-up PLO4/PLO5 cash flop or turn decision with nothing to call where an unpriced bluff roll (the flop/turn semi-bluff frequency table, the V86 persona probes and nut combo-draw pump, the V7 turn barrel-plan rolls) would have been drawn: no roll; the V38 EV engine prices the bet against the check (default OFF; PLO-OWNER lead-11 2026-11-29)'
+  ),
+  omahaRaisedOwnBetReadsRaiserRecord: priced(
+    "heads-up on the PLO4/PLO5 cash flop or turn, a fold facing a raise of the Horse's own first wager is priced by the street's facing-bet verdict against the raiser's range from his own raise rate at that size (shrunk toward people's measured cell); it only turns a fold into a call, at the narrow side of the measurement, and never adds a raise (default OFF; PLO-OWNER lead-12 2026-12-01)"
   ),
   omahaOwnRecordReadsLongWindow: priced(
     "every read of the per-opponent bet record (HorseOmahaBetRead) in the decision adds the long layer (hands older than the 72-hour boot read up to horse.opponentRecordWindowDays, each at its age weight) cell by cell, so a bettor's rare first bets are priced on his own record before people's; the read states its window; no layer loaded: the record of before (default OFF; PLO-OWNER lead-12 lane INFRA 2026-12-01)"

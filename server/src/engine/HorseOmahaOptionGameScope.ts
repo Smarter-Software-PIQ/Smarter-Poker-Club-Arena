@@ -152,6 +152,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaFlopFacingBetEquityIsPeoplePriced',
   // PLO-OWNER lead-12 worker RR-FLOP 2026-12-01: PLO4/PLO5 cash, default OFF
   'omahaReraisedFlopFoldIsPriced',
+  // PLO-OWNER lead-13 worker FLOP3B 2026-12-03: PLO4/PLO5 cash, default OFF (PLO5 table only)
+  'omahaReraisedFlopFoldIsRealisedPrice',
   // lead-8 lane OFB 2026-11-27: PLO4/PLO5 cash, default OFF
   'omahaTurnFacingBetPriorIsLineSplit',
   // lead-9 lanes MWR + RV + RV2 2026-11-27: PLO4/PLO5 cash, default OFF
@@ -181,6 +183,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaRaiseFoldIsPeopleMeasured',
   // PLO-OWNER lead-12 lane random 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
   'omahaBarrelPlanRollIsPriced',
+  // PLO-OWNER lead-12 worker FACERAISE 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaRaisedOwnBetReadsRaiserRecord',
   // PLO-OWNER lead-12 lane INFRA 2026-12-01: the bet record's long layer, judged per game
   'omahaOwnRecordReadsLongWindow',
   // PLO-OWNER lead-12 worker VALUE2 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
