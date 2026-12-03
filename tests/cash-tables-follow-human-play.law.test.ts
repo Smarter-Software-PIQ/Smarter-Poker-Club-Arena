@@ -5,9 +5,8 @@
  * TOURNAMENTS, JUST CASH GAMES."
  *
  * fn_cash_hourly_table_range (20261203194215) caps the cash floor from 30 days
- * of measured human play. This law refuses a cap that creeps back up past the
- * human-play schedule without a new measurement, a cap that leaves fewer than
- * two tables above the most human tables ever seen in that hour, a weekend
+ * of measured human play cut a further third on Dan's order. This law refuses a
+ * cap that creeps back up without a new measurement or order, a weekend
  * below Dan's 2026-11-29 third-more rule, and a CI chain without the native
  * proof.
  */
@@ -24,8 +23,11 @@ const array = (name: string): number[] => {
   return m[1].split(',').map(Number);
 };
 
-// Weekday caps, Chicago hours 0..23 (169 table-hours; the old curve ran 477).
-const WEEKDAY_HI = [8, 6, 6, 5, 5, 5, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 8, 9, 9, 9, 9, 10, 10, 9];
+// Weekday caps, Chicago hours 0..23 (112 table-hours; the old curve ran 477).
+// The plan first approved: two tables above the most human tables per hour.
+const PLAN_HI = [8, 6, 6, 5, 5, 5, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 8, 9, 9, 9, 9, 10, 10, 9];
+// Dan, same day: "i would even cut the cash games by 33% more then your suggestion".
+const WEEKDAY_HI = [5, 4, 4, 3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 6];
 // Most cash tables with a human on them at one moment, per Chicago hour,
 // 2026-11-04 .. 2026-12-03 (5-minute buckets, production, read-only).
 const HUMAN_MAX = [4, 3, 3, 3, 2, 3, 2, 3, 2, 4, 3, 3, 4, 4, 3, 3, 5, 6, 5, 5, 4, 5, 6, 5];
@@ -33,11 +35,26 @@ const HUMAN_MAX = [4, 3, 3, 3, 2, 3, 2, 3, 2, 4, 3, 3, 4, 4, 3, 3, 5, 6, 5, 5, 4
 describe('cash tables follow human play', () => {
   it('runs the measured weekday schedule', () => {
     expect(array('hi')).toEqual(WEEKDAY_HI);
-    expect(WEEKDAY_HI.reduce((a, b) => a + b, 0)).toBe(169);
+    expect(WEEKDAY_HI.reduce((a, b) => a + b, 0)).toBe(112);
   });
 
-  it('keeps at least two tables above the most humans ever seen in every hour', () => {
-    for (let h = 0; h < 24; h++) expect(array('hi')[h]).toBeGreaterThanOrEqual(HUMAN_MAX[h] + 2);
+  it('is the human-play plan cut by a third, never below 3 tables', () => {
+    for (let h = 0; h < 24; h++) {
+      expect(PLAN_HI[h]).toBeGreaterThanOrEqual(HUMAN_MAX[h] + 2);
+      expect(array('hi')[h]).toBe(Math.max(3, Math.round(PLAN_HI[h] * 0.67)));
+    }
+  });
+
+  it('caps only horse-only tables: a human-started table is always admitted on top', () => {
+    const expansion = read(
+      'supabase/migrations/20261116153902_enforce_owner_hourly_cash_table_caps_with_human_expansion.sql'
+    );
+    expect(expansion).toContain(
+      'A human who starts an empty table grants only THAT table the cap exception.'
+    );
+    expect(expansion).toContain(
+      'greatest(0,r.table_cap-(SELECT count(*) FROM floor WHERE humans>0))'
+    );
   });
 
   it('keeps every minimum at or below its cap', () => {

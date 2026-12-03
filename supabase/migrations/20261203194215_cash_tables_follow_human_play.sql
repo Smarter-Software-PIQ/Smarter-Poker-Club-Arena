@@ -1,4 +1,4 @@
--- @live-proof: (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-02 04:45' AT TIME ZONE 'America/Chicago')) = 5 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-02 21:05' AT TIME ZONE 'America/Chicago')) = 10 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-05 21:05' AT TIME ZONE 'America/Chicago')) = 14 AND (SELECT occupancy_bias FROM public.ca_horse_fleet_policy WHERE scope = 'club' AND scope_key = 'fade0000-0000-0000-0000-000000000001') = 1.0 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_table_range(timestamp with time zone)', 'EXECUTE')
+-- @live-proof: (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-02 04:45' AT TIME ZONE 'America/Chicago')) = 3 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-02 21:05' AT TIME ZONE 'America/Chicago')) = 7 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-05 21:05' AT TIME ZONE 'America/Chicago')) = 10 AND (SELECT occupancy_bias FROM public.ca_horse_fleet_policy WHERE scope = 'club' AND scope_key = 'fade0000-0000-0000-0000-000000000001') = 1.0 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_table_range(timestamp with time zone)', 'EXECUTE')
 -- 20261203194215_cash_tables_follow_human_play.sql
 --
 -- CASH TABLES FOLLOW HUMAN PLAY (Dan, 2026-12-03).
@@ -27,17 +27,23 @@
 -- every hourly door already exclude tournament and Spin tables):
 --
 -- 1. fn_cash_hourly_table_range: new weekday caps, Chicago hours 0..23,
---      8 6 6 5 5 5 5 5 5 6 6 6 7 7 7 7 8 9 9 9 9 10 10 9   (169 table-hours)
+--      5 4 4 3 3 3 3 3 3 4 4 4 5 5 5 5 5 6 6 6 6 7 7 6   (112 table-hours)
 --    replacing 25 18 18 8 7 6 6 7 11 13 16 17 17 18 18 18 20 22 30 33 40 40 40 29
---    (477). Every hour keeps at least two tables above the 30-day maximum of
---    human tables in that hour. Weekend arrays stay ceil(weekday x 1.33), so
---    Dan's 2026-11-29 "a third more on Saturday and Sunday" holds unchanged.
---    Nothing else in the function moves: the quarter-hour smoothing, the
---    weekend floor and the output columns are byte-for-byte the 20261202174000
---    body. A table with a human on it, or one a human left under 30 minutes
---    ago (fn_cash_hourly_table_census), is never counted against the budget or
---    closed, and the existing drain order (settled, least-played, thin first)
---    walks the surplus down; horses already seated finish and leave normally.
+--    (477). The plan Dan approved first was sized at two tables above the
+--    30-day maximum of human tables in each hour (169 table-hours); Dan then
+--    ordered it cut by another third ("i would even cut the cash games by 33%
+--    more then your suggestion... we don't need this many running for a hand
+--    full of humans"), so every weekday hour is round(that plan x 0.67), never
+--    below 3. The cap only limits HORSE-ONLY tables: a human-started table is
+--    always admitted on top of it (20261116153902 human expansion), and a table
+--    with a human on it, or one a human left under 30 minutes ago
+--    (fn_cash_hourly_table_census), is never counted against the budget or
+--    closed. Weekend arrays stay ceil(weekday x 1.33), so Dan's 2026-11-29 "a
+--    third more on Saturday and Sunday" holds unchanged. Nothing else in the
+--    function moves: the quarter-hour smoothing, the weekend floor and the
+--    output columns are byte-for-byte the 20261202174000 body. The existing
+--    drain closes one settled, least-played horse-only table every 2-4 minutes
+--    through the platform cash-out door; horses keep every chip.
 --
 -- 2. Midway Union horse fleet policy occupancy_bias 2.0 -> 1.0. The 2.0 was set
 --    on 2026-10-23 so the Lightning test games could reach 50 horses; that
@@ -67,17 +73,17 @@ CREATE OR REPLACE FUNCTION public.fn_cash_hourly_table_range(p_at timestamp with
  SET search_path TO 'pg_catalog', 'public'
 AS $function$
  -- CASH TABLES FOLLOW HUMAN PLAY (Dan 2026-12-03, 20261203194215): the weekday
- -- caps are sized from 30 days of measured human cash play - never fewer than
- -- two tables above the most cash tables humans ever used at once in that hour.
+ -- caps are sized from 30 days of measured human cash play, then cut a further
+ -- third on Dan's order. They limit horse-only tables; humans always get a table.
  -- Saturday and Sunday in Chicago run at least a third more tables (Dan 2026-11-29).
  -- Downward hour transitions step smoothly across four 15-minute quarters so
  -- top-of-hour cliffs never mass-evict newly opened tables (20261202174000).
  WITH cfg AS (
    SELECT
-     ARRAY[6,5,5,4,4,4,4,4,4,5,5,5,6,6,6,6,6,7,7,7,7,8,8,7] AS lo,
-     ARRAY[8,6,6,5,5,5,5,5,5,6,6,6,7,7,7,7,8,9,9,9,9,10,10,9] AS hi,
-     ARRAY[8,7,7,6,6,6,6,6,6,7,7,7,8,8,8,8,8,10,10,10,10,11,11,10] AS wlo,
-     ARRAY[11,8,8,7,7,7,7,7,7,8,8,8,10,10,10,10,11,12,12,12,12,14,14,12] AS whi
+     ARRAY[4,3,3,2,2,2,2,2,2,3,3,3,4,4,4,4,4,5,5,5,5,6,6,5] AS lo,
+     ARRAY[5,4,4,3,3,3,3,3,3,4,4,4,5,5,5,5,5,6,6,6,6,7,7,6] AS hi,
+     ARRAY[6,4,4,3,3,3,3,3,3,4,4,4,6,6,6,6,6,7,7,7,7,8,8,7] AS wlo,
+     ARRAY[7,6,6,4,4,4,4,4,4,6,6,6,7,7,7,7,7,8,8,8,8,10,10,8] AS whi
  ),
  clocks AS (
    SELECT
@@ -148,11 +154,11 @@ DO $probe$
 DECLARE v record;
 BEGIN
   FOR v IN SELECT * FROM (VALUES
-    (timestamp '2026-12-02 04:45', 5),   -- Wednesday 04:45, steady night hour
-    (timestamp '2026-12-02 21:05', 10),  -- Wednesday 21:05, rising hour
-    (timestamp '2026-12-02 23:59', 9),   -- Wednesday 23:59, last quarter of a step-down
-    (timestamp '2026-12-05 21:05', 14),  -- Saturday 21:05, weekend peak
-    (timestamp '2026-12-06 04:45', 7)    -- Sunday 04:45
+    (timestamp '2026-12-02 04:45', 3),   -- Wednesday 04:45, steady night hour
+    (timestamp '2026-12-02 21:05', 7),  -- Wednesday 21:05, rising hour
+    (timestamp '2026-12-02 23:59', 6),   -- Wednesday 23:59, last quarter of a step-down
+    (timestamp '2026-12-05 21:05', 10),  -- Saturday 21:05, weekend peak
+    (timestamp '2026-12-06 04:45', 4)    -- Sunday 04:45
   ) x(at_local, cap) LOOP
     IF (SELECT table_cap FROM public.fn_cash_hourly_table_range(v.at_local AT TIME ZONE 'America/Chicago'))
        IS DISTINCT FROM v.cap THEN

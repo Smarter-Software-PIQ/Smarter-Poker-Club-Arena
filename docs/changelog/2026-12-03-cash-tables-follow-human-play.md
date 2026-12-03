@@ -23,10 +23,14 @@ JUST CASH GAMES." He approved the plan the same afternoon and ordered it built.
 ## What changed (20261203194215)
 
 1. `fn_cash_hourly_table_range` weekday caps, Chicago hours 0-23:
-   `8 6 6 5 5 5 5 5 5 6 6 6 7 7 7 7 8 9 9 9 9 10 10 9` (169 table-hours a day),
+   `5 4 4 3 3 3 3 3 3 4 4 4 5 5 5 5 5 6 6 6 6 7 7 6` (112 table-hours a day),
    replacing `25 18 18 8 7 6 6 7 11 13 16 17 17 18 18 18 20 22 30 33 40 40 40 29`
-   (477). Every hour keeps at least two tables above the 30-day maximum of human
-   tables in that hour. Weekends stay `ceil(weekday x 1.33)` (Dan, 2026-11-29),
+   (477). The approved plan kept two tables above the 30-day maximum of human
+   tables in each hour (169 table-hours); Dan then ordered another third off
+   ("i would even cut the cash games by 33% more then your suggestion... we
+   don't need this many running for a hand full of humans"). The cap only limits
+   horse-only tables: a human who starts a table is always admitted on top of it
+   (20261116153902). Weekends stay `ceil(weekday x 1.33)` (Dan, 2026-11-29),
    and the quarter-hour step-down is unchanged. A table with a human on it, or
    one a human left under 30 minutes ago, is never counted against the cap or
    closed; the existing drain order walks the surplus down and horses already
@@ -36,8 +40,8 @@ JUST CASH GAMES." He approved the plan the same afternoon and ordered it built.
    1.0. The 2.0 was set on 2026-10-23 so the Lightning test games could reach 50
    horses; that test is over.
 
-Expected effect: about 63% fewer cash table-hours, roughly 35,000 fewer
-horse-only cash hands a day, which is about 30% fewer hands across the whole
+Expected effect: about 76% fewer cash table-hours, roughly 43,000 fewer
+horse-only cash hands a day, which is about 35% fewer hands across the whole
 platform and the same share of hand-driven database writes and storage growth.
 
 ## Proof
@@ -52,5 +56,6 @@ platform and the same share of hand-driven database writes and storage growth.
 
 ## Related lanes from the same order
 
-- Lightning pools that run around the clock for horses only, and per-hand table
-  retention for the 2 TB database, are separate pull requests.
+- Lightning pools that run around the clock for horses only, Spins and Sit and
+  Gos (Dan asked for the same cut there), and per-hand table retention for the
+  2 TB database, are separate pull requests.
