@@ -32975,6 +32975,7 @@ export class HorseLogic {
           if (tele15) {
             if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_check');
             else noteFire('holdem_bluff_roll_people_purebluff_check');
+            noteFire('holdem_bluff_roll_people_check');
             noteDecisionRuleReceipt('holdem_bluff_roll_people_check', null, { action: 'check' });
           }
           return 'check';
@@ -32993,6 +32994,7 @@ export class HorseLogic {
         if (tele15) {
           if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_bet');
           else noteFire('holdem_bluff_roll_people_purebluff_bet');
+          noteFire('holdem_bluff_roll_people_bet');
           noteDecisionRuleReceipt('holdem_bluff_roll_people_bet', null, bet);
         }
         return bet;
