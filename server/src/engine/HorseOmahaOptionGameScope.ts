@@ -183,6 +183,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaOwnRecordReadsLongWindow',
   // PLO-OWNER lead-12 worker VALUE2 2026-12-01: PLO4/PLO5 cash, default OFF, judged per game
   'omahaThinValueBetIsPricedOnContinuingRange',
+  // PLO-OWNER lead-13 RANDVAL 2026-12-03: PLO4/PLO5 cash, default OFF, judged per game
+  'omahaValueRollIsPriced',
   'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
   'omahaRiverTripsBoardBoatIsNotNutClass',
   'omahaFlopRaiseIsPriced',
