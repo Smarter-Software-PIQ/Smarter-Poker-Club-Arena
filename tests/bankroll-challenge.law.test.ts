@@ -108,7 +108,9 @@ describe('the 25 to 1K bankroll challenge', () => {
     expect(windowSql).toMatch(
       /CREATE TRIGGER zz_signup_bonus_on_member\s+AFTER INSERT OR UPDATE OF status, is_active, membership_lifecycle_status ON public\.club_members/
     );
-    expect(windowSql).not.toMatch(/fn_promo_disburse|INSERT INTO|UPDATE public\./);
+    expect(windowSql).not.toMatch(/fn_promo_disburse|UPDATE public\./);
+    expect(windowSql).toContain("VALUES ('club_members', 'zz_signup_bonus_on_member',");
+    expect(sql).toContain("VALUES ('chip_ledger', 'zz_bankroll_challenge_on_ledger',");
   });
 
   it('settles once at install, bounded, and schedules nothing', () => {

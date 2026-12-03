@@ -92,7 +92,7 @@ COMMENT ON TABLE public.ca_bankroll_challenge_entries IS
   'The 25 To 1K Bankroll Challenge (Dan 2026-12-02): one row per player, judged only at wallet and diamond events. Rules: docs/BANKROLL-CHALLENGE-RULES.md.';
 
 ALTER TABLE public.ca_bankroll_challenge_entries ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.ca_bankroll_challenge_entries FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.ca_bankroll_challenge_entries FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, INSERT, UPDATE ON public.ca_bankroll_challenge_entries TO service_role;
 
 INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
@@ -1100,6 +1100,11 @@ SELECT a.user_id, COALESCE(a.club_id, 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uu
  WHERE a.status = 'awarded'
    AND a.op_id = md5('kingfish-signup-bonus:' || a.user_id::text)::uuid
 ON CONFLICT (user_id) DO NOTHING;
+
+INSERT INTO public.ca_declared_money_triggers (table_name, trigger_name, note)
+VALUES ('chip_ledger', 'zz_bankroll_challenge_on_ledger',
+        'AFTER INSERT, player_wallet inflows only (20261203051228, Dan 2026-12-02): judges a 25 To 1K Bankroll Challenge entry and pays its 2,500 bonus once through fn_promo_disburse. Leaves on a primary-key miss for anyone not in the challenge; never fails the ledger write.')
+ON CONFLICT DO NOTHING;
 
 DROP TRIGGER IF EXISTS zz_bankroll_challenge_on_ledger ON public.chip_ledger;
 CREATE TRIGGER zz_bankroll_challenge_on_ledger

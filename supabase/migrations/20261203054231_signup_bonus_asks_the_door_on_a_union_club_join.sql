@@ -20,6 +20,11 @@
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 
+INSERT INTO public.ca_declared_money_triggers (table_name, trigger_name, note)
+VALUES ('club_members', 'zz_signup_bonus_on_member',
+        'AFTER INSERT OR UPDATE OF status, is_active, membership_lifecycle_status (20261203054231, Dan 2026-12-02 23:30): asks fn_ca_signup_bonus when a Midway Union club membership becomes active for a player who signed up in the 30-day window. Skips the door''s own join; never fails the membership write.')
+ON CONFLICT DO NOTHING;
+
 DROP TRIGGER IF EXISTS zz_signup_bonus_on_member ON public.club_members;
 CREATE TRIGGER zz_signup_bonus_on_member
   AFTER INSERT OR UPDATE OF status, is_active, membership_lifecycle_status ON public.club_members
