@@ -359,6 +359,7 @@ AS $function$
     -- saying the street-by-street part is not coming.
     WHEN (SELECT count(*) FROM hh) = 0 THEN jsonb_build_object(
       'handAvailable', false,
+      'anonymousTable', (SELECT v FROM anon),
       'kind',          COALESCE((SELECT kind FROM pay), 'main'),
       'handNumber',    (SELECT hand_number FROM pay),
       'playedAt',      (SELECT created_at FROM pay),
@@ -377,6 +378,7 @@ AS $function$
 
     ELSE jsonb_build_object(
       'handAvailable', true,
+      'anonymousTable', (SELECT v FROM anon),
       'kind',        COALESCE((SELECT kind FROM pay), 'main'),
       'handNumber',  (SELECT hand_number FROM hh),
       'playedAt',    COALESCE((SELECT started_at FROM hh), (SELECT created_at FROM hh)),
@@ -528,6 +530,7 @@ AS $function$
     -- saying the street-by-street part is not coming.
     WHEN (SELECT count(*) FROM hh) = 0 THEN jsonb_build_object(
       'handAvailable', false,
+      'anonymousTable', (SELECT v FROM anon),
       'kind',          COALESCE((SELECT kind FROM pay), 'main'),
       'handNumber',    (SELECT hand_number FROM pay),
       'playedAt',      (SELECT created_at FROM pay),
@@ -546,6 +549,7 @@ AS $function$
 
     ELSE jsonb_build_object(
       'handAvailable', true,
+      'anonymousTable', (SELECT v FROM anon),
       'kind',        COALESCE((SELECT kind FROM pay), 'main'),
       'handNumber',  (SELECT hand_number FROM hh),
       'playedAt',    COALESCE((SELECT started_at FROM hh), (SELECT created_at FROM hh)),

@@ -145,6 +145,8 @@ describe('the replaced reads', () => {
       ).toHaveLength(2);
       expect(d).toContain("'badBeatName',   CASE WHEN (SELECT v FROM anon) THEN 'Player' ELSE");
       expect(d).toContain("'handWinnerName',CASE WHEN (SELECT v FROM anon) THEN 'Player' ELSE");
+      // The client keeps user-id-keyed markers off when the hand says so.
+      expect(d.match(/'anonymousTable', \(SELECT v FROM anon\)/g)).toHaveLength(2);
       // No name resolution is left outside the anonymous branch.
       const resolved = d.match(/public\.fn_arena_name\(/g) ?? [];
       const guarded = d.match(/ELSE COALESCE\(public\.fn_arena_name\(/g) ?? [];

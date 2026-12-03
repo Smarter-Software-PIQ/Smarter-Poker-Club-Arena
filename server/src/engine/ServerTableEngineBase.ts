@@ -4432,10 +4432,7 @@ export abstract class ServerTableEngineBase {
         try {
           const playerId = String((event as Record<string, unknown>).playerId ?? '');
           const seated = this.seatedPlayers.find((p) => p.user_id === playerId);
-          const username = this.eventDisplayName(
-            seated?.seat_number,
-            seated?.username || 'Player'
-          );
+          const username = this.eventDisplayName(seated?.seat_number, seated?.username || 'Player');
           this.hub?.emitEvent(this.tableId, {
             ...(event as unknown as Record<string, unknown>),
             type: event.type.toLowerCase(), // insurance_accepted / _declined / _settled / _cashed_out
