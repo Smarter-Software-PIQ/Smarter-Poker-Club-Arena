@@ -17,6 +17,7 @@ const HORSE_OPTION_OF: Readonly<Record<string, keyof LiveHorseDecideOpts>> = Obj
   'horse.openerAnswersPriorVersion': 'openerAnswersPriorVersion',
   'horse.opponentRecordWindowDays': 'opponentRecordWindowDays',
   'horse.opponentRecordHalfLifeDays': 'opponentRecordHalfLifeDays',
+  'horse.reraisedFlopFoldField': 'omahaReraisedFlopFoldField',
 });
 
 /** The registry keys the Horse decision reads, with the decision option each one sets. */
