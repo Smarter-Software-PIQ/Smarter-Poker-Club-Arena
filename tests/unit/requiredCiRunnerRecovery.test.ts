@@ -829,7 +829,32 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   });
 
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
+    const fingerprint = (value: unknown) =>
+      createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const CREDENTIAL_GATE_FINGERPRINT = 'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
     const normalized = structuredClone(ci);
+    {
+      // Added 2026-12-02 (public repository, credential exposure): one fast
+      // job scans what a change adds for live credentials, and TypeScript
+      // Check refuses unless it succeeded. Pin that exact addition, then
+      // normalize it away so every prior pin below stays as reviewed.
+      const gate = normalized.jobs.credential_gate;
+      expect(fingerprint(gate)).toBe(CREDENTIAL_GATE_FINGERPRINT);
+      delete normalized.jobs.credential_gate;
+      const typecheck = normalized.jobs.typecheck;
+      expect(typecheck.needs.at(-1)).toBe('credential_gate');
+      typecheck.needs = typecheck.needs.slice(0, -1);
+      const carrier = typecheck.steps.findIndex(
+        (step: { name?: string }) => step.name === 'Require that the change adds no live credential'
+      );
+      expect(carrier).toBe(1);
+      expect(typecheck.steps[carrier].env).toEqual({
+        CREDENTIAL_RESULT: '${{ needs.credential_gate.result }}',
+      });
+      expect(typecheck.steps[carrier].run).toContain('if [ "$CREDENTIAL_RESULT" != "success" ]; then');
+      expect(typecheck.steps[carrier].run).toContain('exit 1');
+      typecheck.steps.splice(carrier, 1);
+    }
     {
       // Moved 2026-11-11 (merge queue, review finding 3): typecheck_compile passes
       // a merge group's own base to its diff gates. Normalize those additions
@@ -1542,8 +1567,6 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     delete normalized.jobs.verdict.steps[0].with;
     // Ordered inventories plus all non-job fields and every whole job cover the
     // complete reviewed workflow. Unrelated job edits update only their own pin.
-    const fingerprint = (value: unknown) =>
-      createHash('sha256').update(JSON.stringify(value)).digest('hex');
     expect(Object.keys(normalized)).toEqual(['name', 'on', 'concurrency', 'jobs']);
     expect(
       fingerprint(Object.fromEntries(Object.entries(normalized).filter(([key]) => key !== 'jobs')))
@@ -1602,7 +1625,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       'post-deploy-check': '86936192ff526aab46d57a6e263e27475c3e60da754b0f04f4948ec40b8b4fcd',
       // 2026-11-28: css-beats-e2e names the table surface ink guard
       // (tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts).
-      'css-beats-e2e': 'cecf5c1a93c45df1bf77b66bc225010510ed4cea8a83f39d0c47091cde6f108a',
+      'css-beats-e2e': '22d43e5671bc9d1daeabaf28a2855f221e5a07cb8c0347f6eac602b27a6130d7',
       'diamond-playfield-e2e': '64bf4d44870ecc46a7cd8de9b62346fd28f0cbebe928c835a404a6e45823a393',
       'css-beats-gate': '79747df21d67d09db6eaee0451c2e2cb8befbfdac82fc45c497760bb4d8521f2',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
