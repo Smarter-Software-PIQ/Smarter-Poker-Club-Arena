@@ -97,6 +97,8 @@ export const KINGFISH_SIGNUP_BONUS_STATE: Record<string, string> = {
   not_a_member_yet: 'Not In A Union Club Yet',
   ineligible_account: 'Ineligible Account',
   existing_player: 'Existing Player, New Players Only',
+  review_denied: 'Denied By Owner',
+  approved_by_owner: 'Approved By Owner',
   refused: 'Refused',
   waiting: 'Waiting',
 };
@@ -107,4 +109,39 @@ export const BANKROLL_CHALLENGE_ENDED_REASON: Record<string, string> = {
   diamond_purchase: 'Diamonds Were Purchased On Your Account',
   diamond_transfer: 'Diamonds Were Received That You Did Not Earn',
   busted: 'Your 25 Starting Chips Are Gone',
+};
+
+/** Why the signup bonus holds a new account as an existing player (owner board). */
+export const SIGNUP_BONUS_EXISTING_REASON: Record<string, string> = {
+  older_account_on_this_device: 'Same Device As An Older Account',
+  older_account_on_this_phone: 'Same Phone Number As An Older Account',
+  same_network_as_older_account: 'Same Network As An Older Account',
+};
+
+/**
+ * What the owner reads after ruling on a held signup: the review's own refusals,
+ * and the signup door's answer after an approval.
+ */
+export const SIGNUP_BONUS_REVIEW_ANSWER: Record<string, string> = {
+  not_allowed: 'Only The Club Owner Or The Union Owner Can Review A Signup.',
+  invalid_request: 'The Review Could Not Be Saved. Try Again.',
+  invalid_user: 'This Player Could Not Be Found.',
+  frozen: 'The Platform Is In A Maintenance Break. Try Again In A Few Minutes.',
+  outside_the_law: 'This Account Is Older Than The Promotion And Cannot Be Approved.',
+  already_paid: 'This Player Has Already Been Paid.',
+  not_held: 'This Signup Is Not Held For Review.',
+  granted: 'Approved. 25 Chips Paid.',
+  already_claimed: 'Approved. This Player Has Already Been Paid.',
+  waiting_for_club_join: 'Approved. The 25 Chips Pay When The Club Join Completes.',
+  not_a_member_yet: 'Approved. The 25 Chips Pay When The Player Joins A Union Club.',
+  phone_not_verified: 'Approved. The 25 Chips Pay When The Phone Number Is Verified.',
+  email_not_verified: 'Approved. The 25 Chips Pay When The Email Is Verified.',
+  signup_promo_device_required: 'Approved. The 25 Chips Pay When The Player Opens Club Arena.',
+  signup_promo_phone_required: 'Approved. The 25 Chips Pay When The Phone Number Is Verified.',
+  signup_promo_identity_used:
+    'Approved, But This Phone Or Device Has Already Received Signup Chips On Another Account.',
+  disburse_refused:
+    'Approved, But The Payment Was Refused. It Is Asked Again When The Player Opens Club Arena.',
+  door_failed:
+    'Approved, But The Payment Could Not Be Asked. It Is Asked Again When The Player Opens Club Arena.',
 };

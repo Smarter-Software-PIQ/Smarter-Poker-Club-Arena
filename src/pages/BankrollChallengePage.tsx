@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../components/ops/ArenaOps';
+import SignupBonusReview from '../components/ops/SignupBonusReview';
 import { exactChips } from '../utils/format';
 import { sumChips } from '../utils/cashierAmount';
 import {
@@ -46,6 +47,10 @@ interface BoardSignup {
   bonus_amount: number | null;
   bonus_paid_at: string | null;
   bonus_error: string | null;
+  /** Owner review (2026-12-03). Absent on a board that predates it. */
+  existing_reason?: string | null;
+  same_network?: boolean | null;
+  review?: { decision: 'approved' | 'denied'; decided_at: string | null } | null;
 }
 
 interface BoardEntry {
@@ -65,6 +70,8 @@ interface BoardEntry {
 
 interface Board {
   allowed: boolean;
+  /** Only the KINGS CLUB owner and the Midway Union owner may rule on a held signup. */
+  can_review?: boolean;
   totals?: {
     signups: number;
     verified: number;
@@ -176,6 +183,17 @@ export default function BankrollChallengePage() {
   useEffect(() => {
     void read();
   }, [read]);
+
+  // After an owner review: read the board again, leaving the player's own
+  // progress on screen.
+  const readBoard = useCallback(async () => {
+    const { data: owner, error: boardError } = await supabase.rpc('fn_bankroll_challenge_board');
+    if (boardError) {
+      console.warn('[BankrollChallengePage] owner board read failed', boardError.message);
+      return;
+    }
+    if (owner && (owner as Board).allowed) setBoard(owner as Board);
+  }, []);
 
   const data = load.state === 'ready' ? load.data : null;
   const readings: ArenaReading[] = [
@@ -335,10 +353,15 @@ export default function BankrollChallengePage() {
                     signalTone={
                       row.bonus === 'paid'
                         ? 'live'
-                        : row.bonus === 'refused'
+                        : row.bonus === 'refused' || row.bonus === 'review_denied'
                           ? 'danger'
                           : 'attention'
                     }
+                  />
+                  <SignupBonusReview
+                    row={row}
+                    canReview={board.can_review === true}
+                    onDone={() => void readBoard()}
                   />
                 </li>
               ))}
