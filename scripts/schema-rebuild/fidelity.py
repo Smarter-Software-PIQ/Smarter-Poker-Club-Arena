@@ -38,7 +38,7 @@ def normalize_expressions(sql,reference,actual):
   key=(relation['schema'],relation['name']);other=actual_rel.get(key)
   if other is None:continue
   source=q(relation['schema'])+'.'+q(relation['name']);temp='pg_temp.'+q(relation['name'])
-  for field in ['constraints','triggers']:
+  for field in ['constraints','triggers','indexes']:
    targets={x['name']:x for x in other.get(field) or []}
    for value in relation.get(field) or []:
     counterpart=targets.get(value['name'])
@@ -50,6 +50,15 @@ def normalize_expressions(sql,reference,actual):
       statements+=['ALTER TABLE '+temp+' ADD CONSTRAINT '+q(value['name'])+' '+definition+';',
        'SELECT to_jsonb(pg_get_constraintdef(oid)) FROM pg_constraint WHERE conrelid='+lit(temp)+'::regclass AND conname='+lit(value['name'])+';',
        'ALTER TABLE '+temp+' DROP CONSTRAINT '+q(value['name'])+';']
+     elif field=='indexes':
+      anchors=[' ON '+source+' USING ',' ON '+relation['schema']+'.'+relation['name']+' USING ']
+      if sum(definition.count(anchor) for anchor in anchors)!=1:raise ValueError('Index parser target anchor differs')
+      rendered=definition
+      for anchor in anchors:rendered=rendered.replace(anchor,' ON '+temp+' USING ')
+      index='pg_temp.'+q(value['name'])
+      statements += [rendered+';',
+       'SELECT to_jsonb(pg_get_indexdef('+lit(index)+'::regclass));',
+       'DROP INDEX '+index+';']
      else:
       anchors=[' ON '+source+' ',' ON '+relation['schema']+'.'+relation['name']+' ']
       if sum(definition.count(a) for a in anchors)!=1:raise ValueError('Trigger parser target anchor differs')

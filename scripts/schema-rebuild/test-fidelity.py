@@ -47,6 +47,15 @@ try:
  expected,observed,count=fidelity.normalize_expressions(sql,dict(relations=[before]),dict(relations=[after]));assert expected==observed
  after['triggers'][0]['definition']=after['triggers'][0]['definition'].replace('new.n > 0','new.n > 1')
  expected,observed,count=fidelity.normalize_expressions(sql,dict(relations=[before]),dict(relations=[after]));assert expected!=observed,'Meaningful trigger predicate change was accepted'
+ index='CREATE INDEX proof_partial ON public.proof USING btree (n DESC) INCLUDE (flag) WHERE (((n > 0 AND n < 100) AND NOT flag))'
+ sql(index+';')
+ before=dict(base,indexes=[dict(name='proof_partial',definition=index)])
+ after=dict(base,indexes=[dict(name='proof_partial',definition=sql("SELECT pg_get_indexdef('public.proof_partial'::regclass);"))])
+ expected,observed,count=fidelity.normalize_expressions(sql,dict(relations=[before]),dict(relations=[after]))
+ assert count==1 and expected==observed,'Equivalent partial-index predicate differs after native parse'
+ after['indexes'][0]['definition']=after['indexes'][0]['definition'].replace('n < 100','n < 99')
+ expected,observed,count=fidelity.normalize_expressions(sql,dict(relations=[before]),dict(relations=[after]))
+ assert expected!=observed,'Changed partial-index predicate was accepted'
  sql('CREATE VIEW public.proof_view AS SELECT n+1 AS shifted FROM public.proof;')
  before=dict(schema='public',name='proof_view',view='SELECT ((n + 1)) AS shifted FROM public.proof;',triggers=[],constraints=[])
  after=dict(before,view=sql("SELECT pg_get_viewdef('public.proof_view'::regclass);"))
