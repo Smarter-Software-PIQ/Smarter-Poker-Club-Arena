@@ -331,7 +331,7 @@ BEGIN
            AND (v_full OR ev.payload->>'check' IS DISTINCT FROM 'club_statement_needs_reconciliation')));
   GET DIAGNOSTICS v_resolved = ROW_COUNT;
 
-  v_payload := jsonb_build_object('period_end', e, 'week_start', s, 'window_end', w, 'rehearsal', v_full,
+  v_payload := jsonb_build_object('target_task_id', c_task, 'period_end', e, 'week_start', s, 'window_end', w, 'rehearsal', v_full,
     'unions', to_jsonb(v_unions), 'clubs_proved', CASE WHEN v_full THEN to_jsonb(v_clubs) ELSE '[]'::jsonb END,
     'findings', jsonb_array_length(v_findings), 'keys', to_jsonb(v_keys), 'resolved', v_resolved,
     'finished_at', clock_timestamp(), 'observed_at', n,
