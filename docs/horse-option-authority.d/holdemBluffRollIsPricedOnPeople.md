@@ -21,7 +21,7 @@ People's flop fold (fit Oct 1 - Nov 22 00:00Z, 1,056 answers): to a continuation
 
 | bar                                                | NLH                                                                                                                                      |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| V1 flag-off, 28,000 deals                          | FLAGOFF                                                                                                                                  |
+| V1 flag-off, 28,000 deals                          | 0 differences (origin/main 90156cd6a251 vs 68658b7a32de, set full): PASS                                                                 |
 | V2 cost law (ratio, limit 3)                       | 0.96 off / 1.02 on: PASS                                                                                                                 |
 | V3 behaviour law + mutations                       | PASS (c-bet and pure-bluff sites each sent back to the roll fail the law)                                                                |
 | V4 rate band vs people                             | FAIL (turn open 0.591 -> 0.612 vs 0.393 +/- 0.027; flop open 0.584 -> 0.545 toward 0.234; river and facing cells unmoved)                |
@@ -33,6 +33,10 @@ People's flop fold (fit Oct 1 - Nov 22 00:00Z, 1,056 answers): to a continuation
 | V10 receipts, census, docs                         | per-hand receipt law, census law, root-cause law, prior-anchor law: PASS                                                                 |
 
 Receipts a day with people (replay): flop c-bet bet 1.38 / check 13.1; pure bluff flop 1.81 / 8.52, turn 4.24 / 6.33, river 1.62 / 1.81.
+
+## Replay
+
+- Replay: NOT RUN (no NLH audited decision set exists for the scorer; bar V6 is not evaluable, never a pass; a watch-only read against people on bars written beforehand is the substitute before any ON)
 
 ## Root cause
 
