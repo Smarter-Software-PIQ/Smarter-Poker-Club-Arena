@@ -19,7 +19,8 @@
  */
 import { describe, expect, it, beforeAll, afterAll } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { handPathGuardSQL } from '../../scripts/ci/hand-path-shared-writes.mjs';
 
@@ -62,10 +63,10 @@ maybeDescribe('20261203051228 bankroll challenge off-hand-path (native PG17 proo
   let tmpDir = '';
   let sockDir = '';
   let dataDir = '';
-  let port = 0;
+  let qSeq = 0;
 
   const psql = (sqlText: string, expectFail = false): string => {
-    const sqlFile = join(tmpDir, `q-${Date.now()}-${Math.random().toString(16).slice(2)}.sql`);
+    const sqlFile = join(tmpDir, `q-${++qSeq}.sql`);
     writeFileSync(sqlFile, sqlText, 'utf8');
     try {
       return execFileSync(
@@ -75,7 +76,7 @@ maybeDescribe('20261203051228 bankroll challenge off-hand-path (native PG17 proo
           '-h',
           sockDir,
           '-p',
-          String(port),
+          '5432',
           '-d',
           'postgres',
           '-v',
@@ -93,11 +94,15 @@ maybeDescribe('20261203051228 bankroll challenge off-hand-path (native PG17 proo
   };
 
   beforeAll(() => {
-    const baseTmp = process.env.TMPDIR || '/tmp';
-    tmpDir = mkdtempSync(join(baseTmp, 'pg-bc-hp-'));
+    const baseTmp =
+      process.env.PG_SCRATCH_PARENT ||
+      process.env.RUNNER_TEMP ||
+      (existsSync('/Volumes/SmarterWork/agent-work/extreme-capacity')
+        ? '/Volumes/SmarterWork/agent-work/extreme-capacity'
+        : tmpdir());
+    tmpDir = mkdtempSync(join(baseTmp, 'pg-bc-'));
     sockDir = join(tmpDir, 's');
     dataDir = join(tmpDir, 'd');
-    port = 55400 + Math.floor(Math.random() * 400);
     execFileSync('mkdir', ['-p', sockDir]);
     execFileSync(
       join(PG_BIN!, 'initdb'),
@@ -112,7 +117,7 @@ maybeDescribe('20261203051228 bankroll challenge off-hand-path (native PG17 proo
         '-D',
         dataDir,
         '-o',
-        `-k ${sockDir} -p ${port} -h '' -F`,
+        `-k '${sockDir}' -c listen_addresses='' -F`,
         '-l',
         join(tmpDir, 'pg.log'),
         'start',
