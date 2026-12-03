@@ -71,6 +71,14 @@
       "passes": 0,
       "lightning": 0,
       "waived": "RETIRE-LIST R3 approved by lead-13 2026-12-03 but NOT removed: production cannot reach it (the worker passes smallPotNearNutRiverValue = false, so v86SmallPotNearNut is never true; v86_small_pot_near_nut_raise = 0 over 14 days), but the offline harness passes no feature flags and reaches it (flag-off 1 JSON-only difference in 28,000 on its removal), so the zero-difference proof cannot be met until the harness plays the production feature flags"
+    },
+    {
+      "fn": "decidePostflop",
+      "anchor": "probeFrac86",
+      "receipt": "v17_river_probe",
+      "passes": 0,
+      "lightning": 0,
+      "waived": "RETIRE-LIST R2 approved by lead-13 2026-12-03 but NOT removed: gated by the off-only option v17RiverProbe (production never passes it), yet the frozen opponent-exploit neutrality corpus (HorseOpponentExploitNeutrality.law.test.ts, recorded from main 8b7d96f9 with the probe on) replays its decisions in nine variants, and that corpus may not be re-recorded; removing the probe needs that law's owner to bound the corpus first"
     }
   ]
 }

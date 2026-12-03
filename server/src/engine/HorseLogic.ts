@@ -3419,6 +3419,15 @@ export interface HorseDecideOpts {
    *  (`HorsePlayersBehindBluffPriced.pricePlayersBehindBluff`). Draws no random number. OFF, river,
    *  Omaha, Short Deck, Fixed Limit, pot-limit, pineapple, multi-board and bomb pots: byte-identical. */
   v17PosIsPriced?: boolean;
+  /** ENABLE the V17 river delayed probe: when the turn checked through, the
+   *  capped field gets attacked on the river too, at a lower frequency than
+   *  the turn probe. DEFAULT OFF since 2026-10-16: v17_river_probe resolved
+   *  NEGATIVE in the league pooled over the audit's 7-day window
+   *  (-0.11 +/- 0.04 bb/100, 8 runs) and over the 14 runs since 2026-10-03
+   *  (-0.10 +/- 0.05); over all 32 runs since 2026-09-15 it is
+   *  -0.02 +/- 0.03, i.e. it never earned a positive result either. League
+   *  arm A of v17_river_probe turns it on. */
+  v17RiverProbe?: boolean;
   /** disable the V17 call-side blocker read: holding the missed front-door
    *  draw yourself removes bluff combos from a big river bettor's range —
    *  fold more (default: enabled) */
@@ -27689,9 +27698,16 @@ export class HorseLogic {
     // and a probe/delayed c-bet prints. Turn only (river probes are thinner).
     const prevChecked =
       useHR && street === 'turn' && HorseMind.streetCheckedThrough(gs.actionHistory, 'flop');
-    // V17 river delayed probe: RETIRED 2026-12-03 (RETIRE-LIST R2). It was opt-in (the option v17RiverProbe,
-    // off-only since 2026-10-16, measured harm) and decided 0 production actions in 14 days; its read, its roll and
-    // the option are removed (migration unregisters the option).
+    // V17: the same capped-field read one street later. The V5 probe stopped
+    // at the turn ("river probes are thinner") — thinner is a frequency, not
+    // a reason to play zero. 2026-10-16: opt-in. The league measured it
+    // negative over the last two weeks and never positive; see the
+    // v17RiverProbe option.
+    const riverPrevChecked =
+      opts.v17RiverProbe === true &&
+      useHR &&
+      street === 'river' &&
+      HorseMind.streetCheckedThrough(gs.actionHistory, 'turn');
 
     // ═══ V15 OMAHA NUT DISCIPLINE (Dan 2026-08-26) ═══
     // "I watched a horse call off 800 chips with a 9-high flush in PLO6 —
@@ -32660,9 +32676,26 @@ export class HorseLogic {
       // omahaBluffRollIsPriced: in its scope the river probe and the generic river bluff ladder below do not roll; the
       // final check meets the priced river bluff rules.
       if (isRiver && bluffRollYields('river_ladder')) return { action: 'check', thinkTime: 0 };
-      // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R2): the V17 river delayed probe roll
-      // (`fastRandom() < 0.28 * ...` after a checked turn) decided 0 actions in production over 14 days (receipt
-      // v17_river_probe = 0, Nov 19 - Dec 2, every game, tables and Lightning). Removed; the census law refuses it back.
+      if (
+        riverPrevChecked &&
+        oppCount <= 2 &&
+        !scare.any &&
+        equity >= 0.15 &&
+        equity < 0.5 &&
+        fastRandom() < 0.28 * Math.min(1.3, bluffScaleAt(0.4))
+      ) {
+        if (tele15) noteFire('v17_river_probe');
+        return this.betSize(
+          planHandKey,
+          pot,
+          0.35 + fastRandom() * 0.1,
+          player,
+          gs,
+          vi,
+          params,
+          useSizing
+        );
+      }
       let cbetFreqMult = boardFavorsAggressor ? 1.35 : 1.0;
       // horsePlayStyles: the pressure style in position c-bets and barrels more often.
       if (styleCbetMul !== 1) cbetFreqMult *= styleCbetMul;

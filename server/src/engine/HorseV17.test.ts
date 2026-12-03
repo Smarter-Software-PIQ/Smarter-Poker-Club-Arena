@@ -6,8 +6,6 @@
 import { describe, it, expect } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { seedFastRandom } from './HorseEval.js';
-import { drainFires } from './BrainTelemetry.js';
-import { OPTION_SWITCH_REGISTRY } from './HorseOptionSwitch.js';
 import type { Card, SeatPlayer, ActionRecord } from '../types.js';
 
 const c = (rank: string, suit: string): Card => ({ rank, suit }) as Card;
@@ -82,9 +80,9 @@ describe('V17 positional pressure', () => {
   });
 });
 
-describe('V17 river delayed probe (retired)', () => {
-  function riverProbeFires(trials = 500): number {
-    let fires = 0;
+describe('V17 river delayed probe', () => {
+  function riverStabFreq(v17RiverProbe: boolean | undefined, trials = 500): number {
+    let bets = 0;
     for (let s = 1; s <= trials; s++) {
       seedFastRandom(s * 5081);
       // T9: river equity ~0.2 — inside the probe's [0.15, 0.5) eligibility
@@ -125,25 +123,28 @@ describe('V17 river delayed probe (retired)', () => {
       // checked-through river with no showdown value; this measures the opt-in
       // V17 probe against the brain it was built on, so it is ablated here
       // (HorseRiverBluffRange.law.test.ts pins the baseline).
-      drainFires();
-      HorseLogic.decide(
+      const dec = HorseLogic.decide(
         hero,
         gs,
         'balanced',
         {},
-        { mind: false, telemetry: true, riverBluffBaseline: false }
+        { mind: false, v17RiverProbe, riverBluffBaseline: false }
       );
-      if (drainFires().some((f) => f.feature === 'v17_river_probe')) fires++;
+      if (dec.action === 'bet') bets++;
     }
-    return fires;
+    return bets / trials;
   }
 
-  // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R2): the probe decided 0 production actions
-  // in 14 days (v17_river_probe = 0, Nov 19 - Dec 2); its code and its option are removed. On the capped
-  // checked-through river it used to probe, nothing fires it and no switch option names it. Fails if it comes back.
-  it('is retired: the capped checked-through river never fires the probe, and no switch option names it', () => {
-    expect(riverProbeFires()).toBe(0);
-    expect(OPTION_SWITCH_REGISTRY.some((e) => e.name === 'v17RiverProbe')).toBe(false);
+  it('probes the capped river measurably more with the layer on', () => {
+    const on = riverStabFreq(true);
+    const off = riverStabFreq(false);
+    expect(on).toBeGreaterThan(off + 0.04);
+  });
+
+  it('is default OFF: no option plays exactly like the layer off (2026-10-16)', () => {
+    // v17_river_probe resolved negative in the league; the probe is opt-in.
+    expect(riverStabFreq(undefined)).toBe(riverStabFreq(false));
+    expect(riverStabFreq(true)).toBeGreaterThan(riverStabFreq(undefined) + 0.04);
   });
 });
 

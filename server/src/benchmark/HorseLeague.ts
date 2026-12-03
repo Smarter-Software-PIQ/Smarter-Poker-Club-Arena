@@ -6765,8 +6765,10 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v16_deep_reads', pairs: 6000, a: {}, b: { v16Reads: false } },
   // ── V17 (2026-08-26) ──
   { name: 'v17_positional', pairs: 6000, a: {}, b: { v17Pos: false } },
-  // 2026-12-03: v17_river_probe RETIRED with the probe (lead-13 RETIRE-LIST R2: 0 production decisions in 14 days;
-  // it resolved NEGATIVE pooled, -0.11 +/- 0.04, and was off-only since 2026-10-16).
+  // 2026-10-16: the river probe resolved NEGATIVE pooled over the audit's
+  // 7-day window (-0.11 +/- 0.04) and is default OFF. Same matchup, same
+  // sign: arm A is still "probe on".
+  { name: 'v17_river_probe', pairs: 6000, a: { v17RiverProbe: true }, b: {} },
   { name: 'shortdeck_v17', variant: 'short_deck', pairs: 6000, a: {}, b: { v17ShortDeck: false } },
   // 2026-11-22 HORSE DECISIONS lane (v17ShortDeckIsPriced, default OFF, OPTION_SWITCH_REFUSED, 0 migrations):
   // the priced Short Deck multiway shift against the fixed V17 overlay. Horse-vs-Horse: informational only.
@@ -7127,6 +7129,7 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       v16SizeCond: false,
       v16PloPolar: false,
       v17Pos: false,
+      v17RiverProbe: false,
       v17CatchBlock: false,
       v17ShortDeck: false,
       v18Straddle: false,

@@ -570,6 +570,7 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'lightningCheapEntryOmaha',
   'v16Hu',
   'v16Ratio',
+  'v17RiverProbe',
   'v23ShortDeck',
   'v32FacingDefense',
   'v33DepthCeiling',
@@ -805,6 +806,7 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   // measured harm or failed evaluation
   commitUnderPot: harm('RESULTS-HU-NLH-016, FAIL: 3 of 14 cells below -2 SE'),
   v16Hu: harm('-0.26 +/- 0.10'),
+  v17RiverProbe: harm('-0.11 +/- 0.04'),
   v23ShortDeck: harm('-0.36 +/- 0.14'),
   v32FacingDefense: harm('-0.31 +/- 0.15'),
   v33DepthCeiling: harm('-2.97 +/- 1.09'),
@@ -1301,6 +1303,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'NLH cash preflop facing a single open (non-BTN IP cold-calls and multiway caller spots)',
     'trims V85+V87 non-BTN IP cold-call and multiway double-stacking flatting bloat while keeping 3-bets and tournaments unchanged',
   ],
+  v17RiverProbe: [HOLDEM, 'River probe', 'river probe into a capped field'],
   v23ShortDeck: [HOLDEM, 'Short deck', 'the short-deck half of the V23 variant polish'],
   v32FacingDefense: [HOLDEM, 'NLH solver facing-bet defence', 'solver facing-bet defence'],
   v33DepthCeiling: [HOLDEM, 'NLH solver lookups >300bb', 'solver depth ceiling (300bb)'],

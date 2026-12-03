@@ -186,17 +186,35 @@ describe('LAW: every random draw that selects an action is declared (no unseen b
  */
 describe('LAW: retired rolls stay removed; a roll with no production decision is retired or waived', () => {
   const found = SOURCES.flatMap((f) => selectingDraws(f, readFileSync(join(DIR, f), 'utf8')));
+  const backInCode = (code: DrawSite[], gone: Array<DrawSite & { retired: string; why: string }>) =>
+    gone.flatMap((r) =>
+      code.filter((d) => d.file === r.file && d.fn === r.fn && d.text === r.text).map(keyOf)
+    );
   it('no retired roll is back in the code (same function and code text), and each states its evidence', () => {
-    expect(retired.length).toBeGreaterThan(0);
     for (const r of retired) {
       expect(r.retired, keyOf(r)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
       expect(r.why, keyOf(r)).toMatch(/0 production/);
-      const back = found.filter((d) => d.file === r.file && d.fn === r.fn && d.text === r.text);
-      expect(
-        back.map(keyOf),
-        'a retired roll was put back: re-measure it and remove it from the retired list first'
-      ).toEqual([]);
     }
+    expect(
+      backInCode(found, retired),
+      'a retired roll was put back: re-measure it and remove it from the retired list first'
+    ).toEqual([]);
+    // the detector itself: a roll put back under its old function and text is found
+    const gone = {
+      file: 'HorseLogic.ts',
+      fn: 'decidePostflop',
+      anchor: 'x',
+      text: 'if (fastRandom() < 0.4) return bet;',
+      retired: '2026-12-03',
+      why: '0 production passes',
+    };
+    const src = [
+      'function decidePostflop() {',
+      '  const x = 1;',
+      '  if (fastRandom() < 0.4) return bet;',
+      '}',
+    ].join('\n');
+    expect(backInCode(selectingDraws('HorseLogic.ts', src), [gone])).toHaveLength(1);
   });
   it('a roll whose pass receipt fired 0 times over a window of 14 days or more is retired or waived with a reason', () => {
     expect(reach.window.days).toBeGreaterThanOrEqual(14);
