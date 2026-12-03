@@ -77,6 +77,10 @@ export interface NoteFilter {
   options: NoteFilterOption[];
   /** The viewer's note colour on a player, or null. Never the viewer's own id. */
   colorFor: (playerId: string | null | undefined) => string | null;
+  /** The shared feed's own map (opponent id -> colour label); empty signed out. */
+  noted: ReadonlyMap<string, string>;
+  /** The signed-in viewer, or null. */
+  viewerId: string | null;
 }
 
 export function useNoteFilter(): NoteFilter {
@@ -92,7 +96,7 @@ export function useNoteFilter(): NoteFilter {
     },
     [viewerId, noted]
   );
-  return { options, colorFor };
+  return { options, colorFor, noted, viewerId };
 }
 
 export default useNoteFilter;

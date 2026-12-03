@@ -150,3 +150,32 @@ filter change.
   narrowing to noted and to a colour and back with no new search, the empty
   message, the viewer's own result, the fallback when a colour goes, and no
   rail signed out or with no notes.
+
+## Follow-Up: The Lobby's "Players I Have Noted" Filter
+
+The lobby's table list could not be filtered by noted players because its rows
+carry player counts, not seated player ids. It now can:
+
+- **One read, only while the filter is on**: open seats in `table_seats` for the
+  viewer's noted opponent ids (from the shared note feed), in requests of at
+  most 150 ids, re-read only when the filter is switched on, the asked-for ids
+  grow, or the lobby re-reads its own board. No timer, nothing per row.
+  Production grants `authenticated` SELECT on every column it names, and row
+  security returns a seat only where the viewer may read its table.
+- **Never at an anonymous table or a Lightning pool**: a seat counts only when
+  its own table row says `is_anonymous` is exactly false, and a lobby entry
+  matches only when it carries no Anonymous rule, says `is_anonymous: false`
+  and is not running or switching Lightning.
+- **A failed read is not "nobody is seated"**: the filter switches itself off,
+  the lobby shows every game, and the player is told once.
+- The Filters sheet carries a "My Notes" section (Players I Have Noted, and one
+  chip per note colour the viewer uses), hidden signed out or with no notes,
+  and cleared by Clear All and on a club change.
+- Tests: `tests/components/lobby-noted-players-filter.test.tsx`.
+
+Known gap: on a phone the lobby renders its game cards, which do not carry the
+row's name cell, so the small post-its beside a matching game appear on the
+table layout only. The filter itself narrows the cards on every layout.
+
+The opponent menu's first-use hint (`useHasAnyPlayerNote`) now answers from the
+shared note feed instead of its own read on every menu open.
