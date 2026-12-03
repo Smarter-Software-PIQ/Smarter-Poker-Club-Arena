@@ -253,13 +253,9 @@ describe('responsive premium Club Arena', () => {
     );
   });
 
-  it('uses the authority desktop chrome heights without changing mobile artwork scaling', () => {
-    expect(HEADER_CSS).toMatch(
-      /@media \(min-width: 901px\)[\s\S]*?\.desktopArtwork\s*\{[^}]*height:\s*96px[^}]*aspect-ratio:\s*auto[^}]*object-fit:\s*fill/s
-    );
-    expect(HEADER_CSS).toMatch(
-      /@media \(min-width: 901px\)[\s\S]*?\.headerControls\s*\{[^}]*height:\s*96px[^}]*aspect-ratio:\s*auto/s
-    );
+  it('uses the approved Nov 29 responsive global header height and authority footer ceiling', () => {
+    expect(HEADER_CSS).toContain('--ca-header-surface-height: clamp(58px, 10.2vw, 168px)');
+    expect(HEADER_CSS).toMatch(/\.frame\s*\{[^}]*height:\s*var\(--ca-header-surface-height\)/s);
     /* 12.326vw since 2026-09-05, same commit as the change. The approved
        asset's frame measures 1866 x 230, so an undistorted full-bleed footer
        is 100 / (1866/230) = 12.326vw tall; 13.72vw stretched it 11.3%. The
@@ -496,15 +492,18 @@ describe('responsive premium Club Arena', () => {
 
     const headingIdx = PAGE.indexOf('className="lobby-controls__heading"');
     const sectionsIdx = PAGE.indexOf('<LobbyGameSections', headingIdx);
-    const favoritesRowIdx = PAGE.indexOf('className="lobby-controls__favorites-row"', sectionsIdx);
-    const favoritesBtnIdx = PAGE.indexOf('className="lobby-controls__favorites"', favoritesRowIdx);
-    const sectionControlsIdx = PAGE.indexOf('id="lobby-game-section-controls"', favoritesBtnIdx);
+    /* December 2, 2026 (Streamlined Chrome, approved owner design): Favorites
+       moved into the compact Status / Favorites / Filters chrome row under the
+       category strip, so it stays reachable on All Games and typed tabs alike. */
+    const sectionControlsIdx = PAGE.indexOf('id="lobby-game-section-controls"', sectionsIdx);
+    const favoritesKeyIdx = PAGE.indexOf('{favoritesButton}', sectionControlsIdx);
 
     expect(headingIdx).toBeGreaterThan(-1);
     expect(sectionsIdx).toBeGreaterThan(headingIdx);
-    expect(favoritesRowIdx).toBeGreaterThan(sectionsIdx);
-    expect(favoritesBtnIdx).toBeGreaterThan(favoritesRowIdx);
-    expect(sectionControlsIdx).toBeGreaterThan(favoritesBtnIdx);
+    expect(sectionControlsIdx).toBeGreaterThan(sectionsIdx);
+    expect(favoritesKeyIdx).toBeGreaterThan(sectionControlsIdx);
+    expect(PAGE).not.toContain('className="lobby-controls__favorites-row"');
+    expect(PAGE).toContain('className="lobby-controls__favorites"');
     expect(PAGE.slice(headingIdx, sectionsIdx)).not.toContain('lobby-controls__favorites');
 
     expect(TOP_CSS).not.toContain('.lobby-controls__heading:has(.lobby-controls__favorites)');
