@@ -13,8 +13,8 @@
  * node set HorseOptionTailCost.states.ndjson.gz (180 real PLO4/PLO5 cash decisions: the slowest heads-up flop and
  * turn nodes with nothing to call and facing a turn bet of the cold timing, the barrel plan injected on turn nodes,
  * hash-sampled controls of each class, multiway flop/turn and river nodes; public state and the Horse's own cards
- * only), measured per node in the live order (off then on), thread CPU less the major collection, bytes allocated
- * (src/testing/tailCost.ts). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
+ * only), measured per node in the live order (off then on, paired), five rounds, thread CPU less the major
+ * collection, bytes allocated; every figure is the median of the five per-round figures (src/testing/tailCost.ts). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
  * ALLOC mean bytes on/off <= 1.5, ALLOC TAIL tail mean of bytes on/off <= 2 (a burst on a few nodes hides in a mean:
  * the first source mutation, 12 MB allocated at each barrel-plan yield, read 1.36 on the mean). Measured on the Mac 2026-12-02 (cold, 11,282 nodes): barrel plan alloc 0.96-1.00,
  * E 1.07-1.13. MUTATION-CHECKED below: a slow path on 1% of nodes and an allocating loop each break it.
@@ -201,7 +201,7 @@ describe('LAW: every staged Omaha option has no slow tail and no allocation burs
       );
       const top = (v: number[]) => Math.max(...v).toFixed(1);
       console.info(
-        `[tail ${name}] ${NODES.length} nodes: tail ${r.tail.toFixed(2)} max ${r.max.toFixed(2)} alloc ${r.alloc.toFixed(2)} allocTail ${r.allocTail.toFixed(2)} (max ms on ${top(m.on.map((s) => s.ms))} off ${top(m.off.map((s) => s.ms))})${known ? ' KNOWN_SLOW_TAIL' : ''}`
+        `[tail ${name}] ${NODES.length} nodes: tail ${r.tail.toFixed(2)} max ${r.max.toFixed(2)} alloc ${r.alloc.toFixed(2)} allocTail ${r.allocTail.toFixed(2)} spread ${r.tailSpread.toFixed(2)} (max ms on ${top(m.on.map((s) => s.ms))} off ${top(m.off.map((s) => s.ms))})${known ? ' KNOWN_SLOW_TAIL' : ''}`
       );
       expect(r.gaps).toEqual([]);
     }, 300_000);

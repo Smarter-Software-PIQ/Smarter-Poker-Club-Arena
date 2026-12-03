@@ -51,30 +51,38 @@ export function measureOnce(fn: () => unknown): TailSample {
 }
 
 export interface TailCost {
+  /** Per node, the fastest reading of each arm over the rounds (for display). */
   off: TailSample[];
   on: TailSample[];
+  /** Every round's readings, per node: the figures are taken per round and their median is judged. */
+  rounds: Array<{ off: TailSample[]; on: TailSample[] }>;
 }
 
 /**
- * Per node, in the live order: `off(node)` then `on(node)`, each measured once, after `warmup` untimed passes of both
- * over the first nodes (the JIT). The fastest of `rounds` such passes is kept per node and arm (a stolen slice or a
- * cache line can only make a pass slower).
+ * Per node, in the live order and PAIRED: `off(node)` then at once `on(node)`, each measured once, after `warmup`
+ * untimed passes of both over the first nodes (the JIT); `rounds` such passes over every node. The bars are judged on
+ * the MEDIAN of the per-round figures (tailCostGaps): a slow runner or a stolen slice moves one round, and moves both
+ * arms of a pair alike, so the median quotient is the code's own (2026-12-02 ruling: a bar is never loosened for runner
+ * noise; the measurement is made robust instead).
  */
 export function measureTailCost<N>(
   nodes: readonly N[],
   off: (n: N) => unknown,
   on: (n: N) => unknown,
-  { warmup = 12, rounds = 2 }: { warmup?: number; rounds?: number } = {}
+  { warmup = 12, rounds = 5 }: { warmup?: number; rounds?: number } = {}
 ): TailCost {
   for (const n of nodes.slice(0, warmup)) {
     off(n);
     on(n);
   }
-  const res: TailCost = { off: [], on: [] };
-  for (let r = 0; r < rounds; r++)
+  const res: TailCost = { off: [], on: [], rounds: [] };
+  for (let r = 0; r < rounds; r++) {
+    const round = { off: [] as TailSample[], on: [] as TailSample[] };
     nodes.forEach((n, i) => {
       const a = measureOnce(() => off(n));
       const b = measureOnce(() => on(n));
+      round.off[i] = a;
+      round.on[i] = b;
       res.off[i] =
         r === 0
           ? a
@@ -84,6 +92,8 @@ export function measureTailCost<N>(
           ? b
           : { ms: Math.min(res.on[i]!.ms, b.ms), bytes: Math.min(res.on[i]!.bytes, b.bytes) };
     });
+    res.rounds.push(round);
+  }
   return res;
 }
 
@@ -107,24 +117,55 @@ export interface TailBars {
   allocTail: number;
 }
 
-/** The figures and the bars they break (empty when the option's tail and allocation are within them). Pure. */
+/** The four figures of one set of paired readings. */
+function figuresOf(off: TailSample[], on: TailSample[]) {
+  const offMs = off.map((s) => s.ms);
+  const onMs = on.map((s) => s.ms);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
+  return {
+    tail: tailMean(onMs) / Math.max(1e-6, tailMean(offMs)),
+    max: Math.max(...onMs) / Math.max(1e-6, Math.max(...offMs)),
+    alloc: mean(on.map((s) => s.bytes)) / Math.max(1, mean(off.map((s) => s.bytes))),
+    allocTail: tailMean(on.map((s) => s.bytes)) / Math.max(1, tailMean(off.map((s) => s.bytes))),
+  };
+}
+
+const median = (v: number[]): number => {
+  const s = [...v].sort((a, b) => a - b);
+  const k = s.length >> 1;
+  return s.length % 2 ? s[k]! : (s[k - 1]! + s[k]!) / 2;
+};
+
+/**
+ * The figures (the median over the rounds of each per-round figure; one set of readings when `rounds` is absent),
+ * their spread over the rounds (max - min of the tail figure), and the bars they break. Pure.
+ */
 export function tailCostGaps(
   m: TailCost,
   bars: TailBars
-): { tail: number; max: number; alloc: number; allocTail: number; gaps: string[] } {
-  const offMs = m.off.map((s) => s.ms);
-  const onMs = m.on.map((s) => s.ms);
-  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / Math.max(1, v.length);
-  const tail = tailMean(onMs) / Math.max(1e-6, tailMean(offMs));
-  const max = Math.max(...onMs) / Math.max(1e-6, Math.max(...offMs));
-  const alloc = mean(m.on.map((s) => s.bytes)) / Math.max(1, mean(m.off.map((s) => s.bytes)));
-  const allocTail =
-    tailMean(m.on.map((s) => s.bytes)) / Math.max(1, tailMean(m.off.map((s) => s.bytes)));
+): {
+  tail: number;
+  max: number;
+  alloc: number;
+  allocTail: number;
+  tailSpread: number;
+  gaps: string[];
+} {
+  const per =
+    m.rounds && m.rounds.length > 0
+      ? m.rounds.map((r) => figuresOf(r.off, r.on))
+      : [figuresOf(m.off, m.on)];
+  const tail = median(per.map((f) => f.tail));
+  const max = median(per.map((f) => f.max));
+  const alloc = median(per.map((f) => f.alloc));
+  const allocTail = median(per.map((f) => f.allocTail));
+  const tails = per.map((f) => f.tail);
+  const tailSpread = Math.max(...tails) - Math.min(...tails);
   const gaps: string[] = [];
   if (!(tail <= bars.tail)) gaps.push(`tail ${tail.toFixed(2)} > ${bars.tail}`);
   if (!(max <= bars.max)) gaps.push(`max ${max.toFixed(2)} > ${bars.max}`);
   if (!(alloc <= bars.alloc)) gaps.push(`allocation ${alloc.toFixed(2)} > ${bars.alloc}`);
   if (!(allocTail <= bars.allocTail))
     gaps.push(`allocation tail ${allocTail.toFixed(2)} > ${bars.allocTail}`);
-  return { tail, max, alloc, allocTail, gaps };
+  return { tail, max, alloc, allocTail, tailSpread, gaps };
 }
