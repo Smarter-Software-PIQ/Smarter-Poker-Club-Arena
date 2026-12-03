@@ -35,8 +35,8 @@ rung is randomised per board. So:
 
 - longest legitimate time from opening to dealing: **140 minutes**
   (`poker_spin_ladder_full_envelope_seconds`, 8400);
-- designed throughput: 4 boards at 90-140 minutes, **1.7-2.7 horse-only starts
-  an hour** (was 11 boards, 4.7-7.3 an hour; measured 2026-11-10: 5.7/hr);
+- designed throughput: 4 boards at 90-140 minutes, **1.7-2.7 starts an hour**
+  (was 11 boards, 4.7-7.3 an hour; measured 2026-11-10: 5.7/hr);
 - a person who sits is joined in 3-7 minutes
   (`poker_spin_human_arrival_max_seconds`, 420) - the only fast path there is.
 
