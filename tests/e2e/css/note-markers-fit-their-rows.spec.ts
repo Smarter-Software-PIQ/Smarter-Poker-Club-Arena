@@ -104,6 +104,8 @@ const FAMILIES: FamilySpec[] = [
         row: within('rewards-ladder', '.rw-row'),
         name: '.tl-name',
         cells: '.rw-rank, .rw-who > .rw-pct, .rw-tag, .rw-award',
+        // The percentage stands in the name's column (.rw-who stretches it).
+        stretch: '.rw-who > .rw-pct',
         inline: '.rw-tag',
       },
       {
@@ -636,6 +638,36 @@ async function measureHits(page: Page, surface: SurfaceSpec): Promise<HitMeasure
   }, surface);
 }
 
+/* THE PRODUCTION FONT (2026-12-03). Every surface here is measured in Inter,
+   the face production serves (`--font-sans` in src/styles/globals.css, from
+   ca-static's fonts.css), never in whatever the runner's fontconfig maps
+   `sans-serif` to. Until this date the fixture asked for `system-ui`: on a
+   Mac and in a container with Inter installed that resolved to Inter, but on
+   the Ubuntu CI runners it was DejaVu Sans, a wider face production never
+   draws, so a short name with its post-it sat a few pixels past a wrap point
+   that does not exist on any player's screen (rewards rows, CI only). The
+   same embed as tests/e2e/support/observerAvatarSizingCases.ts. */
+let interFace: Promise<string> | undefined;
+function productionInter(page: Page) {
+  interFace ??= (async () => {
+    const sheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
+    expect(sheet.ok(), 'the production font sheet is readable').toBe(true);
+    const face = [...(await sheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
+      .map((m) => m[0])
+      .find((f) => f.includes("font-family: 'Inter'") && f.includes('U+0000-00FF'));
+    expect(face, 'the production sheet carries the Latin Inter face').toBeTruthy();
+    const url = /url\(([^)]+)\)/.exec(face!)![1];
+    const font = await page.request.get(
+      new URL(url.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
+    );
+    expect(font.ok(), 'the production Inter file is readable').toBe(true);
+    return face!
+      .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
+      .replace(url, `data:font/woff2;base64,${(await font.body()).toString('base64')}`);
+  })();
+  return interFace;
+}
+
 async function open(page: Page, spec: FamilySpec, noted: boolean) {
   await page.evaluate((on) => {
     (globalThis as unknown as { __NOTE_COLOR: string }).__NOTE_COLOR = 'yellow';
@@ -678,11 +710,18 @@ for (const spec of FAMILIES)
       });
       await page.goto('http://note-markers.fixture/');
       await page.addStyleTag({
-        content: `html,body{margin:0;background:#05070b;color:#e8edf5;font-family:system-ui,sans-serif}*,*::before,*::after{box-sizing:border-box}${fixture.css}${STILL}`,
+        content: `${await productionInter(page)}html,body{margin:0;background:#05070b;color:#e8edf5;font-family:'Inter',sans-serif}*,*::before,*::after{box-sizing:border-box}${fixture.css}${STILL}`,
       });
       await page.addScriptTag({ content: fixture.javascript });
 
       await open(page, spec, true); // warm the fonts and the art
+      expect(
+        await page.evaluate(async () => {
+          await document.fonts.load("700 14px 'Inter'");
+          return document.fonts.check("700 14px 'Inter'");
+        }),
+        'measured in the production Inter, not a runner fallback'
+      ).toBe(true);
       await open(page, spec, false);
       const plain = new Map<string, Measure>();
       for (const surface of spec.surfaces) plain.set(surface.id, await measure(page, surface));
