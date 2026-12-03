@@ -25,6 +25,8 @@ DECLARE
   v_txt text;
   v_checks int := 0;
   v_refused boolean;
+  v_replica boolean := true;   -- this role can switch triggers off for fixtures
+  v_skipped int := 0;
 BEGIN
   -- ── Fixtures: three accounts. Their own tables carry dozens of triggers
   -- that have nothing to do with notes, so they are inserted with triggers
@@ -35,7 +37,15 @@ BEGIN
     INSERT INTO public.profiles (id) VALUES (a), (b), (c);
     SET LOCAL session_replication_role = origin;
   EXCEPTION WHEN OTHERS THEN
-    RAISE EXCEPTION 'VERIFY COULD NOT RUN: fixture accounts could not be created (%: %)', SQLSTATE, SQLERRM;
+    -- This role may not switch triggers off here: create the accounts the
+    -- ordinary way, their own triggers included, or say that it cannot run.
+    v_replica := false;
+    BEGIN
+      INSERT INTO auth.users (id) VALUES (a), (b), (c);
+      INSERT INTO public.profiles (id) VALUES (a), (b), (c) ON CONFLICT (id) DO NOTHING;
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'VERIFY COULD NOT RUN: fixture accounts could not be created (%: %)', SQLSTATE, SQLERRM;
+    END;
   END;
 
   -- ── 1. A new online note: kind derived, one revision, no removal ──────────
@@ -173,16 +183,20 @@ BEGIN
   v_checks := v_checks + 3;
 
   -- ── 10. A note that goes because its OWNER's account went tells nobody ───
-  INSERT INTO public.player_notes (user_id, target_user_id, notes) VALUES (a, c, 'on c') RETURNING id INTO v_note;
-  SET LOCAL session_replication_role = replica;
-  DELETE FROM auth.users WHERE id = a;           -- the account row only, no cascades
-  SET LOCAL session_replication_role = origin;
-  DELETE FROM public.player_notes WHERE id = v_note;
-  SELECT count(*) INTO v_n FROM public.player_note_removals WHERE user_id = a;
-  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY FAILED: a deleted owner still has % removal rows', v_n; END IF;
-  SELECT count(*) INTO v_n FROM public.player_note_revisions WHERE user_id = a;
-  IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY FAILED: a deleted owner still has % revisions', v_n; END IF;
-  v_checks := v_checks + 2;
+  IF v_replica THEN
+    INSERT INTO public.player_notes (user_id, target_user_id, notes) VALUES (a, c, 'on c') RETURNING id INTO v_note;
+    SET LOCAL session_replication_role = replica;
+    DELETE FROM auth.users WHERE id = a;           -- the account row only, no cascades
+    SET LOCAL session_replication_role = origin;
+    DELETE FROM public.player_notes WHERE id = v_note;
+    SELECT count(*) INTO v_n FROM public.player_note_removals WHERE user_id = a;
+    IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY FAILED: a deleted owner still has % removal rows', v_n; END IF;
+    SELECT count(*) INTO v_n FROM public.player_note_revisions WHERE user_id = a;
+    IF v_n <> 0 THEN RAISE EXCEPTION 'VERIFY FAILED: a deleted owner still has % revisions', v_n; END IF;
+    v_checks := v_checks + 2;
+  ELSE
+    v_skipped := v_skipped + 2;   -- needs an account row removed without its cascades
+  END IF;
 
   -- ── 11. Structure ────────────────────────────────────────────────────────
   IF NOT EXISTS (SELECT 1 FROM pg_publication_tables WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'player_note_removals')
@@ -206,6 +220,6 @@ BEGIN
     THEN RAISE EXCEPTION 'VERIFY FAILED: a new table carries a foreign key (DDL policy rule 7)'; END IF;
   v_checks := v_checks + 8;
 
-  RAISE EXCEPTION 'VERIFY PASSED: all % checks held; this error is the pass, and it rolled every fixture back', v_checks;
+  RAISE EXCEPTION 'VERIFY PASSED: % checks held, % not run (the deleted-owner pair needs a role that can switch triggers off); this error is the pass, and it rolled every fixture back', v_checks, v_skipped;
 END
 $verify$;
