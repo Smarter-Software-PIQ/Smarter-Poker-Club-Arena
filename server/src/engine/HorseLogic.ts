@@ -31960,20 +31960,30 @@ export class HorseLogic {
               })
             : null;
         if (thinPriced) {
-          if (tele15)
-            noteFire(`omaha_thin_value_priced_${thinPriced.pick.frac > 0 ? 'bet' : 'check'}`);
-          if (thinPriced.pick.frac > 0)
-            return this.betSize(
-              planHandKey,
-              pot,
-              thinPriced.pick.frac,
-              player,
-              gs,
-              vi,
-              { ...params, sizingMultiplier: 1 },
-              false
-            );
-          return { action: 'check', thinkTime: 0 };
+          const thinReceipt =
+            thinPriced.pick.frac > 0
+              ? 'omaha_thin_value_priced_bet'
+              : 'omaha_thin_value_priced_check';
+          const thinDecision: HorseDecision =
+            thinPriced.pick.frac > 0
+              ? this.betSize(
+                  planHandKey,
+                  pot,
+                  thinPriced.pick.frac,
+                  player,
+                  gs,
+                  vi,
+                  { ...params, sizingMultiplier: 1 },
+                  false
+                )
+              : { action: 'check', thinkTime: 0 };
+          if (tele15) {
+            noteFire(thinReceipt);
+            // per-hand receipt (#12468): the price produced the action itself (the roll it replaces has no single
+            // counterfactual), so before is null
+            noteDecisionRuleReceipt(thinReceipt, null, thinDecision);
+          }
+          return thinDecision;
         }
         if (vulnerable || fastRandom() < thinFreq) {
           const rawThinFrac = (sizeBase + fastRandom() * 0.12) * ploDamp * exploitValueSize;
