@@ -15,7 +15,7 @@ NLH cash (table and Lightning), one board, two cards, no limit, heads-up, nothin
 - Own record: his record scales people's cell (his decayed fold-to-bet record on the flop; his lifetime first-answer record by size on the turn and river, else his decayed record), shrunk by the same k, so it dominates once it has a real sample.
 - No unshown cards: every table is built from public actions; the only cards read are the deciding Horse's own (through the site's equity).
 
-## What Was Measured (bars V1 to V10, `l14-hbr2/BARS.md`; replay out/hg2-people.jsonl, grade out/grade-h2.txt, src/v9.py)
+## What Was Measured (bars V1 to V10, `l14-hbr2/BARS.md`; lane plo-lead7-01TLQer8/l14-hbr2: replay out/hg2-people.jsonl, grade out/grade-h2.txt and the V9 script)
 
 People's flop fold (fit Oct 1 - Nov 22 00:00Z, 1,056 answers): to a continuation bet under 40% of the pot 0.353 (n 465, 1.62 x equilibrium), 40-70% 0.428 (292), 70-110% 0.582 (110); after a limped preflop 0.380 (163); to a lead into the raiser 0.542 (24).
 
