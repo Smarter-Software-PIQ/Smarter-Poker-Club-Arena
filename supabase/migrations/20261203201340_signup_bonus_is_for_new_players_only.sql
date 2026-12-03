@@ -70,8 +70,10 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  -- The same phone number on an older account. Compared as digits, with and
-  -- without the North American 1, so a reformatted number is the same number.
+  -- The same phone number, verified, on an older account (a number someone
+  -- merely typed into an older profile proves nothing). Compared as digits,
+  -- with and without the North American 1, so a reformatted number is the
+  -- same number.
   IF length(v_digits) >= 10 AND EXISTS (
     SELECT 1
       FROM public.profiles o
@@ -81,6 +83,7 @@ BEGIN
        AND NOT COALESCE(ou.is_anonymous, false)
        AND LEAST(o.created_at, ou.created_at) < v_created
        AND o.phone IS NOT NULL
+       AND o.phone_verified IS TRUE
        AND regexp_replace(o.phone, '[^0-9]', '', 'g') IN (
              v_digits,
              '1' || v_digits,
@@ -771,12 +774,11 @@ BEGIN
   -- NEW_PLAYERS_ONLY_20261203 (Dan, 2026-12-03 14:02 America/Chicago): "INSURE
   -- THAT NO OLD PLAYERS GET THIS 25 CREDITED TO THEM, ONLY NEW PLAYERS". An
   -- account older than this promotion (2026-11-23 Chicago), read from
-  -- auth.users as well as the profile, is not a signup through it; neither
-  -- is a new account on a phone or device an older account already used.
+  -- auth.users as well as the profile, is not a signup through it. Refused
+  -- before any write.
   IF COALESCE((SELECT LEAST(p.created_at, u.created_at)
                  FROM public.profiles p JOIN auth.users u ON u.id = p.id
-                WHERE p.id = p_user_id) < '2026-11-23 06:00:00+00'::timestamptz, true)
-     OR public.fn_ca_signup_bonus_existing_player(p_user_id) IS NOT NULL THEN
+                WHERE p.id = p_user_id) < '2026-11-23 06:00:00+00'::timestamptz, true) THEN
     RETURN jsonb_build_object('success', false, 'status', 'existing_player', 'amount', 0);
   END IF;
 
@@ -791,6 +793,15 @@ BEGIN
       SET last_seen = now(),
           hits = s.hits + 1
       WHERE s.last_seen < now() - interval '5 minutes';
+  END IF;
+
+  -- NEW_PLAYERS_ONLY_20261203: a new account on a phone number or device an
+  -- older account already uses is an existing player. Asked only now, after
+  -- this request's device is on record: verify-phone runs before the player
+  -- has opened Club Arena, so the device was unknown a moment ago. Refused
+  -- before any membership or chip write.
+  IF public.fn_ca_signup_bonus_existing_player(p_user_id) IS NOT NULL THEN
+    RETURN jsonb_build_object('success', false, 'status', 'existing_player', 'amount', 0);
   END IF;
 
   -- Ensure active membership in KINGS CLUB (25450) so the 25 chips land directly in their KINGS CLUB wallet.

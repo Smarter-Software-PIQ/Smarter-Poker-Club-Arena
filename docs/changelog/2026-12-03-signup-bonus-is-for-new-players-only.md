@@ -41,5 +41,10 @@ Migration `20261203201340`, function bodies only:
 - A shared device counts. Two people on one phone or tablet were already
   limited to one award; now the newer account is refused when the older one
   predates it, paid or not. The board shows the reason.
+- Only a verified number on the older account counts as the same phone: a
+  number merely typed into an older profile proves nothing about who holds it.
+- The promotional signup door asks the existing-player question after it
+  records the request's device, because verify-phone runs before the player
+  has opened Club Arena; the account-age refusal still comes before any write.
 - Nobody already paid is touched: none of the four is an existing player by
   this test.

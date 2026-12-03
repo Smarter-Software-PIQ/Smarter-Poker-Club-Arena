@@ -74,6 +74,8 @@ describe('the 25 signup chips are for new players only', () => {
     expect(helper.match(/NOT COALESCE\(o\.is_horse, false\)/g)?.length).toBe(2);
     expect(helper.match(/NOT COALESCE\(ou\.is_anonymous, false\)/g)?.length).toBe(2);
     expect(helper).toContain("'1' || v_digits");
+    // Only a verified number on the older account counts.
+    expect(helper).toContain('AND o.phone_verified IS TRUE');
     expect(helper).toContain('lower(other.device_id) = lower(mine.device_id)');
     // Read only.
     expect(helper).not.toMatch(/INSERT INTO|UPDATE |DELETE FROM|fn_promo_disburse/);
@@ -83,19 +85,23 @@ describe('the 25 signup chips are for new players only', () => {
   });
 
   it('holds the promotional signup door to the same law', () => {
-    const refusal = campaign.indexOf("'status', 'existing_player'");
-    expect(refusal).toBeGreaterThan(-1);
-    expect(campaign).toContain("< '2026-11-23 06:00:00+00'::timestamptz, true)");
-    expect(campaign).toContain('SELECT LEAST(p.created_at, u.created_at)');
-    expect(campaign).toContain(
-      'OR public.fn_ca_signup_bonus_existing_player(p_user_id) IS NOT NULL THEN'
+    const cutoff = campaign.indexOf("< '2026-11-23 06:00:00+00'::timestamptz, true) THEN");
+    const sighting = campaign.indexOf('INSERT INTO public.anti_cheat_device_sightings');
+    const asked = campaign.indexOf(
+      'IF public.fn_ca_signup_bonus_existing_player(p_user_id) IS NOT NULL THEN'
     );
-    for (const write of [
-      'INSERT INTO public.anti_cheat_device_sightings',
-      'INSERT INTO public.club_members',
-      'public.fn_promo_disburse(',
-    ]) {
-      expect(campaign.indexOf(write), write).toBeGreaterThan(refusal);
+    expect(cutoff).toBeGreaterThan(-1);
+    expect(sighting).toBeGreaterThan(-1);
+    expect(asked).toBeGreaterThan(-1);
+    expect(campaign).toContain('SELECT LEAST(p.created_at, u.created_at)');
+    expect(campaign.match(/'status', 'existing_player'/g)?.length).toBe(2);
+    // The age of the account is refused before any write.
+    expect(cutoff).toBeLessThan(sighting);
+    // The device is on record before the existing-player test reads devices,
+    // and that test still comes before any membership or chip write.
+    expect(asked).toBeGreaterThan(sighting);
+    for (const write of ['INSERT INTO public.club_members', 'public.fn_promo_disburse(']) {
+      expect(campaign.indexOf(write), write).toBeGreaterThan(asked);
     }
     expect(campaign).toContain('public.fn_sp_player_has_played(p_user_id)');
   });
