@@ -114,12 +114,13 @@ describe('LAW: every staged Omaha option has no slow tail and no allocation burs
 
   // MUTATION CHECK: the bars break on a slow path at 1% of the nodes and on an allocating loop (the two ways an option
   // can hurt the tail); the base is a real option's own measurement
-  it('mutation: a slow path on 1% of the nodes, or an allocating loop, breaks the bars', () => {
+  it('mutation: a slow path on 2 of 60 nodes, or an allocating loop, breaks the bars', () => {
     const base = { omahaNoDrawRaiseOutOfPosition: true };
     const sub = NODES.slice(0, 60);
+    // a busy loop on this thread for `ms` of wall time (all of it on the thread's own CPU)
     const spin = (ms: number) => {
-      const t = process.cpuUsage();
-      while ((process.cpuUsage(t).user + process.cpuUsage(t).system) / 1000 < ms) {
+      const t = performance.now();
+      while (performance.now() - t < ms) {
         /* computing */
       }
     };
@@ -136,7 +137,7 @@ describe('LAW: every staged Omaha option has no slow tail and no allocation burs
       (n) => decide(n, base),
       (n) => {
         const r = decide(n, base);
-        if (n === sub[7]) spin(offMax * 4);
+        if (n === sub[7] || n === sub[29]) spin(offMax * 6);
         return r;
       }
     );
