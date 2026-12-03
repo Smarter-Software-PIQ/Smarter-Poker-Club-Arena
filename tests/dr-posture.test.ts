@@ -3323,6 +3323,8 @@ PY
 describe('prune_standby_docker_cache bounds ca-backup images and BuildKit cache non-fatally', () => {
   const TARGET = 'a'.repeat(40);
   const SERVING = 'b'.repeat(40);
+  const FALLBACK = 'e'.repeat(40);
+  const PREV_STANDBY = '4'.repeat(40);
   const RECENT_1 = '1'.repeat(40);
   const OLD_2 = '2'.repeat(40);
   const OLD_3 = '3'.repeat(40);
@@ -3337,12 +3339,14 @@ describe('prune_standby_docker_cache bounds ca-backup images and BuildKit cache 
     expect(script).toContain(
       'STANDBY_BUILDER_MAX_USED_SPACE=${STANDBY_BUILDER_MAX_USED_SPACE:-4GB}'
     );
-    expect(script).toContain('docker builder prune -f --max-used-space "$builder_cap"');
+    expect(script).toContain('docker builder prune -af --max-used-space "$builder_cap"');
     expect(uncommented).not.toContain('docker image prune -a');
 
     const buildStart = script.indexOf('cmd_build() {');
     const buildEnd = script.indexOf('\nwrite_env() {', buildStart);
-    expect(script.slice(buildStart, buildEnd)).toContain('prune_standby_docker_cache "$sha"');
+    expect(script.slice(buildStart, buildEnd)).toContain(
+      'prune_standby_docker_cache "$sha" "$serving" "$fallback"'
+    );
 
     const certifyStart = script.indexOf('cmd_certify() {');
     const certifyEnd = script.indexOf('\nTRIALS_FILE=', certifyStart);
@@ -3428,7 +3432,7 @@ describe('prune_standby_docker_cache bounds ca-backup images and BuildKit cache 
         esac
         return 0
       }
-      prune_standby_docker_cache ${TARGET}
+      prune_standby_docker_cache ${TARGET} ${TARGET}
       cat "$STATE_DIR/docker-calls"
     `);
     expect(result.status, result.stderr).toBe(0);
@@ -3447,10 +3451,10 @@ describe('prune_standby_docker_cache bounds ca-backup images and BuildKit cache 
     // Preserves prestaged ref pinned by target image ID, prunes stale unreferenced prestaged ref.
     expect(removedLines).not.toContain(`image rm ${PRESTAGED_REPO}@${PRESTAGED_KEPT_DIGEST}`);
     expect(removedLines).toContain(`image rm ${PRESTAGED_REPO}@${PRESTAGED_STALE_DIGEST}`);
-    // Prunes dangling images (never -a) and caps BuildKit cache at 4GB non-fatally.
+    // Prunes dangling images (never -a) and caps all BuildKit cache (-af) at 4GB non-fatally.
     expect(result.stdout).toContain('image prune -f');
     expect(result.stdout).not.toContain('image prune -a');
-    expect(result.stdout).toContain('builder prune -f --max-used-space 4GB');
+    expect(result.stdout).toContain('builder prune -af --max-used-space 4GB');
     expect(result.stderr).toContain('simulated non-fatal buildkit prune failure');
     expect(result.stderr).toContain(
       'post-prune removed 2 stale standby image(s) and 1 prestaged ref(s); buildkit cap 4GB'
@@ -3491,5 +3495,197 @@ describe('prune_standby_docker_cache bounds ca-backup images and BuildKit cache 
     expect(result.stdout).not.toContain(`image rm club-arena-engine-standby:${SERVING}`);
     expect(result.stdout).toContain(`image rm club-arena-engine-standby:${RECENT_1}`);
     expect(result.stdout).toContain(`image rm club-arena-engine-standby:${OLD_2}`);
+  });
+
+  it('refuses to delete any standby engine image when serving SHA is empty/unreadable while still pruning stale prestaged refs, dangling images, and BuildKit cache (-af)', () => {
+    const result = standbyShell(`
+      docker() {
+        echo "$*" >> "$STATE_DIR/docker-calls"
+        case "$1 $2" in
+          "ps -a"|"ps -aq") return 0 ;;
+          "image ls")
+            case "$*" in
+              *club-arena-engine-standby*)
+                printf '%s\\n' \\
+                  club-arena-engine-standby:${TARGET} \\
+                  club-arena-engine-standby:${SERVING} \\
+                  club-arena-engine-standby:${FALLBACK} \\
+                  club-arena-engine-standby:${OLD_2}
+                ;;
+              *${PRESTAGED_REPO}*)
+                printf '%s\\n' \\
+                  "${PRESTAGED_REPO}@${PRESTAGED_KEPT_DIGEST} sha256:${'b'.repeat(64)}" \\
+                  "${PRESTAGED_REPO}@${PRESTAGED_STALE_DIGEST} sha256:${'9'.repeat(64)}"
+                ;;
+            esac
+            ;;
+          "image inspect")
+            case "$*" in
+              *"{{.Id}}"*)
+                case "$*" in
+                  *${TARGET}*) echo "sha256:${'a'.repeat(64)}" ;;
+                  *${SERVING}*) echo "sha256:${'b'.repeat(64)}" ;;
+                  *${FALLBACK}*) echo "sha256:${'e'.repeat(64)}" ;;
+                  *${OLD_2}*) echo "sha256:${'2'.repeat(64)}" ;;
+                esac
+                ;;
+              *) echo "2026-12-02T10:00:00Z" ;;
+            esac
+            ;;
+        esac
+        return 0
+      }
+      # Even if an outer shell variable was set, passing explicit empty serving must fail closed.
+      STANDBY_SERVING_SHA="${SERVING}" prune_standby_docker_cache ${TARGET} ""
+      echo "---EXPLICIT_EMPTY_DONE---"
+      : > "$STATE_DIR/docker-calls-omitted"
+      docker() {
+        echo "$*" >> "$STATE_DIR/docker-calls-omitted"
+        case "$1 $2" in
+          "ps -a"|"ps -aq") return 0 ;;
+          "image ls")
+            case "$*" in
+              *club-arena-engine-standby*)
+                printf '%s\\n' club-arena-engine-standby:${TARGET} club-arena-engine-standby:${OLD_2}
+                ;;
+            esac
+            ;;
+          "image inspect")
+            case "$*" in
+              *"{{.Id}}"*) echo "sha256:${'2'.repeat(64)}" ;;
+              *) echo "2026-12-02T10:00:00Z" ;;
+            esac
+            ;;
+        esac
+        return 0
+      }
+      unset STANDBY_SERVING_SHA
+      prune_standby_docker_cache ${TARGET}
+      cat "$STATE_DIR/docker-calls"
+      echo "---OMITTED---"
+      cat "$STATE_DIR/docker-calls-omitted"
+    `);
+    expect(result.status, result.stderr).toBe(0);
+    const [explicitCalls, omittedCalls] = result.stdout.split('---OMITTED---');
+    const explicitRemoved = explicitCalls
+      .split('\n')
+      .filter((line) => line.startsWith('image rm '))
+      .join('\n');
+    // Zero $IMAGE_REPO:* tags deleted when serving is empty.
+    expect(explicitRemoved).not.toContain('image rm club-arena-engine-standby:');
+    // Prestaged ref pinned by kept serving image ID is preserved; unreferenced stale ref is pruned.
+    expect(explicitRemoved).not.toContain(`image rm ${PRESTAGED_REPO}@${PRESTAGED_KEPT_DIGEST}`);
+    expect(explicitRemoved).toContain(`image rm ${PRESTAGED_REPO}@${PRESTAGED_STALE_DIGEST}`);
+    // Dangling images and full BuildKit cache (-af) still pruned safely.
+    expect(explicitCalls).toContain('image prune -f');
+    expect(explicitCalls).toContain('builder prune -af --max-used-space 4GB');
+    expect(result.stderr).toContain('serving release unknown, no standby engine image removed');
+    // Omitted serving with unset STANDBY_SERVING_SHA also refuses to prune $IMAGE_REPO:*.
+    expect(omittedCalls).not.toContain('image rm club-arena-engine-standby:');
+    expect(omittedCalls).toContain('builder prune -af --max-used-space 4GB');
+  });
+
+  it('cmd_run and cmd_build preserve serving and fallback images before rollback rehearsal even while $CONTAINER runs a previous standby image', () => {
+    const result = standbyShell(
+      `
+      CERT_DIR="$STATE_DIR/certs"
+      mkdir -p "$CERT_DIR"
+      assert_isolated() { return 0; }
+      assert_valid_copy() { return 0; }
+      write_env() { : > "$STATE_DIR/engine.env"; }
+      git() {
+        case "$3" in
+          fetch|cat-file) return 0 ;;
+          archive)
+            local tmp; tmp=$(mktemp -d "$STATE_DIR/arch.XXXXXX")
+            mkdir -p "$tmp/server"
+            tar -C "$tmp" -cf - server
+            rm -rf "$tmp"
+            return 0
+            ;;
+        esac
+        return 0
+      }
+      echo 0 > "$STATE_DIR/built"
+      docker() {
+        echo "$*" >> "$STATE_DIR/docker-calls"
+        case "$1 $2" in
+          "image inspect")
+            case "$*" in
+              *"{{.Id}}"*)
+                case "$*" in
+                  *${TARGET}*) echo "sha256:${'a'.repeat(64)}" ;;
+                  *${SERVING}*) echo "sha256:${'b'.repeat(64)}" ;;
+                  *${FALLBACK}*) echo "sha256:${'e'.repeat(64)}" ;;
+                  *${PREV_STANDBY}*) echo "sha256:${'4'.repeat(64)}" ;;
+                  *${OLD_2}*) echo "sha256:${'2'.repeat(64)}" ;;
+                esac
+                return 0
+                ;;
+              *"{{.Created}}"*)
+                case "$*" in
+                  *${TARGET}*) echo "2026-12-03T05:00:00Z" ;;
+                  *${PREV_STANDBY}*) echo "2026-12-03T04:00:00Z" ;;
+                  *${SERVING}*) echo "2026-12-02T04:00:00Z" ;;
+                  *${FALLBACK}*) echo "2026-12-01T04:00:00Z" ;;
+                  *${OLD_2}*) echo "2026-12-01T01:00:00Z" ;;
+                esac
+                return 0
+                ;;
+              *${TARGET}*)
+                [ "$(cat "$STATE_DIR/built")" = 1 ]
+                return $?
+                ;;
+            esac
+            return 0
+            ;;
+          "build -q")
+            echo 1 > "$STATE_DIR/built"
+            return 0
+            ;;
+          "ps -a")
+            # $CONTAINER still holds PREV_STANDBY while cmd_build runs inside cmd_run!
+            printf '%s\\n' club-arena-engine-standby:${PREV_STANDBY}
+            ;;
+          "ps -aq")
+            printf '%s\\n' c_prev
+            ;;
+          "container inspect")
+            printf '%s\\n' sha256:${'4'.repeat(64)}
+            ;;
+          "image ls")
+            case "$*" in
+              *club-arena-engine-standby*)
+                printf '%s\\n' \\
+                  club-arena-engine-standby:${TARGET} \\
+                  club-arena-engine-standby:${PREV_STANDBY} \\
+                  club-arena-engine-standby:${SERVING} \\
+                  club-arena-engine-standby:${FALLBACK} \\
+                  club-arena-engine-standby:${OLD_2}
+                ;;
+            esac
+            ;;
+        esac
+        return 0
+      }
+      # Mirrors cmd_certify setting STANDBY_SERVING_SHA/STANDBY_FALLBACK_SHA before cmd_run "$sha".
+      STANDBY_SERVING_SHA="${SERVING}" STANDBY_FALLBACK_SHA="${FALLBACK}" cmd_run "${TARGET}"
+      cat "$STATE_DIR/docker-calls"
+    `,
+      validCopy
+    );
+    expect(result.status, result.stderr).toBe(0);
+    const removedLines = result.stdout
+      .split('\n')
+      .filter((line) => line.startsWith('image rm '))
+      .join('\n');
+    // TARGET, PREV_STANDBY ($CONTAINER), SERVING, and FALLBACK must ALL survive build-before-rollback-rehearsal.
+    expect(removedLines).not.toContain(`image rm club-arena-engine-standby:${TARGET}`);
+    expect(removedLines).not.toContain(`image rm club-arena-engine-standby:${PREV_STANDBY}`);
+    expect(removedLines).not.toContain(`image rm club-arena-engine-standby:${SERVING}`);
+    expect(removedLines).not.toContain(`image rm club-arena-engine-standby:${FALLBACK}`);
+    // Unprotected older tag IS pruned, and BuildKit prune uses -af.
+    expect(removedLines).toContain(`image rm club-arena-engine-standby:${OLD_2}`);
+    expect(result.stdout).toContain('builder prune -af --max-used-space 4GB');
   });
 });
