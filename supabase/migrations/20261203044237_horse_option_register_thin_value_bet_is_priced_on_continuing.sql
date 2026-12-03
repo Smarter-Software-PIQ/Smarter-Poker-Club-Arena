@@ -1,4 +1,4 @@
--- 20261203020651_horse_option_register_thin_value_bet_is_priced_on_continuing.sql
+-- 20261203044237_horse_option_register_thin_value_bet_is_priced_on_continuing.sql
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option IN ('omahaThinValueBetIsPricedOnContinuingRange')) = 1
 --
 -- HORSE OPTION SWITCH: 1 OPTION REGISTERED
@@ -29,6 +29,6 @@ BEGIN;
 -- One attempt, no retry.
 SET LOCAL lock_timeout = '3s';
 
-SELECT public.fn_ca_horse_option_register('omahaThinValueBetIsPricedOnContinuingRange', 'plain', false, 'shadow', '20261203020651_horse_option_register_thin_value_bet_is_priced_on_continuing');
+SELECT public.fn_ca_horse_option_register('omahaThinValueBetIsPricedOnContinuingRange', 'plain', false, 'shadow', '20261203044237_horse_option_register_thin_value_bet_is_priced_on_continuing');
 
 COMMIT;
