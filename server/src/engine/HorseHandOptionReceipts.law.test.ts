@@ -272,6 +272,8 @@ describe('A2. the over-fold and bluff options record per hand through their name
     const engine = [
       code('engine/HorseLogic.ts'),
       code('engine/HorseOmahaReraisedPotPricedRule.ts'),
+      // lead-13 RECEIPTS 2026-12-03: the re-raised flop fold price records its call where it makes it
+      code('engine/HorseOmahaReraisedFlopFoldPriced.ts'),
     ].join('\n');
     for (const [receipt, option] of Object.entries(HAND_OPTION_RULE_RECEIPTS)) {
       expect(HAND_OPTION_RECEIPT_OPTIONS as readonly string[], receipt).toContain(option);
