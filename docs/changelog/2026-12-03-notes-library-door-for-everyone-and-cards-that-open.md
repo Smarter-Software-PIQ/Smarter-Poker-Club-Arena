@@ -12,8 +12,7 @@ whole path to be audited and fixed.
   verbs, table-level grants for `authenticated`, a full unique index on
   `(user_id, target_user_id)` (so the editor's upsert is sound), both foreign
   keys satisfied for every profile, horses included, `last_seen_at` present.
-- 24 hours of API traffic on the table: every request answered 200, 201 or
-  204. No refused read, no refused write.
+- 24 hours of API traffic on the table: every request answered 200, 201 or 204. No refused read, no refused write.
 - `client_error_events`, six days: no error from any notes surface.
 - 18 notes held by 7 players; the newest written that morning. The table
   stamped `last_seen_at` for a seated player's noted opponent minutes before
@@ -73,12 +72,41 @@ did find is below.
 - `tests/components/notes-library-door.test.tsx` (host, menu, card, refresh)
   and a new case in `tests/unit/usePlayerNoteMarkers.test.tsx` (the echo).
 
-## Measured, Not Changed
+## The Post-It Is Never Dimmed With Its Seat
 
-On a real `SeatSlot` in Chrome the post-it is never covered by cards, the
-action label, the timer ring or the plate, in any hand state. It does dim with
-its seat: a folded seat paints it at about half strength and grey, an away
-seat at 0.55, because the dimming is applied to the seat and the avatar wrap
-that contain it. Keeping it at full strength means moving it out of those
-layers, which the seat's fold choreography and the phone avatar law both
-measure. That is a seat change of its own and was left for a deliberate pass.
+Dan, 2026-12-03: "THE POST IT NOTE SHOULD ALWAYS APPEAR ON ANY VILLAIN THE HERO
+IS PLAYING AGAINST IF THEY ARE AT THE SAME TABLE."
+
+Measured on the real `SeatSlot` in Chrome: the post-it was never covered, but
+it dimmed with its seat. A folded seat is painted at 0.75 and its avatar wrap
+at 0.65 and grey, so the marker inside both reached the screen at about half
+strength and grey; an away or sitting-out seat at 0.55. At a table where most
+seats have folded, that is most of the noted opponents.
+
+An ancestor's opacity cannot be undone by a child. On a seat that carries the
+marker, `SeatSlot.css` now applies the same dimming to the leaves (the way the
+phone bust rules already do for WebKit) and leaves the marker out. Every other
+paint on the seat keeps exactly the strength it had; the fold gesture animates
+transform only and is untouched; no portrait, plate or card changes size.
+
+`tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts` gains twelve
+cases (folded, away, sitting out; bust art and circle; phone and desktop): the
+marker reaches the screen at opacity 1 with no ancestor filter, and every
+other paint measures the same as on the same seat without a note.
+
+## The Dialog In #SmarterDesign
+
+Dan, 2026-12-03: "REMOVE THE LARGE BULK FRAME AND USE THE #SMARTERDESIGN."
+
+The app already wears the #SmarterDesign console skin, so the live dialog is
+the thin chrome case (the first screenshots sent to Dan were rendered without
+the skin provider and showed the painted master, which is not what players
+see). Rendering it with the skin showed three things left behind:
+
+- **The colour labels had lost their colour in production.** The skin dresses
+  every pressed toggle as a chrome key with an `!important` background, which
+  painted over each swatch: seven identical dark keys. Each swatch now keeps
+  its colour inside the chrome rim, square and 44px.
+- Edit, Delete and Close were bare words on flat boxes. They are chrome keys.
+
+All of it is scoped to the skin in `PlayerNotesPanel.module.css`.

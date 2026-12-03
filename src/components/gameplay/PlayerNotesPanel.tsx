@@ -6,7 +6,7 @@ import { usePlayerPreference } from '../../hooks/usePlayerPreference';
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type CSSProperties } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useStaggerAnimation } from '../../hooks/useStaggerAnimation';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -493,7 +493,7 @@ export default function PlayerNotesPanel({
                 key={color.value}
                 type="button"
                 className={`${styles.colorBtn} ${visibleSelectedColor === color.value ? styles.selected : ''}`}
-                style={{ backgroundColor: color.hex }}
+                style={{ backgroundColor: color.hex, '--note-swatch': color.hex } as CSSProperties}
                 onClick={() => setSelectedColor(color.value)}
                 title={color.name}
                 aria-label={color.name}
