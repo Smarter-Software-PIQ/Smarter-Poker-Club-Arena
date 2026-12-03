@@ -169,7 +169,14 @@ export default function BankrollChallengePage() {
     if (status.signed_in) {
       // The owner board answers allowed: false for everyone but the KINGS
       // CLUB owner, co-owners and admins and the Midway Union owner.
-      const { data: owner } = await supabase.rpc('fn_bankroll_challenge_board');
+      const { data: owner, error: boardError } = await supabase.rpc('fn_bankroll_challenge_board');
+      if (boardError) {
+        // Monitoring is owner-only and read-only; a failed read hides it and
+        // leaves the player's own progress on screen.
+        console.warn('[BankrollChallengePage] owner board read failed', boardError.message);
+        setBoard(null);
+        return;
+      }
       setBoard(owner && (owner as Board).allowed ? (owner as Board) : null);
     } else {
       setBoard(null);
