@@ -14,8 +14,7 @@
  * turn nodes with nothing to call and facing a turn bet of the cold timing, the barrel plan injected on turn nodes,
  * hash-sampled controls of each class, multiway flop/turn and river nodes; public state and the Horse's own cards
  * only), measured per node in the live order (off then on), thread CPU less the major collection, bytes allocated
- * (src/testing/tailCost.ts). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2.5 (the live omahaMathCorePlo5Flop reads 1.5-1.8 on the Mac and
- * 2.10 on a hosted runner: the bar sits above runner variance and below the slow-node mutation, 3.08), MAX max on/off <= 3,
+ * (src/testing/tailCost.ts). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
  * ALLOC mean bytes on/off <= 1.5, ALLOC TAIL tail mean of bytes on/off <= 2 (a burst on a few nodes hides in a mean:
  * the first source mutation, 12 MB allocated at each barrel-plan yield, read 1.36 on the mean). Measured on the Mac 2026-12-02 (cold, 11,282 nodes): barrel plan alloc 0.96-1.00,
  * E 1.07-1.13. MUTATION-CHECKED below: a slow path on 1% of nodes and an allocating loop each break it.
@@ -31,7 +30,7 @@ import type { SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
 import { measureTailCost, tailCostGaps, type TailBars } from '../testing/tailCost.js';
 
-const BARS: TailBars = { tail: 2.5, max: 3, alloc: 1.5, allocTail: 2 };
+const BARS: TailBars = { tail: 2, max: 3, alloc: 1.5, allocTail: 2 };
 
 /**
  * FOUND BY THIS LAW ON ITS FIRST RUN (2026-12-02, all four default OFF, no switch row, none in watch): their own
