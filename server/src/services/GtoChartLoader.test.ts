@@ -236,7 +236,7 @@ describe('GTO chart corpus refresh guard', () => {
   });
 
   it('still fails closed when the canonical filtered query returns an unexpected or incomplete corpus', async () => {
-    const incomplete = completeCorpus().slice(0, 239);
+    const incomplete = completeCorpus().slice(0, -1);
     const builder = {
       select: vi.fn().mockImplementation(() => builder),
       in: vi.fn().mockImplementation(() => builder),
