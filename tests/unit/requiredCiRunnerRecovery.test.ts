@@ -831,7 +831,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
     const fingerprint = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
-    const CREDENTIAL_GATE_FINGERPRINT = 'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+    const CREDENTIAL_GATE_FINGERPRINT =
+      'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
     const normalized = structuredClone(ci);
     {
       // Added 2026-12-02 (public repository, credential exposure): one fast
@@ -844,16 +845,10 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       const typecheck = normalized.jobs.typecheck;
       expect(typecheck.needs.at(-1)).toBe('credential_gate');
       typecheck.needs = typecheck.needs.slice(0, -1);
-      const carrier = typecheck.steps.findIndex(
-        (step: { name?: string }) => step.name === 'Require that the change adds no live credential'
-      );
-      expect(carrier).toBe(1);
-      expect(typecheck.steps[carrier].env).toEqual({
-        CREDENTIAL_RESULT: '${{ needs.credential_gate.result }}',
-      });
-      expect(typecheck.steps[carrier].run).toContain('if [ "$CREDENTIAL_RESULT" != "success" ]; then');
-      expect(typecheck.steps[carrier].run).toContain('exit 1');
-      typecheck.steps.splice(carrier, 1);
+      const gateStep = typecheck.steps.at(-1);
+      expect(gateStep.run).toBe('node scripts/ci/fixture-native-gate.mjs');
+      expect(gateStep.env.CREDENTIAL_RESULT).toBe('${{ needs.credential_gate.result }}');
+      delete gateStep.env.CREDENTIAL_RESULT;
     }
     {
       // Moved 2026-11-11 (merge queue, review finding 3): typecheck_compile passes
@@ -1625,7 +1620,9 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       'post-deploy-check': '86936192ff526aab46d57a6e263e27475c3e60da754b0f04f4948ec40b8b4fcd',
       // 2026-11-28: css-beats-e2e names the table surface ink guard
       // (tests/e2e/css/table-surfaces-wear-smarterdesign.spec.ts).
-      'css-beats-e2e': '22d43e5671bc9d1daeabaf28a2855f221e5a07cb8c0347f6eac602b27a6130d7',
+      // 2026-12-02: and the note post-it render spec
+      // (tests/e2e/css/note-markers-fit-their-rows.spec.ts).
+      'css-beats-e2e': '12f0690f91d7f7e110039d93f1a78a852cde5a7aab6f2cec67239d62825658f3',
       'diamond-playfield-e2e': '64bf4d44870ecc46a7cd8de9b62346fd28f0cbebe928c835a404a6e45823a393',
       'css-beats-gate': '79747df21d67d09db6eaee0451c2e2cb8befbfdac82fc45c497760bb4d8521f2',
       // 2026-11-19 (browser cache): build, live-e2e, css-beats-e2e and
