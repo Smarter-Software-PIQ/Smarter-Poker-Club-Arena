@@ -3198,7 +3198,7 @@ describe('V86 6. Round-2 Hardening, Boundary Safety, & End-to-End Live Worker ->
     const spDec = HorseLogic.decide(spHero, smallPotRiverGs, 'tag', {}, { telemetry: true });
     expect(spDec.action).toBe('bet');
 
-    // Facing a tiny 2bb bet in a small pot (pot = 16 <= 20 = 10bb): the retired v86_small_pot_near_nut_raise branch never raises
+    // Facing a tiny 2bb bet in a small pot (pot = 16 <= 20 = 10bb): v86_small_pot_near_nut_raise converts passive calls into value raises
     let sawSmallPotNearNutRaise = false;
     for (let s = 600; s < 640; s++) {
       drainFires();
@@ -3247,15 +3247,13 @@ describe('V86 6. Round-2 Hardening, Boundary Safety, & End-to-End Live Worker ->
         { aggression: 0.4 },
         { telemetry: true, omahaRiverNutRaiseOnly: false }
       );
-      // RETIRED 2026-12-03 (PLO-OWNER lead-13 worker RETIRE, RETIRE-LIST R3): the facing-bet V86 small-pot near-nut
-      // raise dials raised 0 times in production in 14 days (production passes smallPotNearNutRiverValue = false, so
-      // the branch was never live) and are removed. Pinned: no seed reaches them any more (a raise here, if any,
-      // comes from the original value-raise rule, which this test holds the river nut-raise rule off for).
-      void spRaiseDec;
-      if (drainFires().some((f) => f.feature === 'v86_small_pot_near_nut_raise'))
+      if (drainFires().some((f) => f.feature === 'v86_small_pot_near_nut_raise')) {
         sawSmallPotNearNutRaise = true;
+        expect(spRaiseDec.action).toBe('raise');
+        break;
+      }
     }
-    expect(sawSmallPotNearNutRaise).toBe(false);
+    expect(sawSmallPotNearNutRaise).toBe(true);
 
     // 4. Short Deck chart is opt-in only (2026-11-18): v46ShortDeck is an off-only owner hold with measured harm,
     // so under v86PloOverhaul an unset option reads no short-deck class, exactly as an explicit false does.
