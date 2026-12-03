@@ -16,7 +16,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const dir = 'supabase/migrations';
-const name = readdirSync(dir).filter((file) => file.endsWith('_monthly_club_p_l_from_the_closed_weeks_and_agents_read_their.sql'));
+const name = readdirSync(dir).filter((file) =>
+  file.endsWith('_monthly_club_p_l_from_the_closed_weeks_and_agents_read_their.sql')
+);
 if (name.length !== 1) throw new Error('Expected One Monthly Club P&L Migration');
 const sql = readFileSync(`${dir}/${name[0]}`, 'utf8');
 const code = sql.replace(/^--[^\n]*$/gm, '');
@@ -42,18 +44,30 @@ describe('monthly club P&L reaches every club owner on the 1st', () => {
 
   it('sums the certified weekly closes and never estimates from hands', () => {
     const pnl = fn('smarter_private.monthly_club_pnl(');
-    for (const doc of ['club_weekly_accounting', 'union_weekly_squareup', 'union_weekly_credit_note'])
+    for (const doc of [
+      'club_weekly_accounting',
+      'union_weekly_squareup',
+      'union_weekly_credit_note',
+    ])
       expect(pnl).toContain(`'${doc}'`);
-    expect(pnl).toContain("round((d.b->>'rake_earned')::numeric, 2) - (d.b->>'rake_received')::numeric");
+    expect(pnl).toContain(
+      "round((d.b->>'rake_earned')::numeric, 2) - (d.b->>'rake_received')::numeric"
+    );
     expect(pnl).toContain("(d.b->>'total_paid_by_club')::numeric");
-    expect(pnl).toContain("l.metadata->>'cascade' = 'rakeback-funding-v1' AND l.metadata->>'route' = 'owner_wallet'");
-    expect(pnl).toContain("'net', sum(w.rake - w.union_share - w.eco - w.paid_by_club - w.owner_funded)");
+    expect(pnl).toContain(
+      "l.metadata->>'cascade' = 'rakeback-funding-v1' AND l.metadata->>'route' = 'owner_wallet'"
+    );
+    expect(pnl).toContain(
+      "'net', sum(w.rake - w.union_share - w.eco - w.paid_by_club - w.owner_funded)"
+    );
     expect(pnl).not.toMatch(/hand_histories|poker_hands|ca_rake_events/);
   });
 
   it('puts a week in the month of its last Pacific accounting day', () => {
     const pnl = fn('smarter_private.monthly_club_pnl(');
-    expect(pnl).toContain("generate_series(m + 1, (m + interval '1 month')::date, interval '1 day')");
+    expect(pnl).toContain(
+      "generate_series(m + 1, (m + interval '1 month')::date, interval '1 day')"
+    );
     expect(pnl).toContain('extract(isodow FROM d) = 1');
     expect(pnl).toContain("(mon::timestamp AT TIME ZONE 'America/Los_Angeles') AS period_end");
   });
@@ -62,8 +76,12 @@ describe('monthly club P&L reaches every club owner on the 1st', () => {
     const deliver = fn('smarter_private.deliver_monthly_club_pnl(');
     expect(code).toContain('PRIMARY KEY (club_id, month)');
     expect(deliver).toContain("now_ts AT TIME ZONE 'America/Chicago'");
-    expect(deliver).toContain('extract(day FROM local_now) > 7 OR (extract(day FROM local_now) = 1 AND extract(hour FROM local_now) < 6)');
-    expect(deliver).toContain('NOT EXISTS (SELECT FROM smarter_private.monthly_club_pnl_statements x WHERE x.club_id = s.club_id AND x.month = m)');
+    expect(deliver).toContain(
+      'extract(day FROM local_now) > 7 OR (extract(day FROM local_now) = 1 AND extract(hour FROM local_now) < 6)'
+    );
+    expect(deliver).toContain(
+      'NOT EXISTS (SELECT FROM smarter_private.monthly_club_pnl_statements x WHERE x.club_id = s.club_id AND x.month = m)'
+    );
     expect(deliver).toContain("IF NOT (pnl->>'closed')::boolean THEN");
     expect(deliver).toContain('pg_advisory_xact_lock');
   });
@@ -71,7 +89,9 @@ describe('monthly club P&L reaches every club owner on the 1st', () => {
   it('reaches the club owners and admins in Messenger, never a union hub or a fixture', () => {
     const deliver = fn('smarter_private.deliver_monthly_club_pnl(');
     expect(deliver).toContain("public.fn_accounting_invoice_party_users('club', club.id)");
-    expect(deliver).toContain("smarter_private.fn_accounting_party_is_certification_only('club', club.id)");
+    expect(deliver).toContain(
+      "smarter_private.fn_accounting_party_is_certification_only('club', club.id)"
+    );
     expect(deliver).toContain('NOT EXISTS (SELECT FROM public.unions u WHERE u.id = s.club_id)');
     expect(deliver).toContain('smarter_private.private_accounting_conversation(');
     expect(deliver).toContain('INSERT INTO public.social_messages');
@@ -90,17 +110,28 @@ describe('monthly club P&L reaches every club owner on the 1st', () => {
   it('shows the dashboard view only to the club owners and admins', () => {
     const view = fn('public.fn_club_monthly_pnl(');
     expect(view).toContain('auth.uid()');
-    expect(view).toContain("public.fn_accounting_invoice_party_users('club', p_club_id) u WHERE u.user_id = me");
-    expect(code).toContain('REVOKE ALL ON FUNCTION public.fn_club_monthly_pnl(uuid, integer) FROM PUBLIC, anon, authenticated;');
-    expect(code).toContain('REVOKE ALL ON FUNCTION smarter_private.deliver_monthly_club_pnl(timestamptz) FROM PUBLIC, anon, authenticated;');
-    expect(code).not.toMatch(/GRANT EXECUTE ON FUNCTION smarter_private\.deliver_monthly_club_pnl\(timestamptz\) TO [^;]*authenticated/);
+    expect(view).toContain(
+      "public.fn_accounting_invoice_party_users('club', p_club_id) u WHERE u.user_id = me"
+    );
+    expect(code).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_club_monthly_pnl(uuid, integer) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(code).toContain(
+      'REVOKE ALL ON FUNCTION smarter_private.deliver_monthly_club_pnl(timestamptz) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(code).not.toMatch(
+      /GRANT EXECUTE ON FUNCTION smarter_private\.deliver_monthly_club_pnl\(timestamptz\) TO [^;]*authenticated/
+    );
   });
 
   it('is on the club financials page for staff', () => {
     const page = readFileSync('src/pages/ClubFinancialsPage.tsx', 'utf8');
-    expect(page).toContain('{clubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={clubId} />}');
+    expect(page).toContain(
+      '{clubId && isClubStaff(userRole) && <MonthlyClubPnl clubId={clubId} />}'
+    );
     const view = readFileSync('src/components/accounting/MonthlyClubPnl.tsx', 'utf8');
-    expect(view).toContain("getClubMonthlyPnl(clubId, 6)");
-    for (const label of ["'Rake'", "'Rakeback Paid'", "'Union Fees'", "'Net'"]) expect(view).toContain(label);
+    expect(view).toContain('getClubMonthlyPnl(clubId, 6)');
+    for (const label of ["'Rake'", "'Rakeback Paid'", "'Union Fees'", "'Net'"])
+      expect(view).toContain(label);
   });
 });

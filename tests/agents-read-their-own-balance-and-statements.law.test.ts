@@ -10,7 +10,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const dir = 'supabase/migrations';
-const name = readdirSync(dir).filter((file) => file.endsWith('_monthly_club_p_l_from_the_closed_weeks_and_agents_read_their.sql'));
+const name = readdirSync(dir).filter((file) =>
+  file.endsWith('_monthly_club_p_l_from_the_closed_weeks_and_agents_read_their.sql')
+);
 if (name.length !== 1) throw new Error('Expected One Agent Self-Serve Migration');
 const code = readFileSync(`${dir}/${name[0]}`, 'utf8').replace(/^--[^\n]*$/gm, '');
 const start = code.indexOf('CREATE OR REPLACE FUNCTION public.fn_my_agent_statements(');
@@ -32,7 +34,10 @@ describe('agents read their own balance and statements', () => {
     expect(fn).toContain("'commission_earned', coalesce((x.own->>'agent_commission')::numeric, 0)");
     expect(fn).toContain("'rakeback_earned', coalesce((x.own->>'agent_gross')::numeric, 0)");
     expect(fn).not.toMatch(/credit_limit|credit_used|credit_outstanding/);
-    const ui = readFileSync('src/components/agent/AgentSelfServe.tsx', 'utf8').replace(/^\s*(\*|\/\/).*$/gm, '');
+    const ui = readFileSync('src/components/agent/AgentSelfServe.tsx', 'utf8').replace(
+      /^\s*(\*|\/\/).*$/gm,
+      ''
+    );
     expect(ui).not.toMatch(/credit_|Credit Limit|Credit Outstanding|Credit Available/);
     expect(ui).toContain('No Credit Line');
     const office = readFileSync('src/components/agent/AgentBackOffice.tsx', 'utf8');
@@ -40,8 +45,12 @@ describe('agents read their own balance and statements', () => {
   });
 
   it('is open to signed-in agents and closed to anonymous callers', () => {
-    expect(code).toContain('REVOKE ALL ON FUNCTION public.fn_my_agent_statements(uuid, integer) FROM PUBLIC, anon, authenticated;');
-    expect(code).toContain('GRANT EXECUTE ON FUNCTION public.fn_my_agent_statements(uuid, integer) TO authenticated, service_role;');
+    expect(code).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_my_agent_statements(uuid, integer) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(code).toContain(
+      'GRANT EXECUTE ON FUNCTION public.fn_my_agent_statements(uuid, integer) TO authenticated, service_role;'
+    );
   });
 
   it('sits in the agent back office whenever an agent reads their own book', () => {

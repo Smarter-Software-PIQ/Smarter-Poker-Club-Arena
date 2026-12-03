@@ -49,6 +49,8 @@ const COVERED = [
   // 2026-12-02 (hardening audit of the 2026-12-01 merges, P17): every option section is listed here
   'omahaTurnBetPriorIsPotTypeSplit',
   'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 lead-13 FLOP3B
+  'omahaReraisedFlopFoldIsRealisedPrice',
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
@@ -58,6 +60,8 @@ const COVERED = [
   // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
+  'omahaThinValueBetIsPricedOnContinuingRange',
+  'omahaValueRollIsPriced',
 ];
 
 /** Where a bare test file name is looked up. */

@@ -500,6 +500,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-01 PLO-OWNER lead-12 RR-FLOP: a re-raised-pot flop fold priced against people's re-raised flop wagers;
   // fold -> call only (ships dark)
   'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 PLO-OWNER lead-13 FLOP3B: a re-raised flop fold becomes a call where the class's realised call value is
+  // above 0 by more than its SE; fold -> call only (ships dark)
+  'omahaReraisedFlopFoldIsRealisedPrice',
   // 2026-11-27 lead-8 lane OFB: the turn bettor priced on the people cell of the flop line, heads-up and multiway (ships dark)
   'omahaTurnFacingBetPriorIsLineSplit',
   // 2026-11-27 lead-9 lanes MWR + RV + RV2: a multiway river first bet is priced on the bettor's own shown river bets over the people-only multiway river cell (ships dark)
@@ -535,6 +538,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-01 PLO-OWNER lead-12 lane INFRA: the per-opponent bet records read with their long layer (ship dark)
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
+  // 2026-12-01 PLO-OWNER lead-12 VALUE2: the V7 thin-value roll is priced on people's continuing range (ships dark)
+  'omahaThinValueBetIsPricedOnContinuingRange',
+  // 2026-12-03 PLO-OWNER lead-13 RANDVAL: the value-class rolls (V1, T1-T3, V2, V3, V4, V6, V7, V8) give way to the
+  // engine's prices, heads-up (ships dark)
+  'omahaValueRollIsPriced',
   // 2026-11-26 PLO-OWNER lead-7 (lead decision on job 5): a river full house on a trips board that quads or a
   // straight flush can beat may call, never raise (ships dark)
   'omahaRiverTripsBoardBoatIsNotNutClass',

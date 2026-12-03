@@ -1269,6 +1269,13 @@
         "omahaFlopRealizationIsPriced"
       ]
     },
+    "omahaReraisedFlopFoldIsRealisedPrice": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_reraised_flop_realised"],
+      "unlessOn": []
+    },
     "omahaReraisedFlopFoldIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1598,6 +1605,20 @@
       "source": "ledger",
       "keys": ["own_record_long_window_read_holdem_seen"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaValueRollIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_value_roll_priced_", "omaha_value_roll_unpriced_"],
+      "unlessOn": []
+    },
+    "omahaThinValueBetIsPricedOnContinuingRange": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_thin_value_priced_"],
       "unlessOn": []
     },
     "omahaFourWayPlusRiverBluffIsPricedOnBlockers": {

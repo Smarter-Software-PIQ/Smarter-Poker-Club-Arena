@@ -25,7 +25,13 @@ import AgentBackOffice from '../../src/components/agent/AgentBackOffice';
 const mine = {
   success: true,
   balances: [
-    { club_id: 'club-d', club_name: 'Deep Stack Society', role: 'super_agent', status: 'active', agent_wallet_balance: 1250.5 },
+    {
+      club_id: 'club-d',
+      club_name: 'Deep Stack Society',
+      role: 'super_agent',
+      status: 'active',
+      agent_wallet_balance: 1250.5,
+    },
   ],
   statements: [
     {
@@ -88,25 +94,36 @@ describe('agent self-serve', () => {
     state.rpc.mockResolvedValue({ data: mine, error: null });
     render(<AgentSelfServe clubId="club-d" />);
     await screen.findByText('1,250.50');
-    expect(state.rpc).toHaveBeenCalledWith('fn_my_agent_statements', { p_club_id: 'club-d', p_limit: 26 });
+    expect(state.rpc).toHaveBeenCalledWith('fn_my_agent_statements', {
+      p_club_id: 'club-d',
+      p_limit: 26,
+    });
     expect(screen.getByText('Last Statement: Nov 23 To Nov 29')).toBeDefined();
     expect(screen.getAllByText('166.22').length).toBe(2);
     expect(screen.getAllByText('195.52').length).toBe(2);
     expect(screen.getByText('30')).toBeDefined();
     expect(screen.getByText(/166\.32 Commission Earned/)).toBeDefined();
-    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/hub/messenger?conversation=conv-1');
+    expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(
+      '/hub/messenger?conversation=conv-1'
+    );
     expect(screen.getByText('Prepaid Agent Wallet. Chips On Hand, No Credit Line.')).toBeDefined();
     expect(screen.queryByText(/Credit Limit|Credit Outstanding|Credit Available/)).toBeNull();
   });
 
   it('says so when no statement has been sent yet', async () => {
-    state.rpc.mockResolvedValue({ data: { success: true, balances: mine.balances, statements: [] }, error: null });
+    state.rpc.mockResolvedValue({
+      data: { success: true, balances: mine.balances, statements: [] },
+      error: null,
+    });
     render(<AgentSelfServe />);
     await screen.findByText(/No Weekly Statements Yet/);
   });
 
   it('shows a retry, not zeros, when the read fails', async () => {
-    state.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'Not authorized' } });
+    state.rpc.mockResolvedValue({
+      data: null,
+      error: { code: '42501', message: 'Not authorized' },
+    });
     render(<AgentSelfServe />);
     await screen.findByText('Your Statements Could Not Be Loaded');
     expect(screen.queryByText('0.00')).toBeNull();
@@ -120,7 +137,7 @@ describe('agent self-serve', () => {
     expect(screen.queryByText(/Credit Outstanding/)).toBeNull();
   });
 
-  it('stays out when an owner reads another agent\'s book', async () => {
+  it("stays out when an owner reads another agent's book", async () => {
     state.user = { id: 'owner' };
     render(<AgentBackOffice agentUserId="agent-1" clubId="club-d" />);
     await screen.findByText('Settlement Requires Reconciliation');

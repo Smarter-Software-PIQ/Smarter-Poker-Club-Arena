@@ -106,6 +106,17 @@ const FACING_BET_EV: OmahaPricedBasis = {
   price: 'the call against the pot after the projected rake and jackpot deduction',
 };
 /** the card-impact model (HorseOmahaCardImpact.ts, HorseOmahaPricedSites.ts) */
+/** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
+const REALISED_CALL: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the bettors' re-raised flop wagers as they were really made by people (the realised chips of calls against them carry their range; people's shown wagers reported beside it)",
+  equity:
+    "the hand's class: made type x draw x board texture x stack-to-pot band, from its own cards and the board",
+  realization:
+    "the chips the Horses' own calls of a person's re-raised flop wager in that class realised from the call on, empirical-Bayes shrunk to the fold paths' level",
+  price: 'the realised value in pots against 0 (the fold), called only above 0 by more than its SE',
+};
 const CARD_IMPACT: OmahaPricedBasis = {
   kind: 'priced',
   range: 'his range after the new card (the range the card left, card-impact model)',
@@ -299,6 +310,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaRecordReadsItsOwnCell: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
+  omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetFieldIsJoint: {
@@ -452,6 +464,28 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     realization: "the V38 EV engine's fold model for every bet size",
     price:
       'no heads-up flop or turn bet or give-up check is drawn by a persona dial or a barrel-plan roll: the bet is made only where its EV beats the check (mixed only inside the EV indifference window)',
+  },
+  omahaValueRollIsPriced: {
+    kind: 'priced',
+    range:
+      "flop/turn: the holdings that continue against each size (card-seeded pool ranked by showdown strength over runouts); river: his measured range by line cell with exact card removal; facing a wager: the bettor's measured range",
+    equity:
+      "the Horse's equity against the holdings that continue (flop/turn), against his card-removed continuing bins (river), against his range per raise size (V8)",
+    realization:
+      "his answer per size: his own public record -> PEOPLE's measured answers (first wager, river fold by line and size, fold to a raise) -> equilibrium",
+    price:
+      'where a value-class roll would decide: the check (or the call) and every legal size priced; the best that beats the check (call) by more than its error; no roll, no size filter',
+  },
+  omahaThinValueBetIsPricedOnContinuingRange: {
+    kind: 'priced',
+    range:
+      'the holdings that continue against each size: a card-seeded pool of holdings of the unseen cards ranked by showdown strength over runouts; his raise range the strongest share he raises, his call range the next share he calls',
+    equity:
+      "the Horse's equity against his raise range, his call range and the whole pool, over runouts",
+    realization:
+      "his fold / call / raise share per size band: his own public record (decision HUD) -> PEOPLE's measured answers to a Horse's heads-up first wager by game, street, board high card and band -> the equilibrium anchor; each line's realization measured on people's hands (check, folded, called, raised)",
+    price:
+      'the check and every legal size; a bet only on an edge over the check larger than the error of the cells it reads; never a raise',
   },
   omahaFourWayPlusRiverBluffIsPricedOnBlockers: {
     kind: 'priced',
@@ -1119,6 +1153,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
   omaha_flop_people_priced_equity_call: FACING_BET_EV,
+  omaha_reraised_flop_realised_call: REALISED_CALL,
+  omaha_reraised_flop_realised_fold: REALISED_CALL,
   omaha_reraised_flop_fold_priced_call: FACING_BET_EV,
   omaha_reraised_flop_fold_priced_fold: FACING_BET_EV,
   omaha_reraised_flop_fold_priced_inside_error: FACING_BET_EV,
@@ -1177,6 +1213,106 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'input',
     'receipt that the re-raised-pot price threw; the standing decision is returned unchanged'
   ),
+  omaha_value_roll_priced_v8_raise: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the priced raise where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_v8_call: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the call: no raise priced above it where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_v8_fold: {
+    kind: 'priced',
+    range:
+      "the bettor's measured range (flop raise price) or the turn/river priced raise rule's range",
+    equity: "the Horse's equity against that range per raise size",
+    realization:
+      "his fold to a raise: his own record -> PEOPLE's measured answers to a raise -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the fold: the raise price found the fold best where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_unpriced_v8: {
+    kind: 'exempt',
+    exemption: 'scope',
+    why: 'a counter, not a decision: the V8 raise price could not price the spot (no flop raise verdict, or the proposed raise is not legal), so the existing roll stands; omahaValueRollIsPriced says so per decision',
+  },
+  omaha_value_roll_priced_bet: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the best size, made where a value-class roll would have decided; it beat the check by more than its error',
+  },
+  omaha_value_roll_priced_check: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the check: no size beat it by more than its error where a value-class roll would have decided',
+  },
+  omaha_value_roll_priced_raise: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the priced raise, where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_call: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price: 'the call: no raise priced above it where the V8 value-raise roll would have decided',
+  },
+  omaha_value_roll_priced_fold: {
+    kind: 'priced',
+    range:
+      "the continuing holdings (flop/turn), his card-removed river range by line cell (river), the bettor's measured range (facing a wager)",
+    equity: "the Horse's equity against the holdings that continue",
+    realization:
+      "his own answer record -> PEOPLE's measured answers -> equilibrium (omahaValueRollIsPriced)",
+    price:
+      'the fold: the raise price found the fold best where the V8 value-raise roll would have decided',
+  },
+  omaha_thin_value_priced_bet: {
+    kind: 'priced',
+    range:
+      'his raise and call ranges against the size: the strongest holdings of a card-seeded pool ranked by showdown strength over runouts',
+    equity: "the Horse's equity against those ranges and the whole pool",
+    realization:
+      "his own answer record -> PEOPLE's measured answers to a Horse's heads-up first wager -> equilibrium; each line's realization measured on people's hands (omahaThinValueBetIsPricedOnContinuingRange)",
+    price:
+      'the best size, made only on an edge over the check larger than the error of the cells it reads',
+  },
+  omaha_thin_value_priced_check: {
+    kind: 'priced',
+    range:
+      'his raise and call ranges against each size: the strongest holdings of a card-seeded pool ranked by showdown strength over runouts',
+    equity: "the Horse's equity against those ranges and the whole pool",
+    realization:
+      "his own answer record -> PEOPLE's measured answers to a Horse's heads-up first wager -> equilibrium; each line's realization measured on people's hands (omahaThinValueBetIsPricedOnContinuingRange)",
+    price: 'the check: no size beat it by more than the error of the cells it reads',
+  },
   omaha_raised_own_bet_record_fold: {
     kind: 'priced',
     range:

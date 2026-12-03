@@ -94,7 +94,10 @@ export default function AgentSelfServe({ clubId }: { clubId?: string }) {
     data.statements.reduce((s, r) => s + Math.round(r.commission_earned * 100), 0) / 100;
 
   return (
-    <section aria-label="My Balance And Statements" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section
+      aria-label="My Balance And Statements"
+      style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+    >
       <div style={box}>
         <div style={caption}>My Agent Balance</div>
         {data.balances.length === 0 ? (
@@ -148,7 +151,8 @@ export default function AgentSelfServe({ clubId }: { clubId?: string }) {
 
       <div style={box}>
         <div style={caption}>
-          Statement History{data.statements.length > 0 ? ` · ${chips(earnedTotal)} Commission Earned` : ''}
+          Statement History
+          {data.statements.length > 0 ? ` · ${chips(earnedTotal)} Commission Earned` : ''}
         </div>
         {data.statements.length === 0 ? (
           <p style={{ color: '#8aa', margin: '8px 0 0' }}>
@@ -170,7 +174,10 @@ export default function AgentSelfServe({ clubId }: { clubId?: string }) {
               </thead>
               <tbody>
                 {data.statements.map((s) => (
-                  <tr key={`${s.club_id}:${s.period_end}`} style={{ borderTop: '1px solid #1e2a31' }}>
+                  <tr
+                    key={`${s.club_id}:${s.period_end}`}
+                    style={{ borderTop: '1px solid #1e2a31' }}
+                  >
                     <td style={{ padding: 8, color: '#e6f1f5' }}>
                       {day(s.period_start)} To {lastDay(s.period_end)}
                     </td>
@@ -182,9 +189,14 @@ export default function AgentSelfServe({ clubId }: { clubId?: string }) {
                     </td>
                     <td style={{ padding: 8, textAlign: 'right' }}>{chips(s.rakeback_earned)}</td>
                     <td style={{ padding: 8, textAlign: 'right' }}>
-                      {chips((Math.round(s.sent_to_players * 100) + Math.round(s.sent_to_agents * 100)) / 100)}
+                      {chips(
+                        (Math.round(s.sent_to_players * 100) + Math.round(s.sent_to_agents * 100)) /
+                          100
+                      )}
                     </td>
-                    <td style={{ padding: 8, textAlign: 'right', fontWeight: 600 }}>{chips(s.kept)}</td>
+                    <td style={{ padding: 8, textAlign: 'right', fontWeight: 600 }}>
+                      {chips(s.kept)}
+                    </td>
                     <td style={{ padding: 8 }}>
                       {s.conversation_id && (
                         <a

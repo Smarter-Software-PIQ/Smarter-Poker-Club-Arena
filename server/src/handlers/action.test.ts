@@ -82,7 +82,9 @@ describe('handleAction', () => {
 
   it('400 rejected actions do NOT pollute action performance telemetry', async () => {
     vi.mocked(authenticateRequest).mockResolvedValue({ userId: 'u1' });
-    vi.mocked(readBody).mockResolvedValue(JSON.stringify({ tableId: 't1', action: 'raise', amount: 50 }));
+    vi.mocked(readBody).mockResolvedValue(
+      JSON.stringify({ tableId: 't1', action: 'raise', amount: 50 })
+    );
     const engine = mockEngine({
       handlePlayerAction: vi.fn(() => ({ success: false, error: 'Not your turn' })),
     });
