@@ -43,6 +43,8 @@ Memory-on real-node replay (`server/scripts/horse-memory-replay.ts`), 6,033 Hors
 
 Largest cell moves: PLO5 heads-up river under 0.4 pot fold went from 0.357 to 0.196 against a 0.218 break-even (z +2.2 to -0.4). PLO5 heads-up turn 0.7 to 1.1 went from 0.576 to 0.554 against 0.476 (z +5.1 to +3.9). PLO5 heads-up river 0.4 to 0.7 went from 0.526 to 0.611 against 0.337 (z +3.7 to +5.5): the option folds more there.
 
+- Replay: NOT RUN (the audited-decision replay, server/scripts/audited-decision-replay.ts, was not run by this worker; the grade above is the memory-on real-node replay)
+
 ## Guards
 
 `server/src/engine/anOmahaRecordReadsItsOwnCell.law.test.ts` covers four points. On real decisions it changes at least one decision through the engine decide, carrying its receipt. Every change is fold to call or call to fold. Off never fires the receipt. With the option on, every record comparison of the census agrees on every dimension. Replacing the gate with false fails two of its tests. `server/src/engine/anOmahaRecordOwnCellIsFast.law.test.ts` is the cost law. `aRecordReaderKeyHasAWriter.law.test.ts` keeps listing the mismatch classes while the option is off.
