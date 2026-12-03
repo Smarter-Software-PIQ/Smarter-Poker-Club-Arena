@@ -1377,6 +1377,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaBombPotFacingBetIsPriced',
+    "PLO-OWNER lead-14 worker BOMBPOT 2026-12-03 (plo-lead7-01TLQer8/l14-bombpot/BUILD.md, BARS.md). PLO5 cash, high only, a bomb pot dealt on exactly two boards; default off (read === true); PLO4, PLO6, single-board bomb pots, tournaments, hold'em and every non-bomb-pot hand untouched. Facing a wager on the flop, turn or river, the decision every facing-bet rule arrived at is priced against the contenders: the bettor and the players who matched him, plus each player still to act at people's measured bomb-pot continue rate (Nov 19-26) with the pot growing by his call; the engine's correlated two-board equity with its own postflop bands (whole dealt range narrowed by the action, no preflop filter). Fold <-> call only beyond the sample's error; a raise (the pot raise) only when the call is profitable and the equity against the contenders is above one half by more than its error; the V36 freeroll raise roll and the V86 hash raise stand aside in scope. HorseOmahaBombPotFacingBetPriced.ts",
+    'V94'
+  ),
+  flag(
     'omahaReraisedFlopFoldIsPriced',
     "PLO-OWNER lead-12 worker RR-FLOP 2026-12-01 (plo-lead7-01TLQer8/l12-rrflop/BUILD.md; l12-woo96/CAUSES.md cause 1). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. on the flop in a RE-RAISED pot (two or more preflop raises), facing a wager, heads-up or multiway: the fold the call rules arrive at (the reference call-or-fold check, the committed stack-off bar, the paired-board fold, the priced flop cap) is priced once more by the flop facing-bet verdict (measured realization, the field on the same runouts, the two-street tree heads-up facing his first bet) against the bettor's non-value share from his own flop record -> people's re-raised flop wagers of this size and field (people-only, shown hands) -> the balanced share; where that verdict calls, the Horse calls. Fold -> call only, never a raise; the bare-overpair continuation's priced spot stands aside; identity never enters. HorseOmahaReraisedFlopFoldPriced.ts",
     'V94'
@@ -6707,6 +6712,24 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_bomb_pot_priced_call',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says call: the Horse calls (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_bomb_pot_priced_fold',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says fold (the call loses beyond its error): the Horse folds (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_bomb_pot_priced_raise',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says raise (call profitable, equity against the contenders above one half beyond its error): the Horse makes the pot raise (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
     'omaha_reraised_flop_fold_priced_call',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaReraisedFlopFoldPriced)',
     "a re-raised-pot flop fold was priced against people's re-raised flop wagers and the verdict called: the Horse called (omahaReraisedFlopFoldIsPriced)",
@@ -11806,6 +11829,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
+  // the bomb-pot facing-bet price names its own receipts in their descriptions; declared by prefix
+  omahaBombPotFacingBetIsPriced: { prefixes: ['omaha_bomb_pot_priced_'] },
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },

@@ -9206,6 +9206,20 @@ export const UNMEASURABLE_MATCHUPS: readonly UnmeasurableMatchup[] = Object.free
       'to deal double-board bomb-pot hands.',
   },
   {
+    name: 'omaha_bomb_pot_facing_bet_is_priced',
+    variant: 'plo5',
+    a: { omahaBombPotFacingBetIsPriced: true },
+    b: {},
+    reason:
+      'HorseLeague deals single-board hands without bomb pots (no bombPot flag, no communityCards2), whereas ' +
+      'omahaBombPotFacingBetIsPriced (DEFAULT OFF) acts only in PLO5 cash bomb pots dealt on two boards, facing a ' +
+      'wager, and returns its input everywhere else, so 0 of 6,000 pairs can ever diverge in this league harness. ' +
+      'What was measured instead: the real people-present PLO5 two-board bomb pots of a held-out week (realised chips ' +
+      'from the node on) and a two-board bomb-pot guard harness against a value-only bettor and a bluffer ' +
+      '(plo-lead7-01TLQer8/l14-bombpot), pinned in server/src/engine/anOmahaBombPotFacingBetIsPriced.law.test.ts. ' +
+      'What would change this: extending HorseLeague to deal two-board bomb-pot hands.',
+  },
+  {
     name: 'multiboard_non_freeroll_is_priced',
     variant: 'nlh',
     a: { multiBoardNonFreerollIsPriced: true },

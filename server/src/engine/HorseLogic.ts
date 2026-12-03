@@ -15264,7 +15264,15 @@ function omahaBombPotPricedAfterRules(
     telemetry: telemetryOn(opts),
   });
   if (out !== ruled && out.action !== ruled.action && telemetryOn(opts))
-    noteDecisionRuleReceipt('omaha_bomb_pot_priced_change', ruled, out);
+    noteDecisionRuleReceipt(
+      out.action === 'fold'
+        ? 'omaha_bomb_pot_priced_fold'
+        : out.action === 'call'
+          ? 'omaha_bomb_pot_priced_call'
+          : 'omaha_bomb_pot_priced_raise',
+      ruled,
+      out
+    );
   return out;
 }
 

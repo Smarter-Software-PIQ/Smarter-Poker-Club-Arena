@@ -269,6 +269,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop']),
   }),
+  // lead-14 BOMBPOT 2026-12-03: PLO5 two-board bomb pots, facing a wager on every street
+  omahaBombPotFacingBetIsPriced: Object.freeze({
+    games: Object.freeze([5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   omahaReraisedFlopFoldIsPriced: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop']),

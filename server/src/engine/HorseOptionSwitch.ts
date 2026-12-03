@@ -497,6 +497,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-01 PLO-OWNER lead-12 RR-FLOP: a re-raised-pot flop fold priced against people's re-raised flop wagers;
   // fold -> call only (ships dark)
   'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 PLO-OWNER lead-14 BOMBPOT: PLO5 two-board bomb pot facing-bet decisions priced against the contenders
+  // (fold <-> call beyond the sample error; a raise only when priced, never the V36/V86 rolls) (ships dark)
+  'omahaBombPotFacingBetIsPriced',
   // 2026-11-27 lead-8 lane OFB: the turn bettor priced on the people cell of the flop line, heads-up and multiway (ships dark)
   'omahaTurnFacingBetPriorIsLineSplit',
   // 2026-11-27 lead-9 lanes MWR + RV + RV2: a multiway river first bet is priced on the bettor's own shown river bets over the people-only multiway river cell (ships dark)

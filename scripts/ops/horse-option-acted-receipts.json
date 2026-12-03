@@ -1269,6 +1269,13 @@
         "omahaFlopRealizationIsPriced"
       ]
     },
+    "omahaBombPotFacingBetIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_bomb_pot_priced_"],
+      "unlessOn": []
+    },
     "omahaReraisedFlopFoldIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
