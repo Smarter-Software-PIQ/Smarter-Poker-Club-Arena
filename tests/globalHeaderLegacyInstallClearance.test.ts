@@ -15,7 +15,8 @@
  * unchanged.
  *
  * Same day: "Smarter.Poker should be directly in the middle" with larger left
- * controls. Equal side tracks are what centre the wordmark track.
+ * controls. Identical side tracks centre the wordmark; their shared minimum
+ * keeps every action button at its touch-target width at narrow widths.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ const css = readFileSync(
 ).replace(/\/\*[\s\S]*?\*\//g, '');
 
 const CLEARANCE =
-  'calc\\(max\\(env\\(safe-area-inset-top, 0px\\), 24px\\) \\+ min\\(32px, env\\(safe-area-inset-top, 0px\\) \\* 1000\\)\\)';
+  'calc\\(\\s*max\\(env\\(safe-area-inset-top, 0px\\), 24px\\) \\+ min\\(32px, env\\(safe-area-inset-top, 0px\\) \\* 1000\\)\\s*\\)';
 const IOS_STANDALONE =
   '@supports \\(-webkit-touch-callout: none\\)\\s*\\{\\s*@media \\(display-mode: standalone\\)\\s*\\{\\s*';
 
@@ -62,13 +63,14 @@ describe('global header clearance on legacy translucent Home Screen installs', (
 });
 
 describe('the wordmark track is centred', () => {
-  it('gives the left and right tracks of the frame the same share at every width', () => {
+  it('gives the frame identical side tracks that never shrink below their touch targets', () => {
     const tracks = [
       ...css.matchAll(
-        /grid-template-columns:\s*minmax\(0, (\d+)fr\) minmax\(0, (\d+)fr\) minmax\(0, (\d+)fr\);/g
+        /grid-template-columns:\s*(minmax\(calc\(var\(--ca-header-action-count\) \* (\d+)px \+ \d+px\), 100fr\))\s*minmax\(0, \d+fr\)\s*(minmax\([^;]+\));/g
       ),
     ];
     expect(tracks).toHaveLength(2);
     for (const [, left, , right] of tracks) expect(left).toBe(right);
+    expect(tracks.map((track) => track[2])).toEqual(['44', '24']);
   });
 });
