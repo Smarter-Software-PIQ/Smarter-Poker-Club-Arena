@@ -321,6 +321,17 @@
 
 /* Visible at rest (tests/no-hover-effects.law.test.ts pins the resting
    opacity of a delete control above 0.3). */
+/* Edit and Delete stay together at the card's trailing edge, with or
+   without tags beside them. */
+.cardActions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3cqw;
+  margin-inline-start: auto;
+}
+
+.editBtn,
 .deleteBtn {
   flex: 0 0 auto;
   opacity: 1;
