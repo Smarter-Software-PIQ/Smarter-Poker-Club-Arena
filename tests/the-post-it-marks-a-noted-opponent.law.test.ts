@@ -13,6 +13,8 @@
  *    user, and excludes the hero;
  *  - every writer of a note announces the change through the service, so the
  *    marker appears the moment the note is saved and leaves when deleted.
+ *  - at an anonymous table no seat reads, shows, opens or writes a note: the
+ *    notes are keyed on the user id the engine keeps behind a scrubbed seat.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -63,9 +65,94 @@ describe('the post-it marks a noted opponent', () => {
     expect(table).toContain(
       "import { usePlayerNoteMarkers } from '../hooks/usePlayerNoteMarkers';"
     );
-    expect(table).toContain('const notedPlayerIds = usePlayerNoteMarkers(userId);');
+    expect(table).toContain('const ownNotedPlayerIds = usePlayerNoteMarkers(userId);');
     expect(table).toMatch(
       /hasNote=\{\s*!!displayPlayer &&\s*!displayPlayer\.isHero &&\s*displayPlayer\.id !== userId &&\s*notedPlayerIds\.has\(displayPlayer\.id\)\s*\}/
+    );
+  });
+
+  /* ANONYMOUS TABLES (2026-12-02). The engine hides names and portraits at an
+     anonymous table but the seats keep their user ids, and every note surface
+     is keyed on those ids: a post-it, an Edit Note door or a note opened from
+     a seat would each say who is sitting there. */
+  it('at an anonymous table no seat reads a note: no post-it, no colour, no Edit Note', () => {
+    // One gate, at the source every seat and the menu read from.
+    expect(table).toContain(
+      'const notedPlayerIds = tableIsAnonymous ? NO_NOTED_PLAYERS : ownNotedPlayerIds;'
+    );
+    expect(table).toContain(
+      'const NO_NOTED_PLAYERS: ReadonlyMap<string, string> = new Map<string, string>();'
+    );
+    // Nothing downstream reads the ungated map.
+    expect(table.match(/ownNotedPlayerIds/g)).toHaveLength(2);
+    expect(table).toMatch(
+      /selectedPlayerHasNote=\{\s*!!selectedPlayerForNotes && notedPlayerIds\.has\(selectedPlayerForNotes\.id\)\s*\}/
+    );
+  });
+
+  it('at an anonymous table a seat tap cannot open, read or write a note; throwables still open', () => {
+    // The tap: the throwable menu opens exactly as before, the editor never.
+    expect(table).toMatch(
+      /if \(v8Settings\.emoji_enabled \|\| !tableState\.tournamentId\)\s*setShowThrowableSelector\(true\);\s*else if \(displayPlayer && !tableIsAnonymous\) setShowPlayerNotes\(true\);/
+    );
+    expect(table).toContain('seatNotesHidden={tableIsAnonymous}');
+    // The modal layer: one place turns a seat into a note target.
+    const modals = read('src/components/table/TableModalsLayer.tsx');
+    expect(modals).toContain('const noteTarget = seatNotesHidden ? null : selectedPlayerForNotes;');
+    const dialog = modals.slice(
+      modals.indexOf('<PlayerNotesDialog'),
+      modals.indexOf('/>', modals.indexOf('<PlayerNotesDialog'))
+    );
+    expect(dialog).toContain('targetUserId={noteTarget?.id}');
+    expect(dialog).toContain('targetName={noteTarget?.name}');
+    expect(dialog).not.toContain('selectedPlayerForNotes');
+    expect(modals).toContain('onOpenNotes={noteTarget ? onOpenPlayerNotes : undefined}');
+    expect(modals).not.toContain('onOpenNotes={selectedPlayerForNotes');
+    // The menu reads a note only when told there is one (hasNote is false here).
+    const picker = read('src/components/table/ThrowableSelector.tsx');
+    expect(picker).toContain('if (!hasNote || !targetUserId || !userId) return;');
+  });
+
+  it('the marker reads at a glance on a phone and keeps to its corner', () => {
+    const block = seatCss.slice(
+      seatCss.indexOf('.seat__note-marker {'),
+      seatCss.indexOf('.seat__note-marker--red {')
+    );
+    expect(block).toMatch(/\n {2}width: 18px;/);
+    expect(block).toContain('aspect-ratio: 1 / 1;');
+    expect(block).toMatch(
+      /@media \(max-width: 480px\) \{\s*\.seat__note-marker \{\s*width: clamp\(16px, 42%, 20px\);\s*\}\s*\}/
+    );
+    // A dark outline, drawn by the face itself so it scales with the marker.
+    expect(seat).toContain('stroke="var(--sp-note-edge, #14110a)"');
+    // The marker lives inside the avatar wrap: after the avatar closes, before
+    // the status dot, and before the name plate that follows the wrap.
+    const wrapAt = seat.indexOf('className={`seat__avatar-wrap');
+    const markerAt = seat.indexOf('className={`seat__note-marker${');
+    const dotAt = seat.indexOf('className={`seat__status-dot ');
+    const plateAt = seat.indexOf('seat__info', markerAt);
+    expect(wrapAt).toBeGreaterThan(-1);
+    expect(markerAt).toBeGreaterThan(wrapAt);
+    expect(dotAt).toBeGreaterThan(markerAt);
+    expect(plateAt).toBeGreaterThan(dotAt);
+  });
+
+  it('the browser spec runs in WebKit as well as Chromium, on the markup the real seat renders', () => {
+    const config = read('playwright.config.ts');
+    const webkit = config.slice(
+      config.indexOf("name: 'webkit-footer'"),
+      config.indexOf("name: 'webkit-first-run'")
+    );
+    expect(webkit).toContain('the-post-it-is-never-under-the-plate');
+    expect(webkit).toContain("devices['iPhone 13']");
+    const ci = read('.github/workflows/ci.yml');
+    const beat = ci.split('\n').find((line) => line.includes('css-beats-report.json')) ?? '';
+    expect(beat).toContain('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
+    expect(beat).toContain('--project=chromium --project=webkit-footer');
+    const spec = read('tests/e2e/css/the-post-it-is-never-under-the-plate.spec.ts');
+    expect(spec).toContain("import { noteMarkerMarkup } from '../support/noteMarkerMarkup';");
+    expect(read('tests/unit/seatNoteMarkerMarkup.test.tsx')).toContain(
+      "import { noteMarkerMarkup } from '../e2e/support/noteMarkerMarkup';"
     );
   });
 
@@ -114,6 +201,13 @@ describe('the post-it marks a noted opponent', () => {
     expect(migrationSql).not.toMatch(/REPLICA IDENTITY/i);
     expect(hook).toContain("{ event: 'INSERT', ...scope }");
     expect(hook).toContain("{ event: 'UPDATE', ...scope }");
+    // The channel recovers through the MasterBus health monitor, like every
+    // other owner, and never through a timer loop of its own.
+    expect(hook).toContain(
+      'masterBus.registerChannelFactory(channelKey, () => backoff.run(subscribeChannel));'
+    );
+    expect(hook).toContain('masterBus.removeChannelFactory(channelKey);');
+    expect(hook).not.toContain('setInterval');
     expect(hook).not.toContain("event: '*'");
     expect(hook).not.toContain("'DELETE'");
   });
