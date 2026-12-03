@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.ca_club_data_union_weeks(uuid,date,date)'::regprocedure))='f8ecf12c8de1497ec36f6ce79c57734f' AND md5(pg_get_functiondef('public.fn_union_club_invoice(uuid,timestamptz,timestamptz)'::regprocedure))='491d7f7048ec57d52f46e3fe4e57048c' AND md5(pg_get_functiondef('public.fn_union_club_statement_of_account(uuid,uuid,timestamptz)'::regprocedure))='55d4eaacc8b46a993cb78508d8872fdf' AND md5(pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure))='725374db1b26dacf9cf894880fefe94d' AND md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='d3d5a761a6f9706bdc8b634e009ab4a1'
+-- @live-proof: md5(pg_get_functiondef('public.ca_club_data_union_weeks(uuid,date,date)'::regprocedure))='f8ecf12c8de1497ec36f6ce79c57734f' AND md5(pg_get_functiondef('public.fn_union_club_invoice(uuid,timestamptz,timestamptz)'::regprocedure))='491d7f7048ec57d52f46e3fe4e57048c' AND md5(pg_get_functiondef('public.fn_union_club_statement_of_account(uuid,uuid,timestamptz)'::regprocedure))='55d4eaacc8b46a993cb78508d8872fdf' AND md5(pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure))='934e2710622ab0cc944f192a6f65579e' AND md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='d3d5a761a6f9706bdc8b634e009ab4a1'
 -- Freeze the collectible calculation at issuance and consume its advances atomically.
 -- No data changes at installation. An already issued invoice remains authoritative on replay.
 BEGIN;
@@ -294,7 +294,7 @@ BEGIN
               WHERE p.union_id=p_union_id AND p.club_id=r.club_id AND p.received_at<v_to
                 AND p.applied_settlement_id IS NULL ORDER BY p.id FOR UPDATE) a;
       IF v_advance_total IS DISTINCT FROM r.presettled THEN
-        RAISE EXCEPTION 'weekly_invoice_advances_changed_retry' USING ERRCODE='40001';
+        RAISE EXCEPTION 'weekly_invoice_advances_changed_retry' USING ERRCODE='55P03';
       END IF;
       IF r.outstanding IS DISTINCT FROM round(r.players_won+r.rakeback_due+v_advance_total,2)
          OR r.direction IS DISTINCT FROM (CASE WHEN r.outstanding>0 THEN 'union owes club'
@@ -353,7 +353,7 @@ BEGIN
           WHERE id=ANY(v_advance_ids) AND applied_settlement_id IS NULL;
         GET DIAGNOSTICS v_claim_count=ROW_COUNT;
         IF v_claim_count<>cardinality(v_advance_ids) THEN
-          RAISE EXCEPTION 'weekly_invoice_advance_claim_changed' USING ERRCODE='40001';
+          RAISE EXCEPTION 'weekly_invoice_advance_claim_changed' USING ERRCODE='55000';
         END IF;
       END IF;
     END IF;
@@ -489,7 +489,7 @@ DO $verify$ BEGIN
    md5(pg_get_functiondef('public.ca_club_data_union_weeks(uuid,date,date)'::regprocedure))='f8ecf12c8de1497ec36f6ce79c57734f'
    AND md5(pg_get_functiondef('public.fn_union_club_invoice(uuid,timestamptz,timestamptz)'::regprocedure))='491d7f7048ec57d52f46e3fe4e57048c'
    AND md5(pg_get_functiondef('public.fn_union_club_statement_of_account(uuid,uuid,timestamptz)'::regprocedure))='55d4eaacc8b46a993cb78508d8872fdf'
-   AND md5(pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure))='725374db1b26dacf9cf894880fefe94d'
+   AND md5(pg_get_functiondef('public.fn_union_issue_weekly_invoices(uuid,timestamptz,timestamptz,boolean)'::regprocedure))='934e2710622ab0cc944f192a6f65579e'
    AND md5(pg_get_functiondef('smarter_private.union_weekly_invoice_body(uuid)'::regprocedure))='d3d5a761a6f9706bdc8b634e009ab4a1'
  ) THEN RAISE EXCEPTION 'weekly_document_installation_changed'; END IF;
 END $verify$;

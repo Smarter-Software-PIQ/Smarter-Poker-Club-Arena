@@ -7,6 +7,7 @@ ALTER TABLE settlement_invoices ADD source_credit_invoice_id uuid, ADD source_cr
 CREATE TABLE accounting_received_payments(invoice_id uuid,amount numeric);
 CREATE TABLE agents(id uuid PRIMARY KEY,user_id uuid,club_id uuid);
 CREATE TABLE credit_invoices(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),agent_id uuid,period_start timestamptz,period_end timestamptz,debt_owed numeric,due_date timestamptz);
+CREATE TABLE credit_payments(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid,amount numeric,payment_method text,transaction_id uuid,created_at timestamptz DEFAULT now());
 CREATE TABLE agent_credit_weekly_basis(agent_id uuid,club_id uuid,period_start timestamptz,period_end timestamptz,amount_owed numeric,credit_line numeric,agent_wallet_before_rakeback numeric);
 CREATE FUNCTION ca_can_view_club_finances(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT true$$;
 CREATE FUNCTION fn_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;

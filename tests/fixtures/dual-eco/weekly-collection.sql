@@ -89,6 +89,13 @@ INSERT INTO credit_invoices(agent_id,period_start,period_end,debt_owed,due_date)
 SELECT assert_collection((SELECT net_amount=46 AND breakdown->'weekly_credit_basis'=
   '{"version":1,"credit_line":100,"agent_wallet_before_rakeback":54}'::jsonb
   FROM settlement_invoices WHERE source_credit_invoice_id IS NOT NULL),'agent cutoff operands on issued document');
+CREATE TRIGGER record_credit_payment AFTER INSERT ON credit_payments FOR EACH ROW EXECUTE FUNCTION fn_accounting_credit_document_on_insert();
+INSERT INTO credit_payments(invoice_id,amount,payment_method,transaction_id)
+  SELECT id,12.34,'wallet',md5('payment')::uuid FROM credit_invoices;
+SELECT assert_collection((SELECT net_amount=12.34 AND status='paid' AND chips_transferred
+   AND breakdown->>'transaction_id'=md5('payment')::uuid::text
+   AND (breakdown->>'credit_invoice_id')::uuid=(SELECT id FROM credit_invoices)
+   FROM settlement_invoices WHERE source_credit_payment_id IS NOT NULL),'agent payment retains its own amount, invoice and transfer reference');
 DO $$BEGIN
   BEGIN
     INSERT INTO credit_invoices(agent_id,period_start,period_end,debt_owed,due_date)
