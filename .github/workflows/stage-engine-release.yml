@@ -625,7 +625,8 @@ jobs:
           [[ "$LATEST_REQUIRED" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error::Could not resolve one engine-runtime commit from protected main."; exit 1; }
 
-          # A TEST-ONLY FIX MOVES THE OFFERED TREE FORWARD (2026-10-09).
+          # A TEST-ONLY FIX MOVES THE OFFERED TREE FORWARD (2026-10-09), BUT
+          # NON-ENGINE TREES NEVER HIJACK TARGET_SHA (F15, 2026-12-03).
           #
           # LATEST_REQUIRED decides WHETHER a release is owed: only runtime code
           # owes one. But the receiver compiles and tests the tree of the SHA it
@@ -634,10 +635,13 @@ jobs:
           # commit), and its fix 3353d64d5f was test-only, so every later push
           # offered c79f08d347 again with the same broken test: the release lane
           # could never ship, and the tournament self-heal in 27d2776a58 sat
-          # merged and undeployed for ten hours. So the SHA offered is the
-          # newest commit on main that touched anything under server/, which
-          # always contains LATEST_REQUIRED and the newest server test fixes.
-          TARGET_SHA=$(git log "$AFTER_SHA" -1 --format=%H -- 'server/**')
+          # merged and undeployed for ten hours. So the SHA offered includes
+          # server test fixes, while excluding server/sim/**,
+          # server/qualification/**, and server/standby/** (matching
+          # LATEST_REQUIRED) so standby/sim/qualification-only commits cannot
+          # hijack TARGET_SHA or invalidate an existing Backup certificate.
+          TARGET_SHA=$(git log "$AFTER_SHA" -1 --format=%H -- \
+            'server/**' ':(exclude)server/sim/**' ':(exclude)server/qualification/**' ':(exclude)server/standby/**')
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] \
             || { echo "::error::Could not resolve one server-tree commit from protected main."; exit 1; }
           git merge-base --is-ancestor "$LATEST_REQUIRED" "$TARGET_SHA" \
