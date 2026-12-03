@@ -96,7 +96,7 @@ CREATE INDEX IF NOT EXISTS player_note_revisions_note_saved_idx
   ON public.player_note_revisions (note_id, saved_at DESC);
 
 ALTER TABLE public.player_note_revisions ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.player_note_revisions FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.player_note_revisions FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.player_note_revisions TO authenticated;
 
 DROP POLICY IF EXISTS player_note_revisions_owner_select ON public.player_note_revisions;
@@ -120,7 +120,7 @@ CREATE INDEX IF NOT EXISTS player_note_removals_removed_at_idx
   ON public.player_note_removals (removed_at);
 
 ALTER TABLE public.player_note_removals ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.player_note_removals FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.player_note_removals FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.player_note_removals TO authenticated;
 
 DROP POLICY IF EXISTS player_note_removals_owner_select ON public.player_note_removals;
