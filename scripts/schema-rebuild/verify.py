@@ -129,9 +129,9 @@ def bootstrap_roles(sql,contract,bootstrap):
   for setting in role.get('config') or []:
    key,value=setting.split('=',1)
    if not re.fullmatch(r'[a-z_][a-z0-9_.]*',key):raise Refused('Invalid captured role setting name')
-   if key=='search_path':
+   if key in {'search_path','session_preload_libraries'}:
     identifier=r'(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_$]*)'
-    if not re.fullmatch(r'\s*'+identifier+r'(?:\s*,\s*'+identifier+r')*\s*',value):raise Refused('Captured search_path is not a safe identifier list')
+    if not re.fullmatch(r'\s*'+identifier+r'(?:\s*,\s*'+identifier+r')*\s*',value):raise Refused('Captured role setting is not a safe identifier list')
     rendered=value
    else:rendered=lit(value)
    sql('ALTER ROLE '+q(name)+' SET '+q(key)+' TO '+rendered+';',phase='role-setting',role=name,setting=key)
