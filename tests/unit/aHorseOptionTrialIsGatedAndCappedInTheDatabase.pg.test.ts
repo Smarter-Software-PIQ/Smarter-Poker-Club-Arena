@@ -137,7 +137,7 @@ beforeAll(() => {
     } catch (e) {
       return String((e as { stderr?: string }).stderr ?? e);
     }
-    throw new Error(`expected a refusal: ${text.slice(0, 200)}`);
+    throw new Error(`expected a refusal: ${text}`);
   };
   run('initdb', ['-D', data, '-A', 'trust']);
   showServerLogWhenStartFails(resolve(scratch, 'postgres.log'), () =>

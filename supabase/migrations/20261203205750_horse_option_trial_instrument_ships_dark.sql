@@ -564,4 +564,70 @@ BEGIN
 END
 $probe$;
 
+-- FUNCTION PROBES (tests/a-migration-proves-its-functions-before-commit.law.test.ts): each body runs once inside a
+-- subtransaction that is always undone. No trial row survives any of them.
+
+-- @probe-for: public.fn_ca_horse_option_trial_stop
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_horse_option_trial_stop(gen_random_uuid(), 'migration probe', 'migration probe');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_horse_option_trial_stop_reason
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_horse_option_trial_stop_reason(gen_random_uuid());
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_horse_option_trial_effective
+DO $probe$
+BEGIN
+  PERFORM public.fn_ca_horse_option_trial_effective();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- The admission and the set run on an option whose switch row is off and which takes on (any such row; none on an
+-- empty schema). The set may stop at its E9 rule (no serving build reads trials before this release serves): that
+-- refusal, and only it, is expected here; any other error rolls the migration back.
+-- @probe-for: public.fn_ca_horse_option_trial_record_admission
+-- @probe-for: public.fn_ca_horse_option_trial_set
+DO $probe$
+DECLARE
+  v_opt  text;
+  v_bars text := repeat('a', 64);
+  v_lead text := 'PLO-OWNER lead-14 (Claude session_migrationprobe)';
+  v_doc  text;
+BEGIN
+  SELECT s.option INTO v_opt FROM public.ca_horse_style_switch s
+   WHERE s.state = 'off'
+     AND 'on' = ANY (coalesce(public.fn_ca_horse_option_switch_states(s.option), '{}'))
+     AND NOT 'canary' = ANY (coalesce(public.fn_ca_horse_option_switch_states(s.option), '{}'))
+     AND NOT s.option = ANY (public.fn_ca_horse_option_trial_refused())
+   ORDER BY s.option LIMIT 1;
+  IF v_opt IS NOT NULL THEN
+    v_doc := '# ' || v_opt || E'\n\nEvidence NOT MET for PLO5; TRIAL ADMITTED for plo5 bars ' || v_bars || E'.\n\n## Trial admission\n\n'
+      || E'- E1: PASS probe\n- E1b: PASS probe\n- E2: PASS probe\n- E3: PASS probe\n- E4: PASS probe\n- E5: PASS probe\n- E6: PASS probe\n'
+      || '- E7: migration probe only: this text exercises the admission parser inside a subtransaction that is always undone'
+      || E'\n- Replaces: probe\n- Declared changes: call>fold\n';
+    PERFORM public.fn_ca_horse_option_trial_record_admission(
+      v_opt, 'plo5', 'docs/horse-option-authority.d/' || v_opt || '.md', v_doc, v_lead);
+    BEGIN
+      PERFORM public.fn_ca_horse_option_trial_set(v_opt, 'plo5', 1, 1, v_bars, repeat('0', 40), -2.0, 40, 100, v_lead);
+    EXCEPTION WHEN raise_exception THEN
+      IF SQLERRM NOT LIKE '%does not read trials%' AND SQLERRM NOT LIKE 'no serving build has reported%' THEN RAISE; END IF;
+    END;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
