@@ -286,6 +286,13 @@ TABLE ... REFERENCES public.tournaments(id)` followed by ~10 s of function
    NO foreign key - an orphan row in a scan log is harmless, a lock on
    `tournaments` is not.
    `docs/changelog/2026-09-08-deep-sweep-two-and-the-probe-that-took-the-database-down.md`.
+   **Try a draft migration on a copy (2026-12-03).** From your pushed branch,
+   `bash scripts/dev/rehearse-migration.sh [verify.sql] [--wait]` sends the
+   manual door of `window-migrations-install-before-merge.yml` from main: the
+   branch's added or changed migrations install into a throwaway schema-only
+   copy of production (no rows) through the same rehearsal and DDL-guard jobs
+   a pull request gets, `verify.sql` runs there with its output and timing in
+   the run summary, and `--wait` exits 0 installed, 1 refused, 3 could not tell.
 8. **THE DATABASE REFUSES MIGRATIONS INSIDE THE HOURLY BREAK WINDOW
    (2026-09-10).** This is now a DDL-only guard; it never freezes players and is
    not an engine reset (the engine resets once daily at 04:00 Chicago,
@@ -324,9 +331,19 @@ supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS`, and each
    lock once with a short `lock_timeout`; if refused, apply again later. The
    database enforces it: `fn_ca_writer_lock_sentinel` (cron every 5 s) cancels
    any direct session older than 15 s that queues or holds a writer-blocking
-   lock on a public table while it is queued or blocking someone, and records
-   it in `ca_writer_lock_sentinel_cancels`. Pinned by
-   `tests/a-migration-never-holds-the-live-tables-hostage.law.test.ts`.
+   lock on a table in any schema this project owns while it is queued or
+   blocking someone (it terminates a holder that is idle in transaction), and
+   records it in `ca_writer_lock_sentinel_cancels`. Until 2026-12-02 it read
+   `public` only: a probe that ran DROP/CREATE TRIGGER on
+   `smarter_private.hand_submission_dispositions` and then a 35 s query in the
+   same transaction (rule 7, again) held every hand save for 38 s, 63 table
+   engines fenced themselves and three events froze for twenty minutes.
+   Pinned by `tests/a-migration-never-holds-the-live-tables-hostage.law.test.ts`
+   and `tests/the-writer-lock-sentinel-guards-every-schema.law.test.ts`;
+   since the same day every relation in `smarter_private` is also refused
+   manual DDL before its lock (`ca_live_schemas`,
+   `tests/a-manual-session-never-locks-smarter-private.law.test.ts`);
+   `docs/changelog/2026-12-02-a-probe-locked-the-hand-save-and-three-events-froze.md`.
 10. **A MIGRATION THAT NEEDS THE LIVE TABLES WAITS FOR THE DAILY BREAK
     (2026-10-22).** clubs, tables and hand_history are held by some
     transaction in effectively every instant of play, so a migration that
