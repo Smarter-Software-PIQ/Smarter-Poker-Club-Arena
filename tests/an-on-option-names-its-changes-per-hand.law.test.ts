@@ -1,5 +1,5 @@
 /**
- * LAW: an option that is switched ON names its changes per hand, or is on a closed list that may only shrink (2026-12-02, P16).
+ * LAW: an option that is switched ON names its changes per hand, or is on a closed list that may only shrink (2026-12-02, P17).
  *
  * #12468 (2026-12-01) made the over-fold and bluff options of the PLO lane record each change they make in a hand a
  * person was dealt into (`ca_horse_hand_receipts`, `<option>:<before>><after>`), because acted receipts were day
@@ -12,7 +12,7 @@
  *
  * Deterministic: it reads the committed snapshot docs/horse-option-switch-state.json and the source text, never the
  * database. Repair: add the option's before/after rule receipt (HAND_OPTION_RULE_RECEIPTS) at its change site, or,
- * for an option whose change has no point of its own, record why in docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P16.
+ * for an option whose change has no point of its own, record why in docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P17.
  */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -85,7 +85,7 @@ const ON_BEFORE_PER_HAND_RECEIPTS = Object.freeze([
 
 /**
  * Lane options merged with no per-hand receipt that may be switched ON before one is added (the receipt is OWED:
- * docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P16, gap list). May only shrink.
+ * docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P17, gap list). May only shrink.
  */
 const PER_HAND_RECEIPT_OWED = Object.freeze([
   'omahaBarrelPlanRollIsPriced',
@@ -133,7 +133,7 @@ describe('an option that is switched ON names its changes per hand', () => {
   it('every ON option names its changes per hand or is on a closed list', () => {
     expect(
       onOptionsWithoutPerHandReceipts(snapshot.rows, named, allowed),
-      'Add the per-hand rule receipt (HAND_OPTION_RULE_RECEIPTS) before switching it ON; see P16.'
+      'Add the per-hand rule receipt (HAND_OPTION_RULE_RECEIPTS) before switching it ON; see P17.'
     ).toEqual([]);
   });
 

@@ -46,7 +46,7 @@ const COVERED = [
   'omahaLimpReraiseVsIsoRaiser',
   'omahaAcesReraiseWhenCommitted',
   'omahaAcesFoldReraisesWhenCommitted',
-  // 2026-12-02 (hardening audit of the 2026-12-01 merges, P16): every option section is listed here
+  // 2026-12-02 (hardening audit of the 2026-12-01 merges, P17): every option section is listed here
   'omahaTurnBetPriorIsPotTypeSplit',
   'omahaReraisedFlopFoldIsPriced',
   'omahaRaiseFoldIsPeopleMeasured',
