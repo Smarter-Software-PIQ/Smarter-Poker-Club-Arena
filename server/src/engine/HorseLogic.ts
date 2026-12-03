@@ -179,10 +179,7 @@ import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeople
 import { omahaTripsBoardBoatRule } from './HorseOmahaTripsBoardBoat.js';
 import { omahaFlopRaisePricedRule } from './HorseOmahaFlopRaisePriced.js';
 import { omahaThinValueVerdictOf } from './HorseOmahaThinValueContinuingRange.js';
-import {
-  type OmahaValueRollSite,
-  omahaValueRollIsPricedOn,
-} from './HorseOmahaValueRollIsPriced.js';
+import type { OmahaValueRollSite } from './HorseOmahaValueRollIsPriced.js';
 import {
   omahaRiverBetFoldRecordCurve,
   type OmahaRiverBetAnswerPoint,
@@ -31594,7 +31591,7 @@ export class HorseLogic {
       let valueRollMemo: HorseDecision | null | undefined;
       const valueRollNoted = new Set<string>();
       const valueRollPriced = (site: OmahaValueRollSite): HorseDecision | null => {
-        if (!omahaValueRollIsPricedOn(opts) || oppCount !== 1 || opponents.length !== 1)
+        if (!opts.omahaValueRollIsPriced === true || oppCount !== 1 || opponents.length !== 1)
           return null;
         if (!vi.isOmaha || !omahaPricedInScope(player, gs, opts)) return null;
         if (valueRollMemo === undefined) {
@@ -31672,8 +31669,9 @@ export class HorseLogic {
           valueRollMemo = d;
         }
         const out = valueRollMemo;
-        if (tele15 && !valueRollNoted.has(site)) {
-          valueRollNoted.add(site);
+        const firstAtSite = !valueRollNoted.has(site);
+        valueRollNoted.add(site);
+        if (tele15 && firstAtSite) {
           if (out === null) noteFire(`omaha_value_roll_unpriced_${site}`);
           else {
             const bet = out.action === 'bet' || out.action === 'all_in' || out.action === 'raise';
@@ -35366,7 +35364,7 @@ export class HorseLogic {
       // (omahaFlopRaisePricedRule, its sizes, the call and the fold), the turn and river priced raise rule with the
       // nut rule behind it (omahaTurnRiverRaiseNeedsNutsRule). Unpriceable: the roll stands.
       if (
-        omahaValueRollIsPricedOn(opts) &&
+        opts.omahaValueRollIsPriced === true &&
         !(dangered && cat < 6) &&
         !flOneBetRaise93 &&
         vi.isOmaha &&
@@ -35421,13 +35419,16 @@ export class HorseLogic {
               (priced8.action === 'all_in' &&
                 Number.isFinite(priced8.amount) &&
                 (priced8.amount as number) > currentBet + 0.005);
-            noteFire(
-              `omaha_value_roll_priced_v8_${raised8 ? 'raise' : priced8.action === 'fold' ? 'fold' : 'call'}`
-            );
-            if (raised8) noteDecisionRuleReceipt('omaha_value_roll_priced_raise', null, priced8);
-            else if (priced8.action === 'fold')
+            if (raised8) {
+              noteFire('omaha_value_roll_priced_v8_raise');
+              noteDecisionRuleReceipt('omaha_value_roll_priced_raise', null, priced8);
+            } else if (priced8.action === 'fold') {
+              noteFire('omaha_value_roll_priced_v8_fold');
               noteDecisionRuleReceipt('omaha_value_roll_priced_fold', null, priced8);
-            else noteDecisionRuleReceipt('omaha_value_roll_priced_call', null, priced8);
+            } else {
+              noteFire('omaha_value_roll_priced_v8_call');
+              noteDecisionRuleReceipt('omaha_value_roll_priced_call', null, priced8);
+            }
           }
         }
         if (priced8) return priced8;

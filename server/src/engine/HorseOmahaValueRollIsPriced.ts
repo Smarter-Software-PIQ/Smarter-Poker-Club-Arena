@@ -30,8 +30,6 @@
  * omaha_value_roll_priced_bet / _check / _raise / _call / _fold (before null: the price produced the action).
  * Off or unset: byte-identical (same decisions, same draws, no receipt).
  */
-import type { HorseDecideOpts } from './HorseLogic.js';
-
 /** The value-class roll sites the option prices (HorseLogic.decidePostflop). */
 export type OmahaValueRollSite =
   | 'lead'
@@ -57,10 +55,3 @@ export const OMAHA_VALUE_ROLL_SITES: readonly OmahaValueRollSite[] = Object.free
   'v7',
   'v8',
 ]);
-
-/** The option read as the brain reads every release-default-off option: on only when exactly `true`. */
-export function omahaValueRollIsPricedOn(
-  opts: Pick<HorseDecideOpts, 'omahaValueRollIsPriced'>
-): boolean {
-  return opts.omahaValueRollIsPriced === true;
-}

@@ -56,6 +56,7 @@ const COVERED = [
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
   'omahaThinValueBetIsPricedOnContinuingRange',
+  'omahaValueRollIsPriced',
 ];
 
 /** Where a bare test file name is looked up. */
