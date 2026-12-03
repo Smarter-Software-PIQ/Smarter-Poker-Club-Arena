@@ -137,6 +137,22 @@ describe('LAW: the V7 thin-value bet is priced on the continuing range', () => {
       expect(reach.lightning).toBeGreaterThan(0);
       expect(differs).toBeGreaterThan(0);
     }, 300_000);
+  it('hand #61790717 (PLO5 4-bet pot, flop, Horse in position, nothing to call): with L4 and F on, the thin-value roll was the last random draw deciding it; with the option on it is the price', () => {
+    const n = nodes.find((x) => x.tag === 'hand_61790717')!;
+    expect(n).toBeTruthy();
+    const LF = { omahaFlopTurnBluffIsLinePriced: true, omahaFlopTurnBluffRollIsPriced: true };
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+    const off = seeds.map((s) => thinValueDecide(n, { ...BASE, ...LF }, s).decision);
+    // off: the seeds split between a check and bets of rolled sizes
+    expect(new Set(off.map((d) => `${d.action}:${d.amount ?? 0}`)).size).toBeGreaterThan(2);
+    const on = seeds.map((s) => thinValueDecide(n, { ...ON, ...LF }, s));
+    const reached = on.filter((r) => [...r.fired].some((f) => RECEIPT.test(f)));
+    expect(reached.length).toBeGreaterThanOrEqual(6);
+    for (const r of reached) {
+      expect(r.decision.action).toBe(reached[0].decision.action);
+      expect(r.decision.amount ?? 0).toBe(reached[0].decision.amount ?? 0);
+    }
+  }, 120_000);
   it('a tournament and a multiway pot are out of scope', () => {
     const n = nodes.find((x) => !x.lightning)!;
     const gs = { ...structuredClone(n.gs), gameMode: 'tournament' };

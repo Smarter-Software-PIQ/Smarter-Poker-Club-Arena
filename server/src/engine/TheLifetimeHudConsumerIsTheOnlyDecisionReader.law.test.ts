@@ -38,8 +38,6 @@ const READERS = [
   'HorseOmahaPreflopHudPriced.ts',
   'HorseOmahaPricedSites.ts',
   'HorseOmahaPricedWiring.ts',
-  // his own answer record to a Horse's first wager, read only under omahaThinValueBetIsPricedOnContinuingRange (default OFF)
-  'HorseOmahaThinValueContinuingRange.ts',
   'horseDecision/protocol.ts',
   'horseDecision/workerRuntime.ts',
 ].sort();

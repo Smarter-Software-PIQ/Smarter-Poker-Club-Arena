@@ -31946,7 +31946,10 @@ export class HorseLogic {
                 maxFrac: vi.isPotLimit ? 1 : Infinity,
                 opponentId: opponents[0].user_id,
                 inPosition: ip,
-                readHud: useMind,
+                readHud: useMind
+                  ? (g: 'plo4' | 'plo5', key: string, prior: number) =>
+                      hudStat(opponents[0].user_id, g, key, prior, false)
+                  : null,
               })
             : null;
         if (thinPriced) {

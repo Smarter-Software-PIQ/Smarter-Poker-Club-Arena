@@ -40,7 +40,6 @@
  */
 import type { Card, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { hudStat } from './opponentHud/OpponentHud.js';
 import {
   OMAHA_FAST_PAIR_STRIDE,
   omahaFastCard,
@@ -417,6 +416,16 @@ export const OMAHA_THIN_VALUE_SIZES: readonly number[] = Object.freeze([0.33, 0.
  * record from the decision HUD, shrunk by its n toward people's cell), the lines' realization, the check and every
  * legal size. Null when the spot cannot be priced (the roll then stands).
  */
+/**
+ * His own answer record for one HUD key (game, key, prior) -> the shrunk rate p with its sample n and prior weight k.
+ * The module never imports the opponent HUD: the caller injects the read (TheLifetimeHudConsumerIsTheOnlyDecisionReader).
+ */
+export type OmahaThinValueHudRead = (
+  game: 'plo4' | 'plo5',
+  key: string,
+  prior: number
+) => { p: number | null; n: number | null; k: number | null };
+
 export function omahaThinValueVerdictOf(
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -427,7 +436,8 @@ export function omahaThinValueVerdictOf(
     maxFrac: number;
     opponentId: string;
     inPosition: boolean;
-    readHud: boolean;
+    /** his own answer record, injected by the caller (HorseLogic reads the decision HUD); null = people and anchor only */
+    readHud: OmahaThinValueHudRead | null;
   }
 ): OmahaThinValueVerdict | null {
   try {
@@ -451,7 +461,7 @@ export function omahaThinValueVerdictOf(
         };
       const band = omahaThinValueBand(frac);
       const own = (stat: string, prior: number, priorSe: number) => {
-        const r = hudStat(spot.opponentId, game, `${st}.${stat}.${band}`, prior, false);
+        const r = spot.readHud!(game, `${st}.${stat}.${band}`, prior);
         const n = fin(r.n) ? r.n : 0;
         const k = fin(r.k) ? r.k : 0;
         const p = fin(r.p) ? clamp(r.p, 0, 1) : prior;

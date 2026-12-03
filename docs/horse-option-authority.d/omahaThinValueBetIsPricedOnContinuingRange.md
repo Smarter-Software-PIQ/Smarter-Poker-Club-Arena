@@ -25,6 +25,10 @@ PLO4/PLO5 cash, heads-up, flop and turn, nothing to call, at the V7 thin-value s
 
 Read: B1 passing is not proof (proof needs the price and the realised result to agree in the same cell). In the PLO5 flop cell they disagree: the price bets more, while the realised roll experiment of the same window says the rolled bet loses to the check (-33.35 +/- 14.67 bb, n 242 / 94; VALUE, `l12-value/out/v7-table.md`). The price follows the fit-window realisation (called PLO5 flop bets realise 1.24 in position / 0.96 out of their equity share against the check's 0.86 / 0.75).
 
+## Real Node In The Law Fixture
+
+Hand #61790717 (PLO5 cash, 4-bet pot, SPR 2.1, ten-high flush draw and gutshot in position, flop, nothing to call) sits at the thin-value threshold. With omahaFlopTurnBluffIsLinePriced and omahaFlopTurnBluffRollIsPriced on, the V7 roll (thinFreq 0.65) is the last random draw deciding it: over 10 seeds the Horse checks on some and bets rolled sizes on others. With this option on, the 8 seeds that reach the site all make the same priced bet; the other 2 leave the site earlier on the Monte Carlo equity and bet there (10 of 10 bet). Law test: `HorseOmahaThinValueContinuingRange.law.test.ts`.
+
 ## Prior anchor
 
 - Baseline: the V7 roll (thinFreq, 0.65 off the river) and the size band it replaces.
