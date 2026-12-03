@@ -1,4 +1,4 @@
--- 20261203054608_horse_option_register_value_roll_is_priced.sql
+-- 20261203154012_horse_option_register_value_roll_is_priced.sql
 -- @live-proof: (SELECT count(*) FROM public.ca_horse_option_whitelist WHERE option IN ('omahaValueRollIsPriced')) = 1
 --
 -- HORSE OPTION SWITCH: 1 OPTION REGISTERED
@@ -29,6 +29,6 @@ BEGIN;
 -- One attempt, no retry.
 SET LOCAL lock_timeout = '3s';
 
-SELECT public.fn_ca_horse_option_register('omahaValueRollIsPriced', 'plain', false, 'shadow', '20261203054608_horse_option_register_value_roll_is_priced');
+SELECT public.fn_ca_horse_option_register('omahaValueRollIsPriced', 'plain', false, 'shadow', '20261203154012_horse_option_register_value_roll_is_priced');
 
 COMMIT;
