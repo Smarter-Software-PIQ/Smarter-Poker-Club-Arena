@@ -102,6 +102,7 @@ import { checkTournamentWholeChips, describeFractionalSeats } from './tournament
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { INSTANCE_ID } from '../services/tableLease.js';
 import { handStackBefore, requireHandSeatGeneration } from './handSeatGeneration.js';
+import { anonymousSeatName } from './presentation/anonymousSeat.js';
 import {
   LeavePendingDiagnostic,
   type LeavePendingAttempt,
@@ -1936,6 +1937,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         'topup'
       );
       if (!this.lifecycleCanMutate()) return;
+      if (funding.status === 'pending') {
+        this.requestPendingAddOnSweep();
+        continue;
+      }
       if (funding.status !== 'funded') continue; // declined or unknown: no chips moved here
       horse.stack = funding.stack;
       this.hub?.emitEvent(this.tableId, {
@@ -2927,6 +2932,9 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               }
               return roster;
             })(),
+            // An anonymous table's hand is stored with the seat names the felt
+            // showed and stamped anonymous; user ids are unchanged.
+            anonymous: tableInfo.is_anonymous === true,
             actions: snap.actions,
             allInRunoutWitness: snap.allInRunoutWitness,
             // STATS FACT LAYER 2026-08-21: engine-memory values the write used to
@@ -3183,7 +3191,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               game_variant: this.tableInfo.game_variant,
               big_blind: this.tableInfo.big_blind,
               winner_user_id: jackpotReceipt.loser?.userId,
-              winner_name: holder?.username || 'A Player',
+              // An anonymous table names its seat, never the player.
+              winner_name: this.tableInfo.is_anonymous
+                ? anonymousSeatName(holder?.seat_number)
+                : holder?.username || 'A Player',
               amount: jackpotReceipt.loser?.share,
               total_payout: jackpotReceipt.total,
               qualifying_hand_label: diamondJackpot?.loser_hand || '',
@@ -4208,7 +4219,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                 game_variant: this.tableInfo.game_variant,
                 big_blind: this.tableInfo.big_blind,
                 winner_user_id: bbjHit.loserUserId,
-                winner_name: badBeatHolder?.username || 'A player',
+                // An anonymous table names its seat, never the player.
+                winner_name: this.tableInfo.is_anonymous
+                  ? anonymousSeatName(badBeatHolder?.seat_number)
+                  : badBeatHolder?.username || 'A player',
                 // What the bad-beat holder took home - the headline figure,
                 // matching what the Realtime path reads (bad_beat_amount).
                 amount: result.loserShare,

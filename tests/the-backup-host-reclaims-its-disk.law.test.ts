@@ -43,6 +43,8 @@ function run(script: string, dir: string) {
   );
 }
 
+const isoAgo = (ms: number) => new Date(Date.now() - ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
 const DOCKER_STUB = (calls: string, refuse = IN_USE) => `
 docker() {
   echo "$*" >> ${JSON.stringify(calls)}
@@ -54,8 +56,8 @@ docker() {
       esac ;;
     "image inspect")
       case "$*" in
-        *${FRESH}*) date -u -d '-2 hours' +%FT%TZ ;;
-        *) date -u -d '-3 days' +%FT%TZ ;;
+        *${FRESH}*) echo "${isoAgo(2 * 3600_000)}" ;;
+        *) echo "${isoAgo(3 * 86_400_000)}" ;;
       esac ;;
     "image rm")
       case "$*" in *${IN_USE}*|*${refuse}*) return 1 ;; esac ;;
