@@ -52,7 +52,7 @@ const COVERED = [
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',
-  // #12507 (lane INFRA) merged its section after #12579 pinned every heading: both laws hold with it listed
+  // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
 ];
