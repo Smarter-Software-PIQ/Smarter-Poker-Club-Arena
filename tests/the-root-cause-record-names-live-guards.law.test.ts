@@ -54,6 +54,9 @@ const COVERED = [
   'omahaBarrelPlanRollIsPriced',
   // 2026-12-02 FACERAISE (#12514): its section names its law and cost guards
   'omahaRaisedOwnBetReadsRaiserRecord',
+  // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
+  'omahaOwnRecordReadsLongWindow',
+  'holdemOwnRecordReadsLongWindow',
 ];
 
 /** Where a bare test file name is looked up. */

@@ -1732,6 +1732,28 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
     'V94'
   ),
+  flag(
+    'omahaOwnRecordReadsLongWindow',
+    "PLO-OWNER lead-12 lane INFRA 2026-12-01 (plo-lead7-01TLQer8/l12-infra/BUILD.md). PLO4/PLO5 cash (table and Lightning); default off (read === true), game-scopable. The per-opponent bet record (HorseOmahaBetRead) is memory only, rebuilt at boot from the last 72 hours of hands a person was dealt into: a person who makes a given bet a few times a month has no own record, so the evidence order stops at the people cell (measured Nov 24-Dec 1: 134 Horse decisions a day facing a person's first bet read an empty own cell; a 30-day window fills 44 a day). On: every read of that record in the decision adds the LONG LAYER (HorseOwnRecordLongWindow.ts: hands older than the boot read up to horse.opponentRecordWindowDays, each at its age weight 2^(-age / horse.opponentRecordHalfLifeDays), from the durable increments table horse_own_record_hands) cell by cell and states its window; the weighted counts are fractional, so a stale or thin record weighs by its age and sample in the shrink each consumer already applies (no clamp added). With the window at its default (3 days) no layer exists and the option changes nothing. Receipt own_record_long_window_read_omaha_seen when a read in the decision took long-layer counts.",
+    '2026-12-01'
+  ),
+  receipt(
+    'own_record_long_window_read_omaha_seen',
+    'HorseLogic.decide (omahaOwnRecordReadsLongWindow frame, HorseOwnRecordLongWindow)',
+    'a decision with omahaOwnRecordReadsLongWindow on read at least one per-opponent bet record row that the long layer added to (the read states its window); occurrence counter',
+    '2026-12-01'
+  ),
+  flag(
+    'holdemOwnRecordReadsLongWindow',
+    "PLO-OWNER lead-12 lane INFRA 2026-12-01 (plo-lead7-01TLQer8/l12-infra/BUILD.md). NLH cash (table and Lightning); default off (read === true). The hold'em per-opponent bet record (HorseHoldemBetRead: heads-up river first bets by line, size and shown region; turn stabs; river after a called stab) read WITH its long layer, exactly as omahaOwnRecordReadsLongWindow does for PLO. Measured Nov 24-Dec 1: people's NLH cells fill rarely even at 30 days (about 5 a day of 52 empty), so this option is expected to act seldom. Receipt own_record_long_window_read_holdem_seen.",
+    '2026-12-01'
+  ),
+  receipt(
+    'own_record_long_window_read_holdem_seen',
+    'HorseLogic.decide (holdemOwnRecordReadsLongWindow frame, HorseOwnRecordLongWindow)',
+    "a decision with holdemOwnRecordReadsLongWindow on read at least one hold'em bet record row that the long layer added to (the read states its window); occurrence counter",
+    '2026-12-01'
+  ),
   receipt(
     'omaha_bluff_roll_priced_scare_blocker_plan',
     'HorseLogic.decidePostflop (nothing to call, V38, HorseOmahaBluffRollIsPriced)',
@@ -2715,9 +2737,15 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     '2026-11-14'
   ),
   receipt(
+    'own_record_*',
+    'horseDecision workerRuntime (OPPONENT RECORD LONG WINDOW, HorseOwnRecordLongWindow)',
+    'the long layer of the per-opponent bet records (lane INFRA 2026-12-01): own_record_long_layer_loaded_seen / _failed_seen (the worker loaded its long layer once / a page read failed and no layer was made), own_record_row_refused_seen (a stored row did not validate and was not applied), own_record_write_batch_seen / _failed_seen / _dropped_seen (the durable writer stored a batch / a batch failed / the bounded queue dropped its oldest row), own_record_window_read_failed_seen (the window setting could not be read from the decision options); latency scopes own_record_long_layer_slice and own_record_long_layer_build; occurrence counters; telemetry only',
+    '2026-12-01'
+  ),
+  receipt(
     'option_shadow_*',
     'horseDecision workerRuntime (OPTION SHADOW, HorseOptionShadow)',
-    'option_shadow_<option>_changed_seen / option_shadow_<option>_same_seen: a registered non-style option in shadow (passes nothing to the brain, so the acted decision is the release default) or in on_shadow (passes true, exactly as on; re-decided with false) was re-decided once with its value flipped from the same RNG position, never acted on, and the counterfactual action or amount differed / did not differ; option_shadow_<option>_changed_person_seen / _same_person_seen: the same, only when a person (a seat that is not a Horse) was dealt into the hand (Horse-only = all minus person); the journal field HorseDecision.optionShadowReceipt carries the counterfactual action and amount, street, variant, format and person presence; option_shadow_rotated_out_seen: another option in shadow of the same decision was not re-decided (one per decision, rotated by decision key); option_shadow_skipped_backlog_seen / _skipped_budget_seen / _skipped_scale_seen / _skipped_rate_seen: no re-decision because work was queued, the decision had spent the 15 ms budget, the governor scale moved, or the per-minute budget (HORSE_OPTION_SHADOW_PER_MINUTE) was used (PEOPLE FIRST, 2026-11-21: that budget never refuses a decision with a person dealt in, only Horse-only ones, so _skipped_rate_ fires for a person only when the budget is 0); option_shadow_skipped_<backlog|budget|scale|stage_disabled|rate>_person_seen: the person-present subset of that skip (Horse-only = all minus person); option_shadow_rate_person_over_seen: a decision with a person dealt in was re-decided after the per-minute budget was already used; option_shadow_scale_mismatch_seen / _redecide_failed_seen / _unencodable_seen: the re-decision ran at another scale, threw, or its receipt threw (nothing committed changes); occurrence counters; named *_seen; since 2026-11-27 (lead-8 acttool) a changed staged PLO re-decision also counts option_shadow_<option>_dir_<from>_to_<to>_seen and option_shadow_<option>_cell_<street>_<size>_<from>_to_<to>_seen (+ _person_seen; fmt_l_ copies on Lightning), and the stage counts option_shadow_<option>_stage_skipped_<reason>[_person]_seen, _stage_slow_seen, _stage_self_disabled_seen per option; since 2026-12-01 (lead-12 lane aces2) a staged pick dropped for backlog counts its person-present subset too (option_shadow_skipped_backlog_person_seen and option_shadow_<option>_stage_skipped_backlog_person_seen; before, every backlog skip was counted Horse-only), and when the second look of a decision whose pick was staged answers differently from the fast answer the stage compares against, option_shadow_<option>_second_look_moved_<from>_to_<to>_seen (or _second_look_moved_size_seen when only the amount moved; + _person_seen) is counted after the answer is sent; option_shadow_second_look_compare_failed_seen: that count threw (nothing committed changes)',
+    'option_shadow_<option>_changed_seen / option_shadow_<option>_same_seen: a registered non-style option in shadow (passes nothing to the brain, so the acted decision is the release default) or in on_shadow (passes true, exactly as on; re-decided with false) was re-decided once with its value flipped from the same RNG position, never acted on, and the counterfactual action or amount differed / did not differ; option_shadow_<option>_changed_person_seen / _same_person_seen: the same, only when a person (a seat that is not a Horse) was dealt into the hand (Horse-only = all minus person); the journal field HorseDecision.optionShadowReceipt carries the counterfactual action and amount, street, variant, format and person presence; option_shadow_rotated_out_seen: another option in shadow of the same decision was not re-decided (one per decision, rotated by decision key); option_shadow_skipped_backlog_seen / _skipped_budget_seen / _skipped_scale_seen / _skipped_rate_seen: no re-decision because work was queued, the decision had spent the 15 ms budget, the governor scale moved, or the per-minute budget (HORSE_OPTION_SHADOW_PER_MINUTE) was used (PEOPLE FIRST, 2026-11-21: that budget never refuses a decision with a person dealt in, only Horse-only ones, so _skipped_rate_ fires for a person only when the budget is 0); option_shadow_skipped_<backlog|budget|scale|stage_disabled|rate>_person_seen: the person-present subset of that skip (Horse-only = all minus person); option_shadow_rate_person_over_seen: a decision with a person dealt in was re-decided after the per-minute budget was already used; option_shadow_scale_mismatch_seen / _redecide_failed_seen / _unencodable_seen: the re-decision ran at another scale, threw, or its receipt threw (nothing committed changes); occurrence counters; named *_seen; since 2026-11-27 (lead-8 acttool) a changed staged PLO re-decision also counts option_shadow_<option>_dir_<from>_to_<to>_seen and option_shadow_<option>_cell_<street>_<size>_<from>_to_<to>_seen (+ _person_seen; fmt_l_ copies on Lightning), and the stage counts option_shadow_<option>_stage_skipped_<reason>[_person]_seen, _stage_slow_seen, _stage_self_disabled_seen per option (since 2026-12-02, lead-13 lane cost: _stage_gc_profiled_seen, _stage_major_gc_seen and _stage_gc_only_slow_seen, with the shared option_shadow_stage_gc_only_slow_seen: a major collection inside the re-decision is not charged to the option); since 2026-12-01 (lead-12 lane aces2) a staged pick dropped for backlog counts its person-present subset too (option_shadow_skipped_backlog_person_seen and option_shadow_<option>_stage_skipped_backlog_person_seen; before, every backlog skip was counted Horse-only), and when the second look of a decision whose pick was staged answers differently from the fast answer the stage compares against, option_shadow_<option>_second_look_moved_<from>_to_<to>_seen (or _second_look_moved_size_seen when only the amount moved; + _person_seen) is counted after the answer is sent; option_shadow_second_look_compare_failed_seen: that count threw (nothing committed changes)',
     '2026-11-18'
   ),
   receipt(
@@ -4524,6 +4552,20 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'HorseLogic.decide',
     "Lightning decisions (public memory domain speed 'lightning'), parallel to decide_tournament",
     '2026-11-18'
+  ),
+  // A SLOW RE-DECISION IS A GARBAGE-COLLECTION PAUSE (2026-12-02, PLO-OWNER lead-13 lane cost): the live rate of
+  // major collections inside the acted decide, the denominator the shadow watch compares an option's rate against
+  receipt(
+    'decide_gc_profiled_seen',
+    'workerRuntime executeFastWithUpgradeEvidence (gcProfile)',
+    'an acted FAST decide that was GC-profiled (v8.GCProfiler); the denominator of decide_major_gc_seen',
+    '2026-12-02'
+  ),
+  receipt(
+    'decide_major_gc_seen',
+    'workerRuntime executeFastWithUpgradeEvidence (gcProfile)',
+    'an acted FAST decide inside which a major collection (mark-compact) ran: the live rate the shadow watch compares option_shadow_<option>_stage_major_gc_seen against (gcRateCheck)',
+    '2026-12-02'
   ),
   receipt(
     'holdem_option_decision_cash',

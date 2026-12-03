@@ -5,21 +5,39 @@
    note's own colour when the player chose one. Never interactive, never a
    layout box of its own: it rides the text line it sits in. */
 .player-note-marker {
-  display: inline-block;
+  --player-note-size: 14px;
+  /* A plain inline box whose only width is its padding, with the glyph placed
+     over that padding. It is deliberately NOT an inline-block: an atomic
+     inline is a place the line may break, so beside a long name that wraps
+     anywhere the glyph took a whole line to itself and the row grew by a line
+     (measured in Chromium and WebKit at 375px, 2026-12-02, on the leaderboard).
+     A plain inline box adds no break, and with no line height of its own it
+     never makes its text line taller than the name alone. */
+  display: inline;
+  position: relative;
   flex: none;
-  width: 14px;
-  height: 14px;
-  margin: 0 0.3em 0 0;
+  padding: 0 0 0 var(--player-note-size);
+  /* Inside a flex name cell (the Previous Hand summary) the marker is a flex
+     item, not inline text. There the height below makes it the glyph's square
+     and the negative block margins keep that square from making the line
+     taller and sit its foot just under the baseline; on an inline box neither
+     the height nor the block margins do anything. */
+  box-sizing: border-box;
+  height: var(--player-note-size);
+  margin: -2px 0.3em -2px 0;
   line-height: 0;
-  vertical-align: -0.14em;
   pointer-events: none;
-  transform: rotate(-8deg);
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
 }
 .player-note-marker svg {
   display: block;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: var(--player-note-size);
+  height: var(--player-note-size);
+  margin-top: calc(var(--player-note-size) / -2);
+  transform: rotate(-8deg);
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.6));
 }
 .player-note-marker--red {
   --sp-note-face: #ef4444;
@@ -52,6 +70,49 @@
   --sp-note-ink: #faf5ff;
 }
 
+/* TAP TO OPEN (2026-12-02). A post-it given `onOpen` carries a real button
+   laid over the glyph: absolutely positioned, centred on the glyph and 44 by
+   44 pixels, so a thumb finds it on a phone while the inline box, the glyph
+   and every line and row keep exactly their size (the render spec
+   tests/e2e/css/note-markers-fit-their-rows.spec.ts measures that). The
+   button paints nothing; the glyph is the picture. Every longhand a dialog's
+   button chassis (src/styles/metallic-popups.css) sets is restated, so no
+   bevel, border or press shift ever draws over the post-it. */
+.player-note-marker--opens {
+  cursor: pointer;
+}
+.player-note-marker__open {
+  position: absolute;
+  left: calc(var(--player-note-size) / 2 - 22px);
+  top: 50%;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 8px;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  transform: none !important;
+  color: inherit;
+  font: inherit;
+  line-height: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  /* The marker itself never takes a tap; only this button does. */
+  pointer-events: auto;
+}
+.player-note-marker__open:focus-visible {
+  outline: 2px solid #58a6ff;
+  outline-offset: -13px;
+}
+.player-note-marker__open:active {
+  background: rgb(88 166 255 / 18%) !important;
+}
+
 /* A marker pinned to the corner of a small tile (the lobby seat map) instead
    of riding a text line: out of the flow, so the tile keeps its size. The
    anchor only positions a tile that is not already positioned; a tile its own
@@ -63,5 +124,8 @@
   position: absolute;
   top: -4px;
   right: -4px;
+  width: var(--player-note-size);
+  height: var(--player-note-size);
   margin: 0;
+  padding: 0;
 }
