@@ -390,13 +390,15 @@ export default function UnionStatementsPage() {
   } | null>(null);
   useEffect(() => {
     let active = true;
+    setPaymentActions(null);
     if (expandedInvoice) {
       void (async () => {
         try {
           const { data, error } = await supabase.rpc('ca_union_statement_payment_actions', {
             p_invoice_id: expandedInvoice,
           });
-          if (active && !error && isRecord(data)) {
+          if (error) throw error;
+          if (active && isRecord(data)) {
             setPaymentActions({
               scope: scopeIdentity,
               invoice: expandedInvoice,
@@ -754,8 +756,9 @@ export default function UnionStatementsPage() {
       try {
         if (paid) {
           if (remaining == null || remaining <= 0) return;
-          const { data: session } = await supabase.auth.getSession();
+          const { data: session, error: sessionError } = await supabase.auth.getSession();
           if (!isCurrent()) return;
+          if (sessionError) throw sessionError;
           const token = session?.session?.access_token;
           if (!token) throw new Error('Session expired');
           if (
