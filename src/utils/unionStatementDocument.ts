@@ -144,7 +144,12 @@ export function buildUnionStatementDocument(
           },
         ]
       : []),
-    { label: 'Outstanding', value: chips(square ? 0 : original) },
+    ...(club.weekly_collection
+      ? [
+          { label: 'Payments Received', value: chips(club.paid_total) },
+          { label: 'Outstanding', value: chips(toSettle) },
+        ]
+      : [{ label: 'Outstanding', value: chips(square ? 0 : original) }]),
   ];
 
   const adjustments: StatementDocumentAdjustment[] = [
@@ -165,14 +170,18 @@ export function buildUnionStatementDocument(
     header,
     lines,
     adjustments,
-    amountToSettleAfterAdjustments: adjusted ? chips(club.remaining_after_credits) : null,
+    amountToSettleAfterAdjustments: adjusted
+      ? chips(club.weekly_collection ? toSettle : club.remaining_after_credits)
+      : null,
     notes: [
       "Players' Result Is Counted Toward The Club: Negative Means Players Lost.",
       'ECO Lines Are Charges: Positive Means The Club Pays The Union.',
       club.weekly_collection
         ? 'The Weekly Invoice Includes Player Win/Loss And Club Rakeback. Advances Apply At Issue.'
         : 'Already Settled In Chips Has Already Moved And Is Not Billed Again.',
-      'Outstanding Is The Amount Due On The Statement Before Adjustments.',
+      club.weekly_collection
+        ? 'Outstanding Includes Recorded Adjustments And Payments.'
+        : 'Outstanding Is The Amount Due On The Statement Before Adjustments.',
     ],
     footer: 'All Amounts In Chips.',
   };
