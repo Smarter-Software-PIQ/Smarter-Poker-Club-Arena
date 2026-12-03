@@ -317,7 +317,10 @@ DECLARE
   v_role   text := current_setting('request.jwt.claim.role', true);
   v_sub    text := current_setting('request.jwt.claim.sub', true);
 BEGIN
-  IF TG_TABLE_NAME = 'club_invite_attributions' AND NEW.status IS DISTINCT FROM 'joined' THEN
+  -- One function serves both tables, and only the invite row has a status,
+  -- so the row is read as JSON instead of by a field the other table lacks.
+  IF TG_TABLE_NAME = 'club_invite_attributions'
+     AND (to_jsonb(NEW) ->> 'status') IS DISTINCT FROM 'joined' THEN
     RETURN NULL;
   END IF;
   IF NOT EXISTS (
