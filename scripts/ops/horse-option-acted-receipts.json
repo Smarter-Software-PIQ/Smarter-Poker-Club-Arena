@@ -1376,6 +1376,13 @@
       "prefixes": ["omaha_turn_pot_"],
       "unlessOn": []
     },
+    "omahaRecordReadsItsOwnCell": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_record_own_cell_read"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaMultiwayCallNeedsNutShare": {
       "releaseDefault": "off",
       "source": "declared",

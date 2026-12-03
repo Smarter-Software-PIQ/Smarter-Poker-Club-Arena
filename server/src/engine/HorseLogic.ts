@@ -15488,6 +15488,8 @@ let omahaFacingBetEvCountMemo: {
   checkedFlopRecord: boolean;
   /** omahaTurnBetPriorIsPotTypeSplit */
   turnPotSplit: boolean;
+  /** omahaRecordReadsItsOwnCell */
+  recordOwnCell: boolean;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -15806,6 +15808,7 @@ function omahaFacingBetEvCount(
     memo.giveUpIndifference === giveUpIndifference &&
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
+    memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
@@ -16653,6 +16656,7 @@ function omahaFacingBetEvCount(
     giveUpIndifference,
     checkedFlopRecord,
     turnPotSplit,
+    recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,

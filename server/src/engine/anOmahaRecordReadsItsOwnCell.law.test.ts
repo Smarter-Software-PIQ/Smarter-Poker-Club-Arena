@@ -4,7 +4,7 @@
  * learner's population row of the same game, street, line, size band and hidden counting), so the record key census
  * sees no comparison of unlike keys (findings L1, L2, L4, L5, L7, L8 of docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md,
  * "The Record Key Class Of Bug"); the barrel cell is chosen by the learner's own rule (L3). Real PLO4 / PLO5
- * people-present decisions facing a wager (aRecordReaderKeyHasAWriter.fixture.json.gz), the engine's own decide.
+ * people-present decisions facing a wager (aRecordOwnCell.fixture.json.gz), the engine's own decide.
  */
 import { describe, expect, it } from 'vitest';
 import { AsOfBetRead, replayJob, type ReplayJob } from '../benchmark/MemoryOnRealNodeReplay.js';

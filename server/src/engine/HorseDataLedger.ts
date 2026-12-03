@@ -6791,7 +6791,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'omaha_record_own_cell_read',
-    'HorseOmahaFacingBetPeoplePrior omahaPeoplePriorRecordRatio / HorseOmahaMeasuredBettorRange (HorseRecordKey own reference)',
+    'HorseOmahaFacingBetPeoplePrior omahaPeoplePriorRecordRatio and HorseOmahaMeasuredBettorRange (omahaRecordReadsItsOwnCell)',
     "a bettor's own record was read against people's share in the record's own cell (omahaRecordReadsItsOwnCell)",
     'V94'
   ),

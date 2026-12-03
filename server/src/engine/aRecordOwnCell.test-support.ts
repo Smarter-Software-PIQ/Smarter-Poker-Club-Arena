@@ -1,14 +1,14 @@
 /**
- * Shared fixture access for the omahaRecordReadsItsOwnCell laws: the real decisions of
- * aRecordReaderKeyHasAWriter.fixture.json.gz (PLO4 / PLO5 people-present, facing a wager, 2026-11-29..12-01), the
- * production bet-read learner fed every people-export day of the fixture, and the engine decide at each node.
+ * Shared fixture access for the omahaRecordReadsItsOwnCell laws (aRecordOwnCell.fixture.json.gz): the real decisions
+ * of the record key fixture (PLO4 / PLO5 people-present, facing a wager, 2026-11-29..12-01) and the FULL people export
+ * of 2026-11-10..11-28 (the own-cell reference is the population row of the record's cell, so it needs every person).
+ * The production bet-read learner is fed every day; the engine decides each node with opponent memory on.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import {
   actionKind,
-  replayAt,
   replayProfiles,
   stateAt,
   type ComplaintAction,
@@ -19,7 +19,11 @@ import {
   armDecisionOpts,
   type SwitchRow,
 } from '../benchmark/MemoryOnRealNodeReplay.js';
-import { withSeatIds } from '../benchmark/ReplayOpponentMemory.js';
+import {
+  AsOfOpponentMemory,
+  replayAtWithMemory,
+  withSeatIds,
+} from '../benchmark/ReplayOpponentMemory.js';
 
 interface Fixture {
   job: {
@@ -32,9 +36,7 @@ interface Fixture {
   switch: SwitchRow[];
 }
 export const OWN_CELL_FIXTURE = JSON.parse(
-  gunzipSync(readFileSync(join(__dirname, 'aRecordReaderKeyHasAWriter.fixture.json.gz'))).toString(
-    'utf8'
-  )
+  gunzipSync(readFileSync(join(__dirname, 'aRecordOwnCell.fixture.json.gz'))).toString('utf8')
 ) as Fixture;
 
 /** The record options that are off in production, on together (every record reader runs). */
@@ -83,6 +85,7 @@ export function ownCellNodes(): OwnCellNode[] {
   return out;
 }
 
+const memory = new AsOfOpponentMemory([]);
 const optsOf = armDecisionOpts(OWN_CELL_FIXTURE.switch, OWN_CELL_ARMS);
 /** The engine decide at a node on one arm: the majority action kind over the seeds, and the receipts that fired. */
 export function ownCellDecide(
@@ -91,7 +94,8 @@ export function ownCellDecide(
   seeds: readonly number[] = [1, 7, 42]
 ): { kind: string; receipts: string[] } {
   const prof = replayProfiles(n.st.pn.mode).find((p) => p.live)!;
-  const r = replayAt(
+  const r = replayAtWithMemory(
+    memory,
     n.st,
     prof,
     seeds,
