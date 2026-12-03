@@ -33,7 +33,7 @@ import { measureTailCost, tailCostGaps, type TailBars } from '../testing/tailCos
 const BARS: TailBars = { tail: 2, max: 3, alloc: 1.5, allocTail: 2 };
 
 /**
- * FOUND BY THIS LAW ON ITS FIRST RUN (2026-12-02, all four default OFF, no switch row, none in watch): their own
+ * FOUND BY THIS LAW ON ITS FIRST RUN (2026-12-02; the first four default OFF, no switch row, none in watch): their own
  * computation is the tail (Mac, 180 nodes, quotients tail / max / alloc). Each is held to its own ceiling (twice
  * its measured tail and max) so it cannot grow, and must meet BARS before it takes a switch row: fix it, then take it
  * off this list. The list may only shrink (a new name here is refused below).
@@ -43,8 +43,12 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
   omahaBigDrawBetIsPricedOnHisResponse: { tail: 3.78, max: 3.71 },
   omahaFlopRealizationIsPriced: { tail: 2.47, max: 2.56 },
   omahaMultiwayValueBetIsPriced: { tail: 2.33, max: 2.87 },
+  // LIVE ON (lead-13 ruling 2026-12-02): 2.10 on a hosted shard with the per-node minimum; paired five-round median
+  // 1.37 on the Mac (max 1.58). Kept here with its measured tail until its switch row is off (RETIRE: 0 acted
+  // receipts in 14 days), then dropped.
+  omahaMathCorePlo5Flop: { tail: 1.37, max: 1.58 },
 });
-const KNOWN_SLOW_TAIL_MAX = 4;
+const KNOWN_SLOW_TAIL_MAX = 5;
 
 interface TailNode {
   k: string;
