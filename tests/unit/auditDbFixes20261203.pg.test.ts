@@ -375,6 +375,86 @@ describe.skipIf(!bin)('20261203102431 audit DB fixes native PG17 proof', () => {
         p_kind text, p_key text, p_user uuid, p_table uuid, p_ledger uuid,
         p_extra uuid, p_club uuid, p_amt numeric, p_after numeric, p_meta jsonb
       ) RETURNS void LANGUAGE plpgsql AS $$ BEGIN END; $$;
+
+      -- Seed pre-migration fn_horse_fund_from_treasury_before_maintenance_gate so the
+      -- migration's surgical DO $patch_horse_fund$ anchor rewrite is proved end-to-end.
+      CREATE FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gate(
+        p_table_id uuid, p_user_id uuid, p_amount numeric, p_op_id uuid DEFAULT NULL::uuid
+      ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'extensions' AS $fn$
+      DECLARE
+        v_original_ledger uuid;
+        v_club_id uuid;
+        v_fund_club uuid;
+        v_treasury numeric;
+        v_new_stack numeric;
+        v_wallet numeric;
+        v_from_wallet numeric := 0;
+        v_from_treasury numeric := 0;
+        v_wallet_after numeric;
+      BEGIN
+        IF p_table_id IS NULL OR p_user_id IS NULL OR p_amount IS NULL OR p_amount <= 0
+           OR p_amount <> round(p_amount, 2) THEN
+          RETURN jsonb_build_object('success', false, 'error', 'table, user and positive amount required');
+        END IF;
+        SELECT club_id INTO v_club_id FROM public.tables WHERE id = p_table_id;
+        SELECT ts.club_id INTO v_fund_club FROM public.table_seats ts
+         WHERE ts.table_id = p_table_id AND ts.user_id = p_user_id AND ts.left_at IS NULL
+         ORDER BY ts.joined_at DESC LIMIT 1;
+        v_fund_club := COALESCE(v_fund_club, v_club_id);
+        SELECT GREATEST(COALESCE(cm.chip_balance, 0), 0) INTO v_wallet
+          FROM public.club_members cm WHERE cm.user_id = p_user_id AND cm.club_id = v_fund_club;
+        v_from_wallet := LEAST(COALESCE(v_wallet, 0), p_amount);
+        v_from_treasury := p_amount - v_from_wallet;
+        IF v_from_treasury > 0 THEN
+          SELECT COALESCE(chip_treasury, 0) INTO v_treasury FROM public.clubs WHERE id = v_fund_club FOR UPDATE;
+        END IF;
+        PERFORM 1 FROM public.table_seats ts
+         WHERE ts.table_id = p_table_id AND ts.user_id = p_user_id AND ts.left_at IS NULL FOR UPDATE;
+        IF NOT FOUND THEN
+          RETURN jsonb_build_object('success', false, 'error', 'no active seat for user at table');
+        END IF;
+  IF EXISTS (
+    SELECT 1
+      FROM public.table_pending_addons a
+     WHERE a.table_id = p_table_id
+       AND a.user_id = p_user_id
+       AND a.resolved_at IS NULL
+  ) OR EXISTS (
+    SELECT 1
+      FROM smarter_private.lightning_top_up_intents i
+     WHERE i.table_id = p_table_id
+       AND i.user_id = p_user_id
+       AND i.status = 'pending'
+  ) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'deferred', true,
+      'error', 'pending_addon_in_flight'
+    );
+  END IF;
+        IF v_from_wallet > 0 THEN
+          v_wallet_after := public.atomic_table_addon_before_maintenance_announcement_gate(
+            p_user_id, p_table_id, v_from_wallet, true,
+            CASE WHEN p_op_id IS NULL THEN NULL ELSE 'horse_fund_wallet:' || p_op_id::text END
+          );
+        END IF;
+        IF v_from_treasury > 0 THEN
+          UPDATE public.table_seats SET stack = COALESCE(stack, 0) + v_from_treasury
+           WHERE table_id = p_table_id AND user_id = p_user_id AND left_at IS NULL;
+          UPDATE public.clubs SET chip_treasury = COALESCE(chip_treasury, 0) - v_from_treasury
+           WHERE id = v_fund_club;
+        END IF;
+        SELECT ts.stack INTO v_new_stack FROM public.table_seats ts
+         WHERE ts.table_id = p_table_id AND ts.user_id = p_user_id AND ts.left_at IS NULL;
+        RETURN jsonb_build_object(
+          'success', true, 'new_stack', v_new_stack,
+          'treasury_after', CASE WHEN v_from_treasury > 0 THEN v_treasury - v_from_treasury END,
+          'wallet_amount', v_from_wallet, 'treasury_amount', v_from_treasury
+        );
+      END;
+      $fn$;
+      REVOKE ALL ON FUNCTION public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid, uuid, numeric, uuid)
+        FROM PUBLIC, anon, authenticated, service_role;
     `);
 
     const migSql = readFileSync(MIG_FILE, 'utf8');

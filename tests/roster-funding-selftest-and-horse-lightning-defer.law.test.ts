@@ -132,27 +132,38 @@ describe('roster funding lateral fence, union treasury selftest timeout/stagger,
   });
 
   it('pins live-Lightning defer in fn_horse_fund_from_treasury_before_maintenance_gate and wallets.ts handling', () => {
-    const { file, def, fullSql } = newestFunctionDef(
-      'fn_horse_fund_from_treasury_before_maintenance_gate'
+    const start = sql.indexOf('DO $patch_horse_fund$');
+    const end = sql.indexOf('$patch_horse_fund$;', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const patch = sql.slice(start, end + '$patch_horse_fund$;'.length);
+    const code = stripComments(patch);
+    expect(code).toContain(
+      "pg_get_functiondef('public.fn_horse_fund_from_treasury_before_maintenance_gate(uuid,uuid,numeric,uuid)'::regprocedure)"
     );
-    const code = stripComments(def);
-    expect(code, `${file} must keep pending_addon_in_flight guard`).toContain(
-      'pending_addon_in_flight'
-    );
-    expect(code, `${file} must check lightning_addon_blocked_by_other_live_hand`).toContain(
+    expect(code).toContain('pending_addon_in_flight');
+    expect(code).toContain(
       'smarter_private.lightning_addon_blocked_by_other_live_hand(p_table_id, p_user_id)'
     );
-    expect(code, `${file} must return lightning_hand_in_progress with deferred=true`).toContain(
-      "'lightning_hand_in_progress'"
-    );
-    const pendingIdx = code.indexOf('pending_addon_in_flight');
-    const lightningIdx = code.indexOf('lightning_hand_in_progress');
-    const walletCallIdx = code.indexOf('atomic_table_addon_before_maintenance_announcement_gate');
-    expect(lightningIdx).toBeGreaterThan(pendingIdx);
-    expect(walletCallIdx).toBeGreaterThan(lightningIdx);
-    expect(fullSql).toMatch(
-      /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.fn_horse_fund_from_treasury_before_maintenance_gate\([^)]*\)\s+FROM\s+PUBLIC\s*,\s*anon\s*,\s*authenticated\s*,\s*service_role/i
-    );
+    expect(code).toContain("'deferred', true");
+    expect(code).toContain("'error', 'lightning_hand_in_progress'");
+    expect(code).toContain('security metadata changed');
+
+    // Also guard that no later migration redefining fn_horse_fund_from_treasury_before_maintenance_gate drops the check
+    const later = readdirSync(MIG_DIR).filter((f) => /^\d{14}_.*\.sql$/.test(f) && f > MIGRATION);
+    for (const file of later) {
+      const source = stripComments(readFileSync(resolve(MIG_DIR, file), 'utf8'));
+      if (
+        /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_horse_fund_from_treasury_before_maintenance_gate\s*\(/i.test(
+          source
+        )
+      ) {
+        expect(
+          source,
+          `${file} dropped lightning_hand_in_progress from fn_horse_fund_from_treasury_before_maintenance_gate`
+        ).toContain('lightning_hand_in_progress');
+      }
+    }
 
     const wallets = readFileSync(resolve(ROOT, 'server/src/services/supabase/wallets.ts'), 'utf8');
     expect(wallets).toMatch(/data\?\.deferred === true[\s\S]*?return \{ status: 'unknown' \};/);
