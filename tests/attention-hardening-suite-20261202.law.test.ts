@@ -10,9 +10,9 @@
  *   4. Structured Arm 7 subject diagnostics (selected_user_id, selected_club_id, sqlstate)
  *      in fn_ca_alarm_drill().
  *   5. Auto-reconciliation of proved stale_unverified incidents (drift-incidents,
- *      sp-daily-digest, local.%-runtime) in reliability_proved_source_resolution & reliability_tick.
- *   6. Event-driven cold-path trigger trg_hand_submission_disposition_close_unreachable on
- *      smarter_private.hand_submission_dispositions.
+ *      sp-daily-digest, local.%-runtime) and 60s unreachable-hand closure in
+ *      reliability_proved_source_resolution & reliability_tick (with zero triggers or
+ *      DDL locks on hot-path smarter_private.hand_submission_dispositions).
  */
 import { describe, expect, it } from 'vitest';
 import { migrationNames, migrationText } from './helpers/migrationCorpus';
@@ -57,22 +57,17 @@ describe('attention hardening suite (2026-12-02)', () => {
     expect(MIG).toContain('GET STACKED DIAGNOSTICS v_sqlstate = RETURNED_SQLSTATE');
   });
 
-  it('auto-reconciles proved stale_unverified incidents in reliability_proved_source_resolution and reliability_tick', () => {
+  it('auto-reconciles proved stale_unverified incidents and unreachable hands in reliability_tick without hot-table trigger DDL', () => {
     expect(MIG).toContain('5632e498e4c0bab2a7b55f3d34af3e3e');
     expect(MIG).toContain('cc5da615996f1c1d515d25c069ef7cea');
     expect(MIG).toContain("i.source='drift-incidents'");
     expect(MIG).toContain("proof->>'kind' IN ('verified_fixed','local_runtime_resolved')");
     expect(MIG).toContain('7e7653706e188585571981e5a44c671b');
-    expect(MIG).toContain('674f584d939131c1211a575147e13179');
+    expect(MIG).toContain('1107cc06fc5087cf0f905ea2934821db');
     expect(MIG).toContain("'stale_verified_reconciled'");
-  });
-
-  it('installs the cold-path disposition trigger without touching hot hand_atomic_commits', () => {
-    expect(MIG).toContain('CREATE TRIGGER trg_hand_submission_disposition_close_unreachable');
-    expect(MIG).toContain('AFTER INSERT ON smarter_private.hand_submission_dispositions');
-    expect(MIG).toContain("WHEN (NEW.disposition = 'disposed' AND NEW.submission_id IS NULL)");
-    expect(MIG).toContain(
-      'REVOKE ALL ON FUNCTION smarter_private.fn_trg_disposition_close_unreachable_alert() FROM PUBLIC, anon, authenticated;'
-    );
+    expect(MIG).toContain("'unreachable_hands_resolved'");
+    expect(MIG).toContain('public.fn_ca_resolve_landed_unreachable_hand_alerts()');
+    expect(MIG).not.toMatch(/\b(CREATE|DROP)\s+TRIGGER\b/i);
+    expect(MIG).not.toMatch(/ON\s+smarter_private\.hand_submission_dispositions/i);
   });
 });

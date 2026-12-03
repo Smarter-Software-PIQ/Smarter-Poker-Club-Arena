@@ -22,19 +22,16 @@
 --    Add strictly guarded verification branches for drift-incidents
 --    (verified_remeasured / documented resolution) and sp-daily-digest /
 --    local.%-runtime (fn_sp_original_alert_proof verified_fixed / local_runtime_resolved),
---    and Step 2b in reliability_tick to auto-reconcile proved stale_unverified
---    incidents into verifying -> recovered.
--- 6. smarter_private.hand_submission_dispositions cold-path trigger:
---    On AFTER INSERT WHEN (disposition='disposed' AND submission_id IS NULL),
---    invoke fn_ca_resolve_landed_unreachable_hand_alerts() only when an open
---    ServerTableEngine.authoritative_hand_unreachable alert exists for that table,
---    cutting resolution lag to seconds with zero hot-path overhead.
+--    Step 2a to reconcile open ServerTableEngine.authoritative_hand_unreachable
+--    alerts via fn_ca_resolve_landed_unreachable_hand_alerts() on the 60s tick
+--    with zero triggers or DDL locks on hot-path smarter_private.hand_submission_dispositions
+--    (read on every hand save by fn_f06_retain_hand_continuation), and Step 2b to
+--    auto-reconcile proved stale_unverified incidents into verifying -> recovered.
 --
 -- @replaces-md5: public.fn_ca_alarm_drill()=9d2425809e906bbd58bff14ce3f8babf
--- @probe-exempt: public.fn_sp_daily_metrics_compute production measured 238-264 s per call (cron sp-daily-metrics-snapshot); changed otp_verify_rate query proved directly and full function verified in rolled-back live PG17 dry-run
--- @probe-exempt: public.fn_ca_alarm_drill invokes full 11-arm synthetic drill with statement_timeout 110s; verified live in rolled-back transaction before authoring and after install
--- @probe-exempt: smarter_private.fn_trg_disposition_close_unreachable_alert trigger function invoked by AFTER INSERT ON smarter_private.hand_submission_dispositions; cannot be called directly outside trigger context
--- @live-proof: SELECT md5(pg_get_functiondef('public.fn_sp_daily_metrics_compute(date)'::regprocedure)) = '3f877738265ef889849f3a9ac60f586f' AND md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = '8bb67d6e7b3b08fcf4cb7d25cd1852ca' AND md5(pg_get_functiondef('public.fn_ca_alarm_drill()'::regprocedure)) = 'a3b31564bc4b8306d0f1053478170e7b' AND md5(pg_get_functiondef('smarter_private.reliability_proved_source_resolution(uuid)'::regprocedure)) = 'cc5da615996f1c1d515d25c069ef7cea' AND md5(pg_get_functiondef('smarter_private.reliability_tick(timestamp with time zone)'::regprocedure)) = '674f584d939131c1211a575147e13179'
+-- @probe-exempt: public.fn_sp_daily_metrics_compute production measured 238-264 s per call (cron sp-daily-metrics-snapshot); changed otp_verify_rate query proved directly and full function verified in isolated dry-run
+-- @probe-exempt: public.fn_ca_alarm_drill invokes full 11-arm synthetic drill with statement_timeout 110s; verified after install
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_sp_daily_metrics_compute(date)'::regprocedure)) = '3f877738265ef889849f3a9ac60f586f' AND md5(pg_get_functiondef('public.fn_sp_digest_attention(date,jsonb)'::regprocedure)) = '8bb67d6e7b3b08fcf4cb7d25cd1852ca' AND md5(pg_get_functiondef('public.fn_ca_alarm_drill()'::regprocedure)) = 'a3b31564bc4b8306d0f1053478170e7b' AND md5(pg_get_functiondef('smarter_private.reliability_proved_source_resolution(uuid)'::regprocedure)) = 'cc5da615996f1c1d515d25c069ef7cea' AND md5(pg_get_functiondef('smarter_private.reliability_tick(timestamp with time zone)'::regprocedure)) = '1107cc06fc5087cf0f905ea2934821db'
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
@@ -698,13 +695,31 @@ BEGIN
   END IF;
 END $edit_proved_resolution$;
 
--- 6. smarter_private.reliability_tick(timestamptz): Step 2b stale_unverified reconciliation.
+-- 6. smarter_private.reliability_tick(timestamptz): Step 2a unreachable-hand closure + Step 2b stale_unverified reconciliation.
 DO $edit_reliability_tick$
 DECLARE
   v_fn regprocedure := 'smarter_private.reliability_tick(timestamp with time zone)'::regprocedure;
   v_def text := pg_get_functiondef(v_fn);
   v_old text := $o$  -- 3. verifying -> recovered once a real resolved signal has stayed quiet$o$;
-  v_new text := $n$  -- 2b. stale_unverified -> verifying once the underlying source has proved
+  v_new text := $n$  -- 2a. Close landed or authoritatively disposed unreachable-hand alerts on the
+  --     60s reliability tick whenever an open ServerTableEngine.authoritative_hand_unreachable
+  --     alert exists, without placing any trigger or DDL lock on hot-path
+  --     smarter_private.hand_submission_dispositions (2026-12-02).
+  BEGIN
+    IF EXISTS (
+      SELECT 1
+        FROM public.financial_alerts fa
+       WHERE NOT fa.resolved
+         AND fa.source = 'ServerTableEngine.authoritative_hand_unreachable'
+    ) THEN
+      v_n := COALESCE(public.fn_ca_resolve_landed_unreachable_hand_alerts(), 0);
+      v_result := v_result || jsonb_build_object('unreachable_hands_resolved', v_n);
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    v_errors := v_errors || jsonb_build_object('step', 'unreachable_hand_reconcile', 'error', left(SQLERRM, 300));
+  END;
+
+  -- 2b. stale_unverified -> verifying once the underlying source has proved
   --     same-episode resolution (2026-12-02: drift-incidents verified_remeasured,
   --     sp-daily-digest verified_fixed, local.%-runtime local_runtime_resolved).
   BEGIN
@@ -731,7 +746,7 @@ DECLARE
 
   -- 3. verifying -> recovered once a real resolved signal has stayed quiet$n$;
 BEGIN
-  IF md5(v_def) = '674f584d939131c1211a575147e13179' THEN
+  IF md5(v_def) = '1107cc06fc5087cf0f905ea2934821db' THEN
     RETURN;
   END IF;
   IF md5(v_def) IS DISTINCT FROM '7e7653706e188585571981e5a44c671b' THEN
@@ -744,45 +759,11 @@ BEGIN
   END IF;
   v_def := replace(v_def, v_old, v_new);
   EXECUTE v_def;
-  IF md5(pg_get_functiondef(v_fn)) IS DISTINCT FROM '674f584d939131c1211a575147e13179' THEN
+  IF md5(pg_get_functiondef(v_fn)) IS DISTINCT FROM '1107cc06fc5087cf0f905ea2934821db' THEN
     RAISE EXCEPTION 'post-image of smarter_private.reliability_tick is not the qualified body (got %)', md5(pg_get_functiondef(v_fn))
       USING ERRCODE = '55000';
   END IF;
 END $edit_reliability_tick$;
-
--- 7. Event-driven disposed-hand closure on cold-path smarter_private.hand_submission_dispositions.
-CREATE OR REPLACE FUNCTION smarter_private.fn_trg_disposition_close_unreachable_alert()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'smarter_private', 'pg_temp'
-AS $function$
-BEGIN
-  IF NEW.disposition = 'disposed' AND NEW.submission_id IS NULL THEN
-    IF EXISTS (
-      SELECT 1 FROM public.financial_alerts fa
-       WHERE NOT fa.resolved
-         AND fa.source = 'ServerTableEngine.authoritative_hand_unreachable'
-         AND (fa.context->>'table_id') = NEW.table_id::text
-    ) THEN
-      BEGIN
-        PERFORM public.fn_ca_resolve_landed_unreachable_hand_alerts();
-      EXCEPTION WHEN OTHERS THEN
-        NULL;
-      END;
-    END IF;
-  END IF;
-  RETURN NULL;
-END $function$;
-
-REVOKE ALL ON FUNCTION smarter_private.fn_trg_disposition_close_unreachable_alert() FROM PUBLIC, anon, authenticated;
-
-DROP TRIGGER IF EXISTS trg_hand_submission_disposition_close_unreachable ON smarter_private.hand_submission_dispositions;
-CREATE TRIGGER trg_hand_submission_disposition_close_unreachable
-  AFTER INSERT ON smarter_private.hand_submission_dispositions
-  FOR EACH ROW
-  WHEN (NEW.disposition = 'disposed' AND NEW.submission_id IS NULL)
-  EXECUTE FUNCTION smarter_private.fn_trg_disposition_close_unreachable_alert();
 
 -- Direct fast probe of the changed otp_verify_rate calculation (sub-10ms).
 DO $probe_otp_verify_rate$
