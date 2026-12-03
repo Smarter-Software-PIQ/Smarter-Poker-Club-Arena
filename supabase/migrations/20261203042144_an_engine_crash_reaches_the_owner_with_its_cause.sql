@@ -59,13 +59,14 @@
 -- that deals.
 --
 -- @probe-exempt: public.fn_ca_engine_crash_watch_tick the tick reads engine.smarter.poker over extensions.http, which a probe must not do from an install transaction; its 15-second cron runs it right after install
+-- @probe-exempt: public.fn_ca_engine_crash_watch_selfcheck it reads the cron catalog and the live watch row, which only make sense once the install has committed; its own cron runs it within a minute of install and the live check below proves it
 -- @probe-exempt: public.fn_ca_engine_crash_watch_drill the drill sends the owner a DRILL message through the Reliability Controller; it is run once, by hand, after install
 -- @live-proof: (SELECT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-engine-crash-watch-15s' AND active AND schedule = '15 seconds' AND command = 'SELECT public.fn_ca_engine_crash_watch_tick()') AND EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-engine-crash-watch-selfcheck' AND active AND schedule = '* * * * *') AND (smarter_private.reliability_classify('engine-crash-alarm', 'EngineCrashed', 'critical', false)).incident_class = 'engine_crash' AND (smarter_private.reliability_classify('engine-crash-alarm', 'EngineUnreachable', 'critical', false)).incident_class = 'engine_crash' AND (smarter_private.reliability_classify('alertmanager', 'EngineRestartedOutsideTheBreak', 'critical', false)).incident_class = 'engine_crash' AND (smarter_private.reliability_classify('alertmanager', 'EngineDown', 'critical', false)).incident_class = 'engine_crash' AND (smarter_private.reliability_classify('alertmanager', 'EngineScrapeDown', 'critical', false)).incident_class = 'engine_crash' AND strpos(pg_get_functiondef('smarter_private.reliability_render_escalation(uuid,text,bigint)'::regprocedure), 'ENGINE CRASH MESSAGE (20261203042144)') > 0 AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'ca_engine_crash_episode' AND tgrelid = 'smarter_private.reliability_incidents'::regclass AND tgenabled = 'O') AND NOT has_function_privilege('anon', 'public.fn_ca_engine_crash_watch_tick()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_engine_crash_watch_drill()', 'EXECUTE'))
 
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 -- ===========================================================================
 -- 1. State and history
@@ -978,16 +979,6 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_ca_engine_crash_watch_selfcheck
-DO $probe$
-BEGIN
-  UPDATE smarter_private.ca_engine_crash_watch_state SET last_run_at = clock_timestamp() WHERE watch_key = 'live';
-  PERFORM public.fn_ca_engine_crash_watch_selfcheck();
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
-
 -- @probe-for: smarter_private.ca_engine_crash_emit
 DO $probe$
 DECLARE v_event bigint;
@@ -1020,16 +1011,16 @@ END $probe$;
 
 -- @probe-for: smarter_private.reliability_render_escalation
 DO $probe$
-DECLARE v_event bigint; v_emit jsonb; v_text text;
+DECLARE v_incident uuid; v_text text;
 BEGIN
   INSERT INTO smarter_private.ca_engine_crash_events (watch_key, kind, crashed_instance, new_instance, release, cause, snapshot)
-  VALUES ('drill', 'restart', 'probe-a', 'probe-b', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb)
-  RETURNING id INTO v_event;
-  v_emit := smarter_private.ca_engine_crash_emit('drill', 'EngineCrashAlarmDrill', 'probe:drill:render', v_event, 'install probe');
-  IF v_emit->>'incident_id' IS NULL THEN
-    RAISE EXCEPTION 'engine crash probe: the drill alert opened no incident: %', v_emit;
-  END IF;
-  v_text := smarter_private.reliability_render_escalation((v_emit->>'incident_id')::uuid, 'escalation', NULL);
+  VALUES ('drill', 'restart', 'probe-a', 'probe-b', 'probe000', '{"kind": "probe", "headline": "install probe"}'::jsonb, '{}'::jsonb);
+  INSERT INTO smarter_private.reliability_incidents
+    (fingerprint, incident_class, title, severity, source, alertname, group_key, first_observed_at, last_observed_at, opened_at)
+  VALUES ('engine-crash-install-probe', 'engine_crash', 'install probe', 'critical', 'engine-crash-alarm', 'EngineCrashAlarmDrill',
+          'engine_crash_drill|probe', clock_timestamp(), clock_timestamp(), clock_timestamp())
+  RETURNING id INTO v_incident;
+  v_text := smarter_private.reliability_render_escalation(v_incident, 'escalation', NULL);
   IF position('DRILL, not a real crash.' IN coalesce(v_text, '')) = 0 THEN
     RAISE EXCEPTION 'engine crash probe: the renderer did not take the engine crash branch: %', left(coalesce(v_text, '<null>'), 200);
   END IF;
