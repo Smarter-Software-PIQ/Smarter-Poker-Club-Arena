@@ -152,7 +152,9 @@ At the foot of the library (`src/services/notes/playerNotesTransfer.ts`).
 Export downloads every note as `smarter-poker-player-notes-YYYY-MM-DD.json`:
 the note (text, tags, colour, its three dates) and the opponent's current
 table name for reading. Only the name columns are read from another player's
-profile.
+profile. The file goes through the
+app's one door for files (`utils/downloadCsv`): a download on the web, the
+share sheet inside the native app, where a download attribute does nothing.
 
 Import reads such a file back:
 
