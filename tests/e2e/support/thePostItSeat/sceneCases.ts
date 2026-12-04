@@ -458,6 +458,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               covered,
               under: [...under],
               markerBox,
+              allMarkers: Array.from(document.querySelectorAll('.seat__note-marker'), (m) => {
+                const r = m.getBoundingClientRect();
+                return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10);
+              }),
               allIn: seat.classList.contains('seat--all_in'),
               puck: !!seat.querySelector('.seat__allin-puck'),
               box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
@@ -501,19 +505,20 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               plain.box.slice(2)
             );
           } else if (noted.box.join() !== plain.box.join()) {
-            /* The table's own allocator counts the post-it as an obstacle, so
-               it may rest the wager elsewhere before the slide is needed
+            /* The table's own allocator counts every post-it as an obstacle,
+               so it may rest a wager elsewhere before the slide is needed
                (WebKit, 1024px six-max top chair, 2026-12-03). That is allowed
-               only to make room for the post-it: where it rested without the
-               note it would have touched it. Same size, on nothing new. */
+               only to make room for a post-it: where it rested without the
+               notes it would have touched one. Same size, on nothing new. */
             const [x, y, w, h] = plain.box;
-            const [mx, my, mw, mh] = noted.markerBox;
-            const wouldTouch =
-              x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3;
+            const touched = noted.allMarkers.filter(
+              ([mx, my, mw, mh]) =>
+                x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3
+            );
             expect(
-              wouldTouch,
-              `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-it ${noted.markerBox})`
-            ).toBe(true);
+              touched.length,
+              `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-its ${JSON.stringify(noted.allMarkers)})`
+            ).toBeGreaterThan(0);
             expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
               plain.box.slice(2)
             );
