@@ -581,6 +581,8 @@
 /* The entry sheet uses the same navy wells and ice-blue reward states as the page. */
 .dbs-overlay .dbs :is(.sc-ink--gold, .sc-ink--green, .sc-ink--red) {
   color: #a9d9ff;
+  -webkit-text-fill-color: currentColor;
+  text-shadow: none;
 }
 .dbs-overlay .dbs :is(.dbs__readout, .dbs-row, .dbs__note) {
   background: linear-gradient(145deg, #142a40, #081421);
@@ -593,4 +595,16 @@
 .dbs-overlay .dbs button:focus-visible {
   outline: 2px solid #abdfff;
   outline-offset: 2px;
+}
+
+@container (max-width: 420px) {
+  .dbs-overlay .dbs__week {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+  }
+  .dbs-overlay .dbs__day-label,
+  .dbs-overlay .dbs__day-sub {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
