@@ -1,0 +1,51 @@
+# preflopDecisionIsDeterministic: Authority For The Live Switch
+
+**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261204004631_horse_option_register_preflop_decision_is_deterministic`; switchable `off / shadow / on_shadow / on`. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH (2026-12-04).** Every game fails the pre-registered range band (B4): with the option on, the replayed preflop rates move by more than 1.0 point against the option-off replay in most seat cells (PLO5 button VPIP 73.7 -> 79.9, PFR 42.4 -> 47.3; PLO4 button VPIP 72.4 -> 79.0; NLH big blind 3-bet 10.7 -> 6.6, small blind 11.8 -> 7.8). Caveats: the replay sample holds almost no first-in Horse folds (the recorded seats enter 95-100% of the time), so part of the VPIP/PFR rise is the jitter removed on a sample selected above the bar; the NLH blind 3-bet drop is real (the share rule's band floor leaves out the reference-chart bluffs below it). The other graded bars pass (no postflop change; realised chips of the changed decisions not below 0 by 2 SE in every game; determinism and source laws mutation-checked; cost ratio about 1.0). Not switchable on: do not switch it on in any game.
+
+Built 2026-12-04 by PLO-OWNER lead-14 lane PREFLOPROLL (session 013U37bY) on Dan's order of 2026-12-03 5:49 PM and 6:16 PM CST: "there must NEVER be random coin flips; every decision decided by math". Lane record: `plo-lead7-01TLQer8/l14-pfroll/BUILD.md` (bars `BARS.md`, sha256 efba4c17, written before the build).
+
+## The Defect It Answers
+
+The census of every Horse decision roll (lane ROLLCENSUS, main 652cdc5f) found twenty preflop sites where a draw decides an action or a size: the V7 strength jitter (+/-0.03 on every preflop hand; 3,645 people-present decisions a day), the V38 call/fold coin within 1.5 equity points of the price (PLO5 81 a day, 66 action changes), the PLO 3-bet mix hash (keyed on the player id), the squeeze, 3-bet, 4-bet bluff, trap and limp rolls injected into HorsePreflop as rand(), the VPIP-floor call, and the open, 3-bet, 4-bet and pot-limit raise size draws. Person-present decisions whose action changed between two runs of the same node: PLO5 306 a day (all streets).
+
+Measured cost of the preflop rolls (people-present replay, 1,398 flip nodes in 7 days joined to realised big blinds to the end of the hand): V38 band PLO5 call +15.1 +/- 13.9 (n 208), fold 0 (n 219); V7 jitter and PLO hash PLO5 raise +21.7 +/- 24.4 (n 91), call -1.2 +/- 8.2 (n 266), fold 0 (n 319); NLH squeeze / 3-bet bluff raise -2.2 +/- 4.9 (n 39), call -1.2 +/- 1.6 (n 147), fold 0 (n 25, thin); every other preflop site thin or never changed an action. No action site differs past 2 SE. Sizes: NLH opens above the centre of the drawn band realise -5.4 +/- 2.2 bb against those below (n 472 / 684).
+
+## What It Does
+
+PLO4 / PLO5 cash (high only, one board, no bomb pot) and NLH cash, tables and Lightning, preflop only (HorsePreflopDeterministic.ts):
+
+- the decision is asked in a frame whose strategy stream is seeded by the node (the deciding Horse's own cards and the public state; never a player id), saved and put back, so the Monte Carlo of the preflop prices gives the same number on every run and the live stream is untouched;
+- PRICED: the V38 call band calls iff the price is met (gap >= 0); receipt `preflop_deterministic_priced_call_band`;
+- UNJITTERED: the V7 strength jitter is 0; `preflop_deterministic_unjittered_strength`;
+- SIZE: the pot-limit raise is the pot (the code's own price; the shade was anti-tell only), the NLH open / 3-bet / 4-bet sizes the centre of today's band (card-blind, inside the owner's 2.5-4x band); `preflop_deterministic_size_*`;
+- UNPRICED (deterministic, NOT a price): the bluff, trap, limp, VPIP-floor and PLO 3-bet mix sites keep only their own share p: it goes to the top share p of the site's strength band (for the PLO 3-bet mix, of the hand's own elite class, HorsePreflopEliteClassQuantiles.data.ts); `preflop_deterministic_unpriced_*`. Person-present decisions through these sites: PLO5 67.6 a day, PLO4 21.6, NLH 48.9. Pricing them is the next step;
+- TIE RULE (fixed): an exact tie takes the branch with the higher measured realised value in that cell, else the equilibrium action; `preflop_deterministic_tie`;
+- HorsePreflop's injected rand() is a refusing sentinel (counted; the law requires 0). Per-hand receipt `preflop_deterministic_decided`.
+  Not touched: NLH tournament Nash mixes, the legacy ablation route, the persona re-raise hash (option off), every postflop decision.
+
+## What Was Measured (bars written before the build)
+
+- B1 flag-off: see the PR (0 differences in 28,000 required).
+- B2 cost: `aPreflopDecisionIsDeterministicIsFast.law.test.ts` ratio 0.94 / 1.05 (limit 3). PASS.
+- B3 no postflop change: 0 differences on 23,957 replayed postflop nodes x 3 seeds. PASS.
+- B4 range band: FAIL in PLO4, PLO5 and NLH (above).
+- B5 realised chips of changed decisions (ON branch minus OFF branch, recorded action): PLO5 +1.99 +/- 6.94 (168.7 changes a day), PLO4 -7.57 +/- 3.87 (20.3 a day; -1.96 SE), NLH +3.04 +/- 3.41 (47.9 a day). PASS (not below 0 by 2 SE).
+- B8 determinism: 320 real nodes, 5 seeds, fast and second look: one action and size per node, 0 sentinel draws. PASS (mutation results in the lane record).
+- B9 census shrink: every in-scope preflop class-A site routed through the option (source law). PASS.
+- B6 harness and B7 league card: see the lane record.
+
+## Tests
+
+`aPreflopDecisionIsDeterministic.law.test.ts` (320 real nodes, fast and second look, tables and Lightning, five seeds; the source law over HorsePreflop.ts and HorseLogic.ts; mutation-checked), `aPreflopDecisionIsDeterministicIsFast.law.test.ts`.
+
+## Watch And Rollback
+
+- Not to be switched on: Evidence NOT MET in every game.
+- If ever trialled: any option receipt outside PLO4/PLO5/NLH cash preflop, any postflop change, any `preflop_deterministic_unpriced_refused_draw`, a VPIP/PFR/3-bet seat cell moving more than 1 point: roll back.
+
+## Prior anchor
+
+- Baseline: the serving preflop policy itself (its own prices, shares and size bands); no new range.
+- Population weight: none read by the option (the tie rule's measured cells only at exact ties).
+- Own record: none.
+- No unshown cards: the deciding Horse's own cards and the public state only. No identity input (the player-id hash is removed under the option).

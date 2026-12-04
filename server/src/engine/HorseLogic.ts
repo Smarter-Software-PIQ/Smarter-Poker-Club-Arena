@@ -1087,8 +1087,18 @@ import {
   estimateRiverRangeComposition,
   saveFastRandom,
   restoreFastRandom,
+  seedFastRandom,
   setOmahaBandFallbackInBandUnit,
 } from './HorseEval.js';
+import {
+  PREFLOP_DETERMINISTIC_MEASURED_TIE,
+  preflopDeterministicInScope,
+  preflopDeterministicRefusedRand,
+  preflopEliteClassQuantile,
+  preflopNodeSeed,
+  type PreflopDeterministicNote,
+  type PreflopDeterministicSite,
+} from './HorsePreflopDeterministic.js';
 import { anteOrbitCostBB } from './AnteMath.js';
 import {
   ALL_IN_EQUITY_ITERATIONS_HEADS_UP,
@@ -4711,6 +4721,14 @@ export interface HorseDecideOpts {
    * (opt-in, read `=== true`): off, no mark is set, the engine remembers nothing and every decision is the one
    * it was. */
   vpipFloorLimpFoldsToARaise?: boolean;
+  /** NO PREFLOP COIN FLIPS (PLO-OWNER lead-14 lane PREFLOPROLL 2026-12-04; owner 2026-12-03 "there must NEVER be
+   * random coin flips; every decision decided by math"). PLO4 / PLO5 cash (high only, one board, no bomb pot) and NLH
+   * cash, tables and Lightning, preflop only: the decision is asked in a frame whose strategy stream is seeded by the
+   * node (own cards + public state) and put back afterwards, and every class-A preflop draw takes its deterministic
+   * replacement (HorsePreflopDeterministic.ts: PRICED V38 call band, UNJITTERED strength, priced SIZE draws,
+   * UNPRICED share rule - deterministic, not a price - for the bluff / limp / trap / PLO 3-bet mix sites). Receipts
+   * preflop_deterministic_<kind>_<site>. Default OFF (read `=== true`): off, nothing here runs. */
+  preflopDecisionIsDeterministic?: boolean;
   /** The re-raised-pot pricing of 2026-11-18 (finding F-02 position by seat
    * order and the measured realization, #11287) in a fast-table cash hand:
    * with this on, omahaReraisedCallPricingOf prices a Lightning PLO4/PLO5
@@ -7368,6 +7386,15 @@ export function omahaVpipFloorByLimpIntent(
   };
 }
 
+/** preflopDecisionIsDeterministic: in the frame the VPIP-floor call is not drawn (UNPRICED: call iff q >= 0.5). */
+function vpipFloorCallRand(): () => number {
+  if (!preflopDeterministicFrame) return fastRandom;
+  return () => {
+    notePreflopDeterministic('VPF-calldown');
+    return 0.5 - 1e-9;
+  };
+}
+
 export function vpipFloorCallDown(
   decision: HorseDecision,
   player: { bet: number; stack: number },
@@ -7854,6 +7881,68 @@ export function vpipFloorLimpFoldsToARaiseStep(
  *  cleared only by the option's own frame in HorseLogic.decide (with the option off nothing reads it). */
 let vpipFloorLimpMadePending = false;
 let vpipFloorLimpFrameOpen = false;
+/** preflopDecisionIsDeterministic: the options of the open node-seeded preflop frame (null = no frame). Set and
+ *  cleared only by the option's own frame in HorseLogic.decide; read by the preflop draw sites. */
+let preflopDeterministicFrame: HorseDecideOpts | null = null;
+/** How many preflop sites the open frame's decision decided in place of a draw (the per-hand receipt reads it). */
+let preflopDeterministicDecided = 0;
+
+/** The receipt of a preflop site the option decided (literal keys: the ledger finds each by its noteFire call). */
+function notePreflopDeterministic(site: PreflopDeterministicNote): void {
+  const o = preflopDeterministicFrame;
+  if (!o) return;
+  preflopDeterministicDecided++;
+  if (!telemetryOn(o)) return;
+  switch (site) {
+    case 'V7-strength-jitter':
+      return noteFire('preflop_deterministic_unjittered_strength');
+    case 'V38-pf-call-band':
+      return noteFire('preflop_deterministic_priced_call_band');
+    case 'PLO-3bet-hash':
+      return noteFire('preflop_deterministic_unpriced_plo_three_bet_mix');
+    case 'PF-ctx-rand':
+      return noteFire('preflop_deterministic_unpriced_refused_draw');
+    case 'PF-limp-trap':
+      return noteFire('preflop_deterministic_unpriced_limp_trap');
+    case 'PF-bvb-limp':
+      return noteFire('preflop_deterministic_unpriced_bvb_limp');
+    case 'PF-limp-behind':
+      return noteFire('preflop_deterministic_unpriced_limp_behind');
+    case 'PF-slowplay-flat':
+      return noteFire('preflop_deterministic_unpriced_slowplay_flat');
+    case 'PF-3bet-bluff':
+      return noteFire('preflop_deterministic_unpriced_squeeze_bluff');
+    case 'PF-squeeze-bluff':
+      return noteFire('preflop_deterministic_unpriced_three_bet_bluff');
+    case 'PF-persona-unit':
+      return noteFire('preflop_deterministic_unpriced_persona_unit');
+    case 'PF-4bet-bluff':
+      return noteFire('preflop_deterministic_unpriced_four_bet_bluff');
+    case 'VPF-calldown':
+      return noteFire('preflop_deterministic_unpriced_vpip_floor_call');
+    case 'PF-open-size':
+    case 'NLH-open-size':
+      return noteFire('preflop_deterministic_size_open');
+    case 'PF-3bet-size':
+    case 'NLH-3bet-size':
+      return noteFire('preflop_deterministic_size_three_bet');
+    case 'PF-4bet-size':
+    case 'PF-4bet-bluff-size':
+      return noteFire('preflop_deterministic_size_four_bet');
+    case 'PLO-pf-raise-size':
+      return noteFire('preflop_deterministic_size_pot');
+    case 'tie':
+      return noteFire('preflop_deterministic_tie');
+  }
+}
+/** A size draw's priced value under the frame (the centre of its band), else the live stream. */
+function preflopSizeRand(site: PreflopDeterministicSite): () => number {
+  if (!preflopDeterministicFrame) return fastRandom;
+  return () => {
+    notePreflopDeterministic(site);
+    return 0.5;
+  };
+}
 
 /**
  * lightningVpipFloorLimpOnly: what a floored pool asks of this decision, or
@@ -11055,7 +11144,7 @@ export function holdemPremiumAggression(
               callers,
               openTo: gs.currentBet,
               bigBlind: gs.bigBlind,
-              rand: fastRandom,
+              rand: preflopSizeRand('NLH-3bet-size'),
             })
           : null;
       },
@@ -11152,7 +11241,7 @@ function holdemPremiumOpenRaiseTo(
     bigBlind: bb,
     limpers,
     sizingMultiplier: 1,
-    rand: fastRandom,
+    rand: preflopSizeRand('NLH-open-size'),
   });
 }
 
@@ -19467,6 +19556,41 @@ export class HorseLogic {
         vpipFloorLimpFrameOpen = false;
       }
     }
+    // NO PREFLOP COIN FLIPS (preflopDecisionIsDeterministic, default OFF; HorsePreflopDeterministic.ts). In scope, a
+    // preflop decision is asked once inside a frame whose strategy stream is seeded by the node (own cards + public
+    // state), so its Monte Carlo prices the same on every run, and every class-A preflop draw takes its deterministic
+    // replacement; the live stream is put back where it was. Off, out of scope or postflop: not entered.
+    if (
+      opts.preflopDecisionIsDeterministic === true &&
+      preflopDeterministicFrame === null &&
+      gameState.stage === 'preflop' &&
+      preflopDeterministicInScope(player, gameState)
+    ) {
+      const stream = saveFastRandom();
+      seedFastRandom(preflopNodeSeed(player, gameState));
+      preflopDeterministicFrame = opts;
+      preflopDeterministicDecided = 0;
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPTS (telemetry only): the option-off answer is a draw, so the receipt names the action
+        // the option decided in its place (before: none).
+        if (preflopDeterministicDecided > 0 && telemetryOn(opts))
+          noteDecisionRuleReceipt('preflop_deterministic_decided', null, decided);
+        return decided;
+      } finally {
+        preflopDeterministicFrame = null;
+        restoreFastRandom(stream);
+      }
+    }
     // THE EQUILIBRIUM ANCHOR (2026-11-26, lane prior-anchor; HorseEquilibriumAnchor.ts): with
     // the lifetime store on and omahaOpponentLifetimeHudDecides or omahaPreflopReadIsPricedFromLifetime on, every
     // HUD read of this decision shrinks toward the equilibrium anchor
@@ -20344,8 +20468,8 @@ export class HorseLogic {
         } else {
           const limpTargetCd = omahaVpipLimpTarget(gs, opts, isTournamentMode(gs));
           if (limpTargetCd !== undefined)
-            decision = vpipFloorCallDown(decision, player, gs, fastRandom, limpTargetCd);
-          else decision = vpipFloorCallDown(decision, player, gs, fastRandom);
+            decision = vpipFloorCallDown(decision, player, gs, vpipFloorCallRand(), limpTargetCd);
+          else decision = vpipFloorCallDown(decision, player, gs, vpipFloorCallRand());
         }
         if (
           tele &&
@@ -22662,7 +22786,12 @@ export class HorseLogic {
     else strength = 0.3;
     // V70 reuses the same draw for the open strength, so the RNG stream is
     // identical with the flag on and off.
-    const strengthJitter = fastRandom() * 0.06 - 0.03;
+    // preflopDecisionIsDeterministic: no jitter in the frame (UNJITTERED; the strength is the hand's own).
+    const pfDet =
+      opts.preflopDecisionIsDeterministic === true && preflopDeterministicFrame !== null;
+    const strengthJitter = pfDet
+      ? (notePreflopDeterministic('V7-strength-jitter'), 0)
+      : fastRandom() * 0.06 - 0.03;
     strength = clamp01(strength + strengthJitter);
 
     const history = (gs.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -23921,7 +24050,17 @@ export class HorseLogic {
             if (jamRisk58 > 0 && eq38 >= jamRequired58) return { action: 'all_in', thinkTime: 0 };
             return { action: 'fold', thinkTime: 0 };
           }
-          const callIt = Math.abs(gap38) <= 0.015 ? fastRandom() < 0.5 + gap38 / 0.03 : gap38 > 0;
+          // preflopDecisionIsDeterministic: PRICED, no coin inside the 1.5-point band: call iff the price is met
+          // (exact tie gap 0: the measured branch, call).
+          const callIt = pfDet
+            ? (Math.abs(gap38) <= 0.015 && notePreflopDeterministic('V38-pf-call-band'),
+              gap38 > 0 ||
+                (gap38 === 0 &&
+                  (notePreflopDeterministic('tie'),
+                  PREFLOP_DETERMINISTIC_MEASURED_TIE['V38-pf-call-band'] === true)))
+            : Math.abs(gap38) <= 0.015
+              ? fastRandom() < 0.5 + gap38 / 0.03
+              : gap38 > 0;
           if (callIt) {
             // Clearly ahead of the price with chips behind and others still
             // to act: put them in, so nobody gets a cheap look (gated on V86
@@ -25970,6 +26109,15 @@ export class HorseLogic {
                   ).plo3BetMix,
                 }
               : {}),
+            ...(pfDet && omahaElite
+              ? {
+                  plo3BetQuantile: preflopEliteClassQuantile(
+                    player.cards.length,
+                    omahaElite.cls,
+                    omahaElitePreflopStrength(player.cards, vi.isHiLo)
+                  ),
+                }
+              : {}),
             plo3BetRoll: v86Hash01(
               `${player.user_id}:${Math.round((gs.pot / Math.max(1e-6, bb)) * 100)}:${player.cards.map((c) => `${c.rank}${c.suit[0]}`).join('')}`,
               8601
@@ -26002,7 +26150,8 @@ export class HorseLogic {
         }
         return { locked: sr.locked, urgent: sr.urgent, coversAll: sr.coversAll };
       })(),
-      rand: fastRandom,
+      rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
+      ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
     };
     // v53PloTourneyIcm receipt: the same context without the ICM shifts, on
     // the same RNG position, says whether the flag changed the preflop choice.
@@ -36966,6 +37115,11 @@ export class HorseLogic {
     const currentBet = isFinite(gs.currentBet) ? Math.max(0, gs.currentBet) : 0;
     const toCall = Math.max(0, currentBet - (isFinite(player.bet) ? player.bet : 0));
     const potTo = potLimitRaiseTo(gs.pot, currentBet, toCall);
+    // preflopDecisionIsDeterministic: the pot (the code's own price for a pot-limit raise; see ploRaiseTo).
+    if (preflopDeterministicFrame !== null) {
+      notePreflopDeterministic('PLO-pf-raise-size');
+      return potTo;
+    }
     return ploRaiseTo(params.sizingMultiplier, potTo, fastRandom, floorTo);
   }
 

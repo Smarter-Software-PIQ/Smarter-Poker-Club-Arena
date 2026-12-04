@@ -69,6 +69,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // PLO-OWNER lead-14 lane PREFLOPROLL 2026-12-04: the preflop draws decided in place (before: none; the off answer is a draw)
+  preflop_deterministic_decided: 'preflopDecisionIsDeterministic',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -102,6 +104,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'preflopDecisionIsDeterministic',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
