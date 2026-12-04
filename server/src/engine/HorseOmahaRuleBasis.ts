@@ -290,7 +290,6 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaHiddenBetsArePricedAsGiveUps: FACING_BET_EV,
   omahaRiverBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaRiverBetPriorReadsHisFrequency: FACING_BET_EV,
-  opponentWagerFrequencyPricesTheCall: FACING_BET_EV,
   omahaRiverCheckedTurnBetReadsHisLineFrequency: FACING_BET_EV,
   omahaFlopPressureCapIsPriced: FACING_BET_EV,
   omahaBareOverpairContinuationIsPeoplePriced: FACING_BET_EV,
