@@ -28959,6 +28959,7 @@ export class HorseLogic {
         if (tele15) {
           noteFire(`holdem_flop_first_bet_${site}_check`);
           noteDecisionRuleReceipt('holdem_flop_first_bet_priced_check', null, check);
+          noteFire('holdem_flop_first_bet_priced_check');
         }
         return check;
       }
@@ -28976,6 +28977,7 @@ export class HorseLogic {
       if (tele15) {
         noteFire(`holdem_flop_first_bet_${site}_bet`);
         noteDecisionRuleReceipt('holdem_flop_first_bet_priced_bet', null, bet);
+        noteFire('holdem_flop_first_bet_priced_bet');
       }
       return bet;
     };
