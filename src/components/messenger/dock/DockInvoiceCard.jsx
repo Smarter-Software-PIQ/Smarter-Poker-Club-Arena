@@ -239,7 +239,11 @@ export default function DockInvoiceCard({
     <div className="dock-invoice" data-invoice-state="ready">
       <div className="dock-invoice-top">
         <div className="dock-invoice-eyebrow">Invoice{row.number ? ` · ${row.number}` : ''}</div>
-        <span className={`dock-invoice-pill dock-invoice-pill-${status.tone}`}>{status.label}</span>
+        {status.label !== personalBalance && (
+          <span className={`dock-invoice-pill dock-invoice-pill-${status.tone}`}>
+            {status.label}
+          </span>
+        )}
       </div>
       {row.title && <div className="dock-invoice-title">{row.title}</div>}
       <div className="dock-invoice-headline">{headline(row)}</div>

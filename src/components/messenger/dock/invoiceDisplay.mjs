@@ -233,9 +233,8 @@ export function awaitingPayee(row) {
 export function headline(row) {
   const payer = row?.payer_name || 'Payer';
   const payee = row?.payee_name || 'Payee';
-  return row?.calculation && row.status === 'paid'
-    ? `${payer} Paid ${payee}`
-    : `${payer} Owes ${payee}`;
+  if (row?.nothing_owed) return `${payer} · ${payee}`;
+  return row?.status === 'paid' ? `${payer} Paid ${payee}` : `${payer} Owes ${payee}`;
 }
 
 /** Latest receipt line, for a paid invoice. */

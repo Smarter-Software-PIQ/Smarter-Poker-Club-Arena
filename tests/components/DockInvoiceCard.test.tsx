@@ -91,6 +91,18 @@ function receivablesService(initial: ReturnType<typeof makeRow>) {
 const identity = { current: ACTOR };
 
 describe('DockInvoiceCard', () => {
+  it('shows one zero-at-issue result and keeps both parties visible', async () => {
+    const { request } = receivablesService(
+      makeRow({ owed: 0, remaining: 0, nothing_owed: true, can_mark_paid: false })
+    );
+    render(
+      <DockInvoiceCard meta={META} services={{ request }} actorId={ACTOR} identity={identity} />
+    );
+    expect(await screen.findByText('Nothing Owed')).toBeVisible();
+    expect(screen.getByText('Kings Club · Midway Union')).toBeVisible();
+    expect(screen.queryByText('Kings Club Owes Midway Union')).toBeNull();
+  });
+
   it('shows the payer their balance and links a question to the original conversation', async () => {
     const invoiceId = '77777777-7777-4777-8777-777777777777';
     const { request } = receivablesService(
