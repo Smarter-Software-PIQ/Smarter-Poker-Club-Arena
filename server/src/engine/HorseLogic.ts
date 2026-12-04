@@ -28910,6 +28910,21 @@ export class HorseLogic {
       }
     };
 
+    // ═══ V23 RAISE-RESPONSE PLAN (2026-08-28) ═══ every postflop bet decides
+    // NOW what a raise back means. betSize/raiseTo record it; the facing-bet
+    // path below consults it when raisedAfterAggr — so the bet and the
+    // response to the raise are one decision, not two dice rolls. The
+    // bet_fold_line/big_fold_river reviews are exactly this incoherence.
+    const useV23Plan = (opts.v23Plan ?? true) !== false && opts.mind !== false;
+    const nutCommit86 = useV86Postflop && (vi.isOmaha ? nutClass15 : cat >= 6 && !dominated21);
+    pendingRaisePlan = !useV23Plan
+      ? null
+      : equity >= 0.62 || cat >= 5 || nutCommit86
+        ? 'commit'
+        : equity >= 0.33
+          ? 'callOnce'
+          : 'foldToRaise';
+
     // holdemFlopFirstBetIsPriced (PLO-OWNER lead-14 NLHFLOP 2026-12-03, default off; HorseHoldemFlopFirstBet.ts): at
     // the first flop coin-flip site an in-scope node reaches, before any of its draws, the price answers and the answer
     // is FINAL for the brain (a later branch can never turn the priced check into its own bet). `plans`: the replaced
@@ -28981,21 +28996,6 @@ export class HorseLogic {
       }
       return bet;
     };
-
-    // ═══ V23 RAISE-RESPONSE PLAN (2026-08-28) ═══ every postflop bet decides
-    // NOW what a raise back means. betSize/raiseTo record it; the facing-bet
-    // path below consults it when raisedAfterAggr — so the bet and the
-    // response to the raise are one decision, not two dice rolls. The
-    // bet_fold_line/big_fold_river reviews are exactly this incoherence.
-    const useV23Plan = (opts.v23Plan ?? true) !== false && opts.mind !== false;
-    const nutCommit86 = useV86Postflop && (vi.isOmaha ? nutClass15 : cat >= 6 && !dominated21);
-    pendingRaisePlan = !useV23Plan
-      ? null
-      : equity >= 0.62 || cat >= 5 || nutCommit86
-        ? 'commit'
-        : equity >= 0.33
-          ? 'callOnce'
-          : 'foldToRaise';
 
     const cardRemoval86 = useV86Postflop ? scoreCardRemoval(player.cards, board, vi) : null;
     if (tele15 && cardRemoval86) noteFire('upgrade02_card_removal_scored');
