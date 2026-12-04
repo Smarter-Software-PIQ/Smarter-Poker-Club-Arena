@@ -19,6 +19,7 @@ import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { DailyRewardsNav } from '../components/daily-bonus/DailyRewardsNav';
 import DailyBonusSheet from '../components/daily-bonus/DailyBonusSheet';
+import giftEmblem from '../components/lobby/console-art/glyph-gift.webp';
 import '../components/ops/ArenaOps.css';
 import './DailyBonusPage.css';
 import { usePageTitle } from '../hooks/usePageTitle';
@@ -30,6 +31,7 @@ export default function DailyBonusPage() {
     <StandardContentLayout className="daily-bonus-page arena-workspace">
       <ArenaWorkspaceHeader
         area="finance"
+        emblem={<img className="daily-bonus-page__emblem" src={giftEmblem} alt="" />}
         title="Daily Bonus"
         summary="Show Up Every Day For Progressively Bigger Rewards. Every Day Brings A Fresh Prize With No Back-To-Back Repeats, Scaling Multipliers, Milestone Chests, And A 100 Diamond Bonus Spin Every Tenth Day."
       />

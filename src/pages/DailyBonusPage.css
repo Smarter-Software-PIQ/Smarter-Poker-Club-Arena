@@ -332,3 +332,10 @@
     row-gap: 4px;
   }
 }
+
+.daily-bonus-page.arena-workspace .daily-bonus-page__emblem {
+  position: relative;
+  width: 62%;
+  height: 62%;
+  object-fit: contain;
+}

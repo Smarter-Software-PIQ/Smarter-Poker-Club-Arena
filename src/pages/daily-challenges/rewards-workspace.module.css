@@ -25,8 +25,7 @@
     .emptyState,
     .syncNotice,
     .loadingBoard
-  ),
-.celebrateOverlay .celebrateCard {
+  ) {
   border: 8px solid transparent;
   border-image: url('../../components/lobby/console-art/chrome-row.webp') 13 / 8px stretch;
   background: linear-gradient(145deg, #12263d, #06111e 72%);
@@ -48,7 +47,6 @@
     .loadingBoard
   )
   > .bevelFrame,
-.celebrateCard > .bevelFrame,
 .page .hero::before,
 .page .hero::after,
 .page .cardOrnament {
@@ -70,6 +68,7 @@
 }
 
 /* Mission cards retain their measured full-perimeter rail around the ledger. */
+.celebrateOverlay .celebrateCard,
 .page .challengeCard {
   background: linear-gradient(145deg, #10243b, #06111e 72%);
 }
