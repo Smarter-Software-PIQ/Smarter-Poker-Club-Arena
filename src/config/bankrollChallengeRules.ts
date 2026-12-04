@@ -111,6 +111,17 @@ export const BANKROLL_CHALLENGE_ENDED_REASON: Record<string, string> = {
   busted: 'Your 25 Starting Chips Are Gone',
 };
 
+/**
+ * The short status a held signup shows in its row on the owner board, so it
+ * never wraps on a phone. The full reason is printed on the reason line inside
+ * the same plate; KINGFISH_SIGNUP_BONUS_STATE keeps the long label.
+ */
+export const SIGNUP_BONUS_HELD_SIGNAL: Record<string, string> = {
+  existing_player: 'Held',
+  review_denied: 'Denied',
+  approved_by_owner: 'Approved',
+};
+
 /** Why the signup bonus holds a new account as an existing player (owner board). */
 export const SIGNUP_BONUS_EXISTING_REASON: Record<string, string> = {
   older_account_on_this_device: 'Same Device As An Older Account',

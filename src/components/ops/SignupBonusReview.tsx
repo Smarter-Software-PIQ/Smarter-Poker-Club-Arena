@@ -7,6 +7,7 @@ import {
   SIGNUP_BONUS_EXISTING_REASON,
   SIGNUP_BONUS_REVIEW_ANSWER,
 } from '../../config/bankrollChallengeRules';
+// The reason line, keys, confirm strip and answer are styled by the page sheet.
 
 /**
  * OWNER REVIEW OF A HELD SIGNUP (Dan, 2026-12-03 16:23).
@@ -41,18 +42,37 @@ interface ReviewAnswer {
 
 const HELD = new Set(['existing_player', 'review_denied', 'approved_by_owner']);
 
-function answerLine(decision: Decision, answer: ReviewAnswer | null): string {
+/** live: approved (paid or paying); danger: denied; attention: approved but the
+    payment could not go through yet; neutral: the review itself was refused. */
+type AnswerTone = 'live' | 'danger' | 'attention' | 'neutral';
+interface Answer {
+  text: string;
+  tone: AnswerTone;
+}
+
+const APPROVED_WITH_A_PROBLEM = new Set([
+  'signup_promo_identity_used',
+  'disburse_refused',
+  'door_failed',
+]);
+
+function answerLine(decision: Decision, answer: ReviewAnswer | null): Answer {
   if (!answer || answer.success !== true) {
-    return (
-      SIGNUP_BONUS_REVIEW_ANSWER[answer?.status ?? ''] ??
-      'The Review Could Not Be Saved. Try Again.'
-    );
+    return {
+      text:
+        SIGNUP_BONUS_REVIEW_ANSWER[answer?.status ?? ''] ??
+        'The Review Could Not Be Saved. Try Again.',
+      tone: 'neutral',
+    };
   }
-  if (decision === 'denied') return 'Denied. No Chips Will Be Paid.';
-  return (
-    SIGNUP_BONUS_REVIEW_ANSWER[answer.door?.status ?? ''] ??
-    'Approved. The 25 Chips Pay When The Player Next Opens Club Arena.'
-  );
+  if (decision === 'denied') return { text: 'Denied. No Chips Will Be Paid.', tone: 'danger' };
+  const door = answer.door?.status ?? '';
+  return {
+    text:
+      SIGNUP_BONUS_REVIEW_ANSWER[door] ??
+      'Approved. The 25 Chips Pay When The Player Next Opens Club Arena.',
+    tone: APPROVED_WITH_A_PROBLEM.has(door) ? 'attention' : 'live',
+  };
 }
 
 export default function SignupBonusReview({
@@ -65,7 +85,7 @@ export default function SignupBonusReview({
   onDone: () => void;
 }) {
   const [step, setStep] = useState<Step>({ state: 'idle' });
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<Answer | null>(null);
 
   const held = HELD.has(row.bonus);
   const reason = row.existing_reason ? SIGNUP_BONUS_EXISTING_REASON[row.existing_reason] : null;
@@ -139,7 +159,11 @@ export default function SignupBonusReview({
       )}
 
       {step.state === 'confirm' && (
-        <div role="group" aria-label="Confirm Review">
+        <div
+          className="bankroll-challenge-page__confirm-strip"
+          role="group"
+          aria-label="Confirm Review"
+        >
           <p className="bankroll-challenge-page__confirm">
             {step.decision === 'approved'
               ? `Approve ${name} And Pay 25 Chips From The Union Promo Wallet?`
@@ -165,8 +189,8 @@ export default function SignupBonusReview({
       )}
 
       {result && (
-        <p className="bankroll-challenge-page__note" role="status">
-          {result}
+        <p className="bankroll-challenge-page__answer" data-tone={result.tone} role="status">
+          {result.text}
         </p>
       )}
     </div>

@@ -11,6 +11,7 @@ import {
   BANKROLL_CHALLENGE_RULES,
   KINGFISH_SIGNUP_BONUS_RULES,
   KINGFISH_SIGNUP_BONUS_STATE,
+  SIGNUP_BONUS_HELD_SIGNAL,
 } from '../config/bankrollChallengeRules';
 import './BankrollChallengePage.css';
 
@@ -348,7 +349,14 @@ export default function BankrollChallengePage() {
                     signal={
                       row.bonus === 'paid' && row.bonus_amount != null
                         ? `Paid ${exactChips(row.bonus_amount)}`
-                        : (KINGFISH_SIGNUP_BONUS_STATE[row.bonus] ?? 'Waiting')
+                        : (SIGNUP_BONUS_HELD_SIGNAL[row.bonus] ??
+                          KINGFISH_SIGNUP_BONUS_STATE[row.bonus] ??
+                          'Waiting')
+                    }
+                    signalLabel={
+                      SIGNUP_BONUS_HELD_SIGNAL[row.bonus]
+                        ? KINGFISH_SIGNUP_BONUS_STATE[row.bonus]
+                        : undefined
                     }
                     signalTone={
                       row.bonus === 'paid'
