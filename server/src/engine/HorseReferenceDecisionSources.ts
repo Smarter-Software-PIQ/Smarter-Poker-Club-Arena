@@ -207,6 +207,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the people-only heads-up flop/turn fold table behind HorseOmahaV38PeopleFold.ts (answers by people only, public actions only; scripts/ops/omaha-v38-people-fold-fit.mjs)',
     'src/engine/HorseOwnRecordLongWindow.ts':
       "the default-off own-record long window frame (PLO-OWNER lead-12 lane INFRA 2026-12-01, omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow): settings parse, the frame that makes the per-opponent bet records' reads add their long layer, the receipts' read counters and the durable row codec; inert with both options off or no layer loaded; no I/O, no random stream",
+    'src/engine/HorsePreflopDeterministic.ts':
+      'the default-off preflop draw replacements (PLO-OWNER lead-14 lane PREFLOPROLL 2026-12-04, preflopDecisionIsDeterministic): in PLO4/PLO5/NLH cash preflop, the node seed of the stream frame, the share rule (deterministic, not a price), the elite-class quantile, the tie rule and the refusing sentinel; inert with the option off; no I/O',
+    'src/engine/HorsePreflopEliteClassQuantiles.data.ts':
+      'the generated strength quantiles of each Omaha elite class behind preflopDecisionIsDeterministic (server/scripts/preflop-elite-class-quantiles.ts, uniformly dealt hands, fixed generator; no person data)',
     'src/engine/HorseOmahaBluffRollIsPriced.ts':
       'the default-off bluff-roll yield (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced): in PLO4/PLO5 cash with nothing to call, an unpriced bluff roll does not roll and the priced decision (the V38 EV engine on the heads-up flop and turn, the priced river bluff rules on the river) decides',
     'src/engine/HorseOmahaMultiwayRiverBluff.ts':

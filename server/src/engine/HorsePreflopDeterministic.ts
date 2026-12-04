@@ -32,7 +32,7 @@
  * Off (every production decision today): nothing here is read.
  */
 import { PREFLOP_ELITE_CLASS_STRENGTH_QUANTILES } from './HorsePreflopEliteClassQuantiles.data.js';
-import { optionShadowStageGameOf } from './HorseOptionShadowStage.js';
+import { omahaOptionGameOf } from './HorseOmahaOptionGameScope.js';
 
 export type PreflopDeterministicKind = 'priced' | 'unjittered' | 'size' | 'unpriced';
 
@@ -92,10 +92,45 @@ export const PREFLOP_DETERMINISTIC_MEASURED_TIE: Readonly<
   'PF-3bet-bluff': false,
 });
 
-/** The option's games: PLO4 / PLO5 cash (table, Lightning) and NLH cash (table, Lightning). */
+/**
+ * The option's games: PLO4 / PLO5 cash (table, Lightning) exactly as omahaOptionGameOf reads them, and NLH cash (table,
+ * Lightning) read the way the option shadow stage reads a hold'em game (optionShadowStageHoldemGameOf: no-limit
+ * hold'em, two hole cards, one board, no bomb pot, not a tournament).
+ */
 export function preflopDeterministicInScope(player: unknown, gameState: unknown): boolean {
-  const g = optionShadowStageGameOf(player, gameState);
-  return g === 4 || g === 5 || g === 'nlh_cash' || g === 'nlh_lightning';
+  try {
+    const g = omahaOptionGameOf(
+      player as Parameters<typeof omahaOptionGameOf>[0],
+      gameState as Parameters<typeof omahaOptionGameOf>[1]
+    );
+    if (g === 4 || g === 5) return true;
+  } catch {
+    // not an Omaha cash decision: read it as hold'em below
+  }
+  try {
+    const gs = gameState as {
+      gameVariant?: string;
+      boardCount?: number;
+      communityCards2?: unknown[];
+      communityCards3?: unknown[];
+      bombPot?: boolean;
+      gameMode?: string;
+      tournament?: unknown;
+      bigBlind?: number;
+    } | null;
+    if (!gs || String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return false;
+    const cards = (player as { cards?: unknown } | null)?.cards;
+    if (!Array.isArray(cards) || cards.length !== 2) return false;
+    if ((gs.boardCount ?? 1) !== 1 || gs.communityCards2?.length || gs.communityCards3?.length)
+      return false;
+    if (gs.bombPot === true) return false;
+    const tournament = gs.gameMode
+      ? gs.gameMode === 'tournament'
+      : gs.tournament != null || Number(gs.bigBlind ?? 0) >= 10;
+    return !tournament;
+  } catch {
+    return false;
+  }
 }
 
 function mix32(h: number, v: number): number {
