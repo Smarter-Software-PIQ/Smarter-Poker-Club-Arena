@@ -1,7 +1,7 @@
 -- Incident 937401d7: the off-host monitor recorded a TLS handshake timeout
 -- while the engine kept updating leases. Source observations must survive
 -- recovery without implying a kill, a host failure or a player outage.
--- @live-proof: (SELECT strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'same_process_reachable') > 0 AND strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'failure_samples') > 0 AND strpos(pg_get_functiondef('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure), 'ENGINE HEALTH ENDPOINT RECOVERED') > 0 AND public.fn_ca_engine_exit_cause('probe-no-such-instance', NULL)->>'kind' = 'unknown' AND NOT has_function_privilege('anon','public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)','EXECUTE'))
+-- @live-proof: (SELECT strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'same_process_reachable') > 0 AND strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'failure_samples') > 0 AND strpos(pg_get_functiondef('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure), 'ENGINE HEALTH ENDPOINT RECOVERED') > 0 AND (SELECT 'http.timeout_msec=5000' = ANY(proconfig) AND strpos(prosrc,'CURLOPT_CONNECTTIMEOUT') > 0 FROM pg_proc WHERE oid='public.fn_ca_engine_crash_watch_tick()'::regprocedure) AND public.fn_ca_engine_exit_cause('probe-no-such-instance', NULL)->>'kind' = 'unknown' AND NOT EXISTS (SELECT 1 FROM (VALUES ('public.fn_ca_engine_exit_cause(text,jsonb)'::regprocedure,true),('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure,false),('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure,true),('public.fn_ca_engine_crash_watch_tick()'::regprocedure,true)) AS f(id,service_allowed) WHERE has_function_privilege('anon',id,'EXECUTE') OR has_function_privilege('authenticated',id,'EXECUTE') OR has_function_privilege('service_role',id,'EXECUTE') IS DISTINCT FROM service_allowed))
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -145,12 +145,13 @@ BEGIN
     v_lines := array_append(v_lines, 'Probe at detection: ' || coalesce(
       nullif(v_outage_probe->>'error', ''), 'HTTP ' || (v_outage_probe->>'http_status'), 'no health response') || '.');
     IF jsonb_typeof(v_outage_probe->'failure_samples') = 'array' THEN
-      SELECT string_agg(format('#%s %s %s', sample->>'attempt',
+      SELECT string_agg(format('#%s %s %s%s', sample->>'attempt',
                    to_char((sample->>'at')::timestamptz AT TIME ZONE 'America/Chicago', 'HH24:MI:SS'),
                    CASE WHEN sample ? 'http_status' AND sample ? 'error'
                               AND sample->>'error' <> 'HTTP ' || (sample->>'http_status')
                         THEN 'HTTP ' || (sample->>'http_status') || ', ' || (sample->>'error')
-                        ELSE coalesce(sample->>'error','HTTP ' || (sample->>'http_status'),'no response') END),
+                        ELSE coalesce(sample->>'error','HTTP ' || (sample->>'http_status'),'no response') END,
+                   CASE WHEN sample ? 'elapsed_ms' THEN format(' (%s ms)', sample->>'elapsed_ms') ELSE '' END),
                    ' | ' ORDER BY ord)
         INTO v_samples_text FROM jsonb_array_elements(v_outage_probe->'failure_samples') WITH ORDINALITY AS xs(sample, ord);
       IF v_samples_text IS NOT NULL THEN
@@ -245,6 +246,11 @@ DECLARE
   v_down_s numeric;
   v_samples jsonb := '[]'::jsonb;
   v_recovery_evidence jsonb := '{}'::jsonb;
+  -- Legacy and manual readings can omit timing. Keep observed times as
+  -- nonnegative integer milliseconds even if the wall clock is adjusted.
+  v_timing jsonb := CASE WHEN jsonb_typeof(p_probe->'elapsed_ms') = 'number'
+    THEN jsonb_build_object('elapsed_ms', greatest(0, least(2147483647, trunc((p_probe->>'elapsed_ms')::numeric)))::integer)
+    ELSE '{}'::jsonb END;
 BEGIN
   IF p_key NOT IN ('live', 'drill') THEN
     RAISE EXCEPTION 'unknown watch key %', p_key;
@@ -375,7 +381,7 @@ BEGIN
            release = v_snapshot->>'release', uptime_s = round(v_uptime), snapshot = v_snapshot,
            down_since = NULL, down_failures = 0, down_http_status = NULL, down_error = NULL,
            down_event_id = NULL, down_alert_id = NULL, pending_resolves = st.pending_resolves,
-           ticks = ticks + 1, last_result = v_result || jsonb_build_object('ok', true, 'at', p_now)
+           ticks = ticks + 1, last_result = v_result || v_timing || jsonb_build_object('ok', true, 'at', p_now)
      WHERE watch_key = p_key;
     RETURN v_result || jsonb_build_object('ok', true);
   END IF;
@@ -386,7 +392,7 @@ BEGIN
   -- Keep the first two and latest two available completions, including
   -- after paging. The full count and attempt numbers make omissions clear.
   IF jsonb_array_length(v_samples) >= 4 THEN v_samples := v_samples - 2; END IF;
-  v_samples := v_samples || jsonb_build_array(jsonb_strip_nulls(jsonb_build_object(
+  v_samples := v_samples || jsonb_build_array(v_timing || jsonb_strip_nulls(jsonb_build_object(
     'attempt', st.down_failures, 'at', p_now, 'http_status', v_status,
     'error', nullif(regexp_replace(left(p_probe->>'error',80),'[[:cntrl:]]+',' ','g'),''))));
 
@@ -436,12 +442,95 @@ BEGIN
          down_http_status = v_status, down_error = left(p_probe->>'error', 300),
          down_event_id = st.down_event_id, down_alert_id = st.down_alert_id,
          pending_resolves = st.pending_resolves, ticks = ticks + 1,
-         last_result = v_result || jsonb_build_object('ok', false, 'at', p_now, 'http_status', v_status,
+         last_result = v_result || v_timing || jsonb_build_object('ok', false, 'at', p_now, 'http_status', v_status,
                                                       'failure_samples', v_samples)
    WHERE watch_key = p_key;
   RETURN v_result || jsonb_build_object('ok', false, 'failures', st.down_failures);
 END
 $function$;
+
+-- The connection, including TLS, may use any part of the original five-second
+-- total. pgsql-http 1.6 otherwise gives connection setup only one second.
+-- @probe-exempt: public.fn_ca_engine_crash_watch_tick the tick makes an external request and may emit a live alert; the scheduled tick supplies post-install evidence.
+CREATE OR REPLACE FUNCTION public.fn_ca_engine_crash_watch_tick()
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO 'pg_catalog', 'public'
+SET statement_timeout TO '12s'
+SET http.timeout_msec TO '5000'
+AS $function$
+DECLARE
+  v_status integer;
+  v_body text;
+  v_health jsonb;
+  v_error text;
+  v_started timestamptz;
+  v_elapsed_ms numeric;
+  v_connect_option text;
+  v_previous_connect text;
+  v_empty boolean := false;
+BEGIN
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('ca-engine-crash-watch-tick', 0)) THEN
+    RETURN jsonb_build_object('skipped', 'busy');
+  END IF;
+
+  -- This extension keeps curlopts in backend memory, outside SQL transactions.
+  -- Its millisecond alias, when set, takes precedence over the seconds alias.
+  SELECT curlopt, value INTO v_connect_option, v_previous_connect
+    FROM extensions.http_list_curlopt()
+   WHERE curlopt IN ('CURLOPT_CONNECTTIMEOUT', 'CURLOPT_CONNECTTIMEOUT_MS')
+   ORDER BY (curlopt = 'CURLOPT_CONNECTTIMEOUT_MS') DESC LIMIT 1;
+  IF NOT FOUND THEN
+    v_connect_option := 'CURLOPT_CONNECTTIMEOUT';
+    v_previous_connect := '1'; -- the extension default
+    -- Reset the sole option only on an initially empty handle. On shared
+    -- handles restore the effective default without touching other settings.
+    v_empty := NOT EXISTS (SELECT 1 FROM extensions.http_list_curlopt());
+  END IF;
+
+  BEGIN
+    PERFORM extensions.http_set_curlopt(v_connect_option,
+      CASE v_connect_option WHEN 'CURLOPT_CONNECTTIMEOUT_MS' THEN '5000' ELSE '5' END);
+    v_started := clock_timestamp();
+    SELECT h.status, h.content INTO v_status, v_body
+      FROM extensions.http((
+        'GET', 'https://engine.smarter.poker/health',
+        ARRAY[extensions.http_header('User-Agent', 'club-arena-engine-crash-watch')],
+        NULL, NULL)::extensions.http_request) h;
+  EXCEPTION
+    WHEN query_canceled OR assert_failure THEN
+      PERFORM CASE WHEN v_empty THEN extensions.http_reset_curlopt()
+                   ELSE extensions.http_set_curlopt(v_connect_option, v_previous_connect) END;
+      RAISE;
+    WHEN OTHERS THEN
+      v_status := NULL;
+      v_error := left(SQLERRM, 300);
+  END;
+  v_elapsed_ms := trunc(extract(epoch FROM clock_timestamp() - v_started) * 1000);
+  PERFORM CASE WHEN v_empty THEN extensions.http_reset_curlopt()
+               ELSE extensions.http_set_curlopt(v_connect_option, v_previous_connect) END;
+
+  IF v_status = 200 THEN
+    BEGIN
+      v_health := v_body::jsonb;
+    EXCEPTION WHEN OTHERS THEN
+      v_error := 'the body was not JSON';
+    END;
+  END IF;
+  RETURN public.fn_ca_engine_crash_watch_step('live', jsonb_build_object(
+    'health', v_health, 'http_status', v_status, 'error', v_error, 'elapsed_ms', v_elapsed_ms));
+END
+$function$;
+
+-- Preserve the installed service-only entry points and owner-only renderer.
+REVOKE ALL ON FUNCTION public.fn_ca_engine_exit_cause(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION smarter_private.ca_engine_crash_render_event(bigint, uuid, text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_step(text, jsonb, timestamptz) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_engine_exit_cause(text, jsonb) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_engine_crash_watch_step(text, jsonb, timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_engine_crash_watch_tick() TO service_role;
 
 -- No alert is emitted or sent by these probes. The synthetic open event has no
 -- inbox ID. All drill rows and state changes roll back in the subtransaction.
@@ -511,11 +600,11 @@ BEGIN
     uptime_s=500, down_since=NULL, down_failures=0, down_event_id=NULL, down_alert_id=NULL,
     pending_resolves='[]', last_result='{}' WHERE watch_key='drill';
   PERFORM public.fn_ca_engine_crash_watch_step('drill','{"http_status":502}',v_t + interval '10 seconds');
-  PERFORM public.fn_ca_engine_crash_watch_step('drill','{"error":"connection reset"}',v_t + interval '20 seconds');
+  PERFORM public.fn_ca_engine_crash_watch_step('drill','{"error":"connection reset","elapsed_ms":1372}',v_t + interval '20 seconds');
   PERFORM public.fn_ca_engine_crash_watch_step('drill','{"error":"SSL connection timeout"}',v_t + interval '30 seconds');
   SELECT last_result->'failure_samples' INTO v_samples FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key='drill';
   IF jsonb_array_length(v_samples) IS DISTINCT FROM 3 OR v_samples#>>'{0,http_status}' IS DISTINCT FROM '502'
-     OR v_samples#>>'{1,error}' IS DISTINCT FROM 'connection reset' OR v_samples#>>'{2,error}' IS DISTINCT FROM 'SSL connection timeout' THEN
+     OR v_samples#>>'{1,elapsed_ms}' IS DISTINCT FROM '1372' OR v_samples#>>'{1,error}' IS DISTINCT FROM 'connection reset' OR v_samples#>>'{2,error}' IS DISTINCT FROM 'SSL connection timeout' THEN
     RAISE EXCEPTION 'mixed failures were overwritten';
   END IF;
   INSERT INTO smarter_private.ca_engine_crash_events(watch_key,kind,stopped_at,cause,probe)
@@ -525,13 +614,16 @@ BEGIN
   FOR i IN 4..8 LOOP
     PERFORM public.fn_ca_engine_crash_watch_step('drill','{"http_status":503}',v_t + i*interval '10 seconds');
   END LOOP;
-  PERFORM public.fn_ca_engine_crash_watch_step('drill','{"health":{"uptime":600,"instanceId":"probe-mixed"},"http_status":200}',v_t + interval '100 seconds');
+  PERFORM public.fn_ca_engine_crash_watch_step('drill','{"health":{"uptime":600,"instanceId":"probe-mixed"},"http_status":200,"elapsed_ms":21}',v_t + interval '100 seconds');
+  IF (SELECT last_result->>'elapsed_ms' FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key='drill') IS DISTINCT FROM '21' THEN
+    RAISE EXCEPTION 'successful probe timing was lost';
+  END IF;
   SELECT probe INTO v_probe FROM smarter_private.ca_engine_crash_events WHERE id=v_event;
   v_text := smarter_private.ca_engine_crash_render_event(v_event);
   IF jsonb_array_length(v_probe->'failure_samples') IS DISTINCT FROM 4 OR v_probe#>>'{failure_samples,0,attempt}' IS DISTINCT FROM '1'
      OR v_probe#>>'{failure_samples,1,attempt}' IS DISTINCT FROM '2' OR v_probe#>>'{failure_samples,2,attempt}' IS DISTINCT FROM '7'
      OR v_probe#>>'{failure_samples,3,attempt}' IS DISTINCT FROM '8' OR strpos(v_text,'8 failed probes')=0
-     OR strpos(v_text,'connection reset')=0 OR strpos(v_text,'SSL connection timeout')=0 OR strpos(v_text,'HTTP 502')=0 THEN
+     OR strpos(v_text,'connection reset (1372 ms)')=0 OR strpos(v_text,'SSL connection timeout')=0 OR strpos(v_text,'HTTP 502')=0 THEN
     RAISE EXCEPTION 'the recovered event lost the bounded failure sequence';
   END IF;
   INSERT INTO smarter_private.ca_engine_crash_events(watch_key,kind,stopped_at,back_at,cause,probe)
