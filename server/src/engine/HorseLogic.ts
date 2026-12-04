@@ -21426,8 +21426,14 @@ export class HorseLogic {
     // owner rule has decided bet or check (never turns a check into a bet).
     // omahaValueSizeIsUnreadable (default off): last, how much of the full pot a nut-class
     // wager is (HorseOmahaValueSizeBand.ts); one owner of that cell, after every rule above.
-    const publicSized = (d: HorseDecision): HorseDecision =>
-      omahaValueSizeIsUnreadableRule(
+    // holdemTournamentFirstBetIsPricedOnPeople (default OFF, lead-14 MTTBET v2): the LAST owner of a heads-up NLH
+    // tournament flop or turn check with nothing to call. Both of this node's answers pass through here after every
+    // owner rule (the premium hold'em aggression included), so no later rule can bet a priced check at its own size
+    // and a check the price keeps is final (the rules after this point are Omaha-only, river-only, preflop-only or
+    // turn only a fold into a call). Off: the decision it is given.
+    const publicSized = (given: HorseDecision): HorseDecision => {
+      const d = this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts);
+      return omahaValueSizeIsUnreadableRule(
         this.omahaBetSizeByPublicStateRule(d, player, gs, vi, opts, tele),
         player,
         gs,
@@ -21435,6 +21441,7 @@ export class HorseLogic {
         opts,
         tele
       );
+    };
     // horseRiverNoBlockerBet (owner 2026-11-19 16:47, default OFF): the last word of this node on a river first bet.
     const riverNoBlocker = (r: { decision: HorseDecision }): { decision: HorseDecision } =>
       opts.horseRiverNoBlockerBet === true && !isTournamentMode(gs)
@@ -22434,18 +22441,8 @@ export class HorseLogic {
         // by cent / chip-unit rounding only (omahaMathCoreExactLegalize), never by
         // this.legalize's near-pot snap, 92% / 95% stack jam or whole-dollar
         // rounding: the size the core priced is the size the table plays.
-        // holdemTournamentFirstBetIsPricedOnPeople (default OFF, lead-14 MTTBET v2): the LAST owner of a heads-up
-        // NLH tournament flop or turn check with nothing to call, after every wager rule above (the premium
-        // hold'em aggression included): no later node can bet a priced check at its own size, and a check the price
-        // keeps is final. Off: the math core's answer itself.
-        decision: this.holdemTournamentFirstBetPriced(
-          omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
-            omahaMathCoreExactLegalize(d, player, gs)
-          ),
-          player,
-          gs,
-          vi,
-          opts
+        decision: omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
+          omahaMathCoreExactLegalize(d, player, gs)
         ),
       };
     }).decision;
@@ -37605,8 +37602,8 @@ export class HorseLogic {
    * holdemTournamentFirstBetIsPricedOnPeople (PLO-OWNER lead-14 worker MTTBET 2026-12-04, default off, read
    * `=== true`; HorseHoldemTournamentFirstBet.ts): NLH tournaments (MTT, SNG, Spin, heads-up; never All-In-Or-Fold,
    * satellites, bomb pots, run-it-twice boards, cash), one board, heads-up in the pot, flop and turn (v2: the river
-   * stays the v57 coin flip), nothing to call, the brain's FINAL answer a check: it runs last in the wager rules node,
-   * after every owner that can bet a check (the premium hold'em aggression included), so no later node re-bets a
+   * stays the v57 coin flip), nothing to call, the brain's FINAL answer a check: it runs inside the wager rules node's
+   * public size step, after every owner that can bet a check (the premium hold'em aggression included), so no later node re-bets a
    * priced check at its own size and a kept check is final. Each legal size of the opening grid (the cash targets capped at the effective
    * stack, the shove up to 1.5 pots) is priced: his fold from his own record -> people's measured fold to a Horse's
    * first bet in tournaments -> equilibrium; the brain's own equity of this decision, his folds taking the hands the
