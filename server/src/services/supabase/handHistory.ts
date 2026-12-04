@@ -1168,7 +1168,7 @@ export async function logHandHistory(params: {
   // everyone dealt in (public fields only; the store never reads a card). Fire and forget; never throws.
   opponentHudOnAcceptedHand({ ...row, id: handId, created_at: endedAtIso });
   // THE SMARTER HUD (2026-12-03, lane FORMAT-VERSUS): the same accepted hand feeds the player HUD's format and
-  // versus profiles (public fields only). Behind the runtime setting playerHud.rollout (0 off, 1 platform staff, 2
+  // versus profiles (public fields only). Behind the runtime setting playerHud.rollout (0 off, 1 beta list, 2
   // every entitled seated player; the env PLAYER_VIP_HUD=off is a hard off): off, the call returns at its first line
   // and nothing is copied, parsed, read or written. It never throws and nothing here waits on it.
   playerHudOnAcceptedHand(row, handId, endedAtIso);

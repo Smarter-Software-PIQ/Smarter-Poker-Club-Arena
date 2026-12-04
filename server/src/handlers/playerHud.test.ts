@@ -74,7 +74,10 @@ interface World {
   /** `on` false is rollout 0; `rollout` set wins over it */
   option: { on: boolean; rollout?: PlayerHudRollout };
   entitlement: PlayerHudEntitlement;
-  staffServed: number[];
+  /** the beta list rollout 1 reads (empty by default) */
+  beta: Set<string>;
+  betaReads: { n: number };
+  betaServed: number[];
   membershipReads: { n: number };
   clock: { now: number };
   /** format rows by `family|format|user|split` (split '' when none was asked for) */
@@ -126,7 +129,9 @@ function world(over: { trialAllowance?: number } = {}): World {
     add: async (rows) => void saved.push(rows),
     trialHandsUsed: async () => 0,
   });
-  const staffServed: number[] = [];
+  const betaServed: number[] = [];
+  const beta = new Set<string>();
+  const betaReads = { n: 0 };
   const membershipReads = { n: 0 };
   const entitlement = new PlayerHudEntitlement({
     now,
@@ -158,7 +163,13 @@ function world(over: { trialAllowance?: number } = {}): World {
     },
     sleep: async (ms) => void slept.push(ms),
     rollout: () => option.rollout ?? (option.on ? 2 : 0),
-    noteStaffServed: (at) => void staffServed.push(at),
+    betaList: {
+      has: async (u) => {
+        betaReads.n += 1;
+        return beta.has(u);
+      },
+    },
+    noteBetaServed: (at) => void betaServed.push(at),
     rateLimit: createPlayerHudRateLimiter(now),
     now,
   };
@@ -170,7 +181,9 @@ function world(over: { trialAllowance?: number } = {}): World {
     membership,
     option,
     entitlement,
-    staffServed,
+    beta,
+    betaReads,
+    betaServed,
     membershipReads,
     clock,
     formatRows,
@@ -1215,7 +1228,7 @@ describe('the router entry', () => {
   });
 });
 
-describe('THE ROLLOUT GATE: 0 off, 1 platform staff only, 2 every entitled seated player', () => {
+describe('THE ROLLOUT GATE: 0 off, 1 beta list only, 2 every entitled seated player', () => {
   const STAFF = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
   const routes = [
     [handlePlayerHudTable, { tableId: 't1' }],
@@ -1240,13 +1253,16 @@ describe('THE ROLLOUT GATE: 0 off, 1 platform staff only, 2 every entitled seate
     { status: 404, body: JSON.stringify({ error: 'Not Found' }) },
   ];
 
-  it('rollout 1: a non-staff VIP, a non-staff trial viewer and a signed-out caller get the bytes of rollout 0', async () => {
-    for (const kind of ['vip', 'trial', 'signed-out', 'lapsed'] as const) {
+  it('rollout 1: everyone NOT on the beta list (VIP, trial, lapsed, signed out, a staff account) gets the bytes of rollout 0', async () => {
+    for (const kind of ['vip', 'trial', 'signed-out', 'lapsed', 'staff'] as const) {
       const w = world({ trialAllowance: 100 });
       if (kind === 'vip') Object.assign(w.membership, { is_vip: true, vip_tier: 'lifetime' });
       if (kind === 'lapsed')
         Object.assign(w.membership, { is_vip: true, vip_expires_at: '2020-01-01T00:00:00Z' });
-      w.membership.role = 'player';
+      // a platform staff role is no longer a pass: only the list is
+      w.membership.role = kind === 'staff' ? 'god' : 'player';
+      // someone else is on the list; this caller is not
+      w.beta.add(STAFF);
       const user = kind === 'signed-out' ? null : ME;
       w.option.rollout = 0;
       const atZero = await answers(w, user);
@@ -1254,79 +1270,83 @@ describe('THE ROLLOUT GATE: 0 off, 1 platform staff only, 2 every entitled seate
       w.option.rollout = 1;
       const atOne = await answers(w, user);
       expect(atOne, kind).toEqual(atZero);
-      // and nothing was done for him: no profile asked for, no viewer noted, no staff session, nothing metered
+      // and nothing was done for him: no profile asked for, no viewer noted, no beta session, nothing metered,
+      // not even a membership read
       expect(w.warm).not.toHaveBeenCalled();
       expect(w.entitled).not.toHaveBeenCalled();
       expect(w.warmFormats).not.toHaveBeenCalled();
       expect(w.formatAsked).toEqual([]);
-      expect(w.staffServed).toEqual([]);
+      expect(w.betaServed).toEqual([]);
+      expect(w.membershipReads.n).toBe(0);
       expect(dealt(w)).toBe(0);
       expect(w.meter.stats().noted).toBe(0);
     }
   });
 
-  it('rollout 1: every staff role is served, VIP or not, and a staff session is noted', async () => {
-    for (const role of ['admin', 'superadmin', 'god', ' God ']) {
+  it('rollout 1: a listed caller is served by his entitlement (vip or trial), and a beta session is noted', async () => {
+    for (const vip of [false, true]) {
       const w = world({ trialAllowance: 100 });
       w.option.rollout = 1;
-      w.membership.role = role;
-      // staff who is not a member is on trial like anyone; staff who is a member is vip
-      const trial = await call(handlePlayerHudTable, w.deps, { tableId: 't1' });
-      expect(trial.status, role).toBe(200);
-      expect(trial.json).toMatchObject({ access: 'trial', trialHandsLeft: 100 });
-      expect(Object.keys(trial.json.seats).sort()).toEqual([P1, P2]);
+      w.beta.add(ME);
+      if (vip) Object.assign(w.membership, { is_vip: true, vip_tier: 'lifetime' });
+      const t = await call(handlePlayerHudTable, w.deps, { tableId: 't1' });
+      expect(t.status).toBe(200);
+      expect(t.json).toMatchObject(
+        vip ? { access: 'vip' } : { access: 'trial', trialHandsLeft: 100 }
+      );
+      expect(Object.keys(t.json.seats).sort()).toEqual([P1, P2]);
       expect(
         (await call(handlePlayerHudPlayer, w.deps, { tableId: 't1', userId: P1 })).status
       ).toBe(200);
       expect((await call(handlePlayerHudMe, w.deps, { tableId: 't1' })).status).toBe(200);
-      expect(w.staffServed).toEqual([NOW, NOW, NOW]);
+      expect(w.betaServed).toEqual([NOW, NOW, NOW]);
     }
-    // a role the database does not call staff is not staff, the client's historical spelling included
-    for (const role of ['super_admin', 'moderator', 'owner', '', 'administrator']) {
-      const w = world();
-      w.option.rollout = 1;
-      w.membership.role = role;
-      Object.assign(w.membership, { is_vip: true, vip_tier: 'lifetime' });
-      expect(await answers(w, ME), role).toEqual(off);
-    }
+    // the entitlement still applies on top: a listed viewer whose trial is spent is locked, with no seats
+    const w = world({ trialAllowance: 0 });
+    w.option.rollout = 1;
+    w.beta.add(ME);
+    const locked = await call(handlePlayerHudTable, w.deps, { tableId: 't1' });
+    expect(locked.status).toBe(200);
+    expect(locked.json.access).toBe('locked');
+    expect(locked.json.seats).toEqual({});
   });
 
-  it("rollout 1: the role is read by the engine for the token's user; a body cannot claim it", async () => {
+  it("rollout 1: the list is asked for the token's user; a body cannot claim a place on it", async () => {
     const w = world();
     w.option.rollout = 1;
-    w.membership.role = 'player';
+    w.beta.add(STAFF);
     const r = await call(handlePlayerHudTable, w.deps, {
       tableId: 't1',
       role: 'god',
       userId: STAFF,
-      staff: true,
+      beta: true,
     });
     expect(r).toEqual({ status: 404, json: { error: 'Not Found' } });
   });
 
-  it('rollout 1: a role that cannot be read is not staff (fails closed to the 404)', async () => {
+  it('rollout 1: a list that cannot be read serves nobody (fails closed to the 404)', async () => {
     const w = world();
     w.option.rollout = 1;
-    w.deps.entitlement = new PlayerHudEntitlement({
-      now: () => w.clock.now,
-      readMembership: async () => {
+    w.deps.betaList = {
+      has: async () => {
         throw new Error('database unavailable');
       },
-    });
+    };
     expect(await answers(w, ME)).toEqual(off);
-    expect(w.staffServed).toEqual([]);
+    expect(w.betaServed).toEqual([]);
   });
 
-  it('rollout 2: every entitled seated player is served and no role is needed; rollout 0 again is off for staff too', async () => {
+  it('rollout 2: every entitled seated player is served and no list is read; rollout 0 again is off for the list too', async () => {
     const w = world({ trialAllowance: 100 });
-    w.membership.role = 'player';
     w.option.rollout = 2;
     expect((await call(handlePlayerHudTable, w.deps, { tableId: 't1' })).json.access).toBe('trial');
-    expect(w.staffServed).toEqual([]);
+    expect(w.betaServed).toEqual([]);
+    expect(w.betaReads.n).toBe(0);
     expect((await call(handlePlayerHudTable, w.deps, { tableId: 't1' }, null)).status).toBe(401);
     w.option.rollout = 0;
-    w.membership.role = 'god';
+    w.beta.add(ME);
     expect(await answers(w, ME)).toEqual(off);
+    expect(w.betaReads.n).toBe(0);
   });
 
   it('switching 0 -> 1 -> 2 -> 0 takes effect on the next settings read, with no restart', async () => {
@@ -1341,30 +1361,28 @@ describe('THE ROLLOUT GATE: 0 off, 1 platform staff only, 2 every entitled seate
     const w = world({ trialAllowance: 100 });
     // the handler reads the process's rollout, as production does
     w.deps.rollout = playerHudRollout;
-    w.membership.role = 'player';
-    const status = async (role: string) => {
-      w.membership.role = role;
-      // a new minute, so the cached membership verdict is read again
-      w.clock.now += 61_000;
-      return (await call(handlePlayerHudTable, w.deps, { tableId: 't1' })).status;
-    };
+    w.beta.add(STAFF);
+    const status = async (user: string) =>
+      (await call(handlePlayerHudTable, w.deps, { tableId: 't1' }, user)).status;
+    // STAFF is listed and seated for this test; ME is seated and not listed
+    Object.assign(w.table, { seatedUserIds: [...w.table.seatedUserIds, STAFF] });
     expect(playerHudRollout()).toBe(0);
-    expect([await status('player'), await status('god')]).toEqual([404, 404]);
+    expect([await status(ME), await status(STAFF)]).toEqual([404, 404]);
 
     published = { version: 2, settings: { 'playerHud.rollout': 1 } };
     // not until the store has read it
     expect(playerHudRollout()).toBe(0);
     expect(await settings.refresh()).toBe('applied');
     expect(playerHudRollout()).toBe(1);
-    expect([await status('player'), await status('god')]).toEqual([404, 200]);
+    expect([await status(ME), await status(STAFF)]).toEqual([404, 200]);
 
     published = { version: 3, settings: { 'playerHud.rollout': 2 } };
     expect(await settings.refresh()).toBe('applied');
-    expect([await status('player'), await status('god')]).toEqual([200, 200]);
+    expect([await status(ME), await status(STAFF)]).toEqual([200, 200]);
 
     published = { version: 4, settings: { 'playerHud.rollout': 0 } };
     expect(await settings.refresh()).toBe('applied');
-    expect([await status('player'), await status('god')]).toEqual([404, 404]);
+    expect([await status(ME), await status(STAFF)]).toEqual([404, 404]);
 
     // a version this engine refuses (a value out of range) leaves the last good rollout serving
     published = { version: 5, settings: { 'playerHud.rollout': 1 } };

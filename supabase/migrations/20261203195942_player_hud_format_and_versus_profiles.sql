@@ -27,6 +27,11 @@
 -- fn_can_create_games says the caller may run that club's games) and one service-role read for the engine. No
 -- table-creation path and no existing relation is touched; see its section below.
 --
+-- Lane BETA-LIST (2026-12-03) added a fourth table, player_hud_beta_users (the list rollout 1 of the runtime setting
+-- playerHud.rollout serves), one service-role read for the engine (fn_player_hud_beta_users) and ONE seeded row: the
+-- owner's playing account. Owner order, December 3, 2026: "ONLY ACTIVATE FOR ME AT THE MOMENT, I'LL BETA TEST
+-- EVERYTHING ... THEN WE WILL LAUNCH IT TO A FEW MORE PLAYERS, BEFORE OPENING IT UP TO EVERYONE." See its section.
+--
 --   player_hud_format_profiles  one row per player, game family (any game dealt) and format group (cash,
 --                               tournament, spin): small integer counters built by the engine from public hand
 --                               records (server/src/services/playerHud/PlayerHudFormatProfile.ts).
@@ -451,6 +456,47 @@ GRANT EXECUTE ON FUNCTION public.fn_player_hud_set_table_switch(uuid, boolean),
   public.fn_player_hud_get_table_switch(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_player_hud_table_switch_read(uuid) TO service_role;
 
+-- ---------------------------------------------------------------------------------------------------------------
+-- Added by lane BETA-LIST (2026-12-03), same transaction: THE BETA LIST.
+--
+-- Rollout 1 of the engine runtime setting playerHud.rollout serves the HUD ONLY to a caller whose user id is a row of
+-- this table (server/src/services/playerHud/PlayerHudBetaList.ts reads it through fn_player_hud_beta_users, at most
+-- once a minute); every other caller gets the answer of rollout 0. It replaces the earlier "platform staff" stage.
+-- A player is added by one INSERT in a reviewed migration on main (docs/player-hud/OWNER-VERIFICATION.md, section 4):
+-- nothing in a browser can reach it. No key to any other table (CLAUDE.md section 2 rule 7): a row for a user who does
+-- not exist is harmless, it matches no caller. Row level security is on with no policy, and every privilege is revoked
+-- from PUBLIC, anon and authenticated.
+-- ---------------------------------------------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS public.player_hud_beta_users (
+  user_id uuid PRIMARY KEY,
+  added_at timestamptz NOT NULL DEFAULT now(),
+  note text
+);
+ALTER TABLE public.player_hud_beta_users ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.player_hud_beta_users FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.player_hud_beta_users TO service_role;
+
+-- The engine's read: every listed user id (at most 1000, the engine refuses a longer answer), never NULL.
+CREATE OR REPLACE FUNCTION public.fn_player_hud_beta_users()
+RETURNS uuid[] LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, public AS $f$
+DECLARE
+  v_ids uuid[];
+BEGIN
+  SELECT coalesce(array_agg(b.user_id ORDER BY b.user_id), '{}'::uuid[]) INTO v_ids
+    FROM (SELECT x.user_id FROM public.player_hud_beta_users x ORDER BY x.user_id LIMIT 1000) b;
+  RETURN v_ids;
+END $f$;
+
+REVOKE ALL ON FUNCTION public.fn_player_hud_beta_users() FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_player_hud_beta_users() TO service_role;
+
+-- The first and, for now, only beta tester: the owner's playing account.
+INSERT INTO public.player_hud_beta_users (user_id, note)
+VALUES ('47965354-0e56-43ef-931c-ddaab82af765', 'Owner beta (KingFish), 2026-12-03')
+ON CONFLICT (user_id) DO NOTHING;
+
 -- Function probes (scripts/ci/templates/function-probe.sql): each body runs once and is undone.
 -- @probe-for: public.fn_player_hud_format_profiles_upsert
 DO $probe$
@@ -653,6 +699,26 @@ BEGIN
   IF public.fn_player_hud_table_switch_read(NULL) IS NOT NULL
      OR public.fn_player_hud_table_switch_read(gen_random_uuid()) IS NOT NULL THEN
     RAISE EXCEPTION 'player hud probe: a missing switch did not read as no row';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_player_hud_beta_users
+DO $probe$
+DECLARE
+  v_ids uuid[];
+BEGIN
+  -- the seeded owner is on the list; a user added inside this block is too, and the answer is never NULL
+  v_ids := public.fn_player_hud_beta_users();
+  IF v_ids IS NULL OR NOT ('47965354-0e56-43ef-931c-ddaab82af765'::uuid = ANY (v_ids)) THEN
+    RAISE EXCEPTION 'player hud probe: the owner is not on the beta list';
+  END IF;
+  INSERT INTO public.player_hud_beta_users (user_id, note)
+  VALUES ('00000000-0000-4000-8000-0000000000be', 'probe');
+  IF NOT ('00000000-0000-4000-8000-0000000000be'::uuid = ANY (public.fn_player_hud_beta_users())) THEN
+    RAISE EXCEPTION 'player hud probe: an added beta user is not read back';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

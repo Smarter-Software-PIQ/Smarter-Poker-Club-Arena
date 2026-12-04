@@ -103,8 +103,8 @@ type AnyGameServer = Parameters<typeof handleAction>[2]['gameServer'] &
     endOperatorMaintenance?: GameServer['endOperatorMaintenance'];
     /** Rolling handoff: null unless ENGINE_ROLLING_HANDOFF=on (then its routes exist). */
     getRollingHandoff?: GameServer['getRollingHandoff'];
-    /** The Smarter HUD (handlers/playerHud.ts): 404 while the runtime setting playerHud.rollout is 0 (1 platform
-     *  staff, 2 every entitled seated player) or the env PLAYER_VIP_HUD=off (a hard off). */
+    /** The Smarter HUD (handlers/playerHud.ts): 404 while the runtime setting playerHud.rollout is 0 (1 beta
+     *  list, 2 every entitled seated player) or the env PLAYER_VIP_HUD=off (a hard off). */
     playerHudTable?: GameServer['playerHudTable'];
     /** Rolling handoff client relay: null unless the flag is on and a peer port is set. */
     getHandoffRelay?: GameServer['getHandoffRelay'];
@@ -689,7 +689,7 @@ export function createRouter(
       return handleRabbitHunt(req, res, { gameServer });
     if (method === 'POST' && url === '/heartbeat') return handleHeartbeat(req, res, { gameServer });
     // The Smarter HUD (2026-12-03): /hud/table, /hud/player, /hud/me. Default OFF: the runtime setting
-    // playerHud.rollout (0 off, 1 platform staff, 2 every entitled seated player); the env PLAYER_VIP_HUD=off is a
+    // playerHud.rollout (0 off, 1 beta list, 2 every entitled seated player); the env PLAYER_VIP_HUD=off is a
     // hard off.
     if (
       method === 'POST' &&

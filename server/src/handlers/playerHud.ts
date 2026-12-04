@@ -13,8 +13,9 @@
  *
  *   404  THE ROLLOUT (services/playerHud/PlayerHudRollout.ts, the runtime setting `playerHud.rollout`):
  *          0  off: the body of a route that does not exist, BEFORE authentication. Nothing can be learned.
- *          1  platform staff only: the caller is authenticated and his profiles.role is read by the engine; EVERY
- *             caller who is not staff (signed out, a member, a viewer on trial, anyone; and a caller whose role
+ *          1  beta list only: the caller is authenticated and his user id is looked up on the beta list
+ *             (services/playerHud/PlayerHudBetaList.ts, table player_hud_beta_users); EVERY caller who is not on it
+ *             (signed out, a member, a viewer on trial, platform staff, anyone; and everyone while the list
  *             could not be read) is sent that same status and body, and nothing further is done for him;
  *          2  every entitled seated player.
  *   401  no valid session (authenticateRequest, exactly as every other engine handler; rollout 2, and rollout 1
@@ -93,11 +94,14 @@ import {
   type PlayerHudTablePacket,
 } from '../services/playerHud/PlayerHudContract.js';
 import {
-  isPlayerHudStaffRole,
-  notePlayerHudStaffServed,
+  notePlayerHudBetaServed,
   playerHudRollout,
   type PlayerHudRollout,
 } from '../services/playerHud/PlayerHudRollout.js';
+import {
+  PlayerHudBetaList,
+  playerHudBetaListRead,
+} from '../services/playerHud/PlayerHudBetaList.js';
 import { playerHudConfidence } from '../services/playerHud/PlayerHudBuilder.js';
 import {
   buildPlayerHudFormatGroups,
@@ -168,7 +172,7 @@ export interface PlayerHudDeps {
     familyPriors(family: HudFamily): HudPriors;
   };
   entitlement: {
-    /** the membership verdict of the caller; `staffRole` is his profiles.role (the staff-only rollout reads it) */
+    /** the membership verdict of the caller */
     viewer(userId: string): Promise<PlayerHudViewerVerdict>;
     access(
       userId: string,
@@ -212,10 +216,12 @@ export interface PlayerHudDeps {
   };
   /** resolves after `ms` (the bounded wait of /hud/me); absent, a timer */
   sleep?(ms: number): Promise<void>;
-  /** 0 off, 1 platform staff only, 2 every entitled seated player */
+  /** 0 off, 1 beta list only, 2 every entitled seated player */
   rollout(): PlayerHudRollout;
-  /** a staff viewer was admitted at rollout 1 (the recorder runs for his session); absent, the process's own */
-  noteStaffServed?(now: number): void;
+  /** rollout 1: is this user on the beta list (services/playerHud/PlayerHudBetaList.ts). Never throws. */
+  betaList: { has(userId: string): Promise<boolean> };
+  /** a beta viewer was admitted at rollout 1 (the recorder runs for his session); absent, the process's own */
+  noteBetaServed?(now: number): void;
   /** true when this caller may be answered now */
   rateLimit(userId: string): boolean;
   now(): number;
@@ -280,17 +286,20 @@ async function admit(
   }
   const auth = await authenticateRequest(req);
   if (rollout === 1) {
-    // staff only: everyone else gets the answer of rollout 0, byte for byte, and nothing more is done for him
-    let staff = false;
+    // beta list only: everyone else gets the answer of rollout 0, byte for byte, and nothing more is done for him
+    let listed = false;
     if (auth) {
-      const verdict = await deps.entitlement.viewer(auth.userId);
-      staff = verdict.known && isPlayerHudStaffRole(verdict.staffRole);
+      try {
+        listed = (await deps.betaList.has(auth.userId)) === true;
+      } catch {
+        listed = false;
+      }
     }
-    if (!auth || !staff) {
+    if (!auth || !listed) {
       sendJSON(res, 404, NOT_FOUND);
       return null;
     }
-    (deps.noteStaffServed ?? notePlayerHudStaffServed)(deps.now());
+    (deps.noteBetaServed ?? notePlayerHudBetaServed)(deps.now());
   }
   if (!auth) {
     refuse(res, 401, 'Authentication required');
@@ -676,11 +685,11 @@ export async function playerHudProductionDeps(
     formatStore.playerHudAlsoPersist(() => meter.flush());
     const entitlement = new PlayerHudEntitlement({
       now,
-      // one row, one read: the membership fields and the role the staff-only rollout needs
+      // one row, one read: the membership fields
       async readMembership(userId, signal): Promise<PlayerHudMembershipRow | null> {
         const { data, error } = await supabase
           .from('profiles')
-          .select('is_vip, vip_tier, vip_expires_at, role')
+          .select('is_vip, vip_tier, vip_expires_at')
           .eq('id', userId)
           .abortSignal(signal)
           .maybeSingle();
@@ -713,6 +722,13 @@ export async function playerHudProductionDeps(
         )
       ),
       rollout: playerHudRollout,
+      // rollout 1's list: fn_player_hud_beta_users() (service role), at most once a minute
+      betaList: new PlayerHudBetaList({
+        now,
+        read: playerHudBetaListRead(
+          supabase as unknown as Parameters<typeof playerHudBetaListRead>[0]
+        ),
+      }),
       rateLimit: createPlayerHudRateLimiter(now),
       now,
     };

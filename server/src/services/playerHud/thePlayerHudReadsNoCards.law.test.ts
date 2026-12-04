@@ -120,6 +120,21 @@ describe('LAW: the player HUD reads no cards', () => {
     expect([...fields].sort()).toEqual(['family', 'hands', 'life', 'rec', 'recAt', 'xc']);
   });
 
+  it("the beta list's read is one call of its own read function, and nothing else", () => {
+    // lane BETA-LIST: rollout 1's list (PlayerHudBetaList.ts), table player_hud_beta_users, read through
+    // fn_player_hud_beta_users. No card, no hand, no write, no other table.
+    const source = readFileSync(
+      join(dirname(HANDLER), '..', 'services', 'playerHud', 'PlayerHudBetaList.ts'),
+      'utf8'
+    );
+    const code = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect([...code.matchAll(/\.rpc\(\s*'([a-z_]+)'/g)].map((m) => m[1])).toEqual([
+      'fn_player_hud_beta_users',
+    ]);
+    expect(/\.(from|select|insert|update|upsert|delete)\(/.test(code)).toBe(false);
+    expect(/\.single\(\)|cards|hole/.test(code)).toBe(false);
+  });
+
   it("the table switch's read is one call of its own read function by key, and nothing else", () => {
     // lanes ENGINE-GAMES and CLUB-SWITCH: a club's HUD off switch (PlayerHudTableSwitch.ts), on its own table
     // (player_hud_table_switches), read through fn_player_hud_table_switch_read. No card, no hand, no write, and no
@@ -146,8 +161,8 @@ describe('LAW: the player HUD reads no cards', () => {
     const source = readFileSync(HANDLER, 'utf8');
     const tables = [...source.matchAll(/\.from\('([a-z_]+)'\)/g)].map((m) => m[1]);
     expect(tables).toEqual(['profiles']);
-    // one row, one read: the membership fields and the role the staff-only rollout reads (lane ENGINE-FIX)
-    expect(source).toContain(".select('is_vip, vip_tier, vip_expires_at, role')");
+    // one row, one read: the membership fields (lane BETA-LIST took the role out: rollout 1 reads the beta list)
+    expect(source).toContain(".select('is_vip, vip_tier, vip_expires_at')");
     // the one chain is a read that can be given up: from -> select -> eq -> abortSignal -> maybeSingle (a Map's own
     // delete is not a database call)
     expect(

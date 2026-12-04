@@ -191,3 +191,47 @@ and an untouched ring replay). The three telemetry/freeze cases fail on the pre-
 `OpponentHudPlayerHudReason`, `OpponentHudStore`, `src/engine/opponentHud` and every test that reads the store's
 source or counter names: 19 files, 417 tests passed. Server `tsc --noEmit`: no error outside `src/integrity/`
 (another lane's in-flight work).
+
+## Lane BETA-LIST: rollout 1 is an explicit beta list, not platform staff (2026-12-03)
+
+Owner order, December 3, 2026: "ONLY ACTIVATE FOR ME AT THE MOMENT, I'LL BETA TEST EVERYTHING ... THEN WE WILL
+LAUNCH IT TO A FEW MORE PLAYERS, BEFORE OPENING IT UP TO EVERYONE." Rollout 1 meant `profiles.role` in
+`admin`, `superadmin`, `god` (three accounts). It now means the beta list.
+
+- **Migration** (`supabase/migrations/20261203195942_player_hud_format_and_versus_profiles.sql`, same file, same
+  single transaction): table `player_hud_beta_users (user_id uuid primary key, added_at, note)`, row level
+  security on with no policy, revoked from PUBLIC, anon, authenticated, no foreign key; service-role read
+  `fn_player_hud_beta_users()` returning `uuid[]` (at most 1000, never NULL); one seeded row,
+  `47965354-0e56-43ef-931c-ddaab82af765`, note `Owner beta (KingFish), 2026-12-03`; a probe (owner on the list,
+  an added id read back, unwound). Schema manifest fragment and `PlayerHudFormatVersus.law.test.ts` now count
+  four tables and eleven functions and pin the one seed row.
+- **Engine:** `server/src/services/playerHud/PlayerHudBetaList.ts` holds the list in memory, reads it at most
+  once a minute, one read at a time, given up after 2 s; a failed or malformed read keeps the last good list,
+  and with none ever read nobody is served. `admit` (`server/src/handlers/playerHud.ts`) at rollout 1 asks the
+  list for the token's user; anyone not on it (platform staff included) gets the bytes of rollout 0 and nothing
+  else is done for him, not even a membership read. A listed caller is then served by his entitlement as at
+  rollout 2. Recording at rollout 1 is unchanged except for the name: only inside a served beta viewer's
+  15-minute session. Renamed `PLAYER_HUD_ROLLOUT_STAFF` -> `PLAYER_HUD_ROLLOUT_BETA`,
+  `PLAYER_HUD_STAFF_SESSION_MS` -> `PLAYER_HUD_BETA_SESSION_MS`, `notePlayerHudStaffServed` ->
+  `notePlayerHudBetaServed`, dep `noteStaffServed` -> `noteBetaServed`, new dep `betaList`. Removed the
+  staff-role check entirely: `PLAYER_HUD_STAFF_ROLES`, `isPlayerHudStaffRole`, the verdict's `staffRole` and
+  the `role` column of the membership read (nothing else used them). Registry description of
+  `playerHud.rollout`: `1 = Beta List Only`; key and 0/1/2 meaning unchanged.
+- **Docs:** `docs/player-hud/OWNER-VERIFICATION.md` section 4 describes rollout 1 as the beta list and carries
+  the exact migration template for adding (or removing) a player; the release-order section is unchanged.
+- **Tests:** new `server/src/services/playerHud/PlayerHudBetaList.test.ts`; `playerHud.test.ts` "THE ROLLOUT
+  GATE" rewritten (a staff account NOT on the list gets the bytes of rollout 0; listed caller served by
+  entitlement, locked when his trial is spent; a list that cannot be read serves nobody);
+  `thePlayerHudReadsNoCards.law.test.ts` pins the list's one `rpc` and the membership select without `role`.
+
+Verified on this worktree: server `tsc --noEmit` exit 0; server vitest `src/services/playerHud`,
+`src/handlers/playerHud.test.ts`, `src/engine/runtimeSettings`; root vitest `tests/law-registry.law.test.ts`,
+`tests/unit/migrationVersionUniqueness.test.ts`, `tests/unit/aMigrationFitsTheInstallBudget.test.ts`,
+`tests/unit/aMergedMigrationIsInstallable.test.ts`, `tests/a-migration-proves-its-functions-before-commit.law.test.ts`,
+`tests/every-rpc-the-engine-calls-is-one-the-engine-may-execute.law.test.ts`,
+`tests/a-migration-passes-productions-ddl-guards-before-merge.law.test.ts`; guard modules (`migrationCostRisks`,
+`unboundedInstallTimeFunctionCalls`, `overBudgetCalls`, `overBudgetRelationReads`, `wallClockLatencyGates`,
+`wideLiveTableScans`, `overBudgetStatementTimeouts`, `correlatedHotTableSubqueries`,
+`operationalAlertTriggerDoubleIngest`, `missingProbes`, `migrationTransactionShape`, `installerClaimRisks`): every
+list empty, transaction shape ok; pglast parses the file (48 statements). Not run on a PostgreSQL; no database
+touched; whether the seeded id is the owner's playing account in production was not read.

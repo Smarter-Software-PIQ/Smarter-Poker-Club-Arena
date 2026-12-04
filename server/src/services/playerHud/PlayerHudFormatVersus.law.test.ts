@@ -295,16 +295,18 @@ describe('the draft migration', () => {
   });
   // the club's switch functions (lane CLUB-SWITCH) are the only ones a browser may call; each checks the caller
   const CLUB_FUNCTIONS = ['fn_player_hud_set_table_switch', 'fn_player_hud_get_table_switch'];
-  it('creates three tables with row level security on, no policy, and nothing granted to a browser role', () => {
+  it('creates four tables with row level security on, no policy, and nothing granted to a browser role', () => {
     expect(statements.match(/CREATE TABLE IF NOT EXISTS public\.(\w+)/g)).toEqual([
       'CREATE TABLE IF NOT EXISTS public.player_hud_format_profiles',
       'CREATE TABLE IF NOT EXISTS public.player_hud_versus_profiles',
       'CREATE TABLE IF NOT EXISTS public.player_hud_table_switches',
+      'CREATE TABLE IF NOT EXISTS public.player_hud_beta_users',
     ]);
     for (const t of [
       'player_hud_format_profiles',
       'player_hud_versus_profiles',
       'player_hud_table_switches',
+      'player_hud_beta_users',
     ]) {
       expect(statements).toContain(`ALTER TABLE public.${t} ENABLE ROW LEVEL SECURITY;`);
       expect(statements).toContain(
@@ -346,17 +348,30 @@ describe('the draft migration', () => {
       .split('END $f$;')[0];
     expect(set.indexOf('fn_can_create_games')).toBeLessThan(set.indexOf('INSERT INTO'));
   });
+  it('the beta list is seeded with exactly one row, the owner, and its read is service role only', () => {
+    const seeds = statements.match(/INSERT INTO public\.player_hud_beta_users[\s\S]*?;/g) ?? [];
+    // one seed outside any function; the probe's fixture insert sits inside its DO block and is undone
+    const outside = statements.split('DO $probe$')[0];
+    const seedsOutside = outside.match(/INSERT INTO public\.player_hud_beta_users[\s\S]*?;/g) ?? [];
+    expect(seeds.length).toBeGreaterThanOrEqual(1);
+    expect(seedsOutside).toEqual([
+      "INSERT INTO public.player_hud_beta_users (user_id, note)\nVALUES ('47965354-0e56-43ef-931c-ddaab82af765', 'Owner beta (KingFish), 2026-12-03')\nON CONFLICT (user_id) DO NOTHING;",
+    ]);
+    expect(statements).toContain(
+      'GRANT EXECUTE ON FUNCTION public.fn_player_hud_beta_users() TO service_role;'
+    );
+  });
   it('touches no existing relation: no foreign key, no index, no trigger, no publication, no other ALTER', () => {
     expect(statements).not.toMatch(/REFERENCES|FOREIGN KEY/i);
     expect(statements).not.toMatch(/CREATE\s+(UNIQUE\s+)?INDEX/i);
     expect(statements).not.toMatch(/CREATE\s+TRIGGER|PUBLICATION|pg_cron|cron\.schedule/i);
     for (const alter of statements.match(/ALTER TABLE[^;]*;/g) ?? [])
       expect(alter).toMatch(
-        /^ALTER TABLE public\.player_hud_((format|versus)_profiles|table_switches) ENABLE ROW LEVEL SECURITY;$/
+        /^ALTER TABLE public\.player_hud_((format|versus)_profiles|table_switches|beta_users) ENABLE ROW LEVEL SECURITY;$/
       );
     expect(statements).not.toMatch(/hand_history|is_horse/i);
   });
-  it('defines ten functions (seven service-role, two club, one engine read), each proved by a probe before COMMIT', () => {
+  it('defines eleven functions (seven service-role, two club, two engine reads), each proved by a probe before COMMIT', () => {
     const functions = [...statements.matchAll(/CREATE OR REPLACE FUNCTION public\.(\w+)\(/g)].map(
       (m) => m[1]
     );
@@ -371,6 +386,7 @@ describe('the draft migration', () => {
       'fn_player_hud_set_table_switch',
       'fn_player_hud_get_table_switch',
       'fn_player_hud_table_switch_read',
+      'fn_player_hud_beta_users',
     ]);
     const revoke = (
       statements.match(
@@ -397,7 +413,7 @@ describe('the draft migration', () => {
     }
     expect(
       statements.match(/SECURITY DEFINER\s+SET search_path = pg_catalog, public/g)
-    ).toHaveLength(10);
+    ).toHaveLength(11);
     const manifest = JSON.parse(
       readFileSync(
         join(
@@ -412,18 +428,20 @@ describe('the draft migration', () => {
     ) as { functions: string[]; tables: string[] };
     expect([...manifest.functions].sort()).toEqual([...functions].sort());
     expect(manifest.tables).toEqual([
+      'player_hud_beta_users',
       'player_hud_format_profiles',
       'player_hud_table_switches',
       'player_hud_versus_profiles',
     ]);
   });
-  it('writes rows only to its three tables and, under the two HUD feature names, to the VIP usage table', () => {
+  it('writes rows only to its four tables and, under the two HUD feature names, to the VIP usage table', () => {
     const written = new Set(
       [...statements.matchAll(/(?:INSERT INTO|UPDATE|DELETE FROM)\s+(public\.\w+)/g)].map(
         (m) => m[1]
       )
     );
     expect([...written].sort()).toEqual([
+      'public.player_hud_beta_users',
       'public.player_hud_format_profiles',
       'public.player_hud_table_switches',
       'public.player_hud_versus_profiles',

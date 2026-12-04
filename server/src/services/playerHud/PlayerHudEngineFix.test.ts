@@ -6,7 +6,7 @@
  *  - review M2, M3: at the graceful stop the usage and trial counts are saved FIRST, the profiles in parallel
  *    batches inside the deadline; a restart is caught up from the platform's own hand record (the sync point);
  *  - a save that keeps failing raises the alert, and the first clean save resolves it;
- *  - the rollout (0 off, 1 platform staff only, 2 every entitled seated player) decides what the recorder does;
+ *  - the rollout (0 off, 1 beta list only, 2 every entitled seated player) decides what the recorder does;
  *  - the trial and the usage count are metered where a hand is accepted.
  */
 import { readFileSync } from 'node:fs';
@@ -20,10 +20,9 @@ import {
 } from '../OpponentHudStore.js';
 import {
   PLAYER_HUD_ROLLOUT_SETTING,
-  PLAYER_HUD_STAFF_ROLES,
-  PLAYER_HUD_STAFF_SESSION_MS,
-  isPlayerHudStaffRole,
-  notePlayerHudStaffServed,
+  PLAYER_HUD_BETA_SESSION_MS,
+  PLAYER_HUD_ROLLOUT_BETA,
+  notePlayerHudBetaServed,
   playerHudRollout,
   playerHudRolloutFrom,
   playerHudRecording,
@@ -725,7 +724,7 @@ describe('THE ROLLOUT and what the recorder does at each', () => {
     return { w, store, lifetime, accept };
   };
 
-  it("the setting: default 0, only 1 and 2 are anything else, and the staff list is the database's", () => {
+  it('the setting: default 0, only 1 and 2 are anything else, and 1 is the beta list', () => {
     expect(PLAYER_HUD_ROLLOUT_SETTING).toBe('playerHud.rollout');
     expect(playerHudRollout()).toBe(0);
     for (const value of [undefined, null, 0, 3, -1, 1.5, '2', Number.NaN])
@@ -736,21 +735,16 @@ describe('THE ROLLOUT and what the recorder does at each', () => {
     expect(playerHudRolloutFrom({ values: { [PLAYER_HUD_ROLLOUT_SETTING]: 2 } })).toBe(2);
     expect(playerHudRolloutFrom(null)).toBe(0);
     expect(playerHudRolloutFrom({})).toBe(0);
-    // fn_is_platform_admin and handlers/admin.ts: admin, superadmin, god
-    expect([...PLAYER_HUD_STAFF_ROLES]).toEqual(['admin', 'superadmin', 'god']);
-    const admin = readFileSync(join(REPO, 'server', 'src', 'handlers', 'admin.ts'), 'utf8');
-    expect(admin).toContain("const PLATFORM_STAFF_ROLES = ['admin', 'superadmin', 'god'];");
-    // the client's navigation list starts with the same three (its fourth is a spelling the database refuses)
-    const client = readFileSync(join(REPO, 'src', 'utils', 'platformRoles.ts'), 'utf8');
-    const list =
-      /PLATFORM_STAFF_ROLES: readonly string\[\] = \[([\s\S]*?)\];/.exec(client)?.[1] ?? '';
-    expect([...list.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).slice(0, 3)).toEqual([
-      ...PLAYER_HUD_STAFF_ROLES,
-    ]);
-    for (const role of ['admin', 'superadmin', 'god', 'GOD', ' admin '])
-      expect(isPlayerHudStaffRole(role), role).toBe(true);
-    for (const role of ['super_admin', 'player', '', null, undefined, 7, 'administrator'])
-      expect(isPlayerHudStaffRole(role), String(role)).toBe(false);
+    // 1 is the beta list (PlayerHudBetaList.ts); no profiles.role is read anywhere in the rollout or the handler
+    expect(PLAYER_HUD_ROLLOUT_BETA).toBe(1);
+    for (const f of [
+      join(REPO, 'server', 'src', 'services', 'playerHud', 'PlayerHudRollout.ts'),
+      join(REPO, 'server', 'src', 'handlers', 'playerHud.ts'),
+      join(REPO, 'server', 'src', 'services', 'playerHud', 'PlayerHudEntitlement.ts'),
+    ]) {
+      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(code, f).not.toMatch(/\brole\b|STAFF_ROLES|isPlayerHudStaffRole/);
+    }
   });
 
   it('rollout 0: an accepted hand is not read, parsed or counted; nothing is armed, no timer runs', async () => {
@@ -771,7 +765,7 @@ describe('THE ROLLOUT and what the recorder does at each', () => {
     expect(r.w.format.reads).toEqual([]);
   });
 
-  it('rollout 1 with no staff viewer: exactly the work of rollout 0', async () => {
+  it('rollout 1 with no beta viewer: exactly the work of rollout 0', async () => {
     const r = recorder();
     setPlayerHudRolloutForTest(1);
     expect(playerHudRecording()).toBe(false);
@@ -791,25 +785,25 @@ describe('THE ROLLOUT and what the recorder does at each', () => {
     expect([r.w.format.reads, r.w.format.writes]).toEqual([[], []]);
   });
 
-  it("rollout 1: hands are recorded only inside a staff viewer's session, and it ends fifteen minutes after his last request", async () => {
+  it("rollout 1: hands are recorded only inside a beta viewer's session, and it ends fifteen minutes after his last request", async () => {
     const r = recorder();
     setPlayerHudRolloutForTest(1);
     r.accept(1);
     expect(r.store.stats().hands).toBe(0);
-    // a staff viewer is admitted (handlers/playerHud.ts notes it)
-    notePlayerHudStaffServed(Date.now());
+    // a beta viewer is admitted (handlers/playerHud.ts notes it)
+    notePlayerHudBetaServed(Date.now());
     expect(playerHudRecording()).toBe(true);
     r.accept(2);
     r.accept(3);
     expect([r.store.armed(), r.store.stats().hands, r.lifetime]).toEqual([true, 2, [true]]);
     // he keeps asking: the session goes on
-    await vi.advanceTimersByTimeAsync(PLAYER_HUD_STAFF_SESSION_MS - 1000);
-    notePlayerHudStaffServed(Date.now());
-    await vi.advanceTimersByTimeAsync(PLAYER_HUD_STAFF_SESSION_MS - 1000);
+    await vi.advanceTimersByTimeAsync(PLAYER_HUD_BETA_SESSION_MS - 1000);
+    notePlayerHudBetaServed(Date.now());
+    await vi.advanceTimersByTimeAsync(PLAYER_HUD_BETA_SESSION_MS - 1000);
     r.accept(4);
     expect(r.store.stats().hands).toBe(3);
     // he leaves: fifteen minutes after his last request the next hand finds the recorder off
-    expect(PLAYER_HUD_STAFF_SESSION_MS).toBe(15 * 60_000);
+    expect(PLAYER_HUD_BETA_SESSION_MS).toBe(15 * 60_000);
     await vi.advanceTimersByTimeAsync(1000);
     r.accept(5);
     await settle();
@@ -896,7 +890,7 @@ describe('REVIEW H1, M1: the trial and the usage count are metered where a hand 
     setPlayerHudHandListener((handId) => void seen.push(handId));
     const step = vi.fn(async () => true);
     playerHudAlsoPersist(step);
-    // rollout 1 with no staff viewer yet: this is when handlers/playerHud.ts builds its dependencies
+    // rollout 1 with no beta viewer yet: this is when handlers/playerHud.ts builds its dependencies
     setPlayerHudRolloutForTest(1);
     expect(playerHudRecorderArmed()).toBe(false);
     const w = world();
@@ -905,7 +899,7 @@ describe('REVIEW H1, M1: the trial and the usage count are metered where a hand 
     setPlayerHudFormatStoreForTest(store);
     setPlayerHudHandListener((handId) => void seen.push(handId));
     playerHudAlsoPersist(step);
-    notePlayerHudStaffServed(Date.now());
+    notePlayerHudBetaServed(Date.now());
     const { id, created_at, ...rest } = fixtureRow(shove(1, T0));
     playerHudOnAcceptedHand(rest, id as string, created_at as string);
     expect(seen).toEqual([H(1)]);

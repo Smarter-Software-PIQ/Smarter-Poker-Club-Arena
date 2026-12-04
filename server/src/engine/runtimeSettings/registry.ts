@@ -252,7 +252,7 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       source:
         'PlayerHudRollout.ts PLAYER_HUD_ROLLOUT_COMPILED (0 is off: every /hud route answers 404 before authentication and no hand is recorded)',
       description:
-        'The Smarter HUD Rollout Stage (0 = Off, 1 = Platform Staff Only, 2 = Every Entitled Seated Player)',
+        'The Smarter HUD Rollout Stage (0 = Off, 1 = Beta List Only, 2 = Every Entitled Seated Player)',
     },
     // ---- The game scope of the omaha* options (HorseOmahaOptionGameScope.ts): one key per listed option ----
     ...OMAHA_OPTION_GAME_SCOPE_OPTIONS.map((option) => ({

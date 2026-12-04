@@ -465,7 +465,7 @@ export function createSupabaseLightningHandBackend(): LightningHandBackend {
       opponentHudOnAcceptedHand({ ...a.handRow, id });
       // THE SMARTER HUD (2026-12-03, lane ENGINE-INTEGRATE): the same accepted Lightning hand feeds the player HUD's
       // format and versus profiles, for the same reason (public fields only; the row's own ended_at is its time).
-      // Behind the runtime setting playerHud.rollout (0 off, 1 platform staff, 2 every entitled seated player; the env
+      // Behind the runtime setting playerHud.rollout (0 off, 1 beta list, 2 every entitled seated player; the env
       // PLAYER_VIP_HUD=off is a hard off): off, the call returns at its first line and the row is not copied, parsed
       // or read. Not awaited, and nothing it does can reach this settlement answer.
       try {

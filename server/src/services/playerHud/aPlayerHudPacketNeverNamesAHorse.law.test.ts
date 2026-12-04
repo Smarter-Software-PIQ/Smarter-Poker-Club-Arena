@@ -299,11 +299,12 @@ describe('LAW: a player HUD packet never names a Horse', () => {
       sleep: async () => undefined,
       store: { warm: vi.fn(), profile: (u: string) => profile(u), familyPriors: () => ({}) },
       entitlement: {
-        viewer: async () => ({ known: true, vip: false, lapsed: false, staffRole: null }),
+        viewer: async () => ({ known: true, vip: false, lapsed: false }),
         access: async () => ({ access: 'trial' as const, trialHandsLeft: 9 }),
         noteServed: () => undefined,
       },
       rollout: () => 2 as const,
+      betaList: { has: async () => false },
       rateLimit: () => true,
       now: () => 1_800_000_500_000,
     };

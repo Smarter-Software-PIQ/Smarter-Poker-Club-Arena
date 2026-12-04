@@ -8,7 +8,7 @@
  * nothing in it, and nothing here is an input to any decision.
  *
  * OFF, IT DOES NOTHING AT ALL. The store works only while the HUD is RECORDING (PlayerHudRollout.ts
- * playerHudRecording: rollout 2, or rollout 1 inside a staff viewer's session; the functions at the foot of this
+ * playerHudRecording: rollout 2, or rollout 1 inside a beta viewer's session; the functions at the foot of this
  * file follow it). Not recording: no hand is parsed, no row is read or written, no timer runs. While it records it
  * also holds the lifetime profile store's second arming reason (OpponentHudStore.setPlayerHudReason), so the plates
  * do not depend on a Horse strategy switch.

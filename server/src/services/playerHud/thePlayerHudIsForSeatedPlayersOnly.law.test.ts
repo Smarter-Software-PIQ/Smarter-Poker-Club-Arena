@@ -5,8 +5,8 @@
  *
  * /hud/table and /hud/player send another player's statistics only to a caller who HOLDS A SEAT at that table
  * (services/playerHud/PlayerHudSeated.ts). Refused: an observer, a player seated at another table, a waiting-list
- * player, a busted tournament player not yet stood up, a tournament player moved to another table, platform staff
- * who are not seated (at every rollout stage). Served: a seated player, sitting out or not, and an all-in
+ * player, a busted tournament player not yet stood up, a tournament player moved to another table, a beta-listed
+ * player who is not seated (at every rollout stage). Served: a seated player, sitting out or not, and an all-in
  * tournament player in the hand being dealt. A refused caller learns nothing about the table (not its game, not
  * whether its HUD is off). The seat-holder list comes from the engine's memory, never from the client.
  */
@@ -38,7 +38,7 @@ const ME = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const P1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const WATCHER = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const ELSEWHERE = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const STAFF = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const BETA = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const NOW = 1_800_000_000_000;
 
 function deps(table: PlayerHudTableRecord, rollout: PlayerHudRollout = 2, hudOff = false) {
@@ -60,7 +60,7 @@ function deps(table: PlayerHudTableRecord, rollout: PlayerHudRollout = 2, hudOff
       familyPriors: () => ({}),
     },
     entitlement: {
-      viewer: async (u) => ({ known: true, staffRole: u === STAFF ? 'admin' : null }) as never,
+      viewer: async () => ({ known: true, vip: true, lapsed: false }),
       access: async (u) => {
         asked.push(u);
         return { access: 'vip' } as never;
@@ -76,7 +76,8 @@ function deps(table: PlayerHudTableRecord, rollout: PlayerHudRollout = 2, hudOff
     },
     tableSwitch: { hudOff: async () => hudOff },
     rollout: () => rollout,
-    noteStaffServed: () => undefined,
+    betaList: { has: async (u) => u === BETA },
+    noteBetaServed: () => undefined,
     rateLimit: createPlayerHudRateLimiter(() => NOW),
     now: () => NOW,
   };
@@ -133,16 +134,16 @@ describe('LAW: the Smarter HUD is for seated players only', () => {
       expect((await ask(handlePlayerHudTable, d, { tableId: 't1' }, who)).status).toBe(403);
   });
 
-  it('platform staff who are not seated are refused at rollout 1 and at rollout 2', async () => {
+  it('a beta-listed player who is not seated is refused at rollout 1 and at rollout 2', async () => {
     for (const rollout of [1, 2] as const) {
       const { d } = deps(cash([ME, P1]), rollout);
-      const r = await ask(handlePlayerHudTable, d, { tableId: 't1' }, STAFF);
+      const r = await ask(handlePlayerHudTable, d, { tableId: 't1' }, BETA);
       expect(r.status).toBe(403);
       expect(r.json.error).toBe(PLAYER_HUD_NOT_SEATED);
     }
-    // seated, the same staff member is served at rollout 1
-    const { d } = deps(cash([STAFF, P1]), 1);
-    expect((await ask(handlePlayerHudTable, d, { tableId: 't1' }, STAFF)).status).toBe(200);
+    // seated, the same listed player is served at rollout 1
+    const { d } = deps(cash([BETA, P1]), 1);
+    expect((await ask(handlePlayerHudTable, d, { tableId: 't1' }, BETA)).status).toBe(200);
   });
 
   it('a refused caller learns nothing about the table: not its game and not its HUD switch', async () => {

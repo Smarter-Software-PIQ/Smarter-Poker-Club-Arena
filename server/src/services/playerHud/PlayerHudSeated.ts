@@ -19,7 +19,7 @@
  *                                                        being dealt is not held)
  *   a tournament player MOVED to another table           refused here (the move takes him out of this roster); he
  *                                                        is served at his new table
- *   platform staff who are not seated                    refused, at every rollout stage
+ *   beta-listed players who are not seated               refused, at every rollout stage
  *
  * A refused caller is told nothing about the table: not its game, not whether its HUD is off, not its players. The
  * seated check is the first thing tried after the request is admitted and the table is found.

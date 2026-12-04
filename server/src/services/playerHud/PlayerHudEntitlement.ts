@@ -9,7 +9,7 @@
  * VIP SOURCE OF TRUTH. The same test the engine applies before it sells a previous-hand rabbit hunt
  * (ServerTableEngineSettlement.callerHasActiveVip, itself the billing rule of migration 20260909203940): the
  * viewer's profiles row has is_vip true AND (vip_tier is 'lifetime' OR vip_expires_at is null OR it is in the
- * future). The same row carries `role`, which is what the staff-only rollout reads (PlayerHudRollout.ts).
+ * future). The rollout's beta list is a separate read (PlayerHudBetaList.ts); nothing here reads profiles.role.
  *
  * ONE MEMBERSHIP READ AT A TIME PER VIEWER, AND IT CANNOT HANG (review M7). A verdict is kept for
  * PLAYER_HUD_VIP_CACHE_MS. When it is older, ONE read is started for the viewer however many requests arrive
@@ -70,8 +70,6 @@ export interface PlayerHudMembershipRow {
   is_vip?: boolean | null;
   vip_tier?: string | null;
   vip_expires_at?: string | null;
-  /** profiles.role: read for the staff-only rollout, never for the access decision */
-  role?: string | null;
 }
 
 /** Pure: is this membership row an active VIP at `now` (the rabbit hunt's test, to the letter). */
@@ -131,7 +129,7 @@ export interface PlayerHudTrialPersistence {
 
 export interface PlayerHudEntitlementDeps {
   /**
-   * the viewer's membership row (profiles: is_vip, vip_tier, vip_expires_at, role). May reject. `signal` aborts
+   * the viewer's membership row (profiles: is_vip, vip_tier, vip_expires_at). May reject. `signal` aborts
    * after PLAYER_HUD_MEMBERSHIP_READ_TIMEOUT_MS; the wait ends then whether or not the reader honours it.
    */
   readMembership(userId: string, signal: AbortSignal): Promise<PlayerHudMembershipRow | null>;
@@ -151,8 +149,6 @@ export interface PlayerHudViewerVerdict {
   known: boolean;
   vip: boolean;
   lapsed: boolean;
-  /** platform staff by profiles.role; false when not known */
-  staffRole: string | null;
 }
 
 interface ViewerState {
@@ -160,7 +156,6 @@ interface ViewerState {
   goodAt: number;
   vip: boolean;
   lapsed: boolean;
-  role: string | null;
   /** the one membership read in flight */
   reading: Promise<void> | null;
   failedAt: number;
@@ -182,7 +177,6 @@ const UNKNOWN: PlayerHudViewerVerdict = Object.freeze({
   known: false,
   vip: false,
   lapsed: false,
-  staffRole: null,
 });
 
 export class PlayerHudEntitlement {
@@ -212,7 +206,6 @@ export class PlayerHudEntitlement {
       goodAt: Number.NEGATIVE_INFINITY,
       vip: false,
       lapsed: false,
-      role: null,
       reading: null,
       failedAt: Number.NEGATIVE_INFINITY,
       used: 0,
@@ -253,7 +246,6 @@ export class PlayerHudEntitlement {
         const now = this.deps.now();
         s.vip = playerHudMembershipActive(row, now);
         s.lapsed = playerHudMembershipLapsed(row, now);
-        s.role = typeof row?.role === 'string' ? row.role : null;
         s.goodAt = now;
       } catch {
         s.failedAt = Math.max(startedAt, this.deps.now());
@@ -277,11 +269,10 @@ export class PlayerHudEntitlement {
         await this.readMembership(userId, s);
       now = this.deps.now();
     }
-    if (now - s.goodAt < this.vipCacheMs)
-      return { known: true, vip: s.vip, lapsed: s.lapsed, staffRole: s.role };
+    if (now - s.goodAt < this.vipCacheMs) return { known: true, vip: s.vip, lapsed: s.lapsed };
     if (now - s.goodAt < PLAYER_HUD_MEMBERSHIP_GRACE_MS) {
       this.counters.graceServed += 1;
-      return { known: true, vip: s.vip, lapsed: s.lapsed, staffRole: s.role };
+      return { known: true, vip: s.vip, lapsed: s.lapsed };
     }
     return UNKNOWN;
   }

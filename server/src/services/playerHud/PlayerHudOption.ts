@@ -2,7 +2,7 @@
  * THE SMARTER HUD: THE ENGINE OPTION `playerVipHud` (2026-12-03). DEFAULT OFF.
  *
  * Since lane ENGINE-FIX the option is not a yes or no read from the engine's environment: it is the three-position
- * rollout of PlayerHudRollout.ts (0 off, 1 platform staff only, 2 every entitled seated player), an engine runtime setting.
+ * rollout of PlayerHudRollout.ts (0 off, 1 beta list only, 2 every entitled seated player), an engine runtime setting.
  * This file keeps the two names the earlier lanes and their tests use:
  *
  *   playerHudOptionOn()   the rollout is above 0 (someone may be served)

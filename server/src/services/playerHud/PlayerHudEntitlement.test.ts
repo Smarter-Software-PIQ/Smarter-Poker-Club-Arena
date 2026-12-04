@@ -321,15 +321,10 @@ describe('player HUD entitlement: the engine-memory service', () => {
     expect(await e.access('trial')).toEqual({ access: 'trial', trialHandsLeft: 99 });
   });
 
-  it('the staff-only rollout reads the role from the same one row', async () => {
-    const readMembership = vi.fn(async () => ({ is_vip: false, role: 'god' }));
+  it('the membership read asks for the membership fields only (the beta list is a separate read)', async () => {
+    const readMembership = vi.fn(async () => ({ is_vip: false }));
     const { e } = make({ readMembership });
-    expect(await e.viewer('s')).toEqual({
-      known: true,
-      vip: false,
-      lapsed: false,
-      staffRole: 'god',
-    });
+    expect(await e.viewer('s')).toEqual({ known: true, vip: false, lapsed: false });
     await e.access('s');
     expect(readMembership).toHaveBeenCalledTimes(1);
   });

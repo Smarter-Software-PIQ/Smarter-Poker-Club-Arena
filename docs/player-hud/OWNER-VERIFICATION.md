@@ -3,12 +3,19 @@
 Nothing was merged, applied, deployed, published or switched to write this. Every claim about how the
 repository works carries a file and line; lines are as read on branch `wip/smarter-hud-vip` on 2026-12-03.
 
-**Updated 2026-12-03 by lane ENGINE-FIX:** the staff-only rollout this document recommended is now BUILT on
+**Updated 2026-12-03 by lane ENGINE-FIX:** the narrow rollout this document recommended is now BUILT on
 the branch (section 4). Sections 1, 2, 3(d) and 4 describe the code as it is; section 4 carries the exact,
 checked text that sets it. Nothing has been published: the setting is still its compiled default, 0 (off).
 
 Owner order (`docs/player-hud/BRIEF.md:5-7`): "DO NOT PUBLISH THIS UNTIL I CAN SEE AND VERIFY EVERYTHING
 MYSELF."
+
+**Updated 2026-12-03 by lane BETA-LIST:** rollout 1 is no longer "platform staff" (three accounts). Owner order,
+the same day: "ONLY ACTIVATE FOR ME AT THE MOMENT, I'LL BETA TEST EVERYTHING ... THEN WE WILL LAUNCH IT TO A FEW
+MORE PLAYERS, BEFORE OPENING IT UP TO EVERYONE." Rollout 1 now serves an explicit **beta list**, the table
+`public.player_hud_beta_users`, created by the HUD's migration with exactly one row: the owner's playing account
+(KingFish, `47965354-0e56-43ef-931c-ddaab82af765`). No `profiles.role` is read anywhere in the HUD. Adding a
+player later is one reviewed migration (section 4, "Adding a player to the beta list").
 
 ## 1. The answer
 
@@ -18,37 +25,38 @@ fewer:
 
 1. **Before anything merges:** screenshots and a recorded walkthrough from the existing render harness
    (fixture data), shown to the owner in the chat. This is the only evidence that needs no merge.
-2. **Then, on his go:** merge dark, and switch the **staff-only rollout** on (section 4): the HUD answers
-   for platform staff accounts only and is the same 404 as "off" for every player. The owner uses it on his
-   phone at real tables. Opening it to players is a later, separate switch.
+2. **Then, on his go:** merge dark, and switch **rollout 1, the beta list** on (section 4): the HUD answers
+   only the accounts on the beta list (today the owner alone) and is the same 404 as "off" for every other
+   account, platform staff included. The owner uses it on his phone at real tables. A few more players are
+   added to the list later, one reviewed migration each; opening it to everyone is a later, separate switch.
 
 The switch is one number, the engine runtime setting `playerHud.rollout`: 0 off (the compiled default),
-1 platform staff only, 2 every entitled seated player (`server/src/services/playerHud/PlayerHudRollout.ts`;
+1 beta list only, 2 every entitled seated player (`server/src/services/playerHud/PlayerHudRollout.ts`;
 `server/src/engine/runtimeSettings/registry.ts`, key `playerHud.rollout`). The engine reads it every 30
 seconds, so step 2 needs no engine cutover of its own and no edit of the engine host's environment file. The
 old on/off environment variable no longer turns anything on.
 
 ## 2. Facts every option rests on
 
-| Fact                                                                                                                                                                                                                            | Where                                                                                                                                                                                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The switch is the runtime setting `playerHud.rollout` (0, 1, 2; compiled default 0), read from the settings store's current snapshot on every request and every accepted hand; the store reads the database every 30 seconds    | `server/src/services/playerHud/PlayerHudRollout.ts` (`playerHudRollout`); `server/src/engine/runtimeSettings/registry.ts` (key `playerHud.rollout`); `server/src/engine/runtimeSettings/store.ts:33` |
-| `PLAYER_VIP_HUD` turns nothing on. Its one meaning is a hard off: the exact value `off` forces rollout 0 whatever is published                                                                                                  | `server/src/services/playerHud/PlayerHudRollout.ts` (`PLAYER_HUD_ENV_HARD_OFF`)                                                                                                                      |
-| Rollout 0: all three routes answer 404 before authentication                                                                                                                                                                    | `server/src/handlers/playerHud.ts` (`admit`, `routePlayerHud`); `server/src/router.ts:690-696`                                                                                                       |
-| Rollout 1: a caller whose `profiles.role` is `admin`, `superadmin` or `god` is served; every other caller gets the bytes of rollout 0                                                                                           | `server/src/handlers/playerHud.ts` (`admit`); `PlayerHudRollout.ts` (`PLAYER_HUD_STAFF_ROLES`); the database's own list, `server/src/handlers/admin.ts:51`                                           |
-| Served: member is `vip`; an account that never held a membership is `trial` until 100 hands are spent (one per accepted hand he is dealt into while the HUD is being served to him), then `locked`; a lapsed member is `locked` | `server/src/services/playerHud/PlayerHudEntitlement.ts` (header)                                                                                                                                     |
-| Hand counting returns at its first line while the HUD is not recording (rollout 0, and rollout 1 with no staff viewer in the last 15 minutes)                                                                                   | `server/src/services/playerHud/PlayerHudFormatStore.ts` (`recorderOn`, `playerHudOnAcceptedHand`); `PlayerHudRollout.ts` (`playerHudRecording`)                                                      |
-| Client is already mounted in the table page and Player Stats                                                                                                                                                                    | `src/pages/TablePage.tsx:35220`, `:35238`; `src/pages/PlayerStatsPage.tsx:74`, `:1950`                                                                                                               |
-| Client draws only for access `vip` or `trial`; a 404 is silent and stops all HUD requests for ten minutes                                                                                                                       | `src/services/playerHud/PlayerHudService.ts:12-14`, `:22-25`, `:55`, `:58-60`                                                                                                                        |
-| Client engine address: `VITE_GAME_SERVER_URL`, else production engine in a production build, else `http://localhost:8080`                                                                                                       | `src/services/playerHud/PlayerHudService.ts:62-67`; `src/services/GameServerAPI.ts:29-31`                                                                                                            |
-| The production build sets no `VITE_GAME_SERVER_URL`                                                                                                                                                                             | `.github/workflows/publish-club-arena-transaction.yml:194-201`                                                                                                                                       |
-| A `wip/` branch gets no proposal signal, no pull request, and is held by the merge guard                                                                                                                                        | `.github/workflows/agent-branch-proposal.yml:11-15`; `.github/workflows/agent-open-pr.yml:37`; `.github/workflows/agent-autopilot.yml:44-48`                                                         |
-| A push to `main` publishes the client at once; there is one publisher and it publishes only current main                                                                                                                        | `.github/workflows/publish-club-arena.yml:35-42`, `:89-93`, `:108-113`; `PUBLISHING.md:132`                                                                                                          |
-| Engine changes reach production only at a scheduled cycle: 01, 04, 07, 10, 13, 16, 19, 22 Chicago                                                                                                                               | `server/src/maintenance/maintenanceSchedulePolicy.json:5-6`; `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:13-27`; `CLAUDE.md:1786`                                                                      |
-| The break happens every cycle whether or not a release rides it                                                                                                                                                                 | `docs/ENGINE-RELEASE-RUNBOOK.md:589-592`; `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:25`                                                                                                              |
-| The engine's environment is one file on the host, not in the repository, never written by a deploy                                                                                                                              | `docs/voice-turn-relay.md:298-308`; `server/scripts/engine-up.sh:49`, `:485`; `.github/workflows/auto-deploy-hetzner.yml:675`                                                                        |
-| Agents never edit that file by hand                                                                                                                                                                                             | `docs/ENGINE-RELEASE-RUNBOOK.md:148`                                                                                                                                                                 |
-| An engine that calls a new database function cannot release until its migration is installed from main                                                                                                                          | `docs/ENGINE-RELEASE-RUNBOOK.md:227-234`; `CLAUDE.md:382-389`                                                                                                                                        |
+| Fact                                                                                                                                                                                                                            | Where                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The switch is the runtime setting `playerHud.rollout` (0, 1, 2; compiled default 0), read from the settings store's current snapshot on every request and every accepted hand; the store reads the database every 30 seconds    | `server/src/services/playerHud/PlayerHudRollout.ts` (`playerHudRollout`); `server/src/engine/runtimeSettings/registry.ts` (key `playerHud.rollout`); `server/src/engine/runtimeSettings/store.ts:33`             |
+| `PLAYER_VIP_HUD` turns nothing on. Its one meaning is a hard off: the exact value `off` forces rollout 0 whatever is published                                                                                                  | `server/src/services/playerHud/PlayerHudRollout.ts` (`PLAYER_HUD_ENV_HARD_OFF`)                                                                                                                                  |
+| Rollout 0: all three routes answer 404 before authentication                                                                                                                                                                    | `server/src/handlers/playerHud.ts` (`admit`, `routePlayerHud`); `server/src/router.ts:690-696`                                                                                                                   |
+| Rollout 1: a caller whose user id (from his own token) is on the beta list `player_hud_beta_users` is served, by his entitlement; every other caller, platform staff included, gets the bytes of rollout 0                      | `server/src/handlers/playerHud.ts` (`admit`); `server/src/services/playerHud/PlayerHudBetaList.ts`; `fn_player_hud_beta_users` in `supabase/migrations/20261203195942_player_hud_format_and_versus_profiles.sql` |
+| Served: member is `vip`; an account that never held a membership is `trial` until 100 hands are spent (one per accepted hand he is dealt into while the HUD is being served to him), then `locked`; a lapsed member is `locked` | `server/src/services/playerHud/PlayerHudEntitlement.ts` (header)                                                                                                                                                 |
+| Hand counting returns at its first line while the HUD is not recording (rollout 0, and rollout 1 with no beta viewer in the last 15 minutes)                                                                                    | `server/src/services/playerHud/PlayerHudFormatStore.ts` (`recorderOn`, `playerHudOnAcceptedHand`); `PlayerHudRollout.ts` (`playerHudRecording`)                                                                  |
+| Client is already mounted in the table page and Player Stats                                                                                                                                                                    | `src/pages/TablePage.tsx:35220`, `:35238`; `src/pages/PlayerStatsPage.tsx:74`, `:1950`                                                                                                                           |
+| Client draws only for access `vip` or `trial`; a 404 is silent and stops all HUD requests for ten minutes                                                                                                                       | `src/services/playerHud/PlayerHudService.ts:12-14`, `:22-25`, `:55`, `:58-60`                                                                                                                                    |
+| Client engine address: `VITE_GAME_SERVER_URL`, else production engine in a production build, else `http://localhost:8080`                                                                                                       | `src/services/playerHud/PlayerHudService.ts:62-67`; `src/services/GameServerAPI.ts:29-31`                                                                                                                        |
+| The production build sets no `VITE_GAME_SERVER_URL`                                                                                                                                                                             | `.github/workflows/publish-club-arena-transaction.yml:194-201`                                                                                                                                                   |
+| A `wip/` branch gets no proposal signal, no pull request, and is held by the merge guard                                                                                                                                        | `.github/workflows/agent-branch-proposal.yml:11-15`; `.github/workflows/agent-open-pr.yml:37`; `.github/workflows/agent-autopilot.yml:44-48`                                                                     |
+| A push to `main` publishes the client at once; there is one publisher and it publishes only current main                                                                                                                        | `.github/workflows/publish-club-arena.yml:35-42`, `:89-93`, `:108-113`; `PUBLISHING.md:132`                                                                                                                      |
+| Engine changes reach production only at a scheduled cycle: 01, 04, 07, 10, 13, 16, 19, 22 Chicago                                                                                                                               | `server/src/maintenance/maintenanceSchedulePolicy.json:5-6`; `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:13-27`; `CLAUDE.md:1786`                                                                                  |
+| The break happens every cycle whether or not a release rides it                                                                                                                                                                 | `docs/ENGINE-RELEASE-RUNBOOK.md:589-592`; `docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:25`                                                                                                                          |
+| The engine's environment is one file on the host, not in the repository, never written by a deploy                                                                                                                              | `docs/voice-turn-relay.md:298-308`; `server/scripts/engine-up.sh:49`, `:485`; `.github/workflows/auto-deploy-hetzner.yml:675`                                                                                    |
+| Agents never edit that file by hand                                                                                                                                                                                             | `docs/ENGINE-RELEASE-RUNBOOK.md:148`                                                                                                                                                                             |
+| An engine that calls a new database function cannot release until its migration is installed from main                                                                                                                          | `docs/ENGINE-RELEASE-RUNBOOK.md:227-234`; `CLAUDE.md:382-389`                                                                                                                                                    |
 
 ## 3. The options
 
@@ -129,10 +137,11 @@ old on/off environment variable no longer turns anything on.
   code and its labels are in the public bundle for anyone who reads it.
 - **Cutovers:** no extra break; the code rides a break that happens anyway
   (`docs/ENGINE-RELEASE-RUNBOOK.md:589-592`).
-- **Enabling for staff only: built (section 4).** When this document was first written no rollout narrower
+- **Enabling for a named list only: built (section 4; first as platform staff, replaced the same day by the beta list).** When this document was first written no rollout narrower
   than "everyone" existed: no per-account or per-club allowlist for any engine feature, and the option was
   one global environment variable. What exists that the build uses:
-  - the platform staff role: `profiles.role` in `admin`, `superadmin`, `god`, which the engine already
+  - (as first built, replaced by the beta list the same day and no longer read) the platform staff role:
+    `profiles.role` in `admin`, `superadmin`, `god`, which the engine already
     reads for arena table admin (`server/src/handlers/admin.ts:47-51`, `:73-81`) and the client mirrors
     (`src/utils/platformRoles.ts:8-11`, `:62`; `src/components/auth/PlatformStaffGuard.tsx:14-18`). That
     file recorded three such accounts in production, one `admin` and two `god`
@@ -146,8 +155,8 @@ old on/off environment variable no longer turns anything on.
   `/opt/club-arena/server/.env` on the engine host by hand (agents may not,
   `docs/ENGINE-RELEASE-RUNBOOK.md:148`), and from the next cycle every player had the HUD or its trial.
   That failed the order and is gone: the variable now only forces OFF (section 4).
-- **Risks of the dark merge itself:** the migration is permanent once installed (two tables, seven
-  functions, rows into the existing `vip_feature_usage_monthly`;
+- **Risks of the dark merge itself:** the migration is permanent once installed (four tables, eleven
+  functions, one seeded beta-list row, rows into the existing `vip_feature_usage_monthly`;
   `supabase/migrations/20261203195942_player_hud_format_and_versus_profiles.sql:10-14`). A migration the
   applier refuses blocks every engine release until it is fixed or reverted
   (`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:83`), so rehearse first, option (e).
@@ -174,10 +183,10 @@ old on/off environment variable no longer turns anything on.
   and this checkout has no git history to check. If the dispatch is refused, a draft pull request gets the
   same rehearsal (`.github/workflows/window-migrations-install-before-merge.yml:50-52`).
 
-## 4. The route: (a), then (d) behind the staff-only rollout
+## 4. The route: (a), then (d) behind rollout 1, the beta list
 
 One route, in order: harness evidence in chat, his go, rehearsal, dark merge, the code rides a scheduled
-cycle, the staff-only switch, his phone.
+cycle, the beta-list switch, his phone.
 
 ### What is built (lane ENGINE-FIX, on the branch, not merged)
 
@@ -189,12 +198,16 @@ cycle, the staff-only switch, his phone.
    snapshot. `PlayerHudOption.ts` keeps the old names for the earlier lanes (`playerHudOptionOn()` is
    "rollout above 0").
 3. **`admit` in `server/src/handlers/playerHud.ts`:** rollout 0 answers 404 before authentication. Rollout
-   1 authenticates the caller, reads his `profiles.role` with the service client (the same one row and one
-   read as his membership, at most once a minute per caller, given up after 2 seconds) and answers the SAME
-   status and body as rollout 0 to everyone who is not staff, a signed-out caller and a caller whose role
-   could not be read included.
+   1 authenticates the caller and looks up his user id (from his own token, never the body) on the beta list
+   (lane BETA-LIST, `server/src/services/playerHud/PlayerHudBetaList.ts`): the engine holds the list in memory,
+   reads it through `fn_player_hud_beta_users()` (service role) at most once a minute, one read at a time,
+   given up after 2 seconds; a failed read keeps the last good list, and with none ever read the list is
+   empty. It answers the SAME status and body as rollout 0 to everyone who is not on the list, a signed-out
+   caller, a platform staff account and everyone while no list could be read included, and does nothing more
+   for them (not even a membership read). A listed caller is then served by his entitlement exactly as at
+   rollout 2 (the owner is a member, so `vip`).
 4. **The recorder** follows `playerHudRecording()`: always at rollout 2, never at 0, and at 1 only while a
-   staff viewer was served in the last 15 minutes.
+   beta viewer was served in the last 15 minutes.
 5. **The lifetime profiles no longer depend on a Horse strategy switch.** While the HUD records, the lifetime
    profile store is armed under a second reason that loads and maintains profiles and turns on no Horse
    decision consumer (`server/src/services/OpponentHudStore.ts`, `setPlayerHudReason`;
@@ -214,17 +227,18 @@ What the engine does, by what it reads:
 
 What each rollout does:
 
-|                                                            | 0 off                                          | 1 platform staff only                                                                             | 2 every entitled seated player                        |
-| ---------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Signed-out caller                                          | 404 `{"error":"Not Found"}`, not authenticated | the same 404 bytes                                                                                | 401                                                   |
-| Player who is not staff (member, on trial, locked, lapsed) | the same 404, not authenticated                | the same 404 bytes; nothing is built, warmed, noted or metered for him                            | served by his entitlement: `vip`, `trial` or `locked` |
-| Staff (`admin`, `superadmin`, `god`)                       | the same 404                                   | served by his entitlement, as at 2                                                                | the same                                              |
-| Engine work per HUD request                                | none                                           | authentication, and the caller's one `profiles` row at most once a minute                         | the same                                              |
-| Hand recording (format and versus profiles)                | none: the hand row is not read                 | only while a staff viewer was served in the last 15 minutes; then exactly as at 2. Otherwise none | every accepted hand                                   |
-| Lifetime profile store, armed for the HUD                  | no                                             | only inside that staff session                                                                    | yes                                                   |
-| Timers and database writes of the HUD                      | none                                           | only inside that staff session                                                                    | the 30-minute save, the 5-minute usage save           |
+|                                                             | 0 off                                          | 1 beta list only                                                                                 | 2 every entitled seated player                        |
+| ----------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Signed-out caller                                           | 404 `{"error":"Not Found"}`, not authenticated | the same 404 bytes                                                                               | 401                                                   |
+| Account not on the beta list (staff, member, trial, lapsed) | the same 404, not authenticated                | the same 404 bytes; nothing is built, warmed, noted, read or metered for him                     | served by his entitlement: `vip`, `trial` or `locked` |
+| Account on the beta list                                    | the same 404                                   | served by his entitlement, as at 2                                                               | the same                                              |
+| Engine work per HUD request                                 | none                                           | authentication, and the beta list from memory (re-read at most once a minute for the process)    | authentication and the caller's `profiles` row        |
+| Hand recording (format and versus profiles)                 | none: the hand row is not read                 | only while a beta viewer was served in the last 15 minutes; then exactly as at 2. Otherwise none | every accepted hand                                   |
+| Lifetime profile store, armed for the HUD                   | no                                             | only inside that beta session                                                                    | yes                                                   |
+| Timers and database writes of the HUD                       | none                                           | only inside that beta session                                                                    | the 30-minute save, the 5-minute usage save           |
 
-Pinned by `server/src/handlers/playerHud.test.ts` ("THE ROLLOUT GATE") and
+Pinned by `server/src/handlers/playerHud.test.ts` ("THE ROLLOUT GATE"),
+`server/src/services/playerHud/PlayerHudBetaList.test.ts` and
 `server/src/services/playerHud/PlayerHudEngineFix.test.ts` ("THE ROLLOUT and what the recorder does at
 each").
 
@@ -239,7 +253,7 @@ Order matters:
    `playerHud.rollout` refuses the WHOLE settings version that names it and keeps serving its last good
    one (`docs/ENGINE-RELEASE-RUNBOOK.md`, section 2a, "What the engine refuses").
 2. The publish is a migration, the reviewed route. Create the file with
-   `node scripts/new-migration.mjs "the smarter hud rollout one platform staff only"` (never a hand-typed
+   `node scripts/new-migration.mjs "the smarter hud rollout one beta list only"` (never a hand-typed
    version) and give it this body. It has NOT been created in the repository, because a migration file on
    main is installed.
 
@@ -259,7 +273,7 @@ SELECT public.fn_ca_engine_runtime_settings_publish(
       WHERE a.singleton),
     '{}'::jsonb
   ) || jsonb_build_object('playerHud.rollout', 1),
-  'The Smarter HUD: rollout 1, platform staff only, for owner verification',
+  'The Smarter HUD: rollout 1, beta list only, for owner verification',
   'migration <the version new-migration.mjs printed>'
 );
 
@@ -285,8 +299,31 @@ it first with `bash scripts/dev/rehearse-migration.sh --wait`.
 
 3. **Everyone:** the same file with `2` in place of `1` and its own note. **Off:** the same with `0`.
 4. **Proof it took.** Within 30 seconds of the install the engine logs
-   `[EngineRuntimeSettings] version N accepted`; a staff account at a table then gets plates and a player
-   account gets none.
+   `[EngineRuntimeSettings] version N accepted`; the owner's account at a table then gets plates and every
+   other account (staff included) gets none.
+
+### Adding a player to the beta list (lane BETA-LIST)
+
+The list is the table `public.player_hud_beta_users` (`user_id uuid` primary key, `added_at`, `note`). Nothing in
+a browser can reach it and the engine only reads it, so a player is added the reviewed way: one migration on
+main. Create the file with `node scripts/new-migration.mjs "the smarter hud beta adds <who>"` (never a
+hand-typed version) and give it this body, one `VALUES` row per player:
+
+```sql
+BEGIN;
+
+INSERT INTO public.player_hud_beta_users (user_id, note)
+VALUES ('<the player''s profiles.id>', '<who and why>, <date>')
+ON CONFLICT (user_id) DO NOTHING;
+
+COMMIT;
+```
+
+No setting changes and no engine cutover: every engine reads the list again within a minute of the install.
+To take a player off, the same file with `DELETE FROM public.player_hud_beta_users WHERE user_id = '<id>';` in
+place of the `INSERT`. The id is the player's `profiles.id` (the same id the engine sees in his token), not his
+name; read it through the read-only workflow route, never with a copied key. Rollout 1 must be the published
+rollout for the list to matter: at 0 nobody is served, at 2 every entitled seated player is.
 
 **The direct publisher is NOT the route for this key as it stands.**
 `npx tsx scripts/runtime-settings-publish.ts --publish <file>` sends exactly the keys in the file
@@ -341,12 +378,13 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
 
 ### Cost, off switch, risks
 
-- **Cutovers:** one scheduled cycle carries the code (no extra break). Staff on, everyone on, and off are
+- **Cutovers:** one scheduled cycle carries the code (no extra break). Beta list on, everyone on, and off are
   setting publishes: none.
 - **Off:** the migration above with `0`. Through the reviewed route an ordinary migration merged inside a
   cycle's hold waits until ten minutes after that cycle
   (`docs/ENGINE-CUTOVER-EVERY-THREE-HOURS.md:53`), so allow up to about three hours. At rollout 1 only
-  staff are exposed, so the slow path is acceptable; decide the fast path before rollout 2.
+  the accounts on the beta list are exposed, so the slow path is acceptable; decide the fast path before
+  rollout 2.
 - **The hard off.** `PLAYER_VIP_HUD=off` in the engine host's environment forces rollout 0 whatever is
   published. It is an edit of a host file agents may not make and it takes an engine start
   (`docs/ENGINE-RELEASE-RUNBOOK.md:148`); it exists as a last resort and nothing in the route needs it.
@@ -359,14 +397,15 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
   every key added to the registry; it is written here because this is the first key whose publish is
   scripted.
 - **Players at rollout 1:** no plate, no key, the same 404. Each open table tab sends one request, is
-  authenticated, costs the engine one `profiles` row read (one a minute per caller at most), gets 404 and
-  then stays quiet for one minute, doubling to ten (`src/services/playerHud/PlayerHudService.ts`). Nothing
-  is recorded for them and no hand is counted unless a staff viewer is in session.
-- **While a staff viewer is in session at rollout 1** the engine counts every accepted hand in memory, as
+  authenticated, is looked up on the in-memory beta list (no read of his own), gets 404 and then stays quiet
+  for one minute, doubling to ten (`src/services/playerHud/PlayerHudService.ts`). Nothing is recorded for
+  them and no hand is counted unless a beta viewer is in session.
+- **While a beta viewer is in session at rollout 1** the engine counts every accepted hand in memory, as
   it does at rollout 2, and saves in batches on a 30-minute timer; that load is new and the engine is one
   core (`CLAUDE.md:219-223`). The session ends 15 minutes after his last request.
-- **Staff is three accounts, not one** (`src/utils/platformRoles.ts:16-21`). Confirm the owner's playing
-  account holds one of the three roles before relying on this. Not checked: no database was touched.
+- **The beta list is one account: the owner's playing account, KingFish** (`47965354-0e56-43ef-931c-ddaab82af765`,
+  the id the order named). Not checked against production: no database was touched. If the id is not the
+  account he plays on, he sees the 404 like everyone else; correct it with the beta-list migration above.
 - **Empty or thin plates are still possible with everything correct.** The plates no longer depend on the
   Horse option `omahaOpponentLifetimeHud`. But a profile is only as old as the lifetime store's own data:
   if that store was never armed in production, or its sync point is older than 48 hours, it raises
@@ -377,8 +416,8 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
 - **Lightning rooms are served** (the hand the room is being shown); between two hands a room answers
   `Table Not Ready`.
 - **He sees one access state.** A member sees `vip`; the trial and locked looks come from the harness, or
-  from a second staff account that is not a member. A staff account that never held a membership is on the
-  one trial like any other account, and the hands it is dealt while watching spend it.
+  from a second account on the beta list that is not a member. A listed account that never held a membership
+  is on the one trial like any other account, and the hands it is dealt while watching spend it.
 
 ### What the owner does on his phone
 
@@ -386,13 +425,13 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
    before this.
 2. Wait for the report that the release sealed AND that rollout 1 is live. It will name the sealed
    revision and the settings version the engine accepted.
-3. Open `https://smarter.poker/hub/club-arena`, signed in as his STAFF account (role `admin`, `superadmin`
-   or `god`). Reload once so the phone holds the new client.
+3. Open `https://smarter.poker/hub/club-arena`, signed in as his own playing account (KingFish, the one
+   account on the beta list). Reload once so the phone holds the new client.
 4. Sit down at a cash table with at least one other player. Watching is not enough: the engine answers
    only a player who HOLDS A SEAT at that table (lane ENGINE-GAMES, `server/src/services/playerHud/PlayerHudSeated.ts`):
    an observer, a player at another table, a waiting-list player and a busted or moved tournament player
-   are refused; a player sitting out still holds his seat and is served. Staff who are not seated are refused
-   too, at every rollout stage.
+   are refused; a player sitting out still holds his seat and is served. A listed player who is not seated is
+   refused too, at every rollout stage.
 5. When the next hand starts, look at the other seats: each plate shows two numbers and a hand count
    (`docs/player-hud/BRIEF.md:53-54`). A seat with no plate yet fills in on a later hand. If plates had
    been open on that table before the switch, the tab may wait up to ten minutes before it asks again;
@@ -412,10 +451,12 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
    answered `HUD Is Off At This Table` within a minute; hands are still counted. Only someone who may run that
    club's games can set it (lane CLUB-SWITCH changelog).
 9. Read every screen for anything that marks a seat as a Horse (`docs/player-hud/BRIEF.md:37-41`).
-10. Sign in as an ordinary account (a VIP one if he has one), or have someone do it beside him, at the same
-    table: no plates, no HUD key, nothing new. That account is being told the HUD does not exist.
-11. Say "launch" (rollout 2), or list the changes. Until he does, no player has it. To stop at any point
-    say "off" (rollout 0).
+10. Sign in as any account not on the list (a VIP one, or a staff account, if he has one), or have someone do
+    it beside him, at the same table: no plates, no HUD key, nothing new. That account is being told the HUD
+    does not exist.
+11. Name the next few beta players (the beta-list migration above, no switch), then say "launch" (rollout 2),
+    or list the changes. Until he does, no player but those on the list has it. To stop at any point say
+    "off" (rollout 0).
 
 ## 5. Where documents and code disagree
 
@@ -444,7 +485,7 @@ Prefer the workflow or code in each case.
   section 4 are listed in `docs/changelog/2026-12-03-smarter-hud-engine-fix.md`.
 - The publish statement in section 4 was checked by the repository's static migration guards only. It has
   not been executed anywhere, and no settings version has been published.
-- No git, GitHub or database read was made: what is on main, which workflows are enabled, the owner's
-  role, whether he is a member and the state of `omahaOpponentLifetimeHud` are all unread.
+- No git, GitHub or database read was made: what is on main, which workflows are enabled, whether the
+  seeded beta id is the owner's playing account, whether he is a member and the state of `omahaOpponentLifetimeHud` are all unread.
 - The rollout gate in section 4 is built and tested on the branch against fakes of the database and the
   settings store. It has not run against a real engine, a real settings row or a real phone.
