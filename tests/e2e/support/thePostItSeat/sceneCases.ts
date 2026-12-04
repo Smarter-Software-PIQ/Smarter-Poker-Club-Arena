@@ -500,9 +500,27 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
               plain.box.slice(2)
             );
-          } else {
-            // Already clear: exactly where it rested without the note.
-            expect(noted.box, `${who}: a clear wager moved`).toEqual(plain.box);
+          } else if (noted.box.join() !== plain.box.join()) {
+            /* The table's own allocator counts the post-it as an obstacle, so
+               it may rest the wager elsewhere before the slide is needed
+               (WebKit, 1024px six-max top chair, 2026-12-03). That is allowed
+               only to make room for the post-it: where it rested without the
+               note it would have touched it. Same size, on nothing new. */
+            const [x, y, w, h] = plain.box;
+            const [mx, my, mw, mh] = noted.markerBox;
+            const wouldTouch =
+              x < mx + mw + 3 && x + w > mx - 3 && y < my + mh + 3 && y + h > my - 3;
+            expect(
+              wouldTouch,
+              `${who}: a clear wager moved (plain ${plain.box}, noted ${noted.box}, post-it ${noted.markerBox})`
+            ).toBe(true);
+            expect(noted.box.slice(2), `${who}: the wager changed size`).toEqual(
+              plain.box.slice(2)
+            );
+            expect(
+              noted.others,
+              `${who}: the moved wager rests on another box`
+            ).toBeLessThanOrEqual(plain.others);
           }
         }
         // The full-ring desktop is where the old layout failed (chairs 3 and 8).
