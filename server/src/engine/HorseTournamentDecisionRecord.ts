@@ -17,7 +17,7 @@
  *   ladder        a pointer: tournament id, players left, places paid and a digest of the payout percentages the
  *                 decision saw (the ladder itself is tournaments.payout_structure and the journaled snapshot).
  *
- * PRIVATE: the decision journal only (and, for options that change an action, ca_horse_hand_receipts). Never the
+ * PRIVATE: the decision journal only (and, for options that change an action, the per-hand option receipts). Never the
  * public hand_history node, which every player dealt into the hand can read. Pure and total: never throws, reads
  * nothing but its arguments, changes no decision.
  */
