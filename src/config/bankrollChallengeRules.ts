@@ -16,7 +16,7 @@ export const BANKROLL_CHALLENGE = {
 export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[] = [
   {
     title: 'Sign Up And Verify',
-    line: 'Sign Up For Club Arena And Verify Your Phone Number To Get Your 25 Free Signup Chips, Through January 1, 2027. After That, Sign Up Under KingFish And Verify Your Phone And Email.',
+    line: 'Eligible New Players Can Start With 25 Free Chips. Verify Your Phone And Complete Your Midway Union Club Membership. After January 1, 2027, You Must Also Sign Up Under KingFish And Verify Your Email.',
   },
   {
     title: '25 Free Chips, Added Automatically',
@@ -58,20 +58,20 @@ export const BANKROLL_CHALLENGE_RULES: readonly { title: string; line: string }[
 
 /**
  * HARD LAW, Signup Bonus (Dan, 2026-12-02 23:30, and the KingFish law of
- * 18:55 and 18:56). In words: through January 1, 2027, everyone who signs up
- * for Club Arena and verifies their phone number gets 25 free chips
+ * 18:55 and 18:56). In words: through January 1, 2027, eligible new players
+ * who verify their phone and complete club membership receive 25 free chips
  * automatically, paid from the Midway Union promo wallet, under any agent.
  * After that, players who sign up under KingFish and verify their phone and
  * email get 25 free chips.
  */
 export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string }[] = [
   {
-    title: 'Everyone, Through January 1, 2027',
-    line: 'Through January 1, 2027, Everyone Who Signs Up For Club Arena And Verifies Their Phone Number Gets 25 Free Chips Automatically, Under Any Agent.',
+    title: 'New Players, Through January 1, 2027',
+    line: 'Through January 1, 2027, Eligible New Players Under Any Agent Or Without An Agent Receive 25 Free Chips Automatically After Phone Verification And Midway Union Club Membership Are Complete.',
   },
   {
     title: 'After That, KingFish Signups',
-    line: 'After That, Players Who Sign Up Under KingFish And Verify Their Phone And Email Get 25 Free Chips.',
+    line: 'After That, Eligible New Players Must Sign Up Under KingFish, Verify Their Phone And Email, And Complete Their Midway Union Club Membership To Receive 25 Free Chips.',
   },
   {
     title: 'Paid From The Union',
@@ -83,7 +83,7 @@ export const KINGFISH_SIGNUP_BONUS_RULES: readonly { title: string; line: string
   },
   {
     title: 'New Players Only',
-    line: 'For New Players Only. An Account Created Before The Promotion, Or A New Account On A Phone Number Or Device That Already Has An Older Account, Does Not Qualify.',
+    line: 'Accounts Created Before The Promotion Cannot Qualify. A New Signup That Shares A Verified Phone Number Or Device With An Older Account Is Held For Owner Review.',
   },
 ];
 
