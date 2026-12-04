@@ -12,6 +12,10 @@
  * nor a V36/V86 roll; every change carries the option's receipts and the per-hand receipt; off or false nothing
  * changes and the receipts never fire; outside the scope (PLO4, one board, no bomb pot) on equals off; the price is
  * deterministic given the sampler's stream and leaves that stream where it found it.
+ *
+ * v2 (BOMBPOT2 2026-12-04): the price is the node's own (seeded from the node, cached per node: the same whatever the
+ * stream); the bettor is read from people's measured bomb-pot betting (street, size, raise); a raise needs the
+ * equity against the raising range; the sampler without its extras is the read it always was.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind } from './HorseMind.js';
@@ -21,8 +25,24 @@ import {
   stateAt,
   type ComplaintFixture,
 } from './HorseComplaintReplay.js';
-import { bombPotFacingBetPrice, bombPotPricedInScope } from './HorseOmahaBombPotFacingBetPriced.js';
-import { fastRandom, seedFastRandom } from './HorseEval.js';
+import {
+  BOMB_POT_PEOPLE_BET,
+  BOMB_POT_PEOPLE_RAISE,
+  bombPotBettorRead,
+  bombPotFacingBetPrice,
+  bombPotPricedInScope,
+  bombPotPricedKind,
+  clearBombPotPriceCache,
+} from './HorseOmahaBombPotFacingBetPriced.js';
+import {
+  fastRandom,
+  omahaStrongDrawShape,
+  seedFastRandom,
+  simulateCorrelatedMultiBoardEquity,
+  strongDrawShapeForGate,
+  variantInfo,
+} from './HorseEval.js';
+import type { Card } from '../types.js';
 import FIXTURE from './anOmahaBombPotFacingBetIsPriced.fixture.json';
 
 const FX = FIXTURE as unknown as ComplaintFixture;
@@ -97,6 +117,131 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       expect(optionReceipts(b)).toEqual([]);
     }
   }, 120_000);
+
+  it("v2: the price is the node's own - the same whatever the stream, cold or cached", () => {
+    const st = stateAt(FX, node(12));
+    const inp = {
+      enabled: true,
+      tournament: false,
+      inPosition: false,
+      deduction: 0,
+      telemetry: false,
+    };
+    clearBombPotPriceCache();
+    seedFastRandom(5);
+    const a = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
+    clearBombPotPriceCache();
+    seedFastRandom(77_001);
+    const b = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
+    const c = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
+    expect(b).toEqual(a);
+    expect(c).toEqual(a);
+  });
+
+  it("v2: the bettor is read from people's measured bomb-pot betting (street, size, raise)", () => {
+    const flop = stateAt(FX, node(12));
+    expect(bombPotBettorRead(flop.hero.seat, flop.gs as never, 'flop')).toEqual({
+      seat: 2,
+      raised: false,
+      top: BOMB_POT_PEOPLE_BET.flop.big.k / BOMB_POT_PEOPLE_BET.flop.big.n,
+    });
+    const river = stateAt(FX, node(20));
+    expect(bombPotBettorRead(river.hero.seat, river.gs as never, 'river')).toEqual({
+      seat: 6,
+      raised: false,
+      top: BOMB_POT_PEOPLE_BET.river.big.k / BOMB_POT_PEOPLE_BET.river.big.n,
+    });
+    const p = bombPotFacingBetPrice(flop.hero, flop.gs as never, {
+      enabled: true,
+      tournament: false,
+      inPosition: false,
+      deduction: 0,
+      telemetry: false,
+    })!;
+    expect(p.bettorTop).toBeCloseTo(21 / 61, 9);
+    expect(BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n).toBeLessThan(p.bettorTop);
+  });
+
+  it('v2: a raise needs the equity against the raising range; without that read it is never a raise', () => {
+    const base = {
+      evCall: 50,
+      se: 5,
+      eqContenders: 0.9,
+      seContenders: 0.02,
+      eqVsRaiseRange: null as number | null,
+      seVsRaiseRange: 1,
+      bettorTop: 0.34,
+      bettorRaised: false,
+      samples: 400,
+      contenders: 1,
+      stillToAct: 0,
+      toCall: 10,
+      pot: 30,
+    };
+    expect(bombPotPricedKind(base, 'raise')).toBe('call');
+    expect(bombPotPricedKind({ ...base, eqVsRaiseRange: 0.55, seVsRaiseRange: 0.06 }, 'fold')).toBe(
+      'call'
+    );
+    expect(bombPotPricedKind({ ...base, eqVsRaiseRange: 0.6, seVsRaiseRange: 0.06 }, 'fold')).toBe(
+      'raise'
+    );
+    expect(bombPotPricedKind({ ...base, evCall: -6 }, 'raise')).toBe('fold');
+    expect(bombPotPricedKind({ ...base, evCall: 3 }, 'fold')).toBe('fold');
+  });
+
+  it("v2: the gate's draw test is omahaStrongDrawShape, and the sampler without extras is the read it was", () => {
+    const R = '23456789TJQKA';
+    const S = ['hearts', 'diamonds', 'clubs', 'spades'];
+    const deck: Card[] = [];
+    for (const r of R) for (const su of S) deck.push({ rank: r, suit: su } as Card);
+    seedFastRandom(11);
+    for (let t = 0; t < 3000; t++) {
+      for (let i = 0; i < 10; i++) {
+        const j = i + Math.floor(fastRandom() * (deck.length - i));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      const hole = deck.slice(0, 5);
+      const board = deck.slice(5, 5 + 3 + (t % 3));
+      expect(strongDrawShapeForGate(hole, board)).toBe(omahaStrongDrawShape(hole, board));
+    }
+    const st = stateAt(FX, node(12));
+    const boards = [st.gs.communityCards, st.gs.communityCards2 ?? []] as Card[][];
+    const vi = variantInfo('plo5');
+    seedFastRandom(3);
+    const plain = simulateCorrelatedMultiBoardEquity(st.hero.cards, boards, 4, vi, 200);
+    const after = fastRandom();
+    seedFastRandom(3);
+    const empty = simulateCorrelatedMultiBoardEquity(
+      st.hero.cards,
+      boards,
+      4,
+      vi,
+      200,
+      undefined,
+      [],
+      undefined,
+      {}
+    );
+    expect(empty).toEqual(plain);
+    expect(fastRandom()).toBe(after);
+    seedFastRandom(3);
+    const pre = simulateCorrelatedMultiBoardEquity(
+      st.hero.cards,
+      boards,
+      4,
+      vi,
+      200,
+      undefined,
+      [],
+      undefined,
+      {
+        prefix: true,
+      }
+    );
+    expect(pre.meanEquity).toBe(plain.meanEquity);
+    expect(pre.prefixEquity![4]).toBeCloseTo(plain.meanEquity, 12);
+    expect(pre.prefixEquity![0]).toBe(1);
+  });
 
   it('the price is deterministic given the stream and leaves the stream where it found it', () => {
     const st = stateAt(FX, node(12));
