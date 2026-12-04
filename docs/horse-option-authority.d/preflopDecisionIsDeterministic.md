@@ -43,6 +43,10 @@ PLO4 / PLO5 cash (high only, one board, no bomb pot) and NLH cash, tables and Li
 - Not to be switched on: Evidence NOT MET in every game.
 - If ever trialled: any option receipt outside PLO4/PLO5/NLH cash preflop, any postflop change, any `preflop_deterministic_unpriced_refused_draw`, a VPIP/PFR/3-bet seat cell moving more than 1 point: roll back.
 
+## Replay
+
+- Replay: NOT RUN (the option changes preflop decisions only and its bars grade them on the memory-on people replay with realised chips, lane BUILD.md B3-B5; the audited sets price one postflop street and favour betting, so an audited row would say little here; Evidence is NOT MET on the range band in any case)
+
 ## Prior anchor
 
 - Baseline: the serving preflop policy itself (its own prices, shares and size bands); no new range.

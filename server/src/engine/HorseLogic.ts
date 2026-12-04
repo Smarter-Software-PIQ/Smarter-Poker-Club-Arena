@@ -7889,50 +7889,68 @@ let preflopDeterministicDecided = 0;
 
 /** The receipt of a preflop site the option decided (literal keys: the ledger finds each by its noteFire call). */
 function notePreflopDeterministic(site: PreflopDeterministicNote): void {
-  const o = preflopDeterministicFrame;
-  if (!o) return;
+  const opts = preflopDeterministicFrame;
+  if (!opts) return;
   preflopDeterministicDecided++;
-  if (!telemetryOn(o)) return;
+  const tele = telemetryOn(opts);
   switch (site) {
     case 'V7-strength-jitter':
-      return noteFire('preflop_deterministic_unjittered_strength');
+      if (tele) noteFire('preflop_deterministic_unjittered_strength');
+      return;
     case 'V38-pf-call-band':
-      return noteFire('preflop_deterministic_priced_call_band');
+      if (tele) noteFire('preflop_deterministic_priced_call_band');
+      return;
     case 'PLO-3bet-hash':
-      return noteFire('preflop_deterministic_unpriced_plo_three_bet_mix');
+      if (tele) noteFire('preflop_deterministic_unpriced_plo_three_bet_mix');
+      return;
     case 'PF-ctx-rand':
-      return noteFire('preflop_deterministic_unpriced_refused_draw');
+      if (tele) noteFire('preflop_deterministic_unpriced_refused_draw');
+      return;
     case 'PF-limp-trap':
-      return noteFire('preflop_deterministic_unpriced_limp_trap');
+      if (tele) noteFire('preflop_deterministic_unpriced_limp_trap');
+      return;
     case 'PF-bvb-limp':
-      return noteFire('preflop_deterministic_unpriced_bvb_limp');
+      if (tele) noteFire('preflop_deterministic_unpriced_bvb_limp');
+      return;
     case 'PF-limp-behind':
-      return noteFire('preflop_deterministic_unpriced_limp_behind');
+      if (tele) noteFire('preflop_deterministic_unpriced_limp_behind');
+      return;
     case 'PF-slowplay-flat':
-      return noteFire('preflop_deterministic_unpriced_slowplay_flat');
+      if (tele) noteFire('preflop_deterministic_unpriced_slowplay_flat');
+      return;
     case 'PF-3bet-bluff':
-      return noteFire('preflop_deterministic_unpriced_squeeze_bluff');
+      if (tele) noteFire('preflop_deterministic_unpriced_squeeze_bluff');
+      return;
     case 'PF-squeeze-bluff':
-      return noteFire('preflop_deterministic_unpriced_three_bet_bluff');
+      if (tele) noteFire('preflop_deterministic_unpriced_three_bet_bluff');
+      return;
     case 'PF-persona-unit':
-      return noteFire('preflop_deterministic_unpriced_persona_unit');
+      if (tele) noteFire('preflop_deterministic_unpriced_persona_unit');
+      return;
     case 'PF-4bet-bluff':
-      return noteFire('preflop_deterministic_unpriced_four_bet_bluff');
+      if (tele) noteFire('preflop_deterministic_unpriced_four_bet_bluff');
+      return;
     case 'VPF-calldown':
-      return noteFire('preflop_deterministic_unpriced_vpip_floor_call');
+      if (tele) noteFire('preflop_deterministic_unpriced_vpip_floor_call');
+      return;
     case 'PF-open-size':
     case 'NLH-open-size':
-      return noteFire('preflop_deterministic_size_open');
+      if (tele) noteFire('preflop_deterministic_size_open');
+      return;
     case 'PF-3bet-size':
     case 'NLH-3bet-size':
-      return noteFire('preflop_deterministic_size_three_bet');
+      if (tele) noteFire('preflop_deterministic_size_three_bet');
+      return;
     case 'PF-4bet-size':
     case 'PF-4bet-bluff-size':
-      return noteFire('preflop_deterministic_size_four_bet');
+      if (tele) noteFire('preflop_deterministic_size_four_bet');
+      return;
     case 'PLO-pf-raise-size':
-      return noteFire('preflop_deterministic_size_pot');
+      if (tele) noteFire('preflop_deterministic_size_pot');
+      return;
     case 'tie':
-      return noteFire('preflop_deterministic_tie');
+      if (tele) noteFire('preflop_deterministic_tie');
+      return;
   }
 }
 /** A size draw's priced value under the frame (the centre of its band), else the live stream. */

@@ -1572,6 +1572,32 @@
       "prefixes": ["omaha_raised_own_bet_record_"],
       "unlessOn": []
     },
+    "preflopDecisionIsDeterministic": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "preflop_deterministic_priced_call_band",
+        "preflop_deterministic_size_four_bet",
+        "preflop_deterministic_size_open",
+        "preflop_deterministic_size_pot",
+        "preflop_deterministic_size_three_bet",
+        "preflop_deterministic_tie",
+        "preflop_deterministic_unjittered_strength",
+        "preflop_deterministic_unpriced_bvb_limp",
+        "preflop_deterministic_unpriced_four_bet_bluff",
+        "preflop_deterministic_unpriced_limp_behind",
+        "preflop_deterministic_unpriced_limp_trap",
+        "preflop_deterministic_unpriced_persona_unit",
+        "preflop_deterministic_unpriced_plo_three_bet_mix",
+        "preflop_deterministic_unpriced_refused_draw",
+        "preflop_deterministic_unpriced_slowplay_flat",
+        "preflop_deterministic_unpriced_squeeze_bluff",
+        "preflop_deterministic_unpriced_three_bet_bluff",
+        "preflop_deterministic_unpriced_vpip_floor_call"
+      ],
+      "prefixes": ["preflop_deterministic_"],
+      "unlessOn": []
+    },
     "omahaBarrelPlanRollIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
