@@ -1240,7 +1240,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemTournamentFirstBetIsPricedOnPeople: [
     HOLDEM,
     "Hold'em tournaments (MTT, SNG, Spin, heads-up; not all-in-or-fold, not satellites), heads-up in the pot, flop / turn / river, nothing to call",
-    "a check becomes the size whose gain over the check on his record -> people's measured tournament fold -> equilibrium (losses weighted by the bubble factor) clears the error of his fold",
+    "a check becomes the size whose gain on his record -> people's tournament fold -> equilibrium (bubble factor on losses) clears its error",
   ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,

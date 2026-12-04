@@ -37745,10 +37745,8 @@ export class HorseLogic {
         }
         return decision;
       }
-      const bet: HorseDecision = {
-        ...(legal.get(pick.to) as HorseDecision),
-        thinkTime: decision.thinkTime ?? 0,
-      };
+      const thinkTime = decision.thinkTime ?? 0;
+      const bet: HorseDecision = { ...(legal.get(pick.to) as HorseDecision), thinkTime };
       if (tele) {
         noteFire('holdem_tourney_first_bet_priced_bet');
         noteDecisionRuleReceipt('holdem_tourney_first_bet_priced_bet', decision, bet);

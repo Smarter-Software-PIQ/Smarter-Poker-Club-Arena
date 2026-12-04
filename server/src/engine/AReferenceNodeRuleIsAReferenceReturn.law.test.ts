@@ -151,6 +151,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       'holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default OFF): postflop only, heads-up NLH tournaments, not facing a wager; returns the decision it was given unless an option is on and a bluff prices above the check (HorseHoldemTournamentLateIsPriced.law.test.ts)',
   },
+  {
+    owner: 'holdemTournamentFirstBetPriced',
+    kind: 'postflop',
+    proof:
+      "holdemTournamentFirstBetIsPricedOnPeople (default OFF): postflop only, heads-up NLH tournaments, nothing to call; returns the decision it was given unless the option is on, the decision is a check and a size's gain over the check clears its error (HorseHoldemTournamentFirstBetIsPricedOnPeople.law.test.ts)",
+  },
   { owner: 'maniacCallDown', kind: 'post_route', proof: 'maniacCallDown' },
   { owner: 'maniacShortStackJam', kind: 'post_route', proof: 'acts on a raise only' },
   { owner: 'fixedLimitRiverStrongHandLead', kind: 'postflop', proof: 'river only' },
