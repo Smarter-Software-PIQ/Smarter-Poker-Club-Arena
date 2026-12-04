@@ -3504,8 +3504,9 @@ export class HorseDecisionWorkerRuntime {
     // once per decision on the same clock and journaled with the replay state. No row gives {}: the option key is
     // not passed and the code default decides, exactly as before. The same for every Horse (no Horse id is read).
     const optionStatesRead = this.optionSwitch.refresh(performance.now());
-    // THE OPTIONS A DECISION RUNS WITH, ONE BUILDER (2026-12-03): the acted decision below and the trial's verdicts
-    // take the same options; only the option set, telemetry and observation differ.
+    // THE TRIAL'S VERDICTS RUN WITH THE ACTED DECISION'S OPTIONS (2026-12-03): this builder is the fast look's option
+    // literal below field for field (kept a literal there: its order is pinned by HorseOmahaStrategyPrecedence);
+    // only the option set, telemetry and observation differ.
     const decideOptsFor = (
       optionOpts: Readonly<Record<string, boolean>>,
       telemetry: boolean,
@@ -3659,7 +3660,26 @@ export class HorseDecisionWorkerRuntime {
             gameState,
             request.style,
             request.mods,
-            (fastOpts = decideOptsFor(optionBrainOpts, true, !phase14ObservationPrepared)),
+            (fastOpts = {
+              ...request.opts,
+              ...features.flags,
+              multiwayRiverBluffCheckRaise: features.flags.multiwayRiverBluffCheckRaise,
+              ...styleBrainOpts,
+              ...optionBrainOpts,
+              v53PloTourneyIcm: this.tournamentFlagOn(request),
+              phase8Postflop: phase8Guard.selected ? phase8Guard.mode : phase8.mode,
+              phase8PolicyFamily: phase8Guard.selected ? 'catastrophe_guard_v1' : 'continuation_v2',
+              phase10Plo4: phase10.mode,
+              phase11Omaha: phase11.mode,
+              phase12Remaining: phase12.mode,
+              phase13Joint: phase13.mode,
+              phase14Corrective: phase14.evaluator ?? undefined,
+              decisionTimeMs: request.decisionTimeMs,
+              telemetry: true,
+              observeMind: !phase14ObservationPrepared,
+              mindObservationHand: horseMindHandFromDecision(request),
+              mindPlanContext: planContext,
+            }),
             rangeCapture,
             planReadCapture,
             deepDiveCapture
