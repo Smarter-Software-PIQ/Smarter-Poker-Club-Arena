@@ -11,6 +11,11 @@ BEGIN
  END IF;
 END $preflight$;
 
+-- Deliberate restoration requested by the club owner: the November 19 removal
+-- of unanswered outgoing welcomes is the only change between the pinned bodies.
+-- Declare that intent for this function alone, inside this transaction.
+SET LOCAL ca.allow_function_rollback = 'public.fn_get_user_conversations';
+
 CREATE OR REPLACE FUNCTION public.fn_get_user_conversations(p_user_id uuid, p_context_entity_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(conversation_id uuid, title text, is_group boolean, last_message_at timestamp with time zone, unread_count bigint, other_user_id uuid, other_user_username text, other_user_avatar text, context_entity_id uuid, context_entity_type text)
  LANGUAGE plpgsql

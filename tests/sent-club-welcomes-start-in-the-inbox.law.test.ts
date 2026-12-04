@@ -54,6 +54,9 @@ describe('sent club welcomes start in the inbox', () => {
     const sql = readFileSync(join(DIR, inbox.file), 'utf8');
     expect(sql).toContain('478a2af653f3f321bcdbfe053151d669');
     expect(sql).toContain('30f13b0dd7777dd94fb9f363aa8c846f');
+    expect(code(sql).match(/SET LOCAL ca\.allow_function_rollback[^;]*;/gi)).toEqual([
+      "SET LOCAL ca.allow_function_rollback = 'public.fn_get_user_conversations';",
+    ]);
     // A projection: the migration writes no row.
     expect(code(sql)).not.toMatch(/\b(INSERT\s+INTO|UPDATE\s+\w|DELETE\s+FROM|TRUNCATE)\b/i);
   });

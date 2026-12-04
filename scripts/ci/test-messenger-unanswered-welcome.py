@@ -1,13 +1,6 @@
-"""Native PostgreSQL proof: an unanswered club welcome is not listed in its sender's inbox.
+"""Verify historical sender filtering and its intentional reversal on PostgreSQL 17.
 
-Loads production's exact fn_get_user_conversations (its pg_get_functiondef md5
-must equal the value read on production 2026-11-18) over stand-in relations,
-then the migration. On the preimage a thread holding only the viewer's own
-welcomes is listed. After the migration it is not, the recipient still sees it,
-it returns on any reply or on any message the sender writes, every other thread
-keeps its place and unread count, no stored row changes, the function keeps its
-owner, ACL and settings, and a second run refuses. An empty throwaway cluster on
-a Unix socket; no network, no production connection.
+Both definitions run against the same messages and participants in a local cluster.
 """
 import json
 import os
