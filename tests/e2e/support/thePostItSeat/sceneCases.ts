@@ -126,87 +126,56 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
 }
 
 /**
- * Wait until the scene has stopped moving: every finite animation (a deal, a
- * wager's entrance, a fold) has finished, and the table's layout pass has
- * placed every wager, post-it and card where it will stay for two frames in a
- * row. A fixed sleep was enough in Chromium and not in WebKit, which measured
- * wagers and cards mid-entrance (2026-12-03). Bounded: a scene that never
- * settles fails with that sentence instead of measuring a moving frame.
+ * Qualify the resting geometry. As in the table's top-rail and portrait
+ * geometry proofs, complete finite entrances at their actual end keyframes,
+ * then sample the whole measured layout independently of repaint frequency.
  */
-export async function settle(page: Page, budgetMs = 8000) {
-  const settled: true | string = await page.evaluate(async (budget) => {
-    // A timer can expire before WebKit's next paint. Use the deadline to
-    // fail a stalled scene, never to count a timer tick as a rendered frame.
-    const deadline = performance.now() + budget;
-    const frame = () =>
-      new Promise<boolean>((resolve) => {
-        const timer = setTimeout(
-          () => {
-            cancelAnimationFrame(handle);
-            resolve(false);
-          },
-          Math.max(0, deadline - performance.now())
-        );
-        const handle = requestAnimationFrame(() => {
-          clearTimeout(timer);
-          resolve(true);
-        });
-      });
-    const MEASURED =
-      '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
-    const blockers = new Set<string>();
-    const describe = (a: Animation) => {
-      const t = a.effect?.getComputedTiming();
-      const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
-      return `${(a as CSSAnimation).animationName ?? a.constructor.name} on ${
-        el?.className ?? '?'
-      } (${t?.duration}ms x ${t?.iterations})`;
-    };
-    /* Only an entrance that moves what is measured holds the measurement: a
-       finite animation of at most three seconds on a wager, post-it, card or
-       plate (or inside one). A clock or a glow elsewhere on the table does
-       not, and in WebKit some never report themselves finished. */
-    const finite = () =>
-      document.getAnimations().filter((a) => {
-        const timing = a.effect?.getComputedTiming();
-        const target = (a.effect as KeyframeEffect | null)?.target;
-        if (!(target instanceof Element) || !target.closest(MEASURED)) return false;
-        const duration = Number(timing?.duration) || 0;
-        return (
-          a.playState === 'running' &&
-          !!timing &&
-          timing.iterations !== Infinity &&
-          !!timing.iterations &&
-          duration <= 3000
-        );
-      });
-    const snapshot = () =>
-      Array.from(document.querySelectorAll(MEASURED), (el) => {
-        const r = el.getBoundingClientRect();
-        return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
-      }).join('|');
-    let last = '';
-    let quiet = 0;
-    while (performance.now() < deadline) {
-      const running = finite();
-      for (const a of running) blockers.add(describe(a));
-      if (!(await frame())) break;
-      const now = snapshot();
-      quiet = now === last && !finite().length ? quiet + 1 : 0;
-      last = now;
-      if (quiet >= 2) return true;
-    }
-    const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
-    const prev = last.split('|');
-    const cur = snapshot().split('|');
-    const els = Array.from(document.querySelectorAll(MEASURED));
-    const shifted = cur
-      .map((v, i) => (v !== prev[i] ? `${els[i]?.className}: ${prev[i]} -> ${v}` : ''))
-      .filter(Boolean)
-      .slice(0, 6);
-    return JSON.stringify({ moving: moving.slice(0, 6), shifted });
-  }, budgetMs);
-  expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
+export async function settle(page: Page) {
+  const measured =
+    '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
+  let previous = '';
+  let stable = 0;
+  await expect
+    .poll(
+      async () => {
+        const result = await page.evaluate(async (selector) => {
+          const entrances = document.getAnimations().filter((animation) => {
+            const effect = animation.effect as KeyframeEffect | null;
+            const timing = effect?.getComputedTiming();
+            return (
+              effect?.target instanceof Element &&
+              effect.target.closest(selector) &&
+              animation.playState === 'running' &&
+              timing &&
+              Number.isFinite(timing.endTime) &&
+              Number(timing.duration) <= 3000
+            );
+          });
+          // Completing a real entrance fires its finish events and lets the
+          // production layout run. Infinite clocks and glows keep running.
+          for (const animation of entrances) animation.finish();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          const geometry = Array.from(document.querySelectorAll(selector), (element) => {
+            const box = element.getBoundingClientRect();
+            return (
+              [box.left, box.top, box.width, box.height].map((n) => n.toFixed(1)).join(',') +
+              ',' +
+              getComputedStyle(element).opacity
+            );
+          }).join('|');
+          return { geometry, finished: entrances.length === 0 };
+        }, measured);
+        stable = result.finished && result.geometry === previous ? stable + 1 : 0;
+        previous = result.geometry;
+        return stable;
+      },
+      {
+        message: 'The table reached its final card, plate, wager and note geometry',
+        timeout: 10000,
+        intervals: [100],
+      }
+    )
+    .toBeGreaterThanOrEqual(2);
 }
 
 const rerender = (page: Page) =>
