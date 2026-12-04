@@ -1,4 +1,15 @@
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
+import {
+  ALL_STATUS_FILTERS,
+  CASH_TYPES,
+  GAME_STATUS_MENU_LABEL,
+  GAME_TYPE_TABS,
+  TOURNAMENT_TYPES,
+  allStatusesLabel as allStatusesLabelFor,
+  tabsInSection,
+  type AllStatusFilter,
+  type GameType,
+} from '../components/lobby/gameTypeTabs';
 import { copyText } from '../lib/share';
 import { useClubSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
@@ -456,24 +467,8 @@ interface TournamentData {
  * and ordering moved to an explicit sort control instead of being implied by
  * whichever tab happened to be selected.
  */
-type GameType =
-  | 'ALL'
-  | 'HOLDEM'
-  | 'OMAHA'
-  | 'LIMIT'
-  | 'MIXED'
-  | 'MTT'
-  | 'SNG'
-  | 'SPIN'
-  | 'SATELLITE';
 type SortKey = 'recommended' | 'stakes_high' | 'stakes_low' | 'players' | 'starting_soon';
 type TournVariant = 'ALL' | 'MTT' | 'Spin-It' | 'SN';
-type AllStatusFilter = 'ALL' | 'RUNNING' | 'OPEN_REGISTRATION' | 'LATE_REG' | 'STARTING_SOON';
-
-const ALL_STATUS_FILTERS: ReadonlyArray<{ key: AllStatusFilter; label: string }> = [
-  { key: 'ALL', label: 'All' },
-  { key: 'RUNNING', label: 'Running' },
-];
 /* The CashSubFilter / TournamentSubFilter types went with the state they
    described (see the note further down). Status is one mechanism now:
    GameFilterValue.statuses, defined per game type in advancedFilterSpec. */
@@ -499,8 +494,6 @@ const ALL_TAB_MTT_CAP = 10;
  */
 const LOBBY_TOURNAMENT_STATUSES = ['REGISTERING', 'RUNNING', 'LATE_REG', 'STARTING_SOON', 'BAGGED'];
 
-const CASH_TYPES: GameType[] = ['HOLDEM', 'OMAHA', 'LIMIT', 'MIXED'];
-const TOURNAMENT_TYPES: GameType[] = ['MTT', 'SNG', 'SPIN', 'SATELLITE'];
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -619,29 +612,9 @@ export function mergeFastRows<T extends { id?: string | number }>(
   return merged;
 }
 
-/**
- * Dan 2026-08-20: "remove Mixed games from the action bar."
- * Dan 2026-08-25: "WE DON'T HAVE MIXED CASH GAMES."
- *
- * MIXED stays in the GameType union as cashKind's LAST RESORT - the bucket a
- * variant nobody has classified falls into - and it has no tab, so a table
- * that reaches it is reachable only from ALL. That makes it a diagnostic, not
- * a category: every variant this platform actually deals (nlh, plo4/5/6/8,
- * short_deck, pineapple) is classified above it, and anything landing here is
- * a variant someone shipped without telling the lobby about it.
- */
-const GAME_TYPE_TABS: { key: GameType; label: string }[] = [
-  /* STREAMLINED CHROME (approved owner design, December 2, 2026):
-     Title-case category tabs across Cash Games and Tournaments. */
-  { key: 'ALL', label: 'All Games' },
-  { key: 'MTT', label: 'MTTs' },
-  { key: 'HOLDEM', label: 'NLH' },
-  { key: 'OMAHA', label: 'PLO' },
-  { key: 'LIMIT', label: 'Limit' },
-  { key: 'SPIN', label: 'Spins' },
-  { key: 'SNG', label: 'Sit & Go' },
-  { key: 'SATELLITE', label: 'Satellites' },
-];
+// GameType, GAME_TYPE_TABS, CASH_TYPES and TOURNAMENT_TYPES live in
+// src/components/lobby/gameTypeTabs.ts, the one place a tab label is written
+// (incident 838c2142): the production browser specs read the same list.
 
 /**
  * THE CREATE BUTTON BELONGS TO THE TAB YOU ARE LOOKING AT (Dan 2026-09-02).
@@ -5771,7 +5744,9 @@ function ClubHomePageContent({
     isOwner &&
     launchTasks.every((task) => task.complete || task.skipped);
 
-  const allStatusesLabel = gameSection === 'tournaments' ? 'All Statuses' : 'All Tables';
+  const allStatusesLabel = allStatusesLabelFor(
+    gameSection === 'tournaments' ? 'tournaments' : 'cash'
+  );
 
   const favoritesButton = currentUserId ? (
     <button
@@ -6107,9 +6082,9 @@ function ClubHomePageContent({
                     <div className="game-bar">
                       <div className="game-bar__types" role="tablist" aria-label="Game Type">
                         {GAME_TYPE_TABS.filter((tab) =>
-                          gameSection === 'cash'
-                            ? tab.key === 'ALL' || CASH_TYPES.includes(tab.key)
-                            : TOURNAMENT_TYPES.includes(tab.key)
+                          tabsInSection(gameSection === 'cash' ? 'cash' : 'tournaments').includes(
+                            tab.key
+                          )
                         ).map((tab) => (
                           <button
                             key={tab.key}
@@ -6134,7 +6109,7 @@ function ClubHomePageContent({
                         <div className="quickprefs">
                           <div
                             className="quickprefs__row quickprefs__row--status"
-                            aria-label="Game Status"
+                            aria-label={GAME_STATUS_MENU_LABEL}
                           >
                             {(() => {
                               const currentAllStatus =
@@ -6146,7 +6121,7 @@ function ClubHomePageContent({
                                       ?.label ?? allStatusesLabel);
                               return (
                                 <LobbyMenu
-                                  ariaLabel="Game Status"
+                                  ariaLabel={GAME_STATUS_MENU_LABEL}
                                   triggerClassName="lobby-status-menu__trigger"
                                   closeOnSelect
                                   active={currentAllStatus !== 'ALL'}
@@ -6186,10 +6161,10 @@ function ClubHomePageContent({
                             <div className="quickprefs">
                               <div
                                 className="quickprefs__row quickprefs__row--status"
-                                aria-label="Game Status"
+                                aria-label={GAME_STATUS_MENU_LABEL}
                               >
                                 <LobbyMenu
-                                  ariaLabel="Game Status"
+                                  ariaLabel={GAME_STATUS_MENU_LABEL}
                                   triggerClassName="lobby-status-menu__trigger"
                                   active={qVal.statuses.length > 0}
                                   label={statusMenuSummaryLabel(

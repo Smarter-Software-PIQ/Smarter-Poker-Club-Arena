@@ -27,6 +27,7 @@ import {
   type CardArtworkRasterCapture,
 } from './support/cardArtworkRaster';
 import { isReadOnlySpectatorSocketType } from './support/spectatorSocketRead';
+import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
 
 const CLUB = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const SHA = /^[0-9a-f]{40}$/;
@@ -278,13 +279,10 @@ test('one natural cash hand owes the full turn and river reveal', async ({
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 20_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const all = page.getByRole('tab', { name: 'ALL', exact: true });
+    const all = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await all.click();
     await expect(all).toHaveAttribute('aria-selected', 'true');
-    const statuses = page
-      .getByLabel('Game Status', { exact: true })
-      .getByRole('button', { name: 'All', exact: true });
-    await statuses.click();
+    const statuses = await selectLobbyAllStatuses(page, 'ALL');
     await expect(statuses).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator(CASH_TABLE_CARD_SELECTOR).first()).toBeVisible({ timeout: 10_000 });
     const candidates = await page

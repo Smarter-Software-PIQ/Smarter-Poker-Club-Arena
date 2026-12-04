@@ -31,6 +31,16 @@ and given to all players who verify there phone number." The KingFish law (Dan,
 4. **Once Per Person.** One award per player for life, one per verified phone
    number and device, and one payment id per player for both laws, so nobody is
    paid by both.
+5. **New Players Only.** The 25 chips are for new players only (Dan, 2026-12-03
+   14:02 America/Chicago: "INSURE THAT NO OLD PLAYERS GET THIS 25 CREDITED TO
+   THEM, ONLY NEW PLAYERS"). An account created before the law it claims under
+   never qualifies, and its age is read from the sign-in record as well as the
+   profile, so a profile cannot date itself into the window. A new account on a
+   phone number, or on a device, that already has an older account is an
+   existing player and is refused (`existing_player`). The promotional signup
+   door of 2026-11-23 (`fn_sp_grant_promo_signup_chips`) refuses the same
+   players and any account older than that promotion. Migration
+   `20261203201340_signup_bonus_is_for_new_players_only.sql`.
 
 The door is `public.fn_ca_signup_bonus` (`fn_ca_kingfish_signup_bonus` is a
 wrapper of it). It is asked when a phone is verified, when an invite join
@@ -89,3 +99,32 @@ is not paid; every challenge entry (club, wallet, table stack, progress toward
 program, union promo wallet now). Only the KINGS CLUB owner, its co-owners and
 admins, and the Midway Union owner may read it. It is read only: it pays
 nothing, ends nothing and runs on no schedule.
+
+## Owner Review
+
+Dan, 2026-12-03 16:23 America/Chicago. The signup bonus is for new players
+only, so a new account on a phone number or device that already has an older
+account is held as an existing player. Two real people can share one phone or
+tablet, so a held signup can be ruled on.
+
+- **Who rules.** Only the KINGS CLUB owner and the Midway Union owner. An
+  approval leads to a chip payment, so co-owners and admins see the reason on
+  the Monitoring board and nothing more. The database decides this in
+  `fn_bankroll_challenge_review`; the page only asks.
+- **Approve.** The existing-player check is skipped for that one player and the
+  signup door is asked at once. Every other rule still applies (verified phone,
+  real account, one award for life, one claim per phone and device, a Midway
+  Union club), and the board prints the door's own answer: paid, or what the 25
+  chips are still waiting for.
+- **Deny.** The player is refused by name (`review_denied`) at both signup
+  doors. A ruling can be reversed until the chips are paid.
+- **What cannot be approved.** An account older than the law it claims under
+  cannot be approved by anyone: the review refuses it (`outside_the_law`) and
+  both doors apply the account-age test before a ruling is read.
+- **Same network.** An account seen on a network address an older account used
+  in the 30 days before it was created is flagged on the board. It is a flag
+  only and holds nothing: on 2026-12-03 it named 7 of the 47 real signups since
+  November 20, and mobile carriers put many unrelated players on one address.
+
+Rulings are kept in `public.ca_signup_bonus_reviews` (who, when, and why the
+signup was held). Migration `20261203223337_owner_reviews_a_refused_signup.sql`.
