@@ -1,7 +1,7 @@
 -- Incident 937401d7: the off-host monitor recorded a TLS handshake timeout
 -- while the engine kept updating leases. Source observations must survive
 -- recovery without implying a kill, a host failure or a player outage.
--- @live-proof: (SELECT strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'same_process_reachable') > 0 AND strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'failure_samples') > 0 AND strpos(pg_get_functiondef('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure), 'ENGINE HEALTH ENDPOINT RECOVERED') > 0 AND (SELECT 'http.timeout_msec=5000' = ANY(proconfig) AND strpos(prosrc,'CURLOPT_CONNECTTIMEOUT') > 0 FROM pg_proc WHERE oid='public.fn_ca_engine_crash_watch_tick()'::regprocedure) AND public.fn_ca_engine_exit_cause('probe-no-such-instance', NULL)->>'kind' = 'unknown' AND NOT EXISTS (SELECT 1 FROM (VALUES ('public.fn_ca_engine_exit_cause(text,jsonb)'::regprocedure,true),('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure,false),('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure,true),('public.fn_ca_engine_crash_watch_tick()'::regprocedure,true)) AS f(id,service_allowed) WHERE has_function_privilege('anon',id,'EXECUTE') OR has_function_privilege('authenticated',id,'EXECUTE') OR has_function_privilege('service_role',id,'EXECUTE') IS DISTINCT FROM service_allowed))
+-- @live-proof: (SELECT strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'same_process_reachable') > 0 AND strpos(pg_get_functiondef('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure), 'failure_samples') > 0 AND strpos(pg_get_functiondef('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure), 'ENGINE HEALTH ENDPOINT RECOVERED') > 0 AND (SELECT strpos(prosrc,'CURLOPT_TIMEOUT_MS') > 0 AND strpos(prosrc,'CURLOPT_CONNECTTIMEOUT') > 0 AND strpos(prosrc,'extensions.http_set_curlopt(v_total_option') > 0 FROM pg_proc WHERE oid='public.fn_ca_engine_crash_watch_tick()'::regprocedure) AND public.fn_ca_engine_exit_cause('probe-no-such-instance', NULL)->>'kind' = 'unknown' AND NOT EXISTS (SELECT 1 FROM (VALUES ('public.fn_ca_engine_exit_cause(text,jsonb)'::regprocedure,true),('smarter_private.ca_engine_crash_render_event(bigint,uuid,text)'::regprocedure,false),('public.fn_ca_engine_crash_watch_step(text,jsonb,timestamptz)'::regprocedure,true),('public.fn_ca_engine_crash_watch_tick()'::regprocedure,true)) AS f(id,service_allowed) WHERE has_function_privilege('anon',id,'EXECUTE') OR has_function_privilege('authenticated',id,'EXECUTE') OR has_function_privilege('service_role',id,'EXECUTE') IS DISTINCT FROM service_allowed))
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
@@ -458,7 +458,6 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 SET statement_timeout TO '12s'
-SET http.timeout_msec TO '5000'
 AS $function$
 DECLARE
   v_status integer;
@@ -468,30 +467,36 @@ DECLARE
   v_started timestamptz;
   v_elapsed_ms numeric;
   v_connect_option text;
-  v_previous_connect text;
-  v_empty boolean := false;
+  v_total_option text;
+  v_options jsonb;
+  v_restore jsonb;
+  v_legacy_timeout text;
+  v_empty boolean;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('ca-engine-crash-watch-tick', 0)) THEN
     RETURN jsonb_build_object('skipped', 'busy');
   END IF;
 
-  -- This extension keeps curlopts in backend memory, outside SQL transactions.
-  -- Its millisecond alias, when set, takes precedence over the seconds alias.
-  SELECT curlopt, value INTO v_connect_option, v_previous_connect
-    FROM extensions.http_list_curlopt()
-   WHERE curlopt IN ('CURLOPT_CONNECTTIMEOUT', 'CURLOPT_CONNECTTIMEOUT_MS')
-   ORDER BY (curlopt = 'CURLOPT_CONNECTTIMEOUT_MS') DESC LIMIT 1;
-  IF NOT FOUND THEN
-    v_connect_option := 'CURLOPT_CONNECTTIMEOUT';
-    v_previous_connect := '1'; -- the extension default
-    -- Reset the sole option only on an initially empty handle. On shared
-    -- handles restore the effective default without touching other settings.
-    v_empty := NOT EXISTS (SELECT 1 FROM extensions.http_list_curlopt());
-  END IF;
-
+  -- pgsql-http 1.6 keeps curlopts outside SQL transactions. Save just the
+  -- effective aliases. Never reset a shared handle that has unrelated options.
+  SELECT count(*) = 0, coalesce(jsonb_object_agg(curlopt, value) FILTER (WHERE curlopt IN
+    ('CURLOPT_CONNECTTIMEOUT','CURLOPT_CONNECTTIMEOUT_MS','CURLOPT_TIMEOUT','CURLOPT_TIMEOUT_MS')), '{}'::jsonb)
+    INTO v_empty, v_options FROM extensions.http_list_curlopt();
+  v_connect_option := CASE WHEN v_options ? 'CURLOPT_CONNECTTIMEOUT_MS' THEN 'CURLOPT_CONNECTTIMEOUT_MS'
+                           ELSE 'CURLOPT_CONNECTTIMEOUT' END;
+  v_total_option := CASE WHEN v_options ? 'CURLOPT_TIMEOUT' AND NOT v_options ? 'CURLOPT_TIMEOUT_MS'
+                         THEN 'CURLOPT_TIMEOUT' ELSE 'CURLOPT_TIMEOUT_MS' END;
+  v_restore := jsonb_build_object(v_connect_option, coalesce(v_options->>v_connect_option, '1'),
+                                  v_total_option, coalesce(v_options->>v_total_option, '5000'));
+  -- The list call above loads the extension and registers its user-settable
+  -- legacy override. A nonzero override takes precedence over libcurl's total.
+  v_legacy_timeout := nullif(current_setting('http.timeout_msec', true), '0');
   BEGIN
     PERFORM extensions.http_set_curlopt(v_connect_option,
       CASE v_connect_option WHEN 'CURLOPT_CONNECTTIMEOUT_MS' THEN '5000' ELSE '5' END);
+    PERFORM extensions.http_set_curlopt(v_total_option,
+      CASE v_total_option WHEN 'CURLOPT_TIMEOUT_MS' THEN '5000' ELSE '5' END);
+    IF v_legacy_timeout IS NOT NULL THEN PERFORM set_config('http.timeout_msec', '0', true); END IF;
     v_started := clock_timestamp();
     SELECT h.status, h.content INTO v_status, v_body
       FROM extensions.http((
@@ -500,16 +505,18 @@ BEGIN
         NULL, NULL)::extensions.http_request) h;
   EXCEPTION
     WHEN query_canceled OR assert_failure THEN
-      PERFORM CASE WHEN v_empty THEN extensions.http_reset_curlopt()
-                   ELSE extensions.http_set_curlopt(v_connect_option, v_previous_connect) END;
+      -- The local legacy override already rolled back in this subtransaction.
+      IF v_empty THEN PERFORM extensions.http_reset_curlopt();
+      ELSE PERFORM extensions.http_set_curlopt(key, value) FROM jsonb_each_text(v_restore); END IF;
       RAISE;
     WHEN OTHERS THEN
       v_status := NULL;
       v_error := left(SQLERRM, 300);
   END;
   v_elapsed_ms := trunc(extract(epoch FROM clock_timestamp() - v_started) * 1000);
-  PERFORM CASE WHEN v_empty THEN extensions.http_reset_curlopt()
-               ELSE extensions.http_set_curlopt(v_connect_option, v_previous_connect) END;
+  IF v_legacy_timeout IS NOT NULL THEN PERFORM set_config('http.timeout_msec', v_legacy_timeout, true); END IF;
+  IF v_empty THEN PERFORM extensions.http_reset_curlopt();
+  ELSE PERFORM extensions.http_set_curlopt(key, value) FROM jsonb_each_text(v_restore); END IF;
 
   IF v_status = 200 THEN
     BEGIN
