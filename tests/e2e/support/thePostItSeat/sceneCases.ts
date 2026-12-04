@@ -92,7 +92,10 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.addInitScript((s) => {
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
+  // The bundle is injected below. Seed this document once, so subsequent
+  // mounts cannot replay an earlier scene's configuration or observer.
+  await page.evaluate((s) => {
     (window as unknown as { __SEAT_SCENE: unknown }).__SEAT_SCENE = s;
     // Every toast ever shown: they leave the DOM after four seconds.
     (window as unknown as { __toasts: string[] }).__toasts = [];
@@ -109,7 +112,6 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
               );
     }).observe(document, { childList: true, subtree: true });
   }, scene);
-  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ content: bundle.js });
   await page.locator('.seat').first().waitFor();
   await page.evaluate(async () => {
@@ -436,7 +438,23 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                   );
                   if (!hit || !marker.contains(hit)) {
                     covered++;
-                    under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+                    const r = hit?.getBoundingClientRect();
+                    under.add(
+                      hit && r
+                        ? [
+                            String(hit.className),
+                            hit.closest('[data-seat-num]')?.getAttribute('data-seat-num'),
+                            ...[
+                              r.x,
+                              r.y,
+                              r.width,
+                              r.height,
+                              g.left + (g.width * p) / 6,
+                              g.top + (g.height * q) / 6,
+                            ].map(Math.round),
+                          ].join('/')
+                        : 'offscreen'
+                    );
                   }
                 }
             }
@@ -484,12 +502,15 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
           expect(plain.slid, `${who}: a wager moved on a seat with no post-it`).toBe(false);
 
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-            vp
-          );
+          // Measure the effect of adding notes to this same table. A new
+          // document starts a separate layout and cannot establish whether
+          // an existing wager moved when the notes appeared.
+          await page.evaluate((notes) => {
+            (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+            document.dispatchEvent(new CustomEvent('seat-scene:render'));
+          }, NOTES);
+          await page.locator(`[data-seat-num="${chair}"] .seat__note-marker`).waitFor();
+          await settle(page);
           const noted = await measure(chair);
           expect(
             noted.covered,
@@ -527,6 +548,27 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               `${who}: the moved wager rests on another box`
             ).toBeLessThanOrEqual(plain.others);
           }
+          // A table opened with notes already present must also keep the
+          // marker clear, including WebKit's first layout.
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await mount(
+            page,
+            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+            vp
+          );
+          const opened = await measure(chair);
+          expect(opened.allIn && opened.puck, who).toBe(true);
+          expect(opened.box.slice(2), `${who}: the first layout changed the wager size`).toEqual(
+            plain.box.slice(2)
+          );
+          expect(
+            opened.others,
+            `${who}: the first layout put a wager on another box`
+          ).toBeLessThanOrEqual(plain.others);
+          expect(
+            opened.covered,
+            `${who}: the first layout covered the note (${opened.under})`
+          ).toBe(0);
         }
         // The full-ring desktop is where the old layout failed (chairs 3 and 8).
         if (seats === 9 && vp.width >= 1024)

@@ -361,11 +361,26 @@ export function useProtectedCardLayout(
       };
       for (const wager of placed) {
         const marker = wager.closest('.seat')?.querySelector('.seat__note-marker');
-        const live = boxOf(wager);
-        if (!marker || !live.width || !live.height) {
+        if (!marker || !wager.getClientRects().length) {
           release(wager);
           continue;
         }
+        // Chip amounts and pucks can paint outside their flex group's box.
+        // Include their visible footprint when clearing the note marker.
+        const bounds = wager.getBoundingClientRect();
+        let { left, right, top, bottom } = bounds;
+        for (const part of wager.querySelectorAll(
+          '.seat__bet-chips,.seat__allin-puck,.cp-amount,.cp-stack'
+        )) {
+          const rect = part.getBoundingClientRect();
+          if (rect.width && rect.height) {
+            left = Math.min(left, rect.left);
+            right = Math.max(right, rect.right);
+            top = Math.min(top, rect.top);
+            bottom = Math.max(bottom, rect.bottom);
+          }
+        }
+        const live = { left, top, width: right - left, height: bottom - top };
         const inherited = getComputedStyle(wager.parentElement ?? wager);
         const base = names.map((name) => parseFloat(inherited.getPropertyValue(name)) || 0);
         const own = getComputedStyle(wager);
