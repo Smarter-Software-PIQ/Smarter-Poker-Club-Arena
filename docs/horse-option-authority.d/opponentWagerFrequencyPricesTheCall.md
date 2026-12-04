@@ -36,3 +36,7 @@ One build (commit 9a0a08bc8ec6), one grade. Lane record: `plo-lead7-01TLQer8/l14
 | A11                                                             | no audited set; added calls' chips not observable; tournaments, NLH raises not in scope                                                                                                                                 | watch-only bars w1-w4 unmet                   |
 
 Reading (not a bar): on real people hands the option mostly ADDS calls (133 of 152 changes), 108 of them in PLO5 against one person with 7,496 hands in the window; without the two most frequent people it changes 25 decisions, mostly removing calls. In the synthetic sims it acts on few decisions in PLO (a pure aggressor's first wagers are folded to before his record grows: 3-42 changed deals per 4,000 hands), so its effect against a newcomer is small and not significant. Ships dark; not to be switched on.
+
+## Replay
+
+- Replay: NOT RUN (the audited-decision replay was not part of this lane's pre-written bars; the lane replayed 2,756 real people-facing nodes held out in time instead, A5/A6 above; Evidence is NOT MET in every game)
