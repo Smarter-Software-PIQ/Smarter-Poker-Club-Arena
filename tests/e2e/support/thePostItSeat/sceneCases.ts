@@ -261,6 +261,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               const N = 11;
               let mine = 0;
               const strangers = new Set<string>();
+              const others: Record<string, number> = {};
               for (let i = 0; i < N; i++)
                 for (let j = 0; j < N; j++) {
                   const hit = document.elementFromPoint(
@@ -268,7 +269,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                     r.top + (r.height * (j + 0.5)) / N
                   );
                   if (hit === button) mine++;
-                  else if (hit && !seat.contains(hit)) {
+                  else
+                    others[String(hit?.className ?? 'offscreen').split(' ')[0]] =
+                      (others[String(hit?.className ?? 'offscreen').split(' ')[0]] ?? 0) + 1;
+                  if (hit !== button && hit && !seat.contains(hit)) {
                     // Felt and layout boxes take no tap; a control would.
                     const control = hit.closest(
                       'button, [role="button"], a[href], input, select, textarea, .seat__card'
@@ -332,6 +336,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 side: [button.clientWidth, button.clientHeight],
                 mine,
                 strangers: [...strangers],
+                others,
                 crosses,
                 avatarPoints,
                 over: [...over],
@@ -350,7 +355,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           // Of the 121 points across its (turned) 50px box, the button
           // answers at 50 or more (a little over 32 by 32): what the name
           // plate, the box's corners and a wager resting beside the seat leave.
-          expect(b.mine, `${who}: tappable share`).toBeGreaterThanOrEqual(50);
+          expect(
+            b.mine,
+            `${who}: tappable share (answered instead: ${JSON.stringify(b.others)})`
+          ).toBeGreaterThanOrEqual(50);
           expect(b.strangers, `${who}: takes a tap meant for another control`).toEqual([]);
           expect(b.crosses, `${who}: its box crosses another control`).toEqual([]);
           expect(b.avatarPoints, `${who}: the avatar keeps a place to tap`).toBeGreaterThanOrEqual(
@@ -415,15 +423,21 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                 : seat.querySelector<HTMLElement>('.seat__bet-chips')!;
             const w = wager.getBoundingClientRect();
             let covered = 0;
+            const under = new Set<string>();
+            let markerBox: number[] = [];
             if (marker) {
               const g = marker.getBoundingClientRect();
+              markerBox = [g.left, g.top, g.width, g.height].map((n) => Math.round(n * 10) / 10);
               for (let p = 1; p < 6; p++)
                 for (let q = 1; q < 6; q++) {
                   const hit = document.elementFromPoint(
                     g.left + (g.width * p) / 6,
                     g.top + (g.height * q) / 6
                   );
-                  if (!hit || !marker.contains(hit)) covered++;
+                  if (!hit || !marker.contains(hit)) {
+                    covered++;
+                    under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+                  }
                 }
             }
             const others = Array.from(
@@ -442,6 +456,8 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             }).length;
             return {
               covered,
+              under: [...under],
+              markerBox,
               allIn: seat.classList.contains('seat--all_in'),
               puck: !!seat.querySelector('.seat__allin-puck'),
               box: [w.left, w.top, w.width, w.height].map((n) => Math.round(n * 10) / 10),
@@ -471,7 +487,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
             vp
           );
           const noted = await measure(chair);
-          expect(noted.covered, `${who}: sample points of the post-it under the wager`).toBe(0);
+          expect(
+            noted.covered,
+            `${who}: sample points of the post-it under the wager (${noted.under.join(', ')}; post-it ${noted.markerBox}, wager ${noted.box}, slid ${noted.slid}, plain ${plain.box})`
+          ).toBe(0);
           if (noted.slid) {
             slides++;
             // It made room without landing on a plate, a tag or a card.
