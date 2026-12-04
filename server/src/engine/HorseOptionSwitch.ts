@@ -1275,7 +1275,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemFlopFirstBetIsPriced: [
     HOLDEM,
     'NLH cash (table and Lightning), heads-up, flop, not facing a wager, where a flop coin flip was reached',
-    "no roll: the size whose gain over the check (his fold: his record, people's flop table, equilibrium; the Horse's equity and its share when called) clears its uncertainty is bet, else check",
+    "no roll: the size whose gain over the check (his fold: record, people, equilibrium; the Horse's own equity) clears its uncertainty is bet, else check",
   ],
   holdemRiverBluffIsPricedOnPeople: [
     HOLDEM,
