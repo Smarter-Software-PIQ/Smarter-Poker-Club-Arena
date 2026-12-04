@@ -2986,6 +2986,20 @@ export function useProtectedCardLayout(
       paintReady = false;
       placeBase(...args);
       syncCollectionTargets();
+      /* Off the phone, the post-it is cleared on EVERY pass, not only one
+         that runs the base allocation to its end: a pass that leaves early
+         (cards still in motion, an owner gap, a retried spacing pass) must
+         not leave a wager resting over the post-it until something else
+         happens to move. Measured in WebKit (CSS Beat, 2026-12-03): the
+         desktop all-in pass returned early and the puck stayed on the note.
+         Idempotent: each run starts again from the inherited rest point. */
+      if (
+        !(
+          window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+          window.innerHeight > window.innerWidth
+        )
+      )
+        clearWagersOfNoteMarkers();
       if (
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
