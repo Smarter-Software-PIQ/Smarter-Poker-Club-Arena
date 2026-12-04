@@ -32,6 +32,7 @@ import {
 } from './HorseEstimatesAreSeededPerNode.test-support.js';
 import { estimateNodeSeed, estimatesSeededInScope } from './HorseEstimateNodeSeed.js';
 import { ESTIMATE_SITE } from './HorseEval.js';
+import type { Card } from '../types.js';
 
 const SEEDS = [1, 7, 42, 101, 202];
 /** horseActionTimeIsPublicOnly (live ON): after the action is decided the public think time advances the shared stream
@@ -110,9 +111,9 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
   }, 600_000);
 
   it('the node seed reads own cards, every board card, pot, stacks and history; never a player id', () => {
-    const swap = (c: { rank: string; suit: string }) => ({
+    const swap = (c: Card): Card => ({
       ...c,
-      suit: c.suit === 'hearts' ? 'spades' : 'hearts',
+      suit: (c.suit === 'hearts' ? 'spades' : 'hearts') as Card['suit'],
     });
     for (const n of nodes.slice(0, 60)) {
       const base = estimateNodeSeed(n.player, n.gs);
@@ -179,6 +180,11 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
       expect(src(f), f).toContain(`estimateStreamStart(ESTIMATE_SITE.${site})`);
       expect(src(f), f).not.toMatch(/saveFastRandom\(\)/);
     }
+    // preflopEquity read inside a frame takes its input-seeded cache, never the history-filled shared one (not reached
+    // on the fixture's postflop nodes, so the source is the guard)
+    expect(src('HorseEval.ts')).toMatch(
+      /if \(estimateFrameSeed !== 0 && estimateEntryDepth === 0\) \{\s*estimateSeededCalls\+\+;\s*const hit = preflopEquitySeededCache\.get\(key\);/
+    );
     expect(src('HorseLogic.ts')).toMatch(
       /rand:\s*estimateStreamFor\(ESTIMATE_SITE\.GTO32,[^)]*\)\s*\?\?\s*fastRandom/
     );

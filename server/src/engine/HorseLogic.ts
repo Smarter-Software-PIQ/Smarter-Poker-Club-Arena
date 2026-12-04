@@ -19475,8 +19475,10 @@ export class HorseLogic {
         // PER-HAND OPTION RECEIPT (telemetry only): the decision rested on at least one node-seeded estimate. The
         // option-off answer priced the same estimates on a sample drawn from the shared stream, so the receipt names
         // the action decided on the seeded sample (before: none).
-        if (estimateSeededCallCount() !== seededBefore && telemetryOn(opts))
+        if (estimateSeededCallCount() !== seededBefore && telemetryOn(opts)) {
+          noteFire('horse_estimates_seeded_decided');
           noteDecisionRuleReceipt('horse_estimates_seeded_decided', null, decided);
+        }
         return decided;
       } finally {
         closeEstimateFrame(previous);

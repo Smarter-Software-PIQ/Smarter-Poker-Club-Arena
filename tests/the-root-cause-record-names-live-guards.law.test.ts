@@ -58,6 +58,8 @@ const COVERED = [
   // 2026-12-02: #12507 added this section while #12579 added the rule that every section is listed; both merged.
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
+  // 2026-12-04 lead-14 lane MCSEED
+  'horseEstimatesAreSeededPerNode',
 ];
 
 /** Where a bare test file name is looked up. */
@@ -110,7 +112,7 @@ describe('LAW: the Horse option root-cause record keeps its method and names onl
     const headings = [...text.matchAll(/^### (.+)$/gm)].map((m) => m[1]!);
     const inHeadings = new Set(
       headings.flatMap((h) =>
-        [...h.matchAll(/\b((?:omaha|holdem|vpip)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
+        [...h.matchAll(/\b((?:omaha|holdem|vpip|horse)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
       )
     );
     expect(COVERED.filter((o) => !inHeadings.has(o))).toEqual([]);
