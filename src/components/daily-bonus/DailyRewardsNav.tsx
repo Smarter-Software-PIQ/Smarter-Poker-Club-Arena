@@ -3,7 +3,7 @@ import './DailyRewardsNav.css';
 
 export function DailyRewardsNav({ current }: { current: 'challenges' | 'bonuses' }) {
   return (
-    <nav className="daily-rewards-nav" aria-label="Daily Rewards">
+    <nav className="arena-switch daily-rewards-nav" aria-label="Daily Rewards">
       <Link to="/challenges" aria-current={current === 'challenges' ? 'page' : undefined}>
         Challenges
       </Link>

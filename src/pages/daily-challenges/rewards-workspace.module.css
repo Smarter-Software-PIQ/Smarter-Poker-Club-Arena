@@ -26,9 +26,9 @@
     .syncNotice,
     .loadingBoard
   ) {
-  border: 8px solid transparent;
-  border-image: url('../../components/lobby/console-art/chrome-row.webp') 13 / 8px stretch;
-  background: linear-gradient(145deg, #12263d, #06111e 72%);
+  border: 1px solid transparent;
+  border-image: var(--arena-frame) 41 / 12px stretch;
+  background: var(--arena-panel);
   box-shadow: none;
   clip-path: none;
 }
@@ -54,8 +54,9 @@
 }
 
 .page :is(.summaryTile, .heroSeal, .heroMeters) {
-  background: linear-gradient(150deg, #162c44, #07121e);
-  border-color: #526e89;
+  background: var(--arena-tile);
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
 }
 
 .page .milestoneFill {
@@ -70,7 +71,7 @@
 /* Mission cards retain their measured full-perimeter rail around the ledger. */
 .celebrateOverlay .celebrateCard,
 .page .challengeCard {
-  background: linear-gradient(145deg, #10243b, #06111e 72%);
+  background: var(--arena-tile, linear-gradient(155deg, #12273b, #07111c 70%));
 }
 
 .page .heroActions {
@@ -87,7 +88,20 @@
 
 .page :is(.playButton, .claimButton, .claimAllButton):not(:disabled),
 .celebrateOverlay .celebrateButton {
-  background: linear-gradient(#24599c, #103779) !important;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60) !important;
   color: #fff !important;
   --control-frame-color: #a8c6e1;
+}
+
+.page :is(.heroActions, .cardActions, .freezeAction, .unclaimedBar) button {
+  min-height: 44px;
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  clip-path: none;
+}
+.page :is(.heroActions, .cardActions, .freezeAction, .unclaimedBar) button::after {
+  display: none;
+}
+.page :is(.playButton, .claimButton, .claimAllButton):not(:disabled) {
+  border-image-source: var(--arena-active);
 }

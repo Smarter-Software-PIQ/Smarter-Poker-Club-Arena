@@ -1,32 +1,10 @@
-.daily-rewards-nav {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  margin-block: 6px;
-}
-
 .daily-rewards-nav a {
   display: grid;
   place-items: center;
-  min-height: 44px;
-  padding-inline: 8px;
-  border: 1px solid #607893;
-  border-radius: 5px;
-  background: linear-gradient(#182c43, #081422);
-  color: #e9f2fc;
-  font:
-    700 15px/1.25 system-ui,
-    sans-serif;
   text-decoration: none;
 }
 
-.daily-rewards-nav a[aria-current='page'] {
-  border-color: #a7ceff;
-  background: linear-gradient(#244f94, #12336c);
-  box-shadow: inset 0 -3px #94cfff;
-}
-
 .daily-rewards-nav a:focus-visible {
-  outline: 2px solid white;
+  outline: 2px solid #9ae5ff;
   outline-offset: 2px;
 }

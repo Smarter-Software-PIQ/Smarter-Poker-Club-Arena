@@ -308,11 +308,14 @@ export default function DailyChallengesPage() {
           />
         )}
 
-        <section className={styles.missionBoard} aria-labelledby="mission-board-title">
+        <section
+          className={`arena-case ${styles.missionBoard}`}
+          aria-labelledby="mission-board-title"
+        >
           <span className={styles.bevelFrame} aria-hidden="true" />
           <header className={styles.boardHeader}>
             <div>
-              <h2 id="mission-board-title" tabIndex={-1}>
+              <h2 className="arena-section-title" id="mission-board-title" tabIndex={-1}>
                 {TIER_LABELS[activeTier]} Challenge Ledger
               </h2>
             </div>
