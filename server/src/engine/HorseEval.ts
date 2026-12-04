@@ -105,6 +105,178 @@ export function restoreFastRandom(state: number): void {
   rngState = state >>> 0 || 1;
 }
 
+/**
+ * ═══ SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; PLO-OWNER lead-14 lane MCSEED, 2026-12-04) ═══
+ * Owner 2026-12-03: "the same spot must be decided the same way every time". `rngState` above is ONE stream shared
+ * by the class-A dice and the Monte Carlo estimates, time-seeded per process: the same node priced its equity on a
+ * different sample on every run, so even a fully priced decision could flip near its threshold.
+ *
+ * With the option on, HorseLogic.decide opens ONE estimate frame per postflop node (openEstimateFrame, the node
+ * seed from HorseEstimateNodeSeed.ts). Inside it every class-B entry point (simulateEquity, the correlated
+ * multi-board equity, the V32 defence sampler, the joint / variant range samplers) draws from a stream seeded by
+ * hash(node seed, site, the call's own inputs), and the live stream is saved before and put back after, so the
+ * class-A dice see the live stream exactly as if no Monte Carlo had run. A call nested in a seeded call does not
+ * re-seed (it is already deterministic). Sample counts are unchanged. preflopEquity's cache is filled by earlier
+ * decisions on the live stream, so inside a frame it reads a separate cache whose values are seeded by the call's
+ * inputs alone (the same in every process). Off (every production decision today): the frame is never opened and
+ * every entry point takes its old path (one comparison).
+ */
+export const ESTIMATE_SEED_SCHEME_VERSION = 1;
+/** Census site ids of the class-B entry points the frame seeds (HorseDecisionRollCensus class B). */
+export const ESTIMATE_SITE = Object.freeze({
+  SIM: 0x51,
+  MULTI: 0x52,
+  PFEQ: 0x53,
+  GTO32: 0x54,
+  JOINT: 0x55,
+  OVAR: 0x56,
+  RVAR: 0x57,
+});
+/** The open frame's node seed; 0 = no frame. */
+let estimateFrameSeed = 0;
+/** > 0 while a seeded (or traced) entry call runs: nested entry points do not re-seed. */
+let estimateEntryDepth = 0;
+/** Test / grading hook: when set, every top-level entry call appends {site, key, value}. Null in production. */
+export interface SeededEstimateTraceEntry {
+  site: number;
+  key: number;
+  value: number;
+  seeded: boolean;
+}
+let estimateTrace: SeededEstimateTraceEntry[] | null = null;
+/** Seeded entry calls made since the process started (a decision reads the difference: the per-hand receipt). */
+let estimateSeededCalls = 0;
+export function estimateSeededCallCount(): number {
+  return estimateSeededCalls;
+}
+export function setSeededEstimateTrace(trace: SeededEstimateTraceEntry[] | null): void {
+  estimateTrace = trace;
+}
+/** Open the node's estimate frame; returns the previous frame seed for closeEstimateFrame. */
+export function openEstimateFrame(nodeSeed: number): number {
+  const previous = estimateFrameSeed;
+  estimateFrameSeed = nodeSeed >>> 0 || 1;
+  return previous;
+}
+export function closeEstimateFrame(previous: number): void {
+  estimateFrameSeed = previous >>> 0;
+}
+export function estimateFrameIsOpen(): boolean {
+  return estimateFrameSeed !== 0;
+}
+export function estimateSeedMix(h: number, x: number): number {
+  h = Math.imul((h ^ (x >>> 0)) >>> 0, 0x01000193) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  return (h ^ (h >>> 13)) >>> 0;
+}
+function estimateSeedMixNumber(h: number, n: number): number {
+  if (!Number.isFinite(n))
+    return estimateSeedMix(h, n > 0 ? 0x7f800000 : n < 0 ? 0xff800000 : 0x7fc00000);
+  if (Number.isInteger(n) && Math.abs(n) < 0x80000000)
+    return estimateSeedMix(estimateSeedMix(h, 0x1d), n | 0);
+  const scaled = Math.round(n * 1e6);
+  return estimateSeedMix(estimateSeedMix(h, Math.floor(scaled / 0x100000000) | 0), scaled >>> 0);
+}
+export function estimateSeedMixString(h: number, s: string): number {
+  h = estimateSeedMix(h, s.length);
+  for (let i = 0; i < s.length; i++) h = estimateSeedMix(h, s.charCodeAt(i));
+  return h;
+}
+/** Hash of a call's inputs: primitives, arrays and plain objects of primitives (depth <= 4). Functions, typed
+ *  arrays, maps and sets (collectors, scratch) are skipped: they are outputs, not inputs. */
+function estimateSeedMixValue(h: number, v: unknown, depth: number): number {
+  if (v === null || v === undefined) return estimateSeedMix(h, v === null ? 0x6e : 0x75);
+  switch (typeof v) {
+    case 'number':
+      return estimateSeedMixNumber(h, v);
+    case 'string':
+      return estimateSeedMixString(h, v);
+    case 'boolean':
+      return estimateSeedMix(h, v ? 0x74 : 0x66);
+    case 'object': {
+      if (depth >= 4) return estimateSeedMix(h, 0x2e);
+      if (Array.isArray(v)) {
+        h = estimateSeedMix(h, 0x5b ^ (v.length << 8));
+        for (const x of v) h = estimateSeedMixValue(h, x, depth + 1);
+        return h;
+      }
+      const proto = Object.getPrototypeOf(v);
+      if (proto !== Object.prototype && proto !== null) return estimateSeedMix(h, 0x3f);
+      h = estimateSeedMix(h, 0x7b);
+      for (const k of Object.keys(v as object)) {
+        const x = (v as Record<string, unknown>)[k];
+        if (typeof x === 'function') continue;
+        h = estimateSeedMixString(h, k);
+        h = estimateSeedMixValue(h, x, depth + 1);
+      }
+      return h;
+    }
+    default:
+      return estimateSeedMix(h, 0x21);
+  }
+}
+export function estimateInputKey(parts: readonly unknown[]): number {
+  return estimateSeedMixValue(0x9e3779b9, parts, 0);
+}
+/** The stream seed of one entry call: the node, the site and the call's inputs (never the call's position). */
+function estimateCallSeed(site: number, key: number): number {
+  return estimateSeedMix(estimateSeedMix(estimateFrameSeed, site), key) || 1;
+}
+/** True when an entry point must go through estimateEntry (a frame or a trace is open, and not nested). */
+function estimateEntryWanted(): boolean {
+  return (estimateFrameSeed !== 0 || estimateTrace !== null) && estimateEntryDepth === 0;
+}
+function estimateEntry<T>(
+  site: number,
+  parts: readonly unknown[],
+  run: () => T,
+  valueOf: (r: T) => number
+): T {
+  const key = estimateInputKey(parts);
+  const seeded = estimateFrameSeed !== 0;
+  const saved = rngState;
+  if (seeded) {
+    rngState = estimateCallSeed(site, key);
+    estimateSeededCalls++;
+  }
+  estimateEntryDepth++;
+  try {
+    const r = run();
+    if (estimateTrace !== null) estimateTrace.push({ site, key, value: valueOf(r), seeded });
+    return r;
+  } finally {
+    estimateEntryDepth--;
+    if (seeded) rngState = saved;
+  }
+}
+/**
+ * The start of a sampler's own stream (JointRangeSampler, OmahaVariantSampler, RemainingVariantSampler read the
+ * live stream position with saveFastRandom()). Inside a frame (and not nested in a seeded call): the site's seed
+ * from the node; otherwise the live position, exactly as before.
+ */
+export function estimateStreamStart(site: number): number {
+  if (estimateFrameSeed === 0 || estimateEntryDepth > 0) return rngState;
+  estimateSeededCalls++;
+  return estimateCallSeed(site, 0);
+}
+/**
+ * A sampler handed a draw function (the V32 defence sampler): inside a frame (not nested), a local stream seeded
+ * by (node, site, inputs); otherwise null and the caller keeps fastRandom. The live stream is never touched.
+ */
+export function estimateStreamFor(site: number, parts: readonly unknown[]): (() => number) | null {
+  if (estimateFrameSeed === 0 || estimateEntryDepth > 0) return null;
+  estimateSeededCalls++;
+  let state = estimateCallSeed(site, estimateInputKey(parts));
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 0x100000000;
+  };
+}
+
 export function fastRandom(): number {
   // xorshift32 — ~4x faster than Math.random in tight MC loops and good enough
   rngState ^= rngState << 13;
@@ -4962,6 +5134,39 @@ export function simulateEquity(
   knownDeadCards: readonly Card[] = [],
   rangeUse?: HorseRangeSampleUse
 ): number {
+  // horseEstimatesAreSeededPerNode: inside a node frame the sample is seeded by (node, site, inputs); the
+  // accumulators (splitOut, outcomeOut, rangeUse) are outputs, not inputs. Off: not entered.
+  if (estimateEntryWanted())
+    return estimateEntry(
+      ESTIMATE_SITE.SIM,
+      [
+        holeCards,
+        boardCards,
+        numOpponents,
+        vi,
+        iterations,
+        oppBands,
+        adaptive,
+        oppReads,
+        knownDeadCards,
+      ],
+      () =>
+        simulateEquity(
+          holeCards,
+          boardCards,
+          numOpponents,
+          vi,
+          iterations,
+          oppBands,
+          adaptive,
+          splitOut,
+          oppReads,
+          outcomeOut,
+          knownDeadCards,
+          rangeUse
+        ),
+      (e) => e
+    );
   // V3 perf: banded Omaha sampling adds rejection-scoring cost; trim the
   // iteration count to stay inside the per-decision millisecond budget.
   // 2026-09-04 EQUITY LOAD GOVERNOR: the one choke point every Monte Carlo
@@ -5631,6 +5836,8 @@ function finalizeSplit(
 
 // Small bounded cache for preflop equities (variant|opps|canonical-combo).
 const preflopEquityCache = new Map<string, number>();
+/** horseEstimatesAreSeededPerNode: preflopEquity values seeded by their inputs alone, read inside a node frame. */
+const preflopEquitySeededCache = new Map<string, number>();
 const PREFLOP_CACHE_MAX = 50_000;
 
 function canonicalCombo(cards: Card[]): string {
@@ -5656,6 +5863,38 @@ export function preflopEquity(
 ): number {
   const opps = Math.max(1, Math.min(numOpponents, 3));
   const key = `${variant}|${opps}|${canonicalCombo(holeCards)}`;
+  // horseEstimatesAreSeededPerNode: inside a node frame the shared cache (filled by earlier decisions on the live
+  // stream) is not read; a separate cache holds values seeded by the call's inputs alone (the same in every
+  // process). Off: not entered.
+  if (estimateFrameSeed !== 0 && estimateEntryDepth === 0) {
+    estimateSeededCalls++;
+    const hit = preflopEquitySeededCache.get(key);
+    if (hit !== undefined) return hit;
+    const saved = rngState;
+    rngState =
+      estimateSeedMix(
+        estimateSeedMixString(ESTIMATE_SITE.PFEQ, key),
+        ESTIMATE_SEED_SCHEME_VERSION
+      ) || 1;
+    estimateEntryDepth++;
+    let seeded: number;
+    try {
+      seeded = simulateEquity(holeCards, [], opps, vi, vi.isOmaha ? 220 : 500);
+    } finally {
+      estimateEntryDepth--;
+      rngState = saved;
+    }
+    if (estimateTrace !== null)
+      estimateTrace.push({
+        site: ESTIMATE_SITE.PFEQ,
+        key: estimateSeedMixString(0, key),
+        value: seeded,
+        seeded: true,
+      });
+    if (preflopEquitySeededCache.size >= PREFLOP_CACHE_MAX) preflopEquitySeededCache.clear();
+    preflopEquitySeededCache.set(key, seeded);
+    return seeded;
+  }
   const cached = preflopEquityCache.get(key);
   if (cached !== undefined) return cached;
   // Higher iteration count preflop — it is cached, so the cost amortizes to ~0.
@@ -6549,6 +6788,24 @@ export function simulateCorrelatedMultiBoardEquity(
   knownDeadCards: readonly Card[] = [],
   oppReads?: Array<OppPostflopRead | null>
 ): CorrelatedMultiBoardEquity {
+  // horseEstimatesAreSeededPerNode (see ESTIMATE_SITE): seeded by (node, site, inputs) inside a frame.
+  if (estimateEntryWanted())
+    return estimateEntry(
+      ESTIMATE_SITE.MULTI,
+      [holeCards, boards, numOpponents, vi, iterations, oppBands, knownDeadCards, oppReads],
+      () =>
+        simulateCorrelatedMultiBoardEquity(
+          holeCards,
+          boards,
+          numOpponents,
+          vi,
+          iterations,
+          oppBands,
+          knownDeadCards,
+          oppReads
+        ),
+      (r) => r.meanEquity
+    );
   const validBoards = boards.filter((b) => Array.isArray(b) && b.length > 0);
   const kBoards = validBoards.length;
   if (kBoards === 0 || holeCards.length < 2) {
