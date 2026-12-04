@@ -38,7 +38,7 @@ def command(args, sql=None, check=True):
     return result
 
 
-with tempfile.TemporaryDirectory(prefix='msg-welcome-') as directory:
+with tempfile.TemporaryDirectory(prefix='inbox-') as directory:
     scratch = Path(directory)
     if OWNER:
         shutil.chown(scratch, 'postgres')
@@ -129,12 +129,18 @@ with tempfile.TemporaryDirectory(prefix='msg-welcome-') as directory:
         assert inbox(SENDER) == after
         assert [row[:2] for row in inbox(SILENT)] == [[WELCOME_ONLY, 3]]
 
-        # The rollback fixture restores the preimage exactly.
-        command(psql, (FIXTURE / 'production-inbox.sql').read_text())
+        # Apply the new production change to an existing unanswered thread.
+        restore, = (ROOT / 'supabase/migrations').glob('*_sent_club_welcomes_start_in_the_inbox.sql')
+        current = command(psql, state).stdout
+        command(psql, restore.read_text())
+        assert inbox(SENDER) == before
+        assert [row[:2] for row in inbox(SILENT)] == [[WELCOME_ONLY, 3]]
+        assert command(psql, state).stdout == current, 'visibility change rewrote history'
         assert command(psql, f'SELECT md5({definition});').stdout.strip() == LIVE_MD5
         assert command(psql, routine).stdout == attributes
-        print('PASS: production\'s preimage lists an unanswered welcome for its sender; the candidate does not, '
-              'keeps it for the recipient, returns it on a reply or a message of the sender\'s own, leaves every '
-              'other thread, count, stored row and routine property unchanged, refuses replay and rolls back exactly.')
+        refusal = command(psql, restore.read_text(), check=False)
+        assert refusal.returncode and 'preimage changed' in refusal.stderr
+        print('PASS: existing outgoing welcomes appear without a reply or resend; '
+              'recipient history, unread counts, ordering and caller permissions are preserved.')
     finally:
         command(OWNER + [PG / 'pg_ctl', '-D', cluster, '-m', 'immediate', 'stop'])
