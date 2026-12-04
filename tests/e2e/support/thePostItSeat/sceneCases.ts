@@ -132,42 +132,52 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
  */
 export async function settle(page: Page, budgetMs = 8000) {
   const settled: true | string = await page.evaluate(async (budget) => {
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    // A frame, or 50 ms where a background page throttles its frames.
+    const frame = () =>
+      Promise.race([
+        new Promise((r) => requestAnimationFrame(() => r(undefined))),
+        new Promise((r) => setTimeout(r, 50)),
+      ]);
+    const MEASURED =
+      '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
+    const blockers = new Set<string>();
+    const describe = (a: Animation) => {
+      const t = a.effect?.getComputedTiming();
+      const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
+      return `${(a as CSSAnimation).animationName ?? a.constructor.name} on ${
+        el?.className ?? '?'
+      } (${t?.duration}ms x ${t?.iterations})`;
+    };
+    /* Only an entrance that moves what is measured holds the measurement: a
+       finite animation of at most three seconds on a wager, post-it, card or
+       plate (or inside one). A clock or a glow elsewhere on the table does
+       not, and in WebKit some never report themselves finished. */
     const finite = () =>
       document.getAnimations().filter((a) => {
         const timing = a.effect?.getComputedTiming();
         const target = (a.effect as KeyframeEffect | null)?.target;
-        // The turn clock flashes for as long as somebody is on the clock;
-        // nothing measured here rides on it.
-        if (target instanceof Element && target.closest('.seat__timer-ring')) return false;
+        if (!(target instanceof Element) || !target.closest(MEASURED)) return false;
+        const duration = Number(timing?.duration) || 0;
         return (
           a.playState === 'running' &&
           !!timing &&
           timing.iterations !== Infinity &&
-          !!timing.iterations
+          !!timing.iterations &&
+          duration <= 3000
         );
       });
     const snapshot = () =>
-      Array.from(
-        document.querySelectorAll(
-          '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info'
-        ),
-        (el) => {
-          const r = el.getBoundingClientRect();
-          return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
-        }
-      ).join('|');
+      Array.from(document.querySelectorAll(MEASURED), (el) => {
+        const r = el.getBoundingClientRect();
+        return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
+      }).join('|');
     const deadline = performance.now() + budget;
     let last = '';
     let quiet = 0;
     while (performance.now() < deadline) {
       const running = finite();
-      if (running.length) {
-        await Promise.race([
-          Promise.all(running.map((a) => a.finished.catch(() => undefined))),
-          new Promise((r) => setTimeout(r, Math.max(0, deadline - performance.now()))),
-        ]);
-      }
+      for (const a of running) blockers.add(describe(a));
+      if (running.length) await new Promise((r) => setTimeout(r, 50));
       await frame();
       await frame();
       const now = snapshot();
@@ -175,19 +185,10 @@ export async function settle(page: Page, budgetMs = 8000) {
       last = now;
       if (quiet >= 2) return true;
     }
-    const moving = finite().map(
-      (a) =>
-        `${(a as CSSAnimation).animationName ?? a.constructor.name} on ${
-          ((a.effect as KeyframeEffect | null)?.target as Element | null)?.className ?? '?'
-        } (${a.effect?.getComputedTiming().duration}ms x ${a.effect?.getComputedTiming().iterations})`
-    );
+    const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
     const prev = last.split('|');
     const cur = snapshot().split('|');
-    const els = Array.from(
-      document.querySelectorAll(
-        '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info'
-      )
-    );
+    const els = Array.from(document.querySelectorAll(MEASURED));
     const shifted = cur
       .map((v, i) => (v !== prev[i] ? `${els[i]?.className}: ${prev[i]} -> ${v}` : ''))
       .filter(Boolean)
