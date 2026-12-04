@@ -139,6 +139,9 @@ try:
     check('old sequence loses the standalone club welcome', code != 0 and 'Missing independent owner welcomes' in detail, detail[-300:])
     version, = (ROOT / 'supabase/migrations').glob('*_independent_club_owner_welcome.sql')
     run(version.read_text())
+    for role in ('anon', 'authenticated'):
+        code, detail = attempt(f'SET ROLE {role}; SELECT fn_dispatch_club_owner_welcomes(1)')
+        check(f'{role} cannot dispatch', code != 0 and 'permission denied' in detail, detail[-300:])
     run(cases)
     check('owner welcomes follow admission and agent introductions follow assignment', True)
 finally:

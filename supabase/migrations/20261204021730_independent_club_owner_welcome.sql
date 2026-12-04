@@ -87,6 +87,14 @@ BEGIN
  RETURN jsonb_build_object('sent',v_sent,'blocked',v_blocked,'cancelled',v_cancelled);
 END $$;
 
+-- Preserve the installed service-only execution boundary in source.
+REVOKE ALL ON FUNCTION public.fn_capture_club_messenger_admission() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_capture_club_messenger_admission() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_deliver_club_messenger_welcome() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_deliver_club_messenger_welcome() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_dispatch_club_owner_welcomes(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_dispatch_club_owner_welcomes(integer) TO service_role;
+
 DO $$ BEGIN
  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.club_messenger_admissions'::regclass
     AND attname='owner_generation' AND NOT attisdropped)
