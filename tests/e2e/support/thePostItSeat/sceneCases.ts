@@ -92,6 +92,7 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  await page.bringToFront();
   await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   // The bundle is injected below. Seed this document once, so subsequent
   // mounts cannot replay an earlier scene's configuration or observer.
@@ -134,12 +135,23 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
  */
 export async function settle(page: Page, budgetMs = 8000) {
   const settled: true | string = await page.evaluate(async (budget) => {
-    // A frame, or 50 ms where a background page throttles its frames.
+    // A timer can expire before WebKit's next paint. Use the deadline to
+    // fail a stalled scene, never to count a timer tick as a rendered frame.
+    const deadline = performance.now() + budget;
     const frame = () =>
-      Promise.race([
-        new Promise((r) => requestAnimationFrame(() => r(undefined))),
-        new Promise((r) => setTimeout(r, 50)),
-      ]);
+      new Promise<boolean>((resolve) => {
+        const timer = setTimeout(
+          () => {
+            cancelAnimationFrame(handle);
+            resolve(false);
+          },
+          Math.max(0, deadline - performance.now())
+        );
+        const handle = requestAnimationFrame(() => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+      });
     const MEASURED =
       '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
     const blockers = new Set<string>();
@@ -173,15 +185,12 @@ export async function settle(page: Page, budgetMs = 8000) {
         const r = el.getBoundingClientRect();
         return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
       }).join('|');
-    const deadline = performance.now() + budget;
     let last = '';
     let quiet = 0;
     while (performance.now() < deadline) {
       const running = finite();
       for (const a of running) blockers.add(describe(a));
-      if (running.length) await new Promise((r) => setTimeout(r, 50));
-      await frame();
-      await frame();
+      if (!(await frame())) break;
       const now = snapshot();
       quiet = now === last && !finite().length ? quiet + 1 : 0;
       last = now;
@@ -404,6 +413,41 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      already clear, must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
+  test('adding a note mid-hand clears its hit target in the same DOM update', async ({ page }) => {
+    await mount(
+      page,
+      { seats: 9, action: 'facing', notes: {}, aggressorAllIn: true, aggressor: 2 },
+      { width: 1024, height: 768 }
+    );
+    const covered = await page.evaluate(
+      (notes) =>
+        new Promise<number>((resolve) => {
+          const chair = document.querySelector('[data-seat-num="3"]')!;
+          const observer = new MutationObserver(() => {
+            const marker = chair.querySelector('.seat__note-marker');
+            if (!marker) return;
+            observer.disconnect();
+            const box = marker.getBoundingClientRect();
+            let blocked = 0;
+            for (let x = 1; x <= 5; x++)
+              for (let y = 1; y <= 5; y++) {
+                const hit = document.elementFromPoint(
+                  box.left + (box.width * x) / 6,
+                  box.top + (box.height * y) / 6
+                );
+                if (!hit || !marker.contains(hit)) blocked++;
+              }
+            resolve(blocked);
+          });
+          observer.observe(chair, { childList: true, subtree: true });
+          (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+          document.dispatchEvent(new CustomEvent('seat-scene:render'));
+        }),
+      NOTES
+    );
+    expect(covered).toBe(0);
+  });
+
   for (const vp of [
     { label: 'small desktop', width: 1024, height: 768 },
     DESKTOP,

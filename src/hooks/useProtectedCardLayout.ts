@@ -340,6 +340,11 @@ export function useProtectedCardLayout(
        that inherited rest point on every pass, so it never compounds. */
     const noteCleared = new WeakSet<HTMLElement>();
     const clearWagersOfNoteMarkers = () => {
+      if (
+        window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+        window.innerHeight > window.innerWidth
+      )
+        return;
       const scale = tableRenderScale(scaler);
       const names = ['--bet-offset-x', '--bet-offset-y', '--collect-dx', '--collect-dy'];
       const boxOf = (element: Element) => {
@@ -3008,13 +3013,7 @@ export function useProtectedCardLayout(
          happens to move. Measured in WebKit (CSS Beat, 2026-12-03): the
          desktop all-in pass returned early and the puck stayed on the note.
          Idempotent: each run starts again from the inherited rest point. */
-      if (
-        !(
-          window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-          window.innerHeight > window.innerWidth
-        )
-      )
-        clearWagersOfNoteMarkers();
+      clearWagersOfNoteMarkers();
       if (
         paintReady &&
         !hasPendingCardMotion(Array.from(scaler.querySelectorAll<HTMLElement>('.seat__cards')))
@@ -3124,7 +3123,19 @@ export function useProtectedCardLayout(
     observePots();
     // SeatSlot reveals on its own animation clock, after the parent's commit.
     // React's child insertion/class change is the layout event to consume.
-    const mutations = new MutationObserver(() => {
+    const mutations = new MutationObserver((records) => {
+      // A note can appear independently of a table revision. Clear its hit
+      // target as soon as React inserts it, even in a throttled document.
+      if (
+        records.some((record) =>
+          [...record.addedNodes, ...record.removedNodes].some(
+            (node) =>
+              node instanceof Element &&
+              (node.matches('.seat__note-marker') || node.querySelector('.seat__note-marker'))
+          )
+        )
+      )
+        clearWagersOfNoteMarkers();
       placeInitialWagers();
       placeCapAllIn();
       syncCollectionTargets();
