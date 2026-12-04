@@ -101,6 +101,10 @@ export interface OmahaPeoplePriorInput {
    *  that line (HorseMind.omahaCheckedLineRecordOf); the non-value share it allows replaces people's as the prior mean
    *  of his shown record. Read only when `frequency` is absent (the caller prices the two separately). */
   lineFrequency?: { bets: number; opps: number } | null;
+  /** opponentWagerFrequencyPricesTheCall (default off): the prior mean of his record's not-value rate, in the record's
+   *  unit, set by his wager frequency (HorseOpponentWagerFrequency); replaces `frequency` / `lineFrequency` and is read
+   *  for a bet or a raise, turn or river, both directions (absent / null: unchanged). */
+  owfPriorMean?: number | null;
 }
 export interface OmahaPeoplePriorShare {
   /** the non-value share priced */
@@ -362,7 +366,12 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
     !freq && input.lineFrequency && input.street === 'river' && !input.isRaise
       ? omahaRiverLinePrior(input.lineFrequency, pNT)
       : null;
-  const priorMean = freq ? freq.nonValue : line ? line.nonValue : undefined;
+  const owf =
+    typeof input.owfPriorMean === 'number' && Number.isFinite(input.owfPriorMean)
+      ? input.owfPriorMean
+      : undefined;
+  const priorMean =
+    owf !== undefined ? owf : freq ? freq.nonValue : line ? line.nonValue : undefined;
   const { ratio, shown } = omahaPeoplePriorRecordRatio(
     rec,
     ref,

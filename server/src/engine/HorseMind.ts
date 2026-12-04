@@ -4,6 +4,7 @@ import {
   mergeMultiwayRiverStates,
   type MultiwayRiverReadState,
 } from './HorseMultiwayRiverRead.js';
+import { owfEvidenceWeight } from './HorseOpponentWagerFrequency.js';
 import { omahaTightRead, type OmahaTightRead } from './HorseOmahaTightOpponent.js';
 import { huTightFolderRead, type HuTightFolderRead } from './HorseHuTightBigBlindSteal.js';
 import { omahaReadConditional, type OmahaReadConditional } from './HorseOmahaReadConditional.js';
@@ -138,6 +139,7 @@ import {
   looseCallerWidth,
   maniacRaiseWidth,
   withManiacSampleGate,
+  withManiacShrinkage,
   withManiacShortHandedReach,
   mergeExploitRows,
   mergeFlopStabRows,
@@ -534,6 +536,10 @@ export interface DecisionReadOptions {
    *  lifetime read) and the style read used for the decision has no supported individual read, the lifetime maniac
    *  multiplier stays neutral. Only an explicit true engages. */
   holdemCallDownNeedsStyleEvidence?: boolean;
+  /** opponentWagerFrequencyPricesTheCall (PLO-OWNER lead-14 AGGREAD, default off): in no-limit hold'em the maniac
+   *  sample gate's floors become the continuous shrunk width (withManiacShrinkage) and the call-down withhold becomes
+   *  the continuous weight n / (n + K). Only an explicit true engages; absent, every read is what it was. */
+  opponentWagerFrequencyPricesTheCall?: boolean;
   /** L-016 (2026-11-15): HorseDecideOpts.lightningStyleReadSeparate, carried with the scope ONLY for a decision whose
    *  public memory domain is Lightning. The style read then takes postflop aggression, river size buckets and the
    *  Horse reference from the Lightning-only maps. Absent, the style read is what it was. */
@@ -3085,12 +3091,13 @@ export class HorseMind {
         : undefined
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
+    const nlhRead = family === 'holdem' && memoryVariant(this.decisionVariant) === 'nlh';
     const gated =
-      this.decisionReadOptions.holdemManiacSampleGate === true &&
-      family === 'holdem' &&
-      memoryVariant(this.decisionVariant) === 'nlh'
-        ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
-        : ungated;
+      this.decisionReadOptions.opponentWagerFrequencyPricesTheCall === true && nlhRead
+        ? withManiacShrinkage(ungated, readCounters, scope)
+        : this.decisionReadOptions.holdemManiacSampleGate === true && nlhRead
+          ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+          : ungated;
     if (gated !== ungated && maniacRaiseWidth(ungated) !== null && maniacRaiseWidth(gated) === null)
       noteFire('maniac_sample_gate_withheld_seen');
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
@@ -5556,7 +5563,15 @@ export class HorseMind {
             if (isValueBettor(vbStyle))
               noteStyleShadowEngaged('styleValueBettorNotManiac', vbStyle.confidenceCap);
           }
-          if (this.callDownLacksStyleEvidence(userId)) {
+          if (
+            this.decisionReadOptions.opponentWagerFrequencyPricesTheCall === true &&
+            (this.decisionScope ?? '').split(':')[0] === 'holdem'
+          ) {
+            // opponentWagerFrequencyPricesTheCall (default off): no withhold; the multiplier in proportion to the
+            // evidence, n / (n + K), K people's measured prior strength
+            callDownMod = 1 + 0.2 * owfEvidenceWeight(s.hands);
+            noteFire('owf_call_down_weight_seen');
+          } else if (this.callDownLacksStyleEvidence(userId)) {
             // ONE READ ANSWERS THE CALL-DOWN (2026-11-15, C7 F2, holdemCallDownNeedsStyleEvidence, default off).
             noteFire('holdem_call_down_needs_style_evidence_seen');
           } else callDownMod = blend(1.2);
