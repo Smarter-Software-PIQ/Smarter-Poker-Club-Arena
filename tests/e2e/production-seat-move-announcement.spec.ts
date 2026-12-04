@@ -19,6 +19,7 @@ import {
   proveClassicCashSourceAbsence,
   proveSeatMoveDestinationAbsence,
 } from './support/productionFixture';
+import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
 
 const CLUB_ID = process.env.E2E_CLUB_ID || 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
 const ENGINE_HOST = 'engine.smarter.poker';
@@ -263,13 +264,10 @@ test('the published table explains controlled seat moves without moving a player
     await expect(page.locator('.club-home')).toBeVisible({ timeout: 30_000 });
     await prepareCashLobbyActions(page);
     await openLobbyGameSection(page, 'ALL');
-    const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+    const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await allGames.click();
     await expect(allGames).toHaveAttribute('aria-selected', 'true');
-    const allStatuses = page
-      .getByLabel('Game Status', { exact: true })
-      .getByRole('button', { name: 'All', exact: true });
-    await allStatuses.click();
+    const allStatuses = await selectLobbyAllStatuses(page, 'ALL');
     await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
     // An empty lobby is not yet an absence: the catalogue below decides.
     const cardsShown = await page
