@@ -3511,28 +3511,31 @@ export class HorseDecisionWorkerRuntime {
       optionOpts: Readonly<Record<string, boolean>>,
       telemetry: boolean,
       observeMind: boolean
-    ) => ({
-      ...request.opts,
-      ...features.flags,
-      multiwayRiverBluffCheckRaise: features.flags.multiwayRiverBluffCheckRaise,
-      ...styleBrainOpts,
-      ...optionOpts,
-      v53PloTourneyIcm: this.tournamentFlagOn(request),
-      phase8Postflop: phase8Guard.selected ? phase8Guard.mode : phase8.mode,
-      phase8PolicyFamily: phase8Guard.selected
-        ? ('catastrophe_guard_v1' as const)
-        : ('continuation_v2' as const),
-      phase10Plo4: phase10.mode,
-      phase11Omaha: phase11.mode,
-      phase12Remaining: phase12.mode,
-      phase13Joint: phase13.mode,
-      phase14Corrective: phase14.evaluator ?? undefined,
-      decisionTimeMs: request.decisionTimeMs,
-      telemetry,
-      observeMind,
-      mindObservationHand: horseMindHandFromDecision(request),
-      mindPlanContext: planContext,
-    });
+    ) =>
+      // the fast look's literal below, in its order: request, features, style, switched set, worker-owned keys
+      Object.assign(
+        { ...request.opts, ...features.flags },
+        { multiwayRiverBluffCheckRaise: features.flags.multiwayRiverBluffCheckRaise },
+        styleBrainOpts,
+        optionOpts,
+        {
+          v53PloTourneyIcm: this.tournamentFlagOn(request),
+          phase8Postflop: phase8Guard.selected ? phase8Guard.mode : phase8.mode,
+          phase8PolicyFamily: phase8Guard.selected
+            ? ('catastrophe_guard_v1' as const)
+            : ('continuation_v2' as const),
+          phase10Plo4: phase10.mode,
+          phase11Omaha: phase11.mode,
+          phase12Remaining: phase12.mode,
+          phase13Joint: phase13.mode,
+          phase14Corrective: phase14.evaluator ?? undefined,
+          decisionTimeMs: request.decisionTimeMs,
+          telemetry,
+          observeMind,
+          mindObservationHand: horseMindHandFromDecision(request),
+          mindPlanContext: planContext,
+        }
+      );
     // THE TRIAL (2026-12-03, HorseOptionTrial.ts): null with no trial row (every decision today), and then nothing
     // below differs from a build without it. ON arm: the verdicts with the option off and on are computed first, from
     // this decision's own seed, the change is screened, and only a change that passes is applied (the switched states

@@ -461,8 +461,6 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
   private replacementCount = 0;
   /** HA-10878-1 lifecycle: the last switch delivery broadcast, handed to every shard spawned after it. */
   private lastStyleSwitch: StyleSwitchStateMessage | null = null;
-  /** THE TRIAL'S OWN DELIVERY (2026-12-03, HorseOptionTrial.ts): the last one, handed to a replacement shard. */
-  private lastOptionTrial: OptionTrialStateMessage | null = null;
   /** The journal shards the disk can hold, read once at construction. */
   readonly journalShardCapacity: number | undefined;
   /** Why the capacity reading was refused, read once with it. */
@@ -509,7 +507,6 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     // shards hold, as its first message, before any request can reach it. Its age is measured from the database
     // read, so a reading the running shards would refuse as stale or unreadable is refused by it too.
     if (this.lastStyleSwitch) client.postStyleSwitch(this.lastStyleSwitch);
-    if (this.lastOptionTrial) client.postOptionTrial(this.lastOptionTrial);
     return client;
   }
 
@@ -617,9 +614,9 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     receiveHorseRunItTwiceSwitchMessage(message);
     for (const client of this.clients) client.postStyleSwitch(message);
   }
-  /** THE TRIAL'S OWN DELIVERY (2026-12-03): one trial reading to every shard; a shard that misses it ages to no trial. */
+  /** THE TRIAL'S OWN DELIVERY (2026-12-03): one trial reading to every shard. A shard that misses it (a replacement
+   * included, until the next read within 30 s) has no trial, which is the safe side. */
   broadcastOptionTrial(message: OptionTrialStateMessage): void {
-    this.lastOptionTrial = message;
     for (const client of this.clients) client.postOptionTrial(message);
   }
   private shard(fence: string): LiveHorseDecisionWorkerClient {
@@ -992,6 +989,19 @@ export async function startLiveHorseDecisionWorker(
     if (singleton !== activePool) {
       throw new Error('live horse decision worker was stopped during startup');
     }
+    // THE TRIAL'S OWN DELIVERY (2026-12-03): started beside the switch, never awaited (no reading = no trial).
+    const trialRead =
+      options.optionTrialRead === false
+        ? null
+        : (options.optionTrialRead ??
+          (options.styleSwitchRead === undefined ? readOptionTrialFromDatabase : null));
+    if (!optionTrialDelivery && trialRead) {
+      optionTrialDelivery = createOptionTrialDelivery({
+        read: trialRead,
+        broadcast: (message) => singleton?.broadcastOptionTrial(message),
+      });
+      void optionTrialDelivery.start().catch(() => undefined);
+    }
     if (!styleSwitchDelivery && options.styleSwitchRead !== false) {
       const switchRead = options.styleSwitchRead ?? readStyleSwitchFromDatabase;
       const publishRegistry =
@@ -1016,19 +1026,6 @@ export async function startLiveHorseDecisionWorker(
       // the production boot (no injected reader) starts the Horses' shared opponent memory
       if (options.styleSwitchRead === undefined) startOpponentHudStore();
       styleSwitchFirstDelivery = styleSwitchDelivery.start().catch(() => undefined);
-    }
-    // THE TRIAL'S OWN DELIVERY (2026-12-03): started after the switch, never awaited (no reading = no trial).
-    const trialRead =
-      options.optionTrialRead === false
-        ? null
-        : (options.optionTrialRead ??
-          (options.styleSwitchRead === undefined ? readOptionTrialFromDatabase : null));
-    if (!optionTrialDelivery && trialRead) {
-      optionTrialDelivery = createOptionTrialDelivery({
-        read: trialRead,
-        broadcast: (message) => singleton?.broadcastOptionTrial(message),
-      });
-      void optionTrialDelivery.start().catch(() => undefined);
     }
     if (styleSwitchFirstDelivery) await styleSwitchFirstDelivery;
     return singleton;
