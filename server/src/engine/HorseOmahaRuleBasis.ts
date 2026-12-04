@@ -109,7 +109,7 @@ const FACING_BET_EV: OmahaPricedBasis = {
 const BOMB_POT_CONTENDERS: OmahaPricedBasis = {
   kind: 'priced',
   range:
-    "the whole dealt range of every contender (nobody chose to play a bomb pot), narrowed by each one's postflop action through the engine's bands",
+    "the whole dealt range of every contender (nobody chose to play a bomb pot), narrowed by each one's postflop action through the engine's bands; the bettor drawn from the top of his band by people's measured bomb-pot betting per street and size",
   equity:
     "the engine's correlated two-board sample against the bettor and callers plus each player still to act at people's measured bomb-pot continue rate",
   realization:

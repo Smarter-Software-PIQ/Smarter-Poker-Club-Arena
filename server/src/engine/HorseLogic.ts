@@ -4127,8 +4127,10 @@ export interface HorseDecideOpts {
    * PLO-OWNER lead-14 worker BOMBPOT 2026-12-03 (default OFF, read === true). PLO5 cash, a bomb pot on exactly two
    * boards, facing a wager: the decision every facing-bet rule arrived at is priced against the contenders (the
    * bettor and the callers, plus each player still to act at people's measured bomb-pot continue rate, the pot
-   * growing by those calls) with the engine's correlated two-board equity and its postflop bands; fold <-> call only
-   * beyond the sample's error; a raise only when priced (never the V36 / V86 rolls). HorseOmahaBombPotFacingBetPriced.ts
+   * growing by those calls) with the engine's correlated two-board equity and its postflop bands, the bettor drawn from
+   * the top of his band by people's measured bomb-pot betting (v2 2026-12-04: one cached read per node); fold <-> call
+   * only beyond the sample's error; a raise only when priced against the raising range (never the V36 / V86 rolls).
+   * HorseOmahaBombPotFacingBetPriced.ts
    */
   omahaBombPotFacingBetIsPriced?: boolean;
   /**
