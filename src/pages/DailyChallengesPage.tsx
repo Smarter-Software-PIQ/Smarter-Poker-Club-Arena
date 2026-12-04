@@ -249,7 +249,7 @@ export default function DailyChallengesPage() {
   return (
     <StandardContentLayout className={styles.container}>
       <div
-        className={styles.page}
+        className={`arena-workspace ${styles.page}`}
         id="daily-missions"
         data-arena-surface="missions"
         data-casino-realism="smarter-casino-realism"
@@ -308,8 +308,6 @@ export default function DailyChallengesPage() {
           />
         )}
 
-        <MissionAlertsPanel userId={userId} />
-
         <section className={styles.missionBoard} aria-labelledby="mission-board-title">
           <span className={styles.bevelFrame} aria-hidden="true" />
           <header className={styles.boardHeader}>
@@ -353,6 +351,8 @@ export default function DailyChallengesPage() {
             onOpenMission={handleOpenMission}
           />
         </section>
+
+        <MissionAlertsPanel userId={userId} />
 
         <MissionFooter onBrowseArena={goToArena} />
       </div>
