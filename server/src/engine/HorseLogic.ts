@@ -6889,8 +6889,8 @@ export interface HorseDecideOpts {
   holdemTournamentTurnBluffIsPriced?: boolean;
   /**
    * PLO-OWNER lead-14 worker MTTBET 2026-12-04 (default off, read `=== true`): NLH tournaments (not all-in-or-fold,
-   * not satellites), one board, heads-up in the pot, flop / turn / river, nothing to call, the brain checked. The
-   * check becomes the legal size whose gain over the check, his fold read from his own record -> people's measured
+   * not satellites), one board, heads-up in the pot, flop and turn (v2; the river stays the v57 roll), nothing to
+   * call, the brain's final answer a check (the last owner of the wager rules). The check becomes the legal size whose gain over the check, his fold read from his own record -> people's measured
    * fold in TOURNAMENTS -> equilibrium, the brain's own equity, losses weighted by the bubble factor where a pay jump
    * is live, clears the error of his fold (HorseHoldemTournamentFirstBet.ts). Stands down where a live pay jump cannot
    * be priced. No draw. Off: byte-identical.
@@ -20503,9 +20503,6 @@ export class HorseLogic {
           opts.holdemTournamentTurnBluffIsPriced === true
         )
           decision = this.holdemTournamentBluffPriced(decision, player, gs, vi, opts);
-        // holdemTournamentFirstBetIsPricedOnPeople (default off): the tournament first bet priced on people's fold.
-        if (opts.holdemTournamentFirstBetIsPricedOnPeople === true)
-          decision = this.holdemTournamentFirstBetPriced(decision, player, gs, vi, opts);
         // barrelContinuationOutlook receipt: a river decision read the turn
         // outlook but an earlier river owner decided before the V7 continuation.
         if (barrelOutlookRiverPending) {
@@ -22437,8 +22434,18 @@ export class HorseLogic {
         // by cent / chip-unit rounding only (omahaMathCoreExactLegalize), never by
         // this.legalize's near-pot snap, 92% / 95% stack jam or whole-dollar
         // rounding: the size the core priced is the size the table plays.
-        decision: omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
-          omahaMathCoreExactLegalize(d, player, gs)
+        // holdemTournamentFirstBetIsPricedOnPeople (default OFF, lead-14 MTTBET v2): the LAST owner of a heads-up
+        // NLH tournament flop or turn check with nothing to call, after every wager rule above (the premium
+        // hold'em aggression included): no later node can bet a priced check at its own size, and a check the price
+        // keeps is final. Off: the math core's answer itself.
+        decision: this.holdemTournamentFirstBetPriced(
+          omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
+            omahaMathCoreExactLegalize(d, player, gs)
+          ),
+          player,
+          gs,
+          vi,
+          opts
         ),
       };
     }).decision;
@@ -27571,8 +27578,12 @@ export class HorseLogic {
         hiLoSplit.quarter = loAcc.quarter / boards.length;
       }
     }
-    // holdemTournamentFirstBetIsPricedOnPeople: the brain's equity, for the option's hook (one board only)
-    if (opts.holdemTournamentFirstBetIsPricedOnPeople === true && extraBoards.length === 0)
+    // holdemTournamentFirstBetIsPricedOnPeople: the brain's equity, for the option's hook (one board, flop and turn)
+    if (
+      opts.holdemTournamentFirstBetIsPricedOnPeople === true &&
+      extraBoards.length === 0 &&
+      (street === 'flop' || street === 'turn')
+    )
       holdemTourneyFirstBetEquityPending = { gs, seat: player.seat, equity };
 
     // STYLE READ #4b: the second estimate and the blend. `styleRaiseDecides`
@@ -37593,8 +37604,10 @@ export class HorseLogic {
   /**
    * holdemTournamentFirstBetIsPricedOnPeople (PLO-OWNER lead-14 worker MTTBET 2026-12-04, default off, read
    * `=== true`; HorseHoldemTournamentFirstBet.ts): NLH tournaments (MTT, SNG, Spin, heads-up; never All-In-Or-Fold,
-   * satellites, bomb pots, run-it-twice boards, cash), one board, heads-up in the pot, flop / turn / river, nothing to
-   * call, the brain's answer a check. Each legal size of the opening grid (the cash targets capped at the effective
+   * satellites, bomb pots, run-it-twice boards, cash), one board, heads-up in the pot, flop and turn (v2: the river
+   * stays the v57 coin flip), nothing to call, the brain's FINAL answer a check: it runs last in the wager rules node,
+   * after every owner that can bet a check (the premium hold'em aggression included), so no later node re-bets a
+   * priced check at its own size and a kept check is final. Each legal size of the opening grid (the cash targets capped at the effective
    * stack, the shove up to 1.5 pots) is priced: his fold from his own record -> people's measured fold to a Horse's
    * first bet in tournaments -> equilibrium; the brain's own equity of this decision, his folds taking the hands the
    * Horse beats first and his raises none; losses weighted by the Horse's bubble factor where a pay jump is live
@@ -37614,7 +37627,9 @@ export class HorseLogic {
     holdemTourneyFirstBetEquityPending = null;
     if (opts.holdemTournamentFirstBetIsPricedOnPeople !== true) return decision;
     const street = gs.stage;
-    if (street !== 'flop' && street !== 'turn' && street !== 'river') return decision;
+    // v2 (lead-14 2026-12-04): flop and turn only. The river had too few held-out people answers to price (n 16, fold
+    // 0.31 against 0.51 in the fit; v1 graded NOT MET there): the river first bet stays the v57 coin flip.
+    if (street !== 'flop' && street !== 'turn') return decision;
     if (decision.action !== 'check') return decision;
     if (
       String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
@@ -37669,7 +37684,7 @@ export class HorseLogic {
       }
       const pot = Math.max(0, Number(gs.pot ?? 0));
       if (!(pot > 0)) return decision;
-      // his own record: fold to a bet (flop, turn), his river response record (river)
+      // his own record (v1 also read his river response record; v2 prices no river)
       const counters =
         opts.mind !== false
           ? HorseMind.getExploitCounters(
@@ -37677,16 +37692,10 @@ export class HorseLogic {
               readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
             )
           : undefined;
-      const riverOpps = counters?.riverCallOpp ?? 0;
+      // his own record: his decayed fold to a bet (flop and turn)
       const betOpps = counters?.foldToBetOpp ?? 0;
       const own =
-        street === 'river'
-          ? riverOpps > 0
-            ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
-            : null
-          : betOpps > 0
-            ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps }
-            : null;
+        betOpps > 0 ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps } : null;
       const order = (seat: number) => {
         const d = (seat - Number(gs.dealerSeat ?? 0) + 100) % 100;
         return d === 0 ? 100 : d;
@@ -37731,7 +37740,7 @@ export class HorseLogic {
         bf = risk > 0 ? payout(risk) : 1;
       }
       const { pick } = holdemTourneyFirstBetPrice(
-        street as 'flop' | 'turn' | 'river',
+        street as 'flop' | 'turn',
         pot,
         pending.equity,
         candidates,

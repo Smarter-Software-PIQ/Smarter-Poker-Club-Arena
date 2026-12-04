@@ -8,7 +8,8 @@
  * windows (plo-lead7-01TLQer8/l14-nlh-mtt/AUDIT.md item 1; docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P24).
  *
  * WHAT IT DOES. NLH tournaments (not all-in-or-fold, not satellites), one board, two cards, heads-up in the pot,
- * flop / turn / river, nothing to call, the brain's answer a CHECK. For every legal candidate size B into pot P:
+ * flop and turn (v2; the river stays the v57 coin flip), nothing to call, the brain's FINAL answer a CHECK (the
+ * option is the last owner of the wager rules node). For every legal candidate size B into pot P:
  *
  *   f(B)  his fold: odds(f) = odds(BE) x R_cell x R_own. BE = B / (P + B) is the equilibrium anchor; R_cell is the
  *         people-in-TOURNAMENTS cell (street x size band) over its own mean break-even, each cell shrunk to the

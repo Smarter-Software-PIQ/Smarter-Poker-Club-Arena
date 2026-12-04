@@ -54,7 +54,7 @@ describe('LAW: a tournament decision says what decided it (HorseTournamentDecisi
       for (const s of [1, 2, 3, 4, 5]) {
         const off = holdemTourneyFirstBetDecide(n, n.tag === 'roll' ? { mind: true } : {}, s);
         for (const x of off.note?.sources ?? []) sources.add(x);
-        if (n.tag.startsWith('bet_')) {
+        if (n.tag.startsWith('bet_') && n.tag !== 'bet_river') {
           const on = holdemTourneyFirstBetDecide(n, ON, s);
           expect(on.note?.sources, `${n.k}`).toContain('holdem_tourney_first_bet_priced_bet');
         }
@@ -77,7 +77,7 @@ describe('LAW: a tournament decision says what decided it (HorseTournamentDecisi
     );
   });
   it('the record: tournament only; sources, then receipted rules; payout state; ladder pointer', () => {
-    const n = nodes.find((x) => x.tag.startsWith('bet_'))!;
+    const n = nodes.find((x) => x.tag.startsWith('bet_') && x.tag !== 'bet_river')!;
     const rec = horseTournamentDecisionRecord(
       n.gs,
       n.player,

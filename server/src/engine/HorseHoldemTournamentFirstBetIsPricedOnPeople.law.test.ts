@@ -1,6 +1,7 @@
 /**
  * LAW: THE HOLD'EM TOURNAMENT FIRST BET IS PRICED ON PEOPLE'S FOLD, NOT ROLLED, WHEN THE OPTION IS ON (PLO-OWNER
- * lead-14 worker MTTBET 2026-12-04, holdemTournamentFirstBetIsPricedOnPeople, default OFF). Real NLH tournament nodes
+ * lead-14 worker MTTBET 2026-12-04, holdemTournamentFirstBetIsPricedOnPeople, default OFF; v2: flop and turn, the
+ * last owner of the wager rules, the river left to the v57 roll). Real NLH tournament nodes
  * (heads-up, nothing to call; fast look and second look; tournaments have no Lightning tables): where the price bets,
  * every seed bets and it differs from the option-off answer (bypassing the option fails here); the price itself draws
  * nothing (its size follows the brain's own Monte Carlo equity of the decision); where the check stands or a live pay jump cannot be priced, the decision is the option-off decision; off,
@@ -26,11 +27,13 @@ const isWager = (a: string) => a === 'bet' || a === 'raise' || a === 'all_in';
 describe("LAW: the hold'em tournament first bet is priced on people's fold (holdemTournamentFirstBetIsPricedOnPeople)", () => {
   const nodes = loadHoldemTourneyFirstBetNodes();
   it('the fixture holds priced bets on every street, a kept check, an unpriced pay jump and multiway controls', () => {
-    for (const s of ['flop', 'turn', 'river'])
+    for (const s of ['flop', 'turn'])
       expect(
         nodes.some((n) => n.tag === `bet_${s}`),
         `bet_${s}`
       ).toBe(true);
+    // v1 priced the river (graded NOT MET there); v2 leaves it to the v57 roll: these nodes must stay off's decision
+    expect(nodes.some((n) => n.tag === 'bet_river')).toBe(true);
     expect(nodes.some((n) => n.tag.startsWith('stands_'))).toBe(true);
     expect(nodes.some((n) => n.tag === 'unpriced')).toBe(true);
     expect(nodes.some((n) => n.tag === 'multiway')).toBe(true);
@@ -43,7 +46,18 @@ describe("LAW: the hold'em tournament first bet is priced on people's fold (hold
         const offs = SEEDS.map((s) => holdemTourneyFirstBetDecide(n, {}, s, second));
         for (const o of offs) expect([...o.fired].some((f) => ANY.test(f))).toBe(false);
         const ons = SEEDS.map((s) => holdemTourneyFirstBetDecide(n, ON, s, second));
-        if (n.tag.startsWith('bet_')) {
+        if (n.tag === 'bet_river') {
+          ons.forEach((o, i) => {
+            expect(
+              [...o.fired].some((f) => ANY.test(f)),
+              `${n.k}: river out of scope`
+            ).toBe(false);
+            expect({ a: o.decision.action, x: o.decision.amount }).toEqual({
+              a: offs[i]!.decision.action,
+              x: offs[i]!.decision.amount,
+            });
+          });
+        } else if (n.tag.startsWith('bet_')) {
           // every seed bets through the price; the action is seed-invariant. The SIZE is the price's pick on the
           // brain's own Monte Carlo equity of the decision, so where that estimate straddles two sizes' scores the
           // size can differ by seed (graded: bar T11 FAILS on 2 of 6 bet nodes; lane record l14-mttbet/BUILD.md)
