@@ -33,6 +33,7 @@
  *  the middle : bottom split.
  * Identity never enters: the same arithmetic for every bettor; only the data is people-only.
  */
+import { opponentWagerFrequencyPriorMeans, type OwfBridge } from './HorseOpponentWagerFrequency.js';
 import { omahaRiverPotCell, type OmahaRiverPotKey } from './HorseOmahaRiverPotPrior.js';
 import {
   noteRecordComparison,
@@ -64,6 +65,33 @@ import {
 export const OMAHA_PEOPLE_PRIOR_ANCHOR_BETS = 30;
 /** Pseudo-bets of the people share behind his own shown bets (OMAHA_EV_SIZE_READ_PRIOR). */
 export const OMAHA_PEOPLE_PRIOR_RECORD_BETS = 8;
+
+/**
+ * opponentWagerFrequencyPricesTheCall (default off): the prior means of his record's not-value rate (mean, and the
+ * edges least and most favourable to a call) that his wager-frequency bridge gives. The weight of the prior mean
+ * behind his shown record is read from THE ONE RATIO (omahaPeoplePriorRecordRatio is linear in the prior mean), so
+ * the record-versus-people arithmetic stays in that function (law aRecordReadOrWriteUsesTheSharedKey).
+ */
+export function omahaPeoplePriorFrequencyMeans(
+  br: OwfBridge,
+  record: { shown: number; value: number } | null | undefined,
+  ref: KeyedReference
+): { mean: number; lo: number; hi: number } | null {
+  const pNT = ref.value;
+  if (pNT === null || !(pNT > 0)) return null;
+  const rec = record ?? null;
+  const shown = rec && Number.isFinite(rec.shown) && rec.shown > 0 ? rec.shown : 0;
+  const nonValue = shown > 0 ? Math.max(0, shown - Math.max(0, Number(rec!.value) || 0)) : 0;
+  // w = weight of the prior mean in his record's rate: ratio(1) - ratio(0) = w / pNT
+  const w =
+    (omahaPeoplePriorRecordRatio(rec, ref, 1, 'peoplePrior').ratio -
+      omahaPeoplePriorRecordRatio(rec, ref, 0, 'peoplePrior').ratio) *
+    pNT;
+  if (!(w > 0) || w > 1 + 1e-9) return null;
+  // the pseudo-bets that weight implies (any value when nothing is shown: w is then 1)
+  const k = shown > 0 && w < 1 ? (w * shown) / (1 - w) : 1;
+  return opponentWagerFrequencyPriorMeans(br, shown, nonValue, k);
+}
 export const OMAHA_PEOPLE_PRIOR_MIN = 0.02;
 export const OMAHA_PEOPLE_PRIOR_MAX = 0.65;
 

@@ -281,8 +281,8 @@ import { omahaFlopCallTreeRule } from './HorseOmahaFlopCallTree.js';
 import { omahaMultiwayValueBetRule } from './HorseOmahaMultiwayValueBet.js';
 import { omahaMeasuredLineOf } from './HorseOmahaMeasuredBettorRange.js';
 import {
-  OMAHA_PEOPLE_PRIOR_RECORD_BETS,
   omahaPeopleNonTop20Reference,
+  omahaPeoplePriorFrequencyMeans,
   omahaPeoplePriorShare,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
@@ -15602,19 +15602,18 @@ function owfOmahaReads(
     : owfFirstWagerLine(gs.actionHistory, street, bettorSeat);
   const stat = owfStatOf(street, line, players);
   const c = hudLifetimeCountOf(bettorUserId, variant, stat);
-  const pNT = omahaPeopleNonTop20Reference(
+  const ref = omahaPeopleNonTop20Reference(
     street,
     priorInput.potFrac,
     priorInput.isRaise,
     priorInput.multiway,
     priorInput.hidden
-  ).value;
+  );
+  const pNT = ref.value;
   const br = owfBridge(variant, { stat, opps: c.n, wagers: c.hits }, pNT);
   if (!br) return null;
-  const rec = priorInput.isRaise ? null : priorInput.record;
-  const shown = rec && Number.isFinite(rec.shown) && rec.shown > 0 ? rec.shown : 0;
-  const nonValue = shown > 0 ? Math.max(0, shown - Math.max(0, Number(rec!.value) || 0)) : 0;
-  const pm = opponentWagerFrequencyPriorMeans(br, shown, nonValue, OMAHA_PEOPLE_PRIOR_RECORD_BETS);
+  const pm = omahaPeoplePriorFrequencyMeans(br, priorInput.isRaise ? null : priorInput.record, ref);
+  if (!pm) return null;
   const at = (m: number): OmahaFacingBetEvRead | null => {
     const s = omahaPeoplePriorShare({
       ...priorInput,
