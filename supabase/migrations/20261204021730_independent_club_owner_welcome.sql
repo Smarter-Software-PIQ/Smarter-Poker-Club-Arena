@@ -3,6 +3,7 @@
 -- Keep existing pending receipts valid. No backfill or historical messages.
 BEGIN;
 SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
 DO $$ BEGIN
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_capture_club_messenger_admission()'::regprocedure) <> '01736c12ae1f32073fe40611f16ac6a5'
  OR (SELECT md5(prosrc) FROM pg_proc WHERE oid='public.fn_deliver_club_messenger_welcome()'::regprocedure) <> '0a95c7ce4879483f00628b081b655402'
@@ -94,6 +95,27 @@ REVOKE ALL ON FUNCTION public.fn_deliver_club_messenger_welcome() FROM PUBLIC, a
 GRANT EXECUTE ON FUNCTION public.fn_deliver_club_messenger_welcome() TO service_role;
 REVOKE ALL ON FUNCTION public.fn_dispatch_club_owner_welcomes(integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_dispatch_club_owner_welcomes(integer) TO service_role;
+
+-- @probe-for: public.fn_dispatch_club_owner_welcomes
+DO $probe$
+DECLARE
+ probe_generation uuid := gen_random_uuid();
+ result jsonb;
+BEGIN
+ -- The dispatcher takes exactly one row in due-time order. Reserve the earliest
+ -- possible timestamp so the rolled-back probe never dispatches a member's message.
+ IF EXISTS(SELECT FROM public.club_messenger_owner_followups WHERE status='pending' AND due_at='-infinity')
+ THEN RAISE EXCEPTION 'Owner welcome probe timestamp already in use'; END IF;
+ INSERT INTO public.club_messenger_owner_followups(generation,club_id,recipient_id,sender_id,content,template_revision,due_at)
+ VALUES(probe_generation,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'Installation probe',1,'-infinity');
+ result := public.fn_dispatch_club_owner_welcomes(1);
+ IF result IS DISTINCT FROM '{"sent":0,"cancelled":1,"blocked":0}'::jsonb OR NOT EXISTS(
+   SELECT FROM public.club_messenger_owner_followups WHERE generation=probe_generation AND status='cancelled' AND message_id IS NULL
+ ) THEN RAISE EXCEPTION 'Dispatcher did not cancel the isolated absent admission'; END IF;
+ RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 DO $$ BEGIN
  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.club_messenger_admissions'::regclass
