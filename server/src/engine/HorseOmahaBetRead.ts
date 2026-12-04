@@ -1269,10 +1269,27 @@ export function omahaOwnRecordOf(
   );
   const val = Math.max(0, Math.min(sh, pc.value - (inPop ? c.value : 0)));
   const nt = sh >= OMAHA_BET_READ_POP_MIN_SHOWN ? 1 - val / sh : null;
+  omahaRecordOwnCellReadPending = true;
   return withOwnReference(rec, {
     value: nt !== null && nt > 0 && nt < 1 ? nt : null,
     key: peopleKeyOfRecordKey(key),
   });
+}
+
+/**
+ * omahaRecordReadsItsOwnCell PER-HAND RECEIPT (PLO-OWNER lead-14 worker OWNCELL 2026-12-03, measurement only): set when a
+ * price of the decision read a bettor's record through the option (omahaOwnRecordOf with ownCell: the record's own cell,
+ * the learner's barrel and hidden-counting key, and people's share in that cell). Every change the option makes flows
+ * through such a read, so HorseLogic names the decision it left (omaha_record_own_cell_decided, before none: the
+ * option is an input of every record comparison of the decision and its off answer is not computed). Taken (and
+ * cleared) by HorseLogic at each decide; no decision reads it.
+ */
+let omahaRecordOwnCellReadPending = false;
+/** Whether a price read a record through omahaRecordReadsItsOwnCell since the last take; clears it. */
+export function takeOmahaRecordOwnCellRead(): boolean {
+  const read = omahaRecordOwnCellReadPending;
+  omahaRecordOwnCellReadPending = false;
+  return read;
 }
 
 /**

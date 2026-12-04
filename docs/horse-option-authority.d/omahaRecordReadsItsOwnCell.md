@@ -24,7 +24,7 @@ PLO4 and PLO5 cash (tables and Lightning, one board, high only, no bomb pot). Wh
 - The turn line price reads a hidden-counted record where its cell counts hidden bets (L2).
 - The barrel cell is chosen by the learner's own rule, `omahaBetReadIsLaterBarrel` (L3).
 - Expected value is still computed per hand and the price decides. The option acts in both directions.
-- No clamp, no size rule, no identity input and no unshown card. Receipt: `omaha_record_own_cell_read`.
+- No clamp, no size rule, no identity input and no unshown card. Receipt: `omaha_record_own_cell_read`; per hand: `omaha_record_own_cell_decided` (none -> the action the decision left).
 
 ## What Was Measured
 
@@ -51,4 +51,4 @@ Largest cell moves: PLO5 heads-up river under 0.4 pot fold went from 0.357 to 0.
 
 ## What Is Not Done
 
-There is no per-hand receipt (`HorseHandOptionReceipts`): the option acts inside the prices, so a before/after change site needs the served verdict computed as well. The harness value-only and people cards, the mirrors and the audited replay were not run by this worker.
+The per-hand receipt (`HorseHandOptionReceipts`, added 2026-12-03 by lead-14 worker OWNCELL) is `omaha_record_own_cell_decided` with before none: the option acts inside the prices, so a before/after change would need the off verdict computed as well; the receipt names the action of every decision in which a price read a record through the option, including decisions the read left unchanged. The harness value-only and people cards, the mirrors and the audited replay were not run by this worker.

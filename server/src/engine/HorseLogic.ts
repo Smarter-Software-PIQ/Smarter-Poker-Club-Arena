@@ -336,6 +336,7 @@ import {
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
   OMAHA_BET_READ_TURN_REALIZATION,
+  takeOmahaRecordOwnCellRead,
   type OmahaBetRead,
 } from './HorseOmahaBetRead.js';
 import {
@@ -14107,6 +14108,17 @@ function omahaProposeReceipt(
     key === undefined ? { holds, made, vetoed } : { holds, made, vetoed, key }
   );
 }
+/**
+ * omahaRecordReadsItsOwnCell PER-HAND RECEIPT (PLO-OWNER lead-14 worker OWNCELL 2026-12-03, telemetry only): the option is
+ * an input of every record comparison of the decision (HorseOmahaBetRead.takeOmahaRecordOwnCellRead), so where a price
+ * of the OUTERMOST decision read a record through it the receipt names the action the decision left (before: none, its
+ * off answer is not computed). The decision is returned untouched.
+ */
+function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts): HorseDecision {
+  if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts))
+    noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
+  return final;
+}
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
   if (omahaProposedReceipts.length === 0) return final;
   const proposed = omahaProposedReceipts;
@@ -19877,6 +19889,8 @@ export class HorseLogic {
     HorseMind.setProbeAwareAggression(opts.probeAwareAggression !== false);
     // omahaBetSizeByPublicState: the outermost decision owns the size draw.
     if (omahaDecideDepth === 0) omahaPublicSizeUnit = null;
+    // omahaRecordReadsItsOwnCell's per-hand receipt: the outermost decision owns the read mark
+    if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
     omahaDecideDepth++;
     // omahaBandFallbackInBandUnit (default OFF): the equity sampler's PLO4/PLO5 band fallback unit, for this
     // decision only (restored in the finally below).
@@ -19903,59 +19917,32 @@ export class HorseLogic {
       if (opts.deepEquity !== undefined && opts.deepEquity > 1) {
         setEquityDepth(opts.deepEquity);
         try {
-          return omahaSettleReceipts(
-            omahaMultiwayIsPricedInTournamentsOutsideGraph(
-              omahaRaiseNeedsNutsOutsideGraph(
-                shortAllInCallFloorOutsideGraph(
-                  holdemPremiumAggressionOutsideGraph(
-                    pairedBoardFoldOutsideGraph(
-                      this.decideInternal(
+          return omahaRecordOwnCellDecided(
+            omahaSettleReceipts(
+              omahaMultiwayIsPricedInTournamentsOutsideGraph(
+                omahaRaiseNeedsNutsOutsideGraph(
+                  shortAllInCallFloorOutsideGraph(
+                    holdemPremiumAggressionOutsideGraph(
+                      pairedBoardFoldOutsideGraph(
+                        this.decideInternal(
+                          player,
+                          gameState,
+                          style,
+                          mods,
+                          opts,
+                          rangeCapture,
+                          planReadCapture
+                        ),
                         player,
                         gameState,
-                        style,
-                        mods,
-                        opts,
-                        rangeCapture,
-                        planReadCapture
+                        opts
                       ),
                       player,
                       gameState,
                       opts
                     ),
                     player,
-                    gameState,
-                    opts
-                  ),
-                  player,
-                  gameState
-                ),
-                player,
-                gameState,
-                opts
-              ),
-              player,
-              gameState,
-              opts
-            )
-          );
-        } finally {
-          setEquityDepth(1);
-        }
-      }
-      return omahaSettleReceipts(
-        omahaMultiwayIsPricedInTournamentsOutsideGraph(
-          omahaRaiseNeedsNutsOutsideGraph(
-            shortAllInCallFloorOutsideGraph(
-              holdemPremiumAggressionOutsideGraph(
-                pairedBoardFoldOutsideGraph(
-                  this.decideInternal(
-                    player,
-                    gameState,
-                    style,
-                    mods,
-                    opts,
-                    rangeCapture,
-                    planReadCapture
+                    gameState
                   ),
                   player,
                   gameState,
@@ -19964,18 +19951,51 @@ export class HorseLogic {
                 player,
                 gameState,
                 opts
+              )
+            ),
+            opts
+          );
+        } finally {
+          setEquityDepth(1);
+        }
+      }
+      return omahaRecordOwnCellDecided(
+        omahaSettleReceipts(
+          omahaMultiwayIsPricedInTournamentsOutsideGraph(
+            omahaRaiseNeedsNutsOutsideGraph(
+              shortAllInCallFloorOutsideGraph(
+                holdemPremiumAggressionOutsideGraph(
+                  pairedBoardFoldOutsideGraph(
+                    this.decideInternal(
+                      player,
+                      gameState,
+                      style,
+                      mods,
+                      opts,
+                      rangeCapture,
+                      planReadCapture
+                    ),
+                    player,
+                    gameState,
+                    opts
+                  ),
+                  player,
+                  gameState,
+                  opts
+                ),
+                player,
+                gameState
               ),
               player,
-              gameState
+              gameState,
+              opts
             ),
             player,
             gameState,
             opts
-          ),
-          player,
-          gameState,
-          opts
-        )
+          )
+        ),
+        opts
       );
     } catch (err) {
       planReadCapture?.refuse();
@@ -20097,6 +20117,7 @@ export class HorseLogic {
       nearNutFlatExceptionUsed = false;
       barrelOutlookAppliedPending = false;
       omahaPricedInPlacePending = 0;
+      if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       phase7EquityEvidence = null;
       phase10EquityEvidence = null;
       phase11DecisionEquityCeiling = null;
