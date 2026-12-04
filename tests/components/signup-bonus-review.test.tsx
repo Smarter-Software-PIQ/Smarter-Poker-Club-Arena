@@ -101,6 +101,76 @@ describe('owner review of a held signup', () => {
     expect(m.rpc.mock.calls[0][1].p_decision).toBe('denied');
   });
 
+  it.each([
+    [
+      { status: 'club_cap_reached', success: false },
+      'Approval Saved. Payment Has Not Been Confirmed.',
+    ],
+    [
+      { status: 'ineligible_account', success: false },
+      'Approval Saved. Payment Has Not Been Confirmed.',
+    ],
+    [{ status: 'granted', success: false }, 'Approval Saved. Payment Has Not Been Confirmed.'],
+    [null, 'Approval Saved. Payment Has Not Been Confirmed.'],
+    [
+      { status: 'waiting_for_club_join', success: false },
+      'Approved. The 25 Chips Pay When The Club Join Completes.',
+    ],
+  ])('keeps an unpaid or unconfirmed response amber (%j)', async (door, expected) => {
+    m.rpc.mockResolvedValueOnce({ data: { success: true, status: 'approved', door }, error: null });
+    render(<SignupBonusReview row={held} canReview onDone={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve And Pay 25 Chips' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Approve' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(expected));
+    expect(screen.getByRole('status').getAttribute('data-tone')).toBe('attention');
+  });
+
+  it('withdraws an open confirmation when the viewer loses permission', () => {
+    const { rerender } = render(<SignupBonusReview row={held} canReview onDone={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Approve And Pay 25 Chips' }));
+    rerender(<SignupBonusReview row={held} canReview={false} onDone={() => {}} />);
+    expect(screen.queryByRole('button')).toBeNull();
+    rerender(<SignupBonusReview row={held} canReview onDone={() => {}} />);
+    expect(screen.queryByRole('button', { name: 'Confirm Approve' })).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it('keeps a saved unpaid ruling visible and removes its keys after payment', () => {
+    const reviewed: SignupReviewRow = {
+      ...held,
+      bonus: 'waiting_for_club_join',
+      review: { decision: 'approved', decided_at: '2026-12-04T16:00:00Z' },
+    };
+    const { rerender } = render(<SignupBonusReview row={reviewed} canReview onDone={() => {}} />);
+    expect(screen.getByText(/Approved By Owner/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Approve And Pay 25 Chips' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+    rerender(
+      <SignupBonusReview row={{ ...reviewed, bonus: 'paid' }} canReview onDone={() => {}} />
+    );
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(m.rpc).not.toHaveBeenCalled();
+  });
+
+  it('holds the controls until the board refresh finishes', async () => {
+    let resolveRefresh: () => void = () => {};
+    const onDone = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRefresh = resolve;
+        })
+    );
+    m.rpc.mockResolvedValueOnce({ data: { success: true, status: 'denied' }, error: null });
+    render(<SignupBonusReview row={held} canReview onDone={onDone} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Deny' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Working' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+    resolveRefresh();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Working' })).toBeNull());
+  });
+
   it('prints a refusal and a failed call as words, never as success', async () => {
     m.rpc.mockResolvedValueOnce({
       data: { success: false, status: 'outside_the_law' },
