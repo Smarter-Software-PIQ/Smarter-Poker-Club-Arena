@@ -2,7 +2,7 @@
 -- Compare newly inserted documents with the original weekly operands before delivery.
 BEGIN;
 SET LOCAL lock_timeout='2s';
-SET LOCAL statement_timeout='15s';
+SET LOCAL statement_timeout='10s';
 DO $guard$ BEGIN
  IF NOT (md5(pg_get_functiondef('public.fn_generate_all_credit_invoices(timestamp with time zone)'::regprocedure))='e1e68666b757cda7b3d314acde7c599b'
  AND md5(pg_get_functiondef('fn_generate_credit_invoice(uuid,timestamp with time zone,timestamp with time zone,numeric,timestamp with time zone)'::regprocedure))='c87928c03ef42c498377c17bbaa51a7f'
