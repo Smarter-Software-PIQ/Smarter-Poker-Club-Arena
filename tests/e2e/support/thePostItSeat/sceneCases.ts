@@ -117,10 +117,84 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
     await Promise.all(
       Array.from(document.images).map((img) => img.decode().catch(() => undefined))
     );
-    // The table's layout pass and the seats' own layout effects settle.
-    await new Promise((r) => setTimeout(r, 600));
   });
+  await settle(page);
   return errors;
+}
+
+/**
+ * Wait until the scene has stopped moving: every finite animation (a deal, a
+ * wager's entrance, a fold) has finished, and the table's layout pass has
+ * placed every wager, post-it and card where it will stay for two frames in a
+ * row. A fixed sleep was enough in Chromium and not in WebKit, which measured
+ * wagers and cards mid-entrance (2026-12-03). Bounded: a scene that never
+ * settles fails with that sentence instead of measuring a moving frame.
+ */
+export async function settle(page: Page, budgetMs = 8000) {
+  const settled: true | string = await page.evaluate(async (budget) => {
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    const finite = () =>
+      document.getAnimations().filter((a) => {
+        const timing = a.effect?.getComputedTiming();
+        const target = (a.effect as KeyframeEffect | null)?.target;
+        // The turn clock flashes for as long as somebody is on the clock;
+        // nothing measured here rides on it.
+        if (target instanceof Element && target.closest('.seat__timer-ring')) return false;
+        return (
+          a.playState === 'running' &&
+          !!timing &&
+          timing.iterations !== Infinity &&
+          !!timing.iterations
+        );
+      });
+    const snapshot = () =>
+      Array.from(
+        document.querySelectorAll(
+          '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info'
+        ),
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
+        }
+      ).join('|');
+    const deadline = performance.now() + budget;
+    let last = '';
+    let quiet = 0;
+    while (performance.now() < deadline) {
+      const running = finite();
+      if (running.length) {
+        await Promise.race([
+          Promise.all(running.map((a) => a.finished.catch(() => undefined))),
+          new Promise((r) => setTimeout(r, Math.max(0, deadline - performance.now()))),
+        ]);
+      }
+      await frame();
+      await frame();
+      const now = snapshot();
+      quiet = now === last && !finite().length ? quiet + 1 : 0;
+      last = now;
+      if (quiet >= 2) return true;
+    }
+    const moving = finite().map(
+      (a) =>
+        `${(a as CSSAnimation).animationName ?? a.constructor.name} on ${
+          ((a.effect as KeyframeEffect | null)?.target as Element | null)?.className ?? '?'
+        } (${a.effect?.getComputedTiming().duration}ms x ${a.effect?.getComputedTiming().iterations})`
+    );
+    const prev = last.split('|');
+    const cur = snapshot().split('|');
+    const els = Array.from(
+      document.querySelectorAll(
+        '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info'
+      )
+    );
+    const shifted = cur
+      .map((v, i) => (v !== prev[i] ? `${els[i]?.className}: ${prev[i]} -> ${v}` : ''))
+      .filter(Boolean)
+      .slice(0, 6);
+    return JSON.stringify({ moving: moving.slice(0, 6), shifted });
+  }, budgetMs);
+  expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
 }
 
 const rerender = (page: Page) =>

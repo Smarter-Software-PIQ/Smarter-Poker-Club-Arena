@@ -366,6 +366,17 @@ for (const vp of DIM_VIEWPORTS)
           <div class="table-page table-page--embedded" data-hero="true" data-seats="6">
             <div class="table-container"><div class="table-scaler">${seat(true)}${seat(false)}</div></div>
           </div></body></html>`);
+        /* Both seats deal their cards in: measure after the entrance has
+           finished, or the two seats are read at different frames of it
+           (WebKit, 2026-12-03). */
+        await page.evaluate(() =>
+          Promise.all(
+            document
+              .getAnimations()
+              .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+              .map((a) => a.finished.catch(() => undefined))
+          )
+        );
         const read = await page.evaluate(() => {
           /* What reaches the screen: the product of every opacity from the
              element up to the page, and every filter met on the way. */
