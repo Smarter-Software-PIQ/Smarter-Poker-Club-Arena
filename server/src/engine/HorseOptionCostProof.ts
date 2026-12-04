@@ -137,6 +137,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // Hold'em: the opening side (cash, heads-up) and the tournament bluff
   holdemOpeningValueBetIsPriced: 'engine/aHoldemOpeningPriceIsFast.law.test.ts',
   holdemOpeningBluffIsPriced: 'engine/aHoldemOpeningPriceIsFast.law.test.ts',
+  // 2026-12-03 lead-14 NLHFLOP: table lookups and one 47-card outs count where a flop coin flip was reached
+  holdemFlopFirstBetIsPriced: 'engine/aHoldemFlopFirstBetIsPricedIsFast.law.test.ts',
   holdemRiverBluffIsPricedOnPeople: 'engine/aHoldemRiverBluffIsPricedOnPeople.law.test.ts',
   holdemRiverFacingBetPriorIsPeopleMeasured:
     'engine/aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts',

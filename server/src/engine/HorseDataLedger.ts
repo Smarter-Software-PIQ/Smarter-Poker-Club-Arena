@@ -3235,6 +3235,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemFlopFirstBetIsPriced',
+    "PLO-OWNER lead-14 worker NLHFLOP 2026-12-03 (plo-lead7-01TLQer8/l14-nlhflop/BUILD.md; owner 5:49 PM CST Dec 3: never coin flips). NLH cash (table and Lightning), one board, two cards, no limit, heads-up, the FLOP, nothing to call: at the first of the five flop coin flips a node reaches (flop/turn bluff table, thin value roll, generic c-bet roll, semi-bluff roll, heads-up pure-bluff roll) no roll; the size in {0.33, 0.5, 0.75} pot whose gain over the check clears its uncertainty is bet, else check, final for the brain. His fold: his decayed fold-to-bet record shrunk to people's measured flop table (HorseHoldemFlopFirstBetPeopleFold.json) shrunk to equilibrium; his raise share from the table; the Horse's own equity (already measured) and its share when called (floored by its own outs). No range read, no equity fill, no draw. Turn and river never read it. Default OFF.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemRiverBluffIsPricedOnPeople',
     "PLO-OWNER + Hold'em owner lead-8 2026-11-27 (daily real-hand audits, NLH cash against people: the missed river bluff is the top Hold'em chip leak; people fold 49% of heads-up river first bets where equilibrium folds 38%; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random; the stats are measured from people, never from Horses). Default off (read === true). No-limit hold'em cash, table and Lightning, one board, heads-up, river, not facing a wager: the brain's check becomes a bluff at the legal priced size only when the hand has no value size, the bet prices above the check by more than the error of his fold, AND either the Horse's cards remove more of his calling part than of his folding part or the Horse's public line range outscores his on this board. His fold is read size by size in the order his own lifetime river record of that size (OPPONENT-HUD r.fb.sm.hu / r.fb.bg.hu; with none, his recent river response record) -> PEOPLE's measured fold to a heads-up river first bet for the Horse's line and that size (answers by people only; HorseHoldemPeopleRiverFoldTables.json) -> equilibrium, each shrunk to the next by 19.9 pseudo-answers (HorseHoldemPeopleRiverFold). The same formula for every opponent. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -11117,6 +11122,78 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'holdem_flop_first_bet_r1_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the flop/turn bluff table did not roll on the flop: a size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_r1_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the flop/turn bluff table did not roll on the flop: no size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_thin_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the thin value roll did not roll on the flop: a size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_thin_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the thin value roll did not roll on the flop: no size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_cbet_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the generic c-bet roll did not roll on the flop: a size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_cbet_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the generic c-bet roll did not roll on the flop: no size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_semibluff_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the semi-bluff roll did not roll on the flop: a size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_semibluff_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the semi-bluff roll did not roll on the flop: no size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_purebluff_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the heads-up pure-bluff roll did not roll on the flop: a size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_purebluff_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    "the heads-up pure-bluff roll did not roll on the flop: no size cleared the check on his fold, the Horse's equity and its share when called (holdemFlopFirstBetIsPriced)",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_priced_bet',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    'per-hand acted receipt: the priced flop first bet in place of a flop coin flip (holdemFlopFirstBetIsPriced)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_flop_first_bet_priced_check',
+    'HorseLogic.decidePostflop (holdemFlopFirstBetIsPriced)',
+    'per-hand acted receipt: the priced flop first check in place of a flop coin flip (holdemFlopFirstBetIsPriced)',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_river_people_bluff_bet',
     'HorseLogic.holdemOpeningPriced (holdemRiverBluffIsPricedOnPeople)',
     "not facing a wager heads-up (NLH cash), river, a check became a bluff: priced on his own river record by size and people's measured river fold it clears the check by more than the error of his fold, and the Horse's cards block his calling part or its range outscores his",
@@ -11706,6 +11783,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
 > = Object.freeze({
   // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
+  // the NLH flop first-bet price names its answers by prefix (lead-14 NLHFLOP)
+  holdemFlopFirstBetIsPriced: { prefixes: ['holdem_flop_first_bet_'] },
   omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
   // the street flag acts only through the math core; its receipts are the core's, legitimate while the core is on
   omahaMathCorePlo5Flop: { prefixes: ['omaha_math_core_'], unlessOn: ['omahaMathCore'] },

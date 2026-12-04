@@ -5639,6 +5639,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemMultiwayOpeningValueBetIsPriced: true },
     b: {},
   },
+  // 2026-12-03 lead-14 NLHFLOP (default OFF): the NLH cash heads-up flop first bet priced in place of five flop coin
+  // flips; a switches it on, b is today's brain.
+  {
+    name: 'nlh_holdem_flop_first_bet_is_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemFlopFirstBetIsPriced: true },
+    b: {},
+  },
   // 2026-11-27 lead-8 (default OFF): the NLH cash heads-up river bluff priced on people's river fold; a switches it
   // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
   {

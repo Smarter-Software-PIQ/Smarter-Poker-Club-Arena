@@ -277,6 +277,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the per-player record behind HorseHoldemFacingBetPeoplePrior.ts (lead-9 2026-11-27): what a player's called heads-up NLH cash river first bets were shown to be, by line, size and region (showdown reveals only; memory only; read only while holdemRiverFacingBetPriorIsPeopleMeasured is on)",
     'src/engine/HorseHoldemFacingBetPeoplePriorTables.json':
       'the people-only river first-bet table behind HorseHoldemFacingBetPeoplePrior.ts (bets by people only, shown cards only; scripts/ops/holdem-people-facing-bet-prior-fit.mjs)',
+    'src/engine/HorseHoldemFlopFirstBet.ts':
+      "the default-off NLH cash heads-up flop first-bet price (PLO-OWNER lead-14 NLHFLOP 2026-12-03, holdemFlopFirstBetIsPriced): his fold from his record, people's flop table and equilibrium, the Horse's equity and value share when called, the outs floor and its scope; off never runs it",
+    'src/engine/HorseHoldemFlopFirstBetPeopleFold.json':
+      "people's measured fold and raise to a heads-up NLH cash flop first wager by preflop line and size band (a copy of the table fitted for holdemBluffRollIsPricedOnPeople, Oct 1 - Nov 22), read by holdemFlopFirstBetIsPriced",
     'src/engine/HorseHoldemPeopleRiverFold.ts':
       "the default-off people-measured Hold'em river fold (lead-8 2026-11-27, holdemRiverBluffIsPricedOnPeople): his fold to a heads-up NLH cash river first bet read size by size, his own lifetime river record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs",
     'src/engine/HorseHoldemPeopleRiverFoldTables.json':

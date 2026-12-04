@@ -172,6 +172,14 @@ import { omahaRiverFirstToActBetRule } from './HorseOmahaRiverFirstToActBet.js';
 import { omahaRiverCheckedToBetRule } from './HorseOmahaRiverCheckedToBet.js';
 import { omahaRiverOpeningBetRule } from './HorseOmahaRiverOpeningBet.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
+import {
+  type HoldemFlopFirstBetSite,
+  holdemFlopDrawFloor,
+  holdemFlopFirstBetInScope,
+  holdemFlopFirstBetVerdict,
+  holdemFlopLineOf,
+  holdemFlopOuts,
+} from './HorseHoldemFlopFirstBet.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
 import { omahaTripsBoardBoatRule } from './HorseOmahaTripsBoardBoat.js';
@@ -6202,6 +6210,15 @@ export interface HorseDecideOpts {
    *  equity realization (HorseHoldemFlopTurnBluffIsPriced). Independent of flopTurnBluffBaseline;
    *  zero PLO4/5/6 reach; bit-identical when OFF. */
   holdemFlopTurnBluffIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-14 worker NLHFLOP 2026-12-03 (default off, read `=== true`; HorseHoldemFlopFirstBet.ts): NLH cash,
+   * one board, heads-up, the FLOP, nothing to call. The first of the flop coin flips a node reaches (the flop/turn bluff
+   * table, the thin value roll, the generic c-bet roll, the semi-bluff roll, the heads-up pure-bluff roll) does not
+   * roll: the size whose expected gain over the check (his fold: his record -> people's flop table -> equilibrium; the
+   * Horse's own equity and its value share when called) clears its uncertainty is bet, else the Horse checks. Final for
+   * the brain. Turn and river never read it.
+   */
+  holdemFlopFirstBetIsPriced?: boolean;
   /** Out-of-position river leads (2026-11-07, HorseRiverBluffRange.ts): first
    *  to act on the river into the turn bettor, bluff-lead the rivers that
    *  complete the caller's draws (blockers first), rarely the blanks, never
@@ -28893,6 +28910,76 @@ export class HorseLogic {
       }
     };
 
+    // holdemFlopFirstBetIsPriced (PLO-OWNER lead-14 NLHFLOP 2026-12-03, default off; HorseHoldemFlopFirstBet.ts): at
+    // the first flop coin-flip site an in-scope node reaches, before any of its draws, the price answers and the answer
+    // is FINAL for the brain (a later branch can never turn the priced check into its own bet). `plans`: the replaced
+    // site called planBarrel on its bet, so the priced bet does too (the turn's stored plan keeps today's law; the
+    // intent draw there decides the turn, never this flop action). Null: out of scope, the site rolls as today.
+    const flopFirstBetPriced = (
+      site: HoldemFlopFirstBetSite,
+      plans: boolean
+    ): HorseDecision | null => {
+      if (opts.holdemFlopFirstBetIsPriced !== true || street !== 'flop' || facingBet) return null;
+      if (
+        oppCount !== 1 ||
+        !holdemFlopFirstBetInScope(
+          player,
+          gs,
+          vi,
+          opponents.length,
+          isTournamentMode(gs),
+          facingBet
+        )
+      )
+        return null;
+      const opp = opponents[0];
+      const counters =
+        opts.mind !== false
+          ? HorseMind.getExploitCounters(
+              opp.user_id,
+              readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+            )
+          : undefined;
+      const betOpps = counters?.foldToBetOpp ?? 0;
+      const heroStack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+      const oppCover =
+        (Number.isFinite(opp.stack) ? Math.max(0, opp.stack) : 0) +
+        (Number.isFinite(opp.bet) ? Math.max(0, opp.bet) : 0);
+      const verdict = holdemFlopFirstBetVerdict({
+        line: holdemFlopLineOf(gs.actionHistory, player.seat),
+        record:
+          betOpps > 0 ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps } : null,
+        equity,
+        iterations: vi.iterations,
+        drawFloor: holdemFlopDrawFloor(holdemFlopOuts(player.cards, gs.communityCards ?? [])),
+        maxRatio: pot > 0 ? Math.min(heroStack, oppCover) / pot : 0,
+      });
+      if (verdict.ratio === null) {
+        const check: HorseDecision = { action: 'check', thinkTime: 0 };
+        if (tele15) {
+          noteFire(`holdem_flop_first_bet_${site}_check`);
+          noteDecisionRuleReceipt('holdem_flop_first_bet_priced_check', null, check);
+        }
+        return check;
+      }
+      if (plans) planBarrel(equity);
+      const bet = this.betSize(
+        planHandKey,
+        pot,
+        verdict.ratio,
+        player,
+        gs,
+        vi,
+        { ...params, sizingMultiplier: 1 },
+        false
+      );
+      if (tele15) {
+        noteFire(`holdem_flop_first_bet_${site}_bet`);
+        noteDecisionRuleReceipt('holdem_flop_first_bet_priced_bet', null, bet);
+      }
+      return bet;
+    };
+
     // ═══ V23 RAISE-RESPONSE PLAN (2026-08-28) ═══ every postflop bet decides
     // NOW what a raise back means. betSize/raiseTo record it; the facing-bet
     // path below consults it when raisedAfterAggr — so the bet and the
@@ -31507,6 +31594,9 @@ export class HorseLogic {
               /* reads are best-effort */
             }
           }
+          // holdemFlopFirstBetIsPriced: the bluff table's size draw and roll are not reached in scope.
+          const pricedFt = flopFirstBetPriced('r1', true);
+          if (pricedFt) return pricedFt;
           const sizeFt = flopTurnBluffSize({
             potLimit: vi.isPotLimit,
             street: street === 'flop' ? 'flop' : 'turn',
@@ -32172,6 +32262,11 @@ export class HorseLogic {
             : isRiver && useHR && exploit.valueThinMod <= 1.05 && equity < 0.62 + mw
               ? 0.25
               : 0.65;
+        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
+        if (!vulnerable) {
+          const pricedThin = flopFirstBetPriced('thin', false);
+          if (pricedThin) return pricedThin;
+        }
         if (vulnerable || fastRandom() < thinFreq) {
           const rawThinFrac = (sizeBase + fastRandom() * 0.12) * ploDamp * exploitValueSize;
           const thinFrac =
@@ -32914,6 +33009,19 @@ export class HorseLogic {
           /* reads are best-effort */
         }
       }
+      // holdemFlopFirstBetIsPriced: where the generic c-bet roll would be reached, neither its size draw nor its roll.
+      if (
+        (initiative === 'hero' || prevChecked) &&
+        oppCount <= 2 &&
+        wetness <= 0.45 &&
+        !scare.any &&
+        equity >= 0.18 &&
+        equity < 0.52 &&
+        !isRiver
+      ) {
+        const pricedCbet = flopFirstBetPriced('cbet', true);
+        if (pricedCbet) return pricedCbet;
+      }
       const cbetSize = boardFavorsAggressor ? 0.28 + fastRandom() * 0.06 : 0.3 + fastRandom() * 0.1;
       if (
         (initiative === 'hero' || prevChecked) &&
@@ -32931,6 +33039,11 @@ export class HorseLogic {
       ) {
         planBarrel(equity);
         return this.betSize(planHandKey, pot, cbetSize, player, gs, vi, params, useSizing);
+      }
+      // holdemFlopFirstBetIsPriced: where the semi-bluff roll would be reached, no roll.
+      if (drawsLive && equity >= 0.3 && equity < 0.52 && (cat <= 2 || !useIQ)) {
+        const pricedSemi = flopFirstBetPriced('semibluff', true);
+        if (pricedSemi) return pricedSemi;
       }
       // Semi-bluff with live draws (equity from draws is in the MC number).
       // V4: made hands in this band (two pair on wet boards) prefer showdown
@@ -32993,6 +33106,11 @@ export class HorseLogic {
       // its RELATIVE effect (clamping the product collapsed the V16
       // unblocker distinction — both sides hit the ceiling). The product is
       // still bounded: bluffFreq <= ~0.3 x 1.3 x 1.725 x 0.55 < 0.86.
+      // holdemFlopFirstBetIsPriced: where the heads-up pure-bluff roll would be reached, no roll.
+      if (equity < 0.3 && oppCount === 1) {
+        const pricedPure = flopFirstBetPriced('purebluff', true);
+        if (pricedPure) return pricedPure;
+      }
       const tightCheckedTo = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
       if (
         equity < 0.3 &&

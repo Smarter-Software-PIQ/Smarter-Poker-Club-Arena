@@ -2684,6 +2684,26 @@
       "prefixes": [],
       "unlessOn": ["holdemMultiwayOpeningBluffIsPriced"]
     },
+    "holdemFlopFirstBetIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "holdem_flop_first_bet_cbet_bet",
+        "holdem_flop_first_bet_cbet_check",
+        "holdem_flop_first_bet_priced_bet",
+        "holdem_flop_first_bet_priced_check",
+        "holdem_flop_first_bet_purebluff_bet",
+        "holdem_flop_first_bet_purebluff_check",
+        "holdem_flop_first_bet_r1_bet",
+        "holdem_flop_first_bet_r1_check",
+        "holdem_flop_first_bet_semibluff_bet",
+        "holdem_flop_first_bet_semibluff_check",
+        "holdem_flop_first_bet_thin_bet",
+        "holdem_flop_first_bet_thin_check"
+      ],
+      "prefixes": ["holdem_flop_first_bet_"],
+      "unlessOn": []
+    },
     "holdemRiverBluffIsPricedOnPeople": {
       "releaseDefault": "off",
       "source": "ledger",
