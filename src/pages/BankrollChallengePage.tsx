@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { hasLocalSession } from '../lib/authUtils';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaReading } from '../components/ops/ArenaOps';
 import SignupBonusReview from '../components/ops/SignupBonusReview';
@@ -106,7 +107,7 @@ function statusLine(data: ChallengeStatus): {
     return {
       title: 'Sign In To See Your Progress',
       message:
-        'Every Player Who Signs Up And Verifies Their Phone Number Starts With 25 Free Chips.',
+        'Eligible New Players Receive 25 Free Chips After Verification And Midway Union Club Membership Are Complete. See The Signup Bonus Rules Below.',
       tone: 'empty',
     };
   }
@@ -155,46 +156,52 @@ export default function BankrollChallengePage() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [board, setBoard] = useState<Board | null>(null);
 
-  const read = useCallback(async () => {
-    setLoad({ state: 'loading' });
-    const { data, error } = await supabase.rpc('fn_bankroll_challenge_my_status');
-    if (error || !data) {
-      setLoad({ state: 'error' });
-      return;
-    }
-    const status = data as ChallengeStatus;
-    setLoad({ state: 'ready', data: status });
-    if (status.signed_in) {
-      // The owner board answers allowed: false for everyone but the KINGS
-      // CLUB owner, co-owners and admins and the Midway Union owner.
-      const { data: owner, error: boardError } = await supabase.rpc('fn_bankroll_challenge_board');
-      if (boardError) {
-        // Monitoring is owner-only and read-only; a failed read hides it and
-        // leaves the player's own progress on screen.
-        console.warn('[BankrollChallengePage] owner board read failed', boardError.message);
-        setBoard(null);
-        return;
-      }
-      setBoard(owner && (owner as Board).allowed ? (owner as Board) : null);
-    } else {
+  // An older refresh must not restore permissions after a newer reply revoked them.
+  const latestBoardRead = useRef(0);
+  const readBoard = useCallback(async () => {
+    const request = ++latestBoardRead.current;
+    try {
+      const { data, error } = await supabase.rpc('fn_bankroll_challenge_board');
+      if (request !== latestBoardRead.current) return;
+      if (error) throw error;
+      const owner = data as Board | null;
+      setBoard(owner?.allowed === true ? owner : null);
+    } catch (error) {
+      if (request !== latestBoardRead.current) return;
       setBoard(null);
+      console.warn('[BankrollChallengePage] owner board read failed', error);
     }
   }, []);
+
+  const read = useCallback(async () => {
+    ++latestBoardRead.current;
+    setLoad({ state: 'loading' });
+    try {
+      // The rules are public. The progress and monitoring RPCs require a session.
+      if (!hasLocalSession()) {
+        const { data, error } = await supabase.auth.getSession();
+        if (error) throw error;
+        if (!data.session) {
+          setBoard(null);
+          setLoad({ state: 'ready', data: { signed_in: false, enrolled: false } });
+          return;
+        }
+      }
+      const { data, error } = await supabase.rpc('fn_bankroll_challenge_my_status');
+      if (error || !data) throw error ?? new Error('Missing challenge status');
+      const status = data as ChallengeStatus;
+      setLoad({ state: 'ready', data: status });
+      if (status.signed_in) await readBoard();
+      else setBoard(null);
+    } catch {
+      setBoard(null);
+      setLoad({ state: 'error' });
+    }
+  }, [readBoard]);
 
   useEffect(() => {
     void read();
   }, [read]);
-
-  // After an owner review: read the board again, leaving the player's own
-  // progress on screen.
-  const readBoard = useCallback(async () => {
-    const { data: owner, error: boardError } = await supabase.rpc('fn_bankroll_challenge_board');
-    if (boardError) {
-      console.warn('[BankrollChallengePage] owner board read failed', boardError.message);
-      return;
-    }
-    if (owner && (owner as Board).allowed) setBoard(owner as Board);
-  }, []);
 
   const data = load.state === 'ready' ? load.data : null;
   const readings: ArenaReading[] = [
@@ -342,7 +349,7 @@ export default function BankrollChallengePage() {
           ) : (
             <ul className="arena-ops-rows bankroll-challenge-page__rules">
               {(board.signups ?? []).map((row) => (
-                <li key={row.user_id}>
+                <li key={row.user_id} data-bonus={row.bonus}>
                   <ArenaRow
                     title={row.username ?? 'Player'}
                     line={`${row.club ?? 'No Club Yet'}, ${row.signed_up_under ?? 'No Agent'}, ${row.law === 'kingfish' ? 'KingFish Law' : 'Open Signup Through Jan 1, 2027'}`}
@@ -369,7 +376,7 @@ export default function BankrollChallengePage() {
                   <SignupBonusReview
                     row={row}
                     canReview={board.can_review === true}
-                    onDone={() => void readBoard()}
+                    onDone={readBoard}
                   />
                 </li>
               ))}
