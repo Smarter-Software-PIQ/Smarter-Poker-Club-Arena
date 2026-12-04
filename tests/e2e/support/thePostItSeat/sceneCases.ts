@@ -622,6 +622,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
   for (const vp of [...PHONES, DESKTOP])
     test(`${vp.label}: the note preview opens on the post-it, stays where it is put, and never covers the action bar`, async ({
       page,
+      browserName,
     }) => {
       test.setTimeout(60_000);
       const errors = await mount(
@@ -740,8 +741,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
       // The keyboard: Tab reaches the post-it, the ring shows, Enter opens,
       // Escape closes and gives the focus back, Space opens again.
       let reached = false;
+      // macOS WebKit uses Option+Tab to include buttons in keyboard navigation.
+      const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
       for (let i = 0; i < 40 && !reached; i++) {
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(tab);
         reached = await page.evaluate(
           () => document.activeElement?.classList.contains('seat__note-open') ?? false
         );
