@@ -35,7 +35,10 @@ let recentHistogram: IntervalHistogram | null = null;
 let recentWindowStartedAtMs = 0;
 let lastCompletedWindow: EventLoopDelayWindowSnapshot | null = null;
 
-function buildWindowSnapshot(hist: IntervalHistogram, ageMs: number): EventLoopDelayWindowSnapshot {
+function buildWindowSnapshot(
+  hist: IntervalHistogram,
+  ageMs: number
+): EventLoopDelayWindowSnapshot {
   return {
     p50Ms: toMs(hist.percentile(50)),
     p95Ms: toMs(hist.percentile(95)),
