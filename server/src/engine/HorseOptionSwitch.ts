@@ -620,6 +620,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-04 PLO-OWNER lead-14 MTTBET: the NLH tournament first bet of a street (flop, turn, river, heads-up,
   // nothing to call) priced on his record -> people's measured fold in tournaments -> equilibrium (ships dark)
   'holdemTournamentFirstBetIsPricedOnPeople',
+  // 2026-12-05 PLO-OWNER lead-15 FIND15: a premium 4-bet over a 3-bet is priced (rule 4a) and made at the one rule-2
+  // size, so whether it 4-bets or flats no longer rides the strength jitter and the 4-bet size draw (ships dark)
+  'holdemPremiumFourBetIsOneSize',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -747,6 +750,8 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     `${PREFLOP_HOLD_REASON}; also not significant in its evaluation, stays off (manifest section 4)`
   ),
   committedStackPricedIn: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-05 lead-15 FIND15: removes a 4-bet-or-flat coin flip but moves premium 4-bet frequency (a preflop range).
+  holdemPremiumFourBetIsOneSize: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // holdemTournamentAllInCallIsPriced is NOT held. Dan's exact message of 2026-11-19 18:42 America/Chicago:
   // "nope, you need to investigate every single hand played against humans in the past 48 hours and trace back and investigate every single horse decision on every single street before you claim everything is operating perfectly because i've seen a shit ton of mistakes that need correcting!"
   // On that order the HORSE DECISIONS lead (session_01TLQer7JfrrxcELJZV5XHPD) lifted the owner preflop range hold
@@ -1246,6 +1251,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, SNG, Spin, heads-up; not all-in-or-fold, not satellites), heads-up in the pot, flop and turn, nothing to call",
     "a check becomes the size whose gain on his record -> people's tournament fold -> equilibrium (bubble factor on losses) clears its error",
+  ],
+  holdemPremiumFourBetIsOneSize: [
+    HOLDEM,
+    "Hold'em (NLH), preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold",
+    'the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet + one per caller), so the same node always 4-bets or always flats (no strength-jitter or size-draw coin flip)',
   ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,

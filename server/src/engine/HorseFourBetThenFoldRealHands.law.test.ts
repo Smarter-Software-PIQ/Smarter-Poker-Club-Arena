@@ -28,6 +28,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
+import { harnessStreamSeed } from './harnessStreamSeed.js';
 import type { Card, SeatPlayer } from '../types.js';
 import FIXTURE from './HorseFourBetThenFoldRealHands.fixture.json';
 
@@ -139,18 +140,28 @@ function stateAt(h: RealHand, node: Node, ord: number) {
   return { hero, gs };
 }
 
+// FIND15 (2026-12-05): the node-mixed stream (#12701's helper), keyed by the node; MIXED_200 marks a run on it.
+const MIXED_200 = Array.from({ length: 200 }, (_, i) => i + 1);
+let mixed = false;
 function act(
   s: ReturnType<typeof stateAt>,
   seed: number,
   style: (typeof STYLES)[number],
   opts: Record<string, unknown>
 ) {
-  seedFastRandom(seed);
+  seedFastRandom(
+    mixed
+      ? harnessStreamSeed(
+          JSON.stringify([s.hero.seat, s.hero.cards, s.gs.pot, s.gs.currentBet, s.gs.actionHistory?.length ?? 0]),
+          seed
+        )
+      : seed
+  );
   HorseMind.reset();
   return HorseLogic.decide(s.hero, s.gs, style, {}, { mind: false, ...opts } as never);
 }
 
-function replay(opts: Record<string, unknown> = {}) {
+function replay(opts: Record<string, unknown> = {}, seeds: readonly number[] = SEEDS) {
   const paths: string[] = [];
   let continued = 0;
   let fourBetNow = 0;
@@ -158,17 +169,17 @@ function replay(opts: Record<string, unknown> = {}) {
     const at4 = stateAt(h, h.node4, h.raiseOrd);
     const at5 = stateAt(h, h.node5, h.foldOrd);
     for (const style of STYLES) {
-      const raises = SEEDS.filter((seed) => {
+      const raises = seeds.filter((seed) => {
         const d = act(at4, seed, style, opts);
         return d.action === 'raise';
       }).length;
-      const answers = SEEDS.map((seed) => act(at5, seed, style, opts).action);
+      const answers = seeds.map((seed) => act(at5, seed, style, opts).action);
       const folds = answers.filter((a) => a === 'fold').length;
       continued += answers.length - folds;
       fourBetNow += raises;
       if (raises > 0 && folds > 0)
         paths.push(
-          `${h.fmt} ${h.handId} ${h.hole.map((c) => c.rank + c.suit[0]).join('')} ${style}: raises ${raises}/10 at the 4-bet node, folds ${folds}/10 to the re-raise`
+          `${h.fmt} ${h.handId} ${h.hole.map((c) => c.rank + c.suit[0]).join('')} ${style}: raises ${raises}/${seeds.length} at the 4-bet node, folds ${folds}/${seeds.length} to the re-raise`
         );
     }
   }
@@ -195,6 +206,18 @@ describe("Phase 3: the 83 real 4-bet-then-fold hands, replayed exactly through t
   it('no hand and no style both raises (not all in) at the real 4-bet node and folds at the real 5-bet node', () => {
     expect(replay().paths).toEqual([]);
   });
+
+  // FIND15 (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P30): the law above holds on the raw seeds it was written with
+  // (the first draw, the strength jitter, ~0). On 200 node-mixed streams today's brain takes the path in 13 hand-styles;
+  // with holdemPremiumFourBetIsOneSize (the 4-bet priced and made at the one rule-2 size) it takes it in none.
+  it('with the one-size 4-bet, on 200 node-mixed streams, no hand and no style takes the path', () => {
+    mixed = true;
+    try {
+      expect(replay({ holdemPremiumFourBetIsOneSize: true }, MIXED_200).paths).toEqual([]);
+    } finally {
+      mixed = false;
+    }
+  }, 600_000);
 
   it("rule 4b is reached: at the real 5-bet nodes today's brain continues in some hands", () => {
     expect(replay().continued).toBeGreaterThan(0);
