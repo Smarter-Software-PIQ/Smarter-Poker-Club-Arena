@@ -156,8 +156,6 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemTournamentFirstBetIsPricedOnPeople:
     'engine/aHoldemTournamentFirstBetIsPricedOnPeopleIsFast.law.test.ts',
   holdemTournamentTurnBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
-  // 2026-12-05 lead-15 FIND15: one size computed instead of a draw (no extra estimate)
-  holdemPremiumFourBetIsOneSize: 'engine/aPremiumFourBetIsOneSize.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
 });

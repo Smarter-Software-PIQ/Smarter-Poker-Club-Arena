@@ -8854,7 +8854,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'holdem_premium_four_bet_one_size',
-    'HorseLogic.decide (HorseHoldemPremiumAggression, holdemPremiumFourBetIsOneSize)',
+    'HorseLogic.decide (HorseHoldemPremiumAggression)',
     'default-off holdemPremiumFourBetIsOneSize: an NLH premium facing exactly a 3-bet was priced by rule 4a at the one rule-2 4-bet size and 4-bet at that size or flatted, whatever the strength jitter and the 4-bet size draw said',
     'Hold em premium aggression'
   ),
@@ -11884,8 +11884,6 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
-  // FIND15: the one-size premium 4-bet names its own receipt; declared by prefix
-  holdemPremiumFourBetIsOneSize: { prefixes: ['holdem_premium_four_bet_one_size'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
