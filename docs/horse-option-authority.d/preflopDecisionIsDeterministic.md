@@ -34,6 +34,15 @@ PLO4 / PLO5 cash (high only, one board, no bomb pot) and NLH cash, tables and Li
 - B9 census shrink: every in-scope preflop class-A site routed through the option (source law). PASS.
 - B6 harness and B7 league card: see the lane record.
 
+## Diagnostic Note 2026-12-05 (diagnostic, NOT a re-grade; the verdict above stands as graded)
+
+Lead-15 worker LAND15 read why B4 failed, from the existing grade output and one diagnostic run. Nothing was re-graded and no bar was changed. Records: `l14-pfroll/out/b4-attribution.txt`, `out/b5-attribution.txt`, `diag/first-seed-bias.txt`.
+
+- **The measuring tool (most of the B4 gap).** The replay re-seeds the strategy stream at every node with seeds 1, 7 and 42. The first outputs of xorshift32 from those seeds are 0.00006, 0.00044 and 0.00264. So the option-off arm drew a strength jitter of about -0.03, and every `rand() < p` roll fired, at every node: the off arm was tighter and bluffier than the live code. The diagnostic took the same 19,838 first decisions, memory off, and ran the off arm on 30 well-mixed seeds. On - off VPIP falls from +2.38 to +0.43 (PLO5), +2.66 to +0.22 (PLO4) and +4.82 to +0.91 (NLH). PLO5 button falls from +3.89 to +0.49. Fixing the instrument is its own lane (lead-15 INSTR15).
+- **The build (real).** NLH blind 3-bets drop 4 points (big blind -4.40, small blind -4.88). The cause is the squeeze / 3-bet bluff site (receipt `preflop_deterministic_unpriced_three_bet_bluff`): the top-of-band share rule gives every hand below the bluff floor a share of 0, so the chart bluffs below it never fire. The bluffs it removed realised -6.70 +/- 5.11 bb against the kept line (1.3 SE: recorded, not relied on).
+- **Residual.** The jitter removal leaves NLH UTG +2.8 VPIP / +3.0 PFR even against well-mixed seeds (diagnostic, memory off).
+- The size sites (pot-limit raise, NLH band centre) cannot move B4: the replay never feeds a Horse's own size back into a replayed node. B6 PLO4 3-seat (-10.06 +/- 3.80) is one number for the whole option and cannot be split by site from this grade.
+
 ## Tests
 
 `aPreflopDecisionIsDeterministic.law.test.ts` (320 real nodes, fast and second look, tables and Lightning, five seeds; the source law over HorsePreflop.ts and HorseLogic.ts; mutation-checked), `aPreflopDecisionIsDeterministicIsFast.law.test.ts`.
