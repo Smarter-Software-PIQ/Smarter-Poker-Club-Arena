@@ -15354,9 +15354,13 @@ function bombPotFixedRaiseOf(
 function noteBombPotFixed(opts: HorseDecideOpts, decision: HorseDecision): HorseDecision {
   if (telemetryOn(opts)) {
     const raised = decision.action === 'raise' || decision.action === 'all_in';
-    const r = raised ? 'omaha_bomb_pot_priced_fixed_raise' : 'omaha_bomb_pot_priced_fixed_call';
-    noteFire(r);
-    noteDecisionRuleReceipt(r, null, decision);
+    if (raised) noteFire('omaha_bomb_pot_priced_fixed_raise');
+    else noteFire('omaha_bomb_pot_priced_fixed_call');
+    noteDecisionRuleReceipt(
+      raised ? 'omaha_bomb_pot_priced_fixed_raise' : 'omaha_bomb_pot_priced_fixed_call',
+      null,
+      decision
+    );
   }
   return decision;
 }
