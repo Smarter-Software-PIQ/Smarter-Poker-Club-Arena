@@ -204,6 +204,9 @@ ALTER FUNCTION public.fn_bbj_meter_read_moved_pools() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_bbj_meter_read_moved_pools() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_bbj_meter_read_moved_pools() TO service_role;
 
+-- @probe-exempt: public.fn_bbj_meter_read_moved_pools it reads every active BBJ pool and runs fn_bbj_reconcile (on the install-budget refusal list, ~18 s+) for each pool due its daily full read, which can exceed the 12 s install budget; every branch is executed natively by scripts/ci/test-bbj-meter-reads-only-what-moved.py against the production predecessor
+-- @probe-exempt: public.fn_rake_bbj_audit it runs fn_rake_bbj_invariants (1.6 s) and the whole BBJ meter (up to 43 s on a daily full read), over the 12 s install budget; its body is the production body with one call changed, pinned by tests/the-bbj-meter-reads-only-pools-that-moved.law.test.ts and executed natively by scripts/ci/test-bbj-meter-reads-only-what-moved.py
+
 -- The hourly audit reads the meter through the new function. Its body is the
 -- production body (prosrc md5 1fb4755f63fe3a23c00d4267b26ef72d, 2026-12-05)
 -- with that one call changed.
