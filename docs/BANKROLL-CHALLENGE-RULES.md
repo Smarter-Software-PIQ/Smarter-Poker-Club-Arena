@@ -8,7 +8,7 @@ page prints the same lists from `src/config/bankrollChallengeRules.ts`.
 
 ## Hard Law: Signup Bonus
 
-Through January 1, 2027, everyone who signs up for Club Arena and verifies their phone number gets 25 free chips automatically, paid from the Midway Union promo wallet, under any agent. After that, players who sign up under KingFish and verify their phone and email get 25 free chips.
+Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish and verify their email.
 
 Dan, 2026-12-02 23:30 America/Chicago: "for the next 30 days, EVERY SINGLE
 PERSON who signs up for the club arena, gets the 25 promo chip bonus, no mater
@@ -16,12 +16,12 @@ what agent the sign up under, make sure its funded from the union promo wallet
 and given to all players who verify there phone number." The KingFish law (Dan,
 18:55 and 18:56) stands outside that window.
 
-1. **Everyone, Through January 1, 2027.** Accounts created from 23:30 Chicago on
+1. **New Players, Through January 1, 2027.** Eligible new accounts created from 23:30 Chicago on
    December 2, 2026 until 23:30 Chicago on January 1, 2027 qualify under any
-   agent, or none, once the phone number is verified.
-2. **After That, KingFish Signups.** Accounts created under KingFish since 18:55
+   agent, or none, once the phone number is verified and club membership is active.
+2. **After That, KingFish Signups.** Eligible new accounts created under KingFish since 18:55
    Chicago on December 2, 2026 qualify once both the phone number and the email
-   are verified.
+   are verified and club membership is active.
 3. **Paid From The Union.** Exactly 25 chips from the Midway Union promo wallet,
    into the Midway Union club the player belongs to (the club of the invite they
    joined, else their latest active union club). A player with an invite still
@@ -36,8 +36,8 @@ and given to all players who verify there phone number." The KingFish law (Dan,
    THEM, ONLY NEW PLAYERS"). An account created before the law it claims under
    never qualifies, and its age is read from the sign-in record as well as the
    profile, so a profile cannot date itself into the window. A new account on a
-   phone number, or on a device, that already has an older account is an
-   existing player and is refused (`existing_player`). The promotional signup
+   verified phone number or device shared with an older account is held for
+   owner review (`existing_player`). The promotional signup
    door of 2026-11-23 (`fn_sp_grant_promo_signup_chips`) refuses the same
    players and any account older than that promotion. Migration
    `20261203201340_signup_bonus_is_for_new_players_only.sql`.
@@ -49,7 +49,7 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Verify.** Sign up for Club Arena and verify your phone number to get your 25 free signup chips, through January 1, 2027. After that, sign up under KingFish and verify your phone and email.
+1. **Sign Up And Verify.** Eligible new players can start with 25 free chips. Verify your phone and complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish and verify your email.
 2. **Starts From Your 25 Alone.** Your challenge starts from your 25 free chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
 3. **25 Free Chips, Added Automatically.** Your 25 free chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet to receive a 2,500 chip bonus, paid once.
@@ -99,3 +99,32 @@ is not paid; every challenge entry (club, wallet, table stack, progress toward
 program, union promo wallet now). Only the KINGS CLUB owner, its co-owners and
 admins, and the Midway Union owner may read it. It is read only: it pays
 nothing, ends nothing and runs on no schedule.
+
+## Owner Review
+
+Dan, 2026-12-03 16:23 America/Chicago. The signup bonus is for new players
+only, so a new account on a phone number or device that already has an older
+account is held as an existing player. Two real people can share one phone or
+tablet, so a held signup can be ruled on.
+
+- **Who rules.** Only the KINGS CLUB owner and the Midway Union owner. An
+  approval leads to a chip payment, so co-owners and admins see the reason on
+  the Monitoring board and nothing more. The database decides this in
+  `fn_bankroll_challenge_review`; the page only asks.
+- **Approve.** The existing-player check is skipped for that one player and the
+  signup door is asked at once. Every other rule still applies (verified phone,
+  real account, one award for life, one claim per phone and device, a Midway
+  Union club), and the board prints the door's own answer: paid, or what the 25
+  chips are still waiting for.
+- **Deny.** The player is refused by name (`review_denied`) at both signup
+  doors. A ruling can be reversed until the chips are paid.
+- **What cannot be approved.** An account older than the law it claims under
+  cannot be approved by anyone: the review refuses it (`outside_the_law`) and
+  both doors apply the account-age test before a ruling is read.
+- **Same network.** An account seen on a network address an older account used
+  in the 30 days before it was created is flagged on the board. It is a flag
+  only and holds nothing: on 2026-12-03 it named 7 of the 47 real signups since
+  November 20, and mobile carriers put many unrelated players on one address.
+
+Rulings are kept in `public.ca_signup_bonus_reviews` (who, when, and why the
+signup was held). Migration `20261203223337_owner_reviews_a_refused_signup.sql`.
