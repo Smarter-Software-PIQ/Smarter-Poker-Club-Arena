@@ -309,6 +309,13 @@ AS $function$
                     AND NOT coalesce(pr.is_horse, false));
 $function$;
 
+-- Engine-only doors, exactly as production grants them today
+-- ({postgres=X/postgres,service_role=X/postgres}); restated so it is explicit.
+REVOKE ALL ON FUNCTION public.fn_cash_hourly_slot_plan() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_slot_plan() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_cash_hourly_feeder_admissible(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_feeder_admissible(uuid) TO service_role;
+
 -- Both bodies execute before COMMIT (read-only; any error rolls the file back).
 DO $probe$
 DECLARE v_game uuid;
