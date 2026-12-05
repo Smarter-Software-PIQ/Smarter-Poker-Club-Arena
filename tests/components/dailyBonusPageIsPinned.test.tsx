@@ -256,6 +256,18 @@ describe('the Daily Bonus page prints the same rewards, words and controls', () 
     await expect(pin(container)).toMatchFileSnapshot(pinFile('claimed'));
   });
 
+  it('leads with the reward and keeps usable spins outside the rules disclosure', async () => {
+    const { container } = mount();
+    await screen.findByRole('button', { name: 'Claim All' });
+    const sheet = container.querySelector('.dbs')!;
+    expect(sheet.firstElementChild).toHaveClass('dbs__tiles');
+    expect(sheet.querySelector('.dbs-row')).toHaveAttribute('data-art', 'diamonds');
+    const rules = sheet.querySelector('details')!;
+    expect(rules.querySelector('summary')).toHaveTextContent('Bonus Spin Rules');
+    expect(rules.contains(screen.getByRole('button', { name: 'Use Bonus Spin' }))).toBe(false);
+    expect(sheet.querySelectorAll('.dbs__day-art')).toHaveLength(7);
+  });
+
   it('keeps the page title and the account-keyed sheet', async () => {
     const { container } = mount();
     await screen.findByRole('button', { name: 'Claim All' });
