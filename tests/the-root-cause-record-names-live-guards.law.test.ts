@@ -157,7 +157,8 @@ describe('LAW: the Horse option root-cause record keeps its method and names onl
   });
 
   it('the law catches each shape it exists for (synthetic sections through the same check)', () => {
-    const ok = sections.find((s) => !legacy.some((l) => l.file === s.file)) ?? {
+    // a fixed example (not a real file: a real section may be a process section)
+    const ok: Section = {
       file: 'an-example.md',
       slug: 'an-example',
       meta: {
