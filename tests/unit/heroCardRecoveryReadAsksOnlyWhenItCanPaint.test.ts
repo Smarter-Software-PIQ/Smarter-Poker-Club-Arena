@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { heroCardRecoveryReadCanApply } from '../../src/lib/heroCardRecoveryRead';
+import { sliceBetween } from '../helpers/sourceWindow';
 
 /* The hole-card recovery read (TablePage fetchExistingHand) is sent only when
    its answer could be painted: a listed hero holding no cards. Measured
@@ -28,17 +29,20 @@ describe('the hole-card recovery read asks only when its answer can be painted',
 
   it('TablePage asks the predicate before the request, and still applies only to an empty hero', () => {
     const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
-    const start = page.indexOf('const fetchExistingHand = async () => {');
-    const read = page.indexOf(".from('table_hole_cards')", start);
-    const gate = page.indexOf(
-      'if (!heroCardRecoveryReadCanApply(tableStateRef.current.players, userId)) return;',
-      start
+    const fetch = sliceBetween(
+      page,
+      'const fetchExistingHand = async () => {',
+      'cardsApplied = true;'
     );
-    expect(start).toBeGreaterThan(0);
-    expect(gate).toBeGreaterThan(start);
+    const read = fetch.indexOf(".from('table_hole_cards')");
+    const gate = fetch.indexOf(
+      'if (!heroCardRecoveryReadCanApply(tableStateRef.current.players, userId)) return;'
+    );
+    expect(read).toBeGreaterThan(0);
+    expect(gate).toBeGreaterThan(0);
     expect(gate).toBeLessThan(read);
     // The apply rule the predicate mirrors is unchanged.
-    expect(page.slice(read, read + 6000)).toMatch(
+    expect(fetch).toMatch(
       /heroIdx >= 0 &&[\s\S]{0,120}\(!updatedPlayers\[heroIdx\]!\.holeCards \|\|\s*updatedPlayers\[heroIdx\]!\.holeCards!\.length === 0\)/
     );
   });
