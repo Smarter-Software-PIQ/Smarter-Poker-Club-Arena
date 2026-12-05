@@ -54,7 +54,10 @@ Lead-15 worker LAND15 read why B4 failed, from the existing grade output and one
 
 ## Replay
 
-- Replay: NOT RUN (the option changes preflop decisions only and its bars grade them on the memory-on people replay with realised chips, lane BUILD.md B3-B5; the audited sets price one postflop street and favour betting, so an audited row would say little here; Evidence is NOT MET on the range band in any case)
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 869; unjudged 0; set PLO-hand-audit-daily-2026-11-25T230000Z; scorer a65e649867c; source placed verdict-only; arm P vs off; replayed 869 of 869
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2697; unjudged 0; set PLO-hand-audit-2026-11-20-to-24; scorer a65e649867c; source placed verdict-only; arm P vs off; replayed 2697 of 2697
+
+The two rows above were written by the scorer (`server/scripts/audited-decision-replay.ts --row`, unedited) on 2026-12-05 by lead-15 worker MET15 (lane `plo-lead7-01TLQer8/l15-met/aud/`): the standing PLO hand-audit sets re-decided at this branch (merged with main a30ab7b0) with the live switch rows of 2026-12-05T23:15Z, off against off plus this option, seeds through harnessStreamSeed. Those sets hold postflop decisions only and the option changes preflop decisions only, so 0 changed is by construction (it agrees with bar B3: no postflop change); the rows record that, and say nothing about the preflop decisions, which the bars above grade.
 
 ## Prior anchor
 
