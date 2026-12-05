@@ -1,10 +1,23 @@
 # holdemPremiumFourBetIsOneSize: Authority For The Live Switch
 
-**State: OFF (ships dark; off-only under the owner preflop range hold until the lead lifts it by name).** **Evidence NOT MET for NLH** (no replay on real audited decisions yet, as the switch gate requires; the lane's own grade against the bars written before the build passed every bar (lane record `plo-lead7-01TLQer8/l15-find/BARS.md`, sha256 5b372e752ee308c0263da1d850b1bd7e9ef8a620dde6e2e574513995be2dcd5a, graded once). Caveat: on the 14 days of real person-present nodes the option only re-sized 4-bets (no 4-bet became a flat), so its no-harm realised bar had no removed 4-bet to read (n = 0).
+**State: OFF (ships dark; no switch row). Switchable on/off since 2026-12-05: the owner preflop range hold is lifted for this option by name (see "Owner order and the lift").** **Evidence MET for NLH**: every bar of the lane's grade written before the build passed (lane record `plo-lead7-01TLQer8/l15-find/BARS.md`, sha256 5b372e752ee308c0263da1d850b1bd7e9ef8a620dde6e2e574513995be2dcd5a, graded once), and the repo's audited-decision replay (HVH48-D, NLH cash vs people, opponent memory ON as of each decision, node-mixed seeds) has newly wrong 0 <= fixed 0. Caveats: the audited replay is nearly uninformative for this option (it differs from the base arm at 3 of 2,734 nodes, 2 of them a 4-bet re-sized to the rule-2 size, none a change of action: changed 0); on 14 days of real person-present NLH nodes the option only re-sized 4-bets (1,134 node-seeds, mean -1.84 bb; no 4-bet became a flat), so the realised no-harm bar for a removed 4-bet had nothing to read (n = 0); HVH48-E (tournaments) was not replayed.
 
 Built 2026-12-05 by PLO-OWNER lead-15 worker FIND15 (session 01Gw7aDs); lane record `plo-lead7-01TLQer8/l15-find/BUILD.md`.
 
-- Replay: NOT RUN (the lane grade replayed 14 days of real person-present NLH nodes with its own harness; server/scripts/audited-decision-replay.ts --row has not been run; the option is held off-only)
+## Owner order and the lift
+
+The owner preflop range hold (`HorseOptionSwitch.ts`, PREFLOP_HOLD_SOURCE) held this option off-only from its build. On 2026-12-05 PLO-OWNER lead-15 (session_01Gw7aDs3gSs5zFi5SRKA8Hn) lifted it for this option by name, under the owner's order of 2026-12-03 18:16 America/Chicago, recorded verbatim by PLO-OWNER lead-14 (`plo-lead7-01TLQer8/LEAD14-STATE.md`, sha256 29ebca6b18f02daf74c9a6f06f64e3cbef57d0a12d5089a9bfd1de98beed21b6 read 2026-12-05T23:27:31Z): "you never ask me, you tell me... you are running this, not me", with the owner rule of the same day that there are no coin flips (every decision priced; preflop coin flips are replaced). The lift is recorded in source (`OPTION_SWITCH_PREFLOP_HOLD_LIFTED.holdemPremiumFourBetIsOneSize`, pinned by `HorseOptionSwitchPreflopHoldLift.test.ts`); it makes the switch accept `on` and `off` and turns nothing on. Migration `20261205213034_horse_option_register_holdem_premium_four_bet_is_one_size` registers it switchable (not off-only).
+
+## Replay
+
+- Replay: fixed 0; newlyWrong 0; changed 0; unchanged 2734; unjudged 0; set HVH48-D Hold'em cash vs people 48h (AsOf memory, node-mixed seeds); scorer a65e649867c; source placed verdict-only; arm on vs off; replayed 2734 of 3891
+
+Run once, 2026-12-05T23:37Z, checkout 8929e9c3aa9a plus the lift above (the registry refuses an off-only option in an arm), from `server/`, `EQUITY_GOVERNOR=off`:
+
+- `python3 scripts/hvh48-audit-nodes.py --set D --csv <hvh48-audit-01TLQer7J/D/decisions.csv> --work <hvh48-audit-01TLQer7J/D> --out <dir>` (decisions.csv sha256 0e36700096a0906d07a5e1ecd0829c35f1ad6abe423f16543103541899c521f0: 3,891 audited NLH cash decisions, 372 bad, 1,542 ok, 1,977 unjudged; 2,734 replayable)
+- `npx tsx scripts/audited-node-option-replay.ts --job D.job.json --switch switch-rows-live-20261205T2315Z.json --history <has_human NLH hand_history public columns, Oct 15 - Nov 27> --arms on=holdemPremiumFourBetIsOneSize --out <replay.jsonl> --seeds 1,7,42` (base arm = the 101 live switch rows read 2026-12-05T23:15Z; opponent memory ON as of each decision, 39,837+ hands learned; seeds through harnessStreamSeedFor, node-mixed)
+- `npx tsx scripts/audited-decision-replay.ts --placed D.nodes.jsonl --replay <replay.jsonl> --line on --row on --set "..." --allow-unchanged on`
+- Unedited scorer line: `on changed 0 (up 0, down 0) resized 2 illegal 0 refused 0 errors 0 | fixed 0 newly wrong 0 still wrong 0 ok->ok 0 unjudged 0 | unchanged 2734 (bad unchanged 213)`. The two resizes: preflop 4-bets 36 -> 41.4 and 23.8 -> 27.6 (receipt `holdem_premium_four_bet_one_size`). Newly-wrong nodes: none.
 
 ## What It Does
 

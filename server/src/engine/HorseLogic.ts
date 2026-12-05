@@ -11138,6 +11138,17 @@ export function holdemPremiumAggression(
     );
   }
   const next = verdict.decision;
+  // FIND15 per-hand acted receipt (HorseHandOptionReceipts): the one-size 4-bet changed this decision.
+  if (
+    verdict.rule === 'premium_four_bet_one_size' &&
+    (next.action !== decision.action || next.amount !== decision.amount)
+  ) {
+    noteDecisionRuleReceipt(
+      'holdem_premium_four_bet_one_size',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: next.action, amount: next.amount ?? null }
+    );
+  }
   if (next.action === 'raise' || next.action === 'bet' || next.action === 'all_in') {
     return tournamentShoveDiscipline(next, player, gs);
   }

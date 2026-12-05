@@ -1,6 +1,6 @@
 /**
  * LAW: A PREMIUM 4-BET OVER A 3-BET IS NOT A COIN FLIP (PLO-OWNER lead-15 worker FIND15, 2026-12-05,
- * holdemPremiumFourBetIsOneSize, default OFF and held under the owner preflop range hold;
+ * holdemPremiumFourBetIsOneSize, default OFF; the owner preflop range hold is lifted for it by name, 2026-12-05;
  * docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P30).
  *
  * At the QQ complaint node (hand d4ec1ccd, decision 9: QQ in the big blind facing a 3-bet with a deeper opener behind)

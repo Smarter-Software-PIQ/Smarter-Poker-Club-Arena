@@ -3453,7 +3453,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'holdemPremiumFourBetIsOneSize',
-    'PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the QQ complaint law and the Phase 3 4-bet-then-fold law failed on the node-mixed stream of #12701). Default off (read === true), held off-only under the owner preflop range hold. NLH preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold: the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet plus one per caller), whichever layer proposed it, so the strength jitter and the 4-bet size draw no longer decide whether the same node 4-bets or flats. HorseHoldemPremiumAggression.ts',
+    'PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the QQ complaint law and the Phase 3 4-bet-then-fold law failed on the node-mixed stream of #12701). Default off (read === true); the owner preflop range hold is lifted for it by name (lead-15, 2026-12-05, OPTION_SWITCH_PREFLOP_HOLD_LIFTED). NLH preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold: the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet plus one per caller), whichever layer proposed it, so the strength jitter and the 4-bet size draw no longer decide whether the same node 4-bets or flats. HorseHoldemPremiumAggression.ts',
     "Hold'em Strategy"
   ),
   flag(
@@ -11885,6 +11885,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
+  // FIND15: the one-size premium 4-bet names its own receipt; declared by prefix
+  holdemPremiumFourBetIsOneSize: { prefixes: ['holdem_premium_four_bet_one_size'] },
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsRealisedPrice: { prefixes: ['omaha_reraised_flop_realised'] },
