@@ -340,6 +340,7 @@ import {
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
   OMAHA_BET_READ_TURN_REALIZATION,
+  takeOmahaRecordOwnCellRead,
   type OmahaBetRead,
 } from './HorseOmahaBetRead.js';
 import {
@@ -4160,6 +4161,10 @@ export interface HorseDecideOpts {
    * only turns a fold into a call: where the served price calls, nothing changes.
    */
   omahaTurnBetPriorIsPotTypeSplit?: boolean;
+  /** omahaRecordReadsItsOwnCell (default OFF, PLO-OWNER lead-13 worker KEYTYPE 2026-12-03): every price reads a
+   *  bettor's own record against people's share in the record's own cell (game, street, line, size band, field and
+   *  hidden counting of the learner), never against a cell of another key (HorseRecordKey, findings L1-L8) */
+  omahaRecordReadsItsOwnCell?: boolean;
   /** PLO Strategy lane 2026-11-19 (owner 2026-11-16: every decision from the
    * hand and its equity against the opponent's perceived range for that
    * action, line and board and his measured tendencies; how far the Horse
@@ -13960,7 +13965,8 @@ function omahaBareOverpairPeopleEquity(
               size: potFraction(spotP.potFrac),
               line: 'any',
               countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKeyP),
-            })
+            }),
+            opts.omahaRecordReadsItsOwnCell === true
           )
         : null,
       hiddenKeyP
@@ -14127,6 +14133,17 @@ function omahaProposeReceipt(
   omahaProposedReceipts.push(
     key === undefined ? { holds, made, vetoed } : { holds, made, vetoed, key }
   );
+}
+/**
+ * omahaRecordReadsItsOwnCell PER-HAND RECEIPT (PLO-OWNER lead-14 worker OWNCELL 2026-12-03, telemetry only): the option is
+ * an input of every record comparison of the decision (HorseOmahaBetRead.takeOmahaRecordOwnCellRead), so where a price
+ * of the OUTERMOST decision read a record through it the receipt names the action the decision left (before: none, its
+ * off answer is not computed). The decision is returned untouched.
+ */
+function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts): HorseDecision {
+  if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts))
+    noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
+  return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
   if (omahaProposedReceipts.length === 0) return final;
@@ -15337,6 +15354,7 @@ function omahaReraisedFlopPricedAfterRules(
       : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
     inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
     bareOverpairContinuation: opts.omahaBareOverpairOopFlopCheck === true,
+    recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     headsUpOnly: opts.omahaReraisedFlopFoldField === 1,
   });
 }
@@ -15406,6 +15424,7 @@ function omahaFacingBetEvRule(
         ? 0
         : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
       bareOverpairContinuation: opts.omahaBareOverpairOopFlopCheck === true,
+      recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
       minDefence: opts.omahaFacingBetMinimumDefencePrior === true,
       indifference: opts.omahaFacingBetIndifferenceCalls === true,
       nutShare: opts.omahaMultiwayCallNeedsNutShare === true,
@@ -15421,6 +15440,7 @@ function omahaFacingBetEvRule(
         : rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
       inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
       bareOverpairContinuation: opts.omahaBareOverpairOopFlopCheck === true,
+      recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
       ...(opts.omahaFlopDefenceIsPriced === true ? { flopDefenceTree: true } : {}),
       ...(!flopVerdictOn ? { flopDefenceOnly: true } : {}),
       readsTheBettor: opts.omahaFlopVerdictReadsTheBettor === true || valueShareMeasured,
@@ -15659,6 +15679,8 @@ let omahaFacingBetEvCountMemo: {
   checkedFlopRecord: boolean;
   /** omahaTurnBetPriorIsPotTypeSplit */
   turnPotSplit: boolean;
+  /** omahaRecordReadsItsOwnCell */
+  recordOwnCell: boolean;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -15977,6 +15999,7 @@ function omahaFacingBetEvCount(
     memo.giveUpIndifference === giveUpIndifference &&
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
+    memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
@@ -16158,7 +16181,8 @@ function omahaFacingBetEvCount(
                     size: potFraction(spot.potFrac),
                     line: turnPotKey.barrel ? 'barrel' : 'any',
                     countsHidden: false,
-                  })
+                  }),
+                  opts.omahaRecordReadsItsOwnCell === true
                 )
               : null,
           turnPot: turnPotKey,
@@ -16237,7 +16261,8 @@ function omahaFacingBetEvCount(
                       size: potFraction(spot.potFrac),
                       line: 'checked',
                       countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKey),
-                    })
+                    }),
+                    opts.omahaRecordReadsItsOwnCell === true
                   )
                 : omahaOwnRecordOf(
                     bettor.user_id,
@@ -16245,17 +16270,25 @@ function omahaFacingBetEvCount(
                       game: variant,
                       street: spot.street,
                       size: potFraction(spot.potFrac),
-                      line:
-                        omahaMeasuredLineOf(
-                          gs.actionHistory,
-                          spot.street,
-                          spot.bettorSeat,
-                          false
-                        ) === 'agg'
-                          ? 'barrel'
-                          : 'any',
+                      line: (
+                        opts.omahaRecordReadsItsOwnCell === true
+                          ? omahaBetReadIsLaterBarrel(
+                              gs.actionHistory,
+                              spot.street,
+                              spot.bettorSeat
+                            )
+                          : omahaMeasuredLineOf(
+                              gs.actionHistory,
+                              spot.street,
+                              spot.bettorSeat,
+                              false
+                            ) === 'agg'
+                      )
+                        ? 'barrel'
+                        : 'any',
                       countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKey),
-                    })
+                    }),
+                    opts.omahaRecordReadsItsOwnCell === true
                   )
               : null,
         };
@@ -16361,13 +16394,17 @@ function omahaFacingBetEvCount(
                     game: variant,
                     street: 'turn',
                     size: potFraction(spot.potFrac),
-                    line:
-                      omahaMeasuredLineOf(gs.actionHistory, 'turn', spot.bettorSeat, false) ===
-                      'agg'
-                        ? 'barrel'
-                        : 'any',
-                    countsHidden: false,
-                  })
+                    line: (
+                      opts.omahaRecordReadsItsOwnCell === true
+                        ? omahaBetReadIsLaterBarrel(gs.actionHistory, 'turn', spot.bettorSeat)
+                        : omahaMeasuredLineOf(gs.actionHistory, 'turn', spot.bettorSeat, false) ===
+                          'agg'
+                    )
+                      ? 'barrel'
+                      : 'any',
+                    countsHidden: opts.omahaRecordReadsItsOwnCell === true && turnLineHidden,
+                  }),
+                  opts.omahaRecordReadsItsOwnCell === true
                 )
               : null,
           line,
@@ -16425,13 +16462,21 @@ function omahaFacingBetEvCount(
                       game: variant,
                       street: 'river',
                       size: potFraction(spot.potFrac),
-                      line:
-                        omahaMeasuredLineOf(gs.actionHistory, 'river', spot.bettorSeat, false) ===
-                        'agg'
-                          ? 'barrel'
-                          : 'any',
+                      line: (
+                        opts.omahaRecordReadsItsOwnCell === true
+                          ? omahaBetReadIsLaterBarrel(gs.actionHistory, 'river', spot.bettorSeat)
+                          : omahaMeasuredLineOf(
+                              gs.actionHistory,
+                              'river',
+                              spot.bettorSeat,
+                              false
+                            ) === 'agg'
+                      )
+                        ? 'barrel'
+                        : 'any',
                       countsHidden: false,
-                    })
+                    }),
+                    opts.omahaRecordReadsItsOwnCell === true
                   )
                 : null,
           });
@@ -16712,9 +16757,20 @@ function omahaFacingBetEvCount(
                       game: variant,
                       street: spot.street,
                       size: potFraction(spot.potFrac),
-                      line: line === 'agg' ? 'barrel' : 'any',
+                      line: (
+                        opts.omahaRecordReadsItsOwnCell === true
+                          ? omahaBetReadIsLaterBarrel(
+                              gs.actionHistory,
+                              spot.street,
+                              spot.bettorSeat
+                            )
+                          : line === 'agg'
+                      )
+                        ? 'barrel'
+                        : 'any',
                       countsHidden: false,
-                    })
+                    }),
+                    opts.omahaRecordReadsItsOwnCell === true
                   )
                 : null,
             readFactor: spot.priorBluff > 0 ? verdict.bluffShare / spot.priorBluff : 1,
@@ -16791,6 +16847,7 @@ function omahaFacingBetEvCount(
     giveUpIndifference,
     checkedFlopRecord,
     turnPotSplit,
+    recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,
@@ -19858,6 +19915,8 @@ export class HorseLogic {
     HorseMind.setProbeAwareAggression(opts.probeAwareAggression !== false);
     // omahaBetSizeByPublicState: the outermost decision owns the size draw.
     if (omahaDecideDepth === 0) omahaPublicSizeUnit = null;
+    // omahaRecordReadsItsOwnCell's per-hand receipt: the outermost decision owns the read mark
+    if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
     omahaDecideDepth++;
     // omahaBandFallbackInBandUnit (default OFF): the equity sampler's PLO4/PLO5 band fallback unit, for this
     // decision only (restored in the finally below).
@@ -19884,59 +19943,32 @@ export class HorseLogic {
       if (opts.deepEquity !== undefined && opts.deepEquity > 1) {
         setEquityDepth(opts.deepEquity);
         try {
-          return omahaSettleReceipts(
-            omahaMultiwayIsPricedInTournamentsOutsideGraph(
-              omahaRaiseNeedsNutsOutsideGraph(
-                shortAllInCallFloorOutsideGraph(
-                  holdemPremiumAggressionOutsideGraph(
-                    pairedBoardFoldOutsideGraph(
-                      this.decideInternal(
+          return omahaRecordOwnCellDecided(
+            omahaSettleReceipts(
+              omahaMultiwayIsPricedInTournamentsOutsideGraph(
+                omahaRaiseNeedsNutsOutsideGraph(
+                  shortAllInCallFloorOutsideGraph(
+                    holdemPremiumAggressionOutsideGraph(
+                      pairedBoardFoldOutsideGraph(
+                        this.decideInternal(
+                          player,
+                          gameState,
+                          style,
+                          mods,
+                          opts,
+                          rangeCapture,
+                          planReadCapture
+                        ),
                         player,
                         gameState,
-                        style,
-                        mods,
-                        opts,
-                        rangeCapture,
-                        planReadCapture
+                        opts
                       ),
                       player,
                       gameState,
                       opts
                     ),
                     player,
-                    gameState,
-                    opts
-                  ),
-                  player,
-                  gameState
-                ),
-                player,
-                gameState,
-                opts
-              ),
-              player,
-              gameState,
-              opts
-            )
-          );
-        } finally {
-          setEquityDepth(1);
-        }
-      }
-      return omahaSettleReceipts(
-        omahaMultiwayIsPricedInTournamentsOutsideGraph(
-          omahaRaiseNeedsNutsOutsideGraph(
-            shortAllInCallFloorOutsideGraph(
-              holdemPremiumAggressionOutsideGraph(
-                pairedBoardFoldOutsideGraph(
-                  this.decideInternal(
-                    player,
-                    gameState,
-                    style,
-                    mods,
-                    opts,
-                    rangeCapture,
-                    planReadCapture
+                    gameState
                   ),
                   player,
                   gameState,
@@ -19945,18 +19977,51 @@ export class HorseLogic {
                 player,
                 gameState,
                 opts
+              )
+            ),
+            opts
+          );
+        } finally {
+          setEquityDepth(1);
+        }
+      }
+      return omahaRecordOwnCellDecided(
+        omahaSettleReceipts(
+          omahaMultiwayIsPricedInTournamentsOutsideGraph(
+            omahaRaiseNeedsNutsOutsideGraph(
+              shortAllInCallFloorOutsideGraph(
+                holdemPremiumAggressionOutsideGraph(
+                  pairedBoardFoldOutsideGraph(
+                    this.decideInternal(
+                      player,
+                      gameState,
+                      style,
+                      mods,
+                      opts,
+                      rangeCapture,
+                      planReadCapture
+                    ),
+                    player,
+                    gameState,
+                    opts
+                  ),
+                  player,
+                  gameState,
+                  opts
+                ),
+                player,
+                gameState
               ),
               player,
-              gameState
+              gameState,
+              opts
             ),
             player,
             gameState,
             opts
-          ),
-          player,
-          gameState,
-          opts
-        )
+          )
+        ),
+        opts
       );
     } catch (err) {
       planReadCapture?.refuse();
@@ -20078,6 +20143,7 @@ export class HorseLogic {
       nearNutFlatExceptionUsed = false;
       barrelOutlookAppliedPending = false;
       omahaPricedInPlacePending = 0;
+      if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       holdemTourneyFirstBetEquityPending = null;
       phase7EquityEvidence = null;
       phase10EquityEvidence = null;
@@ -22362,7 +22428,8 @@ export class HorseLogic {
                       size: potFraction(his / Math.max(pot - his, 1e-9)),
                       line: 'any',
                       countsHidden: false,
-                    })
+                    }),
+                    opts.omahaRecordReadsItsOwnCell === true
                   )
                 : null;
             })()
@@ -33882,7 +33949,8 @@ export class HorseLogic {
                     size: potFraction(spotP.potFrac),
                     line: 'any',
                     countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKeyP),
-                  })
+                  }),
+                  opts.omahaRecordReadsItsOwnCell === true
                 )
               : null,
             hiddenKeyP

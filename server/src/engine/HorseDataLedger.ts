@@ -1467,6 +1467,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaRecordReadsItsOwnCell',
+    "PLO-OWNER lead-13 worker KEYTYPE 2026-12-03 (plo-lead7-01TLQer8/l13-keytype/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. Every facing-bet price that reads the bettor's own record (HorseOmahaBetRead) reads it against people's share in the record's OWN cell: the learner's population row of the same game, street, line, size band and hidden counting (every person but him), instead of a people cell keyed by another band system, line, field, game or pot type (findings L1, L4, L5, L7, L8 of HorseRecordKey); a turn line price that counts hidden bets reads his hidden-counted record (L2); the barrel cell is chosen by the learner's own rule, his first bet of the street before (L3). With no measured own-cell share (fewer than 12 people's shown bets in the cell) the record is not compared at all. Expected value is still computed per hand and the price decides: both directions (memory-on replay 2026-11-24..12-01: about 2% of facing-wager decisions). Identity never enters. HorseRecordKey.ts",
+    'V94'
+  ),
+  flag(
     'omahaMultiwayCallNeedsNutShare',
     "PLO-OWNER lead-6 2026-11-24 (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4; multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside the joint field price, the field holds flush draws at the measured share of callers and a better same-category hand of the field is priced into the call (an input to the price, never a rule; default OFF; PLO-OWNER lead-6 2026-11-24). HorseOmahaPricedJointSample.ts",
     'V94'
@@ -6958,6 +6963,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_turn_pot_prior_call',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
     'the re-raised pot turn read turned the served fold into a call (omahaTurnBetPriorIsPotTypeSplit)',
+    'V94'
+  ),
+  receipt(
+    'omaha_record_own_cell_read',
+    'HorseOmahaFacingBetPeoplePrior omahaPeoplePriorRecordRatio and HorseOmahaMeasuredBettorRange (omahaRecordReadsItsOwnCell)',
+    "a bettor's own record was read against people's share in the record's own cell (omahaRecordReadsItsOwnCell)",
     'V94'
   ),
   receipt(

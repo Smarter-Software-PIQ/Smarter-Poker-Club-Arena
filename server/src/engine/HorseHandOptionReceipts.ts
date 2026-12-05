@@ -78,6 +78,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
+  // read a record through it (before none, like the options that decide in place of a draw)
+  omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -115,6 +118,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'omahaRecordReadsItsOwnCell',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
