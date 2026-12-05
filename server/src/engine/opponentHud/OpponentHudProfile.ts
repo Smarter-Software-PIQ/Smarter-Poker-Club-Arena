@@ -29,6 +29,30 @@
  * forward); a replayed or retried hand changes nothing.
  */
 
+import {
+  applyRecordHand,
+  emptyRecordSections,
+  recordHandIncrements,
+  recordSizeOf,
+  validRecordSections,
+  type OpponentRecordSections,
+  type RecordSpeed,
+} from '../opponentRecord/OpponentRecordSections.js';
+
+/**
+ * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
+ * main thread's store has it on, every applied hand also feeds the profile's per-context sections (`orec`), inside
+ * applyHudHand itself so the live update, the load-time ring, the boot catch-up and the backfill are ONE writer. Off
+ * (the default), nothing reads the hand's speed, no `orec` is written and every profile is byte-identical.
+ */
+let recordSectionsOn = false;
+export function setOpponentRecordSections(on: boolean): void {
+  recordSectionsOn = on === true;
+}
+export function opponentRecordSectionsOn(): boolean {
+  return recordSectionsOn;
+}
+
 export const HUD_PROFILE_VERSION = 1 as const;
 export const HUD_FAMILIES = ['plo4', 'plo5', 'nlh'] as const;
 export type HudFamily = (typeof HUD_FAMILIES)[number];
@@ -160,6 +184,8 @@ export interface HudHandRecord {
   winners: string[];
   /** a tournament hand (lead ruling 18:38Z: tournaments are counted; their big blind is chips, never a stake band) */
   tournament?: true;
+  /** the hand's speed from its public memory domain; read only while the one-record sections are on */
+  speed?: RecordSpeed;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -299,7 +325,13 @@ export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
     showdown,
     winners: [...winners].sort(),
     ...(tournament ? { tournament: true as const } : {}),
+    ...(recordSectionsOn ? speedOf(r.public_memory_domain) : {}),
   };
+}
+/** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
+function speedOf(domain: unknown): { speed?: RecordSpeed } {
+  const d = obj(domain);
+  return d && (d.speed === 'table' || d.speed === 'lightning') ? { speed: d.speed } : {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -546,6 +578,8 @@ export interface OpponentHudProfile {
   /** exact lifetime counters (HUD_EXACT_COUNTERS; sparse, absent = 0). The whole map is absent on a profile built
    *  before they existed: it then reads as null, never as zeros. */
   xc?: Record<string, number>;
+  /** THE ONE OPPONENT RECORD's per-context sections (OpponentRecordSections); absent while the option is off */
+  orec?: OpponentRecordSections;
 }
 
 /**
@@ -693,6 +727,7 @@ export function validHudProfile(x: unknown): x is OpponentHudProfile {
     for (const [k, v] of Object.entries(xc))
       if (!EXACT_SET.has(k) || !Number.isSafeInteger(v) || (v as number) < 0) return false;
   }
+  if (p.orec !== undefined && !validRecordSections(p.orec)) return false;
   return true;
 }
 
@@ -1433,6 +1468,29 @@ export function applyHudHand(
   }
   for (const k of Object.keys(sums)) if (!(k in days)) delete sums[k];
   if (rec.at > profile.wm) profile.wm = rec.at;
+  // THE ONE OPPONENT RECORD: the same hand, once (the refusals above ran first), into its context section.
+  if (recordSectionsOn && rec.speed) {
+    const inc = recordHandIncrements(
+      rec.actions.map((a) => ({
+        ...(a.userId ? { userId: a.userId } : {}),
+        stage: a.stage,
+        action: a.action,
+        amount: a.amount,
+      }))
+    ).get(profile.user);
+    if (inc)
+      applyRecordHand(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        rec.at,
+        prefix,
+        inc
+      );
+  }
   return null;
 }
 
