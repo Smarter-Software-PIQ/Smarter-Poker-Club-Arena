@@ -15,7 +15,7 @@
  *    against the settlement). Every answer is therefore inside the indifference
  *    band (HORSE_INDIFFERENCE_EV_BAND_BB): no answer is ever chosen over a better
  *    one.
- * 2. Between EV-equal answers the mix is MEASURED, not assumed: p(multi) is the
+ * 2. Between EV-equal answers the price is MEASURED, not assumed: p(multi) is the
  *    rate at which people (never Horses) chose or accepted more than one run in
  *    the same public cell: role (chooser / responder), the variance a multi-run
  *    removes (the Horse's e(1-e), normalised by the fair-share value for the
@@ -26,8 +26,23 @@
  * 3. The Horse's own style seed (runItTwicePreference, about the Horse itself,
  *    never about the opponent) tilts p on the logit scale by at most
  *    RUN_IT_TWICE_PERSONA_LOGIT_BOUND; it can never take p to 0 or 1 by itself.
- * 4. The draw is a deterministic hash of (horse, hand), so a replay answers the
- *    same way; no Math.random and no engine random stream.
+ * 4. NO DRAW (owner 2026-12-03: "there are never to be random coin flips in Horse
+ *    decisions; everything is always decided by math"). The answer is the side
+ *    of the priced value: more than one run exactly when the tilted measured
+ *    rate is at least RUN_IT_TWICE_MAJORITY (what most people do in this public
+ *    cell), and three runs exactly when people's measured P(3 | multi) in the
+ *    cell is at least that too. Until 2026-12-05 this step rolled a hash of
+ *    (horse, hand) against p: a coin flip by another name, so the same Horse in
+ *    the same spot answered differently from hand to hand. Now the same Horse in
+ *    the same public cell always answers the same; the hand number is not read.
+ *    What is given up: inside one cell the Horses no longer reproduce people's
+ *    FREQUENCY (a 0.57 cell was 57% multi; it is now multi for every Horse whose
+ *    own tilt keeps it at or above one half), and on the committed curve three
+ *    runs is never the majority (largest measured P(3 | multi) 0.457), so the
+ *    priced answer is 1 or 2 until people's data says otherwise. "Sometimes, not
+ *    all the time" holds across cells and Horses: the answer follows role,
+ *    variance, pot and the Horse's own bounded preference, and lopsided spots
+ *    still run once.
  *
  * OWNER CUT (explicit, not a strategy constant). People's own data runs lopsided
  * spots more than once (90 days: chooser at 90%+ equity 28 of 57; answering at
@@ -56,6 +71,7 @@ export { runItTwiceVarianceShare, type RunItTwiceRole };
 
 export interface HorseRunItTwicePricedInput {
   horseId: string;
+  /** Read only by the option-off rule (horseRunItTwiceRuns); the priced answer never reads it. */
   handNumber: number;
   potBB: number;
   equity: number | null;
@@ -87,16 +103,10 @@ export const RUN_IT_TWICE_EV_GAP_BB = 0;
 /** The most the Horse's own preference may move p(multi), in logits. Declared in
  *  criteria/horseRunItTwiceIsPriced.md before any replay. */
 export const RUN_IT_TWICE_PERSONA_LOGIT_BOUND = 0.5;
-
-function bucket01(horseId: string, handNumber: number, salt: string): number {
-  const text = `${salt}|${horseId}|${handNumber}`;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < text.length; i++) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return (h >>> 0) / 4294967296;
-}
+/** The side of the priced value that answers: a measured rate at or above one half is what most
+ *  people do in the cell. Not a tuned bar: it is the only point at which "the more common answer"
+ *  changes sides. No random or hashed draw stands between the price and the answer. */
+export const RUN_IT_TWICE_MAJORITY = 0.5;
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -148,13 +158,13 @@ export function horseRunItTwiceRunsPriced(
   const tilt = RUN_IT_TWICE_PERSONA_LOGIT_BOUND * (2 * clamp01(pref) - 1);
   const pm = Math.min(1 - 1e-6, Math.max(1e-6, measured));
   const pMulti = sigmoid(logit(pm) + tilt);
-  if (bucket01(input.horseId, input.handNumber, 'rit-priced-multi') >= pMulti)
+  if (pMulti < RUN_IT_TWICE_MAJORITY)
     return { runs: 1, reason: 'measured_once', pMulti, pThree: null };
   const pThree =
     maxRuns === 3 && input.role === 'chooser'
       ? readRunItTwiceCurve(curve, 'chooser', vs, input.potBB, 'pThree')
       : 0;
-  if (maxRuns === 3 && bucket01(input.horseId, input.handNumber, 'rit-priced-three') < pThree)
+  if (maxRuns === 3 && pThree >= RUN_IT_TWICE_MAJORITY)
     return { runs: 3, reason: 'measured_three', pMulti, pThree };
   return { runs: 2, reason: 'measured_multi', pMulti, pThree };
 }

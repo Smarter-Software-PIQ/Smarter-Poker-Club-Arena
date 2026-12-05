@@ -13,10 +13,15 @@ import {
   readRunItTwiceCurve,
   runItTwiceVarianceShare,
   RUN_IT_TWICE_EV_GAP_BB,
+  RUN_IT_TWICE_MAJORITY,
   RUN_IT_TWICE_PERSONA_LOGIT_BOUND,
   type RunItTwiceRole,
 } from './HorseRunItTwicePriced.js';
-import { RUN_IT_TWICE_PEOPLE_CURVE } from './HorseRunItTwicePeople.data.js';
+import {
+  RUN_IT_TWICE_PEOPLE_CURVE,
+  type RunItTwicePeopleCurve,
+} from './HorseRunItTwicePeople.data.js';
+import { drawsIn } from './HorseDecisionRollCensus.test-support.js';
 import {
   compileRunItTwicePeopleCurve,
   renderRunItTwicePeopleCurveFile,
@@ -233,7 +238,9 @@ describe('horseRunItTwiceIsPriced (default OFF)', () => {
     expect(lopsided.verdict).toBe('once');
 
     // 3-way all-in inside the band: verify parity with horseRunItTwiceAnswer across roles and collect
-    // measured_once, measured_multi, measured_three receipts.
+    // the measured_once and measured_multi receipts. measured_three is the side of people's measured
+    // P(3 | multi): on the committed curve that rate is below one half in every cell, so no priced
+    // answer is three runs (the injected-curve test below proves the three-run side).
     const seenReasons = new Set<string>();
     for (const horseId of horses.slice(0, 20)) {
       for (let handNumber = 1; handNumber <= 20; handNumber++) {
@@ -267,11 +274,20 @@ describe('horseRunItTwiceIsPriced (default OFF)', () => {
       'horse_rit_priced_owner_cut',
       'horse_rit_priced_once',
       'horse_rit_priced_multi',
-      'horse_rit_priced_three',
     ]) {
       expect(firedFeatures.has(receipt), receipt).toBe(true);
     }
-    expect(seenReasons.has('horse_rit_priced_three')).toBe(true);
+    expect(seenReasons.has('horse_rit_priced_once')).toBe(true);
+    expect(seenReasons.has('horse_rit_priced_multi')).toBe(true);
+    const threeIsTheMajoritySomewhere = RUN_IT_TWICE_PEOPLE_CURVE.roles.chooser.pThree.some((row) =>
+      row.some((p) => p >= RUN_IT_TWICE_MAJORITY)
+    );
+    expect(threeIsTheMajoritySomewhere).toBe(false);
+    expect(seenReasons.has('horse_rit_priced_three')).toBe(false);
+    expect(firedFeatures.has('horse_rit_priced_three')).toBe(false);
+    expect(
+      horseRunItTwicePricedReceipt({ runs: 3, reason: 'measured_three', pMulti: 0.9, pThree: 0.6 })
+    ).toBe('horse_rit_priced_three');
   });
 
   it('off: answers exactly as horseRunItTwiceRuns on every input of the grid', () => {
@@ -379,37 +395,131 @@ describe('horseRunItTwiceIsPriced (default OFF)', () => {
     ).toBe('no_multi_allowed');
   });
 
-  it('on: the multi-run share follows the measured curve within the declared persona bound, sometimes not always', () => {
-    for (const role of roles) {
-      let multi = 0;
-      let n = 0;
+  it('on: the priced rate stays within the declared persona bound of the measured curve', () => {
+    for (const role of roles)
+      for (const horseId of horses) {
+        const a = horseRunItTwiceRunsPriced({
+          horseId,
+          handNumber: 1,
+          potBB: 160,
+          equity: 0.5,
+          maxRuns: 3,
+          role,
+          playersAllIn: 2,
+        });
+        const measured = readRunItTwiceCurve(RUN_IT_TWICE_PEOPLE_CURVE, role, 1, 160, 'pMulti');
+        const lo =
+          1 /
+          (1 + Math.exp(-(Math.log(measured / (1 - measured)) - RUN_IT_TWICE_PERSONA_LOGIT_BOUND)));
+        const hi =
+          1 /
+          (1 + Math.exp(-(Math.log(measured / (1 - measured)) + RUN_IT_TWICE_PERSONA_LOGIT_BOUND)));
+        expect(a.pMulti!).toBeGreaterThanOrEqual(lo - 1e-9);
+        expect(a.pMulti!).toBeLessThanOrEqual(hi + 1e-9);
+      }
+  });
+
+  // Owner, 2026-12-03: "there are never to be random coin flips in Horse decisions; everything is
+  // always decided by math." Until 2026-12-05 the priced answer rolled a hash of (horse, hand)
+  // against the measured rate, so one Horse in one spot answered differently from hand to hand.
+  it('on: no coin flip: the answer is the side of the priced value and never changes with the hand number', () => {
+    const perRole = { chooser: { once: 0, multi: 0 }, responder: { once: 0, multi: 0 } };
+    for (const role of roles)
       for (const horseId of horses)
-        for (let handNumber = 1; handNumber <= 500; handNumber++) {
-          const a = horseRunItTwiceRunsPriced({
-            horseId,
-            handNumber,
-            potBB: 160,
-            equity: 0.5,
-            maxRuns: 3,
-            role,
-            playersAllIn: 2,
-          });
-          const measured = readRunItTwiceCurve(RUN_IT_TWICE_PEOPLE_CURVE, role, 1, 160, 'pMulti');
-          const lo =
-            1 /
-            (1 +
-              Math.exp(-(Math.log(measured / (1 - measured)) - RUN_IT_TWICE_PERSONA_LOGIT_BOUND)));
-          const hi =
-            1 /
-            (1 +
-              Math.exp(-(Math.log(measured / (1 - measured)) + RUN_IT_TWICE_PERSONA_LOGIT_BOUND)));
-          expect(a.pMulti!).toBeGreaterThanOrEqual(lo - 1e-9);
-          expect(a.pMulti!).toBeLessThanOrEqual(hi + 1e-9);
-          n++;
-          if (a.runs > 1) multi++;
-        }
-      expect(multi / n).toBeGreaterThan(0.05);
-      expect(multi / n).toBeLessThan(0.95);
+        for (const equity of [0.3, 0.42, 0.5, 0.58, 0.7])
+          for (const potBB of [10, 40, 100, 200, 800])
+            for (const playersAllIn of [2, 3]) {
+              const at = (handNumber: number) =>
+                horseRunItTwiceRunsPriced({
+                  horseId,
+                  handNumber,
+                  potBB,
+                  equity,
+                  maxRuns: 3,
+                  role,
+                  playersAllIn,
+                });
+              const first = at(1);
+              expect(first.pMulti).not.toBeNull();
+              const multi = first.pMulti! >= RUN_IT_TWICE_MAJORITY;
+              const three = multi && role === 'chooser' && first.pThree! >= RUN_IT_TWICE_MAJORITY;
+              expect(first.runs).toBe(multi ? (three ? 3 : 2) : 1);
+              for (let handNumber = 2; handNumber <= 40; handNumber++)
+                expect(at(handNumber)).toEqual(first);
+              perRole[role][multi ? 'multi' : 'once']++;
+            }
+    // "Sometimes, not all the time": across cells and Horses both answers occur in each role.
+    for (const role of roles) {
+      const { once, multi } = perRole[role];
+      expect(once).toBeGreaterThan(0);
+      expect(multi).toBeGreaterThan(0);
+      expect(multi / (once + multi)).toBeGreaterThan(0.05);
+      expect(multi / (once + multi)).toBeLessThan(0.95);
+    }
+  });
+
+  it('on: three runs exactly where the measured P(3 | multi) is at least one half (injected curve); one run where the measured rate is a clear minority', () => {
+    const flat = (pMulti: number, pThree: number): RunItTwicePeopleCurve => {
+      const grid = (v: number) =>
+        RUN_IT_TWICE_PEOPLE_CURVE.varianceGrid.map(() =>
+          RUN_IT_TWICE_PEOPLE_CURVE.lnPotGrid.map(() => v)
+        );
+      const role = (base: RunItTwicePeopleCurve['roles']['chooser']) => ({
+        ...base,
+        pMulti: grid(pMulti),
+        pThree: grid(pThree),
+      });
+      return {
+        ...RUN_IT_TWICE_PEOPLE_CURVE,
+        roles: {
+          chooser: role(RUN_IT_TWICE_PEOPLE_CURVE.roles.chooser),
+          responder: role(RUN_IT_TWICE_PEOPLE_CURVE.roles.responder),
+        },
+      };
+    };
+    for (const horseId of horses)
+      for (let handNumber = 1; handNumber <= 50; handNumber++) {
+        const input = { horseId, handNumber, potBB: 150, equity: 0.5, playersAllIn: 2 };
+        const run = (
+          role: RunItTwiceRole,
+          maxRuns: 2 | 3,
+          pMulti: number,
+          pThree: number
+        ): number =>
+          horseRunItTwiceRunsPriced({ ...input, role, maxRuns }, flat(pMulti, pThree)).runs;
+        expect(run('chooser', 3, 0.9, 0.6)).toBe(3);
+        expect(run('chooser', 3, 0.9, 0.4)).toBe(2);
+        expect(run('chooser', 2, 0.9, 0.6)).toBe(2);
+        expect(run('responder', 3, 0.9, 0.6)).toBe(2);
+        expect(run('chooser', 3, 0.1, 0.6)).toBe(1);
+        expect(run('responder', 3, 0.1, 0.6)).toBe(1);
+      }
+  });
+
+  // Guard for all five of this lane's priced Hold'em options (handoff 4.6): the priced modules
+  // hold no random draw by the all-games roll census scanner (#12660) and build no hash-to-unit
+  // draw of their own under another name (the scanner knows a draw by its name; the run-it-twice
+  // roll was a local FNV hash called bucket01, which it could not see).
+  it('the five priced modules of this lane draw nothing: no generator, no hand-keyed hash', () => {
+    const stripComments = (src: string) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    for (const file of [
+      'HorseSlowplayPriced.ts',
+      'HorsePlayersBehindBluffPriced.ts',
+      'HorseShortDeckMultiwayPriced.ts',
+      'HorseV78CommittingBluffRaisePriced.ts',
+      'HorseRunItTwicePriced.ts',
+      'HorseRunItTwiceCell.ts',
+    ]) {
+      const source = readFileSync(join(__dirname, file), 'utf8');
+      expect(drawsIn(`engine/${file}`, source), file).toEqual([]);
+      const code = stripComments(source);
+      expect(
+        code.match(
+          /0x811c9dc5|0x01000193|4294967296|0x100000000|Math\.imul|Math\.random|fastRandom|createHash|handNumber\s*[%^*]/g
+        ),
+        file
+      ).toBeNull();
     }
   });
 
