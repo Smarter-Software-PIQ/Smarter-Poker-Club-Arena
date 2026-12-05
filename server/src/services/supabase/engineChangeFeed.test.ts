@@ -196,7 +196,8 @@ describe('the broadcast triggers send exactly what the handlers read', () => {
     for (const channel of Object.values(ENGINE_CHANGE_FEED_CHANNELS))
       expect(sql).toContain(`v_channel := '${channel}'`);
     // The wake handler reads id, generation, tournament_id, reason, consumed_at.
-    expect(sql).toContain('v_payload := to_jsonb(NEW);');
+    expect(sql).toContain('v_row jsonb := to_jsonb(NEW);');
+    expect(sql).toContain('v_payload := v_row;');
     // Only rows the handlers would act on are signalled.
     expect(sql).toMatch(
       /AFTER INSERT OR UPDATE ON public\.tournament_manager_wakes\s+FOR EACH ROW\s+WHEN \(NEW\.consumed_at IS NULL\)/
@@ -204,11 +205,11 @@ describe('the broadcast triggers send exactly what the handlers read', () => {
     expect(sql).toMatch(
       /AFTER INSERT OR UPDATE ON public\.tournament_bounty_obligations\s+FOR EACH ROW\s+WHEN \(NEW\.state IN \('pending', 'settled'\)\)/
     );
-    expect(sql).toContain(
-      "jsonb_build_object('id', NEW.id, 'tournament_id', NEW.tournament_id, 'state', NEW.state)"
+    expect(sql.replace(/\s+/g, ' ')).toContain(
+      "jsonb_build_object('id', v_row->'id', 'tournament_id', v_row->'tournament_id', 'state', v_row->'state')"
     );
-    expect(sql).toContain(
-      "jsonb_build_object('id', NEW.id, 'game_id', NEW.game_id, 'kind', NEW.kind, 'at', NEW.at)"
+    expect(sql.replace(/\s+/g, ' ')).toContain(
+      "jsonb_build_object('id', v_row->'id', 'game_id', v_row->'game_id', 'kind', v_row->'kind', 'at', v_row->'at')"
     );
     // A private broadcast on the fixed engine topic; never the notify lock.
     expect(sql).toContain(

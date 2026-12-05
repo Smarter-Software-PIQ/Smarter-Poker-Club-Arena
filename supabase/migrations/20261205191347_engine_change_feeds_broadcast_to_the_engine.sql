@@ -126,26 +126,31 @@ SET search_path TO 'public', 'pg_temp'
 AS $function$
 DECLARE
   v_channel text;
+  v_row jsonb := to_jsonb(NEW);
   v_payload jsonb;
 BEGIN
   -- The engine treats each message exactly as the Realtime payload.new it
   -- replaces (server/src/services/supabase/engineChangeFeed.ts). The durable
-  -- rows stay the authority: every engine (re)subscribe drains them.
+  -- rows stay the authority: every engine (re)subscribe drains them. One
+  -- function serves four tables, so fields are read from to_jsonb(NEW) rather
+  -- than as NEW.<column>, which a static checker resolves per table.
   IF TG_TABLE_NAME = 'cash_cluster_events' THEN
     v_channel := 'ca_cash_cluster_events';
-    v_payload := jsonb_build_object('id', NEW.id, 'game_id', NEW.game_id, 'kind', NEW.kind, 'at', NEW.at);
-    IF NEW.kind = 'lightning_top_up_completed' THEN
-      v_payload := v_payload || jsonb_build_object('payload', NEW.payload);
+    v_payload := jsonb_build_object('id', v_row->'id', 'game_id', v_row->'game_id',
+                                    'kind', v_row->'kind', 'at', v_row->'at');
+    IF v_row->>'kind' = 'lightning_top_up_completed' THEN
+      v_payload := v_payload || jsonb_build_object('payload', v_row->'payload');
     END IF;
   ELSIF TG_TABLE_NAME = 'tournament_manager_wakes' THEN
     v_channel := 'ca_tournament_manager_wakes';
-    v_payload := to_jsonb(NEW);
+    v_payload := v_row;
   ELSIF TG_TABLE_NAME = 'tournament_bounty_obligations' THEN
     v_channel := 'ca_tournament_bounty_obligations';
-    v_payload := jsonb_build_object('id', NEW.id, 'tournament_id', NEW.tournament_id, 'state', NEW.state);
+    v_payload := jsonb_build_object('id', v_row->'id', 'tournament_id', v_row->'tournament_id',
+                                    'state', v_row->'state');
   ELSIF TG_TABLE_NAME = 'tournament_deal_votes' THEN
     v_channel := 'ca_tournament_deal_votes';
-    v_payload := jsonb_build_object('tournament_id', NEW.tournament_id);
+    v_payload := jsonb_build_object('tournament_id', v_row->'tournament_id');
   ELSE
     RETURN NULL;
   END IF;
