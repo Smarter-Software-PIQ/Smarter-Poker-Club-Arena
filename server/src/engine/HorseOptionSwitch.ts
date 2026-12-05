@@ -1255,7 +1255,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemPremiumFourBetIsOneSize: [
     HOLDEM,
     "Hold'em (NLH), preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold",
-    'the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet + one per caller), so the same node always 4-bets or always flats (no strength-jitter or size-draw coin flip)',
+    'the 4-bet is priced by rule 4a and made at one size (2.3x the 3-bet + one per caller): the same node always 4-bets or always flats',
   ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,
