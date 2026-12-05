@@ -291,9 +291,7 @@ describe('GtoPostflopLoader.fetchGtoPostflopSnapshot bounded-concurrency paging'
       },
     }));
 
-    await expect(fetchGtoPostflopSnapshot()).rejects.toThrow(
-      'gto_postflop_exact_count_unavailable'
-    );
+    await expect(fetchGtoPostflopSnapshot()).rejects.toThrow('gto_postflop_exact_count_unavailable');
     expect(pageCalls).toBe(0);
   });
 

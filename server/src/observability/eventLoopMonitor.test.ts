@@ -42,9 +42,7 @@ describe('eventLoopMonitor', () => {
     const tBoundary = t0 + EVENT_LOOP_RECENT_WINDOW_MS + 10;
     const rotated = snapshotEventLoopDelay(tBoundary);
     expect(rotated.sampleCount).toBeGreaterThanOrEqual(before.sampleCount);
-    expect(rotated.recentWindow.sampleCount).toBeGreaterThanOrEqual(
-      before.recentWindow.sampleCount
-    );
+    expect(rotated.recentWindow.sampleCount).toBeGreaterThanOrEqual(before.recentWindow.sampleCount);
     expect(rotated.recentWindow.ageMs).toBe(EVENT_LOOP_RECENT_WINDOW_MS + 10);
 
     // Once new samples accumulate in the fresh window, recentWindow switches to the live window.
@@ -69,9 +67,7 @@ describe('eventLoopMonitor', () => {
 
     // Standby idempotent start preserves existing samples.
     startEventLoopMonitor({ reset: false, now: t0 + 60 });
-    expect(snapshotEventLoopDelay(t0 + 60).sampleCount).toBeGreaterThanOrEqual(
-      duringBoot.sampleCount
-    );
+    expect(snapshotEventLoopDelay(t0 + 60).sampleCount).toBeGreaterThanOrEqual(duringBoot.sampleCount);
 
     // Dealer-ready start resets accumulated cold-boot samples cleanly.
     startEventLoopMonitor({ reset: true, now: t0 + 100 });
