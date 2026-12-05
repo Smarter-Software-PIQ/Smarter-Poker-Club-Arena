@@ -35,6 +35,13 @@ Receipts: `holdem_facing_wager_two_sided_call`, `holdem_facing_wager_two_sided_f
 
 Off (absent, false or a truthy non-boolean): nothing here is read; byte-identical.
 
+## Prior anchor
+
+- Baseline: the break-even bluff share of the wager faced, toCall / (winnable + toCall); every people cell is shrunk to it by 20 pseudo-bets per level, so with no record and no people sample the bettor bluffs exactly at break-even and the call is worth nothing.
+- Population weight: people only, never the Horse field: people's river cell weighs K 9.5 pseudo-bets, the turn cell for the flop line K 26.8, people's raises K 4.8 (58 shown or mucked raises by 23 people), each already shrunk to the baseline. The weight is fixed by those K values; it is not reduced further when people sit on the exploitable side of the baseline (that is the read the option exists to price), and the call or fold acts only outside the bettor's own standard error.
+- Own record: the bettor's own first bets (or raises) of this line and size are added to the K pseudo-bets, weight n / (n + K), and dominate once n passes K; the 30-day long layer is read when loaded.
+- No unshown cards: only shown and showdown-mucked hands are read (a muck is spread over the holdings that lose to the shown winner, a give-up counts as bottom); the only hole cards read are the deciding Horse's own.
+
 ## Evidence (every bar, as measured, build v1, graded once)
 
 Bars: lane record `plo-lead7-01TLQer8/l14-nlh2side/BARS.md` (sha256 e18d5176..., B2 addendum 009e0448...), written before the build. Arms: LIVE = live switch rows; ON = LIVE + this option with the bettor's record read 72 h + long layer 30 d (production age weight). Memory-ON replay, the deciding Horse's own cards only, seeds 1/7/42.
