@@ -26,6 +26,13 @@ Bars written and hashed before the v1 build (`l14-bombpot/BARS.md`, sha256 b4128
 
 The flag-off check, the slow-tail law and the law tests are in the pull request. Nothing was re-tuned after either grade.
 
+## Prior anchor
+
+- Baseline: break-even. A fold is worth 0 from the decision on; a fold becomes a call only where EV(call) clears 0 by its sampling error, and a call becomes a fold only where it falls below 0 by that error; within the error the rules' action stands. A raise needs EV(call) > 0 and equity of at least one half (plus its error) against the bettor's raising range.
+- Population weight: PEOPLE-ONLY rates (people's bomb-pot continue rates and betting shares by street and size, PLO5 two-board hands of the fit week 2026-11-19T23:30Z..2026-11-26T23:30Z; Horse actions never enter the fit), used at full weight. The weight is NOT reduced when people are on the exploitable side of the baseline: a known gap, and the guard harness failure (a bettor who bets everything) is where it shows. The v3 proposal in the lane record replaces the hard betting-share cut with a weighted range.
+- Own record: no per-opponent record is read in v2 (the same population read for every bettor; no identity). An opponent's own record dominating once it has a real sample is the v3 proposal, not built.
+- No unshown cards: the fit reads public actions and amounts only (people's bets and continues); at decision time the option reads the public state, the deciding Horse's own cards and the engine's band read of each opponent (no hole cards of anyone else).
+
 ## Replay
 
 - Replay: NOT RUN (the repository's audited-decision sets carry no bomb-pot decision: the hand audit grades none (audit.mjs skips bomb pots), so off against on is uninformative there; the held-out realised replay of 2,502 real bomb-pot nodes is above and in plo-lead7-01TLQer8/l14-bombpot)
