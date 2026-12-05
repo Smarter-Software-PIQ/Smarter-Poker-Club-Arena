@@ -12,7 +12,13 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind } from './HorseMind.js';
-import { horseNodes, replayAt, replayProfiles, stateAt, type ComplaintFixture } from './HorseComplaintReplay.js';
+import {
+  horseNodes,
+  replayAt,
+  replayProfiles,
+  stateAt,
+  type ComplaintFixture,
+} from './HorseComplaintReplay.js';
 import { measureRelativeCost } from '../testing/relativeCost.js';
 import FIXTURE from './horseComplaints/qq-big-blind-four-bet-then-fold-to-the-deeper-opener.fixture.json';
 
@@ -37,7 +43,9 @@ describe('LAW: a premium 4-bet over a 3-bet is priced and made at one size (hold
     const on = run(node9(), ON);
     for (const r of on) expect(r.kinds, r.profile).toEqual({ call: 200 });
     // lag's own brain 4-bets here at every stream: the option acted (and named itself) at every one
-    expect(on.find((r) => r.profile === 'lag')!.receipts.holdem_premium_four_bet_one_size).toBe(200);
+    expect(on.find((r) => r.profile === 'lag')!.receipts.holdem_premium_four_bet_one_size).toBe(
+      200
+    );
   }, 300_000);
 
   it('60bb stacks: every profile 4-bets to exactly 2.3x the 3-bet (7.66bb x 2.3) at every stream', () => {
@@ -59,8 +67,12 @@ describe('LAW: a premium 4-bet over a 3-bet is priced and made at one size (hold
     const sts = [node9(), node9(30)];
     const p = replayProfiles('cash')[0];
     const cost = measureRelativeCost(
-      () => { for (const st of sts) replayAt(st, p, [1, 2, 3], ON); },
-      () => { for (const st of sts) replayAt(st, p, [1, 2, 3], {}); }
+      () => {
+        for (const st of sts) replayAt(st, p, [1, 2, 3], ON);
+      },
+      () => {
+        for (const st of sts) replayAt(st, p, [1, 2, 3], {});
+      }
     );
     console.info(`[premium four-bet one size] ratio ${cost.ratio.toFixed(2)} (limit 3)`);
     expect(cost.ratio).toBeLessThan(3);

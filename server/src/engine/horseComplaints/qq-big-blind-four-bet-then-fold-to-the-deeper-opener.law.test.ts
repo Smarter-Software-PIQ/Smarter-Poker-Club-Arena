@@ -50,7 +50,9 @@ describe('complaint law: QQ in the big blind 4-bets a 3-bet and folds to the dee
   const MIXED_200 = Array.from({ length: 200 }, (_, i) => i + 1);
 
   it('with the one-size 4-bet, no profile takes the forbidden path at any of 200 node-mixed seeds', () => {
-    expect(complaintPathHits({ ...FX, seeds: MIXED_200 }, FIXED)).toEqual(STILL_TAKEN_ON_A_MIXED_STREAM);
+    expect(complaintPathHits({ ...FX, seeds: MIXED_200 }, FIXED)).toEqual(
+      STILL_TAKEN_ON_A_MIXED_STREAM
+    );
   });
 
   it('control: without the option the balanced style still takes it on the mixed stream (the option is the fix)', () => {

@@ -152,7 +152,13 @@ function act(
   seedFastRandom(
     mixed
       ? harnessStreamSeed(
-          JSON.stringify([s.hero.seat, s.hero.cards, s.gs.pot, s.gs.currentBet, s.gs.actionHistory?.length ?? 0]),
+          JSON.stringify([
+            s.hero.seat,
+            s.hero.cards,
+            s.gs.pot,
+            s.gs.currentBet,
+            s.gs.actionHistory?.length ?? 0,
+          ]),
           seed
         )
       : seed

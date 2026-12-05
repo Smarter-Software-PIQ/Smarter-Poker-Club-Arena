@@ -90,7 +90,12 @@ describe('complaint replay CLI', () => {
     const path = cli('--forbid', '9:raise,12:fold');
     expect(path.status).not.toBe(0);
     expect(path.out).toContain('STILL taken by balanced');
-    const fixed = cli('--forbid', '9:raise,12:fold', '--with', 'holdemPremiumFourBetIsOneSize=true');
+    const fixed = cli(
+      '--forbid',
+      '9:raise,12:fold',
+      '--with',
+      'holdemPremiumFourBetIsOneSize=true'
+    );
     expect(fixed.status, fixed.err).toBe(0);
     expect(fixed.out).toContain('taken by no profile at any seed');
     expect(cli('--forbid', '9:raise,12:call').status).not.toBe(0);
