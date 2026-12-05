@@ -373,6 +373,7 @@ import {
 } from '../HorseStyleShadow.js';
 import {
   type DecisionRuleReceipt,
+  type DecisionTournamentNote,
   decisionRuleReceiptsSoFar,
   decisionTournamentNoteSoFar,
   noteSecondLookFires,
@@ -5038,7 +5039,8 @@ export class HorseDecisionWorkerRuntime {
     const secondLook: {
       fired: ReadonlySet<string> | null;
       ruleReceipts: readonly DecisionRuleReceipt[] | null;
-    } = { fired: null, ruleReceipts: null };
+      tournamentNote: DecisionTournamentNote | undefined;
+    } = { fired: null, ruleReceipts: null, tournamentNote: undefined };
     try {
       const player = deepFreeze(request.player);
       const gameState = deepFreeze(request.gameState);
@@ -5093,6 +5095,7 @@ export class HorseDecisionWorkerRuntime {
           );
           secondLook.fired = captured.fired;
           secondLook.ruleReceipts = captured.ruleReceipts;
+          secondLook.tournamentNote = captured.tournamentNote;
           return captured.value;
         })
       );
@@ -5135,6 +5138,15 @@ export class HorseDecisionWorkerRuntime {
       };
     }
     try {
+      // THE TOURNAMENT DECISION RECORD, second look (lead-15 HARDEN15): the second look's own sources, receipted
+      // rules, payout state, bubble factor and ladder pointer, built exactly as the FAST record is. A cash second
+      // look's record is byte for byte what it was. Measurement only: the second look is not live.
+      const deepTournamentDecision = horseTournamentDecisionRecord(
+        request.gameState,
+        request.player,
+        secondLook.tournamentNote,
+        secondLook.ruleReceipts ?? undefined
+      );
       if (this.deps.journalEnabled?.() ?? true)
         this.deps.journalDecision?.(request, {
           snapshot: request,
@@ -5170,6 +5182,7 @@ export class HorseDecisionWorkerRuntime {
                 })),
               }
             : {}),
+          ...(deepTournamentDecision ? { tournamentDecision: deepTournamentDecision } : {}),
         });
     } catch {
       this.deps.noteFeature('phase15_journal_capture_unavailable');
