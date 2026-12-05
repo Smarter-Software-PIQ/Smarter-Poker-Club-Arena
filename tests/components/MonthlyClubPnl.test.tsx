@@ -58,7 +58,15 @@ const december = {
   rakeback: 0,
   owner_funded_rakeback: 0,
   net: 0,
-  weeks: [week('2026-12-07T08:00:00Z', '2026-11-30', '2026-12-06', { status: 'in_progress', rake: 0, rakeback: 0, union_fees: 0, net: 0 })],
+  weeks: [
+    week('2026-12-07T08:00:00Z', '2026-11-30', '2026-12-06', {
+      status: 'in_progress',
+      rake: 0,
+      rakeback: 0,
+      union_fees: 0,
+      net: 0,
+    }),
+  ],
 };
 
 beforeEach(() => {
@@ -68,21 +76,36 @@ beforeEach(() => {
 
 describe('monthly club P&L in the club dashboard', () => {
   it('opens on the last finished month and shows what was sent, cut never rounded', async () => {
-    state.rpc.mockResolvedValue({ data: { success: true, club_id: 'club-k', months: [december, november] }, error: null });
+    state.rpc.mockResolvedValue({
+      data: { success: true, club_id: 'club-k', months: [december, november] },
+      error: null,
+    });
     render(<MonthlyClubPnl clubId="club-k" />);
     await screen.findByText('583,723.21');
-    expect(state.rpc).toHaveBeenCalledWith('fn_club_monthly_pnl', { p_club_id: 'club-k', p_months: 6 });
+    expect(state.rpc).toHaveBeenCalledWith('fn_club_monthly_pnl', {
+      p_club_id: 'club-k',
+      p_months: 6,
+    });
     expect(screen.getByText('349,277.08')).toBeDefined();
     expect(screen.getByText('179,306.16')).toBeDefined();
     expect(screen.getByText('55,139.97')).toBeDefined();
     expect(screen.getByText('Union Share 58,372.39, ECO 120,933.77')).toBeDefined();
     expect(screen.getByText('46.19 Funded Through The Owner Wallet')).toBeDefined();
-    expect(screen.getByText(/Play From Oct 26 Through Nov 29, 2026 \(Pacific\)\. Sent To Messenger On Dec 1\./)).toBeDefined();
-    expect(screen.getByRole('tab', { name: 'November 2026' }).getAttribute('aria-selected')).toBe('true');
+    expect(
+      screen.getByText(
+        /Play From Oct 26 Through Nov 29, 2026 \(Pacific\)\. Sent To Messenger On Dec 1\./
+      )
+    ).toBeDefined();
+    expect(screen.getByRole('tab', { name: 'November 2026' }).getAttribute('aria-selected')).toBe(
+      'true'
+    );
   });
 
   it('shows the month in progress as weeks closed so far, never a sent statement', async () => {
-    state.rpc.mockResolvedValue({ data: { success: true, club_id: 'club-k', months: [december, november] }, error: null });
+    state.rpc.mockResolvedValue({
+      data: { success: true, club_id: 'club-k', months: [december, november] },
+      error: null,
+    });
     render(<MonthlyClubPnl clubId="club-k" />);
     await screen.findByText('583,723.21');
     fireEvent.click(screen.getByRole('tab', { name: 'December 2026' }));
@@ -92,7 +115,11 @@ describe('monthly club P&L in the club dashboard', () => {
 
   it('names a standalone club instead of showing a union split', async () => {
     state.rpc.mockResolvedValue({
-      data: { success: true, club_id: 'club-s', months: [{ ...november, standalone: true, union_fees: 0, union_share: 0, eco: 0 }] },
+      data: {
+        success: true,
+        club_id: 'club-s',
+        months: [{ ...november, standalone: true, union_fees: 0, union_share: 0, eco: 0 }],
+      },
       error: null,
     });
     render(<MonthlyClubPnl clubId="club-s" />);
@@ -100,14 +127,20 @@ describe('monthly club P&L in the club dashboard', () => {
   });
 
   it('renders nothing for someone the server refuses', async () => {
-    state.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'Not authorized' } });
+    state.rpc.mockResolvedValue({
+      data: null,
+      error: { code: '42501', message: 'Not authorized' },
+    });
     const view = render(<MonthlyClubPnl clubId="club-k" />);
     await vi.waitFor(() => expect(state.rpc).toHaveBeenCalled());
     await vi.waitFor(() => expect(view.container.innerHTML).toBe(''));
   });
 
   it('refuses a payload it cannot verify rather than showing zeros', async () => {
-    state.rpc.mockResolvedValue({ data: { success: true, months: [{ ...november, net: null }] }, error: null });
+    state.rpc.mockResolvedValue({
+      data: { success: true, months: [{ ...november, net: null }] },
+      error: null,
+    });
     render(<MonthlyClubPnl clubId="club-k" />);
     await screen.findByText('Monthly P&L Unavailable');
     expect(screen.queryByText('0')).toBeNull();

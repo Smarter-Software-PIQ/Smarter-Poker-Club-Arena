@@ -80,6 +80,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the re-raised pot's turn cell (2026-12-01): one preflop scan, one cell and one record read, and one more verdict
   // count only where the served verdict folds a re-raised pot's turn bet
   omahaTurnBetPriorIsPotTypeSplit: 'engine/anOmahaTurnPotPriorIsFast.law.test.ts',
+  // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read
+  omahaRecordReadsItsOwnCell: 'engine/anOmahaRecordOwnCellIsFast.law.test.ts',
   // the people-priced flop facing-bet equity (2026-11-28): one scope check and a scan of the flop actions on the
   // number the priced flop pressure cap has already computed
   omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
@@ -126,6 +128,11 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-01 lane INFRA: a read adds one row of the long layer (a few dozen additions); nothing else runs
   omahaOwnRecordReadsLongWindow: 'engine/anOwnRecordLongWindowReadIsFast.law.test.ts',
   holdemOwnRecordReadsLongWindow: 'engine/anOwnRecordLongWindowReadIsFast.law.test.ts',
+  // 2026-12-01 lead-12 VALUE2: one pool of 160 holdings x 16 runouts per priced V7 thin-value decision
+  omahaThinValueBetIsPricedOnContinuingRange:
+    'engine/anOmahaThinValueBetIsPricedIsFast.law.test.ts',
+  // 2026-12-03 lead-13 RANDVAL: one price per decision where a value-class roll was drawn (pool, river bins or raise rows)
+  omahaValueRollIsPriced: 'engine/anOmahaValueRollIsPricedIsFast.law.test.ts',
   // the river math leg (2026-11-29): one more pass over the size rows the river opening price already computed
   omahaRiverBluffIsPricedOnPeopleFolds: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   // V38's people-measured fold model (2026-11-29): one cell lookup and one product per priced bet size

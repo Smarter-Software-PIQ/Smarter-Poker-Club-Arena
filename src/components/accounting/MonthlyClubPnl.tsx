@@ -174,14 +174,22 @@ export default function MonthlyClubPnl({ clubId }: { clubId: string }) {
                 index={i + 1}
                 title={`${calendarDay(w.play_from)} To ${calendarDay(w.play_through)}`}
                 line={`Rake ${chips(w.rake)} - Rakeback ${chips(w.rakeback)} - Union Fees ${chips(w.union_fees)}`}
-                signal={w.status === 'closed' || w.status === 'no_play' ? chips(w.net) : WEEK_STATUS[w.status]}
+                signal={
+                  w.status === 'closed' || w.status === 'no_play'
+                    ? chips(w.net)
+                    : WEEK_STATUS[w.status]
+                }
                 signalLabel={
                   w.status === 'closed' || w.status === 'no_play'
                     ? `${WEEK_STATUS[w.status]}, Net ${chips(w.net)}`
                     : WEEK_STATUS[w.status]
                 }
                 signalTone={
-                  w.status === 'closed' ? 'live' : w.status === 'awaiting_close' ? 'attention' : undefined
+                  w.status === 'closed'
+                    ? 'live'
+                    : w.status === 'awaiting_close'
+                      ? 'attention'
+                      : undefined
                 }
               />
             </li>

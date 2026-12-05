@@ -114,8 +114,7 @@ function need<T>(value: T | null, what: string): T {
 function parseWeek(v: unknown): MonthlyPnlWeek {
   if (!isRow(v)) throw new Error('Monthly Statement Could Not Be Verified.');
   const status = need(text(v.status), 'week status');
-  if (!WEEK_STATUSES.has(status))
-    throw new Error('Monthly Statement Could Not Be Verified.');
+  if (!WEEK_STATUSES.has(status)) throw new Error('Monthly Statement Could Not Be Verified.');
   return {
     period_end: need(text(v.period_end), 'period end'),
     play_from: need(text(v.play_from), 'play from'),

@@ -1467,6 +1467,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaRecordReadsItsOwnCell',
+    "PLO-OWNER lead-13 worker KEYTYPE 2026-12-03 (plo-lead7-01TLQer8/l13-keytype/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. Every facing-bet price that reads the bettor's own record (HorseOmahaBetRead) reads it against people's share in the record's OWN cell: the learner's population row of the same game, street, line, size band and hidden counting (every person but him), instead of a people cell keyed by another band system, line, field, game or pot type (findings L1, L4, L5, L7, L8 of HorseRecordKey); a turn line price that counts hidden bets reads his hidden-counted record (L2); the barrel cell is chosen by the learner's own rule, his first bet of the street before (L3). With no measured own-cell share (fewer than 12 people's shown bets in the cell) the record is not compared at all. Expected value is still computed per hand and the price decides: both directions (memory-on replay 2026-11-24..12-01: about 2% of facing-wager decisions). Identity never enters. HorseRecordKey.ts",
+    'V94'
+  ),
+  flag(
     'omahaMultiwayCallNeedsNutShare',
     "PLO-OWNER lead-6 2026-11-24 (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4; multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside the joint field price, the field holds flush draws at the measured share of callers and a better same-category hand of the field is priced into the call (an input to the price, never a rule; default OFF; PLO-OWNER lead-6 2026-11-24). HorseOmahaPricedJointSample.ts",
     'V94'
@@ -1774,6 +1779,82 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_bluff_roll_priced_scare_blocker_plan',
     'HorseLogic.decidePostflop (nothing to call, V38, HorseOmahaBluffRollIsPriced)',
     'the V38 turn scare-card blocker read applied to a Horse holding a drawn barrel plan, the read not depending on the drawn plan (omahaBarrelPlanRollIsPriced)',
+    'V94'
+  ),
+  flag(
+    'omahaValueRollIsPriced',
+    "PLO-OWNER lead-13 worker RANDVAL 2026-12-03 (plo-lead7-01TLQer8/l13-randval/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up. Where a value-class roll would decide the action (V1 value leads, T1/T2/T3 persona trap hashes, V2 slowplay, V3 no third barrel, V4 dangered check, V6 river block bet, V7 thin value, V8 value raise facing a wager): no roll; flop/turn the continuing-range price (HorseOmahaThinValueContinuingRange), river the heads-up river opening price on people's folds (omahaRiverOpeningPeopleVerdict), V8 the flop raise price with people's fold to a raise or the turn/river priced raise rule with the nut rule. The price picks the size. Unpriceable: the roll stands (receipt). Default off (read === true); scopable per game.",
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_raise',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: the raise price made the raise (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_call',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: no raise priced above the call (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_fold',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: the raise price found the fold best (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_unpriced_v8',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 raise price could not price the spot (no flop raise verdict, or the proposed raise is not legal): the roll stands (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_bet',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the best size, made where a value-class roll would have decided; it beat the check by more than its error (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_check',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the check: no size beat it by more than its error where a value-class roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_raise',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the priced raise, where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_call',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the call: no raise priced above it where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_fold',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the fold: the raise price found the fold best where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  flag(
+    'omahaThinValueBetIsPricedOnContinuingRange',
+    "PLO-OWNER lead-12 worker VALUE2 2026-12-01 (plo-lead7-01TLQer8/l12-value2/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up, the flop or the turn, nothing to call, where the V7 thin-value roll (thinFreq) and its size roll would be drawn; default off (read === true). No roll: the check and every legal size (0.33, 0.5, 0.75, the pot) are priced; his fold / call / raise share per size band is his own public record (decision HUD) shrunk toward PEOPLE's measured answers to a Horse's heads-up first wager (game x street x board high card x band) and the equilibrium anchor; the Horse's equity is taken against the holdings that continue (the strongest raise, the next call, ranked by showdown strength over runouts); each line's realization is measured on people's hands; a bet is made only on an edge over the check larger than the error of the cells it reads (HorseOmahaThinValueContinuingRange.ts). Never a raise.",
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_bet',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: the priced bet at its best size beat the check by more than the error of the cells it reads (omahaThinValueBetIsPricedOnContinuingRange)',
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_check',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: no size beat the check by more than the error of the cells it reads, the Horse checked (omahaThinValueBetIsPricedOnContinuingRange)',
     'V94'
   ),
   flag(
@@ -6880,6 +6961,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_record_own_cell_read',
+    'HorseOmahaFacingBetPeoplePrior omahaPeoplePriorRecordRatio and HorseOmahaMeasuredBettorRange (omahaRecordReadsItsOwnCell)',
+    "a bettor's own record was read against people's share in the record's own cell (omahaRecordReadsItsOwnCell)",
+    'V94'
+  ),
+  receipt(
     'omaha_turn_checked_flop_record_read',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaBetRead.omahaOwnRecordOf, checked line)',
     "the heads-up turn bet after a checked-through flop read the bettor's own checked-through record against people's checked-flop cell (omahaTurnCheckedFlopRecordIsLineCell)",
@@ -11829,6 +11916,10 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+  // the V7 thin-value price names its two answers by prefix
+  omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
+  // the value-roll price names its answers by prefix (priced and unpriced, per site)
+  omahaValueRollIsPriced: { prefixes: ['omaha_value_roll_priced_', 'omaha_value_roll_unpriced_'] },
   // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
   omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix

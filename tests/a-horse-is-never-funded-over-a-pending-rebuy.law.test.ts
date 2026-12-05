@@ -28,7 +28,10 @@ const sql = readFileSync(
   'utf8'
 );
 const wallets = readFileSync(join(ROOT, 'server/src/services/supabase/wallets.ts'), 'utf8');
-const settlement = readFileSync(join(ROOT, 'server/src/engine/ServerTableEngineSettlement.ts'), 'utf8');
+const settlement = readFileSync(
+  join(ROOT, 'server/src/engine/ServerTableEngineSettlement.ts'),
+  'utf8'
+);
 const dealing = readFileSync(join(ROOT, 'server/src/engine/ServerTableEngineDealing.ts'), 'utf8');
 const code = (t: string) => t.replace(/--[^\n]*/g, '');
 
@@ -61,7 +64,10 @@ describe('a horse is never funded over a pending rebuy', () => {
       for (const call of calls) {
         const after = src.slice(call.index!, call.index! + 900);
         const at = after.indexOf("if (funding.status === 'pending') {");
-        expect(at, `${label} call at offset ${call.index} must handle funding.status === 'pending'`).toBeGreaterThan(0);
+        expect(
+          at,
+          `${label} call at offset ${call.index} must handle funding.status === 'pending'`
+        ).toBeGreaterThan(0);
         const block = after.slice(at, after.indexOf('}', at));
         expect(block).toContain('this.requestPendingAddOnSweep();');
         expect(block).not.toContain('releaseBustedSeat');

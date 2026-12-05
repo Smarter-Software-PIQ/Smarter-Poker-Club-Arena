@@ -58,6 +58,13 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_river_people_bluff_bet: 'holdemRiverBluffIsPricedOnPeople',
   holdem_turn_people_bluff_bet: 'holdemTurnBluffIsPricedOnPeople',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
+  omaha_thin_value_priced_bet: 'omahaThinValueBetIsPricedOnContinuingRange',
+  omaha_thin_value_priced_check: 'omahaThinValueBetIsPricedOnContinuingRange',
+  omaha_value_roll_priced_bet: 'omahaValueRollIsPriced',
+  omaha_value_roll_priced_check: 'omahaValueRollIsPriced',
+  omaha_value_roll_priced_raise: 'omahaValueRollIsPriced',
+  omaha_value_roll_priced_call: 'omahaValueRollIsPriced',
+  omaha_value_roll_priced_fold: 'omahaValueRollIsPriced',
   // PLO-OWNER lead-13 worker RECEIPTS 2026-12-03: the seven lane options that shipped ON-capable without a per-hand
   // receipt (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P17). The four whose option-off answer is a random draw (the
   // V38 mix, the bluff rolls) name the action they decided in place of the draw with `before` none.
@@ -70,6 +77,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
+  // read a record through it (before none, like the options that decide in place of a draw)
+  omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -96,6 +106,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemRiverBluffIsPricedOnPeople',
   'holdemTurnBluffIsPricedOnPeople',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
+  'omahaThinValueBetIsPricedOnContinuingRange',
+  'omahaValueRollIsPriced',
   'omahaReraisedFlopFoldIsPriced',
   'omahaTurnBetPriorIsPotTypeSplit',
   'omahaRaiseFoldIsPeopleMeasured',
@@ -104,6 +116,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'omahaRecordReadsItsOwnCell',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
