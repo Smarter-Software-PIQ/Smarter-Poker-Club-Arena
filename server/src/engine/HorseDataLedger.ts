@@ -1777,6 +1777,23 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaThinValueBetIsPricedOnContinuingRange',
+    "PLO-OWNER lead-12 worker VALUE2 2026-12-01 (plo-lead7-01TLQer8/l12-value2/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up, the flop or the turn, nothing to call, where the V7 thin-value roll (thinFreq) and its size roll would be drawn; default off (read === true). No roll: the check and every legal size (0.33, 0.5, 0.75, the pot) are priced; his fold / call / raise share per size band is his own public record (decision HUD) shrunk toward PEOPLE's measured answers to a Horse's heads-up first wager (game x street x board high card x band) and the equilibrium anchor; the Horse's equity is taken against the holdings that continue (the strongest raise, the next call, ranked by showdown strength over runouts); each line's realization is measured on people's hands; a bet is made only on an edge over the check larger than the error of the cells it reads (HorseOmahaThinValueContinuingRange.ts). Never a raise.",
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_bet',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: the priced bet at its best size beat the check by more than the error of the cells it reads (omahaThinValueBetIsPricedOnContinuingRange)',
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_check',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: no size beat the check by more than the error of the cells it reads, the Horse checked (omahaThinValueBetIsPricedOnContinuingRange)',
+    'V94'
+  ),
+  flag(
     'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
     "PLO-OWNER lead-9 lane underbluff 2026-11-27. PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, river with three or more opponents live (four-way and wider), nothing to call and no river wager; default off (read === true). A final check becomes the best-priced bet only when the bet, scored as lost whenever anybody continues, beats the check by more than the error of the opponents' fold rates (each opponent: his own lifetime public multiway river fold record -> people's multiway population -> the multiway equilibrium) AND the Horse's cards raise the share of the field that folds AND the Horse beats under half of the hands each opponent folds. Only a check into a bet (HorseOmahaMultiwayRiverBluff.ts).",
     'V94'
@@ -3432,6 +3449,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentRiverBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people 2026-11-20..26: missed river bluffs the top tournament leak after the flop; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the legal size of highest EV (the cash opening side's targets capped at the effective stack, the shove where the stack makes it the size) only when it prices above the check with its losses weighted by the Horse's bubble factor where a pay jump is live (HorseLogic.postflopWagerPayoutPrice / payJumpBubbleFactor, the Phase 7 IcmModel factor) AND the Horse's cards remove more of his calling part than of his folding part or the Horse's line range outscores his (HorseHoldemTournamentLateIsPriced). A hand with a value size is left to the brain. Where a pay jump is live and the context cannot price it (no trusted stacks, payouts or identity, a satellite, a PKO, a mystery bounty), or on a live pay jump of a field larger than 60 (a compute bound: the ICM read costs 2-5 ms per equity there), it stands down. His fold from his own record shrunk to the equilibrium anchor. Draws no random number. Off: byte-identical.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentFirstBetIsPricedOnPeople',
+    "PLO-OWNER lead-14 worker MTTBET 2026-12-04 (plo-lead7-01TLQer8/l14-mttbet/BUILD.md; NLH tournament audit l14-nlh-mtt/AUDIT.md item 1, PROVEN: tournament first bets are fastRandom rolls while people fold to a Horse's first bet above break-even in two windows). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold, not satellites), one board, heads-up in the pot, flop and turn (v2 2026-12-04: the river stays the v57 coin flip; 16 held-out river answers could not price it), nothing to call, the brain's final answer a check (the option is the last owner of the wager rules node): each legal size of the opening grid is priced, his fold from his own record shrunk to people's measured tournament fold (HorseHoldemTournamentPeopleFoldTables.json, people only) shrunk to equilibrium, the brain's own equity with his folds taking the hands the Horse beats first and his raises none, losses weighted by the bubble factor where a pay jump is live; the best size whose gain over the check clears the error of his fold is bet, else the check stands. Stands down where a live pay jump cannot be priced. No draw. Off: byte-identical.",
     "Hold'em Strategy"
   ),
   flag(
@@ -10351,6 +10373,36 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'TourneyAllInPriced'
   ),
   receipt(
+    'holdem_tourney_first_bet_priced_bet',
+    'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
+    "a heads-up NLH tournament check with nothing to call became the priced first bet of the street: his record -> people's measured tournament fold -> equilibrium, the brain's equity, losses weighted by the bubble factor where a pay jump is live; the gain over the check cleared the error of his fold",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_first_bet_check_stands',
+    'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
+    "the tournament first-bet price ran and no size cleared the check by the error of his fold: the brain's check stands",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_first_bet_payout_unpriced',
+    'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
+    'a pay jump is live and the tournament context cannot price it (a PKO, a mystery bounty, missing stacks, payouts or identity) or its field passes HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX: the tournament first-bet option stood down',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_first_bet_unpriced',
+    'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
+    'the tournament first-bet option had no equity of this decision from the brain or threw: the check stands',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_first_bet_satellite_seen',
+    'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
+    'a satellite: the tournament first-bet option is out of scope there (no person has played one; it cannot be graded); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_tourney_river_bluff_bet',
     'HorseLogic.holdemTournamentBluffPriced (holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced)',
     'a river check heads-up (NLH tournament, not facing a wager) became a priced bluff: blockers or range advantage, EV above the check with losses weighted by the pay-jump bubble factor',
@@ -11876,6 +11928,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+  // the V7 thin-value price names its two answers by prefix
+  omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
   // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
   omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix

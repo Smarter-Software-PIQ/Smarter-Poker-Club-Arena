@@ -5133,6 +5133,10 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
         ['omaha_barrel_plan_roll_is_priced', { omahaBarrelPlanRollIsPriced: true }],
         ['omaha_raised_own_bet_reads_raiser_record', { omahaRaisedOwnBetReadsRaiserRecord: true }],
         [
+          'omaha_thin_value_bet_is_priced_on_continuing_range',
+          { omahaThinValueBetIsPricedOnContinuingRange: true },
+        ],
+        [
           'omaha_river_bluff_is_priced_on_people_folds',
           { omahaRiverBluffIsPricedOnPeopleFolds: true },
         ],
@@ -5695,6 +5699,31 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     variant: 'nlh',
     pairs: 6000,
     a: { holdemTurnBluffIsPricedOnPeople: true },
+    b: {},
+  },
+  // 2026-12-04 lead-14 MTTBET (default OFF): the Hold'em tournament first bet priced on people's measured fold, in the
+  // six-max MTT far from the money (30bb) and on the three-left Sit & Go bubble (bubble factor priced from the stacks);
+  // a switches it on, b is today's brain.
+  {
+    name: 'mtt6_first_bet_is_priced_on_people_30bb',
+    seats: 6,
+    stackBB: 30,
+    context: bigBlindAnteMttContext(6, 30),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed' as const,
+    a: { holdemTournamentFirstBetIsPricedOnPeople: true },
+    b: {},
+  },
+  {
+    name: 'sng3_bubble_first_bet_is_priced_on_people_20bb',
+    seats: 3,
+    stackBB: 20,
+    context: sngBubbleWithStacksContext(3, 20),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed' as const,
+    a: { holdemTournamentFirstBetIsPricedOnPeople: true },
     b: {},
   },
   // 2026-11-26 plo-lead7 tourney-postflop (default OFF): the Hold'em tournament bluff after the flop, each option

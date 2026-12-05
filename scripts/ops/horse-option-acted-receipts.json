@@ -1600,6 +1600,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaThinValueBetIsPricedOnContinuingRange": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_thin_value_priced_"],
+      "unlessOn": []
+    },
     "omahaFourWayPlusRiverBluffIsPricedOnBlockers": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -2952,6 +2959,19 @@
       ],
       "prefixes": [],
       "unlessOn": ["holdemTournamentTurnBluffIsPriced"]
+    },
+    "holdemTournamentFirstBetIsPricedOnPeople": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_first_bet_check_stands",
+        "holdem_tourney_first_bet_payout_unpriced",
+        "holdem_tourney_first_bet_priced_bet",
+        "holdem_tourney_first_bet_satellite_seen",
+        "holdem_tourney_first_bet_unpriced"
+      ],
+      "prefixes": [],
+      "unlessOn": []
     },
     "holdemTournamentTurnBluffIsPriced": {
       "releaseDefault": "off",

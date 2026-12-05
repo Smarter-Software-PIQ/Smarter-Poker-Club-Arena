@@ -213,6 +213,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off own-record long window frame (PLO-OWNER lead-12 lane INFRA 2026-12-01, omahaOwnRecordReadsLongWindow / holdemOwnRecordReadsLongWindow): settings parse, the frame that makes the per-opponent bet records' reads add their long layer, the receipts' read counters and the durable row codec; inert with both options off or no layer loaded; no I/O, no random stream",
     'src/engine/HorseOmahaBluffRollIsPriced.ts':
       'the default-off bluff-roll yield (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced): in PLO4/PLO5 cash with nothing to call, an unpriced bluff roll does not roll and the priced decision (the V38 EV engine on the heads-up flop and turn, the priced river bluff rules on the river) decides',
+    'src/engine/HorseOmahaThinValueContinuingRange.ts':
+      "the default-off V7 thin-value price (PLO-OWNER lead-12 VALUE2 2026-12-01, omahaThinValueBetIsPricedOnContinuingRange): in PLO4/PLO5 cash, heads-up on the flop or the turn with nothing to call, the thin-value roll gives way to the check and every legal size priced on his answer shares (his record -> people -> equilibrium), the Horse's equity against the holdings that continue and people-measured realization; pure",
+    'src/engine/HorseOmahaThinValueContinuingRange.data.ts':
+      "the people-only answer cells and line realization factors (PLO-OWNER lead-12 VALUE2 2026-12-01; people's answers to a Horse's heads-up first wager, public actions, and the deciding Horse's own cards for realization), read only by HorseOmahaThinValueContinuingRange.ts (omahaThinValueBetIsPricedOnContinuingRange, default OFF)",
     'src/engine/HorseOmahaMultiwayRiverBluff.ts':
       "the default-off multiway river opening bluff (PLO-OWNER lead-9 lane underbluff 2026-11-27, omahaMultiwayRiverBluffIsPricedOnBlockers): in PLO4/PLO5 cash on the river with two or more opponents, nothing to call and no river wager, a final check becomes the priced bluff only with the price (each opponent's fold: his record -> people's multiway population -> equilibrium) and a positive blocker effect; pure",
     'src/engine/HorseOmahaMultiwayRiverFoldTables.json':
@@ -303,6 +307,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
     'src/engine/HorseHoldemPeopleTurnFoldTables.json':
       'the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)',
+    'src/engine/HorseHoldemTournamentFirstBet.ts':
+      "the default-off Hold'em tournament first bet priced on people (PLO-OWNER lead-14 MTTBET 2026-12-04, holdemTournamentFirstBetIsPricedOnPeople): his fold from his own record -> people's measured fold to a Horse's first bet in tournaments -> equilibrium, the brain's own equity, the bubble factor where a pay jump is live, the gain over the check and its error; off never runs",
+    'src/engine/HorseHoldemTournamentPeopleFoldTables.json':
+      "people's measured fold and raise to a Horse's heads-up first bet of a street in NLH tournaments by street and size band (scripts/ops/holdem-tournament-people-fold-fit.mjs), read by holdemTournamentFirstBetIsPricedOnPeople",
     'src/engine/HorseHoldemTournamentLateIsPriced.ts':
       "the default-off priced Hold'em tournament bluff after the flop (plo-lead7 tourney-postflop 2026-11-26, holdemTournamentRiverBluffIsPriced and holdemTournamentTurnBluffIsPriced): NLH tournaments heads-up in the pot, not facing a wager, a check becomes a blocker / range-advantage bluff only when it prices above the check with its losses weighted by the pay-jump bubble factor; a pay jump the context cannot price stands it down; off never runs",
     'src/engine/HorseHoldemValueAndCallsArePriced.ts':
