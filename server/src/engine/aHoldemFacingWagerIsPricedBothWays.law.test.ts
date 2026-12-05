@@ -218,12 +218,14 @@ describe('the turn equity by region is exact', () => {
 
 describe('the record: a turn bet after a flop wager and a raise, public only', () => {
   const card = (r: string, s: string) => ({ rank: r, suit: s });
+  // A distinct key per hand from a counter: an unseeded random key breaks the server test determinism law.
+  let handSeq = 0;
   const hand = (
     acts: Array<[string, string, string, number, number?]>,
     shown: Record<string, unknown[]>,
     mucked: string[] = []
   ) => ({
-    handKey: `k${Math.random()}`,
+    handKey: `k${++handSeq}`,
     variant: 'nlh',
     mode: 'cash' as const,
     board: [
