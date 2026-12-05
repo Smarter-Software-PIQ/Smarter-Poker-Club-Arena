@@ -1377,6 +1377,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaBombPotFacingBetIsPriced',
+    "PLO-OWNER lead-14 worker BOMBPOT 2026-12-03 (plo-lead7-01TLQer8/l14-bombpot/BUILD.md, BARS.md). PLO5 cash, high only, a bomb pot dealt on exactly two boards; default off (read === true); PLO4, PLO6, single-board bomb pots, tournaments, hold'em and every non-bomb-pot hand untouched. Facing a wager on the flop, turn or river, the decision every facing-bet rule arrived at is priced against the contenders: the bettor and the players who matched him, plus each player still to act at people's measured bomb-pot continue rate (Nov 19-26) with the pot growing by his call; the engine's correlated two-board equity with its own postflop bands (whole dealt range narrowed by the action, no preflop filter), the bettor's hand drawn from the top of his band by people's measured bomb-pot betting per street and size (v2 2026-12-04, Nov 19-26: flop 23/61, 21/61 at >= 0.67 pot; turn 15/43, 13/43; river 9/24, 8/24; raises 4/90); one read per node, cached. Fold <-> call only beyond the sample's error; a raise (the pot raise) only when the call is profitable and the equity against the contenders with the bettor in his raising range is above one half by more than its error; the V36 freeroll raise roll and the V86 hash raise stand aside in scope. HorseOmahaBombPotFacingBetPriced.ts",
+    'V94'
+  ),
+  flag(
     'omahaReraisedFlopFoldIsRealisedPrice',
     "PLO-OWNER lead-13 worker FLOP3B 2026-12-03 (plo-lead7-01TLQer8/l13-flop3b/BUILD.md). PLO4/PLO5 cash (table and Lightning); default off (read === true); PLO6, tournaments and hold'em untouched. On the flop in a re-raised pot facing a wager, a fold every rule arrived at (omahaReraisedFlopFoldIsPriced included) becomes a call only where the hand's class (made type x draw x board texture x stack-to-pot band after the call, from its own cards and the public board) realised above 0 by more than its SE when the Horses called a person's re-raised flop wager: a table fitted on realised chips (people-present hands, Nov 18-26 2026), empirical-Bayes shrunk to the fold paths' level. PLO5 table only (PLO4 too few). Fold -> call only, never a raise, deterministic. HorseOmahaReraisedFlopRealisedPrice.ts",
     'V94'
@@ -6734,6 +6739,24 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_bomb_pot_priced_call',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says call: the Horse calls (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_bomb_pot_priced_fold',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says fold (the call loses beyond its error): the Horse folds (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_bomb_pot_priced_raise',
+    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
+    'the price of a PLO5 two-board bomb-pot wager says raise (call profitable, equity against the contenders above one half beyond its error): the Horse makes the pot raise (omahaBombPotFacingBetIsPriced)',
+    'V94'
+  ),
+  receipt(
     'omaha_reraised_flop_realised_call',
     'HorseLogic omahaReraisedFlopRealisedAfterRules (HorseOmahaReraisedFlopRealisedPrice)',
     'a re-raised-pot flop fold met a class whose realised call value is above 0 by more than its SE: the Horse called (omahaReraisedFlopFoldIsRealisedPrice)',
@@ -11875,6 +11898,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
+  // the bomb-pot facing-bet price names its own receipts in their descriptions; declared by prefix
+  omahaBombPotFacingBetIsPriced: { prefixes: ['omaha_bomb_pot_priced_'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsRealisedPrice: { prefixes: ['omaha_reraised_flop_realised'] },
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix

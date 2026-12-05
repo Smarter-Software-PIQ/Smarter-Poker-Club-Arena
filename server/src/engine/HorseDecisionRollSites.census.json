@@ -501,9 +501,41 @@
     },
     {
       "file": "engine/HorseEval.ts",
+      "fn": "omahaBandDrawer",
+      "kind": "draw",
+      "text": "const idBase = (lo + Math.floor(fastRandom() * span)) * res.holeCount;",
+      "cls": "B",
+      "why": "draws an opponent's hole cards from his postflop band for the two-board equity read (same distribution as placeOmahaBandCombo; omahaBombPotFacingBetIsPriced v2 bettor pool): an estimate input, never an action"
+    },
+    {
+      "file": "engine/HorseEval.ts",
+      "fn": "simulateCorrelatedMultiBoardEquity > redeal",
+      "kind": "draw",
+      "text": "const j = at + c + Math.floor(fastRandom() * (nLive - at - c));",
+      "cls": "B",
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs (redeal of a band-placed opponent's cards inside the correlated two-board read)"
+    },
+    {
+      "file": "engine/HorseEval.ts",
+      "fn": "simulateCorrelatedMultiBoardEquity > passes",
+      "kind": "draw",
+      "text": "sc > cut || (sc === cut && fastRandom() < pAt);",
+      "cls": "B",
+      "why": "range membership of a hand tied at the cut of the bettor's measured betting share inside the correlated two-board read (omahaBombPotFacingBetIsPriced v2): a sampling weight of the estimate, never an action"
+    },
+    {
+      "file": "engine/HorseEval.ts",
       "fn": "simulateCorrelatedMultiBoardEquity",
       "kind": "draw",
-      "text": "const j = i + Math.floor(fastRandom() * (n - i));",
+      "text": "const pi = Math.floor(fastRandom() * pool.length);",
+      "cls": "B",
+      "why": "picks the bettor's hand from his pool once per deal inside the correlated two-board read (omahaBombPotFacingBetIsPriced v2): an estimate input, never an action"
+    },
+    {
+      "file": "engine/HorseEval.ts",
+      "fn": "simulateCorrelatedMultiBoardEquity",
+      "kind": "draw",
+      "text": "const j = i + Math.floor(fastRandom() * (nLive - i));",
       "cls": "B",
       "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
     },
