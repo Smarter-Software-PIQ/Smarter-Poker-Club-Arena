@@ -127,7 +127,7 @@ function withHudOnly<T>(n: FixNode, fn: () => T): T {
     clearDecisionHud();
   }
 }
-function withRecord<T>(n: FixNode, rec: Rec, fn: () => T, opps = 1000): T {
+function withRecord<T>(n: FixNode, rec: Rec, fn: () => T, opps = 1000, allGames = false): T {
   const uid = bettorOf(n);
   installHud(n, rec, opps);
   const ctx = {
@@ -141,7 +141,12 @@ function withRecord<T>(n: FixNode, rec: Rec, fn: () => T, opps = 1000): T {
     ctx,
     constants: OPPONENT_RECORD_CONSTANTS.version,
     opponents: { [uid]: opponentRecordRead({}, ctx, OPPONENT_RECORD_CONSTANTS) },
-    wag: { [uid]: { [n.game]: cellsOf(rec, opps) } },
+    // worst case for the cost: his cells in every game (the read walks every game's evidence)
+    wag: {
+      [uid]: allGames
+        ? { plo4: cellsOf(rec, opps), plo5: cellsOf(rec, opps), nlh: cellsOf(rec, opps) }
+        : { [n.game]: cellsOf(rec, opps) },
+    },
   });
   try {
     return fn();
@@ -392,9 +397,19 @@ describe('cost: an applicable decision on costs below 3x the same decision off',
     const sts = nodes.map(stateOf);
     const run = (o: Record<string, unknown>) => () => {
       for (let i = 0; i < nodes.length; i++)
-        withRecord(nodes[i]!, i % 2 ? 'high' : 'low', () => replayAt(sts[i]!, prof, [1], o), 30);
+        withRecord(
+          nodes[i]!,
+          i % 2 ? 'high' : 'low',
+          () => replayAt(sts[i]!, prof, [1], o),
+          30,
+          true
+        );
     };
-    const c = measureRelativeCost(run({ ...PROD, [OPTION]: true }), run(PROD));
+    const c = measureRelativeCost(run({ ...PROD, [OPTION]: true }), run(PROD), {
+      warmupRounds: 3,
+      rounds: 15,
+    });
+    console.info(`owf cost ratio (worst case: his cells in every game) ${c.ratio.toFixed(3)}`);
     expect(c.ratio).toBeLessThan(COST_LIMIT);
   });
 });
