@@ -81,16 +81,27 @@
 -- periodic-work: retention only (archive then delete), via a GitHub workflow;
 -- no pg_cron job is added.
 --
--- @live-proof: to_regclass('smarter_private.horse_cold_archive_manifest') IS NOT NULL AND to_regprocedure('smarter_private.horse_journal_cold_page(integer)') IS NOT NULL AND to_regprocedure('smarter_private.horse_journal_cold_commit(text,text,text,text,text,integer,text,bigint,text,bigint,text)') IS NOT NULL AND EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'horse-cold-archive' AND NOT public)
+-- @live-proof: to_regclass('smarter_private.horse_cold_archive_manifest') IS NOT NULL AND to_regprocedure('smarter_private.horse_journal_cold_page(integer)') IS NOT NULL AND to_regprocedure('smarter_private.horse_journal_cold_commit(text,text,text,text,text,integer,text,bigint,text,bigint,text)') IS NOT NULL
 
 BEGIN;
 
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
 
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES ('horse-cold-archive', 'horse-cold-archive', false, 52428800, ARRAY['application/gzip'])
-ON CONFLICT (id) DO NOTHING;
+-- storage.buckets exists in production; a schema-only rehearsal copy has no
+-- storage schema, so the bucket is created only where Storage exists.
+DO $bucket$
+BEGIN
+  IF to_regclass('storage.buckets') IS NOT NULL THEN
+    INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    VALUES ('horse-cold-archive', 'horse-cold-archive', false, 52428800, ARRAY['application/gzip'])
+    ON CONFLICT (id) DO NOTHING;
+    IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'horse-cold-archive' AND NOT public) THEN
+      RAISE EXCEPTION 'HORSE_COLD_ARCHIVE_BUCKET';
+    END IF;
+  END IF;
+END
+$bucket$;
 
 CREATE TABLE IF NOT EXISTS smarter_private.horse_cold_archive_manifest (
   object_path          text        PRIMARY KEY
@@ -302,9 +313,6 @@ COMMENT ON FUNCTION smarter_private.horse_journal_cold_commit(text, text, text, 
 
 DO $verify$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'horse-cold-archive' AND NOT public) THEN
-    RAISE EXCEPTION 'HORSE_COLD_ARCHIVE_BUCKET';
-  END IF;
   IF EXISTS (
     SELECT 1 FROM pg_proc p
      WHERE p.oid IN ('smarter_private.horse_journal_cold_page(integer)'::regprocedure,
