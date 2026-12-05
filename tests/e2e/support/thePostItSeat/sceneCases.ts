@@ -92,7 +92,11 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
   });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  await page.addInitScript((s) => {
+  await page.bringToFront();
+  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
+  // The bundle is injected below. Seed this document once, so subsequent
+  // mounts cannot replay an earlier scene's configuration or observer.
+  await page.evaluate((s) => {
     (window as unknown as { __SEAT_SCENE: unknown }).__SEAT_SCENE = s;
     // Every toast ever shown: they leave the DOM after four seconds.
     (window as unknown as { __toasts: string[] }).__toasts = [];
@@ -109,7 +113,6 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
               );
     }).observe(document, { childList: true, subtree: true });
   }, scene);
-  await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.addScriptTag({ content: bundle.js });
   await page.locator('.seat').first().waitFor();
   await page.evaluate(async () => {
@@ -123,79 +126,56 @@ async function mount(page: Page, scene: Partial<SeatScene>, vp: { width: number;
 }
 
 /**
- * Wait until the scene has stopped moving: every finite animation (a deal, a
- * wager's entrance, a fold) has finished, and the table's layout pass has
- * placed every wager, post-it and card where it will stay for two frames in a
- * row. A fixed sleep was enough in Chromium and not in WebKit, which measured
- * wagers and cards mid-entrance (2026-12-03). Bounded: a scene that never
- * settles fails with that sentence instead of measuring a moving frame.
+ * Qualify the resting geometry. As in the table's top-rail and portrait
+ * geometry proofs, complete finite entrances at their actual end keyframes,
+ * then sample the whole measured layout independently of repaint frequency.
  */
-export async function settle(page: Page, budgetMs = 8000) {
-  const settled: true | string = await page.evaluate(async (budget) => {
-    // A frame, or 50 ms where a background page throttles its frames.
-    const frame = () =>
-      Promise.race([
-        new Promise((r) => requestAnimationFrame(() => r(undefined))),
-        new Promise((r) => setTimeout(r, 50)),
-      ]);
-    const MEASURED =
-      '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
-    const blockers = new Set<string>();
-    const describe = (a: Animation) => {
-      const t = a.effect?.getComputedTiming();
-      const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
-      return `${(a as CSSAnimation).animationName ?? a.constructor.name} on ${
-        el?.className ?? '?'
-      } (${t?.duration}ms x ${t?.iterations})`;
-    };
-    /* Only an entrance that moves what is measured holds the measurement: a
-       finite animation of at most three seconds on a wager, post-it, card or
-       plate (or inside one). A clock or a glow elsewhere on the table does
-       not, and in WebKit some never report themselves finished. */
-    const finite = () =>
-      document.getAnimations().filter((a) => {
-        const timing = a.effect?.getComputedTiming();
-        const target = (a.effect as KeyframeEffect | null)?.target;
-        if (!(target instanceof Element) || !target.closest(MEASURED)) return false;
-        const duration = Number(timing?.duration) || 0;
-        return (
-          a.playState === 'running' &&
-          !!timing &&
-          timing.iterations !== Infinity &&
-          !!timing.iterations &&
-          duration <= 3000
-        );
-      });
-    const snapshot = () =>
-      Array.from(document.querySelectorAll(MEASURED), (el) => {
-        const r = el.getBoundingClientRect();
-        return `${r.left.toFixed(1)},${r.top.toFixed(1)},${r.width.toFixed(1)},${r.height.toFixed(1)},${getComputedStyle(el).opacity}`;
-      }).join('|');
-    const deadline = performance.now() + budget;
-    let last = '';
-    let quiet = 0;
-    while (performance.now() < deadline) {
-      const running = finite();
-      for (const a of running) blockers.add(describe(a));
-      if (running.length) await new Promise((r) => setTimeout(r, 50));
-      await frame();
-      await frame();
-      const now = snapshot();
-      quiet = now === last && !finite().length ? quiet + 1 : 0;
-      last = now;
-      if (quiet >= 2) return true;
-    }
-    const moving = [...finite().map(describe), ...[...blockers].map((b) => `seen: ${b}`)];
-    const prev = last.split('|');
-    const cur = snapshot().split('|');
-    const els = Array.from(document.querySelectorAll(MEASURED));
-    const shifted = cur
-      .map((v, i) => (v !== prev[i] ? `${els[i]?.className}: ${prev[i]} -> ${v}` : ''))
-      .filter(Boolean)
-      .slice(0, 6);
-    return JSON.stringify({ moving: moving.slice(0, 6), shifted });
-  }, budgetMs);
-  expect(settled, `the scene stopped moving within ${budgetMs} ms`).toBe(true);
+export async function settle(page: Page) {
+  const measured =
+    '.seat__bet-chips, .seat__wager-group, .seat__note-marker, .seat__card, .seat__info';
+  let previous = '';
+  let stable = 0;
+  await expect
+    .poll(
+      async () => {
+        const result = await page.evaluate(async (selector) => {
+          const entrances = document.getAnimations().filter((animation) => {
+            const effect = animation.effect as KeyframeEffect | null;
+            const timing = effect?.getComputedTiming();
+            return (
+              effect?.target instanceof Element &&
+              effect.target.closest(selector) &&
+              animation.playState === 'running' &&
+              timing &&
+              Number.isFinite(timing.endTime) &&
+              Number(timing.duration) <= 3000
+            );
+          });
+          // Completing a real entrance fires its finish events and lets the
+          // production layout run. Infinite clocks and glows keep running.
+          for (const animation of entrances) animation.finish();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          const geometry = Array.from(document.querySelectorAll(selector), (element) => {
+            const box = element.getBoundingClientRect();
+            return (
+              [box.left, box.top, box.width, box.height].map((n) => n.toFixed(1)).join(',') +
+              ',' +
+              getComputedStyle(element).opacity
+            );
+          }).join('|');
+          return { geometry, finished: entrances.length === 0 };
+        }, measured);
+        stable = result.finished && result.geometry === previous ? stable + 1 : 0;
+        previous = result.geometry;
+        return stable;
+      },
+      {
+        message: 'The table reached its final card, plate, wager and note geometry',
+        timeout: 10000,
+        intervals: [100],
+      }
+    )
+    .toBeGreaterThanOrEqual(2);
 }
 
 const rerender = (page: Page) =>
@@ -402,6 +382,41 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
      already clear, must rest exactly where the geometry put it.
      (A phone held sideways is not seated here: at 844 by 390 the hero's own
      seat is drawn over chair 2, post-it and all, with or without a wager.) */
+  test('adding a note mid-hand clears its hit target in the same DOM update', async ({ page }) => {
+    await mount(
+      page,
+      { seats: 9, action: 'facing', notes: {}, aggressorAllIn: true, aggressor: 2 },
+      { width: 1024, height: 768 }
+    );
+    const covered = await page.evaluate(
+      (notes) =>
+        new Promise<number>((resolve) => {
+          const chair = document.querySelector('[data-seat-num="3"]')!;
+          const observer = new MutationObserver(() => {
+            const marker = chair.querySelector('.seat__note-marker');
+            if (!marker) return;
+            observer.disconnect();
+            const box = marker.getBoundingClientRect();
+            let blocked = 0;
+            for (let x = 1; x <= 5; x++)
+              for (let y = 1; y <= 5; y++) {
+                const hit = document.elementFromPoint(
+                  box.left + (box.width * x) / 6,
+                  box.top + (box.height * y) / 6
+                );
+                if (!hit || !marker.contains(hit)) blocked++;
+              }
+            resolve(blocked);
+          });
+          observer.observe(chair, { childList: true, subtree: true });
+          (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+          document.dispatchEvent(new CustomEvent('seat-scene:render'));
+        }),
+      NOTES
+    );
+    expect(covered).toBe(0);
+  });
+
   for (const vp of [
     { label: 'small desktop', width: 1024, height: 768 },
     DESKTOP,
@@ -436,7 +451,23 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
                   );
                   if (!hit || !marker.contains(hit)) {
                     covered++;
-                    under.add(hit ? String(hit.className).split(' ')[0] : 'offscreen');
+                    const r = hit?.getBoundingClientRect();
+                    under.add(
+                      hit && r
+                        ? [
+                            String(hit.className),
+                            hit.closest('[data-seat-num]')?.getAttribute('data-seat-num'),
+                            ...[
+                              r.x,
+                              r.y,
+                              r.width,
+                              r.height,
+                              g.left + (g.width * p) / 6,
+                              g.top + (g.height * q) / 6,
+                            ].map(Math.round),
+                          ].join('/')
+                        : 'offscreen'
+                    );
                   }
                 }
             }
@@ -484,12 +515,15 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
           expect(plain.allIn && plain.puck, `${who}: the scene put the chair all in`).toBe(true);
           expect(plain.slid, `${who}: a wager moved on a seat with no post-it`).toBe(false);
 
-          await page.unrouteAll({ behavior: 'ignoreErrors' });
-          await mount(
-            page,
-            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
-            vp
-          );
+          // Measure the effect of adding notes to this same table. A new
+          // document starts a separate layout and cannot establish whether
+          // an existing wager moved when the notes appeared.
+          await page.evaluate((notes) => {
+            (window as unknown as { __SEAT_SCENE: SeatScene }).__SEAT_SCENE.notes = notes;
+            document.dispatchEvent(new CustomEvent('seat-scene:render'));
+          }, NOTES);
+          await page.locator(`[data-seat-num="${chair}"] .seat__note-marker`).waitFor();
+          await settle(page);
           const noted = await measure(chair);
           expect(
             noted.covered,
@@ -527,6 +561,27 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
               `${who}: the moved wager rests on another box`
             ).toBeLessThanOrEqual(plain.others);
           }
+          // A table opened with notes already present must also keep the
+          // marker clear, including WebKit's first layout.
+          await page.unrouteAll({ behavior: 'ignoreErrors' });
+          await mount(
+            page,
+            { seats, action: 'facing', notes: NOTES, aggressorAllIn: true, aggressor },
+            vp
+          );
+          const opened = await measure(chair);
+          expect(opened.allIn && opened.puck, who).toBe(true);
+          expect(opened.box.slice(2), `${who}: the first layout changed the wager size`).toEqual(
+            plain.box.slice(2)
+          );
+          expect(
+            opened.others,
+            `${who}: the first layout put a wager on another box`
+          ).toBeLessThanOrEqual(plain.others);
+          expect(
+            opened.covered,
+            `${who}: the first layout covered the note (${opened.under})`
+          ).toBe(0);
         }
         // The full-ring desktop is where the old layout failed (chairs 3 and 8).
         if (seats === 9 && vp.width >= 1024)
@@ -536,6 +591,7 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
   for (const vp of [...PHONES, DESKTOP])
     test(`${vp.label}: the note preview opens on the post-it, stays where it is put, and never covers the action bar`, async ({
       page,
+      browserName,
     }) => {
       test.setTimeout(60_000);
       const errors = await mount(
@@ -654,8 +710,10 @@ export function registerSeatNoteSceneCases(_test: typeof test, _expect: typeof e
       // The keyboard: Tab reaches the post-it, the ring shows, Enter opens,
       // Escape closes and gives the focus back, Space opens again.
       let reached = false;
+      // macOS WebKit uses Option+Tab to include buttons in keyboard navigation.
+      const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
       for (let i = 0; i < 40 && !reached; i++) {
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(tab);
         reached = await page.evaluate(
           () => document.activeElement?.classList.contains('seat__note-open') ?? false
         );
