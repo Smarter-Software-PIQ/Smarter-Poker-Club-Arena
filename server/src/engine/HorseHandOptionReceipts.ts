@@ -73,6 +73,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
+  horse_estimates_seeded_decided: 'horseEstimatesAreSeededPerNode',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -109,6 +111,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'horseEstimatesAreSeededPerNode',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
