@@ -1,7 +1,7 @@
 # A pool-certified Lightning hand ages out with the horse retention (2026-12-05)
 
 Supabase cost reduction, round 2. Migration
-`20261205145751_a_pool_certified_lightning_hand_ages_out_with_the_horse_retention.sql`.
+`20261205145751_a_pool_certified_lightning_hand_ages_out.sql`.
 
 ## What was wrong, read from rows
 

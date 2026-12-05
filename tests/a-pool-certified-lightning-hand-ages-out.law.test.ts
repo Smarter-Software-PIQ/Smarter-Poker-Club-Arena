@@ -31,7 +31,7 @@ const ROOT = join(__dirname, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 
 const MIGRATION = read(
-  'supabase/migrations/20261205145751_a_pool_certified_lightning_hand_ages_out_with_the_horse_retention.sql'
+  'supabase/migrations/20261205145751_a_pool_certified_lightning_hand_ages_out.sql'
 );
 const CODE = MIGRATION.split('\n')
   .filter((l) => !l.trimStart().startsWith('--'))

@@ -1,4 +1,4 @@
--- 20261205145751_a_pool_certified_lightning_hand_ages_out_with_the_horse_retention.sql
+-- 20261205145751_a_pool_certified_lightning_hand_ages_out.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.

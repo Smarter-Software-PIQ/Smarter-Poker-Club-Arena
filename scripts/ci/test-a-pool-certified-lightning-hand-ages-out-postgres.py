@@ -41,7 +41,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FIX = ROOT / 'scripts/ci/fixtures/lightning-horse-retention'
-MIGRATION = ROOT / 'supabase/migrations/20261205145751_a_pool_certified_lightning_hand_ages_out_with_the_horse_retention.sql'
+MIGRATION = ROOT / 'supabase/migrations/20261205145751_a_pool_certified_lightning_hand_ages_out.sql'
 EXPECTED = {
     'horse_cash_retention_accounting_ready': '508d86122924b351e8b04a588f8bc894',
     'fn_union_pnl_cash_outcome_link': '627c6a7dd232bb8030d5400adf8346f2',
