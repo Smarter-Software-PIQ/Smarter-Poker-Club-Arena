@@ -537,6 +537,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaBombPotFacingBetIsPriced: priced(
     "in a PLO5 cash bomb pot on two boards facing a wager, the decision the rules arrived at is priced against the contenders: the bettor and the callers, each player still to act at people's measured bomb-pot continue rate with the pot growing by his call, the engine's correlated two-board equity with its postflop bands, the bettor drawn from the top of his band by people's measured bomb-pot betting (street, size, raise) (no preflop filter); fold <-> call only beyond the sample's error; a raise only when the equity against the contenders with the bettor in his raising range is above one half by more than its error, never the V36 freeroll or V86 hash roll (default OFF; PLO-OWNER lead-14 2026-12-03, v2 2026-12-04)"
   ),
+  omahaReraisedFlopFoldIsRealisedPrice: priced(
+    "on the flop in a re-raised pot facing a wager, a fold every rule arrived at becomes a call only where the hand's class (made type x draw x board texture x stack-to-pot band) realised above 0 by more than its SE in the Horses' own calls of people's re-raised flop wagers (a table fitted on realised chips, empirical-Bayes shrunk to the fold paths' level); never a raise"
+  ),
   omahaReraisedFlopFoldIsPriced: priced(
     "on the flop in a re-raised pot facing a wager, heads-up or multiway, a fold any call rule arrived at is priced by the flop facing-bet verdict (the hand's share on sampled runouts against the bettor's range, the field on the same runouts, the measured realization, the two-street tree heads-up facing his first bet) against the bettor's non-value share from his own record, then PEOPLE-ONLY measured re-raised flop wagers of this size and field, then the balanced share; it only turns a fold into a call and never adds a raise (default OFF; PLO-OWNER lead-12 2026-12-01)"
   ),

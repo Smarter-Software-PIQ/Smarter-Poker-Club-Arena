@@ -177,6 +177,9 @@ const RECEIPT_ONLY_FILES = [
   'engine/HorseOmahaReraisedFlopFoldPriced.ts',
   // PLO-OWNER lead-14 BOMBPOT 2026-12-03 (default off): the bomb-pot facing-bet price fires its receipts where it answers.
   'engine/HorseOmahaBombPotFacingBetPriced.ts',
+  // PLO-OWNER lead-13 FLOP3B 2026-12-03 (default off): the re-raised flop realised price fires its call and fold
+  // receipts where it answers (HorseLogic only hands it the fold).
+  'engine/HorseOmahaReraisedFlopRealisedPrice.ts',
 ];
 const RECEIPT_SOURCE = BRAIN_SOURCE + '\n' + RECEIPT_ONLY_FILES.map(read).join('\n');
 

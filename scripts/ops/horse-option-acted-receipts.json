@@ -1276,6 +1276,13 @@
       "prefixes": ["omaha_bomb_pot_priced_"],
       "unlessOn": []
     },
+    "omahaReraisedFlopFoldIsRealisedPrice": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_reraised_flop_realised"],
+      "unlessOn": []
+    },
     "omahaReraisedFlopFoldIsPriced": {
       "releaseDefault": "off",
       "source": "declared",

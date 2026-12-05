@@ -154,6 +154,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaReraisedFlopFoldIsPriced',
   // PLO-OWNER lead-14 worker BOMBPOT 2026-12-03: PLO5 two-board bomb pots (cash), default OFF
   'omahaBombPotFacingBetIsPriced',
+  // PLO-OWNER lead-13 worker FLOP3B 2026-12-03: PLO4/PLO5 cash, default OFF (PLO5 table only)
+  'omahaReraisedFlopFoldIsRealisedPrice',
   // lead-8 lane OFB 2026-11-27: PLO4/PLO5 cash, default OFF
   'omahaTurnFacingBetPriorIsLineSplit',
   // lead-9 lanes MWR + RV + RV2 2026-11-27: PLO4/PLO5 cash, default OFF

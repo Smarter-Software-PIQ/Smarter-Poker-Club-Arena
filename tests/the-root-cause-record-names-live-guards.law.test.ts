@@ -51,6 +51,8 @@ const COVERED = [
   'omahaReraisedFlopFoldIsPriced',
   // 2026-12-03 lead-14 BOMBPOT
   'omahaBombPotFacingBetIsPriced',
+  // 2026-12-03 lead-13 FLOP3B
+  'omahaReraisedFlopFoldIsRealisedPrice',
   'omahaRaiseFoldIsPeopleMeasured',
   'omahaFlopTurnBluffIsLinePriced',
   'omahaBarrelPlanRollIsPriced',

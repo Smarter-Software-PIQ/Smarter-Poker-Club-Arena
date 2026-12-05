@@ -118,6 +118,17 @@ const BOMB_POT_CONTENDERS: OmahaPricedBasis = {
     'the call against the pot grown by the expected further calls, after the projected rake; a change only beyond the sample error',
 };
 /** the card-impact model (HorseOmahaCardImpact.ts, HorseOmahaPricedSites.ts) */
+/** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
+const REALISED_CALL: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "the bettors' re-raised flop wagers as they were really made by people (the realised chips of calls against them carry their range; people's shown wagers reported beside it)",
+  equity:
+    "the hand's class: made type x draw x board texture x stack-to-pot band, from its own cards and the board",
+  realization:
+    "the chips the Horses' own calls of a person's re-raised flop wager in that class realised from the call on, empirical-Bayes shrunk to the fold paths' level",
+  price: 'the realised value in pots against 0 (the fold), called only above 0 by more than its SE',
+};
 const CARD_IMPACT: OmahaPricedBasis = {
   kind: 'priced',
   range: 'his range after the new card (the range the card left, card-impact model)',
@@ -311,6 +322,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
   omahaBombPotFacingBetIsPriced: BOMB_POT_CONTENDERS,
+  omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
   omahaTurnFacingBetPriorIsLineSplit: FACING_BET_EV,
   omahaMultiwayRiverBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetFieldIsJoint: {
@@ -1130,6 +1142,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
   omaha_flop_people_priced_equity_call: FACING_BET_EV,
+  omaha_reraised_flop_realised_call: REALISED_CALL,
+  omaha_reraised_flop_realised_fold: REALISED_CALL,
   omaha_reraised_flop_fold_priced_call: FACING_BET_EV,
   omaha_bomb_pot_priced_call: BOMB_POT_CONTENDERS,
   omaha_bomb_pot_priced_fold: BOMB_POT_CONTENDERS,

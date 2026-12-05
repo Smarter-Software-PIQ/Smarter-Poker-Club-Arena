@@ -88,6 +88,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the bomb-pot facing-bet price (2026-12-03; v2 2026-12-04): ONE joint two-board equity read per node (cached), only on a PLO5 two-board
   // bomb-pot decision facing a wager
   omahaBombPotFacingBetIsPriced: 'engine/anOmahaBombPotFacingBetPriceIsFast.law.test.ts',
+  // the re-raised flop fold at its realised price (2026-12-03): one class key and one table lookup, only on a
+  // re-raised-pot flop fold
+  omahaReraisedFlopFoldIsRealisedPrice: 'engine/anOmahaReraisedFlopRealisedPriceIsFast.law.test.ts',
   // the turn range protection (2026-11-29, lane l11-river): one card-impact turn read with two amounts' worth of
   // closed-form river terms, only where the final turn answer is a heads-up single-raised bet with nothing to call
   omahaStrongHandCheckIsPriced: 'engine/anOmahaStrongHandCheckRangeIsFast.law.test.ts',
