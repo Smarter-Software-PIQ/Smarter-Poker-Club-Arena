@@ -66,6 +66,7 @@ const COVERED = [
   // 2026-12-05 lead-15: the one opponent record (#12717); its section heading names it, and the opponent* names
   // above now read it
   'opponentRecordIsOnePerPlayer',
+  'omahaValueRollIsPriced',
   // 2026-12-04 lead-14 MTTBET (P24)
   'holdemTournamentFirstBetIsPricedOnPeople',
 ];
