@@ -52,7 +52,7 @@ import { readCashierOnlineState } from '../services/CashierResilience';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { useToast } from '../components/common/Toast';
-import DiamondsToChipsButton from '../components/games/DiamondsToChipsButton';
+import WalletDiamondSpins from '../components/wallet/WalletDiamondSpins';
 import { addChipsMessagePath, readUplineAgentId } from '../services/AddChipsRequest';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { TransactionHistory } from '../components/wallet/TransactionHistory';
@@ -1374,12 +1374,7 @@ function PlayerWalletAccount({
           shows only when this club's host has a game open and the player holds
           enough diamonds to get in. */}
         {currentClubId ? (
-          <DiamondsToChipsButton
-            clubId={currentClubId}
-            size="large"
-            className="wallet-diamond-games"
-            onGo={(to) => navigate(to)}
-          />
+          <WalletDiamondSpins clubId={currentClubId} onGo={(to) => navigate(to)} />
         ) : null}
 
         {/* ═══════════ TABS ═══════════ */}

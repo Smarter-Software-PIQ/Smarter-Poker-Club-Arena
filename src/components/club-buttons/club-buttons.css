@@ -82,8 +82,7 @@
    nothing else. */
 .diamonds-to-chips,
 .lobby-diamond-games,
-.promotions-diamond-games,
-.wallet-diamond-games {
+.promotions-diamond-games {
   display: block;
   width: 100%;
 }
@@ -94,11 +93,6 @@
 
 .lobby-diamond-games {
   margin: 0.75rem 0;
-}
-
-.wallet-diamond-games {
-  margin: 0.75rem auto;
-  max-width: 520px;
 }
 
 /* The promotions page carries the door too: the games ARE a promotion the club

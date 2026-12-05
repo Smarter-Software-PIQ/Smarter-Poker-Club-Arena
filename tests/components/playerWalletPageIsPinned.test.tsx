@@ -144,7 +144,7 @@ vi.mock('@/lib/supabase', () => ({
     },
   },
 }));
-vi.mock('@/components/games/DiamondsToChipsButton', () => ({
+vi.mock('@/components/wallet/WalletDiamondSpins', () => ({
   default: () => <span data-stand-in="diamonds-to-chips" />,
 }));
 vi.mock('@/components/wallet/PromoPlayThroughProgress', () => ({
