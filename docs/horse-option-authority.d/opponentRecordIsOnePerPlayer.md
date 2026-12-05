@@ -32,6 +32,7 @@
 
 ## Replay
 
+- Replay: NOT RUN (the audited-decision scorer was not run for this option; its decision bars were graded on the lane's held-out memory-ON replay below, and the option is Evidence NOT MET in every game)
 - Held-out memory-ON replay, Nov 20 - Dec 4 2026, every Horse node with a person at his table index 1-10 (15,102 nodes, 30 node-mixed seeds 101-130, both arms with the as-of memory, bet-read learner and lifetime HUD packet; the record arm adds the record field). Changed nodes: PLO4 681, PLO5 1,816, NLH 286. Every changed node with the persons' evidence n and (mean, sd): `plo-lead7-01TLQer8/l14-seatjoin/rep/CHANGED-NODES.tsv`.
 
 ## What the grade found (next build, not done here)
