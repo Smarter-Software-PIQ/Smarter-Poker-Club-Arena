@@ -866,7 +866,7 @@ describe('ReplayOpponentMemory: publicMemoryDomain propagates through stateAt an
     const prof = replayProfiles('cash').find((p) => p.live)!;
     const { hand: lHand, node: lNode } = turnCheckRaiseHand(lightningDomain);
     const lState = withSeatIds(stateAt(lHand, lNode), lHand);
-    // Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P21): this regression test was written against
+    // Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P25): this regression test was written against
     // seeds 1/7/42 reaching the strategy stream raw. It pins a code path; it is not a measurement.
     const PINNED = pinnedRawSeeds([1, 7, 42]);
     const emptyReplay = replayAtWithMemory(classicMem, lState, prof, PINNED, {

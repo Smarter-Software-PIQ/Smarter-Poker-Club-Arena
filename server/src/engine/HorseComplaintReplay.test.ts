@@ -165,7 +165,7 @@ describe('complaint replay library', () => {
 
   it('the forbidden path is checked per profile, and a path the hand never took is refused', () => {
     expect(recordedPathMatches(FX)).toBe(true);
-    // Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P21): this regression test was written against
+    // Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P25): this regression test was written against
     // these seeds reaching the strategy stream raw. It pins a code path; it is not a measurement.
     expect(complaintPathHits({ ...FX, seeds: pinnedRawSeeds(FX.seeds) as number[] })).toEqual([]);
     const ex = asExtract(FX);

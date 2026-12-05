@@ -85,7 +85,7 @@ const LIVE: Record<string, boolean> = Object.fromEntries(
   ].map((o) => [o, true])
 );
 
-// Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P21): this regression test was written against
+// Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P25): this regression test was written against
 // these seeds reaching the strategy stream raw. It pins a code path; it is not a measurement.
 const SEEDS = pinnedRawSeeds(Array.from({ length: 40 }, (_, i) => i + 1));
 const PROFILE = replayProfiles('cash')[0];

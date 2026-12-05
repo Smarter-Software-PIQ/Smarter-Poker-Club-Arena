@@ -38,7 +38,7 @@ describe('complaint law: QQ in the big blind 4-bets a 3-bet and folds to the dee
     expect(recordedPathMatches(FX)).toBe(true);
   });
 
-  // FINDING 2026-12-05 (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P21): this law passed only because the replay
+  // FINDING 2026-12-05 (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P25): this law passed only because the replay
   // seeded the strategy stream with raw small seeds (every first draw near zero). On the node-mixed stream
   // (harnessStreamSeed) the 'balanced' style raises at decision 9 in some seed and folds at decision 12 in some seed.
   // The complaint is not closed for every seed. Shrink-only: names may only leave this list; the fix is ruled by the

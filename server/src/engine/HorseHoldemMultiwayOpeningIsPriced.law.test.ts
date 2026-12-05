@@ -164,7 +164,7 @@ interface FixNode {
 const nodes = (FIX as unknown as { nodes: FixNode[] }).nodes;
 const PROD = (FIX as unknown as { productionOpts: Record<string, unknown> }).productionOpts;
 const prof = replayProfiles('cash')[0];
-// Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P21): this regression test was written against
+// Pinned raw stream (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P25): this regression test was written against
 // these seeds reaching the strategy stream raw. It pins a code path; it is not a measurement.
 const SEEDS = pinnedRawSeeds([1, 7, 42]);
 const OTHER: Record<string, string> = {
