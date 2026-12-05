@@ -273,6 +273,13 @@ import { omahaPairedRiverPricedOver } from './HorseOmahaPairedRiverPriced.js';
 import { omahaTurnStabSpot } from './HorseOmahaTurnStabDefence.js';
 import { omahaFlopFacingBetEvRule } from './HorseOmahaFlopFacingBetEvRule.js';
 import { omahaReraisedFlopFoldRule } from './HorseOmahaReraisedFlopFoldPriced.js';
+import {
+  bombPotFixedRaiseHolds,
+  bombPotPotRaiseTo,
+  bombPotPricedInScope,
+  omahaBombPotFacingBetRule,
+  type BombPotPriceInput,
+} from './HorseOmahaBombPotFacingBetPriced.js';
 import { omahaReraisedFlopRealisedRule } from './HorseOmahaReraisedFlopRealisedPrice.js';
 import { omahaRaisedOwnBetRule } from './HorseOmahaRaisedOwnBetRecord.js';
 import {
@@ -4134,6 +4141,16 @@ export interface HorseDecideOpts {
    * game scope). Read only while that option is on.
    */
   omahaReraisedFlopFoldField?: number;
+  /**
+   * PLO-OWNER lead-14 worker BOMBPOT 2026-12-03 (default OFF, read === true). PLO5 cash, a bomb pot on exactly two
+   * boards, facing a wager: the decision every facing-bet rule arrived at is priced against the contenders (the
+   * bettor and the callers, plus each player still to act at people's measured bomb-pot continue rate, the pot
+   * growing by those calls) with the engine's correlated two-board equity and its postflop bands, the bettor drawn from
+   * the top of his band by people's measured bomb-pot betting (v2 2026-12-04: one cached read per node); fold <-> call
+   * only beyond the sample's error; a raise only when priced against the raising range (never the V36 / V86 rolls).
+   * HorseOmahaBombPotFacingBetPriced.ts
+   */
+  omahaBombPotFacingBetIsPriced?: boolean;
   /**
    * PLO-OWNER lead-13 worker FLOP3B 2026-12-03 (default OFF, read === true). PLO4/PLO5 cash, the flop, a re-raised
    * pot, facing a wager: a fold every rule arrived at becomes a call only where the hand's class (made type x draw x
@@ -15277,6 +15294,95 @@ function omahaRiverMediumBetStrongHandCalls(
  * (v38_river_fold, plo_paired_board_fold, ...): noteFire carries no payload.
  */
 function omahaReraisedFlopFoldAfterRules(
+  ruled: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  return omahaBombPotPricedAfterRules(
+    omahaReraisedFlopFoldAfterRulesInner(ruled, player, gs, opts),
+    player,
+    gs,
+    opts
+  );
+}
+
+/**
+ * omahaBombPotFacingBetIsPriced (default off; PLO-OWNER lead-14 BOMBPOT 2026-12-03): in a PLO5 cash two-board bomb
+ * pot facing a wager, the decision every facing-bet rule arrived at is priced against the contenders
+ * (HorseOmahaBombPotFacingBetPriced.ts); the change is recorded per hand.
+ */
+function bombPotPriceInputOf(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): BombPotPriceInput {
+  return {
+    enabled: true,
+    tournament: isTournamentMode(gs),
+    inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players, opts.v13 !== false),
+    deduction: omahaFacingBetDeduction(player, gs, opts),
+    telemetry: telemetryOn(opts),
+    // v3: the bettor's own record is read only with memory on
+    ownRecord: opts.mind !== false,
+  };
+}
+
+/**
+ * omahaBombPotFacingBetIsPriced v4 (BOMBPOT4 2026-12-05): in scope, a facing-bet raise rule that used to roll raises
+ * exactly when its own strength condition holds (the caller's part) and the Horse has at least half the equity against
+ * the bettor's weighted range (the option's per-node price); "deterministic, unpriced" (no data yet to price people's
+ * answer to a raise). Out of scope or off: null (the rule rolls as it always did).
+ */
+function bombPotFixedRaiseOf(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): boolean | null {
+  if (
+    !bombPotPricedInScope(
+      player,
+      gs,
+      opts.omahaBombPotFacingBetIsPriced === true,
+      isTournamentMode(gs)
+    )
+  )
+    return null;
+  return bombPotFixedRaiseHolds(player, gs, bombPotPriceInputOf(player, gs, opts)).holds;
+}
+
+function noteBombPotFixed(opts: HorseDecideOpts, decision: HorseDecision): HorseDecision {
+  if (telemetryOn(opts)) {
+    const raised = decision.action === 'raise' || decision.action === 'all_in';
+    if (raised) noteFire('omaha_bomb_pot_priced_fixed_raise');
+    else noteFire('omaha_bomb_pot_priced_fixed_call');
+    noteDecisionRuleReceipt(
+      raised ? 'omaha_bomb_pot_priced_fixed_raise' : 'omaha_bomb_pot_priced_fixed_call',
+      null,
+      decision
+    );
+  }
+  return decision;
+}
+
+function omahaBombPotPricedAfterRules(
+  ruled: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.omahaBombPotFacingBetIsPriced !== true || gs.bombPot !== true) return ruled;
+  const out = omahaBombPotFacingBetRule(ruled, player, gs, bombPotPriceInputOf(player, gs, opts));
+  if (out !== ruled && out.action !== ruled.action && telemetryOn(opts))
+    noteDecisionRuleReceipt(
+      out.action === 'fold' ? 'omaha_bomb_pot_priced_fold' : 'omaha_bomb_pot_priced_call',
+      ruled,
+      out
+    );
+  return out;
+}
+
+function omahaReraisedFlopFoldAfterRulesInner(
   ruled: HorseDecision,
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -33394,6 +33500,17 @@ export class HorseLogic {
         if (tele15) noteFire('v36_freeroll_priced_call');
         return { action: 'call', amount: toCall, thinkTime: 0 };
       }
+      // omahaBombPotFacingBetIsPriced v4 (default off): in its scope the freeroll raise is the rule's own strength
+      // condition AND half the equity against the bettor's weighted range, the pot raise; never a roll.
+      const fixed36 = bombPotFixedRaiseOf(player, gs, opts);
+      if (fixed36 !== null) {
+        if (fixed36 && (lockShare36 >= 1 || unlockedEq36 >= 0.2)) {
+          const raised36 = this.raiseTo(planHandKey, bombPotPotRaiseTo(player, gs), player, gs, vi);
+          if (raised36.action === 'raise' || raised36.action === 'all_in')
+            return noteBombPotFixed(opts, raised36);
+        }
+        return noteBombPotFixed(opts, { action: 'call', amount: toCall, thinkTime: 0 });
+      }
       const raiseFreeroll =
         lockShare36 < 1 ? unlockedEq36 >= 0.2 && fastRandom() < 0.85 : fastRandom() < 0.9;
       if (raiseFreeroll) {
@@ -33458,12 +33575,32 @@ export class HorseLogic {
         potFrac36 <= 1.0 &&
         (boardEq36[styleIdx36] ?? 0) >= 0.8 &&
         minBoardEq86 >= 0.32 &&
+        !bombPotPricedInScope(
+          player,
+          gs,
+          opts.omahaBombPotFacingBetIsPriced === true,
+          isTournamentMode(gs)
+        ) &&
         v86Hash01(v86SeedKey, 8631) < 0.78
       ) {
         if (tele15) noteFire('v86_multiboard_or_plo8');
         const raiseToMb86 =
           currentBet + (pot + toCall) * (0.88 + v86Hash01(v86SeedKey, 8634) * 0.12);
         return this.raiseTo(planHandKey, raiseToMb86 * params.sizingMultiplier, player, gs, vi);
+      }
+      // omahaBombPotFacingBetIsPriced v4 (default off): in scope the V86 hash above is not drawn; the same strength
+      // condition raises only with half the equity against the bettor's weighted range, the pot raise
+      if (
+        !isRiver &&
+        !raisedAfterAggr &&
+        potFrac36 <= 1.0 &&
+        (boardEq36[styleIdx36] ?? 0) >= 0.8 &&
+        minBoardEq86 >= 0.32 &&
+        bombPotFixedRaiseOf(player, gs, opts) === true
+      ) {
+        const raised86f = this.raiseTo(planHandKey, bombPotPotRaiseTo(player, gs), player, gs, vi);
+        if (raised86f.action === 'raise' || raised86f.action === 'all_in')
+          return noteBombPotFixed(opts, raised86f);
       }
     }
     applyDeferredMultiBoardBluffTrim();
@@ -35734,14 +35871,19 @@ export class HorseLogic {
         }
         if (priced8) return priced8;
       }
+      // omahaBombPotFacingBetIsPriced v4: in scope the value-raise roll is replaced by half the equity against the
+      // bettor's weighted range (null out of scope: the roll as always)
+      const fixed8 = !(dangered && cat < 6) ? bombPotFixedRaiseOf(player, gs, opts) : null;
       const originalValueRaise =
         !(dangered && cat < 6) &&
         (flOneBetRaise93 ||
-          fastRandom() <
-            Math.max(
-              0.55 * params.aggression + params.checkRaiseFreq + oopBoost,
-              pressure53 && cat >= 3 ? pressure53.raiseFloor : 0
-            ));
+          (fixed8 !== null
+            ? fixed8
+            : fastRandom() <
+              Math.max(
+                0.55 * params.aggression + params.checkRaiseFreq + oopBoost,
+                pressure53 && cat >= 3 ? pressure53.raiseFloor : 0
+              )));
       const nearNutValueRaise =
         !originalValueRaise &&
         !(dangered && cat < 6) &&
@@ -35754,7 +35896,7 @@ export class HorseLogic {
         v86SmallPotNearNut &&
         !raisedAfterAggr &&
         toCall <= 4 * v86PostflopBb &&
-        v86Hash01(v86SeedKey, 8638) < 0.88;
+        (fixed8 !== null ? fixed8 : v86Hash01(v86SeedKey, 8638) < 0.88);
       if (originalValueRaise || nearNutValueRaise || v86NearNutValueRaise) {
         // omahaPressureNeedsPostflopAggression (default off): the `dangered`
         // guard above needs a FRESH scare card. On the turn or river a hand a
@@ -35779,6 +35921,19 @@ export class HorseLogic {
         if (tele15 && pressure53 && cat >= 3) noteFire('v53_pressure_value_raise');
         if (tele15 && flOneBetRaise93 && originalValueRaise)
           noteFire('fixed_limit_river_one_bet_value_raise');
+        if (fixed8 !== null) {
+          // v4 in scope: the pot raise, no size draw
+          const raisedFixed8 = this.raiseTo(
+            planHandKey,
+            bombPotPotRaiseTo(player, gs),
+            player,
+            gs,
+            vi
+          );
+          if (nearNutValueRaise && raisedFixed8.action === 'raise')
+            nearNutChosenRaises.add(raisedFixed8);
+          return noteBombPotFixed(opts, raisedFixed8);
+        }
         // V18 EXPLOIT SIZING: on the river, a station (valueThinMod > 1)
         // pays a bigger raise; a nit calls only what a smaller one asks.
         let sizeF = v86NearNutValueRaise
@@ -35807,6 +35962,8 @@ export class HorseLogic {
         if (nearNutValueRaise && raised.action === 'raise') nearNutChosenRaises.add(raised);
         return raised;
       }
+      if (fixed8 !== null)
+        return noteBombPotFixed(opts, { action: 'call', amount: toCall, thinkTime: 0 });
       return { action: 'call', amount: toCall, thinkTime: 0 };
     } else if (
       v86SmallPotNearNut &&
@@ -35818,17 +35975,20 @@ export class HorseLogic {
       !raisedWeakMade21 &&
       toCall <= 4 * v86PostflopBb &&
       eq15 >= 0.62 &&
-      v86Hash01(v86SeedKey, 8639) < 0.85
+      // omahaBombPotFacingBetIsPriced v4: in scope half the equity vs the bettor's range, not the hash
+      (bombPotFixedRaiseOf(player, gs, opts) ?? v86Hash01(v86SeedKey, 8639) < 0.85)
     ) {
-      const sizeF86 = 0.85 + v86Hash01(v86SeedKey, 8641) * 0.25;
+      const fixed8s = bombPotFixedRaiseOf(player, gs, opts) !== null;
+      const sizeF86 = fixed8s ? 0 : 0.85 + v86Hash01(v86SeedKey, 8641) * 0.25;
       const raiseTo86 = currentBet + (pot + toCall) * sizeF86;
       const raised86 = this.raiseTo(
         planHandKey,
-        raiseTo86 * params.sizingMultiplier,
+        fixed8s ? bombPotPotRaiseTo(player, gs) : raiseTo86 * params.sizingMultiplier,
         player,
         gs,
         vi
       );
+      if (fixed8s) return noteBombPotFixed(opts, raised86);
       if (tele15 && raised86.action === 'raise') noteFire('v86_small_pot_near_nut_raise');
       return raised86;
     }
