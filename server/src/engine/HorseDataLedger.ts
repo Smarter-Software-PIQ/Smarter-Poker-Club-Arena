@@ -11187,6 +11187,48 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'opponent_record_read',
+    'HorseMind.blendDurableRead (opponentRecordIsOnePerPlayer)',
+    "an exploit read took his counters from the decision's one-record field (his cell, his other contexts and games at people's measured agreement; per-hand receipt)",
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_cold_read',
+    'HorseMind.blendDurableRead (opponentRecordIsOnePerPlayer)',
+    'the decision carried no record read of this opponent (his rows were not loaded): read as people, never a presumption or a worker row',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_call_down_weight_seen',
+    'HorseMind (opponentRecordIsOnePerPlayer)',
+    "NLH: the maniac call-down multiplier applied at the record's continuous weight n / (n + K) in place of holdemCallDownNeedsStyleEvidence's withhold",
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_cold',
+    'OpponentHudStore.recordPacketFor (opponentRecordIsOnePerPlayer)',
+    'an opponent of a decision had no loaded rows when the record field was built (counted failure mode; warmed)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_packet_error',
+    'OpponentHudStore.recordPacketFor (opponentRecordIsOnePerPlayer)',
+    'the record field could not be built; the decision carried none',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_reason_on',
+    'OpponentHudStore.setRecordReason (opponentRecordIsOnePerPlayer)',
+    'the one-record maintenance reason turned on (switch row not off)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_reason_off',
+    'OpponentHudStore.setRecordReason (opponentRecordIsOnePerPlayer)',
+    'the one-record maintenance reason turned off',
+    'PLO Strategy'
+  ),
+  receipt(
     'holdem_turn_plan_call',
     'HorseLogic.holdemTurnRiverPlanOnPeople (holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced)',
     "facing the first bet of a heads-up NLH cash turn after a checked flop the brain's fold became a call: with the river played to the plan (his turn range from his own turn stabs and people's measured turn bets, his river barrel from his own shown river bets and people's), the call is worth more than the fold with his shares one standard error toward his top fifth",

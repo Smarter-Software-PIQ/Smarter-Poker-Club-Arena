@@ -1,5 +1,6 @@
 import { verifiedSavedPresence } from './savedProfilePresence.js';
 import { installDecisionHud } from '../opponentHud/OpponentHud.js';
+import { installDecisionRecord } from '../opponentRecord/OpponentRecordDecision.js';
 import { installOmahaTurn4bHudProviders } from '../opponentHud/OmahaTurn4bHudProviders.js';
 import { warmOmahaMathCore } from '../omahaMathCore/OmahaMathCoreWarmUp.js';
 import { omahaBetReadLearn, omahaBetReadLongBuilder } from '../HorseOmahaBetRead.js';
@@ -3406,6 +3407,7 @@ export class HorseDecisionWorkerRuntime {
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD): this decision's lifetime opponent profiles, from its own request
     // (journaled with it); absent installs nothing, so every read answers as before.
     installDecisionHud(request.opponentHud);
+    installDecisionRecord(request.opponentRecord);
     installOmahaTurn4bHudProviders();
     let rangeCapture: HorseRangeConsumptionCapture | undefined;
     let planReadCapture: HorsePlanReadCapture | undefined;
@@ -4675,6 +4677,7 @@ export class HorseDecisionWorkerRuntime {
       // Re-enter the exact observer read view and HUD packet used by the acted decision so
       // deferred staged re-decisions never drift against ambient HorseMind state.
       installDecisionHud(task.request.opponentHud);
+      installDecisionRecord(task.request.opponentRecord);
       installOmahaTurn4bHudProviders();
       // RARE-SPOT ADMISSION (2026-12-01): a held eligible pick re-decided after other jobs ran reads its decision's
       // own frozen read frame (the second look's original reads, as executeDeep does), never the live memory
@@ -4917,6 +4920,7 @@ export class HorseDecisionWorkerRuntime {
 
   private executeDeep(request: DeepHorseDecisionRequest): HorseLifecycleOutcome {
     installDecisionHud((request as { opponentHud?: unknown }).opponentHud);
+    installDecisionRecord((request as { opponentRecord?: unknown }).opponentRecord);
     installOmahaTurn4bHudProviders();
     let rangeCapture: HorseRangeConsumptionCapture | undefined;
     let planReadCapture: HorsePlanReadCapture | undefined;

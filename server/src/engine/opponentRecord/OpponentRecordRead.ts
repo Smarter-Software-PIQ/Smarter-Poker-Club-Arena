@@ -12,9 +12,13 @@
  */
 import type { HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
+  RECORD_FIELDS,
+  RECORD_FAST_HALF_LIFE_HANDS,
+  RECORD_RING_HANDS,
   parseRecordCtxKey,
   recordCountersOf,
   recordCtxKey,
+  type RecordRingEntry,
   type OpponentRecordSections,
   type RecordContext,
 } from './OpponentRecordSections.js';
@@ -50,6 +54,10 @@ export interface RecordReadConstants {
 export interface RecordStatRead {
   mean: number;
   sd: number;
+  /** the posterior as evidence-equivalent counts [mean x e, e], e = his own opportunities + borrowed x agreement */
+  post: [number, number];
+  /** his recent play in this family, any context: the 8-hand decayed window of his latest hands [hits, opportunities] */
+  fast: [number, number];
   /** opportunities in this exact context, in his other contexts of this family, in his other families */
   n: [number, number, number];
 }
@@ -92,6 +100,14 @@ export function opponentRecordRead(
 ): OpponentRecordRead {
   const targetKey = recordCtxKey(ctx);
   const out = {} as OpponentRecordRead;
+  // his latest hands in this family across every context, canonical order (time, then hand id)
+  const famSec = profiles[ctx.family];
+  const recent: RecordRingEntry[] = famSec
+    ? (Object.keys(famSec.ctx).sort() as (keyof typeof famSec.ctx)[])
+        .flatMap((k) => famSec.ctx[k]?.ring ?? [])
+        .sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+        .slice(-RECORD_RING_HANDS)
+    : [];
   for (const stat of RECORD_STAT_NAMES) {
     const [hitF, oppF] = RECORD_STATS[stat];
     const pTarget = recordPopulationRate(c, stat, ctx.family, targetKey);
@@ -139,7 +155,29 @@ export function opponentRecordRead(
     const b = (1 - priorMean) * strength + (own.n - own.h);
     const mean = a / (a + b);
     const sd = Math.sqrt((a * b) / ((a + b) ** 2 * (a + b + 1)));
-    out[stat] = { mean, sd, n: [own.n, nCtx, nGame] };
+    // the fast window: his latest hands anywhere in this family, newest weight 1, 8-hand half-life
+    const hi = RECORD_FIELDS.indexOf(hitF);
+    const ni = RECORD_FIELDS.indexOf(oppF);
+    let fh = 0;
+    let fn = 0;
+    for (let r = 0; r < recent.length; r++) {
+      const sparse = recent[recent.length - 1 - r]![2];
+      const w = Math.pow(0.5, r / RECORD_FAST_HALF_LIFE_HANDS);
+      for (let j = 0; j < sparse.length; j += 2) {
+        if (sparse[j] === hi) fh += w * sparse[j + 1]!;
+        if (sparse[j] === ni) fn += w * sparse[j + 1]!;
+      }
+    }
+    // evidence-equivalent counts: his own opportunities plus the borrowed ones at their agreement, WITHOUT the K
+    // population pseudo-counts (a player with no record carries 0 and every reader treats him as unread)
+    const ev = own.n + wSum;
+    out[stat] = {
+      mean,
+      sd,
+      post: [mean * ev, ev],
+      fast: [Math.min(fh, fn), fn],
+      n: [own.n, nCtx, nGame],
+    };
   }
   return out;
 }

@@ -152,6 +152,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemTournamentTurnBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
+  opponentRecordIsOnePerPlayer:
+    'engine/opponentRecord/anOpponentIsReadFromHisOneRecordOnHandOne.law.test.ts',
 });
 
 /** Option -> why it cannot add a decision cost worth a law. */

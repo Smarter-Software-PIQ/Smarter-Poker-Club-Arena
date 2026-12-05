@@ -19453,6 +19453,10 @@ export class HorseLogic {
       ...(opts.holdemCallDownNeedsStyleEvidence === true
         ? { holdemCallDownNeedsStyleEvidence: true }
         : {}),
+      // THE ONE OPPONENT RECORD (2026-12-05, lane SEATJOIN, default off): only an explicit true adds the key.
+      ...(opts.opponentRecordIsOnePerPlayer === true && opts.mind !== false
+        ? { opponentRecordIsOnePerPlayer: true }
+        : {}),
       // L-016 (2026-11-15): Lightning style evidence apart. Only an explicit true on a Lightning decision adds the
       // key, so with it off (or on a Classic or tournament decision) the options are exactly what they were.
       ...(opts.lightningStyleReadSeparate === true &&

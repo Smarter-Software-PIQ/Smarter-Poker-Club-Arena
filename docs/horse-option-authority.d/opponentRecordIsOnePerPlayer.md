@@ -22,3 +22,7 @@
 | SJ5' no wait                    | law: no database call or await on the record decision path; no table/seat/shard/worker/fence key (mutation-checked) | PASS       |
 | SJ5b boot read                  | root cause fixed with a test (see HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md)                                           | PASS       |
 | SJ2-SJ17 decision bars          | stage 2 not built                                                                                                   | NOT GRADED |
+
+## Replay
+
+- Replay: NOT RUN (stage 1 of 2: no decision reads the record yet; the audited replay runs with the stage-2 grade)

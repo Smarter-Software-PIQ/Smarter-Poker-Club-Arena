@@ -63,6 +63,11 @@ import {
   type HorseWinnerReadState,
 } from './HorseWinnerRead.js';
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
+import {
+  recordEvidenceWeight,
+  recordExploitCounters,
+} from './opponentRecord/OpponentRecordDecision.js';
+import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
 import { noteFire, withBrainTelemetrySuspended } from './BrainTelemetry.js';
 import { bettingStructureFor, type BettingStructure } from './BettingStructure.js';
 import {
@@ -445,6 +450,9 @@ export function aggressionShownAsValue(
 /** L-016 (2026-11-15): which style map an import fills; 'lightning' = the Lightning-only maps. */
 export type StyleMapTarget = 'pooled' | 'lightning';
 export interface DecisionReadOptions {
+  /** opponentRecordIsOnePerPlayer (lane SEATJOIN 2026-12-05): every exploit read's counters come from the decision's
+   *  one-record field (OpponentRecordDecision); no worker row, no size donor, no sample gate, no presumption. */
+  opponentRecordIsOnePerPlayer?: boolean;
   postflopFoldRate?: boolean;
   /** omahaManiacReRaiseWidthMeasured (2026-11-15): a maniac's re-raise is
    *  read at his own measured re-raise rate once it rests on
@@ -2690,6 +2698,14 @@ export class HorseMind {
     size: MemorySize,
     receipt = true
   ): ExploitCounters | undefined {
+    // THE ONE OPPONENT RECORD (opponentRecordIsOnePerPlayer): his counters for THIS decision's context from the one
+    // record (his cell, his other sizes, speeds and games at people's measured agreement); a player whose rows were
+    // not loaded reads as no evidence (people), never as a worker row of another size or a presumption.
+    if (this.decisionReadOptions.opponentRecordIsOnePerPlayer === true) {
+      const rec = recordExploitCounters(userId);
+      if (receipt) noteFire(rec ? 'opponent_record_read' : 'opponent_record_cold_read');
+      return rec ?? freshExploitCounters();
+    }
     const donorKeys = opponentMemoryDonors(this.decisionMode, size).map(([mode, donorSize]) =>
       opponentMemoryKey(userId, variant, mode, donorSize)
     );
@@ -3054,8 +3070,9 @@ export class HorseMind {
         : undefined;
     if (hudCounters) noteFire('opponent_hud_exploit_counters');
     const durableOrLifetime = hudCounters ?? durable;
+    const oneRecord = this.decisionReadOptions.opponentRecordIsOnePerPlayer === true;
     const siblings =
-      durable && variant
+      durable && variant && !oneRecord
         ? opponentMemoryDonors(this.decisionMode, size).map(([mode, donorSize]) =>
             opponentExploitRead(
               this.exploitCounters.get(opponentMemoryKey(userId, variant, mode, donorSize)),
@@ -3085,7 +3102,9 @@ export class HorseMind {
         : undefined
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
+    // ONE RECORD: the counters carry their own uncertainty, so no hand-count gate stands in front of them
     const gated =
+      !oneRecord &&
       this.decisionReadOptions.holdemManiacSampleGate === true &&
       family === 'holdem' &&
       memoryVariant(this.decisionVariant) === 'nlh'
@@ -3096,6 +3115,7 @@ export class HorseMind {
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
     // short-handed and heads-up scopes only; absent, the read is what it was.
     const read =
+      !oneRecord &&
       this.decisionReadOptions.holdemManiacShortHandedReach === true &&
       family === 'holdem' &&
       memoryVariant(this.decisionVariant) === 'nlh'
@@ -3115,6 +3135,8 @@ export class HorseMind {
       );
       return read;
     }
+    // ONE RECORD: no Omaha opponent is presumed a maniac; one with no record is read as people (no exploit engaged)
+    if (oneRecord) return read;
     // Owner update 2026-10-27: the same public-information policy applies
     // against people and horses. Every unknown Omaha opponent receives the
     // same presumption, withdrawn by that opponent's actual evidence.
@@ -5556,7 +5578,16 @@ export class HorseMind {
             if (isValueBettor(vbStyle))
               noteStyleShadowEngaged('styleValueBettorNotManiac', vbStyle.confidenceCap);
           }
-          if (this.callDownLacksStyleEvidence(userId)) {
+          if (this.decisionReadOptions.opponentRecordIsOnePerPlayer === true) {
+            // ONE RECORD: no withhold step; the maniac call-down applies at the record's continuous weight n / (n + K)
+            const w = recordEvidenceWeight(
+              userId,
+              'betCheckedTo',
+              OPPONENT_RECORD_CONSTANTS.K.betCheckedTo
+            );
+            callDownMod = blend(1 + 0.2 * w);
+            noteFire('opponent_record_call_down_weight_seen');
+          } else if (this.callDownLacksStyleEvidence(userId)) {
             // ONE READ ANSWERS THE CALL-DOWN (2026-11-15, C7 F2, holdemCallDownNeedsStyleEvidence, default off).
             noteFire('holdem_call_down_needs_style_evidence_seen');
           } else callDownMod = blend(1.2);
