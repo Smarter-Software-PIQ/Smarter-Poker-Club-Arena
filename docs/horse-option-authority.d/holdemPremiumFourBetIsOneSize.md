@@ -8,6 +8,13 @@ Built 2026-12-05 by PLO-OWNER lead-15 worker FIND15 (session 01Gw7aDs); lane rec
 
 NLH, preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold (rule 4a territory of `HorseHoldemPremiumAggression`): the 4-bet is priced by rule 4a and made at the one owner-ruled rule-2 size (2.3x the 3-bet plus one per caller), whichever layer proposed it. If that size commits against every jammer the Horse 4-bets to it; otherwise it flats. Without the option the brain's own 4-bet size is a draw (PF-4bet-size, 2.2-2.6x) and its wish to 4-bet rides the preflop strength jitter (V7-strength-jitter); rule 4a priced the drawn size, so the same node 4-bet or flatted by a coin flip. No draw is read by the option. Receipt: `holdem_premium_four_bet_one_size` (per-hand acted receipt).
 
+## Prior anchor
+
+- Baseline: none is read. The option prices no opponent: it changes only which number the existing rule reads (one rule-2 size instead of a drawn size; a node-keyed estimate instead of a shared-stream draw).
+- Population weight: none (no people or Horse population table is read).
+- Own record: none.
+- No unshown cards: only the deciding Horse's own cards and public table state are read.
+
 ## What Was Measured (graded once)
 
 - A1 QQ complaint law (hand d4ec1ccd), 200 node-mixed seeds, 6 profiles: option on, no profile takes the path (off: balanced, 26 of 200 streams 4-bet). PASS.
