@@ -61,6 +61,8 @@ const COVERED = [
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
   'omahaThinValueBetIsPricedOnContinuingRange',
+  // 2026-12-04 lead-14 MTTBET (P24)
+  'holdemTournamentFirstBetIsPricedOnPeople',
 ];
 
 /** Where a bare test file name is looked up. */
