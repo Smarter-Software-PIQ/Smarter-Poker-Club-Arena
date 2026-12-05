@@ -1,0 +1,4 @@
+{
+  "_owner": "agent/plo-lead15-01Gw7aDs/one-record. Migration 20261205152001_one_opponent_record_hands_page_speed_and_boot_page_by_eviden creates fn_horse_exact_profiles_boot_page (service_role only) and redefines fn_opponent_hud_hands_page; PROMISED, NOT INSTALLED until merged and applied through apply-merged-migration.",
+  "functions": ["fn_horse_exact_profiles_boot_page"]
+}
