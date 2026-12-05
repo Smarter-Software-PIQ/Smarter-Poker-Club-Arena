@@ -35,11 +35,12 @@ DECLARE
   v_a uuid; v_b uuid; v_c uuid; v_d uuid; v_x uuid;
   v_inc smarter_private.reliability_incidents;
   v_txt text;
+  v_rej text;
   v_n int;
 
-  -- The class rows as the migration wrote them, removed and put back to stand
-  -- for "before the install" and "after the install".
 BEGIN
+  -- The class rows are removed and put back, exactly as the migration wrote
+  -- them, to stand for "before the install" and "after the install".
   IF EXISTS (SELECT 1 FROM smarter_private.reliability_incidents)
      OR EXISTS (SELECT 1 FROM public.operational_alert_events) THEN
     RAISE EXCEPTION 'VERIFY COULD NOT RUN: this database holds incidents or inbox rows, so it is not the schema-only rehearsal copy';
@@ -94,9 +95,9 @@ BEGIN
   -- The payload of the December 4 runner (release ba279fe1): no detected_at, no labels.
   v_ev := public.fn_record_operational_alert('local.pokeratlas-runtime', 'verify-a-before', c_alert, 'firing', 'critical',
     '{"failure_code": "daemon_exited_1", "release_revision": "ba279fe1702360fad477c716905c5a9ee723a315", "target_task_id": "01a09b86-5ba8-7290-8657-1041f13dd3ca"}'::jsonb);
-  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_txt FROM smarter_private.reliability_intake_rejections r;
-  IF v_txt IS NOT NULL THEN
-    RAISE EXCEPTION 'VERIFY COULD NOT RUN: the intake rejected the fixture alert: %', left(v_txt, 600);
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-a-before: %', left(v_rej, 600);
   END IF;
   SELECT o.incident_id INTO v_a FROM smarter_private.reliability_observations o WHERE o.inbox_event_id = v_ev AND o.status = 'firing';
   SELECT * INTO v_inc FROM smarter_private.reliability_incidents WHERE id = v_a;
@@ -127,6 +128,10 @@ BEGIN
                        'resolved_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                        'evidence', 'collector healthy after restart',
                        'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-a-before:resolved: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id, o.disposition INTO v_x, v_txt FROM smarter_private.reliability_observations o
    WHERE o.inbox_event_id = v_ev AND o.status = 'resolved';
   SELECT * INTO v_inc FROM smarter_private.reliability_incidents WHERE id = v_a;
@@ -150,6 +155,10 @@ BEGIN
                        'terminal_observation', 'stale_data_watchdog',
                        'alert', jsonb_build_object('annotations', jsonb_build_object('summary', 'pokeratlas scraper: daemon_exited_1 (stale data watchdog)')),
                        'target_task_id', '01a09b86-5ba8-7290-8657-1041f13dd3ca'));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-b-after: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id INTO v_b FROM smarter_private.reliability_observations o WHERE o.inbox_event_id = v_ev AND o.status = 'firing';
   SELECT * INTO v_inc FROM smarter_private.reliability_incidents WHERE id = v_b;
   SELECT * INTO v_cls FROM smarter_private.reliability_alert_classes WHERE id = v_inc.class_rule_id;
@@ -177,6 +186,10 @@ BEGIN
     jsonb_build_object('resolves', 'verify-b-after', 'failure_code', 'daemon_exited_1',
                        'resolved_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                        'evidence', 'Collector process ran for at least 15 minutes after restart. Confirmed scraper metric: success.'));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-b-after:resolved: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id, o.disposition INTO v_x, v_txt FROM smarter_private.reliability_observations o
    WHERE o.inbox_event_id = v_ev AND o.status = 'resolved';
   IF v_x IS DISTINCT FROM v_b OR v_txt IS DISTINCT FROM 'applied'
@@ -192,6 +205,10 @@ BEGIN
    WHERE c.source_pattern IN ('local.pokeratlas-runtime', 'local.%-runtime') AND c.alertname_pattern = c_alert;
   v_ev := public.fn_record_operational_alert('local.series-runtime', 'verify-c-before', c_alert, 'firing', 'critical',
     '{"failure_code": "daemon_exited_2", "release_revision": "ba279fe1702360fad477c716905c5a9ee723a315"}'::jsonb);
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-c-before: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id INTO v_c FROM smarter_private.reliability_observations o WHERE o.inbox_event_id = v_ev AND o.status = 'firing';
   INSERT INTO smarter_private.reliability_alert_classes
     (priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class, default_severity,
@@ -203,6 +220,10 @@ BEGIN
     jsonb_build_object('failure_code', 'daemon_exited_2', 'release_revision', 'cbb44ee1bf3f41501447f8f3e965593e802f5e33',
                        'detected_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
                        'scope_id', 'series', 'labels', jsonb_build_object('component', 'series')));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-c-after: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id INTO v_d FROM smarter_private.reliability_observations o WHERE o.inbox_event_id = v_ev AND o.status = 'firing';
   SELECT * INTO v_inc FROM smarter_private.reliability_incidents WHERE id = v_d;
   SELECT * INTO v_cls FROM smarter_private.reliability_alert_classes WHERE id = v_inc.class_rule_id;
@@ -219,6 +240,10 @@ BEGIN
 
   v_ev := public.fn_record_operational_alert('local.series-runtime', 'verify-c-before:resolved', c_alert, 'resolved', 'critical',
     jsonb_build_object('resolves', 'verify-c-before', 'resolved_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-c-before:resolved: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id, o.disposition INTO v_x, v_txt FROM smarter_private.reliability_observations o
    WHERE o.inbox_event_id = v_ev AND o.status = 'resolved';
   IF v_x IS DISTINCT FROM v_c OR v_txt IS DISTINCT FROM 'applied'
@@ -230,6 +255,10 @@ BEGIN
   END IF;
   v_ev := public.fn_record_operational_alert('local.series-runtime', 'verify-c-after:resolved', c_alert, 'resolved', 'critical',
     jsonb_build_object('resolves', 'verify-c-after', 'resolved_at', to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+  SELECT string_agg(r.reason || ' (' || r.sqlstate || ')', '; ') INTO v_rej FROM smarter_private.reliability_intake_rejections r;
+  IF v_rej IS NOT NULL THEN
+    RAISE EXCEPTION 'VERIFY FAILED: the intake rejected the delivery verify-c-after:resolved: %', left(v_rej, 600);
+  END IF;
   SELECT o.incident_id, o.disposition INTO v_x, v_txt FROM smarter_private.reliability_observations o
    WHERE o.inbox_event_id = v_ev AND o.status = 'resolved';
   IF v_x IS DISTINCT FROM v_d OR v_txt IS DISTINCT FROM 'applied'

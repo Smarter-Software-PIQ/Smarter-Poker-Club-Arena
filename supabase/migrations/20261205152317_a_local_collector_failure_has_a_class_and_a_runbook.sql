@@ -136,10 +136,18 @@ BEGIN
     RAISE EXCEPTION 'LOCAL_COLLECTOR_CLASS_PROOF: a collector that writes no terminal_observation is told to read one';
   END IF;
 
-  -- Nothing wider than the one alert this supervisor sends.
-  IF (smarter_private.reliability_classify('local.pokeratlas-runtime', 'SomethingNobodyClassified', 'critical', false)).incident_class IS DISTINCT FROM 'unclassified'
-     OR (smarter_private.reliability_classify('alertmanager', 'SomethingNobodyClassified', 'warning', false)).incident_class IS DISTINCT FROM 'unclassified' THEN
-    RAISE EXCEPTION 'LOCAL_COLLECTOR_CLASS_PROOF: the unclassified fallback no longer catches an unknown alert';
+  -- Nothing wider than the one alert this supervisor sends: another alert of
+  -- these sources, and this alert name from another source, do not reach the
+  -- new rows (they keep whatever caught them before, the fallback included).
+  c := smarter_private.reliability_classify('local.pokeratlas-runtime', 'SomethingNobodyClassified', 'critical', false);
+  IF c.runbook_ref IS NOT DISTINCT FROM 'Smarter-Poker-World-Hub/docs/runbooks/pnm-local-collectors.md'
+     OR c.source_pattern LIKE 'local.%' THEN
+    RAISE EXCEPTION 'LOCAL_COLLECTOR_CLASS_PROOF: an unknown alert of a local collector reached the new rows';
+  END IF;
+  c := smarter_private.reliability_classify('alertmanager', 'LocalScraperRuntimeFailure', 'critical', false);
+  IF c.runbook_ref IS NOT DISTINCT FROM 'Smarter-Poker-World-Hub/docs/runbooks/pnm-local-collectors.md'
+     OR c.source_pattern LIKE 'local.%' THEN
+    RAISE EXCEPTION 'LOCAL_COLLECTOR_CLASS_PROOF: the alert name from another source reached the new rows';
   END IF;
 END
 $proof$;
