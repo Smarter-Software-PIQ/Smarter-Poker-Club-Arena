@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prove the BBJ meter gives the same verdicts while reading only pools that moved.
 
-Migration 20261205185931 lets fn_bbj_reconcile_all skip a pool whose banks equal
+Migration 20261205185931 gives the hourly audit a meter that skips a pool whose banks equal
 its last reading, which no bbj leg touched since six hours before that reading,
 which no bbj write failure followed, and whose reading is under a day old on the
 current basis. This proof builds two identical native clusters' worth of state in
@@ -33,6 +33,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD = ROOT / 'scripts/ci/fixtures/bbj-meter-reads-only-what-moved/fn_bbj_reconcile_all.live-20261205.sql'
+AUDIT = ROOT / 'scripts/ci/fixtures/bbj-meter-reads-only-what-moved/fn_rake_bbj_audit.live-20261205.sql'
 RECONCILE = ROOT / 'scripts/ci/fixtures/bbj-audit-reads/cumulative-function-after.sql'
 MIGRATION = ROOT / 'supabase/migrations/20261205185931_the_bbj_meter_reads_only_pools_that_moved.sql'
 
@@ -105,6 +106,10 @@ CREATE FUNCTION fn_ca_kill_switch_trip(d text, a numeric, m text) RETURNS boolea
 CREATE FUNCTION fn_ca_raise_drift_incident(a text, b text, sev text, k text, amt numeric, e numeric, f numeric, g text, h text,
   pool uuid, i uuid, j uuid, l uuid, m uuid, n uuid, o text, p uuid[], r uuid[], s text, t boolean, u jsonb) RETURNS uuid LANGUAGE sql AS $$
   INSERT INTO calls(kind, pool_id, severity, amount) VALUES ('incident', pool, sev, amt) RETURNING NULL::uuid$$;
+CREATE TABLE financial_alerts(id bigserial PRIMARY KEY, severity text, source text, message text, context jsonb,
+  resolved boolean, resolved_at timestamptz, resolution text, created_at timestamptz DEFAULT now());
+CREATE FUNCTION fn_rake_bbj_invariants(p integer) RETURNS TABLE(check_name text, violations bigint, detail jsonb)
+  LANGUAGE sql AS $$SELECT 'I1_none'::text, 0::bigint, '[]'::jsonb$$;
 GRANT USAGE ON SCHEMA auth TO postgres, service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO postgres;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO postgres;
@@ -121,7 +126,8 @@ def migration_function():
     s = MIGRATION.read_text()
     # The migration is one transaction holding the definition and its grants.
     assert s.count('BEGIN;') == 1 and s.rstrip().endswith('COMMIT;'), 'one migration, one transaction'
-    assert "GRANT EXECUTE ON FUNCTION public.fn_bbj_reconcile_all() TO service_role;" in s
+    assert "GRANT EXECUTE ON FUNCTION public.fn_bbj_meter_read_moved_pools() TO service_role;" in s
+    assert "GRANT EXECUTE ON FUNCTION public.fn_rake_bbj_audit(integer) TO service_role;" in s
     return s
 
 
@@ -147,8 +153,12 @@ def leg(db, pool, amount, created="clock_timestamp()", bank=True):
         q(db, f"UPDATE bbj_pools SET main_balance = main_balance + {amount} WHERE id = '{uid(pool)}'")
 
 
-def meter(db):
-    out = json.loads(q(db, "SET request.jwt.claim.role = 'service_role'; SELECT public.fn_bbj_reconcile_all()"))
+METER = {'old': 'public.fn_bbj_reconcile_all()', 'new': 'public.fn_bbj_meter_read_moved_pools()'}
+
+
+def meter(db, via_audit=False):
+    call = "(public.fn_rake_bbj_audit(2))->'meter'" if via_audit else METER[db]
+    out = json.loads(q(db, "SET request.jwt.claim.role = 'service_role'; SELECT " + call))
     calls = q(db, "SELECT COALESCE(json_agg(json_build_array(kind, pool_id, severity, amount) ORDER BY kind, pool_id::text, amount), '[]') "
                   "FROM calls WHERE id > COALESCE((SELECT max(id) FROM calls WHERE kind = 'mark'), 0)")
     q(db, "INSERT INTO calls(kind) VALUES ('mark')")
@@ -168,15 +178,21 @@ try:
     q('postgres', SCHEMA)
     for db in ('old', 'new'):
         q('postgres', f'CREATE DATABASE {db}')
-    install('old', OLD.read_text())
-    install('new', migration_function())
+    install('old', OLD.read_text() + AUDIT.read_text())
+    install('new', OLD.read_text() + migration_function())
+    # The migration leaves fn_bbj_reconcile_all byte-identical and points the audit at the new meter.
+    assert q('new', "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'fn_bbj_reconcile_all'") == 'e825f385f66b9916a437d811d08797c1'
+    assert q('old', "SELECT md5(prosrc) FROM pg_proc WHERE proname = 'fn_rake_bbj_audit'") == '1fb4755f63fe3a23c00d4267b26ef72d'
+    assert 'fn_bbj_meter_read_moved_pools()' in q('new', "SELECT prosrc FROM pg_proc WHERE proname = 'fn_rake_bbj_audit'")
     for db in ('old', 'new'):
         seed(db)
     results = []
 
     def both(label, step, expect_read=None):
-        o, oread, _ = meter('old')
-        n, nread, unchanged = meter('new')
+        # The old hourly audit called fn_bbj_reconcile_all; the migrated audit
+        # calls the new meter. Odd steps go through fn_rake_bbj_audit itself.
+        o, oread, _ = meter('old', via_audit=step % 2 == 1)
+        n, nread, unchanged = meter('new', via_audit=step % 2 == 1)
         assert o == n, f'{label}: verdicts differ\nold={o}\nnew={n}'
         assert oread == list(POOLS), f'{label}: the predecessor reads every pool, read {oread}'
         if expect_read is not None:

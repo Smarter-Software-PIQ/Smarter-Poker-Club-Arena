@@ -2457,10 +2457,6 @@ jobs:
         if: matrix.shard == 7
         run: python3 scripts/ci/test-bbj-cumulative-reads.py
 
-      - name: BBJ meter reads only pools that moved and keeps every verdict
-        if: matrix.shard == 7
-        run: python3 -B scripts/ci/test-bbj-meter-reads-only-what-moved.py
-
       - name: Chip store coverage preserves results with one ledger read
         if: matrix.shard == 4
         run: python3 scripts/ci/test-chip-store-coverage.py

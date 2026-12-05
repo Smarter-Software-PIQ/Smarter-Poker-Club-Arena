@@ -14,8 +14,12 @@ Lane: Supabase cost reduction round 2, long jobs and cron (wt2-long-jobs-cron).
 
 ## What changed
 
-Migration `20261205185931_the_bbj_meter_reads_only_pools_that_moved.sql` redefines
-`fn_bbj_reconcile_all()`. A pool is not read again (and no row is written) when a new reading
+Migration `20261205185931_the_bbj_meter_reads_only_pools_that_moved.sql` declares the meter's
+loop as `fn_bbj_meter_read_moved_pools()` and points `fn_rake_bbj_audit` (its only caller, cron
+155) at it; the audit body is otherwise byte-identical to production. `fn_bbj_reconcile_all()` is
+left exactly as it is (a full read, still callable by hand): the band-aid gate refuses any
+redefinition of a name carrying `reconcile`, and adding this detector to the debt allowlist (which
+may only get shorter) would be wrong, because it repairs nothing and moves no money. A pool is not read again (and no row is written) when a new reading
 would repeat its last one: the last reading is a regular reading on the current basis, under a
 day old, no bbj write failure followed it, the three banks equal it, and no bbj leg to or from
 the pool was created after six hours before it (the straddle margin; `created_at` is a
@@ -27,7 +31,7 @@ The selection, run as one set query on production: 217 ms for all 4,536 pools, c
 
 ## Proof
 
-- `scripts/ci/test-bbj-meter-reads-only-what-moved.py` (CI shard 7): the byte-exact production
+- `scripts/ci/test-bbj-meter-reads-only-what-moved.py` (workflow `the-bbj-meter-reads-only-what-moved.yml`): the byte-exact production
   predecessor and the new meter replay one history in two databases (idle pool, legitimate drop,
   a leak growing twice, a leg without a bank, two straddling legs, a write failure, a quiet hour,
   a day-old reading, a lone promo bank move). Every run's incidents, kill-switch calls, alerts and

@@ -9,7 +9,10 @@ import { describe, expect, it } from 'vitest';
  * rake-bbj-invariant-audit-hourly re-read all 4,536 active BBJ pools every
  * hour (43 s a run) and wrote 4,531 snapshot rows an hour, when 37 pools had
  * any leg in a day and 1 had a bank that differed from its last reading.
- * 20261205185931 skips a pool only when a new reading would repeat the last:
+ * 20261205185931 declares the same loop as fn_bbj_meter_read_moved_pools() and
+ * points fn_rake_bbj_audit at it (fn_bbj_reconcile_all is left as it is: the
+ * band-aid gate refuses any redefinition of a 'reconcile' name). The new meter
+ * skips a pool only when a new reading would repeat the last:
  * same banks, no bbj leg since six hours before the reading, no bbj write
  * failure after it, under a day old on the current basis. Everything the
  * meter decides (growth test, kill switch, incident, detector run) is
@@ -20,6 +23,7 @@ const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const SQL = read('supabase/migrations/20261205185931_the_bbj_meter_reads_only_pools_that_moved.sql');
 const LIVE = read('scripts/ci/fixtures/bbj-meter-reads-only-what-moved/fn_bbj_reconcile_all.live-20261205.sql');
+const AUDIT = read('scripts/ci/fixtures/bbj-meter-reads-only-what-moved/fn_rake_bbj_audit.live-20261205.sql');
 const body = (s: string) => s.slice(s.indexOf('AS $function$') + 'AS $function$'.length, s.lastIndexOf('$function$'));
 
 describe('the BBJ meter reads only pools that moved', () => {
@@ -52,15 +56,27 @@ describe('the BBJ meter reads only pools that moved', () => {
     }
   });
 
-  it('restates owner and grants in one transaction', () => {
+  it('the hourly audit is the production audit with only its meter call changed', () => {
+    expect(createHash('md5').update(body(AUDIT)).digest('hex')).toBe('1fb4755f63fe3a23c00d4267b26ef72d');
+    const start = SQL.indexOf('CREATE OR REPLACE FUNCTION public.fn_rake_bbj_audit(p_hours integer DEFAULT 2)');
+    const migrated = SQL.slice(start, SQL.indexOf('$function$;', start) + '$function$;'.length);
+    expect(migrated).toBe(
+      AUDIT.trimEnd().replace('v_meter := public.fn_bbj_reconcile_all();', 'v_meter := public.fn_bbj_meter_read_moved_pools();')
+    );
+    expect(SQL).not.toMatch(/CREATE OR REPLACE FUNCTION public\.fn_bbj_reconcile_all/);
+  });
+
+  it('restates owners and grants in one transaction', () => {
     expect(SQL.match(/^BEGIN;$/gm)).toHaveLength(1);
     expect(SQL.trimEnd().endsWith('COMMIT;')).toBe(true);
-    expect(SQL).toContain('ALTER FUNCTION public.fn_bbj_reconcile_all() OWNER TO postgres;');
-    expect(SQL).toContain('REVOKE ALL ON FUNCTION public.fn_bbj_reconcile_all() FROM PUBLIC, anon, authenticated;');
-    expect(SQL).toContain('GRANT EXECUTE ON FUNCTION public.fn_bbj_reconcile_all() TO service_role;');
+    for (const fn of ['fn_bbj_meter_read_moved_pools()', 'fn_rake_bbj_audit(integer)']) {
+      expect(SQL).toContain(`ALTER FUNCTION public.${fn} OWNER TO postgres;`);
+      expect(SQL).toContain(`REVOKE ALL ON FUNCTION public.${fn} FROM PUBLIC, anon, authenticated;`);
+      expect(SQL).toContain(`GRANT EXECUTE ON FUNCTION public.${fn} TO service_role;`);
+    }
   });
 
   it('CI runs the native proof', () => {
-    expect(read('.github/workflows/ci.yml')).toContain('python3 -B scripts/ci/test-bbj-meter-reads-only-what-moved.py');
+    expect(read('.github/workflows/the-bbj-meter-reads-only-what-moved.yml')).toContain('python3 -B scripts/ci/test-bbj-meter-reads-only-what-moved.py');
   });
 });

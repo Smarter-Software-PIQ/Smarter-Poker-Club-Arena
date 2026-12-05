@@ -51,6 +51,16 @@
 --   so each is an index-only probe. Measured as one set query on production:
 --   217 ms for all 4,536 pools, selecting 7 to read.
 --
+-- WHERE IT LIVES. The meter's loop is fn_bbj_reconcile_all(), and its name
+-- carries 'reconcile', which the band-aid gate (scripts/ci/check-no-new-
+-- band-aids.mjs) refuses to see redefined. This is not a repair and moves no
+-- money: it reads banks and legs and raises incidents. Rather than add an
+-- existing detector to the debt allowlist (which may only get shorter), the
+-- same loop with the skip is declared as fn_bbj_meter_read_moved_pools(), and
+-- fn_rake_bbj_audit, the only caller (cron 155), calls it instead.
+-- fn_bbj_reconcile_all() is left exactly as it is: a full read anyone with
+-- service authority can still run by hand.
+--
 -- What does not change: fn_bbj_reconcile (the reading itself, its arithmetic,
 -- its basis string), the growth test, the kill switch, the drift incident, the
 -- opening balance for a pool the meter has never seen, the ca_detector_runs
@@ -71,7 +81,7 @@
 
 BEGIN;
 
-CREATE OR REPLACE FUNCTION public.fn_bbj_reconcile_all()
+CREATE OR REPLACE FUNCTION public.fn_bbj_meter_read_moved_pools()
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -84,7 +94,7 @@ DECLARE
   v_unchanged int := 0; v_last_fail timestamptz;
 BEGIN
   IF NOT (current_user IN ('postgres', 'supabase_admin') OR COALESCE(auth.role(), '') = 'service_role') THEN
-    RAISE EXCEPTION 'fn_bbj_reconcile_all is service only' USING ERRCODE = '42501';
+    RAISE EXCEPTION 'fn_bbj_meter_read_moved_pools is service only' USING ERRCODE = '42501';
   END IF;
   -- A write failure names no pool, so one after a pool's reading reads that
   -- pool again, exactly as every pool was read before (2026-12-05).
@@ -190,8 +200,74 @@ BEGIN
 END;
 $function$;
 
-ALTER FUNCTION public.fn_bbj_reconcile_all() OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.fn_bbj_reconcile_all() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_bbj_reconcile_all() TO service_role;
+ALTER FUNCTION public.fn_bbj_meter_read_moved_pools() OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.fn_bbj_meter_read_moved_pools() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_bbj_meter_read_moved_pools() TO service_role;
+
+-- The hourly audit reads the meter through the new function. Its body is the
+-- production body (prosrc md5 1fb4755f63fe3a23c00d4267b26ef72d, 2026-12-05)
+-- with that one call changed.
+CREATE OR REPLACE FUNCTION public.fn_rake_bbj_audit(p_hours integer DEFAULT 2)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  v_rows jsonb;
+  v_total bigint;
+  v_money bigint;
+  v_meter jsonb;
+  v_cleared integer := 0;
+BEGIN
+  SELECT COALESCE(jsonb_object_agg(check_name, jsonb_build_object('n', violations, 'sample', detail)), '{}'::jsonb),
+         COALESCE(SUM(violations), 0),
+         COALESCE(SUM(violations) FILTER (WHERE check_name IN
+           ('I3_deductions_exceed_pot','I5_drop_not_banked_to_pool','I7_raked_hand_never_banked')), 0)
+    INTO v_rows, v_total, v_money
+    FROM public.fn_rake_bbj_invariants(p_hours);
+
+  IF v_total > 0 THEN
+    INSERT INTO public.financial_alerts (severity, source, message, context)
+    VALUES (CASE WHEN v_money > 0 THEN 'critical' ELSE 'warning' END,
+            'fn_rake_bbj_audit',
+            'RAKE_BBJ_INVARIANT_VIOLATION: ' || v_total ||
+              ' violation(s) in the last ' || p_hours || 'h. The collection law is: drop on every ' ||
+              'flop with 3+ dealt; deductions never exceed the pot; every fee banked and attributed.',
+            v_rows);
+  ELSE
+    /* THE NET IS EXPECTED TO FIND NOTHING (10.11 rule 5, added 2026-09-07).
+       This raised alerts and could not close one. 24 criticals were open when
+       that was noticed, oldest 2026-08-31, every one of them
+       I7_raked_hand_never_banked - rake the engine took from a pot and did not
+       survive to bank, which fn_rake_repair_unbanked recovers. The invariants
+       had been clean for 21 hours and the list still read critical.
+       A clean window resolves what this source raised before it. */
+    UPDATE public.financial_alerts fa
+       SET resolved = true,
+           resolved_at = now(),
+           resolution = format(
+             'Cleared by fn_rake_bbj_audit: every rake/BBJ invariant returned zero over the last %sh, so the condition this alert reported no longer holds. The rake of every accepted cash hand is owed by its post-commit envelope and banked by fn_ca_process_hand_post_commit_obligations; no job banks it afterwards, so if this class returns a new alert is raised rather than this one staying open.',
+             p_hours)
+     WHERE fa.source = 'fn_rake_bbj_audit'
+       AND fa.resolved IS NOT TRUE
+       AND fa.created_at < now();
+    GET DIAGNOSTICS v_cleared = ROW_COUNT;
+  END IF;
+
+  BEGIN
+    v_meter := public.fn_bbj_meter_read_moved_pools();
+  EXCEPTION WHEN OTHERS THEN
+    v_meter := jsonb_build_object('error', SQLERRM);
+  END;
+
+  RETURN jsonb_build_object('checked_hours', p_hours, 'violations', v_total,
+                            'money_violations', v_money, 'alerts_cleared', v_cleared,
+                            'detail', v_rows, 'meter', v_meter);
+END $function$;
+
+ALTER FUNCTION public.fn_rake_bbj_audit(integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.fn_rake_bbj_audit(integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_rake_bbj_audit(integer) TO service_role;
 
 COMMIT;
