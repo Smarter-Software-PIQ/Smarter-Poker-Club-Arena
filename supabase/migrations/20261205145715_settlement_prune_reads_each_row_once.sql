@@ -152,6 +152,20 @@ AS $function$
   END;
   $function$;
 
+-- The prune is a pg_cron job; no browser role may run it (production holds
+-- postgres and service_role only, and CREATE OR REPLACE keeps that ACL).
+REVOKE ALL ON FUNCTION public.sp_prune_ca_settlements(integer, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.sp_prune_ca_settlements(integer, integer) TO service_role;
+
+-- @probe-for: public.sp_prune_ca_settlements
+DO $probe$
+BEGIN
+  PERFORM public.sp_prune_ca_settlements(1, 30);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DO $prove$
 DECLARE
   v_def text := pg_get_functiondef('public.sp_prune_ca_settlements(integer,integer)'::regprocedure);
