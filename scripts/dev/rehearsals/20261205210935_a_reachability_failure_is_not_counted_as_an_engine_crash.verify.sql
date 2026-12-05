@@ -14,7 +14,8 @@
 --   B. the same instance answering again with continuous uptime records
 --      same_instance_kept_serving with the instance, uptimes and numbered
 --      probe samples, appends one engine_crash_outcome event to the incident,
---      and leaves the crash event's own probe evidence in place;
+--      leaves the crash event's own probe evidence in place, and the single
+--      recovery follow-up is still written for the incident;
 --   C. a host alert that opens inside the 15 minutes still joins the same
 --      group (one message per episode) and counts as the episode's outcome;
 --   D. an outcome is written once: a second record, an UPDATE and a DELETE
@@ -58,6 +59,13 @@ BEGIN
   END IF;
   BEGIN
     INSERT INTO smarter_private.ca_engine_crash_watch_state (watch_key) VALUES ('drill') ON CONFLICT DO NOTHING;
+    -- The controller settings the copy has no row for (observe mode: the
+    -- follow-up is queued and nothing is sent).
+    INSERT INTO smarter_private.reliability_settings
+      (id, mutation_paused, notify_mode, owner_user_id, system_sender_id, conversation_id, max_dm_per_hour, reminder_hours)
+    VALUES (true, true, 'observe', '47965354-0e56-43ef-931c-ddaab82af765',
+            'eeeeeeee-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000002', 6, 6)
+    ON CONFLICT (id) DO UPDATE SET notify_mode = 'observe', mutation_paused = true;
     -- The incident the outage's own alert opened, as the intake links it.
     INSERT INTO smarter_private.reliability_incidents
       (fingerprint, incident_class, title, severity, source, alertname, group_key, first_observed_at, last_observed_at, opened_at)
@@ -122,6 +130,15 @@ BEGIN
   IF v_txt IS DISTINCT FROM 'SSL connection timeout' OR v_group NOT LIKE '%updated its table leases 2 seconds%' THEN
     RAISE EXCEPTION 'VERIFY FAILED: B the crash event lost its detection evidence (% / %)', v_txt, v_group;
   END IF;
+  -- The single recovery follow-up is still written for the incident, after the outcome.
+  SELECT n.body INTO v_txt
+    FROM smarter_private.ca_engine_crash_events e
+    JOIN smarter_private.reliability_notifications n ON n.id = e.followup_notification_id
+   WHERE e.id = v_e1 AND n.incident_id = v_i1;
+  IF v_txt IS NULL OR v_txt NOT LIKE '%ENGINE HEALTH ENDPOINT RECOVERED%' OR v_txt NOT LIKE '%continuous uptime%' THEN
+    RAISE EXCEPTION 'VERIFY FAILED: B the recovery follow-up was not written for the incident (%)', left(coalesce(v_txt, 'none'), 200);
+  END IF;
+  v_checks := v_checks + 1;
   SELECT * INTO r FROM smarter_private.ca_engine_crash_incident_outcomes WHERE incident_id = v_i1;
   IF r.outcome IS DISTINCT FROM 'same_instance_kept_serving' OR r.counted_as IS DISTINCT FROM 'same_instance_kept_serving'
      OR (SELECT incident_class FROM smarter_private.reliability_incidents WHERE id = v_i1) <> 'engine_crash' THEN

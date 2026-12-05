@@ -71,6 +71,6 @@ when the outcome is written.
 - In-migration probe on the drill watch key: same instance, another instance
   with long uptime, a new boot after an announced outage, and the refusals.
 - `scripts/dev/rehearsals/20261205210935_a_reachability_failure_is_not_counted_as_an_engine_crash.verify.sql`
-  on the schema-only copy: 19 checks through the copy's own step, grouping
+  on the schema-only copy: 20 checks through the copy's own step, grouping
   trigger, recorder and view.
 - Law: `tests/a-reachability-failure-is-not-counted-as-an-engine-crash.law.test.ts`.
