@@ -284,17 +284,16 @@ import {
   type OmahaPricedFacingVerdict,
 } from './HorseOmahaFacingBetPriced.js';
 import { omahaFlopCallTreeRule } from './HorseOmahaFlopCallTree.js';
+import { opponentWagerRead, wagerReadInPriceUnit } from './opponentRecord/OpponentWagerRead.js';
+import { OWF2_CONSTANTS } from './opponentRecord/OpponentWagerReadConstants.js';
 import { omahaMultiwayValueBetRule } from './HorseOmahaMultiwayValueBet.js';
 import { omahaMeasuredLineOf } from './HorseOmahaMeasuredBettorRange.js';
 import {
   omahaPeopleNonTop20Reference,
-  omahaPeoplePriorFrequencyMeans,
   omahaPeoplePriorShare,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
 import {
-  opponentWagerFrequencyPriorMeans,
-  owfBridge,
   owfHoldemShares,
   owfStatOf,
   owfVerdict,
@@ -892,7 +891,11 @@ import {
   omahaHudPricedRaiseOverCall,
   omahaPeopleRaiseFoldReadCount,
 } from './HorseOmahaPricedWiring.js';
-import { hudLifetimeCountOf, hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
+import { hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
+import {
+  decisionRecordInstalled,
+  recordWagerCellsOf,
+} from './opponentRecord/OpponentRecordDecision.js';
 import {
   hudAnchorMode,
   hudAnchorOptionsOn,
@@ -15693,7 +15696,9 @@ function owfOmahaReads(
     ? 'raise'
     : owfFirstWagerLine(gs.actionHistory, street, bettorSeat);
   const stat = owfStatOf(street, line, players);
-  const c = hudLifetimeCountOf(bettorUserId, variant, stat);
+  // v2 (lead-15): his wagers are read from his ONE record (frequency, called-and-resolved outcomes, folds to a raise;
+  // this game, then his other games, then people). No record field in the decision (the one record off): stands.
+  if (!decisionRecordInstalled()) return null;
   const ref = omahaPeopleNonTop20Reference(
     street,
     priorInput.potFrac,
@@ -15702,16 +15707,26 @@ function owfOmahaReads(
     priorInput.hidden
   );
   const pNT = ref.value;
-  const br = owfBridge(variant, { stat, opps: c.n, wagers: c.hits }, pNT);
-  if (!br) return null;
-  const pm = omahaPeoplePriorFrequencyMeans(br, priorInput.isRaise ? null : priorInput.record, ref);
-  if (!pm) return null;
+  if (pNT === null || !(pNT > 0) || !(pNT < 1)) return null;
+  const rd = opponentWagerRead(
+    recordWagerCellsOf(bettorUserId) ?? {},
+    variant,
+    street,
+    line,
+    players,
+    OWF2_CONSTANTS,
+    pNT
+  );
+  if (!rd) return null;
+  // his read IS the evidence of his composition (it holds his shown and mucked called wagers), so the price reads it
+  // with no second copy of his shown record
   const at = (m: number): OmahaFacingBetEvRead | null => {
     const s = omahaPeoplePriorShare({
       ...priorInput,
+      record: null,
       frequency: null,
       lineFrequency: null,
-      owfPriorMean: m,
+      owfPriorMean: wagerReadInPriceUnit(pNT, rd, m),
     });
     return s
       ? {
@@ -15722,10 +15737,10 @@ function owfOmahaReads(
         }
       : null;
   };
-  const lo = at(pm.lo);
-  const hi = at(pm.hi);
+  const lo = at(rd.qLo);
+  const hi = at(rd.qHi);
   if (!lo || !hi) return null;
-  return { lo, hi, stat, opps: br.opps, wagers: br.wagers };
+  return { lo, hi, stat, opps: rd.n[0], wagers: rd.n[1] };
 }
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
@@ -38362,7 +38377,6 @@ export class HorseLogic {
       }
       let own: ReturnType<typeof holdemFacingBetOwnShares>;
       let people: ReturnType<typeof holdemFacingBetPeopleShares>;
-      let k: number;
       if (river) {
         const line = holdemFacingBetLineOf(history, opp.seat);
         people = holdemFacingBetPeopleShares(ratio, line, potType);
@@ -38372,7 +38386,6 @@ export class HorseLogic {
           potType,
           opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null
         );
-        k = HOLDEM_FACING_BET_OWN_PRIOR_BETS;
       } else {
         if (potType === 'reraised') return decision;
         people = holdemTurnFacingBetPeopleShares(ratio, potType);
@@ -38381,7 +38394,6 @@ export class HorseLogic {
           potType,
           opts.mind !== false ? holdemBetReadTurnOf(opp.user_id, ratio) : null
         );
-        k = HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS;
       }
       const q0 = 1 - holdemFacingBetTopShare(people.share);
       const stat = owfStatOf(
@@ -38389,31 +38401,38 @@ export class HorseLogic {
         owfFirstWagerLine(history, String(gs.stage), opp.seat),
         'hu'
       );
-      const c = hudLifetimeCountOf(opp.user_id, 'nlh', stat);
-      const br = owfBridge('nlh', { stat, opps: c.n, wagers: c.hits }, q0);
-      if (!br) {
+      // v2 (lead-15): his ONE record (this game, his other games, people); no record field in the decision: stands
+      const rd = decisionRecordInstalled()
+        ? opponentWagerRead(
+            recordWagerCellsOf(opp.user_id) ?? {},
+            'nlh',
+            river ? 'river' : 'turn',
+            stat.split('.')[1] as OwfLine,
+            'hu',
+            OWF2_CONSTANTS,
+            q0
+          )
+        : null;
+      if (!rd || !(q0 > 0 && q0 < 1)) {
         if (tele) noteFire('owf_holdem_unpriced');
         return decision;
       }
-      owfNoteEvidence(opts, br.opps);
-      const shown = own.shown > 0 ? own.shown : 0;
-      const ownNonTop = 1 - holdemFacingBetTopShare(own.share);
-      const nonValue = shown > 0 ? Math.max(0, ownNonTop * (shown + k) - k * q0) : 0;
-      const pm = opponentWagerFrequencyPriorMeans(br, shown, nonValue, k);
+      owfNoteEvidence(opts, rd.n[0]);
       const rake = rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat));
       const valueAt = (m: number): number | null => {
+        // people's region shape at his read's non-value share (his read holds his shown record: no second copy)
         const share = owfHoldemShares(
-          own.share,
+          people.share,
           people.share,
           HOLDEM_FACING_BET_TOP_REGIONS,
-          k,
-          shown,
-          m
+          1,
+          0,
+          wagerReadInPriceUnit(q0, rd, m)
         );
         const p = holdemFacingBetPrice(wins.wins, { share, n: own.n }, winnable, toCall, rake);
         return p ? p.value : null;
       };
-      const decided = owfVerdict(valueAt(pm.lo), valueAt(pm.hi));
+      const decided = owfVerdict(valueAt(rd.qLo), valueAt(rd.qHi));
       if (decided === null || (decided === 'call') === isCall) {
         if (tele) noteFire('owf_holdem_stands');
         return decision;

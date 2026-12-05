@@ -36,6 +36,7 @@ import {
   recordSizeOf,
   validRecordSections,
   applyRecordBetRows,
+  applyRecordVsl,
   applyRecordStyle,
   recordStyleOfHand,
   type RecordStyleHand,
@@ -762,6 +763,13 @@ export interface HudHandDelta {
   won: 0 | 1;
   /** exact lifetime counters of this hand (HUD_EXACT_COUNTERS); absent when the hand adds none */
   xc?: Map<string, number>;
+  /**
+   * AGGREAD v2 (the one record's `vsl`, written only while the one-record sections are on): his turn/river wagers that
+   * CLOSED the street's betting, were CALLED and were resolved at showdown, each [cell `${s}.${line}.${size}`,
+   * non-value]: non-value = he mucked, or his shown made-hand class is below the vs.* value class. Shown names and the
+   * public muck only.
+   */
+  vsl?: [string, boolean][];
 }
 
 function positionsOf(rec: HudHandRecord): Map<number, HudPosition> {
@@ -887,6 +895,18 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     string,
     { s: PostKey; ln: 'stab' | 'lead' | 'raise'; z: 'sm' | 'bg' }[]
   >();
+  // AGGREAD v2 (vsl): the street's latest wager and whether an opponent called it; it closes the street when no later
+  // wager supersedes it
+  let streetLastWager: { user: string; cell: string; called: boolean } | null = null;
+  const calledWagers = new Map<string, string[]>();
+  const closeWager = (): void => {
+    if (streetLastWager?.called) {
+      const l = calledWagers.get(streetLastWager.user) ?? [];
+      l.push(streetLastWager.cell);
+      calledWagers.set(streetLastWager.user, l);
+    }
+    streetLastWager = null;
+  };
   let prevStreetAggressor: string | null = null;
   let streetAggressor: string | null = null;
   let prevStreetHadBet = true; // preflop always has the blinds
@@ -905,6 +925,7 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (street === 'preflop') prevStreetAggressor = pfLastRaiser;
     else prevStreetAggressor = streetAggressor;
     prevStreetHadBet = street === 'preflop' ? true : streetAggressions > 0;
+    closeWager();
     street = next;
     currentBet = 0;
     streetAggressions = 0;
@@ -975,6 +996,8 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
       st.allIn = true;
     } else continue; // unknown action word: no evidence
     const aggressive = code === 'r' || code === 'b';
+    if (code === 'c' && streetLastWager && streetLastWager.user !== user)
+      streetLastWager.called = true;
     const ratio = aggressive ? (raiseTo - betBefore) / Math.max(1e-9, potBefore + toCall) : null;
     const position = pos.get(a.seat) ?? 'EP';
     const depth = depthOf.get(user) ?? '-';
@@ -1159,6 +1182,11 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
           z: wagerBig ? 'bg' : 'sm',
         });
         wagerLines.set(user, ws);
+        const lw = ws[ws.length - 1]!;
+        streetLastWager =
+          sk === 't' || sk === 'r'
+            ? { user, cell: `${lw.s}.${lw.ln}.${lw.z}`, called: false }
+            : null;
         lastAggressionBig = wagerBig;
         liveAtLastAggression = liveNow;
         st.aggressedThisStreet = true;
@@ -1179,6 +1207,7 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (a.node) currentBet = Math.max(a.node.currentBet, raiseTo);
   }
 
+  closeWager();
   // an all-in before the flop: the board was run out without flop actions; whoever had not folded saw the flop
   if (street === 'preflop' && rec.board.length >= 3)
     for (const s of seats.values()) if (!s.folded) sawFlop.add(s.user);
@@ -1235,6 +1264,11 @@ export function extractHandDeltas(rec: HudHandRecord): HudHandDelta[] {
     if (cls !== null)
       for (const w of wagerLines.get(d.user) ?? [])
         add(d.user, `vs.${w.s}.${w.ln}.${w.z}`, cls >= STRONG_MIN);
+    // AGGREAD v2 (vsl): only while the one-record sections are on (off: no field, byte-identical deltas)
+    if (recordSectionsOn && e && (e.mucked || cls !== null)) {
+      const called = calledWagers.get(d.user);
+      if (called?.length) d.vsl = called.map((c) => [c, e.mucked || (cls as number) < STRONG_MIN]);
+    }
   }
   return [...deltas.values()];
 }
@@ -1506,6 +1540,9 @@ export function applyHudHand(
         inc
       );
   }
+  // AGGREAD v2: his called, resolved wagers of this hand into the record's vsl cells
+  if (recordSectionsOn && d.vsl?.length)
+    applyRecordVsl((profile.orec ??= emptyRecordSections()), d.vsl);
   if (recordSectionsOn && rec.br) {
     const mine = rec.br[profile.user.toLowerCase()];
     if (mine) applyRecordBetRows((profile.orec ??= emptyRecordSections()), mine);

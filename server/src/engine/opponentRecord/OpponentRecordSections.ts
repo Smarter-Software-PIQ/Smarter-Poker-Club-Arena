@@ -109,7 +109,15 @@ export interface OpponentRecordSections {
    * per-size style maps for a covered opponent.
    */
   sty?: Partial<Record<RecordCtxKey, RecordStyleCell>>;
+  /**
+   * AGGREAD v2 (opponentWagerFrequencyPricesTheCall reads it): per `${t|r}.${stab|lead|raise}.${sm|bg}`,
+   * [opportunities, non-value] of his wagers that closed the street, were called and were resolved at showdown;
+   * non-value = mucked or shown below the vs.* value class. Lifetime integers, canonical key order (order-free).
+   */
+  vsl?: Record<string, [number, number]>;
 }
+/** The vsl cell keys: street t|r x line x size. */
+export const RECORD_VSL_KEY = /^[tr]\.(stab|lead|raise)\.(sm|bg)$/;
 export interface RecordStyleCell {
   a?: StreetAggression;
   z?: SizeBucketTallies;
@@ -196,7 +204,34 @@ export function validRecordSections(x: unknown): x is OpponentRecordSections {
   }
   if (s.br !== undefined && !validRecordBetSection(s.br)) return false;
   if (s.sty !== undefined && !validRecordStyleSection(s.sty)) return false;
+  if (s.vsl !== undefined) {
+    if (!s.vsl || typeof s.vsl !== 'object' || Array.isArray(s.vsl)) return false;
+    for (const [k, c] of Object.entries(s.vsl))
+      if (
+        !RECORD_VSL_KEY.test(k) ||
+        !Array.isArray(c) ||
+        c.length !== 2 ||
+        !c.every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        c[1] > c[0]
+      )
+        return false;
+  }
   return true;
+}
+
+/** AGGREAD v2: one hand's called, resolved wagers of this player into his record's vsl cells (integer sums). */
+export function applyRecordVsl(
+  s: OpponentRecordSections,
+  rows: readonly (readonly [string, boolean])[]
+): void {
+  const v = (s.vsl ??= {});
+  for (const [k, nonValue] of rows) {
+    if (!RECORD_VSL_KEY.test(k)) continue;
+    const c = (v[k] ??= [0, 0]);
+    c[0] += 1;
+    if (nonValue) c[1] += 1;
+  }
+  s.vsl = Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 function validRecordBetSection(br: unknown): boolean {

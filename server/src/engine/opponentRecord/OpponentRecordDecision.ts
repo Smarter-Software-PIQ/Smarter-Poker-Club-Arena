@@ -57,6 +57,13 @@ export function clearDecisionRecord(): void {
   installBetRows(null);
 }
 /** True when this decision carries a record field (the option's switch row is not off). */
+/** AGGREAD v2: his wager cells in every loaded game from the decision's record field; undefined when the field is
+ *  absent or he is cold (the read is then people's). */
+export function recordWagerCellsOf(
+  userId: string
+): NonNullable<OpponentRecordPacket['wag']>[string] | undefined {
+  return installed?.opponents[userId] ? installed.wag?.[userId] : undefined;
+}
 export function decisionRecordInstalled(): boolean {
   return installed !== null;
 }

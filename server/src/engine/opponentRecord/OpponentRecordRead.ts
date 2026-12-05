@@ -25,6 +25,7 @@ import {
   type RecordContext,
 } from './OpponentRecordSections.js';
 import type { ExploitCounters } from '../HorseOpponentExploit.js';
+import type { WagerCells } from './OpponentWagerRead.js';
 
 export const RECORD_STATS = {
   vpip: ['vpip', 'hands'],
@@ -88,6 +89,9 @@ export interface OpponentRecordPacket {
   /** R5: per loaded opponent, his style (aggression by street, river size buckets) for this context from his record;
    *  absent for a cold opponent */
   sty?: Record<string, RecordStyleRead>;
+  /** AGGREAD v2 (opponentWagerFrequencyPricesTheCall): per loaded opponent, his wager cells in EVERY loaded game
+   *  (frequency, called-and-resolved outcomes, folds to a raise); absent for a cold opponent */
+  wag?: Record<string, Partial<Record<HudFamily, WagerCells>>>;
 }
 
 const logit = (p: number): number => {
