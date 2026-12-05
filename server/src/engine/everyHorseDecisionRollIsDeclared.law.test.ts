@@ -25,16 +25,39 @@
  *      2026-12-03; every A entry names its id, games, street, owner, planned priced replacement (or none) and state;
  *   4. a B or C entry outside the sampler and non-decision files is frozen per file (a coin flip cannot be relabelled
  *      "estimate" or "cosmetic" inside a decision module to get past 3).
+ *   5. (2026-12-05, lead-15 MCSEED2) a POSITION READ - saveFastRandom() / estimateStreamStart() /
+ *      estimateNodeUnitState() whose value is used for anything but an isolation save/restore pair - is a draw
+ *      too: hashed into a unit it is a coin flip (the position depends on how many dice were thrown before). The
+ *      draw-only scanner never saw them; MCSEED v1's grade found one changing 50 PLO raise sizes by seed. The 8
+ *      that existed when the scanner learned them are in discoveredPreExisting, a SEPARATE counted list pinned
+ *      shrink-only (and its class A separately); the 156 baseline is NOT raised. A new position read must be
+ *      declared in draws like any draw (class A there still cannot exceed 156).
+ *   6. the stream module exposes its state only through the known readers (a new reader cannot hide a read).
  * Raising the baseline is an owner order, never a lane decision.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { drawKey, drawsIn, scanCensusScope } from './HorseDecisionRollCensus.test-support.js';
+import {
+  drawKey,
+  drawsIn,
+  scanCensusScope,
+  streamStateReturnersIn,
+} from './HorseDecisionRollCensus.test-support.js';
 
 const SRC = join(__dirname, '..');
 /** Class A entries on origin/main 652cdc5f755b, 2026-12-03 (88 action + 68 size). Only ever lowered. */
 const CLASS_A_BASELINE_2026_12_03 = 156;
+/** Position reads that EXISTED when the scanner learned them (2026-12-05: 8, of which 3 class A). Only ever lowered. */
+const DISCOVERED_PRE_EXISTING_BASELINE_2026_12_05 = 8;
+const DISCOVERED_PRE_EXISTING_CLASS_A_BASELINE_2026_12_05 = 3;
+/** The only functions of HorseEval.ts whose return value reads the shared stream state. */
+const STREAM_STATE_READERS = [
+  'estimateNodeUnitState',
+  'estimateStreamStart',
+  'fastRandom',
+  'saveFastRandom',
+];
 /** Files whose draws are estimates by design: a new B entry may be declared here. */
 const SAMPLER_FILES = [
   /^engine\/HorseEval\.ts$/,
@@ -66,7 +89,7 @@ const CLASSES = new Set(['A-action', 'A-size', 'B', 'C']);
 interface Entry {
   file: string;
   fn: string;
-  kind: 'draw' | 'handoff';
+  kind: 'draw' | 'handoff' | 'position';
   text: string;
   cls: string;
   id?: string;
@@ -80,8 +103,15 @@ interface Entry {
 }
 const doc = JSON.parse(
   readFileSync(join(__dirname, 'HorseDecisionRollSites.census.json'), 'utf8')
-) as { frozenClassA: number; draws: Entry[] };
-const census = doc.draws;
+) as {
+  frozenClassA: number;
+  frozenDiscoveredPreExisting: number;
+  frozenDiscoveredClassA: number;
+  discoveredPreExisting: Entry[];
+  draws: Entry[];
+};
+/** Every declared site: the census draws plus the discovered pre-existing position reads. */
+const census = [...doc.draws, ...doc.discoveredPreExisting];
 const isA = (e: Entry) => e.cls === 'A-action' || e.cls === 'A-size';
 
 describe('LAW: every Horse decision roll in every game is declared, and class A only shrinks', () => {
@@ -114,7 +144,7 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
   });
 
   it('class A is frozen and shrink-only: its count equals frozenClassA, which never exceeds the 2026-12-03 baseline', () => {
-    const a = census.filter(isA).length;
+    const a = doc.draws.filter(isA).length;
     expect(
       a,
       'frozenClassA must equal the number of class-A entries (lower it when a roll is replaced)'
@@ -135,9 +165,37 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
     }
   });
 
+  it('the discovered pre-existing position reads are a separate list, frozen and shrink-only (its class A too)', () => {
+    const list = doc.discoveredPreExisting;
+    expect(
+      list.every((e) => e.kind === 'position'),
+      'only position reads are listed there'
+    ).toBe(true);
+    expect(list.length, 'frozenDiscoveredPreExisting must equal the list').toBe(
+      doc.frozenDiscoveredPreExisting
+    );
+    expect(doc.frozenDiscoveredPreExisting, 'the discovered list only shrinks').toBeLessThanOrEqual(
+      DISCOVERED_PRE_EXISTING_BASELINE_2026_12_05
+    );
+    expect(list.filter(isA).length, 'frozenDiscoveredClassA must equal its class-A entries').toBe(
+      doc.frozenDiscoveredClassA
+    );
+    expect(doc.frozenDiscoveredClassA, 'its class A only shrinks').toBeLessThanOrEqual(
+      DISCOVERED_PRE_EXISTING_CLASS_A_BASELINE_2026_12_05
+    );
+  });
+
+  it('the stream module exposes its state only through the known readers', () => {
+    const src = readFileSync(join(SRC, 'engine', 'HorseEval.ts'), 'utf8');
+    expect(
+      streamStateReturnersIn('engine/HorseEval.ts', src),
+      'a new function returning rngState is a new position reader: add it to POSITION_READERS'
+    ).toEqual(STREAM_STATE_READERS);
+  });
+
   it('a B or C entry inside a decision file is frozen per file (no coin flip relabelled as an estimate)', () => {
     const counts: Record<string, { B: number; C: number }> = {};
-    for (const e of census) {
+    for (const e of doc.draws) {
       if (isA(e)) continue;
       const sampler = SAMPLER_FILES.some((r) => r.test(e.file));
       const quiet = NON_DECISION_FILES.some((r) => r.test(e.file));
@@ -166,6 +224,9 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
       '  const w = Math.random();',
       '  seedFastRandom(7); saveFastRandom();',
       '  const z = horseBetSizeRandom();',
+      '  const keep = saveFastRandom(); restoreFastRandom(keep);',
+      '  const u = omahaSlowplayUnit(saveFastRandom(), k, 7);',
+      '  const st = saveFastRandom(); if (st > 9) return raise; restoreFastRandom(st);',
       '}',
       'export function preflop(ctx: { rand: () => number }) { return ctx.rand() < 0.75; }',
     ].join('\n');
@@ -177,7 +238,9 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
       ['decidePostflop', 'draw', 8],
       ['decidePostflop', 'draw', 9],
       ['decidePostflop', 'draw', 11],
-      ['preflop', 'draw', 13],
+      ['decidePostflop', 'position', 13],
+      ['decidePostflop', 'position', 14],
+      ['preflop', 'draw', 16],
     ]);
   });
 });
