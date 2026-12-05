@@ -87,7 +87,17 @@ const RIVER_SLOTS =
   HOLDEM_BET_READ_LINES.length * HOLDEM_BET_READ_SIZES.length * HOLDEM_BET_READ_REGIONS;
 const TURN_SLOTS = HOLDEM_BET_READ_SIZES.length * HOLDEM_BET_READ_REGIONS;
 const BARREL_SLOT = RIVER_SLOTS + TURN_SLOTS;
-const SLOTS = BARREL_SLOT + 2;
+/** holdemFacingWagerIsPricedBothWays (lane NLH2SIDE 2026-12-03): his first bets of a heads-up turn AFTER A FLOP WAGER,
+ *  [flop line b, c][size][region] (counted as the turn stab is), then his raises of a heads-up turn/river first bet,
+ *  [street turn, river][region]. Appended after the slots of before: every older read is the same slot. */
+const TURN_LINE_BASE = BARREL_SLOT + 2;
+const TURN_LINE_SLOTS = 2 * HOLDEM_BET_READ_SIZES.length * HOLDEM_BET_READ_REGIONS;
+const RAISE_BASE = TURN_LINE_BASE + TURN_LINE_SLOTS;
+const SLOTS = RAISE_BASE + 2 * HOLDEM_BET_READ_REGIONS;
+const turnLineSlot = (line: number, size: number, region: number): number =>
+  TURN_LINE_BASE + (line * HOLDEM_BET_READ_SIZES.length + size) * HOLDEM_BET_READ_REGIONS + region;
+const raiseSlot = (street: number, region: number): number =>
+  RAISE_BASE + street * HOLDEM_BET_READ_REGIONS + region;
 const turnSlot = (size: number, region: number): number =>
   RIVER_SLOTS + size * HOLDEM_BET_READ_REGIONS + region;
 const slot = (line: number, size: number, region: number): number =>
@@ -194,23 +204,50 @@ export interface HoldemBetReadTurnIncrement {
    *  winning hand (shares summing to 1); `region` is then the lower middle and is not used */
   spread?: number[];
 }
+/** The first bet of a heads-up turn AFTER A FLOP WAGER one completed hand adds (line b: he made the flop's last
+ *  wager; c: the other player did), counted as the turn stab is (shown, showdown muck, give-up). */
+export interface HoldemBetReadTurnLineIncrement extends HoldemBetReadTurnIncrement {
+  line: 'b' | 'c';
+}
+/** A raise of the first bet of a heads-up turn (street 0) or river (street 1) one completed hand adds: his shown hand's
+ *  region on that street's board, a showdown muck (river: lower middle; turn: spread over the holdings that lose to the
+ *  shown winner), or a turn raise given up on the river (bottom). */
+export interface HoldemBetReadRaiseIncrement {
+  userId: string;
+  street: 0 | 1;
+  region: number;
+  source: 'shown' | 'mucked' | 'gaveUp';
+  spread?: number[];
+}
 /** His first river action after his turn stab on a checked flop was called heads-up (nothing wagered before it). */
 export interface HoldemBetReadBarrelIncrement {
   userId: string;
   barrel: boolean;
 }
 const WAGERS: ReadonlySet<string> = new Set(['bet', 'raise', 'all_in']);
+interface WalkTurnBet {
+  uid: string;
+  ratio: number;
+  raised: boolean;
+  called: boolean;
+  riverActs: string[];
+  /** somebody else wagered on the river before his first river action */
+  riverOpened: boolean;
+}
+interface WalkRaise {
+  uid: string;
+  street: 0 | 1;
+  bettor: string;
+  called: boolean;
+  riverActs: string[];
+}
 interface Walk {
   river: { uid: string; ratio: number; line: HoldemBetReadLine } | null;
-  turn: {
-    uid: string;
-    ratio: number;
-    raised: boolean;
-    called: boolean;
-    riverActs: string[];
-    /** somebody else wagered on the river before his first river action */
-    riverOpened: boolean;
-  } | null;
+  turn: WalkTurnBet | null;
+  /** the turn's first bet after a flop wager (holdemFacingWagerIsPricedBothWays) */
+  turnW: (WalkTurnBet & { line: 'b' | 'c' }) | null;
+  /** raises of a heads-up turn/river first bet (holdemFacingWagerIsPricedBothWays) */
+  raises: WalkRaise[];
 }
 /** One pass over the public action log: the river's and the turn's first bet, each kept only with two players live. */
 function walk(hand: OmahaBetReadHand): Walk {
@@ -218,11 +255,15 @@ function walk(hand: OmahaBetReadHand): Walk {
   const seen = new Set<string>();
   const folded = new Set<string>();
   let turnLast: string | null = null;
+  let flopLast: string | null = null;
+  // per street (turn, river): wagers made, and the first bettor when he bet with two players live
+  const streetWagers = [0, 0];
+  const streetFirst: (string | null)[] = [null, null];
   let flopSeen = false;
   let flopWager = false;
   let turnChips = false;
   let riverChips = false;
-  const out: Walk = { river: null, turn: null };
+  const out: Walk = { river: null, turn: null, turnW: null, raises: [] };
   for (const a of hand.actions) {
     if (!a || typeof a.stage !== 'string') continue;
     const uid = a.userId ?? a.user_id;
@@ -243,14 +284,19 @@ function walk(hand: OmahaBetReadHand): Walk {
       };
       if (a.stage === 'flop') {
         flopSeen = true;
-        if (wager) flopWager = true;
+        if (wager) {
+          flopWager = true;
+          flopLast = uid;
+        }
       }
       if (a.stage === 'turn') {
         if (wager) {
           if (out.turn && uid !== out.turn.uid) out.turn.raised = true;
+          if (out.turnW && uid !== out.turnW.uid) out.turnW.raised = true;
           turnLast = uid;
         }
         if (a.action === 'call' && out.turn && uid !== out.turn.uid) out.turn.called = true;
+        if (a.action === 'call' && out.turnW && uid !== out.turnW.uid) out.turnW.called = true;
         if ((wager || a.action === 'call') && !turnChips) {
           turnChips = true;
           // the turn's first chips: a bet with two players live, after a flop that was dealt and nobody bet
@@ -263,11 +309,26 @@ function walk(hand: OmahaBetReadHand): Walk {
               riverActs: [],
               riverOpened: false,
             };
+          // after a flop wager: the same bet on its flop line (holdemFacingWagerIsPricedBothWays)
+          else if (first && flopSeen && flopWager && live() === 2 && potBefore > 0 && amount > 0)
+            out.turnW = {
+              uid,
+              ratio: amount / potBefore,
+              raised: false,
+              called: false,
+              riverActs: [],
+              riverOpened: false,
+              line: flopLast === uid ? 'b' : 'c',
+            };
         }
       }
       if (a.stage === 'river') {
         if (out.turn && uid === out.turn.uid) out.turn.riverActs.push(a.action);
         else if (out.turn && wager && out.turn.riverActs.length === 0) out.turn.riverOpened = true;
+        if (out.turnW && uid === out.turnW.uid) out.turnW.riverActs.push(a.action);
+        else if (out.turnW && wager && out.turnW.riverActs.length === 0)
+          out.turnW.riverOpened = true;
+        for (const r of out.raises) if (r.street === 0 && r.uid === uid) r.riverActs.push(a.action);
         if ((wager || a.action === 'call') && !riverChips) {
           riverChips = true;
           // the river's first chips: only a bet made with exactly two players live is kept
@@ -277,6 +338,30 @@ function walk(hand: OmahaBetReadHand): Walk {
               ratio: amount / potBefore,
               line: turnLast === null ? 'x' : turnLast === uid ? 'b' : 'c',
             };
+        }
+      }
+      // raises of a heads-up turn/river first bet (holdemFacingWagerIsPricedBothWays)
+      const si = a.stage === 'turn' ? 0 : a.stage === 'river' ? 1 : -1;
+      if (si >= 0) {
+        if (wager) {
+          if (streetWagers[si] === 0) streetFirst[si] = first && live() === 2 ? uid : null;
+          else if (
+            streetWagers[si] === 1 &&
+            streetFirst[si] &&
+            uid !== streetFirst[si] &&
+            live() === 2
+          )
+            out.raises.push({
+              uid,
+              street: si as 0 | 1,
+              bettor: streetFirst[si]!,
+              called: false,
+              riverActs: [],
+            });
+          streetWagers[si] = (streetWagers[si] as number) + 1;
+        } else if (a.action === 'call' && streetWagers[si] === 2) {
+          const r = out.raises.find((x) => x.street === si);
+          if (r && uid === r.bettor) r.called = true;
         }
       }
       if (a.action === 'fold') folded.add(uid);
@@ -348,6 +433,81 @@ export function holdemBetReadTurnIncrementOf(
   if (!bet.raised && bet.riverActs[0] === 'check' && bet.riverActs[1] === 'fold')
     return { userId: bet.uid, size, region: HOLDEM_BET_READ_REGIONS - 1, source: 'gaveUp' };
   return null;
+}
+
+/** The first bet of a heads-up turn after a flop wager (holdemFacingWagerIsPricedBothWays), counted as the stab is. */
+export function holdemBetReadTurnLineIncrementOf(
+  hand: OmahaBetReadHand
+): HoldemBetReadTurnLineIncrement | null {
+  const bet = walk(hand).turnW;
+  if (!bet) return null;
+  const size = holdemBetReadSizeIndex(bet.ratio);
+  const reveal = revealOf(hand, bet.uid);
+  if (reveal === 'mucked') {
+    const spread = holdemBetReadMuckSpreadOf(hand, bet.uid);
+    return {
+      userId: bet.uid,
+      line: bet.line,
+      size,
+      region: HOLDEM_BET_READ_MUCKED_REGION,
+      source: 'mucked',
+      ...(spread ? { spread } : {}),
+    };
+  }
+  if (reveal !== null) {
+    const board = boardOf(hand, 4);
+    const p = board ? holdemBetReadBeatsShare(reveal, board) : null;
+    if (p === null) return null;
+    return {
+      userId: bet.uid,
+      line: bet.line,
+      size,
+      region: holdemBetReadRegionOf(p),
+      source: 'shown',
+    };
+  }
+  if (!bet.raised && bet.riverActs[0] === 'check' && bet.riverActs[1] === 'fold')
+    return {
+      userId: bet.uid,
+      line: bet.line,
+      size,
+      region: HOLDEM_BET_READ_REGIONS - 1,
+      source: 'gaveUp',
+    };
+  return null;
+}
+
+/** The raises of a heads-up turn/river first bet one completed hand adds (holdemFacingWagerIsPricedBothWays). */
+export function holdemBetReadRaiseIncrementsOf(
+  hand: OmahaBetReadHand
+): HoldemBetReadRaiseIncrement[] {
+  const out: HoldemBetReadRaiseIncrement[] = [];
+  for (const r of walk(hand).raises) {
+    if (!r.called) continue;
+    const reveal = revealOf(hand, r.uid);
+    if (reveal === 'mucked') {
+      const spread = r.street === 0 ? holdemBetReadMuckSpreadOf(hand, r.uid) : null;
+      out.push({
+        userId: r.uid,
+        street: r.street,
+        region: HOLDEM_BET_READ_MUCKED_REGION,
+        source: 'mucked',
+        ...(spread ? { spread } : {}),
+      });
+    } else if (reveal !== null) {
+      const board = boardOf(hand, r.street === 0 ? 4 : 5);
+      const p = board ? holdemBetReadBeatsShare(reveal, board) : null;
+      if (p !== null)
+        out.push({
+          userId: r.uid,
+          street: r.street,
+          region: holdemBetReadRegionOf(p),
+          source: 'shown',
+        });
+    } else if (r.street === 0 && r.riverActs[0] === 'check' && r.riverActs[1] === 'fold')
+      out.push({ userId: r.uid, street: 0, region: HOLDEM_BET_READ_REGIONS - 1, source: 'gaveUp' });
+  }
+  return out;
 }
 
 /**
@@ -493,11 +653,61 @@ export function holdemBetReadNoteBarrel(userId: string, barrel: boolean, w = 1):
   if (barrel) r[BARREL_SLOT + 1] = (r[BARREL_SLOT + 1] as number) + w;
 }
 
+/** Add one turn first bet after a flop wager (line b or c) of `userId`, by region or spread over regions. */
+export function holdemBetReadNoteTurnLine(
+  userId: string,
+  line: 'b' | 'c',
+  size: number,
+  region: number,
+  spread?: readonly number[] | null,
+  w = 1
+): void {
+  const l = line === 'b' ? 0 : line === 'c' ? 1 : -1;
+  if (l < 0 || !(size >= 0 && size < HOLDEM_BET_READ_SIZES.length)) return;
+  const r = rowOf(userId.toLowerCase());
+  if (spread && spread.length === HOLDEM_BET_READ_REGIONS) {
+    for (let g = 0; g < HOLDEM_BET_READ_REGIONS; g++) {
+      const v = spread[g] as number;
+      if (Number.isFinite(v) && v > 0)
+        r[turnLineSlot(l, size, g)] = (r[turnLineSlot(l, size, g)] as number) + v * w;
+    }
+    return;
+  }
+  if (!(region >= 0 && region < HOLDEM_BET_READ_REGIONS)) return;
+  r[turnLineSlot(l, size, region)] = (r[turnLineSlot(l, size, region)] as number) + w;
+}
+
+/** Add one raise of a heads-up turn (0) / river (1) first bet by `userId`, by region or spread over regions. */
+export function holdemBetReadNoteRaise(
+  userId: string,
+  street: number,
+  region: number,
+  spread?: readonly number[] | null,
+  w = 1
+): void {
+  if (street !== 0 && street !== 1) return;
+  const r = rowOf(userId.toLowerCase());
+  if (spread && spread.length === HOLDEM_BET_READ_REGIONS) {
+    for (let g = 0; g < HOLDEM_BET_READ_REGIONS; g++) {
+      const v = spread[g] as number;
+      if (Number.isFinite(v) && v > 0)
+        r[raiseSlot(street, g)] = (r[raiseSlot(street, g)] as number) + v * w;
+    }
+    return;
+  }
+  if (!(region >= 0 && region < HOLDEM_BET_READ_REGIONS)) return;
+  r[raiseSlot(street, region)] = (r[raiseSlot(street, region)] as number) + w;
+}
+
 /** What one completed hand adds to the record (each part null when the hand has none). */
 export interface HoldemBetReadHandIncrements {
   readonly river: HoldemBetReadIncrement | null;
   readonly turn: HoldemBetReadTurnIncrement | null;
   readonly barrel: HoldemBetReadBarrelIncrement | null;
+  /** holdemFacingWagerIsPricedBothWays (absent in increments stored before it): the turn bet after a flop wager */
+  readonly turnLine?: HoldemBetReadTurnLineIncrement | null;
+  /** holdemFacingWagerIsPricedBothWays (absent in increments stored before it): raises of a turn/river first bet */
+  readonly raises?: readonly HoldemBetReadRaiseIncrement[] | null;
 }
 /** One hand's increments into the INSTALLED store with weight `w` (1: the learner's arithmetic of before). */
 function holdemBetReadApply(incs: HoldemBetReadHandIncrements, w: number): void {
@@ -508,6 +718,11 @@ function holdemBetReadApply(incs: HoldemBetReadHandIncrements, w: number): void 
     else holdemBetReadNoteTurn(turn.userId, turn.size, turn.region, w);
   }
   if (barrel) holdemBetReadNoteBarrel(barrel.userId, barrel.barrel, w);
+  const tl = incs.turnLine;
+  if (tl) holdemBetReadNoteTurnLine(tl.userId, tl.line, tl.size, tl.region, tl.spread ?? null, w);
+  if (Array.isArray(incs.raises))
+    for (const x of incs.raises)
+      holdemBetReadNoteRaise(x.userId, x.street, x.region, x.spread ?? null, w);
 }
 
 /**
@@ -628,6 +843,8 @@ export function holdemBetReadLearn(
       river: holdemBetReadIncrementOf(hand),
       turn: holdemBetReadTurnIncrementOf(hand),
       barrel: holdemBetReadBarrelIncrementOf(hand),
+      turnLine: holdemBetReadTurnLineIncrementOf(hand),
+      raises: holdemBetReadRaiseIncrementsOf(hand),
     };
     holdemBetReadApply(incs, 1);
     if (sink)
@@ -697,4 +914,42 @@ export function holdemBetReadBarrelOf(
     barrels: r[BARREL_SLOT + 1] as number,
     ...(activeLong ? { window: activeLong.window } : {}),
   };
+}
+
+/**
+ * holdemFacingWagerIsPricedBothWays: his record of first bets of a heads-up turn AFTER A FLOP WAGER on flop line `line`
+ * ('b' he made the flop's last wager, 'c' the other player did) of `ratio` pots: counts by turn region (shown, mucked,
+ * given up); null when he has no row. One function for everyone.
+ */
+export function holdemBetReadTurnLineOf(
+  userId: string | null | undefined,
+  line: 'b' | 'c',
+  ratio: number
+): HoldemBetReadCell | null {
+  if (!userId) return null;
+  const r = rowGet(userId.toLowerCase());
+  if (!r) return null;
+  const l = line === 'b' ? 0 : 1;
+  const s = holdemBetReadSizeIndex(ratio);
+  const cell = new Array<number>(HOLDEM_BET_READ_REGIONS).fill(0);
+  for (let g = 0; g < HOLDEM_BET_READ_REGIONS; g++)
+    cell[g] = (r[turnLineSlot(l, s, g)] as number) ?? 0;
+  return stated(cell);
+}
+
+/**
+ * holdemFacingWagerIsPricedBothWays: his record of raises of a heads-up turn (`street` 'turn') or river first bet:
+ * counts by region on that street's board (shown, mucked, given up); null when he has no row. One function for everyone.
+ */
+export function holdemBetReadRaiseOf(
+  userId: string | null | undefined,
+  street: 'turn' | 'river'
+): HoldemBetReadCell | null {
+  if (!userId) return null;
+  const r = rowGet(userId.toLowerCase());
+  if (!r) return null;
+  const st = street === 'turn' ? 0 : 1;
+  const cell = new Array<number>(HOLDEM_BET_READ_REGIONS).fill(0);
+  for (let g = 0; g < HOLDEM_BET_READ_REGIONS; g++) cell[g] = (r[raiseSlot(st, g)] as number) ?? 0;
+  return stated(cell);
 }

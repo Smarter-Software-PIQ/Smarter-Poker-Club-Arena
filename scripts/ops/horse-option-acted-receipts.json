@@ -2737,6 +2737,19 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemFacingWagerIsPricedBothWays": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_facing_wager_two_sided_call",
+        "holdem_facing_wager_two_sided_fold",
+        "holdem_facing_wager_two_sided_own_record_read",
+        "holdem_facing_wager_two_sided_stands",
+        "holdem_facing_wager_two_sided_unpriced"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTurnBluffIsPricedOnPeople": {
       "releaseDefault": "off",
       "source": "ledger",

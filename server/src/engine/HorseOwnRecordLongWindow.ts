@@ -164,6 +164,29 @@ function validHoldemIncrements(v: unknown): v is HoldemBetReadHandIncrements {
     return false;
   const b = o.barrel as Record<string, unknown> | null;
   if (b && (!isStr(b.userId) || typeof b.barrel !== 'boolean')) return false;
+  // holdemFacingWagerIsPricedBothWays (2026-12-03): optional parts, absent in rows stored before it
+  const spreadOk = (x: Record<string, unknown>): boolean =>
+    x.spread === undefined || (Array.isArray(x.spread) && x.spread.every(finiteNonNeg));
+  const tl = o.turnLine as Record<string, unknown> | null | undefined;
+  if (tl !== undefined && tl !== null) {
+    if (typeof tl !== 'object' || !isStr(tl.userId) || !['b', 'c'].includes(tl.line as string))
+      return false;
+    if (!finiteNonNeg(tl.size) || !finiteNonNeg(tl.region) || !spreadOk(tl)) return false;
+  }
+  const rs = o.raises as unknown;
+  if (rs !== undefined && rs !== null) {
+    if (!Array.isArray(rs)) return false;
+    for (const x of rs as Record<string, unknown>[])
+      if (
+        !x ||
+        typeof x !== 'object' ||
+        !isStr(x.userId) ||
+        (x.street !== 0 && x.street !== 1) ||
+        !finiteNonNeg(x.region) ||
+        !spreadOk(x)
+      )
+        return false;
+  }
   return true;
 }
 
@@ -178,7 +201,8 @@ export function ownRecordRowOf(
   if (!isStr(handKey) || !Number.isFinite(atMs)) return null;
   if (family === 'nlh') {
     const h = incs as HoldemBetReadHandIncrements;
-    if (!h.river && !h.turn && !h.barrel) return null;
+    if (!h.river && !h.turn && !h.barrel && !h.turnLine && !(h.raises && h.raises.length > 0))
+      return null;
     return {
       hand_key: handKey,
       family,

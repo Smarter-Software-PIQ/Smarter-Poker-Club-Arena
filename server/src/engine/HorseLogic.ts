@@ -69,8 +69,19 @@ import {
 import {
   holdemBetReadBarrelOf,
   holdemBetReadOf,
+  holdemBetReadRaiseOf,
+  holdemBetReadTurnLineOf,
   holdemBetReadTurnOf,
+  holdemBetReadWithLongWindow,
 } from './HorseHoldemBetRead.js';
+import {
+  holdemFacingRaiseOwnShares,
+  holdemFacingWagerAnchorRatio,
+  holdemFacingWagerFlopLineOf,
+  holdemFacingWagerVerdict,
+  holdemTurnFacingWagerOwnShares,
+  holdemTurnFacingWagerRegionEquities,
+} from './HorseHoldemFacingWagerTwoSided.js';
 import {
   holdemTurnRiverPlanRiverPrice,
   holdemTurnRiverPlanTurnPrice,
@@ -6874,6 +6885,17 @@ export interface HorseDecideOpts {
    * Horse called his stab, the brain's FOLD becomes a call where the same plan calls on the card that came. It never
    * folds a call, never raises, never acts facing a raise or in a re-raised pot. Off: byte-identical. */
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced?: boolean;
+  /** PLO-OWNER lead-14 2026-12-03 (lane NLH2SIDE; NLH-CASH audit: every people-record reader could only turn a fold
+   * into a call, so a value-honest bettor was paid off (river calls -7.44 +/- 2.87 bb, turn -9.32 +/- 4.65, his raises
+   * -81 +/- 33) while loose people's turn/river bets were still over-folded (turn after a checked flop 77% fold vs 45%
+   * break-even)): opt-in (`=== true`), default OFF. NLH cash (table and Lightning), one board, heads-up, the TURN or
+   * the RIVER, facing the street's first bet or a raise of the Horse's own first wager of the street, the decision a
+   * fold or a call: the call is priced (HorseHoldemFacingWagerTwoSided) against what such a wager is: his own record of
+   * it (read with the long layer when one is loaded) -> people's measured cell -> equilibrium, the Horse's exact share
+   * against each region; CALL when the value clears its error, FOLD when it is below zero by more than its error, else
+   * the decision stands. It turns calls into folds and folds into calls and never raises; multiway is not priced.
+   * Off: byte-identical. */
+  holdemFacingWagerIsPricedBothWays?: boolean;
   /** PLO-OWNER lead-9 2026-11-27 (lane nlzb; daily real-hand audits list missed turn bluffs as a top Hold'em cash
    * leak; measured on people Oct 28 to Nov 27: a heads-up turn barrel is NOT a profitable pure bluff, people fold
    * 34% where break-even is 36%, while a small bet after a checked flop is, 43% where break-even is 22%): opt-in
@@ -20547,6 +20569,10 @@ export class HorseLogic {
           decision = this.holdemTurnRiverPlanOnPeople(decision, player, gs, vi, opts);
         if (opts.holdemRiverFacingBetPriorIsPeopleMeasured === true)
           decision = this.holdemRiverFacingBetOnPeople(decision, player, gs, vi, opts);
+        // holdemFacingWagerIsPricedBothWays (default off): the heads-up turn/river call or fold facing his first bet or
+        // his raise priced both ways on his own record -> people -> equilibrium; after every facing-bet option above.
+        if (opts.holdemFacingWagerIsPricedBothWays === true)
+          decision = this.holdemFacingWagerTwoSided(decision, player, gs, vi, opts);
         // holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default off): the tournament bluff priced.
         if (
           opts.holdemTournamentRiverBluffIsPriced === true ||
@@ -38120,6 +38146,178 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_river_people_prior_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemFacingWagerIsPricedBothWays (PLO-OWNER lead-14 2026-12-03, default off, read `=== true`): NLH cash (table and
+   * Lightning), one board, heads-up at the time of the wager, the TURN or the RIVER. The Horse faces (F) the street's
+   * first bet (it has nothing in on the street) or (R) a raise of its own first wager of the street (two wagers on the
+   * street, its bet and his raise), and the decision so far is a FOLD or a CALL. The call is priced
+   * (HorseHoldemFacingWagerTwoSided, holdemFacingBetPrice): CALL when its value clears its error, FOLD when it is below
+   * zero by more than its error, otherwise the decision stands. It never raises. Multiway is not priced (people's NLH
+   * facing-bet cells are heads-up; a multiway call must price the field jointly). Draws nothing from fastRandom.
+   */
+  private static holdemFacingWagerTwoSided(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemFacingWagerIsPricedBothWays !== true) return decision;
+    if (gs.stage !== 'turn' && gs.stage !== 'river') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(owed > 0) || !(heroStack > 0)) return decision;
+    // the decision so far: a fold or a call (an all-in for no more than the call is a call); every other one stands
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (decision.action !== 'fold' && !isCall) return decision;
+    const tele = telemetryOn(opts);
+    const river = gs.stage === 'river';
+    try {
+      const history = gs.actionHistory ?? [];
+      const street = gs.stage as 'turn' | 'river';
+      // heads-up at the time of the wager: nobody folded on this street
+      if (history.some((x) => x.stage === street && x.action === 'fold')) return decision;
+      const wagers = history.filter(
+        (x) =>
+          x.stage === street &&
+          (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in')
+      );
+      let kind: 'bet' | 'raise';
+      if (wagers.length === 1 && (wagers[0] as { seat: number }).seat === opp.seat && heroIn === 0)
+        kind = 'bet';
+      else if (
+        wagers.length === 2 &&
+        (wagers[0] as { seat: number }).seat === player.seat &&
+        (wagers[1] as { seat: number }).seat === opp.seat &&
+        heroIn > 0
+      )
+        kind = 'raise';
+      else return decision;
+      const board = gs.communityCards ?? [];
+      if (board.length !== (river ? 5 : 4)) return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      // the part of his wager the Horse cannot match comes back to him: it is not won
+      const winnable = pot - (owed - toCall);
+      if (!(winnable > toCall)) return decision;
+      const wins = river
+        ? holdemFacingBetRegionWins(player.cards, board)
+        : holdemTurnFacingWagerRegionEquities(player.cards, board);
+      if (wins === null) {
+        if (tele) noteFire('holdem_facing_wager_two_sided_unpriced');
+        return decision;
+      }
+      const potType = holdemFacingBetPotOf(history);
+      const mind = opts.mind !== false;
+      // his own record, read WITH the long layer when the worker has loaded one (it states its window)
+      const shares = holdemBetReadWithLongWindow(true, () => {
+        if (kind === 'raise') {
+          const ratio = holdemFacingWagerAnchorRatio(toCall, winnable);
+          return holdemFacingRaiseOwnShares(
+            street,
+            potType,
+            ratio,
+            mind ? holdemBetReadRaiseOf(opp.user_id, street) : null
+          );
+        }
+        const before = pot - villainIn;
+        const ratio = before > 0 ? villainIn / before : 0;
+        if (river) {
+          const line = holdemFacingBetLineOf(history, opp.seat);
+          return holdemFacingBetOwnShares(
+            ratio,
+            line,
+            potType,
+            mind ? holdemBetReadOf(opp.user_id, line, ratio) : null
+          );
+        }
+        const line = holdemFacingWagerFlopLineOf(history, opp.seat);
+        const record = !mind
+          ? null
+          : line === 'x'
+            ? holdemBetReadTurnOf(opp.user_id, ratio)
+            : holdemBetReadTurnLineOf(opp.user_id, line, ratio);
+        return holdemTurnFacingWagerOwnShares(ratio, line, potType, record);
+      });
+      if (tele && shares.shown > 0) noteFire('holdem_facing_wager_two_sided_own_record_read');
+      const price = holdemFacingBetPrice(
+        wins.wins,
+        shares,
+        winnable,
+        toCall,
+        rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat))
+      );
+      const verdict = holdemFacingWagerVerdict(price);
+      if (verdict === null) {
+        if (tele)
+          noteFire(
+            price === null
+              ? 'holdem_facing_wager_two_sided_unpriced'
+              : 'holdem_facing_wager_two_sided_stands'
+          );
+        return decision;
+      }
+      if (verdict === 'fold') {
+        if (!isCall) {
+          if (tele) noteFire('holdem_facing_wager_two_sided_stands');
+          return decision;
+        }
+        const folded: HorseDecision = { ...decision, action: 'fold' };
+        delete folded.amount;
+        if (tele) {
+          noteFire('holdem_facing_wager_two_sided_fold');
+          noteDecisionRuleReceipt('holdem_facing_wager_two_sided_fold', decision, folded);
+        }
+        return folded;
+      }
+      if (isCall) {
+        if (tele) noteFire('holdem_facing_wager_two_sided_stands');
+        return decision;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_facing_wager_two_sided_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_facing_wager_two_sided_call');
+        noteDecisionRuleReceipt('holdem_facing_wager_two_sided_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_facing_wager_two_sided_unpriced');
       return decision;
     }
   }

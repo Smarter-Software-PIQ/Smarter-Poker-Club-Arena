@@ -3260,6 +3260,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemFacingWagerIsPricedBothWays',
+    "PLO-OWNER lead-14 2026-12-03 (lane NLH2SIDE; NLH-CASH audit: every people-record reader could only turn a fold into a call, so a value-honest bettor was paid off: river calls -7.44 +/- 2.87 bb, turn -9.32 +/- 4.65, his raises -81 +/- 33; loose people's turn/river bets were still over-folded: turn after a checked flop 77% fold vs 45% break-even). Default off (read === true), Evidence in docs/horse-option-authority.d. No-limit hold'em cash (table and Lightning), one board, heads-up, the turn or the river, facing the street's first bet or a raise of the Horse's own first wager, the decision a fold or a call: the call is priced (HorseHoldemFacingWagerTwoSided) on his own record of that wager (read with the long layer when loaded), then people's measured cell, then equilibrium, the Horse's exact share against each region; call when the value clears its error, fold when it is below zero by more than its error, else the decision stands. Turns calls into folds and folds into calls; never raises; multiway not priced.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTurnBluffIsPricedOnPeople',
     "PLO-OWNER lead-9 2026-11-27 (lane nlzb; daily real-hand audits, NLH cash against people: missed turn bluffs are a top Hold'em chip leak; measured on people's answers: a heads-up turn barrel is not a profitable pure bluff, people fold 34% where break-even is 36%, while a small bet after a checked flop is, 39% where break-even is 22%; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em cash, table and Lightning, one board, heads-up, turn, the flop checked through, not facing a wager (after a flop wager the option stands aside: people fold a turn bet at or below equilibrium there): the brain's check becomes a bluff at the legal priced size of highest EV only when the hand has no value size, the bluff prices above the check by more than the error of his fold, and the Horse's cards block his calling part or its line range outscores his. His fold is read size by size: his own lifetime turn record of that size, shrunk to people's measured turn fold for the Horse's line and that size (answers by people only), shrunk to equilibrium (HorseHoldemPeopleTurnFold). Off never runs it.",
     "Hold'em Strategy"
@@ -11214,6 +11219,36 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_river_people_prior_unpriced',
     'HorseLogic.holdemRiverFacingBetOnPeople (holdemRiverFacingBetPriorIsPeopleMeasured)',
     "a fold facing the first bet of a heads-up river could not be priced on people's measured river first bets: the fold stands",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_wager_two_sided_call',
+    'HorseLogic.holdemFacingWagerTwoSided (holdemFacingWagerIsPricedBothWays)',
+    "facing a heads-up NLH cash turn/river first bet or a raise of its own wager, the Horse's fold became a call: the call priced on the bettor's own record of that wager, people's measured cell and equilibrium clears its error",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_wager_two_sided_fold',
+    'HorseLogic.holdemFacingWagerTwoSided (holdemFacingWagerIsPricedBothWays)',
+    "facing a heads-up NLH cash turn/river first bet or a raise of its own wager, the Horse's call became a fold: the call priced on the bettor's own record of that wager, people's measured cell and equilibrium is below zero by more than its error",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_wager_two_sided_stands',
+    'HorseLogic.holdemFacingWagerTwoSided (holdemFacingWagerIsPricedBothWays)',
+    'facing a heads-up turn/river first bet or raise the call was priced and the decision stands (the price agrees with it, or lies within its error)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_wager_two_sided_own_record_read',
+    'HorseLogic.holdemFacingWagerTwoSided (holdemFacingWagerIsPricedBothWays)',
+    "the bettor's own record of that wager (shown, mucked at the showdown or given up; with the long layer when loaded) moved people's measured shares",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_wager_two_sided_unpriced',
+    'HorseLogic.holdemFacingWagerTwoSided (holdemFacingWagerIsPricedBothWays)',
+    'a fold or call facing a heads-up turn/river first bet or raise could not be priced: the decision stands',
     "Hold'em Strategy"
   ),
   receipt(

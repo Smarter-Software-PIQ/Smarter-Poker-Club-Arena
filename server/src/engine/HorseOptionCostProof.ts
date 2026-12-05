@@ -148,6 +148,7 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemTurnBluffIsPricedOnPeople: 'engine/aHoldemTurnBluffIsPricedOnPeople.law.test.ts',
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced:
     'engine/aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts',
+  holdemFacingWagerIsPricedBothWays: 'engine/aHoldemFacingWagerIsPricedBothWays.law.test.ts',
   holdemTournamentRiverBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
   // 2026-12-04 lead-14 MTTBET: a few table lookups per heads-up tournament check (the brain's equity is reused)
   holdemTournamentFirstBetIsPricedOnPeople:

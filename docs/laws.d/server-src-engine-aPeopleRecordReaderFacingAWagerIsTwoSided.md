@@ -1,0 +1,3 @@
+# server/src/engine/aPeopleRecordReaderFacingAWagerIsTwoSided.law.test.ts
+
+In HorseLogic, every decision hook that reads an opponent's own record and returns early unless the decision is a fold (or unless it is a call) is declared, with its reason and the two-sided option that prices its other direction; a new one-sided reader fails until it is declared, and a stale declaration fails too. Every reader declared two-sided has no one-way early return, can return both a fold and a call, and on real recorded nodes turns a call into a fold against a value-only record and a fold into a call against an all-air record. The Omaha fold-to-call-only sub-reads inside the two-sided Omaha facing-bet verdict are counted and declared.
