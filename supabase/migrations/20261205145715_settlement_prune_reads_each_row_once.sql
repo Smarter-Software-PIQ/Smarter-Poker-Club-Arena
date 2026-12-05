@@ -50,7 +50,7 @@ CREATE TABLE smarter_private.ca_settlements_prune_cursor (
   singleton          boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   scanned_through_at timestamptz,
   scanned_through_id uuid,
-  moved_at           timestamptz NOT NULL DEFAULT now()
+  moved_at           timestamptz
 );
 COMMENT ON TABLE smarter_private.ca_settlements_prune_cursor IS
   'Newest (updated_at, id) of public.ca_settlements that sp_prune_ca_settlements has read. Every row at or before it was either deleted or is not prunable until a new transition stamps it with a newer updated_at. One row; no foreign key.';
