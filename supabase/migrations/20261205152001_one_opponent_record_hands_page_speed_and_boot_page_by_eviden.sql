@@ -63,6 +63,16 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer) TO service_role;
 
+-- @probe-for: public.fn_opponent_hud_hands_page
+-- Runs the new body once (the last five minutes' hands, at most 5, by the created_at index), always undone.
+DO $probe$
+BEGIN
+  PERFORM count(*) FROM public.fn_opponent_hud_hands_page(now() - interval '5 minutes', '00000000-0000-0000-0000-000000000000'::uuid, now(), 5);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 CREATE FUNCTION public.fn_horse_exact_profiles_boot_page(p_after_obs bigint, p_after_key text, p_limit integer)
  RETURNS TABLE(user_id text, variant text, mode text, size text, counters jsonb, observed_hands bigint, initialized boolean,
    public_memory_domain jsonb, long_counters jsonb, last_accepted_hand_id uuid, shown_river jsonb, street_counters jsonb,
