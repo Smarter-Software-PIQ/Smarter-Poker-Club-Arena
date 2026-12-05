@@ -69,7 +69,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE OR REPLACE FUNCTION public.fn_ca_settlement_transition_guard()
 RETURNS trigger
