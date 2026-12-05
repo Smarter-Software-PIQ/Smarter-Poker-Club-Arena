@@ -41,7 +41,7 @@ function finish(code, line) {
 
 if (!['archive', 'read'].includes(MODE)) finish(1, '[cold-archive] REFUSED: mode must be archive or read');
 if (!CONN) finish(1, '[cold-archive] REFUSED: DATABASE_URL is not configured');
-if (!/^https:\/\/[a-z0-9.-]+$/i.test(STORAGE_URL)) finish(1, '[cold-archive] REFUSED: SUPABASE_URL is not configured');
+if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/i.test(STORAGE_URL)) finish(1, '[cold-archive] REFUSED: SUPABASE_URL is not configured');
 if (!KEY) finish(1, '[cold-archive] REFUSED: SUPABASE_SERVICE_ROLE_KEY is not configured');
 if (!Number.isInteger(MAX_MINUTES) || MAX_MINUTES < 1 || MAX_MINUTES > 340)
   finish(1, '[cold-archive] REFUSED: max_minutes must be an integer from 1 to 340');
