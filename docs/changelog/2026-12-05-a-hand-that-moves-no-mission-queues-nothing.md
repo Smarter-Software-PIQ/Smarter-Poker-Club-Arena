@@ -24,6 +24,6 @@ The one state change that can land between a hand's commit and its old drain tim
 
 - `scripts/ci/test-a-hand-that-moves-no-mission-queues-nothing.py`: two disposable clusters with the exact production booking chain (every function md5-checked against production), 2,011 real production hand events (every human who played in three hours and eight horses) replayed four times through `hand_history` inserts with the live shard drains. Identical `user_daily_challenges`, dashboard revisions and empty outbox after every pass. Gated cluster: 3,510 of 8,044 bookings skipped (43.6%; horses 3,147 of 7,140, humans 363 of 904), outbox writes 16,088 -> 9,068, receipts 8,044 -> 4,534, mission and revision writes identical (5,395 each).
 - `scripts/ci/test-daily-missions-hand-trigger-postgres.py`: the newest trigger body, every gate edge (complete, incomplete daily/monthly match, other type, partly assigned period, wrong tier, unknown key, out-of-bounds amount, mismatched threshold values, old hand, mixed players in one hand).
-- Both run in `production-e2e-synthetic-hand-guard.yml`.
+- The trigger edge proof runs in `production-e2e-synthetic-hand-guard.yml`; the replay proof in `daily-mission-hand-gate.yml`.
 
 Tournament hands use the same trigger; only mission bookings that change nothing are removed, so tournament behaviour is unchanged.
