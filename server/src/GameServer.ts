@@ -167,6 +167,11 @@ import {
 import { HorseFleetManager } from './services/HorseFleetManager.js';
 import { ClusterController } from './cluster/ClusterController.js';
 import { LightningOperatorEvents } from './lightning/LightningOperatorEvents.js';
+import {
+  EngineChangeFeed,
+  ENGINE_CHANGE_FEED_CHANNELS,
+  type FeedRealtimeClient,
+} from './services/supabase/engineChangeFeed.js';
 import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
@@ -4268,15 +4273,35 @@ export class GameServer {
     // settled boundary; the database validates and moves every chip.
     autoRebuy: new LightningAutoRebuyExecutor(),
   });
-  private lightningOperatorEvents = new LightningOperatorEvents(undefined, undefined, (receipt) => {
-    void this.getTableEngine(receipt.table_id)
-      ?.reflectLightningTopUp(receipt)
-      .catch((error) => reportError(error, 'LightningTopUp.reflect'));
-    tableStateHub.emitEvent(receipt.pool_session_id, {
-      type: 'lightning_top_up_completed',
-      ...receipt,
-    });
+  /**
+   * ENGINE-ONLY CHANGE FEEDS (2026-12-05). cash_cluster_events,
+   * tournament_manager_wakes, tournament_bounty_obligations and
+   * tournament_deal_votes reach this process as private Realtime broadcasts
+   * (migration 20261205191347, topic engine:change-feed) instead of through
+   * Realtime's WAL poller. Each consumer drains its durable rows on every
+   * subscribe and keeps its postgres_changes channel only as the fallback while
+   * the feed is down.
+   */
+  private engineChangeFeed = new EngineChangeFeed({
+    client: supabase as unknown as FeedRealtimeClient,
+    onError: (error, site) => reportError(error, `GameServer.${site}`),
   });
+  private tournamentChangeFeedOff: Array<() => void> = [];
+  private tournamentRealtimeFallbackTimer: NodeJS.Timeout | null = null;
+  private lightningOperatorEvents = new LightningOperatorEvents(
+    undefined,
+    undefined,
+    (receipt) => {
+      void this.getTableEngine(receipt.table_id)
+        ?.reflectLightningTopUp(receipt)
+        .catch((error) => reportError(error, 'LightningTopUp.reflect'));
+      tableStateHub.emitEvent(receipt.pool_session_id, {
+        type: 'lightning_top_up_completed',
+        ...receipt,
+      });
+    },
+    this.engineChangeFeed
+  );
   private lightningSupervisor = new LightningSupervisor({
     presenceSource: () => this.lightningPresenceReports(),
     hosting: this.lightningHosting,
@@ -5342,11 +5367,9 @@ export class GameServer {
       // Subscribe before tournament discovery starts. Any action committed
       // while managers are being adopted remains an unconsumed durable row;
       // each manager start/resume drains its own rows once it can accept work.
-      this.startTournamentManagerWakeSubscription();
-      // Bounty payout recovery follows the same subscribe-then-drain rule.
-      // New eliminations normally settle in their own atomic path; this lane
-      // exists only for a committed outbox row whose process/response died.
-      this.startTournamentBountyObligationSubscription();
+      // Since 2026-12-05 the subscription is the engine change feed (private broadcast), with the
+      // Realtime channels below it as the fallback while the feed is down.
+      this.startTournamentChangeFeeds();
 
       /* Ownership renewal is a primary lifecycle, independent of the much
          heavier discovery/adoption/reaper loops. A blocked discovery RPC must
@@ -5858,6 +5881,14 @@ export class GameServer {
       ownershipFailures.push(externalOwnershipResult.reason);
     }
 
+    for (const off of this.tournamentChangeFeedOff.splice(0)) off();
+    if (this.tournamentRealtimeFallbackTimer) {
+      clearTimeout(this.tournamentRealtimeFallbackTimer);
+      this.tournamentRealtimeFallbackTimer = null;
+    }
+    await this.engineChangeFeed
+      .stop()
+      .catch((err) => reportError(err, 'GameServer.engine_change_feed_stop_failed'));
     if (this.tournamentManagerWakeChannel) {
       const wakeChannel = this.tournamentManagerWakeChannel;
       this.tournamentManagerWakeChannel = null;
@@ -7305,6 +7336,7 @@ export class GameServer {
       // publication. See services/supabase/handOutboxListener.ts.
       ...handProjectionWakesToPrometheus(),
       ...this.handOutboxListener.toPrometheus(),
+      ...this.engineChangeFeed.toPrometheus(),
       // Which transport renews leases (2026-09-24). transport="shared" climbing
       // while ENGINE_PG_LISTEN_URL is set means the dedicated session is down.
       // See services/leaseHeartbeatSession.ts.
@@ -11850,24 +11882,33 @@ export class GameServer {
 
     const onObligationChange = AsyncResource.bind(
       (payload: { new?: Record<string, unknown> }): void => {
-        const row = payload.new;
-        if (!this.running || !row) return;
-        const state = String(row.state ?? '');
-        if (state === 'pending') {
-          // The database is the clock authority. Read the order-eligible,
-          // DB-relative retry delay from the sweep response instead of comparing
-          // a database timestamp with this host's wall clock.
-          this.requestPendingTournamentBountyRecovery();
-          return;
-        }
-        if (state === 'settled') {
-          const tournamentId = String(row.tournament_id ?? '');
-          this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('bounty_settled');
-        }
+        this.receiveTournamentBountyObligation(payload.new);
       },
       'GameServer.bountyObligations.notification'
     );
+    this.openTournamentBountyObligationChannel(onObligationChange);
+  }
 
+  /** One committed bounty-obligation row, from the change feed or Realtime. */
+  private receiveTournamentBountyObligation(row: Record<string, unknown> | undefined): void {
+    if (!this.running || !row) return;
+    const state = String(row.state ?? '');
+    if (state === 'pending') {
+      // The database is the clock authority. Read the order-eligible,
+      // DB-relative retry delay from the sweep response instead of comparing
+      // a database timestamp with this host's wall clock.
+      this.requestPendingTournamentBountyRecovery();
+      return;
+    }
+    if (state === 'settled') {
+      const tournamentId = String(row.tournament_id ?? '');
+      this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('bounty_settled');
+    }
+  }
+
+  private openTournamentBountyObligationChannel(
+    onObligationChange: (payload: { new?: Record<string, unknown> }) => void
+  ): void {
     const channel = supabase
       .channel(
         `tournament-bounty-obligations:${process.pid}:${++this.tournamentRealtimeChannelGeneration}`
@@ -11943,7 +11984,8 @@ export class GameServer {
     if (
       !this.running ||
       this.tournamentBountyObligationChannel ||
-      this.tournamentBountyReconnectTimer
+      this.tournamentBountyReconnectTimer ||
+      this.engineChangeFeed.isConnected
     ) {
       return;
     }
@@ -11954,7 +11996,12 @@ export class GameServer {
     );
     this.tournamentBountyReconnectTimer = setTimeout(() => {
       this.tournamentBountyReconnectTimer = null;
-      if (!this.running || this.tournamentBountyObligationChannel) return;
+      if (
+        !this.running ||
+        this.tournamentBountyObligationChannel ||
+        this.engineChangeFeed.isConnected
+      )
+        return;
       this.startTournamentBountyObligationSubscription();
     }, delayMs);
     this.tournamentBountyReconnectTimer.unref?.();
@@ -12013,24 +12060,9 @@ export class GameServer {
 
     const onManagerWake = AsyncResource.bind((payload: { new?: Record<string, unknown> }): void => {
       if (!this.running || this.tournamentManagerWakeChannel !== channel) return;
-      const row = payload.new;
-      // The acknowledgement UPDATE is also published. It is completion, not a
-      // new signal, and must never re-admit the generation it just consumed.
-      if (!row || row.consumed_at != null) return;
-      const lifecycle = this.lifecycleGeneration;
-      this.launchServerLifecycleJob(
-        this.admitTournamentManagerWake(row).catch((error) => {
-          // A failed notification still has its exact unconsumed database
-          // receipt. Continue that cause through the existing bounded drain,
-          // even while the channel stays healthy and sends no further frame.
-          if (
-            this.running &&
-            this.lifecycleGeneration === lifecycle &&
-            this.tournamentManagerWakeChannel === channel
-          )
-            this.scheduleTournamentManagerWakeDrainRetry();
-          throw error;
-        }),
+      this.receiveTournamentManagerWake(
+        payload.new,
+        () => this.tournamentManagerWakeChannel === channel,
         'GameServer.tournament_manager_realtime_wake_failed'
       );
     }, 'GameServer.managerWakes.notification');
@@ -12071,9 +12103,7 @@ export class GameServer {
         },
         AsyncResource.bind((payload: { new?: Record<string, unknown> }) => {
           if (!this.running || this.tournamentManagerWakeChannel !== channel) return;
-          const tournamentId = String(payload.new?.tournament_id ?? '');
-          if (!tournamentId) return;
-          this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('deal_vote');
+          this.receiveTournamentDealVote(payload.new);
         }, 'GameServer.managerWakes.dealVote')
       );
     this.tournamentManagerWakeChannel = channel;
@@ -12134,12 +12164,173 @@ export class GameServer {
     this.scheduleTournamentCapacityWakeRecheck();
   }
 
+  /**
+   * One committed wake row, from the change feed or Realtime. `stillCurrent`
+   * says whether the transport that delivered it is still the live one, so a
+   * failed admission retries through the drain only while no replacement
+   * transport is about to drain it anyway.
+   */
+  private receiveTournamentManagerWake(
+    row: Record<string, unknown> | undefined,
+    stillCurrent: () => boolean,
+    failureSite: string
+  ): void {
+    // The acknowledgement UPDATE is also published. It is completion, not a
+    // new signal, and must never re-admit the generation it just consumed.
+    if (!row || row.consumed_at != null) return;
+    const lifecycle = this.lifecycleGeneration;
+    this.launchServerLifecycleJob(
+      this.admitTournamentManagerWake(row).catch((error) => {
+        // A failed notification still has its exact unconsumed database
+        // receipt. Continue that cause through the existing bounded drain,
+        // even while the transport stays healthy and sends no further frame.
+        if (this.running && this.lifecycleGeneration === lifecycle && stillCurrent())
+          this.scheduleTournamentManagerWakeDrainRetry();
+        throw error;
+      }),
+      failureSite
+    );
+  }
+
+  /** A committed deal vote (older bundles insert it directly). */
+  private receiveTournamentDealVote(row: Record<string, unknown> | undefined): void {
+    const tournamentId = String(row?.tournament_id ?? '');
+    if (!tournamentId) return;
+    this.tournamentEngines.get(tournamentId)?.requestEliminationSweep('deal_vote');
+  }
+
+  /**
+   * TOURNAMENT CHANGE FEEDS (2026-12-05). The wake, bounty and deal-vote rows
+   * arrive as private broadcasts on the engine change feed. The rules are the
+   * postgres_changes channel's rules, unchanged:
+   *
+   *   - Subscribe first, drain second. A `connected` transition is the
+   *     SUBSCRIBED of this transport: the wake drain and the bounty recovery
+   *     read run on it, so a row committed while nobody listened is admitted
+   *     by the drain. Duplicate delivery is harmless (the scheduler coalesces
+   *     by tournament and the bounty recovery reads its durable outbox).
+   *   - Boot is a causal recovery signal: both reads run once at start,
+   *     whatever the transport is doing.
+   *   - While the feed is down, the postgres_changes channels are the transport. They
+   *     open after a short grace (so a feed that connects at boot never opens
+   *     them) and are retired the moment the feed connects.
+   *
+   * The handlers are the same methods the Realtime callbacks call, with the
+   * same row fields (the trigger sends exactly what they read).
+   */
+  private startTournamentChangeFeeds(): void {
+    if (this.tournamentChangeFeedOff.length) return;
+    if (currentTournamentDataAuthority() !== null) {
+      throw new Error('Tournament recovery subscriptions must start outside tournament authority');
+    }
+    const feed = this.engineChangeFeed;
+    this.tournamentChangeFeedOff.push(
+      feed.on(
+        ENGINE_CHANGE_FEED_CHANNELS.tournamentManagerWakes,
+        AsyncResource.bind((row: Record<string, unknown>) => {
+          if (!this.running) return;
+          this.receiveTournamentManagerWake(
+            row,
+            () => this.engineChangeFeed.isConnected,
+            'GameServer.tournament_manager_feed_wake_failed'
+          );
+        }, 'GameServer.managerWakes.feed')
+      ),
+      feed.on(
+        ENGINE_CHANGE_FEED_CHANNELS.tournamentBountyObligations,
+        AsyncResource.bind((row: Record<string, unknown>) => {
+          this.receiveTournamentBountyObligation(row);
+        }, 'GameServer.bountyObligations.feed')
+      ),
+      feed.on(
+        ENGINE_CHANGE_FEED_CHANNELS.tournamentDealVotes,
+        AsyncResource.bind((row: Record<string, unknown>) => {
+          if (!this.running) return;
+          this.receiveTournamentDealVote(row);
+        }, 'GameServer.managerWakes.feedDealVote')
+      ),
+      feed.onState(
+        AsyncResource.bind((connected: boolean) => {
+          if (!this.running) return;
+          if (connected) {
+            this.retireTournamentRealtimeChannels();
+            this.launchServerLifecycleJob(
+              this.drainTournamentManagerWakes(),
+              'GameServer.tournament_manager_wake_feed_connect_drain_failed'
+            );
+            this.requestPendingTournamentBountyRecovery();
+          } else {
+            this.armTournamentRealtimeFallback();
+          }
+        }, 'GameServer.tournamentChangeFeed.state')
+      )
+    );
+    feed.start();
+    if (!feed.isConnected) this.armTournamentRealtimeFallback();
+    // Boot is a causal recovery signal even if no transport ever connects.
+    this.launchServerLifecycleJob(
+      this.drainTournamentManagerWakes(),
+      'GameServer.tournament_manager_wake_boot_drain_failed'
+    );
+    this.requestPendingTournamentBountyRecovery();
+    // Safety net under any transport: a lost late_registration frame never
+    // leaves a seated capacity table waiting for a full elimination sweep.
+    this.scheduleTournamentCapacityWakeRecheck();
+  }
+
+  /** Grace before the Realtime fallback opens while the feed is down. */
+  private static readonly TOURNAMENT_REALTIME_FALLBACK_GRACE_MS = 5_000;
+
+  private armTournamentRealtimeFallback(): void {
+    if (!this.running || this.tournamentRealtimeFallbackTimer) return;
+    this.tournamentRealtimeFallbackTimer = setTimeout(() => {
+      this.tournamentRealtimeFallbackTimer = null;
+      if (!this.running || this.engineChangeFeed.isConnected) return;
+      this.startTournamentManagerWakeSubscription();
+      this.startTournamentBountyObligationSubscription();
+    }, GameServer.TOURNAMENT_REALTIME_FALLBACK_GRACE_MS);
+    this.tournamentRealtimeFallbackTimer.unref?.();
+  }
+
+  /** The feed is live: the fallback channels stand down (their CLOSED is ignored). */
+  private retireTournamentRealtimeChannels(): void {
+    if (this.tournamentRealtimeFallbackTimer) {
+      clearTimeout(this.tournamentRealtimeFallbackTimer);
+      this.tournamentRealtimeFallbackTimer = null;
+    }
+    if (this.tournamentManagerWakeReconnectTimer) {
+      clearTimeout(this.tournamentManagerWakeReconnectTimer);
+      this.tournamentManagerWakeReconnectTimer = null;
+    }
+    if (this.tournamentBountyReconnectTimer) {
+      clearTimeout(this.tournamentBountyReconnectTimer);
+      this.tournamentBountyReconnectTimer = null;
+    }
+    const wakeChannel = this.tournamentManagerWakeChannel;
+    this.tournamentManagerWakeChannel = null;
+    tournamentManagerWakeRealtimeConnected.set(0);
+    if (wakeChannel)
+      this.launchServerLifecycleJob(
+        Promise.resolve(supabase.removeChannel(wakeChannel)),
+        'GameServer.tournament_manager_wake_retired_channel_remove_failed'
+      );
+    const bountyChannel = this.tournamentBountyObligationChannel;
+    this.tournamentBountyObligationChannel = null;
+    bountyRecoveryRealtimeConnected.set(0);
+    if (bountyChannel)
+      this.launchServerLifecycleJob(
+        Promise.resolve(supabase.removeChannel(bountyChannel)),
+        'GameServer.tournament_bounty_retired_channel_remove_failed'
+      );
+  }
+
   /** Recreate the durable-wake channel only after a close, error or timeout. */
   private scheduleTournamentManagerWakeSubscriptionReconnect(): void {
     if (
       !this.running ||
       this.tournamentManagerWakeChannel ||
-      this.tournamentManagerWakeReconnectTimer
+      this.tournamentManagerWakeReconnectTimer ||
+      this.engineChangeFeed.isConnected
     ) {
       return;
     }
@@ -12150,7 +12341,8 @@ export class GameServer {
     );
     this.tournamentManagerWakeReconnectTimer = setTimeout(() => {
       this.tournamentManagerWakeReconnectTimer = null;
-      if (!this.running || this.tournamentManagerWakeChannel) return;
+      if (!this.running || this.tournamentManagerWakeChannel || this.engineChangeFeed.isConnected)
+        return;
       this.startTournamentManagerWakeSubscription();
     }, delayMs);
     this.tournamentManagerWakeReconnectTimer.unref?.();
