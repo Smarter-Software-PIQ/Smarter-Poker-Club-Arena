@@ -30,34 +30,34 @@ so every counter below covers about 62 days.
 
 Top relations (GB; table = heap, toast includes its index):
 
-| Relation                                                                      |     Total |  Heap | Toast | Indexes |             Deletes since 10-04 | Guard / retention                             |
-| ----------------------------------------------------------------------------- | --------: | ----: | ----: | ------: | ------------------------------: | --------------------------------------------- |
-| union_pnl_inventory_events                                                    |     150.2 | 123.8 |     0 |    26.4 |                               0 | immutable (money)                             |
-| ca_hand_facts                                                                 |     148.9 |  62.2 |     0 |    86.7 |                          23.8 M | stats, DELETE triggers; horse facts compacted |
-| cash_hand_provenance_receipts                                                 |     146.8 |  17.3 | 126.4 |     3.1 |                               0 | immutable (money evidence)                    |
-| smarter_private.hand_submissions                                              |     135.8 |   8.4 | 122.7 |     4.7 | 0 (payloads compacted in place) | immutable                                     |
-| settlement_idempotency_keys                                                   |     104.2 |  93.8 |   0.2 |    10.3 |                               0 | reconcile input, guarded                      |
-| solved_spots_gold                                                             |      85.6 |   3.7 |  80.1 |     1.8 |                               0 | solver data, ~static                          |
-| horse_adaptive_observation_journal                                            |      73.9 |  45.5 |     0 |    28.4 |                          68.6 M | pruned (adaptive retention)                   |
-| smarter_private.horse_retained_stats_basis                                    |      69.7 |  46.9 |  21.3 |     1.4 |                               0 | immutable                                     |
-| hand_atomic_commits                                                           |      65.8 |  17.9 |  37.1 |    10.9 |                          41.4 M | pruned (sp_prune_hand_history)                |
-| hand_history                                                                  |      60.6 |  16.9 |  32.9 |    10.8 |                          41.5 M | pruned (8-day horse rule)                     |
-| accounting_cash_rake_sources                                                  |      59.5 |  32.9 |     0 |    26.7 |                               0 | immutable (money)                             |
-| smarter_private.hand_submission_disposals                                     |      55.7 |  49.6 |     0 |     6.1 |                               0 | immutable                                     |
-| smarter_private.horse_adaptive_disposal_certificates                          |      55.0 |  46.7 |     0 |     8.3 |                               0 | immutable                                     |
-| cash_cluster_events                                                           |      50.8 |  44.6 |     0 |     6.3 |                          37.1 M | pruned (30 days)                              |
-| smarter_private.horse_adaptive_batch_hand_membership                          |      50.0 |  13.6 |     0 |    36.4 |                               0 | replay fence, kept (12-03 audit)              |
-| daily_challenge_progress_events                                               |      49.8 |  30.6 |     0 |    19.2 |                         112.8 M | pruned (45 days)                              |
-| smarter_private.accepted_hand_rosters                                         |      47.7 |  45.5 |     0 |     2.1 |                               0 | immutable                                     |
-| smarter_private.horse_adaptive_statistics                                     |      45.9 |  11.8 |     0 |    34.1 |                          38.8 M | pruned (age)                                  |
-| ca_settlements                                                                |      42.8 |  19.1 |     0 |    23.7 |                          32.9 M | pruned                                        |
-| hand_state_snapshots                                                          |      41.9 |  22.0 |  16.5 |     3.3 |                          34.4 M | pruned                                        |
-| cash_hand_participant_manifests                                               |      41.5 |  15.3 |  24.5 |     1.7 |                               0 | immutable                                     |
-| chip_ledger                                                                   |      39.1 |  16.1 |     0 |    23.0 |                               3 | money ledger                                  |
-| ca_hand_transfers                                                             |      31.2 |  10.9 |     0 |    20.3 |                               0 | stats (Nemesis), kept                         |
-| union*pnl*_ (5 more), rake\__, agent*commissions, tournament*_, accounting\__ | 6-24 each |       |       |         |                               0 | money of record                               |
-| horse_adaptive_observation_batches                                            |      10.8 |   0.3 |  10.5 |     0.1 |                               0 | adaptive replay input                         |
-| ca_hand_fact_projection_receipts                                              |       8.5 |   5.4 |     0 |     3.2 |                           6.5 M | pruned since 12-03 (#12646)                   |
+| Relation                                                                        |     Total |  Heap | Toast | Indexes |             Deletes since 10-04 | Guard / retention                             |
+| ------------------------------------------------------------------------------- | --------: | ----: | ----: | ------: | ------------------------------: | --------------------------------------------- |
+| union_pnl_inventory_events                                                      |     150.2 | 123.8 |     0 |    26.4 |                               0 | immutable (money)                             |
+| ca_hand_facts                                                                   |     148.9 |  62.2 |     0 |    86.7 |                          23.8 M | stats, DELETE triggers; horse facts compacted |
+| cash_hand_provenance_receipts                                                   |     146.8 |  17.3 | 126.4 |     3.1 |                               0 | immutable (money evidence)                    |
+| smarter_private.hand_submissions                                                |     135.8 |   8.4 | 122.7 |     4.7 | 0 (payloads compacted in place) | immutable                                     |
+| settlement_idempotency_keys                                                     |     104.2 |  93.8 |   0.2 |    10.3 |                               0 | reconcile input, guarded                      |
+| solved_spots_gold                                                               |      85.6 |   3.7 |  80.1 |     1.8 |                               0 | solver data, ~static                          |
+| horse_adaptive_observation_journal                                              |      73.9 |  45.5 |     0 |    28.4 |                          68.6 M | pruned (adaptive retention)                   |
+| smarter_private.horse_retained_stats_basis                                      |      69.7 |  46.9 |  21.3 |     1.4 |                               0 | immutable                                     |
+| hand_atomic_commits                                                             |      65.8 |  17.9 |  37.1 |    10.9 |                          41.4 M | pruned (sp_prune_hand_history)                |
+| hand_history                                                                    |      60.6 |  16.9 |  32.9 |    10.8 |                          41.5 M | pruned (8-day horse rule)                     |
+| accounting_cash_rake_sources                                                    |      59.5 |  32.9 |     0 |    26.7 |                               0 | immutable (money)                             |
+| smarter_private.hand_submission_disposals                                       |      55.7 |  49.6 |     0 |     6.1 |                               0 | immutable                                     |
+| smarter_private.horse_adaptive_disposal_certificates                            |      55.0 |  46.7 |     0 |     8.3 |                               0 | immutable                                     |
+| cash_cluster_events                                                             |      50.8 |  44.6 |     0 |     6.3 |                          37.1 M | pruned (30 days)                              |
+| smarter_private.horse_adaptive_batch_hand_membership                            |      50.0 |  13.6 |     0 |    36.4 |                               0 | replay fence, kept (12-03 audit)              |
+| daily_challenge_progress_events                                                 |      49.8 |  30.6 |     0 |    19.2 |                         112.8 M | pruned (45 days)                              |
+| smarter_private.accepted_hand_rosters                                           |      47.7 |  45.5 |     0 |     2.1 |                               0 | immutable                                     |
+| smarter_private.horse_adaptive_statistics                                       |      45.9 |  11.8 |     0 |    34.1 |                          38.8 M | pruned (age)                                  |
+| ca_settlements                                                                  |      42.8 |  19.1 |     0 |    23.7 |                          32.9 M | pruned                                        |
+| hand_state_snapshots                                                            |      41.9 |  22.0 |  16.5 |     3.3 |                          34.4 M | pruned                                        |
+| cash_hand_participant_manifests                                                 |      41.5 |  15.3 |  24.5 |     1.7 |                               0 | immutable                                     |
+| chip_ledger                                                                     |      39.1 |  16.1 |     0 |    23.0 |                               3 | money ledger                                  |
+| ca_hand_transfers                                                               |      31.2 |  10.9 |     0 |    20.3 |                               0 | stats (Nemesis), kept                         |
+| union*pnl*\_ (5 more), rake\__, agent*commissions, tournament*_, accounting\_\_ | 6-24 each |       |       |         |                               0 | money of record                               |
+| horse_adaptive_observation_batches                                              |      10.8 |   0.3 |  10.5 |     0.1 |                               0 | adaptive replay input                         |
+| ca_hand_fact_projection_receipts                                                |       8.5 |   5.4 |     0 |     3.2 |                           6.5 M | pruned since 12-03 (#12646)                   |
 
 ## Retention: no new prune is warranted
 
@@ -243,5 +243,27 @@ Runbook, when the owner chooses to do it:
 
 ## Verification record
 
-Filled in by the follow-up after merge: PR, checks, schema_migrations rows,
-index sizes after the copy and after the 04:00 swap.
+- PR #12690, head `336a94315`: all 92 check runs success or skipped (the
+  window-queue rehearsal against production's schema and "Production's DDL
+  guards pass before merge" included); squash-merged at 16:10:17 UTC inside
+  the 16:10-16:27 UTC migration merge window as `0482b8c90`.
+- Dispatch Merged Migrations run 47540438531: sent 20261205150334 and
+  20261205150335; skipped the three window files as QUEUED for the 04:00
+  Chicago window.
+- Apply Merged Migration runs 47540507576 (150334) and 47540513515 (150335):
+  success. `supabase_migrations.schema_migrations` holds both versions.
+- Production after install (16:20 UTC):
+  - `ca_launch_accounting_archives_pkey` 3.23 GB -> 0.00 GB (one page), valid.
+  - Copies built, VALID and exact: `idx_hand_atomic_commit_identity_rebuilt`
+    0.325 GB (original 5.528 GB), `horse_accepted_window_time_rebuilt`
+    0.224 GB (original 1.289 GB), `horse_adaptive_statistics_scope_rebuilt`
+    4.226 GB (original 11.048 GB).
+  - `pg_database_size` 2,184.0 GB (2,182.2 GB before: -3.2 GB from the
+    reindex, +4.8 GB of copies held until the swap, plus a day of growth).
+- Pending at the time of writing: 20261205150336, 20261205150337 and
+  20261205150338 install in the 2026-12-06 04:00 Chicago window (10:00 UTC).
+  Expected then: -5.34 GB (unused index) and -17.87 GB (the three
+  originals), so about -23.2 GB from the 16:20 UTC size, -21 GB net of the
+  whole change. Check `schema_migrations` for the three versions and the
+  index sizes above; a refusal names its file in the window-migrations job
+  of stage-engine-release.yml and the file stays queued for the next day.
