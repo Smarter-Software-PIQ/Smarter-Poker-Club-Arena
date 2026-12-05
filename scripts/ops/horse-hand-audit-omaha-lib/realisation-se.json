@@ -1,0 +1,482 @@
+{
+  "version": "v1-2026-12-01",
+  "note": "Measured by scripts/ops/omaha-audit-realisation-fit.mjs: equity realisation per game|street|branch|position|hu-mw, sum(realised + paid) / sum(equity x pot), and its ratio-estimator standard error, from realised chips of every graded Horse decision (own cards), people+Horse PLO cash hands. The audit reads only se (noise-corrected gap); R is recorded, never priced.",
+  "window": "2026-11-27T12:00Z..2026-12-01T12:00Z (96 h, people+Horse PLO hands with WooWoo; own cards; BUILD set)",
+  "hands": 3883,
+  "samples": 6325,
+  "shrinkDecisions": 30,
+  "pooled": {
+    "flop|bet": {
+      "R": 0.8742,
+      "se": 0.1024,
+      "n": 803
+    },
+    "flop|call": {
+      "R": 1.0467,
+      "se": 0.1095,
+      "n": 706
+    },
+    "flop|check": {
+      "R": 1.151,
+      "se": 0.1261,
+      "n": 1974
+    },
+    "flop|raise": {
+      "R": 0.9051,
+      "se": 0.1799,
+      "n": 88
+    },
+    "river|bet": {
+      "R": 1.1872,
+      "se": 0.1048,
+      "n": 163
+    },
+    "river|call": {
+      "R": 1.1036,
+      "se": 0.1134,
+      "n": 168
+    },
+    "river|check": {
+      "R": 1.1033,
+      "se": 0.1209,
+      "n": 541
+    },
+    "turn|bet": {
+      "R": 0.8539,
+      "se": 0.0642,
+      "n": 595
+    },
+    "turn|call": {
+      "R": 1.1168,
+      "se": 0.1106,
+      "n": 441
+    },
+    "turn|check": {
+      "R": 0.7335,
+      "se": 0.1367,
+      "n": 820
+    },
+    "turn|raise": {
+      "R": 1.0922,
+      "se": 0.1608,
+      "n": 26
+    }
+  },
+  "cells": {
+    "plo4|flop|bet|ip|hu": {
+      "R": 0.907,
+      "se": 0.6834,
+      "n": 18
+    },
+    "plo4|flop|bet|ip|mw": {
+      "R": 0.64,
+      "se": 1.3294,
+      "n": 4
+    },
+    "plo4|flop|bet|oop|hu": {
+      "R": 1.0117,
+      "se": 0.7193,
+      "n": 36
+    },
+    "plo4|flop|bet|oop|mw": {
+      "R": 0.7246,
+      "se": 2.6956,
+      "n": 2
+    },
+    "plo4|flop|call|ip|hu": {
+      "R": 0.5157,
+      "se": 0.6559,
+      "n": 14
+    },
+    "plo4|flop|call|ip|mw": {
+      "R": 1.4133,
+      "se": 6.6618,
+      "n": 2
+    },
+    "plo4|flop|call|oop|hu": {
+      "R": 1.0704,
+      "se": 0.3656,
+      "n": 12
+    },
+    "plo4|flop|call|oop|mw": {
+      "R": 0.9024,
+      "se": 1.3791,
+      "n": 5
+    },
+    "plo4|flop|check|ip|hu": {
+      "R": 0.911,
+      "se": 1.673,
+      "n": 8
+    },
+    "plo4|flop|check|ip|mw": {
+      "R": 0.2605,
+      "se": 3.4919,
+      "n": 6
+    },
+    "plo4|flop|check|oop|hu": {
+      "R": 1.2919,
+      "se": 0.9777,
+      "n": 36
+    },
+    "plo4|flop|check|oop|mw": {
+      "R": 2.2709,
+      "se": 1.1368,
+      "n": 21
+    },
+    "plo4|flop|raise|oop|hu": {
+      "R": 0.9361,
+      "se": 0.2889,
+      "n": 2
+    },
+    "plo4|flop|raise|oop|mw": {
+      "R": 0.9614,
+      "se": 0.1485,
+      "n": 2
+    },
+    "plo4|river|bet|ip|hu": {
+      "R": 1.1347,
+      "se": 0.1883,
+      "n": 7
+    },
+    "plo4|river|bet|ip|mw": {
+      "R": 1.1833,
+      "se": 0,
+      "n": 1
+    },
+    "plo4|river|bet|oop|hu": {
+      "R": 1.256,
+      "se": 0.4314,
+      "n": 16
+    },
+    "plo4|river|bet|oop|mw": {
+      "R": 1.1859,
+      "se": 0,
+      "n": 1
+    },
+    "plo4|river|call|ip|hu": {
+      "R": 0.958,
+      "se": 0.3577,
+      "n": 15
+    },
+    "plo4|river|call|oop|hu": {
+      "R": 1.0181,
+      "se": 0.4516,
+      "n": 8
+    },
+    "plo4|river|call|oop|mw": {
+      "R": 1.068,
+      "se": 0,
+      "n": 1
+    },
+    "plo4|river|check|ip|hu": {
+      "R": 1.2019,
+      "se": 0.0937,
+      "n": 13
+    },
+    "plo4|river|check|ip|mw": {
+      "R": 1.165,
+      "se": 0,
+      "n": 1
+    },
+    "plo4|river|check|oop|hu": {
+      "R": 1.1594,
+      "se": 0.3136,
+      "n": 53
+    },
+    "plo4|river|check|oop|mw": {
+      "R": 0.986,
+      "se": 1.1182,
+      "n": 8
+    },
+    "plo4|turn|bet|ip|hu": {
+      "R": 0.906,
+      "se": 0.1707,
+      "n": 12
+    },
+    "plo4|turn|bet|ip|mw": {
+      "R": 0.7474,
+      "se": 0.4588,
+      "n": 2
+    },
+    "plo4|turn|bet|oop|hu": {
+      "R": 0.9292,
+      "se": 0.3648,
+      "n": 38
+    },
+    "plo4|turn|bet|oop|mw": {
+      "R": 0.8844,
+      "se": 1.066,
+      "n": 4
+    },
+    "plo4|turn|call|ip|hu": {
+      "R": 0.7531,
+      "se": 0.3916,
+      "n": 18
+    },
+    "plo4|turn|call|ip|mw": {
+      "R": 1.2528,
+      "se": 1.0007,
+      "n": 2
+    },
+    "plo4|turn|call|oop|hu": {
+      "R": 0.9715,
+      "se": 0.5058,
+      "n": 12
+    },
+    "plo4|turn|call|oop|mw": {
+      "R": 1.1047,
+      "se": 1.179,
+      "n": 2
+    },
+    "plo4|turn|check|ip|hu": {
+      "R": 1.0237,
+      "se": 0.2947,
+      "n": 9
+    },
+    "plo4|turn|check|ip|mw": {
+      "R": 1.0226,
+      "se": 1.1825,
+      "n": 2
+    },
+    "plo4|turn|check|oop|hu": {
+      "R": 0.4439,
+      "se": 1.0538,
+      "n": 29
+    },
+    "plo4|turn|check|oop|mw": {
+      "R": 0.8743,
+      "se": 1.3817,
+      "n": 11
+    },
+    "plo4|turn|raise|ip|hu": {
+      "R": 1.1097,
+      "se": 0,
+      "n": 1
+    },
+    "plo4|turn|raise|oop|mw": {
+      "R": 1.1007,
+      "se": 0,
+      "n": 1
+    },
+    "plo5|flop|bet|ip|hu": {
+      "R": 0.8886,
+      "se": 0.1428,
+      "n": 384
+    },
+    "plo5|flop|bet|ip|mw": {
+      "R": 0.9989,
+      "se": 0.2938,
+      "n": 82
+    },
+    "plo5|flop|bet|oop|hu": {
+      "R": 0.7508,
+      "se": 0.197,
+      "n": 193
+    },
+    "plo5|flop|bet|oop|mw": {
+      "R": 1.0233,
+      "se": 0.3629,
+      "n": 84
+    },
+    "plo5|flop|call|ip|hu": {
+      "R": 1.0197,
+      "se": 0.1556,
+      "n": 245
+    },
+    "plo5|flop|call|ip|mw": {
+      "R": 1.2012,
+      "se": 0.5742,
+      "n": 53
+    },
+    "plo5|flop|call|oop|hu": {
+      "R": 1.0848,
+      "se": 0.1662,
+      "n": 281
+    },
+    "plo5|flop|call|oop|mw": {
+      "R": 0.9858,
+      "se": 0.4904,
+      "n": 94
+    },
+    "plo5|flop|check|ip|hu": {
+      "R": 0.9431,
+      "se": 0.3106,
+      "n": 240
+    },
+    "plo5|flop|check|ip|mw": {
+      "R": 0.9519,
+      "se": 0.543,
+      "n": 207
+    },
+    "plo5|flop|check|oop|hu": {
+      "R": 1.2017,
+      "se": 0.1575,
+      "n": 724
+    },
+    "plo5|flop|check|oop|mw": {
+      "R": 1.1907,
+      "se": 0.3168,
+      "n": 732
+    },
+    "plo5|flop|raise|ip|hu": {
+      "R": 0.7814,
+      "se": 0.3119,
+      "n": 31
+    },
+    "plo5|flop|raise|ip|mw": {
+      "R": 0.9168,
+      "se": 1.2953,
+      "n": 3
+    },
+    "plo5|flop|raise|oop|hu": {
+      "R": 0.8346,
+      "se": 0.2286,
+      "n": 38
+    },
+    "plo5|flop|raise|oop|mw": {
+      "R": 1.1969,
+      "se": 0.4108,
+      "n": 12
+    },
+    "plo5|river|bet|ip|hu": {
+      "R": 1.2975,
+      "se": 0.2211,
+      "n": 52
+    },
+    "plo5|river|bet|ip|mw": {
+      "R": 1.1027,
+      "se": 0.419,
+      "n": 4
+    },
+    "plo5|river|bet|oop|hu": {
+      "R": 1.1662,
+      "se": 0.1237,
+      "n": 71
+    },
+    "plo5|river|bet|oop|mw": {
+      "R": 1.1386,
+      "se": 0.2245,
+      "n": 11
+    },
+    "plo5|river|call|ip|hu": {
+      "R": 1.1924,
+      "se": 0.1475,
+      "n": 77
+    },
+    "plo5|river|call|ip|mw": {
+      "R": 1.1684,
+      "se": 0.7868,
+      "n": 4
+    },
+    "plo5|river|call|oop|hu": {
+      "R": 0.9842,
+      "se": 0.2025,
+      "n": 58
+    },
+    "plo5|river|call|oop|mw": {
+      "R": 1.126,
+      "se": 0.0537,
+      "n": 5
+    },
+    "plo5|river|check|ip|hu": {
+      "R": 1.294,
+      "se": 0.2115,
+      "n": 76
+    },
+    "plo5|river|check|ip|mw": {
+      "R": 1.6705,
+      "se": 1.1267,
+      "n": 30
+    },
+    "plo5|river|check|oop|hu": {
+      "R": 1.0068,
+      "se": 0.139,
+      "n": 263
+    },
+    "plo5|river|check|oop|mw": {
+      "R": 1.5969,
+      "se": 0.6733,
+      "n": 97
+    },
+    "plo5|turn|bet|ip|hu": {
+      "R": 0.7163,
+      "se": 0.1119,
+      "n": 172
+    },
+    "plo5|turn|bet|ip|mw": {
+      "R": 0.9659,
+      "se": 0.4616,
+      "n": 26
+    },
+    "plo5|turn|bet|oop|hu": {
+      "R": 0.9094,
+      "se": 0.0906,
+      "n": 264
+    },
+    "plo5|turn|bet|oop|mw": {
+      "R": 0.9494,
+      "se": 0.1486,
+      "n": 77
+    },
+    "plo5|turn|call|ip|hu": {
+      "R": 1.1099,
+      "se": 0.1518,
+      "n": 216
+    },
+    "plo5|turn|call|ip|mw": {
+      "R": 1.3324,
+      "se": 0.3568,
+      "n": 34
+    },
+    "plo5|turn|call|oop|hu": {
+      "R": 1.0482,
+      "se": 0.2103,
+      "n": 123
+    },
+    "plo5|turn|call|oop|mw": {
+      "R": 1.2046,
+      "se": 0.3473,
+      "n": 34
+    },
+    "plo5|turn|check|ip|hu": {
+      "R": 0.7645,
+      "se": 0.3022,
+      "n": 106
+    },
+    "plo5|turn|check|ip|mw": {
+      "R": 1.0173,
+      "se": 1.103,
+      "n": 64
+    },
+    "plo5|turn|check|oop|hu": {
+      "R": 0.7462,
+      "se": 0.172,
+      "n": 337
+    },
+    "plo5|turn|check|oop|mw": {
+      "R": 0.5048,
+      "se": 0.3861,
+      "n": 262
+    },
+    "plo5|turn|raise|ip|hu": {
+      "R": 1.1287,
+      "se": 0.1704,
+      "n": 17
+    },
+    "plo5|turn|raise|ip|mw": {
+      "R": 1.3966,
+      "se": 2.9097,
+      "n": 2
+    },
+    "plo5|turn|raise|oop|hu": {
+      "R": 1.0798,
+      "se": 0.0818,
+      "n": 4
+    },
+    "plo5|turn|raise|oop|mw": {
+      "R": 1.0789,
+      "se": 0,
+      "n": 1
+    }
+  }
+}
