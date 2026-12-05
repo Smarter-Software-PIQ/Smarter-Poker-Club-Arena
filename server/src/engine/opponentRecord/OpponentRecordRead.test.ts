@@ -24,7 +24,7 @@ const C: RecordReadConstants = {
       s,
       { plo4: { any: 0.3 }, plo5: { any: 0.35 }, nlh: { any: 0.25 } },
     ])
-  ) as RecordReadConstants['pop'],
+  ) as unknown as RecordReadConstants['pop'],
   K: flat(20),
   rhoContext: flat(0.8),
   rhoGame: flat(0.5),

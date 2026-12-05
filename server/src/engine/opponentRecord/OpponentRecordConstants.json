@@ -1,0 +1,123 @@
+{
+  "version": "unfitted",
+  "pop": {
+    "vpip": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "pfr": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "rfi": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "threeBet": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "foldTo3Bet": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "betCheckedTo": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "foldToBet": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    },
+    "riverCall": {
+      "plo4": {
+        "any": 0.5
+      },
+      "plo5": {
+        "any": 0.5
+      },
+      "nlh": {
+        "any": 0.5
+      }
+    }
+  },
+  "K": {
+    "vpip": 20,
+    "pfr": 20,
+    "rfi": 20,
+    "threeBet": 20,
+    "foldTo3Bet": 20,
+    "betCheckedTo": 20,
+    "foldToBet": 20,
+    "riverCall": 20
+  },
+  "rhoContext": {
+    "vpip": 0,
+    "pfr": 0,
+    "rfi": 0,
+    "threeBet": 0,
+    "foldTo3Bet": 0,
+    "betCheckedTo": 0,
+    "foldToBet": 0,
+    "riverCall": 0
+  },
+  "rhoGame": {
+    "vpip": 0,
+    "pfr": 0,
+    "rfi": 0,
+    "threeBet": 0,
+    "foldTo3Bet": 0,
+    "betCheckedTo": 0,
+    "foldToBet": 0,
+    "riverCall": 0
+  }
+}

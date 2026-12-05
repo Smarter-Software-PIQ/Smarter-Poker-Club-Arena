@@ -54,6 +54,15 @@ export interface RecordStatRead {
   n: [number, number, number];
 }
 export type OpponentRecordRead = Record<RecordStat, RecordStatRead>;
+/** The decision field (opponentRecordIsOnePerPlayer): every opponent's read for this decision's context. */
+export interface OpponentRecordPacket {
+  v: 1;
+  ctx: RecordReadContext;
+  /** the constants' fit version */
+  constants: string;
+  /** per opponent: his read, or null when his rows were not loaded (cold: counted, warmed) */
+  opponents: Record<string, OpponentRecordRead | null>;
+}
 
 const logit = (p: number): number => {
   const q = Math.min(1 - 1e-6, Math.max(1e-6, p));
