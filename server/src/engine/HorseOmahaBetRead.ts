@@ -464,44 +464,30 @@ export function omahaBetReadWithRecordRows<T>(
 }
 /** The sum of two rows (a new object); the record adds a hand's rows to a player's rows with it. */
 export function omahaBetReadRowSum(a: Row | undefined, b: Row): Row {
-  if (!a) return structuredClone(b);
-  return {
-    seen: sumStreets(a.seen, b.seen),
-    cells: sumCells(a.cells, b.cells),
-    seen2: sumStreets(a.seen2, b.seen2),
-    cells2: sumCells(a.cells2, b.cells2),
-    seenX: sumStreets(a.seenX, b.seenX),
-    cellsX: sumCells(a.cellsX, b.cellsX),
-    seenR: sumStreets(a.seenR, b.seenR),
-    cellR: {
-      flop: sumCell(a.cellR.flop, b.cellR.flop),
-      turn: sumCell(a.cellR.turn, b.cellR.turn),
-      river: sumCell(a.cellR.river, b.cellR.river),
-    },
+  const add = (x: unknown, y: unknown): unknown => {
+    if (typeof y === 'number') return (typeof x === 'number' ? x : 0) + y;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(y as object))
+      out[k] = add(
+        (x as Record<string, unknown> | undefined)?.[k],
+        (y as Record<string, unknown>)[k]
+      );
+    return out;
   };
+  return add(a, b) as Row;
 }
-/** A row read from a stored record: the full shape with finite non-negative numbers, else null. */
+/** A row read from a stored record: exactly the shape of an empty row, every leaf a finite non-negative number. */
 export function omahaBetReadValidRow(x: unknown): x is Row {
-  try {
-    const r = x as Row;
-    const okN = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
-    const okSt = (o: Record<string, unknown>) => OMAHA_BET_READ_STREETS.every((st) => okN(o?.[st]));
-    const okC = (c: Cell) => okN(c?.bets) && okN(c?.shown) && okN(c?.value) && okN(c?.hidden);
-    const okF = (f: Row['cells']) =>
-      OMAHA_BET_READ_STREETS.every((st) => OMAHA_BET_READ_BUCKETS.every((b) => okC(f?.[st]?.[b])));
-    return (
-      okSt(r.seen) &&
-      okSt(r.seen2) &&
-      okSt(r.seenX) &&
-      okSt(r.seenR) &&
-      okF(r.cells) &&
-      okF(r.cells2) &&
-      okF(r.cellsX) &&
-      OMAHA_BET_READ_STREETS.every((st) => okC(r.cellR?.[st]))
+  const same = (shape: unknown, v: unknown): boolean => {
+    if (typeof shape === 'number') return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
+    const ks = Object.keys(shape as object);
+    if (Object.keys(v).length !== ks.length) return false;
+    return ks.every((k) =>
+      same((shape as Record<string, unknown>)[k], (v as Record<string, unknown>)[k])
     );
-  } catch {
-    return false;
-  }
+  };
+  return same(emptyRow(), x);
 }
 /**
  * One hand's per-player rows (lower-case id -> rows by `${variant}` / `${variant}|${speed}`), by this learner's own
@@ -536,17 +522,18 @@ export function omahaBetReadRecordRowsOf(
   return out;
 }
 
-/** A read's row: the recent store's, plus the long layer's when one is active (a new object; neither is touched). */
-function rowGet(k: string): Row | undefined {
+/** A decision's read of a row: a covered player's one-record row (THE ONE OPPONENT RECORD), else rowGet's. */
+function recordOrStoreRow(k: string): Row | undefined {
   if (recordRows) {
     const sp = splitPersonKey(k);
     const mine = sp ? recordRows[sp[0]] : undefined;
     if (mine) return mine[sp![1]];
   }
-  return storeRowGet(k);
+  return rowGet(k);
 }
-/** This worker's own row (recent store plus an active long layer), never the record's: what its population holds. */
-function storeRowGet(k: string): Row | undefined {
+/** A read's row: the recent store's, plus the long layer's when one is active (a new object; neither is touched).
+ *  Never the record's: what this worker's population holds (the leave-one-out subtracts it). */
+function rowGet(k: string): Row | undefined {
   const a = rows.get(k);
   if (!activeLong) return a;
   const b = activeLong.long.rows.get(k);
@@ -1023,8 +1010,8 @@ export function omahaBetReadOf(
   const st = street as OmahaBetReadStreet;
   const bucket = omahaBetReadBucketOf(potFrac);
   const barrel: 1 | 2 = laterBarrel ? 2 : 1;
-  const me = rowGet(rowKey(userId, v));
-  const pop = rowGet(`*|${v}`);
+  const me = recordOrStoreRow(rowKey(userId, v));
+  const pop = recordOrStoreRow(`*|${v}`);
   const line: OmahaRecordLine = barrel === 2 ? 'barrel' : 'any';
   if (recordCensusOn()) noteRecordRead(cellKeyOf(v, st, line, bucket, 'shown'));
   const mine = me ? familyOf(me, line) : undefined;
@@ -1035,7 +1022,7 @@ export function omahaBetReadOf(
   // cell, and a comparison with himself would erase his own signal). A Horse is never in the population.
   const inPop = inPopulation(rowKey(userId, v));
   // THE ONE OPPONENT RECORD: the population holds what THIS store learned of him, so that is what leaves it
-  const ownRow = recordRows ? storeRowGet(rowKey(userId, v)) : me;
+  const ownRow = recordRows ? rowGet(rowKey(userId, v)) : me;
   const cOut = recordRows ? (ownRow ? familyOf(ownRow, line)[st][bucket] : cell0()) : c;
   const p = inPop
     ? {
@@ -1203,9 +1190,9 @@ export function omahaBetReadModeOf(
   const cellOf = (r: Row | undefined): Cell =>
     !r ? cell0() : recLine === 'raise' ? raiseCellOf(r, st) : familyOf(r, recLine)[st][bucket];
   const seenOf = (r: Row | undefined): number => (!r ? 0 : seenAt(r, recLine)[st]);
-  const mineM = rowGet(modeKey(userId, v, sp));
-  const mineP = rowGet(rowKey(userId, v));
-  const popM = rowGet(`*|${v}|${sp}`);
+  const mineM = recordOrStoreRow(modeKey(userId, v, sp));
+  const mineP = recordOrStoreRow(rowKey(userId, v));
+  const popM = recordOrStoreRow(`*|${v}|${sp}`);
   const cM = cellOf(mineM);
   const cP = cellOf(mineP);
   const sM = seenOf(mineM);
@@ -1222,7 +1209,7 @@ export function omahaBetReadModeOf(
   const pAll = cellOf(popM);
   const popSeenAll = seenOf(popM);
   // THE ONE OPPONENT RECORD: the population holds what THIS store learned of him, so that is what leaves it
-  const ownM = recordRows ? storeRowGet(modeKey(userId, v, sp)) : mineM;
+  const ownM = recordRows ? rowGet(modeKey(userId, v, sp)) : mineM;
   const cMOut = recordRows ? cellOf(ownM) : cM;
   const p = inPop
     ? {
@@ -1366,7 +1353,7 @@ export function omahaOwnRecordOf(
   const line = key.line;
   if (line !== 'any' && line !== 'barrel' && line !== 'checked') return null;
   noteRecordRead(key);
-  const me = rowGet(rowKey(userId, key.game));
+  const me = recordOrStoreRow(rowKey(userId, key.game));
   if (!me) return null;
   const c = familyOf(me, line)[key.street][key.band as OmahaBetReadBucket];
   return keyedRecord(
