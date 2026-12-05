@@ -40,7 +40,8 @@ import {
 } from '../HorseTournamentFlagAuthority.js';
 import { computeHorseUpgradeActivationManifest } from '../HorseUpgradeActivationManifest.js';
 import {
-  readHorsePooledPublicBootstrap,
+  readHorsePooledPublicBootstrapByEvidence,
+  setPooledBootstrapFailureSink,
   type HorsePooledPublicBootstrap,
 } from '../../services/HorsePooledPublicBootstrap.js';
 import { admitHorsePhase8GuardAuthority } from '../HorseTournamentCatastropheGuardAuthority.js';
@@ -663,7 +664,10 @@ export async function startOwnedServices(shard?: {
        them has finished, exactly as before. */
     const bootLoads = await Promise.allSettled([
       step('pooled_public_profiles', async () => {
-        publicProfileBootstrap = await readHorsePooledPublicBootstrap();
+        setPooledBootstrapFailureSink((f) =>
+          noteFire(`horse_pooled_public_bootstrap_unavailable_${f}`)
+        );
+        publicProfileBootstrap = await readHorsePooledPublicBootstrapByEvidence();
         console.log(
           `[HorseDecisionWorker] shard ${shard?.index ?? 0} pooled public bootstrap ` +
             (publicProfileBootstrap
@@ -675,6 +679,8 @@ export async function startOwnedServices(shard?: {
             ? 'horse_pooled_public_bootstrap_loaded'
             : 'horse_pooled_public_bootstrap_unavailable'
         );
+        if (publicProfileBootstrap?.complete === false)
+          noteFire(`horse_pooled_public_bootstrap_partial_${publicProfileBootstrap.failure}`);
       }),
       step('opponent_memory_schema', () => horseOpponentMemorySchema()).then((opponentSchema) => {
         noteFire(`horse_opponent_memory_schema_${opponentSchema}`);
