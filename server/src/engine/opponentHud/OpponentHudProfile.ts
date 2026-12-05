@@ -36,6 +36,9 @@ import {
   recordSizeOf,
   validRecordSections,
   applyRecordBetRows,
+  applyRecordStyle,
+  recordStyleOfHand,
+  type RecordStyleHand,
   type OpponentRecordSections,
   type RecordSpeed,
 } from '../opponentRecord/OpponentRecordSections.js';
@@ -338,6 +341,8 @@ function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
   const br = recordBetRowsOfHand(row);
   return br ? { br } : {};
 }
+/** R5: one hand's style increments, computed once per hand record for all its players. */
+const styleOfHand = new WeakMap<HudHandRecord, RecordStyleHand>();
 /** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
 function speedOf(domain: unknown): { speed?: RecordSpeed } {
   const d = obj(domain);
@@ -1504,6 +1509,36 @@ export function applyHudHand(
   if (recordSectionsOn && rec.br) {
     const mine = rec.br[profile.user.toLowerCase()];
     if (mine) applyRecordBetRows((profile.orec ??= emptyRecordSections()), mine);
+  }
+  // R5: his postflop aggression and river size-shown from the same hand (public actions + showdown names only)
+  if (recordSectionsOn && rec.speed) {
+    let sty = styleOfHand.get(rec);
+    if (!sty) {
+      sty = recordStyleOfHand(
+        rec.actions.map((a) => ({
+          ...(a.userId ? { userId: a.userId } : {}),
+          stage: a.stage,
+          action: a.action,
+          amount: a.amount,
+        })),
+        rec.showdown
+      );
+      styleOfHand.set(rec, sty);
+    }
+    const u = profile.user.toLowerCase();
+    const agg = sty.agg.get(u);
+    const river = sty.river.get(u);
+    if (agg || river)
+      applyRecordStyle(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        agg,
+        river
+      );
   }
   return null;
 }

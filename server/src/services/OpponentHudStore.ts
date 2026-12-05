@@ -72,6 +72,8 @@ import {
   type RecordMode,
   type RecordSpeed,
   recordBetRowsForRead,
+  recordStyleForRead,
+  type RecordStyleRead,
 } from '../engine/opponentRecord/OpponentRecordSections.js';
 import {
   opponentRecordRead,
@@ -988,6 +990,7 @@ export class OpponentHudStore {
       const ctx = { family: input.family, mode: input.mode, size: input.size, speed: input.speed };
       const opponents: Record<string, OpponentRecordRead | null> = {};
       const bet: Record<string, RecordBetRows | null> = {};
+      const sty: Record<string, RecordStyleRead> = {};
       const cold: string[] = [];
       for (const u of [...new Set(input.opponentIds)].filter((x) => x !== input.heroId).sort()) {
         const rows: Partial<Record<HudFamily, OpponentHudProfile['orec']>> = {};
@@ -1016,9 +1019,10 @@ export class OpponentHudStore {
         }
         opponents[u] = read;
         bet[u] = recordBetRowsForRead(rows[ctx.family], ctx.family);
+        sty[u] = recordStyleForRead(rows, ctx, constants);
       }
       for (const fam of HUD_FAMILIES) if (cold.length) this.warm(cold, fam, 'decision');
-      return { opponentRecord: { v: 1, ctx, constants: constants.version, opponents, bet } };
+      return { opponentRecord: { v: 1, ctx, constants: constants.version, opponents, bet, sty } };
     } catch {
       noteFire('opponent_record_packet_error');
       return {};

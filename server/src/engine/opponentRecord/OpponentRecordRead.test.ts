@@ -99,4 +99,20 @@ describe('the one opponent record: the accessor', () => {
       prev = m;
     }
   });
+  it('SJ14: a tournament read of a cash-only player is his cash record at the mode carry, never people, never cash itself', () => {
+    const cash = emptyRecordSections();
+    maniac(cash, { mode: 'cash', size: 'full', speed: 'table' }, 600, 0.75, 1e9);
+    const tctx = { family: 'nlh', mode: 'tournament', size: 'full', speed: 'table' } as const;
+    const wide = opponentRecordRead({ nlh: cash }, tctx, C).pfr.mean;
+    const cashRead = opponentRecordRead({ nlh: cash }, { ...tctx, mode: 'cash' }, C).pfr.mean;
+    expect(wide).toBeGreaterThan(0.25);
+    expect(wide).toBeLessThan(cashRead);
+    // a measured offset (tournament VPIP lower than cash) moves the carried deviation down; a heavier w moves it nearer
+    const measured = opponentRecordRead({ nlh: cash }, tctx, {
+      ...C,
+      modeCarry: { pfr: { nlh: { offset: -0.9, w: 0.5 } } },
+    }).pfr.mean;
+    expect(measured).toBeLessThan(wide);
+    expect(measured).toBeGreaterThan(0.25);
+  });
 });

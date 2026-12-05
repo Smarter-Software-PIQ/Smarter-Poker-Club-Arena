@@ -14,6 +14,7 @@ import {
   RECORD_STAT_NAMES,
   type OpponentRecordPacket,
 } from './OpponentRecordRead.js';
+import type { RecordStyleRead } from './OpponentRecordSections.js';
 
 import { omahaBetReadSetRecordRows, type OmahaBetReadRecordRows } from '../HorseOmahaBetRead.js';
 import { holdemBetReadSetRecordRows, type HoldemBetReadRecordRows } from '../HorseHoldemBetRead.js';
@@ -58,6 +59,21 @@ export function clearDecisionRecord(): void {
 /** True when this decision carries a record field (the option's switch row is not off). */
 export function decisionRecordInstalled(): boolean {
   return installed !== null;
+}
+
+/** The installed packet itself (identity only): the style read's per-decision memo keys on it. */
+export function decisionRecordIdentity(): object | null {
+  return installed;
+}
+
+/**
+ * R5 (bar SJ13): his style (postflop aggression by street, river size-shown buckets) for this decision from his ONE
+ * record, or undefined when the decision carries no read of him (no record field, or cold): the caller then reads its
+ * own store, as before. A covered opponent with no style in his record reads null fields (no own evidence: people).
+ */
+export function recordStyleOf(userId: string): RecordStyleRead | undefined {
+  if (!installed?.opponents[userId]) return undefined;
+  return installed.sty?.[userId] ?? { a: null, z: null };
 }
 
 /** The fast field of each long field (the exploit read's 8-hand window), as HorseOpponentExploit names them. */

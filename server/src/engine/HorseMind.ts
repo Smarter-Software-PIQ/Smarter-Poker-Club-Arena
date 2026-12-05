@@ -64,8 +64,10 @@ import {
 } from './HorseWinnerRead.js';
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
 import {
+  decisionRecordIdentity,
   recordEvidenceWeight,
   recordExploitCounters,
+  recordStyleOf,
 } from './opponentRecord/OpponentRecordDecision.js';
 import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
 import { noteFire, withBrainTelemetrySuspended } from './BrainTelemetry.js';
@@ -178,6 +180,7 @@ import {
   preRepairDiscount,
   type PersistedHandForProvenance,
   riverFirstBetFractions,
+  STYLE_STRONG_HAND_NAMES,
   inFormatShownTallies,
   inFormatAggressionTallies,
   postflopAggressionIncrements,
@@ -870,17 +873,9 @@ export interface ExploitProfile {
 
 const NEUTRAL_EXPLOIT: ExploitProfile = { bluffMod: 1, callDownMod: 1, valueThinMod: 1 };
 
-/** V16: hand names that count as VALUE behind a big river bet. */
-const STRONG_HAND_NAMES = new Set([
-  'two pair',
-  'three of a kind',
-  'straight',
-  'flush',
-  'full house',
-  'four of a kind',
-  'straight flush',
-  'royal flush',
-]);
+/** V16: hand names that count as VALUE behind a big river bet (one definition: HorseOpponentStyle, also read by the
+ * one opponent record's style section). */
+const STRONG_HAND_NAMES = STYLE_STRONG_HAND_NAMES;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BOARD TEXTURE
@@ -3305,9 +3300,13 @@ export class HorseMind {
       this.decisionReadOptions.lightningStyleReadSeparate === true
         ? this.styleSizeShownLightning
         : this.styleSizeShown;
+    // R5: a covered opponent's river size cell from his one record
+    const recStyle = this.recordStyleRead(userId);
     const cell =
       street === 'river' && !isRaise && variant
-        ? (sizeShownMap.get(styleSizeKey(userId, variant, this.decisionMode, size))?.[
+        ? ((recStyle
+            ? recStyle.z
+            : sizeShownMap.get(styleSizeKey(userId, variant, this.decisionMode, size)))?.[
             sizeBucketOf(potFrac)
           ] as { shown: number; best?: number; second?: number } | undefined)
         : undefined;
@@ -3713,6 +3712,14 @@ export class HorseMind {
    * the default-off style flags call it, so with every flag off nothing here
    * runs.
    */
+  /** R5: the covered opponent's style from his one record while opponentRecordIsOnePerPlayer is on; else undefined
+   *  (the per-size maps are read, exactly as before). */
+  private static recordStyleRead(userId: string): ReturnType<typeof recordStyleOf> {
+    return this.decisionReadOptions.opponentRecordIsOnePerPlayer === true
+      ? recordStyleOf(userId)
+      : undefined;
+  }
+
   static styleRead(userId: string): OpponentStyleRead {
     // LATENCY (2026-11-13): the style read's own time per decision, against the pre-registered budget
     const t0 = performance.now();
@@ -3796,6 +3803,8 @@ export class HorseMind {
       // never serve a read computed under the other switch state. The decision's betting structure is keyed above
       // (decisionVariant and, for F1b, decisionStructure).
       this.fixedLimitBetsAreNeverProbes,
+      // R5: the decision's one-record field (a covered opponent's style is read from it)
+      decisionRecordIdentity(),
     ];
   }
   private static styleMemoValid(inputs: readonly unknown[]): boolean {
@@ -3880,14 +3889,19 @@ export class HorseMind {
           noteFire('style_lightning_separate_empty_seen');
       }
     }
-    const windowSizeBuckets = variant
-      ? (sizeShownMap.get(styleSizeKey(userId, variant, mode, size)) ?? null)
-      : null;
+    // R5 (opponentRecordIsOnePerPlayer, bar SJ13): a covered opponent's style comes from his ONE record (every size,
+    // speed, game and worker), never this worker's per-size maps; uncovered: the maps, as before.
+    const recStyle = this.recordStyleRead(userId);
+    const windowSizeBuckets = recStyle
+      ? recStyle.z
+      : variant
+        ? (sizeShownMap.get(styleSizeKey(userId, variant, mode, size)) ?? null)
+        : null;
     // LONG SHOWN RIVER MEMORY (2026-11-15): behind styleLongShownMemory, a bucket whose durable record (carried by
     // this decision's pooled row) holds more shown bets than the in-process 72-hour bucket is read from the record;
     // never the sum of the two (HorseLongShownMemory, the dedupe rule).
     const longShown =
-      variant && this.decisionReadOptions.styleLongShownMemory === true
+      !recStyle && variant && this.decisionReadOptions.styleLongShownMemory === true
         ? this.pooledShownRiver?.get(opponentMemoryKey(userId, variant, mode, size))
         : undefined;
     const longMerge = longShown ? mergeLongShownBuckets(windowSizeBuckets, longShown) : null;
@@ -3898,7 +3912,11 @@ export class HorseMind {
     }
     const s = carryWeight > 0 ? this.scoped.get(`${scope}|${userId}`) : undefined;
     const w = carryWeight;
-    const agg = variant ? aggressionMap.get(styleSizeKey(userId, variant, mode, size)) : undefined;
+    const agg = recStyle
+      ? (recStyle.a ?? undefined)
+      : variant
+        ? aggressionMap.get(styleSizeKey(userId, variant, mode, size))
+        : undefined;
     // Notes (review 15961b66): with carry 0 the recent-aggression window (rAggr/rPassive) is 0, so release comes from the
     // in-format fast-window counters only (L/M2). At carry > 0 the scoped tallies include this format too, so in-format
     // evidence is counted again at weight w (L4; default 0). The probe-aware adjustment of the counters still uses the

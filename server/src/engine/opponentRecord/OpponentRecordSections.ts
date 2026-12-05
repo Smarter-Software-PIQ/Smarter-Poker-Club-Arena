@@ -26,6 +26,15 @@ import {
 import { holdemBetReadValidRow } from '../HorseHoldemBetRead.js';
 import type { RecordBetRows } from './RecordBetRead.js';
 import {
+  STYLE_STRONG_HAND_NAMES,
+  postflopAggressionIncrements,
+  riverFirstBetFractions,
+  sizeBucketOf,
+  type SizeBucket,
+  type SizeBucketTallies,
+  type StreetAggression,
+} from '../HorseOpponentStyle.js';
+import {
   EXPLOIT_COUNTER_FIELDS,
   EXPLOIT_FAST_FIELDS,
   exploitHandIncrements,
@@ -93,6 +102,17 @@ export interface OpponentRecordSections {
    * a sum is the same in any order: SJ3b bit-identity).
    */
   br?: { o?: Record<string, OmahaBetReadRecordRow>; h?: number[] };
+  /**
+   * R5 (bar SJ13): the style section, per context: his postflop aggression by street (HorseOpponentStyle's
+   * StreetAggression) and his river first bets by size bucket with the shown / shown-strong split (SizeBucketTallies).
+   * Integer sums of the production style learner's own per-hand functions: order-free (SJ3b). Replaces the per-worker,
+   * per-size style maps for a covered opponent.
+   */
+  sty?: Partial<Record<RecordCtxKey, RecordStyleCell>>;
+}
+export interface RecordStyleCell {
+  a?: StreetAggression;
+  z?: SizeBucketTallies;
 }
 /** The Hold'em bet-read row's integer unit (its muck spread is fractional). */
 export const RECORD_BR_SCALE = 1 << 20;
@@ -175,6 +195,7 @@ export function validRecordSections(x: unknown): x is OpponentRecordSections {
         return false;
   }
   if (s.br !== undefined && !validRecordBetSection(s.br)) return false;
+  if (s.sty !== undefined && !validRecordStyleSection(s.sty)) return false;
   return true;
 }
 
@@ -263,3 +284,153 @@ export function recordCountersOf(sec: RecordCtxSection | undefined): {
 
 export const recordFieldIndex = (f: keyof ExploitCounters): number | undefined =>
   FIELD_INDEX.get(f);
+
+// ---------------------------------------------------------------------------------------------------------------
+// R5: the style section (postflop aggression by street, river size buckets shown / strong)
+// ---------------------------------------------------------------------------------------------------------------
+const STREETS = ['flop', 'turn', 'river'] as const;
+const AGG_FIELDS = ['aggr', 'passive', 'raiseOpps', 'raises'] as const;
+const SIZE_BUCKETS: readonly SizeBucket[] = ['small', 'medium', 'large', 'overbet'];
+
+/** One hand's style increments per player (public actions, showdown names only): the style learner's functions. */
+export interface RecordStyleHand {
+  agg: Map<string, StreetAggression>;
+  river: Map<string, { bucket: SizeBucket; shown: boolean; strong: boolean }>;
+}
+export function recordStyleOfHand(
+  actions: ReadonlyArray<{ userId?: string; action: string; amount?: number; stage: string }>,
+  showdown: ReadonlyArray<{ userId: string; mucked: boolean; handName: string | null }>
+): RecordStyleHand {
+  const agg = new Map<string, StreetAggression>();
+  for (const [u, inc] of postflopAggressionIncrements(actions)) agg.set(u.toLowerCase(), inc);
+  const shownBy = new Map<string, { mucked: boolean; handName: string | null }>();
+  for (const sd of showdown) if (sd?.userId) shownBy.set(sd.userId.toLowerCase(), sd);
+  const river = new Map<string, { bucket: SizeBucket; shown: boolean; strong: boolean }>();
+  for (const [u, frac] of riverFirstBetFractions(actions)) {
+    const sd = shownBy.get(u.toLowerCase());
+    river.set(u.toLowerCase(), {
+      bucket: sizeBucketOf(frac),
+      shown: !!sd,
+      strong: !!sd && !sd.mucked && STYLE_STRONG_HAND_NAMES.has((sd.handName ?? '').toLowerCase()),
+    });
+  }
+  return { agg, river };
+}
+
+/** One hand's style increments of one player into his context cell (integer sums; canonical key order). */
+export function applyRecordStyle(
+  s: OpponentRecordSections,
+  ctx: RecordContext,
+  agg: StreetAggression | undefined,
+  river: { bucket: SizeBucket; shown: boolean; strong: boolean } | undefined
+): void {
+  if (!agg && !river) return;
+  const k = recordCtxKey(ctx);
+  const sty = (s.sty ??= {});
+  const cell: RecordStyleCell = (sty[k] ??= {});
+  if (agg) {
+    const a = (cell.a ??= {
+      flop: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+      turn: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+      river: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+    });
+    for (const st of STREETS)
+      for (const f of AGG_FIELDS) a[st][f] += Math.max(0, Math.round(agg[st]?.[f] ?? 0));
+  }
+  if (river) {
+    const z = (cell.z ??= {});
+    const b = (z[river.bucket] ??= { bets: 0, shown: 0, strong: 0 });
+    b.bets++;
+    if (river.shown) b.shown++;
+    if (river.strong) b.strong++;
+    cell.z = Object.fromEntries(SIZE_BUCKETS.filter((x) => z[x]).map((x) => [x, z[x]!]));
+  }
+  s.sty = Object.fromEntries(
+    Object.keys(sty)
+      .sort()
+      .map((key) => [key, sty[key as RecordCtxKey]!])
+  ) as OpponentRecordSections['sty'];
+}
+
+export function validRecordStyleSection(sty: unknown): boolean {
+  if (!sty || typeof sty !== 'object' || Array.isArray(sty)) return false;
+  const int = (n: unknown): boolean => Number.isSafeInteger(n) && (n as number) >= 0;
+  for (const [k, c] of Object.entries(sty as Record<string, RecordStyleCell>)) {
+    if (!parseRecordCtxKey(k) || !c || typeof c !== 'object') return false;
+    if (c.a !== undefined)
+      for (const st of STREETS)
+        if (!c.a?.[st] || !AGG_FIELDS.every((f) => int(c.a![st][f]))) return false;
+    if (c.z !== undefined) {
+      if (!c.z || typeof c.z !== 'object') return false;
+      for (const [b, t] of Object.entries(c.z))
+        if (
+          !SIZE_BUCKETS.includes(b as SizeBucket) ||
+          !t ||
+          !int(t.bets) ||
+          !int(t.shown) ||
+          !int(t.strong)
+        )
+          return false;
+    }
+  }
+  return true;
+}
+
+/** The style read of one opponent for a decision: his cells, borrowed at the measured agreement (counts). */
+export interface RecordStyleRead {
+  a: StreetAggression | null;
+  z: SizeBucketTallies | null;
+}
+/**
+ * His style for this decision's context from his ONE record (every family loaded): his exact context cell at weight
+ * 1; his other contexts of this game at the stage-1 measured same-game agreement; his other games at the measured
+ * cross-game agreement; a cell of the other mode (cash <-> tournament) at half that (the WIDE prior of SJ14: the
+ * mode offset of style is not measured). Aggression borrows at betCheckedTo's agreement (the postflop wager rate),
+ * size buckets at riverCall's (the river showdown statistic). No count floor; null when nothing is held.
+ */
+export function recordStyleForRead(
+  rows: Partial<Record<string, OpponentRecordSections | undefined>>,
+  ctx: { family: string; mode: RecordMode; size: RecordSize; speed: RecordSpeed },
+  rho: {
+    rhoContext: { betCheckedTo: number; riverCall: number };
+    rhoGame: { betCheckedTo: number; riverCall: number };
+  }
+): RecordStyleRead {
+  const want = recordCtxKey(ctx);
+  let a: StreetAggression | null = null;
+  let z: SizeBucketTallies | null = null;
+  for (const fam of Object.keys(rows).sort()) {
+    const sty = rows[fam]?.sty;
+    if (!sty) continue;
+    for (const k of Object.keys(sty).sort() as RecordCtxKey[]) {
+      const c = sty[k]!;
+      const pk = parseRecordCtxKey(k);
+      if (!pk) continue;
+      const same = fam === ctx.family;
+      const modeW = pk.mode === ctx.mode ? 1 : 0.5;
+      const wa =
+        (same ? (k === want ? 1 : rho.rhoContext.betCheckedTo) : rho.rhoGame.betCheckedTo) * modeW;
+      const wz =
+        (same ? (k === want ? 1 : rho.rhoContext.riverCall) : rho.rhoGame.riverCall) * modeW;
+      if (c.a && wa > 0) {
+        a ??= {
+          flop: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+          turn: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+          river: { aggr: 0, passive: 0, raiseOpps: 0, raises: 0 },
+        };
+        for (const st of STREETS) for (const f of AGG_FIELDS) a[st][f] += wa * c.a[st][f];
+      }
+      if (c.z && wz > 0)
+        for (const b of SIZE_BUCKETS) {
+          const t = c.z[b];
+          if (!t) continue;
+          z ??= {};
+          const o = (z[b] ??= { bets: 0, shown: 0, strong: 0 });
+          o.bets += wz * t.bets;
+          o.shown += wz * t.shown;
+          o.strong += wz * t.strong;
+        }
+    }
+  }
+  return { a, z };
+}

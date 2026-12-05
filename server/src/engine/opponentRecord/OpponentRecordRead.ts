@@ -10,6 +10,7 @@
  *
  * Pure: no IO, no clock, no random draw. Public counts only.
  */
+import type { RecordStyleRead } from './OpponentRecordSections.js';
 import type { RecordBetRows } from './RecordBetRead.js';
 import type { HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
@@ -51,7 +52,17 @@ export interface RecordReadConstants {
   /** agreement of a player's deviation across contexts of the SAME family (0..1) and across families (0..1) */
   rhoContext: Record<RecordStat, number>;
   rhoGame: Record<RecordStat, number>;
+  /**
+   * SJ14 (tournaments read the same record): a cell of the OTHER mode (cash <-> tournament) carries at weight w and is
+   * moved by the measured tournament-minus-cash logit offset. Absent for a statistic or family: the WIDE prior
+   * (offset 0, w = MODE_CARRY_WIDE), because the fit was too thin there (BUILD.md step 4).
+   */
+  modeCarry?: Partial<
+    Record<RecordStat, Partial<Record<HudFamily, { offset: number; w: number }>>>
+  >;
 }
+/** SJ14 too thin: the cash record enters a tournament read (and back) at half its agreement, unmoved. */
+export const MODE_CARRY_WIDE = 0.5;
 export interface RecordStatRead {
   mean: number;
   sd: number;
@@ -74,6 +85,9 @@ export interface OpponentRecordPacket {
   /** R7/R8/R9: per loaded opponent, his own bet-read rows for this game (null: none in his record); absent for a
    *  cold opponent */
   bet?: Record<string, RecordBetRows | null>;
+  /** R5: per loaded opponent, his style (aggression by street, river size buckets) for this context from his record;
+   *  absent for a cold opponent */
+  sty?: Record<string, RecordStyleRead>;
 }
 
 const logit = (p: number): number => {
@@ -137,11 +151,21 @@ export function opponentRecordRead(
           own = { h, n };
           continue;
         }
-        const rho = fam === ctx.family ? c.rhoContext[stat] : c.rhoGame[stat];
+        const srcMode = parseRecordCtxKey(key)!.mode;
+        // SJ14: a cell of the other mode carries at the mode weight, moved by the measured mode offset
+        const mc =
+          srcMode !== ctx.mode
+            ? (c.modeCarry?.[stat]?.[fam] ?? { offset: 0, w: MODE_CARRY_WIDE })
+            : { offset: 0, w: 1 };
+        const rho = (fam === ctx.family ? c.rhoContext[stat] : c.rhoGame[stat]) * mc.w;
         if (!(rho > 0)) continue;
         const pSrc = recordPopulationRate(c, stat, fam, key);
-        // his deviation from the population in that cell, shrunk at K, on the logit scale
-        const dev = logit((h + K * pSrc) / (n + K)) - logit(pSrc);
+        // his deviation from the population in that cell, shrunk at K, on the logit scale (plus the mode offset,
+        // tournament minus cash, signed by the direction of the carry)
+        const dev =
+          logit((h + K * pSrc) / (n + K)) -
+          logit(pSrc) +
+          (srcMode === ctx.mode ? 0 : ctx.mode === 'tournament' ? mc.offset : -mc.offset);
         // his deviation carries over only as far as deviations agree across cells (rho: a regression slope)
         const u = (n / (n + K)) * n;
         uSum += u;
