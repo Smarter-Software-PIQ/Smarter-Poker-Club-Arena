@@ -27,6 +27,12 @@ import {
   hudLifetimeCountOf,
   installDecisionHud,
 } from '../engine/opponentHud/OpponentHud.js';
+import {
+  clearDecisionRecord,
+  installDecisionRecord,
+  recordWagerCellsOf,
+} from '../engine/opponentRecord/OpponentRecordDecision.js';
+import { setOpponentRecordSections } from '../engine/opponentHud/OpponentHudProfile.js';
 
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const H = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -144,7 +150,9 @@ describe('one record for every worker, current within one hand', () => {
         at,
         logic.indexOf(fn.startsWith('private') ? '\n  }\n' : '\n}\n', at)
       );
-      expect(body).toMatch(/hudLifetimeCountOf\(/);
+      // v2: his cells come only from the decision's ONE record field (packet.wag), built by the same store
+      expect(body).toMatch(/recordWagerCellsOf\(/);
+      expect(body).not.toMatch(/hudLifetimeCountOf\(/);
       expect(body).not.toMatch(/HorseMind\.|opponentRead|readCounters|mirror/);
     }
     const hh = readFileSync(new URL('./supabase/handHistory.ts', import.meta.url), 'utf8');
@@ -179,6 +187,40 @@ describe('one record for every worker, current within one hand', () => {
       }
     } finally {
       setOpponentHudStoreForTest(null);
+    }
+  });
+  it('(v) v2: the ONE record field carries his wager cells, current within one hand, identically for every worker', async () => {
+    const store = new OpponentHudStore(deps());
+    try {
+      store.setArmed(true);
+      store.setRecordReason(true);
+      for (let i = 0; i < 50 && !store.lastActivation; i++) await flush();
+      store.warm([U(1), U(2)], 'plo5', 'sit');
+      for (let i = 0; i < 20 && !store.profile(U(1), 'plo5'); i++) await flush();
+      const v2Read = (hero: number) => {
+        installDecisionRecord(
+          store.recordPacketFor({
+            family: 'plo5',
+            mode: 'cash',
+            size: 'hu',
+            speed: 'table',
+            heroId: U(hero),
+            opponentIds: [U(1), U(hero)],
+          }).opponentRecord
+        );
+        try {
+          return recordWagerCellsOf(U(1))?.plo5?.f['r.stab.hu'] ?? [0, 0];
+        } finally {
+          clearDecisionRecord();
+        }
+      };
+      expect(v2Read(9)).toEqual([0, 0]);
+      for (let k = 1; k <= 3; k++) {
+        store.onAcceptedHand(riverStab(k));
+        for (const hero of [9, 10, 11, 12, 13, 14, 15, 16]) expect(v2Read(hero)).toEqual([k, k]);
+      }
+    } finally {
+      setOpponentRecordSections(false);
     }
   });
 });

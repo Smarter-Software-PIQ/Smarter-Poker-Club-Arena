@@ -15476,7 +15476,7 @@ function omahaFacingBetEvRule(
     let evCall = evCallOff;
     const owf = opts.opponentWagerFrequencyPricesTheCall === true ? ev.owf : undefined;
     if (owf) {
-      owfNoteEvidence(opts, owf.opps);
+      owfNoteEvidence(opts, owf.n);
       if (owf.decided === 'call') evCall = true;
       else if (owf.decided === 'fold') evCall = false;
       if (tele) noteFire(owf.decided === null ? 'owf_omaha_band_stands' : 'owf_omaha_band_decided');
@@ -15647,6 +15647,8 @@ type OwfAnswer = {
   stat: string;
   opps: number;
   wagers: number;
+  /** v2 evidence used (WagerRead.n): own F opps, own S resolved, own R raised, other games' F + S */
+  n: readonly [number, number, number, number];
 };
 /** opponentWagerFrequencyPricesTheCall: the bettor's first wager line on this street (a check before it: 'stab'). */
 function owfFirstWagerLine(
@@ -15662,9 +15664,19 @@ function owfFirstWagerLine(
   }
   return 'lead';
 }
-/** opponentWagerFrequencyPricesTheCall: fire the evidence bucket the price used (per decision; receipts name it). */
-function owfNoteEvidence(opts: HorseDecideOpts, opps: number): void {
+/** opponentWagerFrequencyPricesTheCall: fire the evidence the price used (per decision; receipts name it): his own
+ *  wager opportunities' bucket, and v2's sources (his own called-and-resolved wagers, his folds to a raise, his
+ *  record in his other games; none of them: people's read). */
+function owfNoteEvidence(
+  opts: HorseDecideOpts,
+  n: readonly [number, number, number, number]
+): void {
   if (!telemetryOn(opts)) return;
+  const opps = n[0];
+  if (n[1] > 0) noteFire('owf2_evidence_own_shown');
+  if (n[2] > 0) noteFire('owf2_evidence_fold_to_raise');
+  if (n[3] > 0) noteFire('owf2_evidence_other_game');
+  if (n[0] + n[1] + n[2] + n[3] <= 0) noteFire('owf2_evidence_people');
   noteFire(
     opps <= 0
       ? 'owf_evidence_none'
@@ -15688,6 +15700,8 @@ function owfOmahaReads(
   stat: string;
   opps: number;
   wagers: number;
+  /** v2 evidence used (WagerRead.n): own F opps, own S resolved, own R raised, other games' F + S */
+  n: readonly [number, number, number, number];
 } | null {
   const variant = String(gs.gameVariant ?? '').toLowerCase();
   if (variant !== 'plo4' && variant !== 'plo5') return null;
@@ -15740,7 +15754,7 @@ function owfOmahaReads(
   const lo = at(rd.qLo);
   const hi = at(rd.qHi);
   if (!lo || !hi) return null;
-  return { lo, hi, stat, opps: rd.n[0], wagers: rd.n[1] };
+  return { lo, hi, stat, opps: rd.n[0], wagers: rd.n[1], n: rd.n };
 }
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
@@ -16768,6 +16782,7 @@ function omahaFacingBetEvCount(
           stat: r.stat,
           opps: r.opps,
           wagers: r.wagers,
+          n: r.n,
         };
     }
     peopleFieldPriced = verdict !== null && peopleFieldOf(spot) !== null;
@@ -38417,7 +38432,7 @@ export class HorseLogic {
         if (tele) noteFire('owf_holdem_unpriced');
         return decision;
       }
-      owfNoteEvidence(opts, rd.n[0]);
+      owfNoteEvidence(opts, rd.n);
       const rake = rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat));
       const valueAt = (m: number): number | null => {
         // people's region shape at his read's non-value share (his read holds his shown record: no second copy)

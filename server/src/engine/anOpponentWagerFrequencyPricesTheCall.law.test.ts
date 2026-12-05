@@ -38,6 +38,13 @@ import {
   type ExtractedHand,
 } from './HorseComplaintReplay.js';
 import {
+  clearDecisionRecord,
+  installDecisionRecord,
+} from './opponentRecord/OpponentRecordDecision.js';
+import { opponentRecordRead, type RecordReadContext } from './opponentRecord/OpponentRecordRead.js';
+import { OPPONENT_RECORD_CONSTANTS } from './opponentRecord/OpponentRecordConstants.js';
+import type { WagerCells } from './opponentRecord/OpponentWagerRead.js';
+import {
   HUD_PACKET_VERSION,
   clearDecisionHud,
   installDecisionHud,
@@ -69,28 +76,77 @@ const kinds = (r: { kinds: Record<string, unknown> }) => Object.keys(r.kinds);
 const stateOf = (n: FixNode) =>
   stateAt(n.hand, n.hand.actions.find((a) => a.ord === n.ord) as ComplaintAction);
 
-/** The bettor's HUD record (every turn/river line statistic) as the decision's packet. */
-function withRecord<T>(n: FixNode, opps: number, wagers: number, fn: () => T): T {
-  const st = stateOf(n);
-  const uid = (
-    st.gs as unknown as { players: Array<{ seat: number; user_id: string }> }
-  ).players.find((p) => p.seat === n.bettorSeat)!.user_id;
+/**
+ * v2: the bettor's ONE record as the decision's record field (packet.wag, his cells in this game): every turn/river
+ * line's frequency [opps, wagers], his called-and-resolved wagers [n, non-value] and his folds to a raise [opps, folds].
+ * HIGH = he wagers every opportunity and every resolved wager of his was non-value (a frequent bluffer);
+ * LOW = he rarely wagers and his resolved wagers are value (an honest, rare bettor). Shown outcomes only.
+ */
+type Rec = 'high' | 'low';
+function cellsOf(rec: Rec, opps: number): WagerCells {
+  const f: WagerCells['f'] = {};
+  const sh: WagerCells['s'] = {};
+  const r: WagerCells['r'] = {};
+  const shown = Math.max(1, Math.round(opps / 2));
+  for (const st of ['t', 'r']) {
+    for (const pl of ['hu', 'mw']) {
+      for (const ln of ['stab', 'lead', 'raise'])
+        f[`${st}.${ln}.${pl}`] = [opps, rec === 'high' ? opps : 0];
+      r[`${st}.${pl}`] = [opps, rec === 'high' ? Math.round(opps * 0.8) : Math.round(opps * 0.1)];
+    }
+    for (const ln of ['stab', 'lead', 'raise'])
+      sh[`${st}.${ln}`] = [shown, rec === 'high' ? shown : 0];
+  }
+  return { f, s: sh, r };
+}
+const bettorOf = (n: FixNode) =>
+  (stateOf(n).gs as unknown as { players: Array<{ seat: number; user_id: string }> }).players.find(
+    (p) => p.seat === n.bettorSeat
+  )!.user_id;
+/** The HUD packet production carried at the recorded node (omahaOpponentLifetimeHud on): his line statistics. */
+function installHud(n: FixNode, rec: Rec, opps: number): void {
   const lc: Record<string, [number, number]> = {};
   for (const s of ['t', 'r']) {
     for (const l of ['stab', 'lead'])
-      for (const p of ['hu', 'mw']) lc[`${s}.${l}.${p}`] = [opps, wagers];
-    lc[`${s}.rBet`] = [opps, wagers];
+      for (const p of ['hu', 'mw']) lc[`${s}.${l}.${p}`] = [opps, rec === 'high' ? opps : 0];
+    lc[`${s}.rBet`] = [opps, rec === 'high' ? opps : 0];
   }
   installDecisionHud({
     v: HUD_PACKET_VERSION,
     family: n.game,
     pv: HUD_PROFILE_VERSION,
     pri: {},
-    opp: { [uid]: { hands: opps, eff: {}, rc: {}, lc } },
+    opp: { [bettorOf(n)]: { hands: opps, eff: {}, rc: {}, lc } },
+  });
+}
+function withHudOnly<T>(n: FixNode, fn: () => T): T {
+  installHud(n, 'high', 60);
+  try {
+    return fn();
+  } finally {
+    clearDecisionHud();
+  }
+}
+function withRecord<T>(n: FixNode, rec: Rec, fn: () => T, opps = 1000): T {
+  const uid = bettorOf(n);
+  installHud(n, rec, opps);
+  const ctx = {
+    family: n.game,
+    mode: 'cash',
+    size: 'hu',
+    speed: n.lightning ? 'lightning' : 'table',
+  } as RecordReadContext;
+  installDecisionRecord({
+    v: 1,
+    ctx,
+    constants: OPPONENT_RECORD_CONSTANTS.version,
+    opponents: { [uid]: opponentRecordRead({}, ctx, OPPONENT_RECORD_CONSTANTS) },
+    wag: { [uid]: { [n.game]: cellsOf(rec, opps) } },
   });
   try {
     return fn();
   } finally {
+    clearDecisionRecord();
     clearDecisionHud();
   }
 }
@@ -261,15 +317,41 @@ describe('real recorded nodes: both directions, every game, never a raise', () =
     expect(FIX.nodes.some((n) => n.kind === 'raise' && n.expect !== 'untouched')).toBe(true);
     for (const n of FIX.nodes) expect(Object.keys(n.hand.horseHoleCards ?? {})).toHaveLength(1);
   });
+  /**
+   * Cases whose meaning legitimately changed (listed, never dropped):
+   *  - V2_STANDS: v2's read moves in the expected direction at this node but not across the price; the decision
+   *    stands (ON = OFF), never the other way. plo4-turn-bet-l2f: his honest record (0 non-value of 500 resolved)
+   *    still reads q ~ .16 (people's between-player spread is narrow, tau .15-.34) and the call still pays at the
+   *    price; nlh-turn-bet-h2c: people's NLH turn non-value share is already ~.92, so a pure-bluffer record cannot
+   *    read above it.
+   *  - MAIN_MOVED: main's code (1274b1c3, with v1 merged, no v2, no one-record) already moved the recorded off decision
+   *    at this node; v1 alone (0586ab2f) gave the recorded action. The baseline is main's.
+   */
+  const V2_STANDS = new Set(['plo4-turn-bet-l2f', 'nlh-turn-bet-h2c']);
+  const MAIN_MOVED: Record<string, string[]> = { 'nlh-turn-bet-l2f': ['call', 'raise'] };
+  it('the listed cases are fixture nodes and every game keeps both directions after them', () => {
+    const tags = new Set(FIX.nodes.map((n) => n.tag));
+    for (const t of [...V2_STANDS, ...Object.keys(MAIN_MOVED)]) expect(tags.has(t), t).toBe(true);
+    for (const g of ['plo4', 'plo5', 'nlh'] as const)
+      for (const e of ['high_record_call', 'low_record_fold'] as const)
+        expect(
+          FIX.nodes.some((n) => n.game === g && n.expect === e && !V2_STANDS.has(n.tag)),
+          `${g} ${e}`
+        ).toBe(true);
+  });
   for (const n of FIX.nodes)
     it(`${n.tag} ${n.street} ${n.kind}: ${n.expect}`, () => {
       const st = stateOf(n);
       const high = (o: Record<string, unknown>) =>
-        withRecord(n, 60, 60, () => kinds(replayAt(st, prof, SEEDS, o)));
+        withRecord(n, 'high', () => kinds(replayAt(st, prof, SEEDS, o)));
       const low = (o: Record<string, unknown>) =>
-        withRecord(n, 60, 0, () => kinds(replayAt(st, prof, SEEDS, o)));
+        withRecord(n, 'low', () => kinds(replayAt(st, prof, SEEDS, o)));
+      // the recorded node: production's options and HUD packet, no record field (as recorded; v1's baseline)
+      expect(withHudOnly(n, () => kinds(replayAt(st, prof, SEEDS, PROD)))).toEqual(
+        MAIN_MOVED[n.tag] ?? [n.offAction]
+      );
+      // the baseline of this option: the same decision WITH his record field, the option off
       const offHigh = high(PROD);
-      expect(offHigh).toEqual([n.offAction]);
       const offLow = low(PROD);
       for (const v of [false, 'true', 1]) {
         expect(high({ ...PROD, [OPTION]: v })).toEqual(offHigh);
@@ -277,15 +359,30 @@ describe('real recorded nodes: both directions, every game, never a raise', () =
       }
       const onHigh = high({ ...PROD, [OPTION]: true });
       const onLow = low({ ...PROD, [OPTION]: true });
-      if (n.expect === 'high_record_call') expect(onHigh).toEqual(['call']);
-      if (n.expect === 'low_record_fold') expect(onLow).toEqual(['fold']);
+      if (V2_STANDS.has(n.tag)) {
+        if (n.expect === 'high_record_call') expect(onHigh).toEqual(offHigh);
+        if (n.expect === 'low_record_fold') expect(onLow).toEqual(offLow);
+      } else {
+        // the recorded fold (call) seeds turn; a seed whose off decision is a raise is never touched
+        const to = (off: string[], from: string, into: string) =>
+          [...new Set(off.map((k) => (k === from ? into : k)))].sort();
+        if (n.expect === 'high_record_call') expect(onHigh).toEqual(to(offHigh, 'fold', 'call'));
+        if (n.expect === 'low_record_fold') expect(onLow).toEqual(to(offLow, 'call', 'fold'));
+        if (!MAIN_MOVED[n.tag] && n.expect !== 'untouched')
+          expect(n.expect === 'high_record_call' ? onHigh : onLow).toEqual([
+            n.expect === 'high_record_call' ? 'call' : 'fold',
+          ]);
+      }
       if (n.expect === 'untouched') {
         expect(onHigh).toEqual(offHigh);
         expect(onLow).toEqual(offLow);
       }
-      for (const k of [...onHigh, ...onLow])
-        if (n.offAction === 'fold' || n.offAction === 'call')
-          expect(['fold', 'call', 'all_in']).toContain(k);
+      // never a raise: every aggressive action ON is already the decision OFF with the same record field
+      for (const [on, off] of [
+        [onHigh, offHigh],
+        [onLow, offLow],
+      ] as const)
+        for (const k of on) if (!['fold', 'call', 'all_in'].includes(k)) expect(off).toContain(k);
     });
 });
 
@@ -295,7 +392,7 @@ describe('cost: an applicable decision on costs below 3x the same decision off',
     const sts = nodes.map(stateOf);
     const run = (o: Record<string, unknown>) => () => {
       for (let i = 0; i < nodes.length; i++)
-        withRecord(nodes[i]!, 30, 15, () => replayAt(sts[i]!, prof, [1], o));
+        withRecord(nodes[i]!, i % 2 ? 'high' : 'low', () => replayAt(sts[i]!, prof, [1], o), 30);
     };
     const c = measureRelativeCost(run({ ...PROD, [OPTION]: true }), run(PROD));
     expect(c.ratio).toBeLessThan(COST_LIMIT);

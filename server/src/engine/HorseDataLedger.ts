@@ -11334,6 +11334,30 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'PLO Strategy'
   ),
   receipt(
+    'owf2_evidence_own_shown',
+    'HorseLogic (opponentWagerFrequencyPricesTheCall)',
+    'v2: the read used his own called-and-resolved wagers on this street and line (shown classes and public mucks only)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'owf2_evidence_fold_to_raise',
+    'HorseLogic (opponentWagerFrequencyPricesTheCall)',
+    'v2: the read used his own folds to a raise on this street (only where people fit has bluffs folding more than value)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'owf2_evidence_other_game',
+    'HorseLogic (opponentWagerFrequencyPricesTheCall)',
+    'v2: the read used his record in another game (first hands in this game read his other games at the measured carry)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'owf2_evidence_people',
+    'HorseLogic (opponentWagerFrequencyPricesTheCall)',
+    'v2: no record of his anywhere for this cell: the read is people (with its full spread)',
+    'PLO Strategy'
+  ),
+  receipt(
     'owf_evidence_none',
     'HorseLogic (opponentWagerFrequencyPricesTheCall)',
     'the frequency price read no opportunity of this bettor on this line (people rate with its full spread)',

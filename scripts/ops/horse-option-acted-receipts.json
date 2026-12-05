@@ -2763,6 +2763,10 @@
       "releaseDefault": "off",
       "source": "ledger",
       "keys": [
+        "owf2_evidence_fold_to_raise",
+        "owf2_evidence_other_game",
+        "owf2_evidence_own_shown",
+        "owf2_evidence_people",
         "owf_call_down_weight_seen",
         "owf_evidence_1_4",
         "owf_evidence_20_plus",

@@ -141,6 +141,10 @@ describe('LAW: a known player is read from his one record on his first hand at a
     expect(body).toMatch(
       /!oneRecord &&\s*\n\s*this\.decisionReadOptions\.holdemManiacShortHandedReach === true/
     );
+    // the wager-frequency option's maniac shrinkage is a third gate: the one record skips it too
+    expect(body).toMatch(
+      /!oneRecord &&\s*\n\s*this\.decisionReadOptions\.opponentWagerFrequencyPricesTheCall === true/
+    );
   });
   it('cost: a record read is below 3x the read it replaces', () => {
     install(

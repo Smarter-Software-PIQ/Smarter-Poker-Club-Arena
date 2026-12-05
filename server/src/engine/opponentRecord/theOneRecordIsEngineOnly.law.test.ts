@@ -81,12 +81,26 @@ describe('LAW: the one opponent record is reachable by the engine only (SJ18)', 
         f
       ).toBe(false);
     }
-    // the record's sections are read by the decision packet and the profile's own writer / validator only
+    // the record's sections are read by the decision packet and the profile's own writer / validator only, and by
+    // the engine's pure wager read (AGGREAD v2: his vsl cells into the decision field; engine-side, no client import)
     const readers = filesUnder(SERVER_SRC).filter((f) => /\.orec\b/.test(readFileSync(f, 'utf8')));
     expect(readers.map((f) => f.slice(SERVER_SRC.length)).sort()).toEqual([
       'engine/opponentHud/OpponentHudProfile.ts',
+      'engine/opponentRecord/OpponentWagerRead.ts',
       'services/OpponentHudStore.ts',
     ]);
+    // ...and that pure read is imported only by the engine and the main-thread store that builds the decision field
+    const wagerReadImporters = filesUnder(SERVER_SRC).filter(
+      (f) =>
+        !f.endsWith('.test.ts') &&
+        /opponentRecord\/OpponentWagerRead\.js'/.test(readFileSync(f, 'utf8'))
+    );
+    for (const f of wagerReadImporters)
+      expect(
+        /\/engine\/|\/services\/OpponentHudStore\.ts$/.test(f.slice(SERVER_SRC.length - 1)),
+        f
+      ).toBe(true);
+    expect(wagerReadImporters.length).toBeGreaterThan(0);
   });
   it('(3) a hand with a Horse seat leaves no Horse mark in the record', () => {
     const H = '60000000-0000-4000-8000-0000000000aa';

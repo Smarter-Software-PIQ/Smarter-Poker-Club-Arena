@@ -3104,15 +3104,21 @@ export class HorseMind {
     );
     // MANIAC SAMPLE GATE (2026-11-15, option holdemManiacSampleGate, default off): no-limit hold'em only.
     // ONE RECORD: the counters carry their own uncertainty, so no hand-count gate stands in front of them
+    // OWF (opponentWagerFrequencyPricesTheCall): the shrunk maniac read replaces the sample gate where both are on;
+    // with the one record neither stands in front of the counters
     const nlhRead = family === 'holdem' && memoryVariant(this.decisionVariant) === 'nlh';
-    const gated =
+    const shrunk =
       !oneRecord &&
       this.decisionReadOptions.opponentWagerFrequencyPricesTheCall === true &&
-      nlhRead
-        ? withManiacShrinkage(ungated, readCounters, scope)
-        : !oneRecord && this.decisionReadOptions.holdemManiacSampleGate === true && nlhRead
-          ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
-          : ungated;
+      nlhRead;
+    const gated = shrunk
+      ? withManiacShrinkage(ungated, readCounters, scope)
+      : !oneRecord &&
+          this.decisionReadOptions.holdemManiacSampleGate === true &&
+          family === 'holdem' &&
+          memoryVariant(this.decisionVariant) === 'nlh'
+        ? withManiacSampleGate(ungated, readCounters, scope, this.decisionVariant)
+        : ungated;
     if (gated !== ungated && maniacRaiseWidth(ungated) !== null && maniacRaiseWidth(gated) === null)
       noteFire('maniac_sample_gate_withheld_seen');
     // SHORT-HANDED MANIAC REACH (2026-11-15, option holdemManiacShortHandedReach, default off): no-limit hold'em,
