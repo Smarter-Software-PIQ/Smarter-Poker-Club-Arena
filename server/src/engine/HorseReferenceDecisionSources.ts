@@ -217,6 +217,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the generated strength quantiles of each Omaha elite class behind preflopDecisionIsDeterministic (server/scripts/preflop-elite-class-quantiles.ts, uniformly dealt hands, fixed generator; no person data)',
     'src/engine/HorseOmahaBluffRollIsPriced.ts':
       'the default-off bluff-roll yield (PLO-OWNER lead-11 lane bluff 2026-11-29, omahaRiverBluffRollIsPriced / omahaFlopTurnBluffRollIsPriced): in PLO4/PLO5 cash with nothing to call, an unpriced bluff roll does not roll and the priced decision (the V38 EV engine on the heads-up flop and turn, the priced river bluff rules on the river) decides',
+    'src/engine/HorseOmahaValueRollIsPriced.ts':
+      'the default-off value-roll price (PLO-OWNER lead-13 RANDVAL 2026-12-03, omahaValueRollIsPriced): its site list and its on-read; the prices it calls are the continuing-range price, the river opening price and the raise prices',
     'src/engine/HorseOmahaThinValueContinuingRange.ts':
       "the default-off V7 thin-value price (PLO-OWNER lead-12 VALUE2 2026-12-01, omahaThinValueBetIsPricedOnContinuingRange): in PLO4/PLO5 cash, heads-up on the flop or the turn with nothing to call, the thin-value roll gives way to the check and every legal size priced on his answer shares (his record -> people -> equilibrium), the Horse's equity against the holdings that continue and people-measured realization; pure",
     'src/engine/HorseOmahaThinValueContinuingRange.data.ts':

@@ -1,6 +1,6 @@
 # preflopDecisionIsDeterministic: Authority For The Live Switch
 
-**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261204004631_horse_option_register_preflop_decision_is_deterministic`; switchable `off / shadow / on_shadow / on`. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH (2026-12-04).** Every game fails the pre-registered range band (B4): with the option on, the replayed preflop rates move by more than 1.0 point against the option-off replay in most seat cells (PLO5 button VPIP 73.7 -> 79.9, PFR 42.4 -> 47.3; PLO4 button VPIP 72.4 -> 79.0; NLH big blind 3-bet 10.7 -> 6.6, small blind 11.8 -> 7.8). Caveats: the replay sample holds almost no first-in Horse folds (the recorded seats enter 95-100% of the time), so part of the VPIP/PFR rise is the jitter removed on a sample selected above the bar; the NLH blind 3-bet drop is real (the share rule's band floor leaves out the reference-chart bluffs below it). The other graded bars pass (no postflop change; realised chips of the changed decisions not below 0 by 2 SE in every game; determinism and source laws mutation-checked; cost ratio about 1.0). Not switchable on: do not switch it on in any game.
+**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261204004631_horse_option_register_preflop_decision_is_deterministic`; switchable `off / shadow / on_shadow / on`. **Evidence MET for PLO5; Evidence NOT MET for PLO4 and NLH (corrected re-grade 2026-12-05, lead-15 ruling of 5:05 PM CST).** Graded once on 2026-12-04 on bars written before the build (lane `plo-lead7-01TLQer8/l14-pfroll/BARS.md`, sha256 efba4c1700a1aae66607ce8b33ad3ab35baec3f2adf83a9bd65175e4e9d376ab), then re-graded once on 2026-12-05 on the same bars, nodes, switch rows and memory. Why the re-grade: the 2026-12-04 replay re-seeded the strategy stream at every node with the raw seeds 1, 7 and 42, whose first draws are 0.00006, 0.00044 and 0.00264, so every roll of the form rand() < p fired in the option-off arm; that instrument defect was fixed by #12701 (one helper, harnessStreamSeed, with a law), and the re-grade seeds every node through it (30 node-mixed seed indices per preflop node, indices 1, 7, 42 postflop). Both grades stay on record (Grades On Record below). PLO5, corrected: every bar passes; the range band B4 holds in every seat cell (largest move HJ VPIP +0.64 +/- 0.19 points); B1 0 differences in 28,000; B5 -5.24 +/- 10.21 bb; B8 0 nondeterministic nodes. PLO4: B4 now passes, but the 3-seat mirror card B6 fails (-10.06 +/- 3.80 bb/100; the league harness seeds once per hand, so it was not re-run). NLH: B4 fails: the 3-bet bluff share rule removes blind 3-bets (big blind -1.2, small blind -1.6 points) and bluff raises in the other seats, and the removed strength jitter adds UTG raises (+1.6 points). Caveats: 67.6 PLO5 decisions a day with a person present go through deterministic share rules that are not prices yet; the 2026-12-04 grade failed B4 in every game because the old replay seeds fired every roll at every node. Game scope: the option CANNOT be confined to PLO5 today: it is not in the omaha game-scope list (`HorseOmahaOptionGameScope`), the runtime settings hold no `horse.omahaGameScope` key for it, and that scope never applies to hold'em; one switch row acts in PLO4, PLO5 and NLH cash alike. So it is not to be switched (watch-only or on) until PLO4 and NLH are MET or the option gains a PLO5-only scope by PR; the database refuses an on write meanwhile (PLO5-only evidence with no scope key it can read). Watch-only bars for PLO5 were written before any live data and are not in the repo: lane `plo-lead7-01TLQer8/l15-regrade/SHADOW-BARS-preflopDecisionIsDeterministic.md`, sha256 45df8d3cf48b514e32d485cf667aeb36f99f57c9652b8313f2bd272e8289ee68.
 
 Built 2026-12-04 by PLO-OWNER lead-14 lane PREFLOPROLL (session 013U37bY) on Dan's order of 2026-12-03 5:49 PM and 6:16 PM CST: "there must NEVER be random coin flips; every decision decided by math". Lane record: `plo-lead7-01TLQer8/l14-pfroll/BUILD.md` (bars `BARS.md`, sha256 efba4c17, written before the build).
 
@@ -34,7 +34,7 @@ PLO4 / PLO5 cash (high only, one board, no bomb pot) and NLH cash, tables and Li
 - B9 census shrink: every in-scope preflop class-A site routed through the option (source law). PASS.
 - B6 harness and B7 league card: see the lane record.
 
-## Diagnostic Note 2026-12-05 (diagnostic, NOT a re-grade; the verdict above stands as graded)
+## Diagnostic Note 2026-12-05 (diagnostic, NOT a re-grade; the corrected re-grade that followed is under Grades On Record)
 
 Lead-15 worker LAND15 read why B4 failed, from the existing grade output and one diagnostic run. Nothing was re-graded and no bar was changed. Records: `l14-pfroll/out/b4-attribution.txt`, `out/b5-attribution.txt`, `diag/first-seed-bias.txt`.
 
@@ -49,7 +49,7 @@ Lead-15 worker LAND15 read why B4 failed, from the existing grade output and one
 
 ## Watch And Rollback
 
-- Not to be switched on: Evidence NOT MET in every game.
+- PLO4 and NLH: not to be switched on (Evidence NOT MET). PLO5: watch-only first, against the pre-written shadow bars, and ON only by the lead through the delivery path; neither is possible until the option can be confined to PLO5 (see Game scope in the status) or PLO4 and NLH are MET.
 - If ever trialled: any option receipt outside PLO4/PLO5/NLH cash preflop, any postflop change, any `preflop_deterministic_unpriced_refused_draw`, a VPIP/PFR/3-bet seat cell moving more than 1 point: roll back.
 
 ## Replay
@@ -62,3 +62,8 @@ Lead-15 worker LAND15 read why B4 failed, from the existing grade output and one
 - Population weight: none read by the option (the tie rule's measured cells only at exact ties).
 - Own record: none.
 - No unshown cards: the deciding Horse's own cards and the public state only. No identity input (the player-id hash is removed under the option).
+
+## Grades On Record
+
+- 2026-12-04 (lead-14 PREFLOPROLL; bars sha256 efba4c17; replay seeds 1, 7, 42 raw, the stream re-seeded at every node): B1, B2, B3, B5, B7-B10 PASS; B4 FAIL in PLO4, PLO5 and NLH; B6 PLO4 3-seat FAIL (-10.06 +/- 3.80 bb/100). Evidence NOT MET in every game.
+- 2026-12-05 (lead-15 REGRADE15; same bars, nodes, rows and memory; seeds through harnessStreamSeed (#12701), 30 node-mixed indices per preflop node; lane record `plo-lead7-01TLQer8/l15-regrade/preflopDecisionIsDeterministic-CORRECTED.md`): B1 0/28,000 PASS; B3 PASS; B4 PLO5 PASS, PLO4 PASS, NLH FAIL; B5 PASS (PLO5 -5.24 +/- 10.21, PLO4 -6.34 +/- 7.54, NLH +3.76 +/- 5.53); B8 PASS on mixed seeds; B2, B9, B10 laws PASS; B6 and B7 carried (league harnesses seed once per hand: unaffected). Evidence MET for PLO5; NOT MET for PLO4 (B6) and NLH (B4).
