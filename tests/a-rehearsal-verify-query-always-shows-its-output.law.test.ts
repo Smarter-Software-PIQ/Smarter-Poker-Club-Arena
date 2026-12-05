@@ -76,7 +76,7 @@ const PLAIN_READ = 'Timing is on.\n count \n-------\n     0\n(1 row)\n\nTime: 0.
 const BROKEN_SCRIPT =
   'Timing is on.\nERROR:  syntax error at or near "SELEC"\nLINE 1: SELEC 1;\n        ^\n';
 const NO_CONNECTION =
-  'psql: error: connection to server on socket "/tmp/.s.PGSQL.5432" failed: No such file or directory\n';
+  'psql: error: connection to server at "window-rehearsal-db" (172.17.0.2), port 5432 failed: Connection refused\n';
 
 describe('LAW: a rehearsal verify query always shows its output', () => {
   it('prints the output and the summary when psql exits non-zero, under bash -e', () => {
