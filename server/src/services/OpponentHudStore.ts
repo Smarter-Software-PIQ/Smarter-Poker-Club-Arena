@@ -65,11 +65,13 @@ import {
 } from '../engine/opponentHud/OpponentHudBackfillPlan.js';
 import { noteFire } from '../engine/BrainTelemetry.js';
 import { setOpponentRecordSections } from '../engine/opponentHud/OpponentHudProfile.js';
+import type { RecordBetRows } from '../engine/opponentRecord/RecordBetRead.js';
 import {
   OPPONENT_RECORD_OPTION,
   recordSizeOf,
   type RecordMode,
   type RecordSpeed,
+  recordBetRowsForRead,
 } from '../engine/opponentRecord/OpponentRecordSections.js';
 import {
   opponentRecordRead,
@@ -985,6 +987,7 @@ export class OpponentHudStore {
       const constants = input.constants ?? OPPONENT_RECORD_CONSTANTS;
       const ctx = { family: input.family, mode: input.mode, size: input.size, speed: input.speed };
       const opponents: Record<string, OpponentRecordRead | null> = {};
+      const bet: Record<string, RecordBetRows | null> = {};
       const cold: string[] = [];
       for (const u of [...new Set(input.opponentIds)].filter((x) => x !== input.heroId).sort()) {
         const rows: Partial<Record<HudFamily, OpponentHudProfile['orec']>> = {};
@@ -1012,9 +1015,10 @@ export class OpponentHudStore {
             this.recordReadCache.delete(this.recordReadCache.keys().next().value!);
         }
         opponents[u] = read;
+        bet[u] = recordBetRowsForRead(rows[ctx.family], ctx.family);
       }
       for (const fam of HUD_FAMILIES) if (cold.length) this.warm(cold, fam, 'decision');
-      return { opponentRecord: { v: 1, ctx, constants: constants.version, opponents } };
+      return { opponentRecord: { v: 1, ctx, constants: constants.version, opponents, bet } };
     } catch {
       noteFire('opponent_record_packet_error');
       return {};

@@ -35,9 +35,11 @@ import {
   recordHandIncrements,
   recordSizeOf,
   validRecordSections,
+  applyRecordBetRows,
   type OpponentRecordSections,
   type RecordSpeed,
 } from '../opponentRecord/OpponentRecordSections.js';
+import { recordBetRowsOfHand, type RecordBetRows } from '../opponentRecord/RecordBetRead.js';
 
 /**
  * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
@@ -186,6 +188,8 @@ export interface HudHandRecord {
   tournament?: true;
   /** the hand's speed from its public memory domain; read only while the one-record sections are on */
   speed?: RecordSpeed;
+  /** the one record's derived bet-read rows per player (RecordBetRead; counts only, no card); only while on */
+  br?: Record<string, RecordBetRows>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -326,7 +330,13 @@ export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
     winners: [...winners].sort(),
     ...(tournament ? { tournament: true as const } : {}),
     ...(recordSectionsOn ? speedOf(r.public_memory_domain) : {}),
+    ...(recordSectionsOn ? betRowsOf(row) : {}),
   };
+}
+/** The one record's derived bet-read rows of the hand (RecordBetRead: its one card input is the showdown reveal). */
+function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
+  const br = recordBetRowsOfHand(row);
+  return br ? { br } : {};
 }
 /** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
 function speedOf(domain: unknown): { speed?: RecordSpeed } {
@@ -1490,6 +1500,10 @@ export function applyHudHand(
         prefix,
         inc
       );
+  }
+  if (recordSectionsOn && rec.br) {
+    const mine = rec.br[profile.user.toLowerCase()];
+    if (mine) applyRecordBetRows((profile.orec ??= emptyRecordSections()), mine);
   }
   return null;
 }

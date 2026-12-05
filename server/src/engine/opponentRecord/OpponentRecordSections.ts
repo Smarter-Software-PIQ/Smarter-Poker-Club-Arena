@@ -19,6 +19,13 @@
  * Pure: no IO, no clock, no random draw.
  */
 import {
+  omahaBetReadRowSum,
+  omahaBetReadValidRow,
+  type OmahaBetReadRecordRow,
+} from '../HorseOmahaBetRead.js';
+import { holdemBetReadValidRow } from '../HorseHoldemBetRead.js';
+import type { RecordBetRows } from './RecordBetRead.js';
+import {
   EXPLOIT_COUNTER_FIELDS,
   EXPLOIT_FAST_FIELDS,
   exploitHandIncrements,
@@ -80,7 +87,15 @@ export interface RecordCtxSection {
 export interface OpponentRecordSections {
   v: typeof RECORD_SECTIONS_VERSION;
   ctx: Partial<Record<RecordCtxKey, RecordCtxSection>>;
+  /**
+   * The bet-read section (RecordBetRead): his lifetime shown-wager rows, derived counts only (SJ17). Omaha rows by
+   * `${variant}` / `${variant}|${speed}` (integer counts); the Hold'em row in units of 1/RECORD_BR_SCALE (integers, so
+   * a sum is the same in any order: SJ3b bit-identity).
+   */
+  br?: { o?: Record<string, OmahaBetReadRecordRow>; h?: number[] };
 }
+/** The Hold'em bet-read row's integer unit (its muck spread is fractional). */
+export const RECORD_BR_SCALE = 1 << 20;
 export const emptyRecordSections = (): OpponentRecordSections => ({
   v: RECORD_SECTIONS_VERSION,
   ctx: {},
@@ -159,7 +174,59 @@ export function validRecordSections(x: unknown): x is OpponentRecordSections {
       )
         return false;
   }
+  if (s.br !== undefined && !validRecordBetSection(s.br)) return false;
   return true;
+}
+
+function validRecordBetSection(br: unknown): boolean {
+  if (!br || typeof br !== 'object' || Array.isArray(br)) return false;
+  const b = br as NonNullable<OpponentRecordSections['br']>;
+  const ints = (x: unknown): boolean => {
+    if (typeof x === 'number') return Number.isSafeInteger(x) && x >= 0;
+    if (Array.isArray(x)) return x.every(ints);
+    if (x && typeof x === 'object') return Object.values(x).every(ints);
+    return false;
+  };
+  if (b.o !== undefined) {
+    if (!b.o || typeof b.o !== 'object') return false;
+    for (const [k, r] of Object.entries(b.o))
+      if (!/^plo[45](\|(table|lightning))?$/.test(k) || !omahaBetReadValidRow(r) || !ints(r))
+        return false;
+  }
+  if (b.h !== undefined && (!holdemBetReadValidRow(b.h) || !ints(b.h))) return false;
+  return true;
+}
+
+/** One hand's derived bet-read rows of this player into his record (sums; integers, order-free). */
+export function applyRecordBetRows(s: OpponentRecordSections, rows: RecordBetRows): void {
+  if (rows.o) {
+    const o = ((s.br ??= {}).o ??= {});
+    for (const [k, r] of Object.entries(rows.o)) o[k] = omahaBetReadRowSum(o[k], r);
+    // canonical key order, so the stored row is the same bytes whatever order the hands came in (SJ3b)
+    s.br!.o = Object.fromEntries(
+      Object.entries(o).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    );
+  }
+  if (rows.h) {
+    const br = (s.br ??= {});
+    const h = (br.h ??= new Array<number>(rows.h.length).fill(0));
+    for (let i = 0; i < rows.h.length; i++)
+      h[i] = (h[i] as number) + Math.round((rows.h[i] as number) * RECORD_BR_SCALE);
+  }
+}
+
+/** His rows for a decision's read (Hold'em back in counts); null when the record holds none for this game. */
+export function recordBetRowsForRead(
+  s: OpponentRecordSections | undefined,
+  variant: string
+): RecordBetRows | null {
+  const br = s?.br;
+  if (!br) return null;
+  if (variant === 'nlh') return br.h ? { h: br.h.map((x) => x / RECORD_BR_SCALE) } : null;
+  const o: Record<string, OmahaBetReadRecordRow> = {};
+  for (const [k, r] of Object.entries(br.o ?? {}))
+    if (k === variant || k.startsWith(`${variant}|`)) o[k] = r;
+  return Object.keys(o).length ? { o } : null;
 }
 
 /**

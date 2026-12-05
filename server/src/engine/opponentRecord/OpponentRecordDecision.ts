@@ -15,7 +15,32 @@ import {
   type OpponentRecordPacket,
 } from './OpponentRecordRead.js';
 
+import { omahaBetReadSetRecordRows, type OmahaBetReadRecordRows } from '../HorseOmahaBetRead.js';
+import { holdemBetReadSetRecordRows, type HoldemBetReadRecordRows } from '../HorseHoldemBetRead.js';
+
 let installed: OpponentRecordPacket | null = null;
+
+/**
+ * R7/R8/R9 (bar SJ13): the decision's bet reads take each covered opponent's OWN shown-wager rows from his one record
+ * (lifetime, every worker), never from this worker's 72-hour store. A covered opponent with no rows in the record has
+ * no own record (the read falls to people). Uncovered (cold, or no packet): the store's read, as before.
+ */
+function installBetRows(p: OpponentRecordPacket | null): void {
+  if (!p?.bet) {
+    omahaBetReadSetRecordRows(null);
+    holdemBetReadSetRecordRows(null);
+    return;
+  }
+  const o: Record<string, Record<string, unknown>> = {};
+  const h: Record<string, number[] | null> = {};
+  for (const [u, rows] of Object.entries(p.bet)) {
+    const low = u.toLowerCase();
+    o[low] = (rows?.o ?? {}) as Record<string, unknown>;
+    h[low] = rows?.h ?? null;
+  }
+  omahaBetReadSetRecordRows(o as unknown as OmahaBetReadRecordRows);
+  holdemBetReadSetRecordRows(h as HoldemBetReadRecordRows);
+}
 
 function validPacket(x: unknown): x is OpponentRecordPacket {
   if (!x || typeof x !== 'object') return false;
@@ -24,9 +49,11 @@ function validPacket(x: unknown): x is OpponentRecordPacket {
 }
 export function installDecisionRecord(packet: unknown): void {
   installed = validPacket(packet) ? packet : null;
+  installBetRows(installed);
 }
 export function clearDecisionRecord(): void {
   installed = null;
+  installBetRows(null);
 }
 /** True when this decision carries a record field (the option's switch row is not off). */
 export function decisionRecordInstalled(): boolean {

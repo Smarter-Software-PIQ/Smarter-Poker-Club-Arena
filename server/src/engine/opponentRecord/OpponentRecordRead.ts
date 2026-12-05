@@ -10,6 +10,7 @@
  *
  * Pure: no IO, no clock, no random draw. Public counts only.
  */
+import type { RecordBetRows } from './RecordBetRead.js';
 import type { HudFamily } from '../opponentHud/OpponentHudProfile.js';
 import {
   RECORD_FIELDS,
@@ -70,6 +71,9 @@ export interface OpponentRecordPacket {
   constants: string;
   /** per opponent: his read, or null when his rows were not loaded (cold: counted, warmed) */
   opponents: Record<string, OpponentRecordRead | null>;
+  /** R7/R8/R9: per loaded opponent, his own bet-read rows for this game (null: none in his record); absent for a
+   *  cold opponent */
+  bet?: Record<string, RecordBetRows | null>;
 }
 
 const logit = (p: number): number => {

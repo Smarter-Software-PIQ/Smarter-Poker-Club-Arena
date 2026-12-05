@@ -1298,7 +1298,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   opponentRecordIsOnePerPlayer: [
     'PLO Strategy',
     'PLO4/PLO5 and NLH, cash and tournaments, table and Lightning, every street: every read of an opponent',
-    "his ONE shared record read for this table's game, size and speed from his first hand: his own cell, then his other sizes, speeds and games as a prior moved by people's measured differences, with its uncertainty in place of hand-count steps",
+    'his ONE lifetime record from his first hand: his own cell, then his other contexts and games as a measured prior; uncertainty replaces hand-count steps',
   ],
   holdemTurnBluffIsPricedOnPeople: [
     HOLDEM,
