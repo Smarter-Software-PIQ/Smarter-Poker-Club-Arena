@@ -83,6 +83,12 @@ let rngState = FAST_RNG_SEED >>> 0 || 1;
 
 /** Pin the strategy/Monte-Carlo stream. Exported for tests and for replaying a decision. */
 export function seedFastRandom(seed: number): void {
+  // horseEstimatesAreSeededPerNode v2: a caller that pins the stream itself inside a node frame (outside a seeded
+  // entry) opens a CALLER PIN: its own seed governs its sample until it restores the stream it saved.
+  if (estimateFrameSeed !== 0 && estimateEntryDepth === 0 && !estimateCallerPinOpen) {
+    estimateCallerPinOpen = true;
+    estimateCallerPinState = rngState;
+  }
   rngState = seed >>> 0 || 1;
 }
 
@@ -103,6 +109,8 @@ export function saveFastRandom(): number {
 
 export function restoreFastRandom(state: number): void {
   rngState = state >>> 0 || 1;
+  // horseEstimatesAreSeededPerNode v2: putting back the stream saved before a caller pin closes the pin.
+  if (estimateCallerPinOpen && rngState === estimateCallerPinState) estimateCallerPinOpen = false;
 }
 
 /**
@@ -136,6 +144,17 @@ export const ESTIMATE_SITE = Object.freeze({
 let estimateFrameSeed = 0;
 /** > 0 while a seeded (or traced) entry call runs: nested entry points do not re-seed. */
 let estimateEntryDepth = 0;
+/**
+ * v2 CALLER PIN: true while a caller inside the frame has pinned the stream itself with seedFastRandom (e.g.
+ * HorseOmahaOopChecks omahaBareOverpairFlopFacingBetVerdict seeds by its cards): its estimates are ALREADY
+ * deterministic, so the frame leaves them on the caller's own sample (identical ON and OFF). Closed by
+ * restoreFastRandom(the state saved before the pin) and, in any case, when the frame closes.
+ */
+let estimateCallerPinOpen = false;
+let estimateCallerPinState = 0;
+export function estimateCallerPinIsOpen(): boolean {
+  return estimateCallerPinOpen;
+}
 /** Test / grading hook: when set, every top-level entry call appends {site, key, value}. Null in production. */
 export interface SeededEstimateTraceEntry {
   site: number;
@@ -156,10 +175,13 @@ export function setSeededEstimateTrace(trace: SeededEstimateTraceEntry[] | null)
 export function openEstimateFrame(nodeSeed: number): number {
   const previous = estimateFrameSeed;
   estimateFrameSeed = nodeSeed >>> 0 || 1;
+  estimateCallerPinOpen = false;
   return previous;
 }
 export function closeEstimateFrame(previous: number): void {
   estimateFrameSeed = previous >>> 0;
+  // v2: a caller pin never outlives its node (the next decision is seeded by its own node).
+  estimateCallerPinOpen = false;
 }
 export function estimateFrameIsOpen(): boolean {
   return estimateFrameSeed !== 0;
@@ -234,7 +256,8 @@ function estimateEntry<T>(
   valueOf: (r: T) => number
 ): T {
   const key = estimateInputKey(parts);
-  const seeded = estimateFrameSeed !== 0;
+  // v2: under a caller pin the caller's own seed governs the sample (not re-seeded by the frame).
+  const seeded = estimateFrameSeed !== 0 && !estimateCallerPinOpen;
   const saved = rngState;
   if (seeded) {
     rngState = estimateCallSeed(site, key);
@@ -256,16 +279,32 @@ function estimateEntry<T>(
  * from the node; otherwise the live position, exactly as before.
  */
 export function estimateStreamStart(site: number): number {
-  if (estimateFrameSeed === 0 || estimateEntryDepth > 0) return rngState;
+  if (estimateFrameSeed === 0 || estimateEntryDepth > 0 || estimateCallerPinOpen) return rngState;
   estimateSeededCalls++;
   return estimateCallSeed(site, 0);
+}
+/** Census site id of the node unit (v2): the stream state a decision unit hashes instead of the live position. */
+export const ESTIMATE_UNIT_SITE = 0x58;
+/**
+ * v2 POSITION READERS (horseEstimatesAreSeededPerNode). A few decision units (omahaValueSizeIsUnreadable's size
+ * band, omahaStrongHandSlowplayMix, omahaPricedMix) hash the live stream POSITION through omahaSlowplayUnit
+ * without drawing: the position depends on how many dice were thrown before, so the same node got a different
+ * size or action by run (class A, invisible to a draw-only census). Inside a frame the state they hash is the
+ * node seed mixed with the site's salt: the unit is a function of the node alone. This makes them reproducible,
+ * NOT priced (pricing them is the sizing / slowplay lanes' work). Outside a frame (option off): the live
+ * position, exactly as saveFastRandom() returned it.
+ */
+export function estimateNodeUnitState(salt: number): number {
+  if (estimateFrameSeed === 0) return rngState;
+  estimateSeededCalls++;
+  return estimateSeedMix(estimateSeedMix(estimateFrameSeed, ESTIMATE_UNIT_SITE), salt) || 1;
 }
 /**
  * A sampler handed a draw function (the V32 defence sampler): inside a frame (not nested), a local stream seeded
  * by (node, site, inputs); otherwise null and the caller keeps fastRandom. The live stream is never touched.
  */
 export function estimateStreamFor(site: number, parts: readonly unknown[]): (() => number) | null {
-  if (estimateFrameSeed === 0 || estimateEntryDepth > 0) return null;
+  if (estimateFrameSeed === 0 || estimateEntryDepth > 0 || estimateCallerPinOpen) return null;
   estimateSeededCalls++;
   let state = estimateCallSeed(site, estimateInputKey(parts));
   return () => {
@@ -5866,7 +5905,7 @@ export function preflopEquity(
   // horseEstimatesAreSeededPerNode: inside a node frame the shared cache (filled by earlier decisions on the live
   // stream) is not read; a separate cache holds values seeded by the call's inputs alone (the same in every
   // process). Off: not entered.
-  if (estimateFrameSeed !== 0 && estimateEntryDepth === 0) {
+  if (estimateFrameSeed !== 0 && estimateEntryDepth === 0 && !estimateCallerPinOpen) {
     estimateSeededCalls++;
     const hit = preflopEquitySeededCache.get(key);
     if (hit !== undefined) return hit;

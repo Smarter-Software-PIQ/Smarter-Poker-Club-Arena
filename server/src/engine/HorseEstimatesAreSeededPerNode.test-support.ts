@@ -53,6 +53,22 @@ function fixture(): FixtureFile {
 export function loadSeededEstimateNodes(): SeededEstimateNode[] {
   return fixture().nodes;
 }
+/**
+ * v2 nodes (lead-15 MCSEED2, from the v1 grade's own replay, PLO Nov 24 - Dec 1, same anonymisation): tag
+ * 'position' = the 50 class-A-free PLO nodes whose ON raise SIZE changed by seed in v1 (S3b: the value-size band
+ * hashed the live stream position); tag 'pin' = 40 nodes whose v1 ON estimate moved off a caller's own pinned
+ * sample (the bare-overpair flop verdict seeds the stream by its cards). Decided with the same live options.
+ */
+export function loadSeededEstimateV2Nodes(): (SeededEstimateNode & { tag: 'position' | 'pin' })[] {
+  return gunzipSync(
+    readFileSync(join(__dirname, 'HorseEstimatesAreSeededPerNode.positionAndPin.ndjson.gz'))
+  )
+    .toString('utf8')
+    .split('\n')
+    .filter((l) => l.trim())
+    .slice(1)
+    .map((l) => JSON.parse(l) as SeededEstimateNode & { tag: 'position' | 'pin' });
+}
 /** The live switch options the nodes are decided with (2026-12-03 23:5xZ rows). */
 export function seededEstimateLiveOpts(): Record<string, unknown> {
   return fixture().opts;

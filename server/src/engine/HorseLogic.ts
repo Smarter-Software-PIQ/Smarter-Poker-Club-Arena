@@ -1097,6 +1097,7 @@ import {
   restoreFastRandom,
   openEstimateFrame,
   closeEstimateFrame,
+  estimateNodeUnitState,
   estimateFrameIsOpen,
   estimateSeededCallCount,
   estimateStreamFor,
@@ -18061,7 +18062,8 @@ function omahaValueSizeIsUnreadableRule(
       (gs as { allInOrFold?: boolean }).allInOrFold === true
     )
       return decision;
-    const stream = saveFastRandom();
+    // horseEstimatesAreSeededPerNode v2: inside a node frame the unit hashes the node, never the live position.
+    const stream = estimateNodeUnitState(OMAHA_VALUE_SIZE_KEEP_SALT);
     const spotKey = omahaSlowplaySpotKey(player, gs);
     const result = omahaValueSizeBand(
       decision,
@@ -18106,7 +18108,8 @@ function omahaStrongHandSlowplayMixRule(
       }
     };
     const readOf = (seat: number): OmahaSlowplayRead => omahaSlowplayReadOf(conditional(seat));
-    const stream = saveFastRandom();
+    // horseEstimatesAreSeededPerNode v2: inside a node frame the unit hashes the node, never the live position.
+    const stream = estimateNodeUnitState(OMAHA_SLOWPLAY_CHECK_SALT);
     const spotKey = omahaSlowplaySpotKey(player, gs);
     // omahaSlowplayMixInLightning (default off): the mix's game includes the Lightning pools.
     const lightning = opts.omahaSlowplayMixInLightning === true;

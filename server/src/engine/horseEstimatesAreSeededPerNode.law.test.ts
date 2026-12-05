@@ -18,6 +18,14 @@
  *  6. the per-hand receipt names the decision only with telemetry on and the option on.
  * Mutation-checked in the lane (plo-lead7-01TLQer8/l14-mcseed/BUILD.md): frame never opened, stream not restored,
  * node seed without the board, samplers / V32 handoff on the live stream, preflopEquity read from the shared cache.
+ * v2 (lead-15 MCSEED2, 2026-12-05):
+ *  7. POSITION READERS: inside a frame the decision units that hash the stream state (omahaValueSizeIsUnreadable's
+ *     size band, omahaStrongHandSlowplayMix, omahaPricedMix) hash the node, never the live position: on the 50 real
+ *     PLO nodes whose raise size changed by seed in v1, one action and one size on five seeds (OFF they move);
+ *  8. CALLER PINS: a caller that pins the stream itself (the bare-overpair flop verdict) keeps its own sample: every
+ *     estimate made under the pin is the OFF value on every seed; the pin closes when the caller restores the
+ *     stream and never outlives the node's frame.
+ * Mutants M7 (the size band keeps saveFastRandom()), M8 (pin ignored), M9 (pin never closed) each fail.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,13 +33,23 @@ import { describe, expect, it } from 'vitest';
 import {
   decisionKey,
   loadSeededEstimateNodes,
+  loadSeededEstimateV2Nodes,
   seededEstimateDecide,
   seededEstimateLiveOpts,
   traceKey,
   type SeededEstimateRun,
 } from './HorseEstimatesAreSeededPerNode.test-support.js';
 import { estimateNodeSeed, estimatesSeededInScope } from './HorseEstimateNodeSeed.js';
-import { ESTIMATE_SITE } from './HorseEval.js';
+import {
+  ESTIMATE_SITE,
+  closeEstimateFrame,
+  estimateCallerPinIsOpen,
+  estimateNodeUnitState,
+  openEstimateFrame,
+  restoreFastRandom,
+  saveFastRandom,
+  seedFastRandom,
+} from './HorseEval.js';
 import type { Card } from '../types.js';
 
 const SEEDS = [1, 7, 42, 101, 202];
@@ -185,7 +203,7 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
     // preflopEquity read inside a frame takes its input-seeded cache, never the history-filled shared one (not reached
     // on the fixture's postflop nodes, so the source is the guard)
     expect(src('HorseEval.ts')).toMatch(
-      /if \(estimateFrameSeed !== 0 && estimateEntryDepth === 0\) \{\s*estimateSeededCalls\+\+;\s*const hit = preflopEquitySeededCache\.get\(key\);/
+      /if \(estimateFrameSeed !== 0 && estimateEntryDepth === 0 && !estimateCallerPinOpen\) \{\s*estimateSeededCalls\+\+;\s*const hit = preflopEquitySeededCache\.get\(key\);/
     );
     expect(src('HorseLogic.ts')).toMatch(
       /rand:\s*estimateStreamFor\(ESTIMATE_SITE\.GTO32,[^)]*\)\s*\?\?\s*fastRandom/
@@ -206,4 +224,98 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
     }
     expect(named).toBeGreaterThanOrEqual(40);
   }, 600_000);
+});
+
+describe('LAW v2: position readers hash the node; caller pins keep their own sample (horseEstimatesAreSeededPerNode)', () => {
+  const v2 = loadSeededEstimateV2Nodes();
+  const live = seededEstimateLiveOpts();
+  const pure = (r: SeededEstimateRun) => r.steps === THINK_TIME_DRAWS && r.mathRandomCalls === 0;
+
+  it('the node unit is the node and the site, never the live position; off a frame it is the live position', () => {
+    const prev = openEstimateFrame(0x1234567);
+    try {
+      seedFastRandom(11);
+      const a = estimateNodeUnitState(0x51);
+      seedFastRandom(987654321);
+      expect(estimateNodeUnitState(0x51)).toBe(a);
+      expect(estimateNodeUnitState(0x52)).not.toBe(a);
+    } finally {
+      closeEstimateFrame(prev);
+    }
+    seedFastRandom(31337);
+    expect(estimateNodeUnitState(0x51)).toBe(saveFastRandom());
+  });
+
+  it('a caller pin closes when the caller restores its stream and never outlives the frame', () => {
+    const prev = openEstimateFrame(0x2468ace);
+    try {
+      const saved = saveFastRandom();
+      seedFastRandom(4242);
+      expect(estimateCallerPinIsOpen()).toBe(true);
+      seedFastRandom(4343);
+      restoreFastRandom(saved);
+      expect(estimateCallerPinIsOpen(), 'restoring the saved stream closes the pin').toBe(false);
+      seedFastRandom(77);
+      expect(estimateCallerPinIsOpen()).toBe(true);
+    } finally {
+      closeEstimateFrame(prev);
+    }
+    expect(estimateCallerPinIsOpen(), 'the frame closes any pin').toBe(false);
+    seedFastRandom(5);
+    expect(estimateCallerPinIsOpen(), 'no pin outside a frame').toBe(false);
+    openEstimateFrame(0x1357);
+    try {
+      expect(estimateCallerPinIsOpen(), 'a new frame starts with no pin').toBe(false);
+    } finally {
+      closeEstimateFrame(0);
+    }
+  });
+
+  it('ON: the 50 real PLO nodes whose raise size moved with the stream position get one action and one size', () => {
+    const nodes = v2.filter((n) => n.tag === 'position');
+    expect(nodes.length).toBeGreaterThanOrEqual(50);
+    let free = 0;
+    let offMoves = 0;
+    const flipped: string[] = [];
+    for (const n of nodes) {
+      const on = SEEDS.map((s) => seededEstimateDecide(n, { ...live, ...ON }, s));
+      if (!on.every(pure)) continue;
+      free++;
+      if (new Set(on.map((r) => decisionKey(r.decision))).size !== 1) flipped.push(n.k);
+      const off = SEEDS.map((s) => seededEstimateDecide(n, live, s));
+      if (new Set(off.map((r) => decisionKey(r.decision))).size > 1) offMoves++;
+    }
+    expect(flipped, 'a node whose action or size still moves with the seed under ON').toEqual([]);
+    expect(free, 'class-A-free position nodes').toBeGreaterThanOrEqual(30);
+    expect(offMoves, 'not vacuous: OFF, the same nodes move with the seed').toBeGreaterThanOrEqual(
+      5
+    );
+  }, 900_000);
+
+  it('ON: every estimate under a caller pin is the OFF value on every seed; the pin is closed after the decision', () => {
+    const nodes = v2.filter((n) => n.tag === 'pin');
+    expect(nodes.length).toBeGreaterThanOrEqual(30);
+    let pinned = 0;
+    const moved: string[] = [];
+    for (const n of nodes) {
+      for (const s of SEEDS) {
+        const on = seededEstimateDecide(n, { ...live, ...ON }, s);
+        expect(estimateCallerPinIsOpen(), `${n.k}: pin left open`).toBe(false);
+        const under = on.trace.filter((e) => !e.seeded);
+        if (under.length === 0) continue;
+        pinned++;
+        const off = new Map(
+          seededEstimateDecide(n, live, s).trace.map((e) => [`${e.site}:${e.key}`, e.value])
+        );
+        for (const e of under)
+          if (off.get(`${e.site}:${e.key}`) !== e.value)
+            moved.push(`${n.k} seed ${s} site ${e.site}`);
+      }
+    }
+    expect(moved, 'a pinned estimate that differs from its OFF value').toEqual([]);
+    expect(
+      pinned,
+      'not vacuous: node-seeds where a caller pin governed an estimate'
+    ).toBeGreaterThanOrEqual(100);
+  }, 900_000);
 });

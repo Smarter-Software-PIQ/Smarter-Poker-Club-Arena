@@ -1,7 +1,93 @@
 {
-  "_": "Every random or pseudo-random draw in the Horse decision code of EVERY game (PLO4/5/6, NLH, tournaments, sit and go, spins, heads-up, bomb pots, Lightning; every street incl. preflop), read by everyHorseDecisionRollIsDeclared.law.test.ts. Generated 2026-12-03 from origin/main 652cdc5f755b by PLO-OWNER lead-14 worker ROLLCENSUS (owner 5:49 PM CST Dec 3: 'there are never supposed to be random coin flips'). Classes: A-action = the draw decides a Horse action (fold/check/call/bet/raise) = a coin flip; A-size = the draw decides a bet/raise size; B = Monte Carlo / range sampling that only estimates a number which is then priced (noise, not a coin flip); C = no decision effect (timing, the deal, seating, retries). Class A is a FROZEN SHRINK-ONLY list: frozenClassA may only go down; a new A draw fails; a removed draw must leave the list; each A entry names its owner and its planned priced replacement (or none) and that option's state. Key = file | enclosing named functions | draw or handoff | the squashed source line. | 2026-12-04 lane MCSEED: covered class-B sites marked SEEDED PER NODE (horseEstimatesAreSeededPerNode, default OFF). Remaining run-to-run variation: the equity load governor (sample shrinks under load; replay: action differs from the full sample on 2.1-5.2% of postflop nodes at scales .6-.2; the live decision worker runs with the governor off by construction since #7164, so 0% of live decisions in the 7 days to 2026-12-05 ran on a reduced sample).",
+  "_": "Every random or pseudo-random draw in the Horse decision code of EVERY game (PLO4/5/6, NLH, tournaments, sit and go, spins, heads-up, bomb pots, Lightning; every street incl. preflop), read by everyHorseDecisionRollIsDeclared.law.test.ts. Generated 2026-12-03 from origin/main 652cdc5f755b by PLO-OWNER lead-14 worker ROLLCENSUS (owner 5:49 PM CST Dec 3: 'there are never supposed to be random coin flips'). Classes: A-action = the draw decides a Horse action (fold/check/call/bet/raise) = a coin flip; A-size = the draw decides a bet/raise size; B = Monte Carlo / range sampling that only estimates a number which is then priced (noise, not a coin flip); C = no decision effect (timing, the deal, seating, retries). Class A is a FROZEN SHRINK-ONLY list: frozenClassA may only go down; a new A draw fails; a removed draw must leave the list; each A entry names its owner and its planned priced replacement (or none) and that option's state. Key = file | enclosing named functions | draw or handoff | the squashed source line. | 2026-12-04 lane MCSEED: covered class-B sites marked SEEDED PER NODE (horseEstimatesAreSeededPerNode, default OFF). Remaining run-to-run variation: the equity load governor (sample shrinks under load; replay: action differs from the full sample on 2.1-5.2% of postflop nodes at scales .6-.2; the live decision worker runs with the governor off by construction since #7164, so 0% of live decisions in the 7 days to 2026-12-05 ran on a reduced sample). | 2026-12-05 lead-15 MCSEED2: the scanner now also finds POSITION READS (a call returning the live stream state without drawing - saveFastRandom(), estimateStreamStart(), estimateNodeUnitState() - used for anything but an isolation save/restore pair). The 8 it found all EXISTED before this change (none is new): they are listed in discoveredPreExisting, a SEPARATE counted list (frozenDiscoveredPreExisting 8, of which class A frozenDiscoveredClassA 3: P1 value-size band A-size LIVE, P2 slowplay mix, P3 priced mix), pinned SHRINK-ONLY by the law like class A. The class-A baseline of 156 counted what the draw-only scanner saw and is NOT raised: true class-A coin flips known today = 156 + 3.",
   "frozenClassA": 156,
   "classAIds": 111,
+  "frozenDiscoveredPreExisting": 8,
+  "frozenDiscoveredClassA": 3,
+  "discoveredPreExisting": [
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "omahaValueSizeIsUnreadableRule",
+      "kind": "position",
+      "text": "const stream = estimateNodeUnitState(OMAHA_VALUE_SIZE_KEEP_SALT);",
+      "cls": "A-size",
+      "id": "POS-P1-valueSizeBand",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaValueSizeIsUnreadable: keep/band units of a value raise size hash the live stream POSITION (was saveFastRandom(); found by MCSEED v1 grade S3b: 50 PLO raise sizes change by seed)",
+      "owner": "PLO-OWNER lead-15 (sizing lane: omahaValueSizeIsUnreadable)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "LIVE ON (omahaValueSizeIsUnreadable); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "omahaStrongHandSlowplayMixRule",
+      "kind": "position",
+      "text": "const stream = estimateNodeUnitState(OMAHA_SLOWPLAY_CHECK_SALT);",
+      "cls": "A-action",
+      "id": "POS-P2-slowplayMix",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaStrongHandSlowplayMix: bet->check / raise->call slowplay units hash the live stream POSITION (was saveFastRandom())",
+      "owner": "PLO-OWNER lead-15 (slowplay lane: omahaStrongHandSlowplayMix)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "OFF live (omahaStrongHandSlowplayMix); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseOmahaPricedWiring.ts",
+      "fn": "mixTakesLower",
+      "kind": "position",
+      "text": "estimateNodeUnitState(OMAHA_PRICED_MIX_SALT),",
+      "cls": "A-action",
+      "id": "POS-P3-pricedMix",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaPricedMix: unit < p takes the lower action; the unit hashes the live stream POSITION (was saveFastRandom())",
+      "owner": "PLO-OWNER lead-15 (Omaha priced-mix lane: omahaPricedMix)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "not in the live set (omahaPricedMix); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "decidePostflop",
+      "kind": "position",
+      "text": "const v31Rng = opts.onV31ReplayState ? saveFastRandom() : 0;",
+      "cls": "C",
+      "why": "records the stream state for the V31 replay hook (opts.onV31ReplayState, replay tooling only); read only when the hook is set, never by a decision"
+    },
+    {
+      "file": "engine/HorseOopReraiseRangeHoldsWiring.ts",
+      "fn": "saveStreams",
+      "kind": "position",
+      "text": "return [saveFastRandom(), saveHorseBetSizeRandom(), saveHorseTimingRandom()];",
+      "cls": "C",
+      "why": "isolation helper: the tuple is only handed back to restoreStreams (save/restore pair through a helper), never read by a decision"
+    },
+    {
+      "file": "engine/multiway/JointRangeSampler.ts",
+      "fn": "sampleJointRanges",
+      "kind": "position",
+      "text": "let stream = ((options.seed ?? estimateStreamStart(ESTIMATE_SITE.JOINT)) ^ 0x51a7e13) >>> 0;",
+      "cls": "B",
+      "why": "start of the joint range sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-JOINT)"
+    },
+    {
+      "file": "engine/omaha/OmahaVariantSampler.ts",
+      "fn": "sampleOmahaVariantEquity",
+      "kind": "position",
+      "text": "let stream = estimateStreamStart(ESTIMATE_SITE.OVAR) ^ 0x51a7e11;",
+      "cls": "B",
+      "why": "start of the Omaha variant equity sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-OVAR)"
+    },
+    {
+      "file": "engine/remainingVariants/RemainingVariantSampler.ts",
+      "fn": "sampleRemainingVariantEquity",
+      "kind": "position",
+      "text": "let stream = estimateStreamStart(ESTIMATE_SITE.RVAR) ^ 0x51a7e12;",
+      "cls": "B",
+      "why": "start of the remaining-variant sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-RVAR)"
+    }
+  ],
   "draws": [
     {
       "file": "engine/BombPotScheduler.ts",
