@@ -30,6 +30,8 @@ import {
   BOMB_POT_PEOPLE_RAISE,
   bombPotBettorRead,
   bombPotFacingBetPrice,
+  bombPotFixedRaiseHolds,
+  BOMB_POT_FIXED_RAISE_EQUITY,
   bombPotPricedInScope,
   bombPotPricedKind,
   clearBombPotPriceCache,
@@ -44,6 +46,7 @@ import {
 } from './HorseEval.js';
 import type { Card } from '../types.js';
 import FIXTURE from './anOmahaBombPotFacingBetIsPriced.fixture.json';
+import FIXED_RAISE_HANDS from './anOmahaBombPotFixedRaise.fixture.json';
 
 const FX = FIXTURE as unknown as ComplaintFixture;
 const OPTION = 'omahaBombPotFacingBetIsPriced';
@@ -80,7 +83,9 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       expect(optionReceipts(on).length).toBeGreaterThan(0);
       const river = run(20, { ...extra, [OPTION]: true });
       expect(river.kinds.fold ?? 0).toBe(0);
-      expect(optionReceipts(river).length).toBeGreaterThan(0);
+      // v4: the river answer is the ruled raise (a fixed rule, not a roll), never re-priced: no V36/V86 roll fires
+      expect(river.receipts.v36_freeroll_raise ?? 0).toBe(0);
+      expect(river.receipts.v86_multiboard_or_plo8 ?? 0).toBe(0);
     }, 120_000);
 
   it('on: in scope the V36 freeroll raise and the V86 hash raise never roll', () => {
@@ -163,7 +168,7 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     expect(BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n).toBeLessThan(p.bettorTop);
   });
 
-  it('v3: a raise is priced on the CONTINUING range (EV(raise) over EV(call) by more than its error), never on the raising range alone', () => {
+  it('v4: only fold vs call is priced; a ruled raise stands and the price never makes one', () => {
     const base = {
       evCall: 50,
       se: 5,
@@ -171,6 +176,8 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       seContenders: 0.02,
       eqVsRaiseRange: 0.2 as number | null,
       seVsRaiseRange: 0.05,
+      eqBettor: 0.9 as number | null,
+      seBettor: 0.02,
       bettorTop: 0.34,
       bettorRaised: false,
       samples: 400,
@@ -178,40 +185,48 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       stillToAct: 0,
       toCall: 10,
       pot: 30,
-      raise: null as null | {
-        to: number;
-        f: number;
-        seF: number;
-        eqCall: number;
-        eqReraise: number;
-        reraiseShare: number;
-        evRaise: number;
-        seDiff: number;
-      },
       betShare: 0.34,
       bluffShare: 0.4,
       ownRecord: false,
     };
-    const rz = {
-      to: 70,
-      f: 0.3,
-      seF: 0.1,
-      eqCall: 0.8,
-      eqReraise: 0.3,
-      reraiseShare: 0.1,
-      evRaise: 80,
-      seDiff: 10,
-    };
-    // no raise read: never a raise (a ruled raise becomes the priced call)
-    expect(bombPotPricedKind(base, 'raise')).toBe('call');
-    // the v2 comparator (equity against the RE-RAISING range, here 0.2) no longer decides: the continuing price does
-    expect(bombPotPricedKind({ ...base, raise: rz }, 'call')).toBe('raise');
-    expect(bombPotPricedKind({ ...base, raise: { ...rz, evRaise: 59 } }, 'raise')).toBe('call');
-    // S1: never a raise behind the contenders
-    expect(bombPotPricedKind({ ...base, eqContenders: 0.49, raise: rz }, 'raise')).toBe('call');
-    expect(bombPotPricedKind({ ...base, evCall: -6, raise: rz }, 'raise')).toBe('fold');
+    expect(bombPotPricedKind(base, 'raise')).toBe('raise');
+    expect(bombPotPricedKind({ ...base, evCall: -60 }, 'raise')).toBe('raise');
+    expect(bombPotPricedKind(base, 'call')).toBe('call');
+    expect(bombPotPricedKind(base, 'fold')).toBe('call');
+    expect(bombPotPricedKind({ ...base, evCall: -6 }, 'call')).toBe('fold');
     expect(bombPotPricedKind({ ...base, evCall: 3 }, 'fold')).toBe('fold');
+    expect(bombPotPricedKind({ ...base, evCall: 3 }, 'call')).toBe('call');
   });
+
+  it('v4: in scope the raise is the fixed rule (half the equity vs the bettor), the same in every stream, never a roll', () => {
+    const inp = {
+      enabled: true,
+      tournament: false,
+      inPosition: false,
+      deduction: 0,
+      telemetry: false,
+    };
+    for (const ord of [12, 20]) {
+      const st = stateAt(FX, node(ord));
+      clearBombPotPriceCache();
+      seedFastRandom(3);
+      const a = bombPotFixedRaiseHolds(st.hero, st.gs as never, inp);
+      clearBombPotPriceCache();
+      seedFastRandom(90_001);
+      const b = bombPotFixedRaiseHolds(st.hero, st.gs as never, inp);
+      expect(b).toEqual(a);
+      expect(a.eqBettor).not.toBeNull();
+      expect(a.holds).toBe(a.eqBettor! >= BOMB_POT_FIXED_RAISE_EQUITY);
+      for (const [look, extra] of Object.entries(LOOKS)) {
+        const on = run(ord, { ...extra, [OPTION]: true });
+        // one answer and one size in every stream
+        expect(Object.keys(on.kinds), look).toHaveLength(1);
+        expect(new Set(on.sizesBb).size, look).toBeLessThanOrEqual(1);
+        if ((on.receipts.omaha_bomb_pot_priced_fixed_raise ?? 0) > 0) expect(a.holds).toBe(true);
+        if ((on.receipts.omaha_bomb_pot_priced_fixed_call ?? 0) > 0) expect(a.holds).toBe(false);
+      }
+    }
+  }, 120_000);
 
   it("v2: the gate's draw test is omahaStrongDrawShape, and the sampler without extras is the read it was", () => {
     const R = '23456789TJQKA';
@@ -289,4 +304,41 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     expect(a!.stillToAct).toBe(3);
     expect(a!.evCall).toBeGreaterThan(a!.se);
   });
+});
+
+/**
+ * v4 (BOMBPOT4): the two real held-out nodes whose answer moved with the seed in the v3 grade (l14-bombpot/v4/A3-SITES.md):
+ * the V8 value-raise roll (#61071483 ord 14: call / jam) and its size jitter (#61327572 ord 15: 115 / 118.5 / 123.5).
+ * Off they roll; on, in scope, the fixed rule decides and the pot raise sizes: one answer and one size in every stream.
+ */
+describe('LAW v4: in a PLO5 two-board bomb pot the value raise facing a wager is a fixed rule, never a roll', () => {
+  afterEach(() => HorseMind.reset());
+  const HANDS = FIXED_RAISE_HANDS as unknown as ComplaintFixture[];
+  const STREAMS = [1, 7, 42, 99, 2026, 31337];
+  // (#61071483 ord 14 moved only under the live switch rows of the grade; the law runs the plain options)
+  const cases: Array<[number, number]> = [[61327572, 15]];
+  for (const [hn, ord] of cases)
+    it(`#${hn} ord ${ord}: off the roll moves with the stream; on one answer, one size, the fixed receipt`, () => {
+      const hand = HANDS.find((h) => (h as unknown as { handNumber: number }).handNumber === hn)!;
+      const st = stateAt(hand, hand.actions.find((a) => a.ord === ord)!);
+      expect(bombPotPricedInScope(st.hero, st.gs as never, true, false)).toBe(true);
+      const off = replayAt(st, prof(), STREAMS, {});
+      const on = replayAt(st, prof(), STREAMS, { [OPTION]: true });
+      // off: the roll (answer or size) moves with the stream
+      expect(Object.keys(off.kinds).length > 1 || new Set(off.sizesBb).size > 1).toBe(true);
+      expect(Object.keys(on.kinds)).toHaveLength(1);
+      expect(new Set(on.sizesBb).size).toBeLessThanOrEqual(1);
+      const fixed =
+        (on.receipts.omaha_bomb_pot_priced_fixed_raise ?? 0) +
+        (on.receipts.omaha_bomb_pot_priced_fixed_call ?? 0);
+      expect(fixed).toBeGreaterThan(0);
+      const h = bombPotFixedRaiseHolds(st.hero, st.gs as never, {
+        enabled: true,
+        tournament: false,
+        inPosition: false,
+        deduction: 0,
+        telemetry: false,
+      });
+      expect(h.eqBettor).not.toBeNull();
+    }, 120_000);
 });

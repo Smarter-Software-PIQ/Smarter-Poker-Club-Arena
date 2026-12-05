@@ -21,7 +21,6 @@ import {
   bombPotBluffShare,
   bombPotFacingBetPrice,
   bombPotShrunkShare,
-  BOMB_POT_PEOPLE_FOLD_TO_RAISE,
   BOMB_POT_PEOPLE_SHOWN_OUTSIDE,
   clearBombPotPriceCache,
 } from './HorseOmahaBombPotFacingBetPriced.js';
@@ -113,12 +112,6 @@ describe('LAW: a bomb-pot bettor is a weighted range read from his own record, t
     const pooled = (9 + 10 * t) / 30;
     expect(river.p).toBeCloseTo((1 + 10 * pooled) / 15, 12);
     expect(river.se).toBeGreaterThan(0);
-    const f = bombPotShrunkShare(
-      BOMB_POT_PEOPLE_FOLD_TO_RAISE.flop,
-      BOMB_POT_PEOPLE_FOLD_TO_RAISE.pooled,
-      0.4
-    );
-    expect(f.p).toBeCloseTo((2 + 4) / 12, 12);
   });
 
   it('his own record moves the share both ways; memory off reads people', () => {
@@ -180,23 +173,18 @@ describe('LAW: a bomb-pot bettor is a weighted range read from his own record, t
     expect(p.eqContenders).toBeGreaterThan(eq({ fraction: F }));
   });
 
-  it('v3 raise: heads-up after the bettor a raise is priced on his continuing range; multiway it is not', () => {
+  it("v4: the equity against the bettor ALONE is read from his weighted range (the fixed raise rule's input)", () => {
     const st = riverState();
     const p = bombPotFacingBetPrice(st.hero, st.gs as never, { ...INP, ownRecord: false })!;
     expect(p.contenders).toBe(1);
-    expect(p.stillToAct).toBe(0);
-    expect(p.raise).not.toBeNull();
-    const r = p.raise!;
-    expect(r.f).toBeGreaterThan(0);
-    expect(r.f).toBeLessThan(1);
-    expect(r.seF).toBeGreaterThan(0);
-    expect(r.seDiff).toBeGreaterThan(0);
-    expect(r.reraiseShare).toBeGreaterThanOrEqual(0);
-    expect(r.reraiseShare).toBeLessThan(1);
-    // the flop node faces a bet with three still to act: no raise is priced there
+    expect(p.eqBettor).not.toBeNull();
+    // heads-up after the bettor the bettor IS the contenders
+    expect(p.eqBettor!).toBeCloseTo(p.eqContenders, 12);
+    // multiway (the flop node: three still to act) the bettor alone is an easier opponent than the field
     const flop = stateAt(FX, node(12));
     const pf = bombPotFacingBetPrice(flop.hero, flop.gs as never, { ...INP, ownRecord: false })!;
     expect(pf.stillToAct).toBeGreaterThan(0);
-    expect(pf.raise).toBeNull();
+    expect(pf.eqBettor!).toBeGreaterThanOrEqual(pf.eqContenders);
+    expect(pf.seBettor).toBeGreaterThan(0);
   });
 });

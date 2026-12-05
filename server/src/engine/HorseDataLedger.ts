@@ -6751,9 +6751,15 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
-    'omaha_bomb_pot_priced_raise',
-    'HorseLogic omahaBombPotPricedAfterRules (HorseOmahaBombPotFacingBetPriced)',
-    'the price of a PLO5 two-board bomb-pot wager says raise (call profitable, equity against the contenders above one half beyond its error): the Horse makes the pot raise (omahaBombPotFacingBetIsPriced)',
+    'omaha_bomb_pot_priced_fixed_raise',
+    'HorseLogic bombPotFixedRaiseOf (HorseOmahaBombPotFacingBetPriced bombPotFixedRaiseHolds)',
+    "in a PLO5 two-board bomb pot a facing-bet raise rule that rolled (V36 freeroll, V86 multi-board, V8 value raise) raises by the fixed rule: its own strength condition and at least half the equity against the bettor's weighted range; the pot raise, no roll (omahaBombPotFacingBetIsPriced v4, deterministic, unpriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_bomb_pot_priced_fixed_call',
+    'HorseLogic bombPotFixedRaiseOf (HorseOmahaBombPotFacingBetPriced bombPotFixedRaiseHolds)',
+    "in a PLO5 two-board bomb pot a facing-bet raise rule that rolled calls by the fixed rule (less than half the equity against the bettor's weighted range, or its own condition fails), no roll (omahaBombPotFacingBetIsPriced v4)",
     'V94'
   ),
   receipt(
