@@ -5692,6 +5692,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: true },
     b: {},
   },
+  // 2026-12-04 lead-14 AGGREAD (default OFF): the facing-wager call priced two-sided on his lifetime wager frequency;
+  // a switches it on, b is today's brain. Graded by the lane's own synthetic-newcomer probes and replay.
+  {
+    name: 'nlh_opponent_wager_frequency_prices_the_call',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { opponentWagerFrequencyPricesTheCall: true },
+    b: {},
+  },
   // 2026-11-27 lead-9 (default OFF): the NLH cash heads-up turn bluff priced on people's turn fold; a switches it
   // on, b is today's brain. Graded by the lane's own mirror, probes and replay (docs/horse-option-authority.d).
   {

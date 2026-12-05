@@ -143,13 +143,20 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  * its opponent's packet (the option reads r.fb.sm.hu / r.fb.bg.hu). Every other NLH decision, and every NLH decision
  * while none is switched, carries nothing, exactly as before (AUDIT-24H P1-2).
  */
-export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = ['holdemRiverBluffIsPricedOnPeople'];
+export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
+  'holdemRiverBluffIsPricedOnPeople',
+  // lead-14 AGGREAD (default off): the river facing-wager call priced on his wager frequency (t/r stab/lead .hu)
+  'opponentWagerFrequencyPricesTheCall',
+];
 /**
  * NLH cash consumers of the lifetime turn record (lead-9 2026-11-27), the same rule one street earlier: while one of
  * these options has a switch row that is not off AND the store is armed, the HEADS-UP TURN decision of an NLH cash
  * hand carries its opponent's packet (the option reads t.fb.sm.hu / t.fb.bg.hu). Nothing else changes.
  */
-export const HUD_NLH_TURN_CONSUMERS: readonly string[] = ['holdemTurnBluffIsPricedOnPeople'];
+export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
+  'holdemTurnBluffIsPricedOnPeople',
+  'opponentWagerFrequencyPricesTheCall',
+];
 export const HUD_CATCHUP_PAUSE_MS = 200;
 export const HUD_CATCHUP_SLOW_MS = 1_000;
 export const HUD_CATCHUP_MAX_PAUSE_MS = 10_000;

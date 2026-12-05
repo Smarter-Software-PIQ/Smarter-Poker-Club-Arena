@@ -73,6 +73,11 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price (call -> fold and fold -> call)
+  owf_omaha_call: 'opponentWagerFrequencyPricesTheCall',
+  owf_omaha_fold: 'opponentWagerFrequencyPricesTheCall',
+  owf_holdem_call: 'opponentWagerFrequencyPricesTheCall',
+  owf_holdem_fold: 'opponentWagerFrequencyPricesTheCall',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -109,6 +114,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price
+  'opponentWagerFrequencyPricesTheCall',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

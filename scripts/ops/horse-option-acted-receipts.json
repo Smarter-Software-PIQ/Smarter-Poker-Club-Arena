@@ -2759,6 +2759,27 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "opponentWagerFrequencyPricesTheCall": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "owf_call_down_weight_seen",
+        "owf_evidence_1_4",
+        "owf_evidence_20_plus",
+        "owf_evidence_5_19",
+        "owf_evidence_none",
+        "owf_holdem_call",
+        "owf_holdem_fold",
+        "owf_holdem_stands",
+        "owf_holdem_unpriced",
+        "owf_omaha_band_decided",
+        "owf_omaha_band_stands",
+        "owf_omaha_call",
+        "owf_omaha_fold"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTurnBluffIsPricedOnPeople": {
       "releaseDefault": "off",
       "source": "ledger",
