@@ -62,6 +62,8 @@ const COVERED = [
   'holdemOwnRecordReadsLongWindow',
   // 2026-12-04 lead-14 AGGREAD: the wager-frequency price and its no-count-step guard law
   'opponentWagerFrequencyPricesTheCall',
+  // 2026-12-04 lead-14 MTTBET (P24)
+  'holdemTournamentFirstBetIsPricedOnPeople',
 ];
 
 /** Where a bare test file name is looked up. */
