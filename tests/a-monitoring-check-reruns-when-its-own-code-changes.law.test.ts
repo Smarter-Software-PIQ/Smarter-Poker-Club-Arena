@@ -42,11 +42,9 @@ function covered(file: string, paths: string[]): boolean {
 describe('a monitoring check re-runs when its own code changes', () => {
   const run = [
     ...new Set(
-      [
-        ...text.matchAll(
-          /\b(?:node|bash|python3)\s+((?:scripts|server|infra)\/[A-Za-z0-9_./-]+\.(?:mjs|js|sh|py))/g
-        ),
-      ].map((m) => m[1])
+      [...text.matchAll(/\b(?:node|bash|python3)\s+((?:scripts|server|infra)\/[A-Za-z0-9_./-]+\.(?:mjs|js|sh|py))/g)].map(
+        (m) => m[1]
+      )
     ),
   ];
 
