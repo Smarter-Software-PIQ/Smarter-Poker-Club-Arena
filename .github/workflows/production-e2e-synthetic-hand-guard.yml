@@ -20,6 +20,9 @@ on:
       - tests/e2e/**
       - tests/operations/production-e2e-ledger-write-guard.test.mjs
       - scripts/ci/test-daily-missions-hand-trigger-postgres.py
+      - scripts/ci/test-a-hand-that-moves-no-mission-queues-nothing.py
+      - scripts/ci/fixtures/daily-mission-hand-gate/**
+      - scripts/ci/fixtures/daily-mission-outbox-lock/**
       - supabase/migrations/**
       - .github/workflows/production-e2e-synthetic-hand-guard.yml
 
@@ -56,3 +59,7 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-daily-missions-hand-trigger-postgres.py
+      - name: A hand that moves no mission queues nothing (real hands replayed on the live booking chain)
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-hand-that-moves-no-mission-queues-nothing.py
