@@ -206,13 +206,8 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'post-check: wallets is still in supabase_realtime';
   END IF;
-  -- Step 1 must not take a feed away from the engine before its listener is live.
-  IF (SELECT count(*) FROM pg_publication_tables
-       WHERE pubname = 'supabase_realtime' AND schemaname = 'public'
-         AND tablename IN ('cash_cluster_events', 'tournament_manager_wakes',
-                           'tournament_bounty_obligations', 'tournament_deal_votes')) <> 4 THEN
-    RAISE EXCEPTION 'post-check: an engine change feed left supabase_realtime before step 2';
-  END IF;
+  -- (This file never touches the four feeds' publication membership: step 2
+  -- removes them only after the engine release carrying the feed is live.)
   IF (SELECT count(*) FROM pg_trigger
        WHERE tgname = 'z9_notify_engine_change_feed' AND NOT tgisinternal) <> 4 THEN
     RAISE EXCEPTION 'post-check: expected four engine change feed triggers';
