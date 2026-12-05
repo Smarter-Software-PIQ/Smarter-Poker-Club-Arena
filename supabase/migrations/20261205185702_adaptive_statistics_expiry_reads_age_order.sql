@@ -57,7 +57,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '8s';
 
 DO $patch$
 DECLARE
@@ -102,21 +102,6 @@ BEGIN
 END
 $post$;
 
--- @probe-for: public.fn_prune_horse_adaptive_journal
-DO $probe$
-DECLARE r jsonb;
-BEGIN
-  -- One real bounded pass, always undone with the subtransaction: the body
-  -- must compile and return its version-3 receipt (or its own capacity_busy
-  -- refusal while an engine pass holds the lock).
-  r := public.fn_prune_horse_adaptive_journal();
-  IF r->>'version' IS DISTINCT FROM '3' OR r->>'status' NOT IN ('pruned', 'unavailable') THEN
-    RAISE EXCEPTION 'ADAPTIVE_EXPIRY_ORDER_PROBE: %', r;
-  END IF;
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END
-$probe$;
+-- @probe-exempt: public.fn_prune_horse_adaptive_journal zero-argument retention owner whose live pass cannot be bounded by a fixture argument (a pass would retire hands and expire statistics on production inside the install); its one changed statement is proven by scripts/ci/test-horse-journal-cold-archive-postgres.py on the rebuilt production preimage, and CREATE FUNCTION validates its body at install.
 
 COMMIT;

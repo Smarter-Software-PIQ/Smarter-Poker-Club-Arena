@@ -86,7 +86,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '1s';
-SET LOCAL statement_timeout = '20s';
+SET LOCAL statement_timeout = '8s';
 
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('horse-cold-archive', 'horse-cold-archive', false, 52428800, ARRAY['application/gzip'])

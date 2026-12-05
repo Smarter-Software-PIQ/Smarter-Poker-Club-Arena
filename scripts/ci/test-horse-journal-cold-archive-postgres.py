@@ -295,7 +295,7 @@ try:
              FROM generate_series(1, 500) g;""")
     expiry_sql = EXPIRY.read_text()
     run(expiry_sql)
-    check('expiry-migration-installs-with-probe', run('SELECT count(*) FROM smarter_private.horse_adaptive_statistics') == '2000')
+    check('expiry-migration-installs', run('SELECT count(*) FROM smarter_private.horse_adaptive_statistics') == '2000')
     proofs = re.findall(r'^-- @live-proof: (.*)$', expiry_sql, flags=re.MULTILINE)
     check('expiry-has-one-live-proof', len(proofs) == 1)
     check('expiry-live-proof-true', run(f'SELECT ({proofs[0]})::boolean') == 't')
