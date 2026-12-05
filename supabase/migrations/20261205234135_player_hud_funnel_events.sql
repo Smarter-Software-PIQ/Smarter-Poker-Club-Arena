@@ -77,7 +77,7 @@ CREATE INDEX IF NOT EXISTS player_hud_funnel_events_event_time
   ON public.player_hud_funnel_events (event, occurred_at);
 
 ALTER TABLE public.player_hud_funnel_events ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.player_hud_funnel_events FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.player_hud_funnel_events FROM PUBLIC, anon, authenticated, service_role;
 GRANT INSERT (user_id, event, dedupe_key, access, table_id) ON public.player_hud_funnel_events TO authenticated;
 GRANT SELECT ON public.player_hud_funnel_events TO service_role;
 
