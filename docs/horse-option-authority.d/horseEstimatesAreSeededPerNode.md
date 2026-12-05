@@ -1,6 +1,6 @@
 # horseEstimatesAreSeededPerNode: Authority For The Live Switch
 
-**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261204023820_horse_option_register_horse_estimates_are_seeded_per_node`; switchable `off / shadow / on_shadow / on`. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH** (bars S3b, S4b, S5a and the per-node S5b check fail in every game; S6 fails one NLH card). PLO6 and NLH tournaments are covered by the law only.
+**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261204023820_horse_option_register_horse_estimates_are_seeded_per_node`; switchable `off / shadow / on_shadow / on`. **Evidence NOT MET for PLO4; Evidence NOT MET for PLO5; Evidence NOT MET for NLH** (v1: bars S3b, S4b, S5a and the per-node S5b check failed in every game and S6 one NLH card; v2, graded once on well-mixed seeds: PLO4 fails S4b and the per-node S5b check, PLO5 the per-node S5b check, NLH S5a and the per-node S5b check; S6 fails NLH 3-seat seed 412 -14.89 +/- 6.84; see "v2" below). PLO6 and NLH tournaments are covered by the law only.
 
 Built 2026-12-04 by PLO-OWNER lead-14 lane MCSEED (session 013U37bY) on Dan's order of 2026-12-03: "the same spot must be decided the same way every time; no coin flips". Lane record: `plo-lead7-01TLQer8/l14-mcseed/BUILD.md` (bars `BARS.md`, sha256 4936d89f, and `SITES.md`, sha256 333ded7f, written before the build).
 
@@ -28,6 +28,22 @@ Replay: people-present postflop nodes, PLO4 / PLO5 cash Nov 24 - Dec 1 and NLH c
 - S5 no systematic shift: the simulateEquity estimate ON minus OFF over 23,957 nodes +0.0002 +/- 0.0002 (PASS); aggressive share in all 9 game x street cells within 2 SE (PASS); class-A-free nodes whose action changes 0.0 to 1.8% per cell; but 7 of 86 changed class-A-free nodes take an action the option-off brain never took in 25 seeds and 24 of 99 of their estimates sit outside 2 SD of the option-off values (FAIL). ROOT CAUSE: those estimates were already deterministic (sd 0 across 25 seeds) because their caller pins the stream from the cards before calling simulateEquity (HorseOmahaOopChecks, omahaBareOverpairOopFlopCheck, live on); the frame re-seeds them with the node seed, so a decision the option-off brain makes the same way every time changes. Fix for a second build: a caller that pins the stream owns its sample.
 - Reported: people-present decisions whose action would differ ON vs OFF, per day: PLO5 69, NLH 31, PLO4 26.
 - S6 mirror cards (3,000 pairs, memory on): PLO5 -7.82 +/- 4.89, -8.98 +/- 4.55, -0.50 +/- 3.52, +4.69 +/- 3.31; PLO4 +7.60 +/- 4.58, -2.63 +/- 3.98, -4.87 +/- 3.27, +2.96 +/- 3.17; NLH -4.19 +/- 8.01, -14.89 +/- 6.84 (-2.18 SE, FAIL), -0.85 +/- 4.35, +1.48 +/- 4.40; noop divergent 0.
+
+## v2 (lead-15 MCSEED2, 2026-12-05; stacked on #12699; bars BARS-V2 b4fc1b8a written before the build)
+
+What v2 adds, all under the same option (off: byte-identical, flag-off 0 in 28,000):
+
+- the three decision units that hashed the live stream POSITION (the omahaValueSizeIsUnreadable size band, LIVE; omahaStrongHandSlowplayMix; omahaPricedMix) hash the node seed and the site salt inside a frame, so the same spot gets the same unit. Caveat: this makes them reproducible, NOT priced; the census names the lanes that still owe a priced replacement;
+- a caller that pins the stream itself (the Omaha bare-overpair flop verdict) keeps its own sample: its estimates equal the option-off values;
+- the roll census scanner now sees position reads; the 8 pre-existing ones are in a separate shrink-only list (3 class A); the 156 class-A baseline is not raised.
+
+Graded once (lane BUILD.md; replay seeds well mixed: PR #12701 node-mixed-v1, seeds 1/7/42/101/202, extra option-off seeds 1001-1020; 23,957 people-present postflop nodes, memory on, live rows, governor off; the literal one-seed-list arm was not run):
+
+- PLO4 (4,588 nodes): NOT MET. Pass: trace identical on five seeds and in a second process; 0 class-A-free nodes change action or size; stream never replaced; class-A values uniform (KS p 0.07); S5a 0 of 6; estimate mean shift +0.0004 +/- 0.0005; aggressive share; 41 pinned nodes, 0 moved; option-off arm byte-identical to v1. Fail: S4b flop call -0.73 +/- 0.23 and fold +0.58 +/- 0.21 points at nodes where a class-A die fired (the same cells as v1); per-node S5b 2 of 6.
+- PLO5 (12,901 nodes): NOT MET. Every bar above passes (S4b included; S5a 0 of 38; 119 pinned nodes, 0 moved) except per-node S5b: 3 of 38 changed nodes carry an estimate outside 2 SD of its own option-off draws.
+- NLH (6,468 nodes): NOT MET. S5a: the same two nodes as v1 (one seeded estimate at +1.9 / +3.3 SD of its own option-off draws takes an action the option-off brain never took in 25 seeds; this is one legitimate tail draw, which v2 does not change); per-node S5b 5 of 38. Everything else passes.
+- S6 mirror cards: S6 mirror cards (3,000 pairs, memory on, seeds 411/412): PLO5 3-seat 411: -6.89 +/- 4.88; PLO5 3-seat 412: +2.72 +/- 5.12; PLO5 6-seat 411: -2.63 +/- 3.58; PLO5 6-seat 412: +2.33 +/- 3.12; PLO4 3-seat 411: +7.79 +/- 4.91; PLO4 3-seat 412: +2.72 +/- 3.87; PLO4 6-seat 411: -4.90 +/- 3.40; PLO4 6-seat 412: +2.97 +/- 3.15; NLH 3-seat 411: -4.19 +/- 8.01; NLH 3-seat 412: -14.89 +/- 6.84; NLH 6-seat 411: -0.85 +/- 4.35; NLH 6-seat 412: +1.48 +/- 4.40; FAIL (below -2 SE): NLH 3-seat seed 412 -14.89 +/- 6.84; noop divergent 0.
+- Reported: people-present decisions whose modal action would differ, per day: PLO5 63.6, NLH 29.3, PLO4 23.3.
 
 ## Replay
 

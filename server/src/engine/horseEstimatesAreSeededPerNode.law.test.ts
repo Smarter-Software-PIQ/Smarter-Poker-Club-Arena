@@ -92,7 +92,17 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
       if (new Set(runs.map((r) => traceKey(r.trace))).size !== 1) moved.push(n.k);
       for (const r of runs) {
         if (r.steps < 0) replaced.push(n.k);
-        for (const e of r.trace) expect(e.seeded, n.k).toBe(true);
+        // v2: an estimate made under a caller's own pin (the Omaha bare-overpair flop verdict seeds the stream by its
+        // cards) keeps the caller's sample and is not re-seeded; it is identical on the five seeds (checked above) and
+        // equal to the OFF value (LAW v2 below). Every other estimate is seeded by the node.
+        for (const e of r.trace)
+          if (!e.seeded)
+            expect(
+              n.gv !== 'nlh' &&
+                (n.gs.communityCards ?? []).length === 3 &&
+                e.site === ESTIMATE_SITE.SIM,
+              `${n.k}: an unseeded estimate outside a caller pin`
+            ).toBe(true);
       }
     }
     expect(moved, 'nodes whose estimate moved with the shared stream').toEqual([]);
