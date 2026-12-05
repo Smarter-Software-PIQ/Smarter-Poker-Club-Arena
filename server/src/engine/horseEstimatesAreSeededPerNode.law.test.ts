@@ -102,6 +102,7 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
     expect(withSim.length).toBeGreaterThanOrEqual(Math.floor(nodes.length * 0.5));
     let movedOff = 0;
     for (const n of withSim.slice(0, 120)) {
+      // window-ok: a page of fixture nodes (an array), not a source pin
       const a = seededEstimateDecide(n, live, 1);
       const b = seededEstimateDecide(n, live, 7);
       for (const e of [...a.trace, ...b.trace]) expect(e.seeded).toBe(false);
