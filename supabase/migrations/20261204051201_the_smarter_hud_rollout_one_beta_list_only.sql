@@ -26,6 +26,8 @@
 -- playerHud.rollout is added. No DDL, no lock on a live table, no money row.
 -- To turn it off: publish the active settings with playerHud.rollout 0, or roll
 -- back to the version this replaces (its number is in the publish result).
+--
+-- @live-proof: EXISTS(SELECT 1 FROM public.ca_engine_runtime_settings_versions WHERE actor = 'migration 20261204051201' AND (settings ->> 'playerHud.rollout')::numeric = 1)
 
 BEGIN;
 
