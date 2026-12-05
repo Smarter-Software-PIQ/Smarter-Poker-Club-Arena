@@ -32,6 +32,7 @@ import type { Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import { HorseLogic, type HorseGameStateV2, type HorseProfileMods } from '../engine/HorseLogic.js';
 import { HorseMind, readScopeOf, type HorseMindSandbox } from '../engine/HorseMind.js';
 import { seedFastRandom } from '../engine/HorseEval.js';
+import { harnessStreamSeedFor } from '../engine/harnessStreamSeed.js';
 import { drainFires, enableBrainTelemetry } from '../engine/BrainTelemetry.js';
 import { horseMindHandFromHistory } from '../engine/HorseMindHandIdentity.js';
 import { completedHandActionsForMind } from '../engine/horseDecision/completedHandActions.js';
@@ -47,10 +48,12 @@ import {
 } from '../engine/HorseOpponentMemory.js';
 import {
   actionKind,
+  replayWagerBb,
   type ComplaintAction,
   type ExtractedHand,
   type ProfileReplay,
   type ReplayProfile,
+  replayNodeKey,
   type stateAt,
 } from '../engine/HorseComplaintReplay.js';
 
@@ -357,11 +360,13 @@ export function replayAtWithMemory(
     kinds: {},
     actions: {},
     sizesBb: [],
+    decisions: [],
     receipts: {},
     reproduced: 0,
   };
+  const nodeKey = replayNodeKey(st);
   for (const seed of seeds) {
-    seedFastRandom(seed);
+    seedFastRandom(harnessStreamSeedFor(seeds, nodeKey, seed));
     drainFires();
     const d = HorseMind.runInSandbox(memory.sandbox, () =>
       HorseMind.captureDecisionEffects(() =>
@@ -384,8 +389,9 @@ export function replayAtWithMemory(
     const k = actionKind(d.action, d.amount, st.pn);
     out.kinds[k] = (out.kinds[k] ?? 0) + 1;
     out.actions[d.action] = (out.actions[d.action] ?? 0) + 1;
-    if ((k === 'raise' || k === 'jam') && typeof d.amount === 'number')
-      out.sizesBb.push(Math.round((d.amount / st.pn.bigBlind) * 100) / 100);
+    const amountBb = replayWagerBb(k, d.amount, st.pn);
+    if (amountBb !== null) out.sizesBb.push(amountBb);
+    out.decisions.push({ kind: k, amountBb });
   }
   return out;
 }
