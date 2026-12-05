@@ -166,10 +166,126 @@ describe('engine restart evidence inspector', () => {
     );
   });
 
-  it('reads host pressure only from the loopback Prometheus query_range API', () => {
+  it('keeps bounded ingress evidence and never exports client-supplied fields', () => {
+    const code = `
+import datetime, subprocess
+start = datetime.datetime(2026, 12, 4, 14, 10, tzinfo=datetime.timezone.utc)
+end = start + datetime.timedelta(minutes=5)
+stamp = int(start.timestamp() * 1e6)
+def record(message, **fields):
+    return json.dumps({'__REALTIME_TIMESTAMP': str(stamp), '_SYSTEMD_UNIT': 'caddy.service',
+                       'MESSAGE': json.dumps(message) if isinstance(message, dict) else message, **fields})
+req = {'host':'engine.smarter.poker', 'method':'GET', 'uri':'/health',
+       'headers':{'User-Agent':['club-arena-engine-crash-watch'], 'Authorization':['private-secret']}}
+def access(status, **values):
+    return record({'logger':'http.log.access.log0', 'status':status, 'request':{**req, **values}})
+lines = [
+    record({'logger':'http.stdlib','msg':'http: TLS handshake error from 192.0.2.7: i/o timeout'}),
+    record({'logger':'http.stdlib','msg':'http: TLS handshake error from private-address: EOF'}),
+    record('Reloaded caddy.service - Caddy.', SYSLOG_IDENTIFIER='systemd', UNIT='caddy.service'),
+    record({'logger':'http.log.error','msg':'dial failed: private-secret','status':502,'request':req}),
+    access(200), access(200), access(503),
+    access(101, uri='/ws/table/private-id?opaque=private-secret'),
+    access(200, uri='/ignored?secret=private-secret'), access(200,host='another-host'),
+    record({'logger':'http.stdlib','msg':'unrelated'}, _SYSTEMD_UNIT='unrelated.service'),
+    record('private-unstructured-log'),
+]
+raw = type('Response', (), {'returncode':0,'stdout':'\\n'.join(lines)})()
+g = m['caddy_evidence'].__globals__
+def read(argv, timeout):
+    assert argv[:3] == ['journalctl','-u','caddy.service'] and '--since' in argv and '--until' in argv
+    assert timeout == 8
+    return raw
+g['run'] = read
+recorded = m['caddy_evidence'](start,end)
+g['CADDY_ROW_LIMIT'] = 2
+limited = m['caddy_evidence'](start,end)
+raw.returncode = 1
+failed = m['caddy_evidence'](start,end)
+print(json.dumps([recorded,limited,failed]))
+`;
+    const result = spawnSync('python3', ['-B', '-c', `import json,runpy,sys; m=runpy.run_path(sys.argv[1])\n${code}`, script], { encoding: 'utf8', timeout: 5000 });
+    expect(result.status, result.stderr).toBe(0);
+    const [recorded, limited, failed] = JSON.parse(result.stdout);
+    expect(recorded.readOk).toBe(true);
+    expect(recorded.rowsRead).toBe(12);
+    expect(Object.keys(recorded.events).sort()).toEqual([
+      'gateway_http_502', 'table_socket_101_logged', 'tls_handshake_error', 'tls_handshake_timeout',
+      'unit_reloaded', 'watch_health_2xx', 'watch_health_5xx',
+    ]);
+    expect(recorded.events.watch_health_2xx).toEqual({
+      count: 2, firstAt: '2026-12-04T14:10:00.000+00:00', lastAt: '2026-12-04T14:10:00.000+00:00',
+    });
+    expect(limited).toEqual({ readOk: true, rowsRead: 2, truncated: true, events: {} });
+    expect(failed).toEqual({ readOk: false, rowsRead: 0, truncated: false, events: {} });
+    for (const value of ['192.0.2.7', 'private-', '/ws/', '/health', 'User-Agent', 'Authorization']) {
+      expect(result.stdout).not.toContain(value);
+    }
+  });
+
+  it('reports actual private health and scrape-target samples separately, including gaps', () => {
+    const result = py(`start=m['parse_instant']('2026-12-04T14:08:00Z'); end=m['parse_instant']('2026-12-04T14:13:00Z'); t=start.timestamp()
+def row(name,job,points):
+  return {'metric':{'__name__':name,'job':job,'instance':'private-target'},'values':points}
+rows=[row('poker_health_exporter_scrape_ok','engine_health_exporter',[[t-0.5,'1'],[t+10.125,'0'],[t+261.5,'1']]),
+      row('up','engine_health_exporter',[[t+i,'1'] for i in range(0,301,10)]),
+      row('up','engine_game_server',[[t+295,'0']])]
+urls=[]
+def fetch(url):
+  urls.append(url)
+  return json.dumps({'status':'success','data':{'resultType':'matrix','result':rows}})
+print(json.dumps([m['origin_health'](start,end,fetch),urls]))`);
+    expect(result.status, result.stderr).toBe(0);
+    const [report, urls] = JSON.parse(result.stdout);
+    expect(report.privateHealthJsonOk).toEqual({
+      coverage: 'gaps', intervalSeconds: 10, maxGapSeconds: 251.375, lastSampleAgeAtEndSeconds: 38.5,
+      samples: [['2026-12-04T14:08:10.125Z', 0], ['2026-12-04T14:12:21.500Z', 1]],
+    });
+    expect(report.healthExporterScrapeUp.coverage).toBe('sampled');
+    expect(report.healthExporterScrapeUp.samples).toHaveLength(31);
+    expect(report.engineMetricsScrapeUp.samples).toEqual([['2026-12-04T14:12:55.000Z', 0]]);
+    expect(result.stdout).not.toContain('private-target');
+    expect(urls).toHaveLength(1);
+    const url = new URL(urls[0]);
+    expect(url.origin + url.pathname).toBe('http://127.0.0.1:9090/api/v1/query');
+    expect(url.searchParams.get('query')).toBe('{job=~"engine_health_exporter|engine_game_server",__name__=~"poker_health_exporter_scrape_ok|up"}[301s]');
+    expect(url.searchParams.get('time')).toBe('2026-12-04T14:13:00Z');
+    expect(source).toContain("'originHealth': origin_health(start, end)");
+  });
+
+  it('keeps missing series, ambiguous targets, malformed samples and failed reads unknown', () => {
+    const result = py(`start=m['parse_instant']('2026-12-04T14:08:00Z'); end=m['parse_instant']('2026-12-04T14:13:00Z'); t=start.timestamp()
+def row(name,job,points):
+  return {'metric':{'__name__':name,'job':job},'values':points}
+health=row('poker_health_exporter_scrape_ok','engine_health_exporter',[[t,'1']])
+def get(rows):
+  return m['origin_health'](start,end,lambda _: json.dumps({'status':'success','data':{'resultType':'matrix','result':rows}}))
+outputs=[get([]),get([health,health]),get([row('up','engine_game_server',[[t,'1'],[t+10,'NaN']])]),
+         get([row('up','engine_health_exporter',[[t-0.5,'1']])]),get([row('up','engine_health_exporter',[[t+301,'1']])]),
+         m['origin_health'](start,end,lambda _: b'X'*131073)]
+def failed(_):
+  raise OSError('private failure details')
+outputs.append(m['origin_health'](start,end,failed))
+print(json.dumps(outputs))`);
+    expect(result.status, result.stderr).toBe(0);
+    const [empty, duplicate, invalid, outside, future, large, failure] = JSON.parse(result.stdout);
+    expect(empty.privateHealthJsonOk.coverage).toBe('no_samples');
+    expect(duplicate.privateHealthJsonOk.coverage).toBe('unavailable');
+    expect(invalid.engineMetricsScrapeUp).toMatchObject({ coverage: 'unavailable', samples: [] });
+    expect(outside.healthExporterScrapeUp.coverage).toBe('no_samples');
+    expect(future.healthExporterScrapeUp.coverage).toBe('unavailable');
+    for (const report of [large, failure]) {
+      for (const series of Object.values(report)) {
+        expect(series).toMatchObject({ coverage: 'unavailable', samples: [] });
+      }
+    }
+    expect(result.stdout).not.toContain('private failure details');
+  });
+
+  it('reads metrics only through the fixed loopback Prometheus query APIs', () => {
     const source = readFileSync(script, 'utf8');
     const urls = source.match(/http:\/\/[^'"\s]+/g) ?? [];
-    expect(urls).toEqual(['http://127.0.0.1:9090/api/v1/query_range']);
+    expect(urls).toEqual(['http://127.0.0.1:9090/api/v1/query_range', 'http://127.0.0.1:9090/api/v1/query?']);
     expect(source).not.toMatch(/method=|data=|urlopen\([^)]*data/);
   });
 
