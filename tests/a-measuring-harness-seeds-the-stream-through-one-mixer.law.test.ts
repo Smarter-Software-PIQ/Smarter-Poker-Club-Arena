@@ -249,7 +249,7 @@ describe('a measuring harness seeds the strategy stream through one mixer', () =
     expect(new Set(HARNESS_SEED_INDICES.map((s) => harnessStreamSeed(k, s))).size).toBe(
       HARNESS_SEED_INDICES.length
     );
-    for (const k2 of NODE_KEYS.slice(0, 1000)) expect(harnessStreamSeed(k2, 1)).not.toBe(0);
+    for (const k2 of NODE_KEYS) expect(harnessStreamSeed(k2, 1)).not.toBe(0);
   });
 
   it('(c) the scripts copy equals the engine helper on 10,000 keys and names the same scheme', () => {
