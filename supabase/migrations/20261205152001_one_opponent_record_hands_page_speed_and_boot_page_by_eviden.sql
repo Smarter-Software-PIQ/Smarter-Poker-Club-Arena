@@ -8,6 +8,10 @@
 --    single source; the profile row is only a cache of it (bar SJ3b: a crash between checkpoints rebuilds bit for
 --    bit). The return type gains one column, so the function is dropped and created in one transaction; the engine
 --    reads columns by name and ignores the extra one before its own code is deployed.
+--    It also returns showdown_reveal (bar SJ16): the holdings the hand REVEALED at showdown, ONLY for the showdown
+--    entries with mucked = false, taken from the hand's stored reveal; a mucked entry, a fold-win or an uncalled bet
+--    reveals nothing, and the dealt roster's cards are never read. The live update reads the same reveal from the
+--    accepted hand (opponentRecord/ShowdownReveal.ts), so the catch-up and the live record learn the same hands.
 --
 -- 2. fn_horse_exact_profiles_boot_page: the worker boot read of the saved exact profiles BY EVIDENCE (observed hands,
 --    most first; keyset on (observed_hands desc, boot_key asc)), so a boot that runs out of time keeps the best-known
@@ -21,7 +25,7 @@ SET LOCAL lock_timeout = '3s';
 
 DROP FUNCTION IF EXISTS public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer);
 CREATE FUNCTION public.fn_opponent_hud_hands_page(p_after_at timestamp with time zone, p_after_id uuid, p_until timestamp with time zone, p_limit integer)
- RETURNS TABLE(id uuid, created_at timestamp with time zone, ended_at timestamp with time zone, game_variant text, tournament_id uuid, big_blind numeric, button_seat smallint, bomb_pot jsonb, community_cards text[], community_cards2 text[], rit_boards jsonb, showdown jsonb, winners jsonb, players jsonb, actions jsonb, public_memory_domain jsonb)
+ RETURNS TABLE(id uuid, created_at timestamp with time zone, ended_at timestamp with time zone, game_variant text, tournament_id uuid, big_blind numeric, button_seat smallint, bomb_pot jsonb, community_cards text[], community_cards2 text[], rit_boards jsonb, showdown jsonb, winners jsonb, players jsonb, actions jsonb, public_memory_domain jsonb, showdown_reveal jsonb)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public'
@@ -42,7 +46,12 @@ BEGIN
             'seats', (SELECT coalesce(jsonb_agg(s), '[]'::jsonb) FROM jsonb_array_elements(a->'publicNode'->'seats') s
                        WHERE (s->>0)::int = (a->>'seat')::int)) END)) ORDER BY o), '[]'::jsonb)
        FROM jsonb_array_elements(h.actions) WITH ORDINALITY AS x(a, o)),
-    h.public_memory_domain
+    h.public_memory_domain,
+    (SELECT jsonb_object_agg(e->>'user_id', h.hole_cards -> (e->>'user_id'))
+       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(h.showdown) = 'array' THEN h.showdown ELSE '[]'::jsonb END) e
+      WHERE e->>'mucked' = 'false'
+        AND jsonb_typeof(h.hole_cards) = 'object'
+        AND jsonb_typeof(h.hole_cards -> (e->>'user_id')) = 'array')
   FROM public.hand_history h
   WHERE h.game_variant IN ('plo4','plo5','nlh')
     AND h.created_at >= p_after_at
