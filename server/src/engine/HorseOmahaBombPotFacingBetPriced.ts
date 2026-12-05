@@ -47,6 +47,12 @@ import {
   type OppPostflopRead,
 } from './HorseEval.js';
 import { realizationFactor } from './GtoFacingDefenseV32.js';
+import {
+  omahaBetReadBluffShare,
+  omahaBetReadIsLaterBarrel,
+  omahaBetReadOf,
+  type OmahaBetRead,
+} from './HorseOmahaBetRead.js';
 import { noteFire } from './BrainTelemetry.js';
 
 /** People's answers to a wager in PLO5 bomb pots (call or raise = continue), FIT window 2026-11-19T23:30Z to
@@ -90,6 +96,74 @@ export const BOMB_POT_PEOPLE_RAISE: Readonly<{ k: number; n: number }> = Object.
   n: 90,
 });
 
+/** v3 (BOMBPOT3, bars b412832a + addendum 69df7a62): people's SHOWN first bets of PLO5 two-board bomb pots in the FIT
+ *  window, classified at the bet street: k = bets from OUTSIDE the bettor's top F (F = BOMB_POT_PEOPLE_BET any) by the
+ *  gate score, n = shown bets (l14-bombpot/v3/fitq.out; shown holdings only). Never refitted on the held-out week. */
+export const BOMB_POT_PEOPLE_SHOWN_OUTSIDE: Readonly<
+  Record<'flop' | 'turn' | 'river' | 'pooled', { k: number; n: number }>
+> = Object.freeze({
+  flop: Object.freeze({ k: 4, n: 6 }),
+  turn: Object.freeze({ k: 4, n: 9 }),
+  river: Object.freeze({ k: 1, n: 5 }),
+  pooled: Object.freeze({ k: 9, n: 20 }),
+});
+/** v3: people facing a raise in PLO5 two-board bomb pots, FIT window: k = folds, n = answers (pooled = all streets). */
+export const BOMB_POT_PEOPLE_FOLD_TO_RAISE: Readonly<
+  Record<'flop' | 'turn' | 'river' | 'pooled', { k: number; n: number }>
+> = Object.freeze({
+  flop: Object.freeze({ k: 0, n: 0 }),
+  turn: Object.freeze({ k: 0, n: 0 }),
+  river: Object.freeze({ k: 2, n: 2 }),
+  pooled: Object.freeze({ k: 2, n: 2 }),
+});
+/** v3: pseudo-counts each thin level is shrunk with toward the next (cell -> pooled bomb-pot cell -> theory). Fixed
+ *  in the addendum before the build. */
+export const BOMB_POT_SHRINK_K = 10;
+
+/** cell -> pooled -> theory, each level shrunk with BOMB_POT_SHRINK_K pseudo-counts; the share and its error. */
+export function bombPotShrunkShare(
+  cell: { k: number; n: number },
+  pooled: { k: number; n: number },
+  theory: number
+): { p: number; se: number } {
+  const K = BOMB_POT_SHRINK_K;
+  const t = Math.max(0.01, Math.min(0.99, theory));
+  const pool = (pooled.k + K * t) / (pooled.n + K);
+  const p = (cell.k + K * pool) / (cell.n + K);
+  return { p, se: Math.sqrt((p * (1 - p)) / (cell.n + K + 1)) };
+}
+
+/** v3: the share of the bettor's bets from outside his top F: people (cell -> pooled -> theory s / (1 + 2s)), then
+ *  his OWN record where the bet read has one (the existing one rule, omahaBetReadBluffShare). */
+export function bombPotBluffShare(
+  street: 'flop' | 'turn' | 'river',
+  potFrac: number,
+  read: OmahaBetRead | null
+): number {
+  const sz = Math.max(0.05, potFrac);
+  const people = bombPotShrunkShare(
+    BOMB_POT_PEOPLE_SHOWN_OUTSIDE[street],
+    BOMB_POT_PEOPLE_SHOWN_OUTSIDE.pooled,
+    sz / (1 + 2 * sz)
+  ).p;
+  return read ? omahaBetReadBluffShare(people, read) : people;
+}
+
+/** v3: his bet frequency scaled by his own record (bets / seen against the population's, shrunk as the one rule
+ *  shrinks it); the people's frequency without a record. */
+export function bombPotBetFrequency(peopleF: number, read: OmahaBetRead | null): number {
+  if (!read || !(read.popSeen > 0) || !(read.popBets > 0)) return peopleF;
+  const fPop = read.popBets / read.popSeen;
+  const fHim = (fPop * 30 + read.bets) / (30 + read.seen);
+  return Math.max(0.02, Math.min(0.95, (peopleF * fHim) / fPop));
+}
+
+/** v3: the weight, relative to his top F, at which hands below it are in his betting range (P(bet | below) /
+ *  P(bet | top) = (qF / (1 - F)) / (1 - q)); 0 = the hard cut. */
+export function bombPotBelowWeight(F: number, q: number): number {
+  return F < 1 && q > 0 && q < 1 ? Math.min(1, (q * F) / ((1 - F) * (1 - q))) : 0;
+}
+
 /** Sample size of the one joint two-board equity read per node. */
 export const BOMB_POT_PRICE_ITERATIONS = 400;
 /** A priced raise needs at least this many deals, from at least this many distinct hands, with the bettor inside
@@ -104,6 +178,8 @@ export interface BombPotPriceInput {
   /** the call's share of the pot lost to rake and jackpot (the facing-bet verdicts' deduction) */
   deduction: number;
   telemetry: boolean;
+  /** v3: read the bettor's own record (memory on) */
+  ownRecord?: boolean;
 }
 
 export interface BombPotPrice {
@@ -115,6 +191,23 @@ export interface BombPotPrice {
    *  few deals) */
   eqVsRaiseRange: number | null;
   seVsRaiseRange: number;
+  /** v3 raise price (null: no raise priced here: not heads-up after the bettor, no continuing read) */
+  raise: {
+    to: number;
+    f: number;
+    seF: number;
+    eqCall: number;
+    eqReraise: number;
+    reraiseShare: number;
+    evRaise: number;
+    /** error of EV(raise) - EV(call) */
+    seDiff: number;
+  } | null;
+  /** v3: his bet frequency and the share of his bets from outside his top F that drew his range; whether his own
+   *  record moved them */
+  betShare: number;
+  bluffShare: number;
+  ownRecord: boolean;
   /** the share of his band the bettor's hand is drawn from (1 = no bettor read), and whether he raised */
   bettorTop: number;
   bettorRaised: boolean;
@@ -163,7 +256,7 @@ export function bombPotBettorRead(
   heroSeat: number,
   gs: HorseGameStateV2,
   street: 'flop' | 'turn' | 'river'
-): { seat: number; raised: boolean; top: number } | null {
+): { seat: number; raised: boolean; top: number; potFrac: number } | null {
   const cur = gs.currentBet ?? 0;
   const holders = new Set(
     gs.players
@@ -197,13 +290,19 @@ export function bombPotBettorRead(
     )
       raised = true;
   }
-  if (raised) return { seat, raised, top: BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n };
   const streetIn = gs.players.reduce((s, p) => s + Math.max(0, p.bet ?? 0), 0);
   const before = Math.max(1e-9, (gs.pot ?? 0) - streetIn);
+  if (raised)
+    return {
+      seat,
+      raised,
+      top: BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n,
+      potFrac: cur / before,
+    };
   const cell = BOMB_POT_PEOPLE_BET[street];
   const big = cur / before >= BOMB_POT_BIG_BET - 1e-9;
   const c = big ? cell.big : cell.any;
-  return { seat, raised, top: c.k / c.n };
+  return { seat, raised, top: c.k / c.n, potFrac: cur / before };
 }
 
 const PRICE_CACHE_MAX = 512;
@@ -266,8 +365,30 @@ const CLEAR_MARGIN = 3;
 interface ReadShape {
   inn: number;
   yet: number;
-  bettor: { seat: number; raised: boolean; top: number } | null;
+  bettor: { seat: number; raised: boolean; top: number; potFrac: number } | null;
   pool: number;
+  /** v3: the raise this node would make and what the bettor can put in (null: no raise priced) */
+  raise: {
+    to: number;
+    heroBet: number;
+    heroMax: number;
+    cur: number;
+    bettorMax: number;
+    f: number;
+    seF: number;
+  } | null;
+  betShare: number;
+  bluffShare: number;
+  ownRecord: boolean;
+}
+
+/** v3: the continuing read of one sample (deals whose bettor continues facing the raise, and those that only call). */
+interface ContRead {
+  cont: number[];
+  contN: number;
+  contHands: number;
+  call: number[];
+  callN: number;
 }
 
 function priceFrom(
@@ -280,7 +401,8 @@ function priceFrom(
   street: 'flop' | 'turn' | 'river',
   toCall: number,
   pot: number,
-  inp: BombPotPriceInput
+  inp: BombPotPriceInput,
+  cr: ContRead | null = null
 ): BombPotPrice {
   const cont = BOMB_POT_PEOPLE_CONTINUE[street];
   const c = cont.k / cont.n;
@@ -302,6 +424,54 @@ function priceFrom(
     tightN >= BOMB_POT_RAISE_MIN_SAMPLES &&
     tightHands >= BOMB_POT_RAISE_MIN_HANDS;
   const eqR = raiseRead ? tight[shape.inn] : null;
+  // v3: raise vs call, heads-up after the bettor, on his CONTINUING range (fold / call / re-raise shares)
+  let raise: BombPotPrice['raise'] = null;
+  const rz = shape.raise;
+  if (
+    rz &&
+    shape.bettor !== null &&
+    shape.inn === 1 &&
+    shape.yet === 0 &&
+    cr &&
+    cr.contN >= BOMB_POT_RAISE_MIN_SAMPLES &&
+    cr.contHands >= BOMB_POT_RAISE_MIN_HANDS &&
+    cr.callN > 0
+  ) {
+    const xEff = Math.min(rz.to, rz.bettorMax);
+    const a = xEff - rz.heroBet; // what the Horse adds
+    const d = Math.max(0, xEff - rz.cur); // what the bettor adds to call
+    const eqCall = cr.call[1];
+    const eqCont = cr.cont[1];
+    const rrShare = Math.max(0, Math.min(1, (cr.contN - cr.callN) / cr.contN));
+    const eqRr = rrShare > 0 && tightN > 0 ? tight[1] : eqCall;
+    const callBranch = R * eqCall * (pot + a + d) * pay - a;
+    const pot2 = pot + a + d;
+    const y = Math.min(xEff + pot2, rz.heroMax, rz.bettorMax);
+    const more = Math.max(0, y - xEff);
+    const rrBranch =
+      more > 0 ? Math.max(-a, R * eqRr * (pot2 + 2 * more) * pay - a - more) : callBranch;
+    const contBranch = (1 - rrShare) * callBranch + rrShare * rrBranch;
+    const foldBranch = pot * pay;
+    const evRaise = rz.f * foldBranch + (1 - rz.f) * contBranch;
+    const seEqBranch =
+      (1 - rz.f) *
+      R *
+      pay *
+      ((1 - rrShare) * (pot + a + d) * seOf(eqCall, cr.callN, cr.contHands) +
+        rrShare * (pot2 + 2 * more) * seOf(eqRr, Math.max(1, tightN), tightHands));
+    const seDiff = seEqBranch + Math.abs(foldBranch - contBranch) * rz.seF + se;
+    raise = {
+      to: rz.to,
+      f: rz.f,
+      seF: rz.seF,
+      eqCall,
+      eqReraise: eqRr,
+      reraiseShare: rrShare,
+      evRaise,
+      seDiff,
+    };
+    void eqCont;
+  }
   return {
     evCall: ev,
     se,
@@ -309,6 +479,10 @@ function priceFrom(
     seContenders: seOf(eqIn, samples, shape.pool),
     eqVsRaiseRange: eqR,
     seVsRaiseRange: eqR === null ? 1 : seOf(eqR, tightN, tightHands),
+    raise,
+    betShare: shape.bettor ? shape.bettor.top : 1,
+    bluffShare: shape.bluffShare,
+    ownRecord: shape.ownRecord,
     bettorTop: shape.bettor ? shape.bettor.top : 1,
     bettorRaised: shape.bettor?.raised === true,
     contenders: shape.inn,
@@ -321,12 +495,15 @@ function priceFrom(
 
 /** True when the first look already gives the answer the full read would (every test of the rule clears its
  *  threshold by CLEAR_MARGIN errors). */
-function firstLookIsClear(p: BombPotPrice): boolean {
+function firstLookIsClear(p: BombPotPrice, raiseWanted: boolean): boolean {
   if (Math.abs(p.evCall) < CLEAR_MARGIN * p.se) return false;
   if (p.evCall <= 0) return true;
-  if (p.eqVsRaiseRange !== null)
-    return Math.abs(p.eqVsRaiseRange - 0.5) >= CLEAR_MARGIN * p.seVsRaiseRange;
-  return p.eqContenders + CLEAR_MARGIN * p.seContenders < 0.5;
+  if (raiseWanted && p.raise === null) return p.eqContenders + CLEAR_MARGIN * p.seContenders < 0.5;
+  if (p.raise !== null) {
+    if (p.eqContenders + CLEAR_MARGIN * p.seContenders < 0.5) return true;
+    return Math.abs(p.raise.evRaise - p.evCall) >= CLEAR_MARGIN * p.raise.seDiff;
+  }
+  return true;
 }
 
 const seOfExported = seOf;
@@ -345,7 +522,7 @@ export function bombPotFacingBetPrice(
   if (!(toCall > 0)) return null;
   const pot = Math.max(0, gs.pot ?? 0);
   const node = nodeKey(player, gs, street);
-  const key = `${node}|${inp.inPosition ? 1 : 0}|${inp.deduction}`;
+  const key = `${node}|${inp.inPosition ? 1 : 0}|${inp.deduction}|${inp.ownRecord === true ? 1 : 0}`;
   if (priceCache.has(key)) return priceCache.get(key) ?? null;
   const live = gs.players.filter(
     (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
@@ -377,12 +554,72 @@ export function bombPotFacingBetPrice(
       .sort((a, b) => (a.p.seat === bettor?.seat ? -1 : b.p.seat === bettor?.seat ? 1 : 0));
     const yet = order.filter((x) => !isIn(x.p));
     const sorted = [...inn, ...yet];
+    // v3: his range is WEIGHTED (top F at 1 - q, below at qF / (1 - F)); F and q from people, moved by his own record
+    const bettorP = bettor ? gs.players.find((p) => p.seat === bettor.seat) : undefined;
+    let read: OmahaBetRead | null = null;
+    if (bettor && !bettor.raised && inp.ownRecord === true && bettorP?.user_id) {
+      try {
+        read = omahaBetReadOf(
+          bettorP.user_id,
+          'plo5',
+          street,
+          bettor.potFrac,
+          false,
+          omahaBetReadIsLaterBarrel(gs.actionHistory, street, bettor.seat)
+        );
+      } catch {
+        read = null;
+      }
+    }
+    const F = bettor ? (bettor.raised ? bettor.top : bombPotBetFrequency(bettor.top, read)) : 1;
+    const q = bettor && !bettor.raised ? bombPotBluffShare(street, bettor.potFrac, read) : 0;
+    const below = bombPotBelowWeight(F, q);
+    const bettorF = bettor ? { ...bettor, top: F } : null;
+    // v3: a raise is priced only heads-up after the bettor (one contender, nobody still to act)
+    let raiseShape: ReadShape['raise'] = null;
+    if (bettor && bettorP && inn.length === 1 && yet.length === 0) {
+      const to0 = cur + pot + toCall;
+      const heroMax = (player.bet ?? 0) + stack;
+      const bettorMax = (bettorP.bet ?? 0) + Math.max(0, bettorP.stack ?? 0);
+      let to =
+        typeof gs.maxRaiseTo === 'number' && Number.isFinite(gs.maxRaiseTo)
+          ? Math.min(to0, gs.maxRaiseTo)
+          : to0;
+      to = Math.min(to, heroMax);
+      const d = Math.max(0, Math.min(to, bettorMax) - cur);
+      const a = Math.min(to, bettorMax) - (player.bet ?? 0);
+      if (d > 0) {
+        const fr = bombPotShrunkShare(
+          BOMB_POT_PEOPLE_FOLD_TO_RAISE[street],
+          BOMB_POT_PEOPLE_FOLD_TO_RAISE.pooled,
+          d / (pot + a + d)
+        );
+        raiseShape = { to, heroBet: player.bet ?? 0, heroMax, cur, bettorMax, f: fr.p, seF: fr.se };
+      }
+    }
     const gates: Array<MultiBoardOppGate | null> = sorted.map((x) =>
-      bettor && x.p.seat === bettor.seat
-        ? { fraction: bettor.top, tight: BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n }
+      bettorF && x.p.seat === bettorF.seat
+        ? {
+            fraction: F,
+            tight: BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n,
+            ...(below > 0 ? { below } : {}),
+            ...(raiseShape ? { cont: 1 - raiseShape.f } : {}),
+          }
         : null
     );
-    const shape: ReadShape = { inn: inn.length, yet: yet.length, bettor, pool: Infinity };
+    const shape: ReadShape = {
+      inn: inn.length,
+      yet: yet.length,
+      bettor: bettorF,
+      pool: Infinity,
+      raise: raiseShape,
+      betShare: F,
+      bluffShare: q,
+      ownRecord: read !== null && read.source === 'person',
+    };
+    // the continuing read so far (filled by the sampler's running sums through onCont)
+    let contNow: ContRead | null = null;
+    const contOf = (): ContRead | null => contNow;
     const rng = saveFastRandom();
     try {
       seedFastRandom(seedOf(node));
@@ -403,6 +640,9 @@ export function bombPotFacingBetPrice(
           onPool: (size: number) => {
             poolSize = size;
           },
+          onCont: (c: ContRead) => {
+            contNow = c;
+          },
           stopEarly: {
             after: BOMB_POT_FIRST_LOOK,
             clear: (pre, n, tight, tn, th) =>
@@ -417,8 +657,10 @@ export function bombPotFacingBetPrice(
                   street,
                   toCall,
                   pot,
-                  inp
-                )
+                  inp,
+                  contOf()
+                ),
+                raiseShape !== null
               ),
           },
         }
@@ -435,13 +677,22 @@ export function bombPotFacingBetPrice(
           r.tightPrefixEquity ?? [],
           r.tightSamples ?? 0,
           r.tightHands ?? 0,
-          sh,
+          { ...sh, raise: r.gated ? sh.raise : null },
           street,
           toCall,
           pot,
-          inp
+          inp,
+          r.gated && r.contPrefixEquity && r.callPrefixEquity
+            ? {
+                cont: r.contPrefixEquity,
+                contN: r.contSamples ?? 0,
+                contHands: r.contHands ?? 0,
+                call: r.callPrefixEquity,
+                callN: r.callSamples ?? 0,
+              }
+            : null
         );
-        if (!r.gated) out = { ...out, bettorTop: 1 };
+        if (!r.gated) out = { ...out, bettorTop: 1, betShare: 1, bluffShare: 0 };
       }
     } catch {
       out = null;
@@ -482,10 +733,13 @@ export function bombPotPricedRaiseTo(
 /** The priced answer from the price alone (exported for the law); inside the error the ruled kind stands. */
 export function bombPotPricedKind(price: BombPotPrice, was: Kind): Kind {
   if (price.evCall < -price.se) return 'fold';
+  // v3: raise only on a measured edge of EV(raise) over EV(call), priced on his CONTINUING range, heads-up, with the
+  // equity against the contenders at least one half (each further chip goes in ahead)
   if (
+    price.raise !== null &&
     price.evCall > 0 &&
-    price.eqVsRaiseRange !== null &&
-    price.eqVsRaiseRange >= 0.5 + price.seVsRaiseRange
+    price.eqContenders >= 0.5 &&
+    price.raise.evRaise - price.evCall > price.raise.seDiff
   )
     return 'raise';
   if (price.evCall > price.se) return 'call';

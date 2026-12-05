@@ -140,13 +140,13 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
 
   it("v2: the bettor is read from people's measured bomb-pot betting (street, size, raise)", () => {
     const flop = stateAt(FX, node(12));
-    expect(bombPotBettorRead(flop.hero.seat, flop.gs as never, 'flop')).toEqual({
+    expect(bombPotBettorRead(flop.hero.seat, flop.gs as never, 'flop')).toMatchObject({
       seat: 2,
       raised: false,
       top: BOMB_POT_PEOPLE_BET.flop.big.k / BOMB_POT_PEOPLE_BET.flop.big.n,
     });
     const river = stateAt(FX, node(20));
-    expect(bombPotBettorRead(river.hero.seat, river.gs as never, 'river')).toEqual({
+    expect(bombPotBettorRead(river.hero.seat, river.gs as never, 'river')).toMatchObject({
       seat: 6,
       raised: false,
       top: BOMB_POT_PEOPLE_BET.river.big.k / BOMB_POT_PEOPLE_BET.river.big.n,
@@ -162,14 +162,14 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     expect(BOMB_POT_PEOPLE_RAISE.k / BOMB_POT_PEOPLE_RAISE.n).toBeLessThan(p.bettorTop);
   });
 
-  it('v2: a raise needs the equity against the raising range; without that read it is never a raise', () => {
+  it('v3: a raise is priced on the CONTINUING range (EV(raise) over EV(call) by more than its error), never on the raising range alone', () => {
     const base = {
       evCall: 50,
       se: 5,
       eqContenders: 0.9,
       seContenders: 0.02,
-      eqVsRaiseRange: null as number | null,
-      seVsRaiseRange: 1,
+      eqVsRaiseRange: 0.2 as number | null,
+      seVsRaiseRange: 0.05,
       bettorTop: 0.34,
       bettorRaised: false,
       samples: 400,
@@ -177,15 +177,38 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       stillToAct: 0,
       toCall: 10,
       pot: 30,
+      raise: null as null | {
+        to: number;
+        f: number;
+        seF: number;
+        eqCall: number;
+        eqReraise: number;
+        reraiseShare: number;
+        evRaise: number;
+        seDiff: number;
+      },
+      betShare: 0.34,
+      bluffShare: 0.4,
+      ownRecord: false,
     };
+    const rz = {
+      to: 70,
+      f: 0.3,
+      seF: 0.1,
+      eqCall: 0.8,
+      eqReraise: 0.3,
+      reraiseShare: 0.1,
+      evRaise: 80,
+      seDiff: 10,
+    };
+    // no raise read: never a raise (a ruled raise becomes the priced call)
     expect(bombPotPricedKind(base, 'raise')).toBe('call');
-    expect(bombPotPricedKind({ ...base, eqVsRaiseRange: 0.55, seVsRaiseRange: 0.06 }, 'fold')).toBe(
-      'call'
-    );
-    expect(bombPotPricedKind({ ...base, eqVsRaiseRange: 0.6, seVsRaiseRange: 0.06 }, 'fold')).toBe(
-      'raise'
-    );
-    expect(bombPotPricedKind({ ...base, evCall: -6 }, 'raise')).toBe('fold');
+    // the v2 comparator (equity against the RE-RAISING range, here 0.2) no longer decides: the continuing price does
+    expect(bombPotPricedKind({ ...base, raise: rz }, 'call')).toBe('raise');
+    expect(bombPotPricedKind({ ...base, raise: { ...rz, evRaise: 59 } }, 'raise')).toBe('call');
+    // S1: never a raise behind the contenders
+    expect(bombPotPricedKind({ ...base, eqContenders: 0.49, raise: rz }, 'raise')).toBe('call');
+    expect(bombPotPricedKind({ ...base, evCall: -6, raise: rz }, 'raise')).toBe('fold');
     expect(bombPotPricedKind({ ...base, evCall: 3 }, 'fold')).toBe('fold');
   });
 

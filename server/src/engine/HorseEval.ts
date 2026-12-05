@@ -6597,6 +6597,13 @@ export interface CorrelatedMultiBoardEquity {
   tightSamples?: number;
   /** Distinct gated-opponent hands those deals were drawn from. */
   tightHands?: number;
+  /** Only with a `cont` gate: the same over the deals whose gated hand continues facing a raise, its deals and hands,
+   *  and over the continuing deals that are not in `tight` (he calls the raise). */
+  contPrefixEquity?: number[];
+  contSamples?: number;
+  contHands?: number;
+  callPrefixEquity?: number[];
+  callSamples?: number;
   /** Whether a gate was applied (its pool held enough hands). */
   gated?: boolean;
 }
@@ -6610,6 +6617,12 @@ export interface CorrelatedMultiBoardEquity {
 export interface MultiBoardOppGate {
   fraction: number;
   tight?: number;
+  /** v3 (BOMBPOT3): a WEIGHTED range. The hands below his top `fraction` join the pool at this weight relative to
+   *  the top (0..1), thinned deterministically over the drawn order (no draw of its own). Absent: the hard cut. */
+  below?: number;
+  /** v3 (BOMBPOT3): the top `cont` share of the POOL (by the same score) continues facing a raise; the deals whose
+   *  gated hand is in it are counted separately (contPrefixEquity), and those of them not in `tight` (callPrefixEquity). */
+  cont?: number;
 }
 
 /** Optional extras of the correlated multi-board read; absent, the read is exactly as before. */
@@ -6633,6 +6646,14 @@ export interface CorrelatedMultiBoardExtra {
   };
   /** told the size of the gated opponent's pool when one is applied */
   onPool?: (size: number) => void;
+  /** v3 (BOMBPOT3): told the running continuing read (a `cont` gate) just before each stopEarly test */
+  onCont?: (c: {
+    cont: number[];
+    contN: number;
+    contHands: number;
+    call: number[];
+    callN: number;
+  }) => void;
 }
 
 /** Pool of a gated opponent's hands: about GATE_POOL_TARGET kept, from at least / at most these many draws. */
@@ -6816,6 +6837,10 @@ export function simulateCorrelatedMultiBoardEquity(
   const tightSums = wantPrefix ? new Float64Array(opps + 1) : null;
   const iterPrefix = wantPrefix ? new Float64Array(opps + 1) : null;
   let tightN = 0;
+  const contSums = wantPrefix ? new Float64Array(opps + 1) : null;
+  const callSums = wantPrefix ? new Float64Array(opps + 1) : null;
+  let contN = 0;
+  let callN = 0;
   const fullBand = (band: [number, number] | null | undefined) =>
     extra?.fullBandIsRandom === true && band != null && band[0] <= 0 && band[1] >= 1;
   let nLive = n;
@@ -6837,6 +6862,8 @@ export function simulateCorrelatedMultiBoardEquity(
   let pool: Card[][] = [];
   let poolTight: boolean[] = [];
   let poolTightDistinct = 0;
+  let poolCont: boolean[] | null = null;
+  let poolContDistinct = 0;
   const gates = extra?.gates;
   if (gates && vi.isOmaha) {
     for (let o = 0; o < opps && gatedSlot < 0; o++) {
@@ -6862,12 +6889,30 @@ export function simulateCorrelatedMultiBoardEquity(
       const tc = tf > 0 ? gateCut(scores, tf) : { cut: Infinity, pAt: 0 };
       const passes = (sc: number, cut: number, pAt: number) =>
         sc > cut || (sc === cut && fastRandom() < pAt);
+      const below = g.below != null && g.below > 0 ? Math.min(1, g.below) : 0;
+      let thin = 0;
+      const poolScores: number[] = [];
       for (const x of drawn) {
-        if (!passes(x.s, main.cut, main.pAt)) continue;
+        if (!passes(x.s, main.cut, main.pAt)) {
+          // v3 weighted range: a hand below the cut joins at weight `below` (Bresenham thinning, no draw)
+          if (!(below > 0)) continue;
+          thin += below;
+          if (thin < 1 - 1e-12) continue;
+          thin -= 1;
+        }
         pool.push(x.h);
+        poolScores.push(x.s);
         const t = tf > 0 && passes(x.s, tc.cut, tc.pAt);
         poolTight.push(t);
         if (t) poolTightDistinct++;
+      }
+      if (pool.length >= GATE_POOL_MIN_HANDS && g.cont != null && g.cont > 0) {
+        const cc = gateCut(
+          poolScores.slice().sort((x, y) => y - x),
+          Math.min(1, g.cont)
+        );
+        poolCont = poolScores.map((sc) => passes(sc, cc.cut, cc.pAt));
+        poolContDistinct = poolCont.filter(Boolean).length;
       }
       if (pool.length >= GATE_POOL_MIN_HANDS) {
         gatedSlot = o;
@@ -6876,6 +6921,8 @@ export function simulateCorrelatedMultiBoardEquity(
         pool = [];
         poolTight = [];
         poolTightDistinct = 0;
+        poolCont = null;
+        poolContDistinct = 0;
       }
     }
   }
@@ -6942,6 +6989,7 @@ export function simulateCorrelatedMultiBoardEquity(
 
   for (let iter = 0; iter < iters; iter++) {
     let iterTight = false;
+    let iterCont = false;
     nLive = n;
     let poolHand: Card[] | null = null;
     if (gatedSlot >= 0) {
@@ -6949,6 +6997,7 @@ export function simulateCorrelatedMultiBoardEquity(
       const pi = Math.floor(fastRandom() * pool.length);
       poolHand = pool[pi];
       iterTight = poolTight[pi];
+      iterCont = poolCont !== null && poolCont[pi] === true;
       for (const c of poolHand) {
         const at = deck.indexOf(c);
         nLive--;
@@ -7106,13 +7155,29 @@ export function simulateCorrelatedMultiBoardEquity(
       for (let m = 0; m <= opps; m++) {
         prefixSums[m] += iterPrefix[m];
         if (iterTight) tightSums[m] += iterPrefix[m];
+        if (iterCont && contSums && callSums) {
+          contSums[m] += iterPrefix[m];
+          if (!iterTight) callSums[m] += iterPrefix[m];
+        }
         iterPrefix[m] = 0;
       }
       if (iterTight) tightN++;
+      if (iterCont) {
+        contN++;
+        if (!iterTight) callN++;
+      }
     }
     if (done === stopAt && prefixSums && tightSums && extra?.stopEarly) {
       const pre = Array.from(prefixSums, (x) => x / done);
       const tight = Array.from(tightSums, (x) => (tightN > 0 ? x / tightN : 0));
+      if (extra.onCont && poolCont !== null && contSums && callSums)
+        extra.onCont({
+          cont: Array.from(contSums, (x) => (contN > 0 ? x / contN : 0)),
+          contN,
+          contHands: poolContDistinct,
+          call: Array.from(callSums, (x) => (callN > 0 ? x / callN : 0)),
+          callN,
+        });
       if (extra.stopEarly.clear(pre, done, tight, tightN, gatedSlot >= 0 ? poolTightDistinct : 0))
         break;
     }
@@ -7142,6 +7207,15 @@ export function simulateCorrelatedMultiBoardEquity(
           tightSamples: tightN,
           tightHands: gatedSlot >= 0 ? poolTightDistinct : 0,
           gated: gatedSlot >= 0,
+          ...(poolCont !== null && contSums && callSums
+            ? {
+                contPrefixEquity: Array.from(contSums, (x) => (contN > 0 ? x / contN : 0)),
+                contSamples: contN,
+                contHands: poolContDistinct,
+                callPrefixEquity: Array.from(callSums, (x) => (callN > 0 ? x / callN : 0)),
+                callSamples: callN,
+              }
+            : {}),
         }
       : {}),
   };

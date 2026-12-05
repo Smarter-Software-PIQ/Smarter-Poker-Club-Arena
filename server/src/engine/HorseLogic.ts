@@ -15309,6 +15309,8 @@ function omahaBombPotPricedAfterRules(
     inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players, opts.v13 !== false),
     deduction: omahaFacingBetDeduction(player, gs, opts),
     telemetry: telemetryOn(opts),
+    // v3: the bettor's own record is read only with memory on
+    ownRecord: opts.mind !== false,
   });
   if (out !== ruled && out.action !== ruled.action && telemetryOn(opts))
     noteDecisionRuleReceipt(
