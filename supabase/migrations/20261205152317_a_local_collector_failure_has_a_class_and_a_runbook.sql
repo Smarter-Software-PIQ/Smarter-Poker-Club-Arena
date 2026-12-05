@@ -94,13 +94,24 @@ DO $proof$
 DECLARE
   v_source text;
   v_resolved boolean;
+  v_priority integer;
+  v_severity text;
   c smarter_private.reliability_alert_classes;
 BEGIN
   FOREACH v_source IN ARRAY ARRAY['local.pokeratlas-runtime', 'local.series-runtime',
                                   'local.tournaments-runtime', 'local.tours-runtime'] LOOP
     FOREACH v_resolved IN ARRAY ARRAY[false, true] LOOP
-      c := smarter_private.reliability_classify(v_source, 'LocalScraperRuntimeFailure',
-             CASE WHEN v_resolved THEN 'info' ELSE 'critical' END, v_resolved);
+      -- PokerAtlas has its own row; every other collector shares one. The
+      -- resolved twin of World Hub scripts/operational_alerts.py says 'info'.
+      v_priority := 150;
+      IF v_source = 'local.pokeratlas-runtime' THEN
+        v_priority := 140;
+      END IF;
+      v_severity := 'critical';
+      IF v_resolved THEN
+        v_severity := 'info';
+      END IF;
+      c := smarter_private.reliability_classify(v_source, 'LocalScraperRuntimeFailure', v_severity, v_resolved);
       IF c.incident_class IS DISTINCT FROM 'product_health'
          OR c.default_severity IS DISTINCT FROM 'critical'
          OR c.is_incident IS NOT TRUE
@@ -109,7 +120,7 @@ BEGIN
          OR c.hold_down_seconds IS NOT NULL
          OR c.runbook_ref IS DISTINCT FROM 'Smarter-Poker-World-Hub/docs/runbooks/pnm-local-collectors.md'
          OR c.triage_hint IS NULL OR length(c.triage_hint) > 200
-         OR c.priority IS DISTINCT FROM CASE WHEN v_source = 'local.pokeratlas-runtime' THEN 140 ELSE 150 END THEN
+         OR c.priority IS DISTINCT FROM v_priority THEN
         RAISE EXCEPTION 'LOCAL_COLLECTOR_CLASS_PROOF: % (resolved %) classifies as % at priority % with runbook %',
           v_source, v_resolved, c.incident_class, c.priority, c.runbook_ref;
       END IF;
