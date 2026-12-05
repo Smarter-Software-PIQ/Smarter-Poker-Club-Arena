@@ -3,11 +3,12 @@
 -- THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN, lead-15, 2026-12-05).
 -- Two read functions, no table, no column, no trigger, nothing on the hand-write path:
 --
--- 1. fn_opponent_hud_hands_page also returns hand_history.public_memory_domain, so the boot catch-up rebuilds the
+-- 1. fn_opponent_hud_hands_page_v2 (NEW; expand-and-contract: fn_opponent_hud_hands_page is left exactly as it is, so
+--    the serving engine N-1 and the player HUD's catch-up keep reading the function they read today) is the same page
+--    plus hand_history.public_memory_domain, so the boot catch-up rebuilds the
 --    record's per-context sections (table | lightning) from the SAME fields the live update reads: hand_history is the
 --    single source; the profile row is only a cache of it (bar SJ3b: a crash between checkpoints rebuilds bit for
---    bit). The return type gains one column, so the function is dropped and created in one transaction; the engine
---    reads columns by name and ignores the extra one before its own code is deployed.
+--    bit). The engine of this change reads v2; the old function is retired by a later contract step, not here.
 --    It also returns showdown_reveal (bar SJ16): the holdings the hand REVEALED at showdown, ONLY for the showdown
 --    entries with mucked = false, taken from the hand's stored reveal; a mucked entry, a fold-win or an uncalled bet
 --    reveals nothing, and the dealt roster's cards are never read. The live update reads the same reveal from the
@@ -23,8 +24,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
-DROP FUNCTION IF EXISTS public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer);
-CREATE FUNCTION public.fn_opponent_hud_hands_page(p_after_at timestamp with time zone, p_after_id uuid, p_until timestamp with time zone, p_limit integer)
+CREATE FUNCTION public.fn_opponent_hud_hands_page_v2(p_after_at timestamp with time zone, p_after_id uuid, p_until timestamp with time zone, p_limit integer)
  RETURNS TABLE(id uuid, created_at timestamp with time zone, ended_at timestamp with time zone, game_variant text, tournament_id uuid, big_blind numeric, button_seat smallint, bomb_pot jsonb, community_cards text[], community_cards2 text[], rit_boards jsonb, showdown jsonb, winners jsonb, players jsonb, actions jsonb, public_memory_domain jsonb, showdown_reveal jsonb)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -60,14 +60,14 @@ BEGIN
   ORDER BY h.created_at, h.id
   LIMIT p_limit;
 END $function$;
-REVOKE ALL ON FUNCTION public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_opponent_hud_hands_page(timestamp with time zone, uuid, timestamp with time zone, integer) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_opponent_hud_hands_page_v2(timestamp with time zone, uuid, timestamp with time zone, integer) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_opponent_hud_hands_page_v2(timestamp with time zone, uuid, timestamp with time zone, integer) TO service_role;
 
--- @probe-for: public.fn_opponent_hud_hands_page
+-- @probe-for: public.fn_opponent_hud_hands_page_v2
 -- Runs the new body once (the last five minutes' hands, at most 5, by the created_at index), always undone.
 DO $probe$
 BEGIN
-  PERFORM count(*) FROM public.fn_opponent_hud_hands_page(now() - interval '5 minutes', '00000000-0000-0000-0000-000000000000'::uuid, now(), 5);
+  PERFORM count(*) FROM public.fn_opponent_hud_hands_page_v2(now() - interval '5 minutes', '00000000-0000-0000-0000-000000000000'::uuid, now(), 5);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

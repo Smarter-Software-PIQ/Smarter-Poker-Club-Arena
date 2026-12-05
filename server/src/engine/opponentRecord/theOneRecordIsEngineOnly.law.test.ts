@@ -116,7 +116,7 @@ describe('LAW: the one opponent record is reachable by the engine only (SJ18)', 
     ).not.toEqual([]);
     expect(
       clientReachOffences(
-        sql.replace(/REVOKE ALL ON FUNCTION public\.fn_opponent_hud_hands_page[^;]*;/, '')
+        sql.replace(/REVOKE ALL ON FUNCTION public\.fn_opponent_hud_hands_page_v2[^;]*;/, '')
       )
     ).not.toEqual([]);
     expect(

@@ -2253,7 +2253,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
       const { data, error, status } = await (
         await client()
       )
-        .rpc('fn_opponent_hud_hands_page', {
+        .rpc('fn_opponent_hud_hands_page_v2', {
           p_after_at: afterAt,
           p_after_id: afterId,
           p_until: untilIso ?? new Date().toISOString(),

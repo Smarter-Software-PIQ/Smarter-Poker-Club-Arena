@@ -1068,7 +1068,7 @@ describe('OpponentHudStore: the production hands-page dependency lets the adapti
       rpc(name: string, args: Record<string, unknown>) {
         return {
           async abortSignal(): Promise<DbAnswer> {
-            if (name !== 'fn_opponent_hud_hands_page' || !gate.open)
+            if (name !== 'fn_opponent_hud_hands_page_v2' || !gate.open)
               return { data: [], error: null, status: 200 };
             pageCalls.push(args);
             return handsPage(args, pageCalls.length);
@@ -1213,7 +1213,7 @@ describe('OpponentHudStore: the switch-on catch-up reads its pages through the b
       rpc(name: string, args: Record<string, unknown>) {
         return {
           async abortSignal(): Promise<DbAnswer> {
-            if (name !== 'fn_opponent_hud_hands_page')
+            if (name !== 'fn_opponent_hud_hands_page_v2')
               return { data: [], error: null, status: 200 };
             pageCalls.push(args);
             return handsPage(args, pageCalls.length);
