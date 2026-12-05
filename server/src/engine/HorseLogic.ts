@@ -1094,8 +1094,15 @@ import {
   estimateRiverRangeComposition,
   saveFastRandom,
   restoreFastRandom,
+  openEstimateFrame,
+  closeEstimateFrame,
+  estimateFrameIsOpen,
+  estimateSeededCallCount,
+  estimateStreamFor,
+  ESTIMATE_SITE,
   setOmahaBandFallbackInBandUnit,
 } from './HorseEval.js';
+import { estimateNodeSeed, estimatesSeededInScope } from './HorseEstimateNodeSeed.js';
 import { anteOrbitCostBB } from './AnteMath.js';
 import {
   ALL_IN_EQUITY_ITERATIONS_HEADS_UP,
@@ -4319,6 +4326,14 @@ export interface HorseDecideOpts {
    * (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).
    */
   omahaBarrelPlanRollIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-14 lane MCSEED 2026-12-04 (default off, read `=== true`): every postflop Monte Carlo / range-sampling
+   * estimate (class B) of the decision draws from a stream seeded by the node (own cards, boards, public state) and the
+   * call's own inputs; the shared stream is put back, so the class-A dice are untouched and the same node always gets
+   * the same estimate (HorseEval ESTIMATE_SITE, HorseEstimateNodeSeed.ts). NLH and PLO4/5/6 high, cash and
+   * tournaments; no strategy change.
+   */
+  horseEstimatesAreSeededPerNode?: boolean;
   /**
    * OPPONENT RECORD LONG WINDOW (PLO-OWNER lead-12 lane INFRA 2026-12-01; HorseOwnRecordLongWindow.ts), default OFF
    * (read === true): this decision reads the per-opponent bet record (HorseOmahaBetRead) WITH its long layer (older
@@ -19510,6 +19525,41 @@ export class HorseLogic {
     planReadCapture?: HorsePlanReadCapture,
     deepDiveCapture?: HorseDeepDiveCapture
   ): HorseDecision {
+    // SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; HorseEval ESTIMATE_SITE). A postflop node in scope
+    // is decided inside ONE estimate frame: every Monte Carlo estimate of the decision draws from a stream seeded by
+    // the node and the call's inputs, and the shared stream is put back after each, so the same node gets the same
+    // estimate on every run while the class-A dice keep the live stream. Nested decides reuse the open frame. Off
+    // (every production decision today): not entered.
+    if (
+      opts.horseEstimatesAreSeededPerNode === true &&
+      !estimateFrameIsOpen() &&
+      estimatesSeededInScope(gameState)
+    ) {
+      const previous = openEstimateFrame(estimateNodeSeed(player, gameState));
+      const seededBefore = estimateSeededCallCount();
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPT (telemetry only): the decision rested on at least one node-seeded estimate. The
+        // option-off answer priced the same estimates on a sample drawn from the shared stream, so the receipt names
+        // the action decided on the seeded sample (before: none).
+        if (estimateSeededCallCount() !== seededBefore && telemetryOn(opts)) {
+          noteFire('horse_estimates_seeded_decided');
+          noteDecisionRuleReceipt('horse_estimates_seeded_decided', null, decided);
+        }
+        return decided;
+      } finally {
+        closeEstimateFrame(previous);
+      }
+    }
     // vpipFloorLimpFoldsToARaise (default OFF; owner 2026-11-17: the floor limps for a big blind and folds to a
     // raise, nothing else). The option's frame around the whole decision: the floor's own limp leaves with the
     // private mark the engine remembers it by, and a remembered floor limp facing a raise leaves as a fold whatever
@@ -29300,7 +29350,15 @@ export class HorseLogic {
             pot,
             toCall,
             rawBetFraction: rawPotBefore32 > 0 ? bettorWager32 / rawPotBefore32 : undefined,
-            rand: fastRandom,
+            // horseEstimatesAreSeededPerNode: inside a node frame a local stream seeded by (node, site, inputs);
+            // otherwise (every production decision today) the shared stream as before.
+            rand:
+              estimateStreamFor(ESTIMATE_SITE.GTO32, [
+                street,
+                family32,
+                gs.communityCards,
+                player.cards,
+              ]) ?? fastRandom,
             realization: realization32,
             rakeMarg,
             callDeductionFraction,
