@@ -62,6 +62,8 @@ const COVERED = [
   'holdemOwnRecordReadsLongWindow',
   // 2026-12-03 lead-14 NLH2SIDE: the two-sided Hold'em facing-wager price and its guard law
   'holdemFacingWagerIsPricedBothWays',
+  // 2026-12-04 lead-14 MTTBET (P24)
+  'holdemTournamentFirstBetIsPricedOnPeople',
 ];
 
 /** Where a bare test file name is looked up. */
