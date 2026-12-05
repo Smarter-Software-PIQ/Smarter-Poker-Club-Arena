@@ -62,6 +62,7 @@ const COVERED = [
   'holdemOwnRecordReadsLongWindow',
   // 2026-12-04 lead-14 lane MCSEED
   'horseEstimatesAreSeededPerNode',
+  'omahaThinValueBetIsPricedOnContinuingRange',
   // 2026-12-04 lead-14 MTTBET (P24)
   'holdemTournamentFirstBetIsPricedOnPeople',
 ];
