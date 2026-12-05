@@ -155,6 +155,9 @@ CREATE FUNCTION public.fn_ca_declare_ledger(text, text, uuid, uuid, text, text) 
   LANGUAGE sql AS $$ SELECT $$;
 CREATE FUNCTION public.fn_poker_diamond_settle_cash_hand(uuid, bigint, jsonb, numeric, numeric, text, numeric)
   RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"diamond":true}'::jsonb $$;
+CREATE TABLE public.guard_declarations (proname text, ref text);
+CREATE FUNCTION public.fn_ca_declare_guard_redefinition(p_proname text, p_ref text) RETURNS text
+  LANGUAGE sql AS $$ INSERT INTO public.guard_declarations VALUES (p_proname, p_ref) RETURNING md5(p_ref) $$;
 CREATE FUNCTION public.fn_ca_raise_drift_incident(text, text, text, text, numeric, integer, numeric, text, text,
   uuid, uuid, uuid, uuid, uuid, uuid, text, uuid, uuid, text, boolean, jsonb) RETURNS void
   LANGUAGE sql AS $$ INSERT INTO public.drift_incidents (args) VALUES (jsonb_build_array($1, $2, $3, $4, $5, $7, $19, $21)) $$;
@@ -345,6 +348,9 @@ try:
     case('APPLY one forward write remains (final) beside the failure write', sorted(transitions) == ['failed', 'final'],
          transitions=transitions)
     case('APPLY nothing reads horse identity', 'is_horse' not in body)
+    declared = new.val("SELECT string_agg(proname, ',') FROM public.guard_declarations;")
+    case('APPLY the watched guard redefinition is declared in the same transaction',
+         declared == 'fn_ca_settlement_transition_guard', declared=declared)
 
     settled = 0
     lsn0 = {c.port: c.val("SELECT pg_current_wal_lsn();") for c in (old, new)}

@@ -114,6 +114,13 @@ END $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_settlement_transition_guard() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_settlement_transition_guard() TO service_role;
 
+-- A declared guard change is recorded, not raised (20260910143032).
+DO $declare$
+BEGIN
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_ca_settlement_transition_guard',
+    'migration 20261205191108_a_hand_settlement_is_written_once_not_seven_times');
+END $declare$;
+
 DO $subs$
 DECLARE
   c_sig CONSTANT text :=
