@@ -361,7 +361,7 @@
       "anchor": "cbetSize",
       "text": "fastRandom() < (oppCount === 1 ? 0.6 : 0.35) *",
       "cls": "unattributed",
-      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic c-bet roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1)"
+      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic c-bet roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1) | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this roll on the NLH cash heads-up flop (no draw when on)"
     },
     {
       "file": "HorseLogic.ts",
@@ -374,10 +374,10 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "tightCheckedTo",
+      "anchor": "pureOnPeople",
       "text": "fastRandom() < params.bluffFreq *",
       "cls": "unattributed",
-      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): heads-up pure-bluff roll: reached 1.6/2.3 a day with people, almost never passes (0.0 bets a day with people); realised n 1/38 THIN; a bluff roll, open for the bluff lanes"
+      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): heads-up pure-bluff roll: reached 1.6/2.3 a day with people, almost never passes (0.0 bets a day with people); realised n 1/38 THIN; a bluff roll, open for the bluff lanes | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this heads-up NLH cash pure-bluff roll on people's measured fold (no draw when on)"
     },
     {
       "file": "HorseLogic.ts",

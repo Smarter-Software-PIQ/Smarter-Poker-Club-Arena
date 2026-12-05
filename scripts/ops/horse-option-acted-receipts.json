@@ -2737,6 +2737,20 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemBluffRollIsPricedOnPeople": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "holdem_bluff_roll_people_bet",
+        "holdem_bluff_roll_people_cbet_bet",
+        "holdem_bluff_roll_people_cbet_check",
+        "holdem_bluff_roll_people_check",
+        "holdem_bluff_roll_people_purebluff_bet",
+        "holdem_bluff_roll_people_purebluff_check"
+      ],
+      "prefixes": ["holdem_bluff_roll_people_"],
+      "unlessOn": []
+    },
     "holdemTurnBluffIsPricedOnPeople": {
       "releaseDefault": "off",
       "source": "ledger",

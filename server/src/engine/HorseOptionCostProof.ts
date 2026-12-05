@@ -146,6 +146,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemRiverFacingBetMarginIsPeopleMeanError:
     'engine/aHoldemRiverFacingBetMarginIsPeopleMeanError.law.test.ts',
   holdemTurnBluffIsPricedOnPeople: 'engine/aHoldemTurnBluffIsPricedOnPeople.law.test.ts',
+  // 2026-12-03 lead-14 VALUE-RANDVAL: a few people-table lookups per decision where a bluff roll was reached
+  holdemBluffRollIsPricedOnPeople: 'engine/aHoldemBluffRollIsPricedOnPeopleIsFast.law.test.ts',
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced:
     'engine/aHoldemTurnFacingBetAfterCheckedFlopIsPeoplePriced.law.test.ts',
   holdemTournamentRiverBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',

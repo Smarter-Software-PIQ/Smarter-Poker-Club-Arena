@@ -179,6 +179,11 @@ import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
 import { omahaTripsBoardBoatRule } from './HorseOmahaTripsBoardBoat.js';
+import {
+  type HoldemBluffRollOnPeopleSite,
+  holdemBluffRollOnPeopleInScope,
+  holdemBluffRollOnPeopleVerdict,
+} from './HorseHoldemBluffRollOnPeople.js';
 import { omahaFlopRaisePricedRule } from './HorseOmahaFlopRaisePriced.js';
 import {
   omahaRiverBetFoldRecordCurve,
@@ -6822,6 +6827,13 @@ export interface HorseDecideOpts {
    * remove more of his calling part than of his folding part (blockers) or the Horse's line range outscores his
    * (range advantage) (HorseHoldemOpeningIsPriced). Off: byte-identical. */
   holdemOpeningBluffIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-14 worker VALUE-RANDVAL 2026-12-03 (default off, read `=== true`; v2 of holdemBluffRollIsPriced):
+   * NLH cash, one board, heads-up, nothing to call. At the generic c-bet roll on the flop and the heads-up pure-bluff
+   * roll on every street: no roll. Bet the size whose lower-bound gain over the check on PEOPLE's measured fold (his
+   * record scaling it) clears the fold's error, else check (HorseHoldemBluffRollOnPeople.ts).
+   */
+  holdemBluffRollIsPricedOnPeople?: boolean;
   /** plo-lead7 2026-11-26 (default off, read `=== true`): NLH cash, turn/river, the FIRST bet of the street against
    * two or more opponents. A check becomes a bluff only when it prices above the check against the field's joint
    * fold (the minimum defence shared across the field; each opponent's own record moves it by the geometric mean)
@@ -33009,6 +33021,90 @@ export class HorseLogic {
           /* reads are best-effort */
         }
       }
+      // holdemBluffRollIsPricedOnPeople (PLO-OWNER lead-14 VALUE-RANDVAL 2026-12-03, default off;
+      // HorseHoldemBluffRollOnPeople.ts): NLH cash, one board, heads-up, nothing to call. At the flop c-bet roll and the
+      // heads-up pure-bluff roll below: no roll. The size whose lower-bound gain over the check on people's measured fold
+      // (his record scaling it) clears the fold's error is bet; otherwise the site checks. No draw at the site.
+      const bluffRollOnPeople = (
+        site: HoldemBluffRollOnPeopleSite,
+        reached: boolean
+      ): HorseDecision | 'check' | null => {
+        if (!reached || opts.holdemBluffRollIsPricedOnPeople !== true) return null;
+        if (street !== 'flop' && street !== 'turn' && street !== 'river') return null;
+        if (!holdemBluffRollOnPeopleInScope(player, gs, vi, opponents.length, isTournamentMode(gs)))
+          return null;
+        const opp = opponents[0];
+        const counters =
+          opts.mind !== false
+            ? HorseMind.getExploitCounters(
+                opp.user_id,
+                readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+              )
+            : undefined;
+        const betOpps = counters?.foldToBetOpp ?? 0;
+        const riverOpps = counters?.riverCallOpp ?? 0;
+        const lifetime =
+          opts.mind === false || street === 'flop'
+            ? null
+            : street === 'turn'
+              ? HorseMind.holdemTurnFirstWagerFoldRecordOf(opp.user_id)
+              : HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id);
+        const heroStack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+        const verdict = holdemBluffRollOnPeopleVerdict(
+          street,
+          gs.actionHistory,
+          player.seat,
+          equity,
+          {
+            recent:
+              betOpps > 0 ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps } : null,
+            lifetime,
+            riverRecent:
+              riverOpps > 0
+                ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
+                : null,
+          },
+          pot > 0 ? heroStack / pot : 0
+        );
+        if (verdict.ratio === null) {
+          if (tele15) {
+            if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_check');
+            else noteFire('holdem_bluff_roll_people_purebluff_check');
+            noteFire('holdem_bluff_roll_people_check');
+            noteDecisionRuleReceipt('holdem_bluff_roll_people_check', null, { action: 'check' });
+          }
+          return 'check';
+        }
+        planBarrel(equity);
+        const bet = this.betSize(
+          planHandKey,
+          pot,
+          verdict.ratio / (params.sizingMultiplier > 0 ? params.sizingMultiplier : 1),
+          player,
+          gs,
+          vi,
+          params,
+          false
+        );
+        if (tele15) {
+          if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_bet');
+          else noteFire('holdem_bluff_roll_people_purebluff_bet');
+          noteFire('holdem_bluff_roll_people_bet');
+          noteDecisionRuleReceipt('holdem_bluff_roll_people_bet', null, bet);
+        }
+        return bet;
+      };
+      const cbetOnPeople = bluffRollOnPeople(
+        'cbet',
+        (initiative === 'hero' || prevChecked) &&
+          oppCount <= 2 &&
+          wetness <= 0.45 &&
+          !scare.any &&
+          equity >= 0.18 &&
+          equity < 0.52 &&
+          street === 'flop'
+      );
+      if (cbetOnPeople && cbetOnPeople !== 'check') return cbetOnPeople;
       const cbetSize = boardFavorsAggressor ? 0.28 + fastRandom() * 0.06 : 0.3 + fastRandom() * 0.1;
       if (
         (initiative === 'hero' || prevChecked) &&
@@ -33018,6 +33114,7 @@ export class HorseLogic {
         equity >= 0.18 &&
         equity < 0.52 &&
         !isRiver &&
+        cbetOnPeople === null &&
         fastRandom() <
           (oppCount === 1 ? 0.6 : 0.35) *
             (prevChecked ? 1.15 : 1.0) *
@@ -33089,6 +33186,9 @@ export class HorseLogic {
       // unblocker distinction — both sides hit the ceiling). The product is
       // still bounded: bluffFreq <= ~0.3 x 1.3 x 1.725 x 0.55 < 0.86.
       const tightCheckedTo = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
+      const pureOnPeople = bluffRollOnPeople('purebluff', equity < 0.3 && oppCount === 1);
+      if (pureOnPeople === 'check') return { action: 'check', thinkTime: 0 };
+      if (pureOnPeople) return pureOnPeople;
       if (
         equity < 0.3 &&
         oppCount === 1 &&
