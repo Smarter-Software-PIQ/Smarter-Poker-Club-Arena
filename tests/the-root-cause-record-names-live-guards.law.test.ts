@@ -22,6 +22,8 @@ const text = readFileSync(join(ROOT, DOC), 'utf8');
 
 /** The fixes of 2026-11-26 to 2026-12-01 the owner order covers: each keeps its own section. */
 const COVERED = [
+  // 2026-12-03 lead-14 NLHFLOP (P26)
+  'holdemFlopFirstBetIsPriced',
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaPeoplePriorCountsHiddenBets',
   'omahaTurnFacingBetPriorIsLineSplit',

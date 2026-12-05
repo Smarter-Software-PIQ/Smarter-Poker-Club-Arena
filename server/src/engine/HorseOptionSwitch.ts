@@ -364,6 +364,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-26 plo-lead7: the first bet of the turn or river against two or more opponents priced (ship dark)
   'holdemMultiwayOpeningBluffIsPriced',
   'holdemMultiwayOpeningValueBetIsPriced',
+  // 2026-12-03 PLO-OWNER lead-14 NLHFLOP: the NLH cash heads-up flop first bet priced in place of five coin flips
+  // (bluff table, thin value, c-bet, semi-bluff, pure bluff) (ship dark)
+  'holdemFlopFirstBetIsPriced',
   // 2026-11-27 PLO-OWNER + Hold'em owner lead-8: the NLH cash heads-up river bluff priced on people's river fold by
   // size and his own river record by size; blockers or the range advantage required (ship dark)
   'holdemRiverBluffIsPricedOnPeople',
@@ -1271,6 +1274,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'NLH cash (table and Lightning), two or more opponents, turn/river, the first bet of the street',
     'a check becomes a value bet when the chips the callers add are won on balance (share of the joint calling range beaten) and it prices above the check',
+  ],
+  holdemFlopFirstBetIsPriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), heads-up, flop, not facing a wager, where a flop coin flip was reached',
+    "no roll: the size whose gain over the check (his fold: record, people, equilibrium; the Horse's own equity) clears its uncertainty is bet, else check",
   ],
   holdemRiverBluffIsPricedOnPeople: [
     HOLDEM,
