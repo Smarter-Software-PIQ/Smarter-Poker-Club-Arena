@@ -63,6 +63,7 @@ const COVERED = [
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
   'omahaThinValueBetIsPricedOnContinuingRange',
+  'omahaValueRollIsPriced',
   // 2026-12-04 lead-14 MTTBET (P24)
   'holdemTournamentFirstBetIsPricedOnPeople',
 ];
