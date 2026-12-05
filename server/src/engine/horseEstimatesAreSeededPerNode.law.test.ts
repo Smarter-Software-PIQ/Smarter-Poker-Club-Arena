@@ -95,14 +95,15 @@ describe('LAW: the same node gets the same estimate (horseEstimatesAreSeededPerN
     expect(pure, 'decisions with no class-A draw').toBeGreaterThanOrEqual(50);
   }, 600_000);
 
+  const OFF_PAGE_NODES = 120;
   it('not vacuous: the equity entry is seeded on most nodes; OFF, the same estimates move with the seed', () => {
     const withSim = nodes.filter((n) =>
       onOf(n.k)[0]!.trace.some((e) => e.site === ESTIMATE_SITE.SIM)
     );
     expect(withSim.length).toBeGreaterThanOrEqual(Math.floor(nodes.length * 0.5));
     let movedOff = 0;
-    for (const n of withSim.slice(0, 120)) {
-      // window-ok: a page of fixture nodes (an array), not a source pin
+    // a page of fixture nodes (an array of decisions, not a source window): enough to show OFF estimates move
+    for (const n of withSim.slice(0, OFF_PAGE_NODES)) {
       const a = seededEstimateDecide(n, live, 1);
       const b = seededEstimateDecide(n, live, 7);
       for (const e of [...a.trace, ...b.trace]) expect(e.seeded).toBe(false);
