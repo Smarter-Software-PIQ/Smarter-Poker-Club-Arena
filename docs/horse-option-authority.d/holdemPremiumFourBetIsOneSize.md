@@ -1,8 +1,10 @@
 # holdemPremiumFourBetIsOneSize: Authority For The Live Switch
 
-**State: OFF (ships dark; off-only under the owner preflop range hold until the lead lifts it by name).** **Evidence MET for NLH** against the bars written before the build (lane record `plo-lead7-01TLQer8/l15-find/BARS.md`, sha256 5b372e752ee308c0263da1d850b1bd7e9ef8a620dde6e2e574513995be2dcd5a), graded once. Caveat: on the 14 days of real person-present nodes the option only re-sized 4-bets (no 4-bet became a flat), so its no-harm realised bar had no removed 4-bet to read (n = 0).
+**State: OFF (ships dark; off-only under the owner preflop range hold until the lead lifts it by name).** **Evidence NOT MET for NLH** (no replay on real audited decisions yet, as the switch gate requires; the lane's own grade against the bars written before the build passed every bar (lane record `plo-lead7-01TLQer8/l15-find/BARS.md`, sha256 5b372e752ee308c0263da1d850b1bd7e9ef8a620dde6e2e574513995be2dcd5a, graded once). Caveat: on the 14 days of real person-present nodes the option only re-sized 4-bets (no 4-bet became a flat), so its no-harm realised bar had no removed 4-bet to read (n = 0).
 
 Built 2026-12-05 by PLO-OWNER lead-15 worker FIND15 (session 01Gw7aDs); lane record `plo-lead7-01TLQer8/l15-find/BUILD.md`.
+
+- Replay: NOT RUN (the lane grade replayed 14 days of real person-present NLH nodes with its own harness; server/scripts/audited-decision-replay.ts --row has not been run; the option is held off-only)
 
 ## What It Does
 
