@@ -28,6 +28,7 @@
 -- back to the version this replaces (its number is in the publish result).
 --
 -- @live-proof: EXISTS(SELECT 1 FROM public.ca_engine_runtime_settings_versions WHERE actor = 'migration 20261204051201' AND (settings ->> 'playerHud.rollout')::numeric = 1)
+-- @rehearsal-schema-only-exempt: reads the live beta list (exactly KingFish) and the live active engine settings version; a schema-only restore holds neither row, so the owner-only guard refuses there by design and still refuses in production unless KingFish is the only beta member.
 
 BEGIN;
 
