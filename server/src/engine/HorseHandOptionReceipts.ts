@@ -59,6 +59,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_turn_people_bluff_bet: 'holdemTurnBluffIsPricedOnPeople',
   holdem_bluff_roll_people_bet: 'holdemBluffRollIsPricedOnPeople',
   holdem_bluff_roll_people_check: 'holdemBluffRollIsPricedOnPeople',
+  holdem_tourney_first_bet_priced_bet: 'holdemTournamentFirstBetIsPricedOnPeople',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
   // PLO-OWNER lead-13 worker RECEIPTS 2026-12-03: the seven lane options that shipped ON-capable without a per-hand
   // receipt (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md P17). The four whose option-off answer is a random draw (the
@@ -98,6 +99,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemRiverBluffIsPricedOnPeople',
   'holdemTurnBluffIsPricedOnPeople',
   'holdemBluffRollIsPricedOnPeople',
+  'holdemTournamentFirstBetIsPricedOnPeople',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
   'omahaReraisedFlopFoldIsPriced',
   'omahaTurnBetPriorIsPotTypeSplit',

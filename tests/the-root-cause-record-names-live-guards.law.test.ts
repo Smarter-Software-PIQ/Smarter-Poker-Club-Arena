@@ -62,6 +62,8 @@ const COVERED = [
   'holdemOwnRecordReadsLongWindow',
   // 2026-12-03 lead-14 VALUE-RANDVAL (P23)
   'holdemBluffRollIsPricedOnPeople',
+  // 2026-12-04 lead-14 MTTBET (P24)
+  'holdemTournamentFirstBetIsPricedOnPeople',
 ];
 
 /** Where a bare test file name is looked up. */
