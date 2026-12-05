@@ -1937,6 +1937,20 @@ export function warmOpponentHudSeats(
  *  (HUD_NLH_RIVER_CONSUMERS, HUD_NLH_TURN_CONSUMERS); `{}` otherwise (then the snapshot is byte-identical). Never
  *  throws. */
 /**
+ * THE ONE OPPONENT RECORD's early load: a player who enters a Lightning pool (his room is authorized) has his rows of
+ * every family loaded then, before his first Lightning hand is formed, so no decision against him is cold. Only while
+ * opponentRecordIsOnePerPlayer is not off; never throws; never awaited by a caller.
+ */
+export function warmOpponentRecordPlayers(userIds: readonly string[], event: HudEvent): void {
+  try {
+    if (!shared || !shared.recordOn()) return;
+    for (const fam of HUD_FAMILIES) shared.warm(userIds, fam, event);
+  } catch {
+    /* never into an entry path */
+  }
+}
+
+/**
  * THE ONE OPPONENT RECORD's snapshot field: `{ opponentRecord }` for every PLO4/PLO5/NLH decision, cash and
  * tournament, table and Lightning, while opponentRecordIsOnePerPlayer is not off; `{}` otherwise (the snapshot is then
  * byte-identical). Main thread, no database call, never throws.
