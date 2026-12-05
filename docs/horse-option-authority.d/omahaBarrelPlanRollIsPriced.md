@@ -22,7 +22,7 @@ No identity input, no unshown card, no size rule, no clamp. PLO6, tournaments an
 
 ## Size Grade (2026-12-03)
 
-The option replaces a rolled bet size as well as a rolled bet/check: where both arms bet, the V38 engine sizes the bet instead of `sizeBase + 0.15 + U(0, 0.1)` pot. The grades above recorded the action kind only and could not see it (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md, P21). Graded with amounts on the G4 nodes (PLO5 heads-up turn, a person, seeds 1, 7, 42, plan injected; bars `plo-lead7-01TLQer8/l13-val/BARREL-SIZE-BARS.md`, written first):
+The option replaces a rolled bet size as well as a rolled bet/check: where both arms bet, the V38 engine sizes the bet instead of `sizeBase + 0.15 + U(0, 0.1)` pot. The grades above recorded the action kind only and could not see it (docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md, P27). Graded with amounts on the G4 nodes (PLO5 heads-up turn, a person, seeds 1, 7, 42, plan injected; bars `plo-lead7-01TLQer8/l13-val/BARREL-SIZE-BARS.md`, written first):
 
 - v1 (this option as built): 102 of 2,797 both-bet node-seeds change size (3.6%, 46 nodes); bands of the changed sizes, rolled <0.4 30 / 0.4-0.7 45 / 0.7-1.1 27 against V38 45 / 0 / 57. Z0 met; Z1 fold equity +1.67 +/- 0.61 bb PASS; Z2 realised -1.13 +/- 2.44 bb PASS; Z3 FAIL (+14.7 points into the <0.4 band, limit 5); Z4 PASS.
 - v2 (the size priced on people's answers by size, the Horse's equity and the raise cost; lane `plo-lead7-01TLQer8/l14-barrel2`, bars `BARS-BARREL2.md` written first): 111 size changes, v2 bands <0.4 85 / 0.7-1.1 26 against rolled 40 / 40 / 31. Z1 FAIL -1.83 +/- 0.57 bb; Z2 PASS -0.00 +/- 2.40 bb; Z3 FAIL (+40.5 points); Z4 PASS; against v1 a bet and a check flipped at 10 node-seeds (bars K1, K2 FAIL). Not shipped.
