@@ -1,4 +1,15 @@
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
+import {
+  ALL_STATUS_FILTERS,
+  CASH_TYPES,
+  GAME_STATUS_MENU_LABEL,
+  GAME_TYPE_TABS,
+  TOURNAMENT_TYPES,
+  allStatusesLabel as allStatusesLabelFor,
+  tabsInSection,
+  type AllStatusFilter,
+  type GameType,
+} from '../components/lobby/gameTypeTabs';
 import { copyText } from '../lib/share';
 import { useClubSenderInviteCode } from '../hooks/useSenderInviteCode';
 import { useEntryFreeze, withFreezeTime } from '../hooks/useEntryFreeze';
@@ -167,6 +178,8 @@ import { waitlistService } from '../services/WaitlistService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
+import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersLobbyFilter';
+import type { NoteFilterValue } from '../hooks/useNoteFilter';
 import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
 import './ClubHomeMobilePremium.css';
@@ -456,24 +469,8 @@ interface TournamentData {
  * and ordering moved to an explicit sort control instead of being implied by
  * whichever tab happened to be selected.
  */
-type GameType =
-  | 'ALL'
-  | 'HOLDEM'
-  | 'OMAHA'
-  | 'LIMIT'
-  | 'MIXED'
-  | 'MTT'
-  | 'SNG'
-  | 'SPIN'
-  | 'SATELLITE';
 type SortKey = 'recommended' | 'stakes_high' | 'stakes_low' | 'players' | 'starting_soon';
 type TournVariant = 'ALL' | 'MTT' | 'Spin-It' | 'SN';
-type AllStatusFilter = 'ALL' | 'RUNNING' | 'OPEN_REGISTRATION' | 'LATE_REG' | 'STARTING_SOON';
-
-const ALL_STATUS_FILTERS: ReadonlyArray<{ key: AllStatusFilter; label: string }> = [
-  { key: 'ALL', label: 'All' },
-  { key: 'RUNNING', label: 'Running' },
-];
 /* The CashSubFilter / TournamentSubFilter types went with the state they
    described (see the note further down). Status is one mechanism now:
    GameFilterValue.statuses, defined per game type in advancedFilterSpec. */
@@ -498,9 +495,6 @@ const ALL_TAB_MTT_CAP = 10;
  * One array, both consumers. Adding a status here can no longer half-land.
  */
 const LOBBY_TOURNAMENT_STATUSES = ['REGISTERING', 'RUNNING', 'LATE_REG', 'STARTING_SOON', 'BAGGED'];
-
-const CASH_TYPES: GameType[] = ['HOLDEM', 'OMAHA', 'LIMIT', 'MIXED'];
-const TOURNAMENT_TYPES: GameType[] = ['MTT', 'SNG', 'SPIN', 'SATELLITE'];
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -619,29 +613,9 @@ export function mergeFastRows<T extends { id?: string | number }>(
   return merged;
 }
 
-/**
- * Dan 2026-08-20: "remove Mixed games from the action bar."
- * Dan 2026-08-25: "WE DON'T HAVE MIXED CASH GAMES."
- *
- * MIXED stays in the GameType union as cashKind's LAST RESORT - the bucket a
- * variant nobody has classified falls into - and it has no tab, so a table
- * that reaches it is reachable only from ALL. That makes it a diagnostic, not
- * a category: every variant this platform actually deals (nlh, plo4/5/6/8,
- * short_deck, pineapple) is classified above it, and anything landing here is
- * a variant someone shipped without telling the lobby about it.
- */
-const GAME_TYPE_TABS: { key: GameType; label: string }[] = [
-  /* STREAMLINED CHROME (approved owner design, December 2, 2026):
-     Title-case category tabs across Cash Games and Tournaments. */
-  { key: 'ALL', label: 'All Games' },
-  { key: 'MTT', label: 'MTTs' },
-  { key: 'HOLDEM', label: 'NLH' },
-  { key: 'OMAHA', label: 'PLO' },
-  { key: 'LIMIT', label: 'Limit' },
-  { key: 'SPIN', label: 'Spins' },
-  { key: 'SNG', label: 'Sit & Go' },
-  { key: 'SATELLITE', label: 'Satellites' },
-];
+// GameType, GAME_TYPE_TABS, CASH_TYPES and TOURNAMENT_TYPES live in
+// src/components/lobby/gameTypeTabs.ts, the one place a tab label is written
+// (incident 838c2142): the production browser specs read the same list.
 
 /**
  * THE CREATE BUTTON BELONGS TO THE TAB YOU ARE LOOKING AT (Dan 2026-09-02).
@@ -1125,6 +1099,18 @@ function ClubHomePageContent({
   // LOBBY V2: show only starred cash tables. Declared here (not with the rest
   // of the V2 state) because `narrowing` and `clearAllNarrowing` read it.
   const [favoritesOnly, setFavoritesOnly] = useState(false);
+  /* PLAYERS I HAVE NOTED (2026-12-03): narrow the board to games where an
+     opponent the viewer holds a private note on is seated. The hook owns the
+     choice, the one seats read and the matching; `boardReadSeq` moves each
+     time loadClubData lands a fresh table read, which is the only thing
+     besides the player's own choice that reads the seats again. The choice is
+     not saved: it is for this visit to this club. */
+  const [boardReadSeq, setBoardReadSeq] = useState(0);
+  const notedFilter = useNotedPlayersLobbyFilter(boardReadSeq);
+  const setNotedFilterValue = notedFilter.setValue;
+  useEffect(() => {
+    setNotedFilterValue('all');
+  }, [clubId, setNotedFilterValue]);
   // Status defaults are 'all' on BOTH axes now. They used to be 'live' and
   // 'running', which was invisible: picking a game type silently hid every
   // empty table and every tournament still taking registrations, so a club
@@ -3623,6 +3609,8 @@ function ClubHomePageContent({
           const kept = prev.filter((r) => incoming.has(String(r.id)));
           return mergeFastRows(kept, flattenedTables);
         });
+        // The board was read again: the noted-players filter, if on, follows.
+        setBoardReadSeq((seq) => seq + 1);
       }
       const tableCapped = (tableData?.length ?? 0) >= QUERY_LIMITS.LIST;
 
@@ -3889,14 +3877,17 @@ function ClubHomePageContent({
     const fSpec = FILTER_SPECS[gameType as Exclude<FilterGameType, 'ALL'>];
     const fVal = advFilters[gameType as FilterGameType];
     const allStatusFiltered = gameType === 'ALL' && allStatusFilter !== 'ALL';
-    const filtered = allStatusFiltered || Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
+    const filtered =
+      allStatusFiltered ||
+      notedFilter.active ||
+      Boolean(fSpec && fVal && isFilterActive(fSpec, fVal));
     return {
       fSpec,
       filtered,
       tabbed: gameType !== 'ALL',
       any: filtered || gameType !== 'ALL' || favoritesOnly,
     };
-  }, [gameType, advFilters, favoritesOnly, allStatusFilter]);
+  }, [gameType, advFilters, favoritesOnly, allStatusFilter, notedFilter.active]);
 
   /**
    * Clear EVERY narrowing at once.
@@ -3914,6 +3905,7 @@ function ClubHomePageContent({
        visit, which reads as the button not having worked. */
     selectFavoritesOnly(false);
     selectGameType(gameSection === 'tournaments' ? 'MTT' : 'ALL');
+    setNotedFilterValue('all');
     setShowEmptyTables(false);
     setAllStatusFilter('ALL');
     if (narrowing.fSpec) {
@@ -3930,6 +3922,7 @@ function ClubHomePageContent({
     gameType,
     resolvedClubId,
     selectFavoritesOnly,
+    setNotedFilterValue,
     selectGameType,
     gameSection,
   ]);
@@ -5018,6 +5011,7 @@ function ClubHomePageContent({
 
   const entryCacheRef = useRef<Map<string, { sig: string; entry: LobbyEntry }>>(new Map());
 
+  const narrowToNotedPlayers = notedFilter.narrow;
   const lobbyEntries = useMemo<LobbyEntry[]>(() => {
     /* One token for "the club naming inputs changed", so the signature stays a
        string compare rather than a deep one. Both parts are stable for the
@@ -5054,6 +5048,11 @@ function ClubHomePageContent({
       cash = cash.filter((e) => favoriteGameIds.has(e.id) || e.id === linkedGameId);
       tourns = tourns.filter((e) => favoriteGameIds.has(e.id) || e.id === linkedGameId);
     }
+    /* Players I Have Noted (2026-12-03): before the ALL tab's tournament cap,
+       like Favorites, so a noted player's event is not cut by it. A no-op
+       while the filter is off or its read has not answered. */
+    cash = narrowToNotedPlayers(cash);
+    tourns = narrowToNotedPlayers(tourns);
 
     /* ── WHAT "ALL" MEANS (Dan, 2026-08-25) ────────────────────────────────
        "WE DON'T HAVE MIXED CASH GAMES, AND THE CAP IS 10 FOR MTT ONLY.
@@ -5121,6 +5120,7 @@ function ClubHomePageContent({
     filteredTables,
     favoritesOnly,
     favoriteGameIds,
+    narrowToNotedPlayers,
     gameType,
     waitlistCounts,
     waitingFor,
@@ -5256,12 +5256,14 @@ function ClubHomePageContent({
     !isAutomaticArena
   );
 
+  const notedSeatColours = notedFilter.coloursFor;
   const lobbyCtx = useMemo<LobbyRowContext>(
     () => ({
       waitlistedIds: waitlistedTableIds,
       seatedIds: seatedTableIds,
       registeredIds: registeredTournamentIds,
       favoriteIds: favoriteGameIds,
+      notedSeatColours: notedSeatColours,
       inviteCode: clubInviteCode,
       onToggleFavorite: currentUserId ? handleToggleFavorite : undefined,
       /* The card's buttons run the SAME flows the game-lobby panel
@@ -5353,6 +5355,7 @@ function ClubHomePageContent({
       seatedTableIds,
       registeredTournamentIds,
       favoriteGameIds,
+      notedSeatColours,
       clubInviteCode,
       currentUserId,
       handleToggleFavorite,
@@ -5771,7 +5774,9 @@ function ClubHomePageContent({
     isOwner &&
     launchTasks.every((task) => task.complete || task.skipped);
 
-  const allStatusesLabel = gameSection === 'tournaments' ? 'All Statuses' : 'All Tables';
+  const allStatusesLabel = allStatusesLabelFor(
+    gameSection === 'tournaments' ? 'tournaments' : 'cash'
+  );
 
   const favoritesButton = currentUserId ? (
     <button
@@ -6107,9 +6112,9 @@ function ClubHomePageContent({
                     <div className="game-bar">
                       <div className="game-bar__types" role="tablist" aria-label="Game Type">
                         {GAME_TYPE_TABS.filter((tab) =>
-                          gameSection === 'cash'
-                            ? tab.key === 'ALL' || CASH_TYPES.includes(tab.key)
-                            : TOURNAMENT_TYPES.includes(tab.key)
+                          tabsInSection(gameSection === 'cash' ? 'cash' : 'tournaments').includes(
+                            tab.key
+                          )
                         ).map((tab) => (
                           <button
                             key={tab.key}
@@ -6134,7 +6139,7 @@ function ClubHomePageContent({
                         <div className="quickprefs">
                           <div
                             className="quickprefs__row quickprefs__row--status"
-                            aria-label="Game Status"
+                            aria-label={GAME_STATUS_MENU_LABEL}
                           >
                             {(() => {
                               const currentAllStatus =
@@ -6146,7 +6151,7 @@ function ClubHomePageContent({
                                       ?.label ?? allStatusesLabel);
                               return (
                                 <LobbyMenu
-                                  ariaLabel="Game Status"
+                                  ariaLabel={GAME_STATUS_MENU_LABEL}
                                   triggerClassName="lobby-status-menu__trigger"
                                   closeOnSelect
                                   active={currentAllStatus !== 'ALL'}
@@ -6186,10 +6191,10 @@ function ClubHomePageContent({
                             <div className="quickprefs">
                               <div
                                 className="quickprefs__row quickprefs__row--status"
-                                aria-label="Game Status"
+                                aria-label={GAME_STATUS_MENU_LABEL}
                               >
                                 <LobbyMenu
-                                  ariaLabel="Game Status"
+                                  ariaLabel={GAME_STATUS_MENU_LABEL}
                                   triggerClassName="lobby-status-menu__trigger"
                                   active={qVal.statuses.length > 0}
                                   label={statusMenuSummaryLabel(
@@ -6436,6 +6441,18 @@ function ClubHomePageContent({
                   : SORT_OPTIONS
               }
               sortOnly={gameType === 'ALL'}
+              noteVisibility={
+                notedFilter.options.length > 0
+                  ? {
+                      options: notedFilter.options,
+                      value: notedFilter.value,
+                      onChange: (next) => {
+                        haptic.selection();
+                        notedFilter.setValue(next as NoteFilterValue);
+                      },
+                    }
+                  : undefined
+              }
               cashVisibility={
                 showsCash
                   ? {

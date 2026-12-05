@@ -1,4 +1,5 @@
 import { openLobbyGameSection } from './support/lobbyGameSections';
+import { lobbyTabLabel, selectLobbyAllStatuses } from './support/lobbyGameTabs';
 /**
  * THE DIAMOND ARENA ROUTE ON A PHONE (D8, 2026-09-20)
  *
@@ -245,7 +246,7 @@ for (const [orientation, viewport] of ORIENTATIONS) {
           })
         ).toBeVisible();
         await expect(page.getByTestId('lobby-game-row')).toHaveCount(0);
-        await expect(page.getByRole('tab', { name: 'ALL', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true })).toHaveCount(0);
         test
           .info()
           .annotations.push({
@@ -261,13 +262,10 @@ for (const [orientation, viewport] of ORIENTATIONS) {
       // This case certifies both cash and tournament doors. The account's saved
       // MTT tab legitimately hides cash, so choose the complete board explicitly.
       await openLobbyGameSection(page, 'ALL');
-      const allGames = page.getByRole('tab', { name: 'ALL', exact: true });
+      const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
       await allGames.click();
       await expect(allGames).toHaveAttribute('aria-selected', 'true');
-      const allStatuses = page
-        .getByLabel('Game Status', { exact: true })
-        .getByRole('button', { name: 'All', exact: true });
-      await allStatuses.click();
+      const allStatuses = await selectLobbyAllStatuses(page, 'ALL');
       await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
       const cards = page.getByTestId('lobby-game-row');
       await cards.first().waitFor({ state: 'visible', timeout: 20_000 });
