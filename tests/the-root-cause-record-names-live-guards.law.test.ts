@@ -68,6 +68,11 @@ const COVERED = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
+  'holdemTournamentPostflopParityIsPriced',
+  'holdemTournamentShortStackAndBountyIsPriced',
+  'holdemTournamentIcmCacheIsTableShared',
+  'holdemTournamentAggressionIsPriced',
 ];
 
 /** Where a bare test file name is looked up. */

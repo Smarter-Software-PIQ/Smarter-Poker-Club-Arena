@@ -498,6 +498,20 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold
   holdemTournamentFirstBetIsPricedOnPeople: holdemStage(['nlh_tournament'], ['flop', 'turn']),
   holdemTournamentTurnBluffIsPriced: holdemStage(['nlh_tournament'], ['turn']),
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
+  holdemTournamentPostflopParityIsPriced: holdemStage(
+    ['nlh_tournament'],
+    ['flop', 'turn', 'river']
+  ),
+  holdemTournamentShortStackAndBountyIsPriced: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
+  holdemTournamentIcmCacheIsTableShared: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
+  holdemTournamentAggressionIsPriced: holdemStage(['nlh_tournament'], ['flop', 'turn', 'river']),
   // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
   cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),
   // plo-lead7 2026-11-25: the opening side of NLH cash, heads-up, not facing a wager (value: every postflop street;

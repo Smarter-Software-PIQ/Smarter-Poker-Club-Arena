@@ -757,6 +757,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the public action-line Bayesian range narrowing, polar vs capped read and turn/river raise sizing recognition consumed by reference postflop',
     'src/engine/HorseCardRemovalScorer.ts':
       'the combinatorial nut-blocker fold-equity bonus and missed-draw fold-blocker penalty consumed by reference postflop EV pricing',
+    'src/engine/HorseHoldemTournamentPostflopParity.ts':
+      'default-off NLH tournament postflop parity (holdemTournamentPostflopParityIsPriced): two-sided turn/river facing-bet & raise EV pricing with ICM & PKO bounty overlay, recency + lifetime opponent reads, PKO style unblock helpers, and Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression',
+    'src/engine/HorseHoldemTournamentShortStackBounty.ts':
+      'default-off NLH tournament short-stack & bounty parity (holdemTournamentShortStackAndBountyIsPriced): all-seat <=25bb EV(fold, call, jam) raise defence retiring jamCallThresh, exact PKO bounty chip overlay, continuous tight-jammer range shrinkage, and deterministic EV-priced light 3-bets vs tight high-fold openers',
   });
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(
