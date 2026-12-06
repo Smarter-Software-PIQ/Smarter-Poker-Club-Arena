@@ -205,6 +205,46 @@ export default function AgentPortalPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id, currentClubId]);
 
+  // RT subscription: auto-refresh when agent wallet changes in Supabase
+  useEffect(() => {
+    if (!user?.id || !agentPkId) return;
+    const channelKey = `agent-portal-${user.id}-${agentPkId}`;
+    const channel = masterBus
+      .getOrCreateChannel(channelKey)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'agents', filter: `user_id=eq.${user.id}` },
+        () => {
+          if (isMounted.current) loadWallet();
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'agent_commissions',
+          filter: `user_id=eq.${user.id}`,
+        },
+        () => {
+          if (isMounted.current) loadCommissionHistory();
+        }
+      )
+      .subscribe((status: string, err?: Error) => {
+        if (status === 'CHANNEL_ERROR') {
+          if (err) reportError(err?.message || err, 'AgentPortalPage._Realtime_channel_error');
+        }
+        if (status === 'TIMED_OUT') {
+          console.warn('[AgentPortalPage] Realtime channel timed out');
+        }
+      });
+    return () => {
+      masterBus.removeRegisteredChannel(channelKey, channel);
+    };
+    // Realtime identity is the signed-in user, selected club, and resolved agent record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, currentClubId, agentPkId]);
+
   const loadingRef = useRef<string | null>(null);
 
   const loadData = async () => {

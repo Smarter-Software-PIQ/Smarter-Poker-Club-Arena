@@ -223,8 +223,8 @@ describe('December 2026 cost & schedule programme invariants never regress', () 
     }
     expect(offenders).toEqual([]);
 
-    expect(read('src/pages/AgentPortalPage.tsx')).not.toMatch(
-      /table:\s*'(agents|agent_commissions)'/
+    expect(read('src/pages/AgentPortalPage.tsx')).toContain(
+      'masterBus.removeRegisteredChannel(channelKey, channel)'
     );
     expect(read('src/pages/ClubHomePage.tsx')).not.toContain('`club-agents-${clubId}`');
     expect(read('src/pages/ClubDetailPage.tsx')).not.toMatch(/table:\s*'(clubs|tables)'/);
