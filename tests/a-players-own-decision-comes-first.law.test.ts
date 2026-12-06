@@ -11,10 +11,65 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { EngineStateClient } from '../src/services/EngineStateClient';
+import { actionCallTimeoutMs, ENGINE_CLOCKED_CALL_TIMEOUT_MS } from '../src/services/GameServerAPI';
+import {
+  setOwnTurnActive,
+  whenActionLaneClear,
+  __resetActionLaneForTests,
+} from '../src/lib/actionLane';
+import { autoActionNote } from '../src/utils/handReplay';
+import {
+  __resetServerClock,
+  noteRoundTrip,
+  noteEngineMeasuredOneWayLag,
+  oneWayDelayMs,
+} from '../src/utils/serverClock';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 
-describe('LAW: the viewer decision comes first', () => {
+describe('LAW: the viewer decision comes first (behaviour)', () => {
+  it('the own-turn backlog bound is one second at most', () => {
+    expect(EngineStateClient.INBOX_OWN_TURN_STALE_MS).toBeLessThanOrEqual(1_000);
+    expect(EngineStateClient.INBOX_OWN_TURN_STALE_MS).toBeLessThan(
+      EngineStateClient.INBOX_STALE_MS
+    );
+  });
+
+  it('an action send never waits less than the old four seconds', () => {
+    expect(actionCallTimeoutMs()).toBeGreaterThanOrEqual(ENGINE_CLOCKED_CALL_TIMEOUT_MS);
+  });
+
+  it('a read waits while a decision is up', async () => {
+    __resetActionLaneForTests();
+    setOwnTurnActive('law', true);
+    let done = false;
+    const wait = whenActionLaneClear().then(() => (done = true));
+    await Promise.resolve();
+    expect(done).toBe(false);
+    setOwnTurnActive('law', false);
+    await wait;
+    expect(done).toBe(true);
+  });
+
+  it('a constant delay is corrected by the larger of the two measurements', () => {
+    __resetServerClock();
+    noteRoundTrip(4_000);
+    noteRoundTrip(4_000);
+    noteEngineMeasuredOneWayLag(5_000);
+    expect(oneWayDelayMs()).toBe(5_000);
+    __resetServerClock();
+  });
+
+  it('an engine-made fold says why; a player-made one says nothing', () => {
+    expect(autoActionNote({ verb: 'fold', origin: 'forced', autoReason: 'sat_out' })).toBe(
+      'Sitting Out'
+    );
+    expect(autoActionNote({ verb: 'fold', origin: 'player' })).toBeNull();
+  });
+});
+
+describe('LAW: the viewer decision comes first (wiring)', () => {
   it('the client queue cuts a backlog holding the viewer own turn at one second at most', () => {
     const src = read('src/services/EngineStateClient.ts');
     const m = src.match(/INBOX_OWN_TURN_STALE_MS\s*=\s*([\d_]+)/);
