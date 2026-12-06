@@ -1060,10 +1060,10 @@ if (MAINTENANCE_WINDOW || ordinaryTransaction) {
   }
 }
 const started = Date.now();
-const sendTransaction = () =>
-  SETTLEMENT_LANE
-    ? withSettlementLane(client, () => client.query(transactionSQL))
-    : client.query(transactionSQL);
+const sendTransaction = async () => {
+  if (SETTLEMENT_LANE) await withSettlementLane(client, () => client.query(transactionSQL));
+  else await client.query(transactionSQL);
+};
 try {
   // Send one owning transaction; history retains the exact source bytes.
   // For ordinary single-transaction migrations (excluding NOWAIT cutover), a
