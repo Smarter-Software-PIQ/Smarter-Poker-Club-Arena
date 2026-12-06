@@ -320,6 +320,11 @@ describe('the Session Complete card', () => {
     expect(block.textContent).toContain('Hands With HUD1');
     expect(block.textContent).toContain('Free Trial Hands Left4');
     expect(block.textContent).toContain(mocked.priceLine);
+    // Opening the full SpadeConsole detail view keeps the recap mounted and intact.
+    fireEvent.click(screen.getByRole('button', { name: 'View Session' }));
+    expect(screen.getByLabelText('Smarter HUD This Session').textContent).toContain(
+      'Free Trial Hands Left4'
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Go VIP' }));
     expect(screen.getByTestId('where').textContent).toBe(VIP_MEMBERSHIP_PURCHASE_PATH);
     expect(peekHudSessionRecap('owner', 'tourney-table-1')).toBeNull();
