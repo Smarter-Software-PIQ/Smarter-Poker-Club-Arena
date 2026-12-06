@@ -22957,18 +22957,48 @@ export class HorseLogic {
           );
         }
       }
+      // omahaSmallBetRangeIsProtected (default OFF; 2026-12-06): closes the flop/turn small-bet size tell
+      // by pricing half-pot up-sizing of exposed weak small bets and small-bet trapping with non-vulnerable
+      // strong hands against aggressive small-bet raisers (HorseOmahaSmallBetRangeProtection.ts).
+      const smallBetProtectRes =
+        opts.omahaSmallBetRangeIsProtected === true &&
+        opts.mind !== false &&
+        flopRaise.decision.action === 'bet'
+          ? omahaSmallBetRangeProtectionRule(flopRaise.decision, player, gs, {
+              hud: { stat: hudStat },
+              rake: omahaPricedDeps(player, gs).rake,
+              inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
+              snapLegal: (amt) =>
+                this.legalize({ action: 'bet', amount: amt, thinkTime: 0 }, player, gs, vi),
+            })
+          : { decision: flopRaise.decision };
+      if (tele) {
+        if (smallBetProtectRes.failed) noteFire('omaha_strategy_rule_failed');
+        else if (smallBetProtectRes.changed) {
+          if (smallBetProtectRes.changed === 'upsized')
+            noteFire('omaha_small_bet_range_protected_upsized');
+          else noteFire('omaha_small_bet_range_protected_trapped');
+          noteFire('omaha_small_bet_range_protected_changed');
+          noteDecisionRuleReceipt(
+            'omaha_small_bet_range_protected_changed',
+            flopRaise.decision,
+            smallBetProtectRes.decision
+          );
+        }
+      }
+      const smallBetProtected = smallBetProtectRes.decision;
       const tripsBoat = omahaTripsBoardBoatRule(
-        flopRaise.decision,
+        smallBetProtected,
         player,
         gs,
         opts.omahaRiverTripsBoardBoatIsNotNutClass === true,
         (d) => this.legalize(d, player, gs, vi)
       );
-      if (tripsBoat !== flopRaise.decision && tele) {
+      if (tripsBoat !== smallBetProtected && tele) {
         noteFire('omaha_river_trips_board_boat_called');
         noteDecisionRuleReceipt(
           'omaha_river_trips_board_boat_called',
-          flopRaise.decision,
+          smallBetProtected,
           tripsBoat
         );
       }
@@ -22992,7 +23022,11 @@ export class HorseLogic {
         nutsFloored,
         player,
         gs,
-        strongCheckOn && !firstToAct.changed && !checkedTo2.changed && !opening.changed,
+        strongCheckOn &&
+          !firstToAct.changed &&
+          !checkedTo2.changed &&
+          !opening.changed &&
+          !smallBetProtectRes.changed,
         strongCheckOn ? omahaPricedDeps(player, gs).rake : 0,
         (opponent, street) =>
           HorseMind.omahaStabDefenceRecordOf(
@@ -23017,59 +23051,29 @@ export class HorseLogic {
           strongCheck.decision
         );
       }
-      // omahaSmallBetRangeIsProtected (default OFF; 2026-12-06): closes the flop/turn small-bet size tell
-      // by pricing half-pot up-sizing of exposed weak small bets and small-bet trapping with non-vulnerable
-      // strong hands against aggressive small-bet raisers (HorseOmahaSmallBetRangeProtection.ts).
-      const smallBetProtectRes =
-        opts.omahaSmallBetRangeIsProtected === true &&
-        opts.mind !== false &&
-        strongCheck.decision.action === 'bet'
-          ? omahaSmallBetRangeProtectionRule(strongCheck.decision, player, gs, {
-              hud: { stat: hudStat },
-              rake: omahaPricedDeps(player, gs).rake,
-              inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
-              snapLegal: (amt) =>
-                this.legalize({ action: 'bet', amount: amt, thinkTime: 0 }, player, gs, vi),
-            })
-          : { decision: strongCheck.decision };
-      if (tele) {
-        if (smallBetProtectRes.failed) noteFire('omaha_strategy_rule_failed');
-        else if (smallBetProtectRes.changed) {
-          if (smallBetProtectRes.changed === 'upsized')
-            noteFire('omaha_small_bet_range_protected_upsized');
-          else noteFire('omaha_small_bet_range_protected_trapped');
-          noteFire('omaha_small_bet_range_protected_changed');
-          noteDecisionRuleReceipt(
-            'omaha_small_bet_range_protected_changed',
-            strongCheck.decision,
-            smallBetProtectRes.decision
-          );
-        }
-      }
-      const smallBetProtected = smallBetProtectRes.decision;
       // EMERG lane PREFLOP-UNCONTESTED 2026-11-20 (omahaFourBetFoldPricedCall, default off): a final
       // preflop fold after hero's own raise, facing a 4-bet or more heads-up, becomes the legal call only
       // when the engine's priced call of a re-raise has EV(call) > 0 (HorseOmahaFourBetFoldPricedCall.ts).
       // It changes only a fold.
       const fourBetPriced = omahaFourBetFoldPricedCallRule(
-        smallBetProtected,
+        strongCheck.decision,
         player,
         gs,
         opts.omahaFourBetFoldPricedCall === true,
         (d) => this.legalize(d, player, gs, vi)
       );
-      if (fourBetPriced !== smallBetProtected) {
+      if (fourBetPriced !== strongCheck.decision) {
         if (tele) {
           noteFire('omaha_four_bet_fold_priced_call');
           noteDecisionRuleReceipt(
             'omaha_four_bet_fold_priced_call',
-            smallBetProtected,
+            strongCheck.decision,
             fourBetPriced
           );
         }
         return { decision: fourBetPriced };
       }
-      return { decision: smallBetProtected };
+      return { decision: strongCheck.decision };
     };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
