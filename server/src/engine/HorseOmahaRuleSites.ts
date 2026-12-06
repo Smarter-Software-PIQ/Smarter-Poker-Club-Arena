@@ -582,6 +582,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaTurnBetPriorIsPotTypeSplit: priced(
     "inside the people-measured turn price (heads-up) and the flop-line turn price (multiway), a turn bet in a re-raised pot is priced on people's shown turn bets in re-raised pots of the bettor's flop line and size, his own record read in its own unit, and on a paired turn the non-boat realization is the measured river check-down share instead of a constant; expected value is still computed per hand and it only turns a fold into a call (default OFF; PLO-OWNER lead-12 2026-12-01)"
   ),
+  omahaCheapCallEquityIsNodeKeyed: priced(
+    "a postflop PLO4/PLO5 cash bet faced at an effective price under 0.15 draws the equity estimate the token-price call bar compares from a stream keyed by the node (public state and own cards; save/restore of the shared stream) at 3x the variant's budget without the early exit, removing Monte Carlo stream noise from the call-or-fold comparison (an input to the price, not a rule site; default OFF; PLO-OWNER lead-15 FIND15 2026-12-05)"
+  ),
   omahaGiveUpPricedTurnCallIsAtIndifference: priced(
     "inside the give-up price's heads-up turn bet (never a raise, never a re-raised pot), the call is made when the expected value of the call, counted exactly against the people-measured range with the give-up share priced, is zero or more, instead of more than 2% of the final pot; expected value is still computed per hand and it only turns a fold into a call"
   ),
