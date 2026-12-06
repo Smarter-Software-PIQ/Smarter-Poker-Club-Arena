@@ -190,6 +190,7 @@ import {
  */
 
 import {
+  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
@@ -281,7 +282,21 @@ import {
   RABBIT_REVEAL_MIN_VISIBLE_MS,
   type RetainedRabbitBoard,
 } from '../components/table/retainedRabbitBoard';
-import { normalizeCardBack } from '../components/table/CardImage';
+import { normalizeCardBack, type DeckStyle } from '../components/table/CardImage';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
+  ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
+  ACADEMY_GRADUATION_HANDOFF_KEY,
+  hasActiveAcademyGraduationHandoff,
+  recordAcademyFirstTwentyHand,
+} from '../lib/academyGraduationHandoff';
+
+const LazyAcademyFirstTwentyTableStrip = lazyWithRetry(() =>
+  import('../components/academy/AcademyFirstTwentyGuide').then((m) => ({
+    default: m.AcademyFirstTwentyTableStrip,
+  }))
+);
 import { FaceDeckContext } from '../components/table/faceDeckContext';
 // (The rabbit-hunt artwork note that used to sit here moved to RabbitHunt.tsx,
 // which is where the image is now actually imported and rendered. It had been
@@ -2294,7 +2309,11 @@ function LiveTablePage({
            or failed pick still reveals; the offer then places the prize. */
         if (typeof slot === 'number' && slot >= 1) {
           try {
-            await supabase.rpc('fn_mystery_bounty_pick', { p_award_id: awardId, p_slot: slot });
+            const { error: pickErr } = await supabase.rpc('fn_mystery_bounty_pick', {
+              p_award_id: awardId,
+              p_slot: slot,
+            });
+            if (pickErr) reportError(pickErr, 'TablePage.pickMysteryChest');
           } catch (err) {
             reportError(err, 'TablePage.pickMysteryChest');
           }
@@ -11296,7 +11315,30 @@ function LiveTablePage({
     : v8Theme.background_id || 'midnight';
   const tableSkinUrl = resolveSkin(tableSkinId);
   const tableBackgroundUrl = resolveBackground(tableBackgroundId);
-  const deckReady = useDeckImages(userSettings.fourColorDeck ? '4color' : '2color');
+  const activeDeckStyle: DeckStyle = userSettings.colorBlindDeck
+    ? 'colorblind'
+    : userSettings.fourColorDeck
+      ? '4color'
+      : '2color';
+  const deckReady = useDeckImages(activeDeckStyle);
+  const [showAcademyTableStrip, setShowAcademyTableStrip] = useState(() =>
+    hasActiveAcademyGraduationHandoff()
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncAcademy = () => setShowAcademyTableStrip(hasActiveAcademyGraduationHandoff());
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === ACADEMY_GRADUATION_HANDOFF_KEY) syncAcademy();
+    };
+    window.addEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
+    window.addEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, []);
   const tableArt = useTableArt(
     tableSkinUrl,
     tableBackgroundUrl,
@@ -11334,6 +11376,7 @@ function LiveTablePage({
     buttonSkin: personalButton,
     cardBack: activeCardBack,
     fourColor: !!userSettings.fourColorDeck,
+    colorBlind: !!userSettings.colorBlindDeck,
     maxPlayers: tableState.maxPlayers,
   };
   const shareAppearanceRef = useRef(shareAppearance);
@@ -22344,8 +22387,11 @@ function LiveTablePage({
                   heroPfrThisHandRef.current,
                   `${tableId}:${hn}`
                 );
+              if (tableId && outcome.dealtIn && hn > 0 && hasActiveAcademyGraduationHandoff()) {
+                recordAcademyFirstTwentyHand(`${tableId}:${hn}`);
+              }
               masterBus.emit('HAND_COMPLETED', {
-                handId: String(tableStateRef.current.handNumber ?? hn),
+                handId: String(Number(tableStateRef.current.handNumber) || hn),
                 tableId: tableId || '',
                 won: outcome.won === true,
                 potWon: Number(outcome.potWon) || 0,
@@ -28443,7 +28489,16 @@ function LiveTablePage({
       showSessionHUD ||
       showGameRules ||
       showIdentityModal ||
-      showHandRevealModal,
+      showHandRevealModal ||
+      showTournamentLobby ||
+      showTournamentInfo ||
+      showProfileModal ||
+      showHeroHub ||
+      showSessionStats ||
+      showSitOut ||
+      showFriendInvitePicker ||
+      showLeaderboard ||
+      addOnPeriod.active,
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -28518,6 +28573,11 @@ function LiveTablePage({
       setShowProfileModal(false);
       setShowSessionStats(false);
       setShowHeroHub(false);
+      setShowTournamentLobby(false);
+      setShowShareHand(false);
+      setShowSitOut(false);
+      setShowFriendInvitePicker(false);
+      setShowLeaderboard(false);
       /* The one exception, and it is a money rule: the seat-first buy-in
          sheet is dismissible ONLY while nothing is in flight. `seatFirstPending`
          means a debit has been sent and not yet answered; wiping the sheet
@@ -30237,7 +30297,10 @@ function LiveTablePage({
         // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
         // designed backdrop, so a 404 / decode failure / slow first paint can
         // no longer leave the page empty — see lib/tableTheme.
-        ...({ '--reward-deck-image': rewardLook.deckImage, '--reward-dealer-image': rewardLook.dealerImage } as React.CSSProperties),
+        ...({
+          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-dealer-image': rewardLook.dealerImage,
+        } as React.CSSProperties),
         backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
         backgroundImage: themeReady
           ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
@@ -30792,6 +30855,11 @@ function LiveTablePage({
       {/* ═══════════════════════════════════════════════════════════════════════
           TABLE AREA
           ═══════════════════════════════════════════════════════════════════════ */}
+      {showAcademyTableStrip && (
+        <Suspense fallback={null}>
+          <LazyAcademyFirstTwentyTableStrip tableId={tableId} />
+        </Suspense>
+      )}
       <div className="table-container">
         {/* Dan 2026-08-30, from a live tournament seat: "if its 'reconnecting'
             it should say that as a pop up on the table". The status was
@@ -31338,7 +31406,7 @@ function LiveTablePage({
                       }
                       highlightedIndices={board.highlightedIndices}
                       winningHandName={board.winnerHandName}
-                      deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+                      deckStyle={activeDeckStyle}
                       cardBack={activeCardBack}
                       playSounds={board.boardIndex === 0 && ambientSoundsAllowed}
                       /* RIVER SQUEEZE 2026-09-04: presentation identity
@@ -31420,7 +31488,7 @@ function LiveTablePage({
                           )
                         : undefined
                     }
-                    deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+                    deckStyle={activeDeckStyle}
                     cardBack={activeCardBack}
                     playSounds={ambientSoundsAllowed}
                     /* POKERBROS PARITY 2026-08-26: during the all-in
@@ -31473,7 +31541,7 @@ function LiveTablePage({
                         /* POKERBROS PARITY 2026-08-26 (round 3): board 2
                                dims and lights exactly like board 1. */
                         highlightedIndices={board2HighlightedIndices}
-                        deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+                        deckStyle={activeDeckStyle}
                         cardBack={activeCardBack}
                         playSounds={false}
                         slowReveal={allInEquities.length > 0}
@@ -31502,7 +31570,7 @@ function LiveTablePage({
                           winnerBandActive ? winnerInfo.boardHandNames?.[2] || undefined : undefined
                         }
                         highlightedIndices={board3HighlightedIndices}
-                        deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+                        deckStyle={activeDeckStyle}
                         cardBack={activeCardBack}
                         playSounds={false}
                         slowReveal={allInEquities.length > 0}
@@ -31606,6 +31674,20 @@ function LiveTablePage({
             seatPositions={seatPositions}
             isVisible={dealerVisualIndex >= 0}
             playSounds={ambientSoundsAllowed}
+            scalerSize={
+              scalerSize.w > 0 && scalerSize.h > 0
+                ? {
+                    w: scalerSize.w,
+                    h: scalerSize.h,
+                    railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+                    portraitTags:
+                      typeof window !== 'undefined' &&
+                      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+                      window.innerHeight > window.innerWidth,
+                    portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
+                  }
+                : null
+            }
           />
 
           {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
@@ -32424,7 +32506,7 @@ function LiveTablePage({
                       : undefined
                   }
                   bbjCreditAmount={player ? bbjSeatCredits[player.id] : undefined}
-                  deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+                  deckStyle={activeDeckStyle}
                   cardBack={activeCardBack}
                   /* Dan 2026-08-23: an opponent's hidden hand drew exactly two
                      backs on every variant, so a PLO6 seat looked like Hold'em.
@@ -34210,7 +34292,7 @@ function LiveTablePage({
         onDiscard={handlePineappleDiscard}
         deadline={pineappleDeadline}
         durationMs={tableState.discardDurationMs}
-        deckStyle={userSettings.fourColorDeck ? '4color' : '2color'}
+        deckStyle={activeDeckStyle}
       />
       {/* Dan 2026-08-21: PokerBros-style hand breakdown. Replay + Share are
           buttons in its header, driving the existing HandReplayPlayer and
@@ -34956,6 +35038,8 @@ function LiveTablePage({
             updateSetting('showPotOdds', settingsUpdate.showPotOdds);
           if (settingsUpdate.fourColorDeck !== undefined)
             updateSetting('fourColorDeck', settingsUpdate.fourColorDeck);
+          if (settingsUpdate.colorBlindDeck !== undefined)
+            updateSetting('colorBlindDeck', settingsUpdate.colorBlindDeck);
           if (settingsUpdate.confirmAllIn !== undefined)
             updateSetting('confirmAllIn', settingsUpdate.confirmAllIn);
           if ((settingsUpdate as any).showBetSizePresets !== undefined)
@@ -35337,7 +35421,11 @@ function LiveTablePage({
      drawn with, instead of borrowing whichever ancestor carries one. */
   return (
     <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
-      <PlayerHudProvider tableId={tableId} viewerId={userId} handNumber={tableState.handNumber}>
+      <PlayerHudProvider
+        tableId={tableId}
+        viewerId={tableState.heroSeat > 0 ? userId : null}
+        handNumber={tableState.handNumber}
+      >
         {tablePage}
       </PlayerHudProvider>
     </FaceDeckContext.Provider>
