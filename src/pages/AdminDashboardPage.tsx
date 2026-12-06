@@ -696,7 +696,7 @@ function CashFloorOpsCard({ clubId }: { clubId: string }) {
           <button
             type="button"
             className="admin-btn admin-btn-ghost"
-            onClick={() => navigate(`/clubs/${clubId}/lightning-ops`)}
+            onClick={() => navigate(`/clubs/${clubId}/lightning`)}
           >
             Lightning Ops
           </button>
@@ -715,16 +715,12 @@ function CashFloorOpsCard({ clubId }: { clubId: string }) {
         <div className="admin-stat-card">
           <div className="admin-stat-label">Hourly Cap</div>
           <div className="admin-stat-value">{fmt(floor.hourly_cap)}</div>
-          <div className="admin-stat-detail">
-            Floor Target: {fmt(floor.hourly_floor)} Tables
-          </div>
+          <div className="admin-stat-detail">Floor Target: {fmt(floor.hourly_floor)} Tables</div>
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-label">Occupied Cash Tables</div>
           <div className="admin-stat-value">{fmt(floor.occupied_tables)}</div>
-          <div className="admin-stat-detail">
-            Open Cash Tables: {fmt(floor.total_open_tables)}
-          </div>
+          <div className="admin-stat-detail">Open Cash Tables: {fmt(floor.total_open_tables)}</div>
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-label">Demand Expansion</div>
