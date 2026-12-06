@@ -34,6 +34,11 @@ class SupabaseConnectionWatchdog {
   private consecutiveFailures = 0;
   private isConnected = true;
   private started = false;
+  private handleVisibilityChange = (): void => {
+    if (typeof document !== 'undefined' && document.visibilityState !== 'hidden') {
+      void this.checkHealth();
+    }
+  };
 
   /**
    * Start the watchdog. Call once from App.tsx useEffect.
@@ -42,17 +47,25 @@ class SupabaseConnectionWatchdog {
     if (this.started) return;
     this.started = true;
 
-    // Listen for browser online/offline events
+    // Listen for browser online/offline and bfcache pageshow events
     window.addEventListener('online', this.handleOnline);
     window.addEventListener('offline', this.handleOffline);
+    window.addEventListener('pageshow', this.handleVisibilityChange);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    }
 
-    // Start periodic health checks
-    this.heartbeatTimer = setInterval(() => void this.checkHealth(), HEARTBEAT_INTERVAL);
+    // Start periodic health checks while visible (hidden tabs re-check on return)
+    this.heartbeatTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void this.checkHealth();
+    }, HEARTBEAT_INTERVAL);
 
     // Initial check: wait for connection to stabilize
     const initialDelay = 8_000;
     this.initialCheckTimer = setTimeout(() => {
       this.initialCheckTimer = null;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       void this.checkHealth();
     }, initialDelay);
   }
@@ -80,6 +93,10 @@ class SupabaseConnectionWatchdog {
     }
     window.removeEventListener('online', this.handleOnline);
     window.removeEventListener('offline', this.handleOffline);
+    window.removeEventListener('pageshow', this.handleVisibilityChange);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    }
     this.started = false;
   }
 
@@ -143,7 +160,8 @@ class SupabaseConnectionWatchdog {
     if (retryIndex < 0) return; // No failures yet
 
     const delay = FAST_RETRY_INTERVALS[retryIndex] || HEARTBEAT_INTERVAL;
-    this.retryTimer = setTimeout(() => this.checkHealth(), delay);
+    const jitteredDelay = delay + Math.round(Math.random() * delay * 0.3);
+    this.retryTimer = setTimeout(() => this.checkHealth(), jitteredDelay);
   }
 
   private markConnected(): void {

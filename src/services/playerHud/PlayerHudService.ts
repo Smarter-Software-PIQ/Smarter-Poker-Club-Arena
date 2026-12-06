@@ -148,6 +148,10 @@ export function playerHudIsBackedOff(tableId: string, now: number = Date.now()):
   return now < (backOff.get(tableId)?.until ?? 0);
 }
 
+export function clearPlayerHudBackoff(tableId: string | null | undefined): void {
+  if (tableId) backOff.delete(tableId);
+}
+
 function noteTableAnswer(tableId: string, found: boolean, now: number): void {
   if (found) {
     backOff.delete(tableId);
@@ -165,6 +169,9 @@ export const PLAYER_HUD_NO_TABLE_403 = [
   'Only Seated Players Can See This',
   'HUD Is Off At This Table',
 ] as const;
+
+/** Between Lightning hands the pool answers 404 with this transient phrase: never back off the pool session. */
+export const PLAYER_HUD_TABLE_NOT_READY_404 = 'Table Not Ready';
 
 /** A 400 is the engine refusing the body (in practice a plate choice it will not serve). */
 type PostResult<T> = PlayerHudResult<T> | { status: 'refused' };
@@ -188,7 +195,12 @@ async function post<T>(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (response.status === 404) return { status: 'unavailable' };
+    if (response.status === 404) {
+      const text = await response.text().catch(() => '');
+      return text.includes(PLAYER_HUD_TABLE_NOT_READY_404)
+        ? { status: 'unknown' }
+        : { status: 'unavailable' };
+    }
     if (response.status === 403) {
       // Two refusals mean "no HUD for this viewer at this table": quiet, never a toast. Any other 403
       // is a could-not-tell.
@@ -331,6 +343,10 @@ export function subscribePlayerHudTable(
   entry.listeners.add(listener);
   return () => {
     entry.listeners.delete(listener);
+    if (entry.listeners.size === 0 && entry.trailing !== null) {
+      clearTimeout(entry.trailing);
+      entry.trailing = null;
+    }
   };
 }
 
@@ -366,6 +382,7 @@ export function requestPlayerHudTable(viewerId: string | null, tableId: string |
   if (entry.state.status === 'idle') publish(entry, { status: 'loading', packet: null });
   // The plate choice needs the table's game, which the first packet names; until then, the default.
   const known = entry.state.packet;
+  const wasFirstPacket = known === null;
   const group = known ? playerHudPlateGroup(known.format) : null;
   const plate = known ? playerHudPlatePayload(known.family, known.format) : undefined;
   void fetchPlayerHudTable(tableId, storeDeps, {
@@ -382,6 +399,12 @@ export function requestPlayerHudTable(viewerId: string | null, tableId: string |
         if (cached.startsWith(`${key}:`)) players.delete(cached);
       }
       publish(entry, { status: 'ok', packet: result.packet });
+      if (
+        wasFirstPacket &&
+        (playerHudPlatePayload(result.packet.family, result.packet.format)?.length ?? 0) > 0
+      ) {
+        refreshPlayerHudTable(viewerId, tableId);
+      }
     } else if (result.status === 'unavailable') {
       publish(entry, { status: 'unavailable', packet: null });
     } else {

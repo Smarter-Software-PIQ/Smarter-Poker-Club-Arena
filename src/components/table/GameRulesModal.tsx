@@ -23,6 +23,7 @@ import { isFixedLimitVariant } from '../../lib/bettingStructure';
  */
 
 import React, { useState, useEffect } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import './GameRulesModal.css';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { CardImage } from './CardImage';
@@ -364,6 +365,7 @@ export function GameRulesModal({
 }: GameRulesModalProps) {
   const [mounted, setMounted] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>('rules');
+  const dialogRef = useFocusTrap<HTMLDivElement>(isOpen);
 
   // TablePage supplies canonical codes; retain the existing display-label aliases.
   const vUpper = (variant || '').trim().toUpperCase();
@@ -386,17 +388,32 @@ export function GameRulesModal({
     if (isOpen) {
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
-    } else {
-      setMounted(false);
-      setTimeout(() => setActiveTab('rules'), 400); // reset tab on close
     }
+    setMounted(false);
+    /* Reset the tab once the close transition has run. The timer is cleared
+       on reopen and on unmount: left running, a quick close-and-reopen had
+       the stale reset land 400ms later and yank the player back to Rules
+       from the tab they had just picked, and an unmount set state on a dead
+       component. */
+    const _resetTimer = setTimeout(() => setActiveTab('rules'), 400);
+    return () => clearTimeout(_resetTimer);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   return (
     <div className="rules-overlay" onClick={onClose}>
       <div
+        ref={dialogRef}
         className="rules-modal ac-popup"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -439,7 +456,7 @@ export function GameRulesModal({
           }}
         >
           {/* Tab Navigation */}
-          <div className="rules-modal__tabs">
+          <div className="rules-modal__tabs" role="tablist" aria-label="Table Rules Sections">
             {/*
             2026-08-29: this button set activeTab to 'rules'. Nothing anywhere
             set it to 'info', so `{activeTab === 'info' && ...}` below never
@@ -457,24 +474,36 @@ export function GameRulesModal({
             no player could read the bomb rules from inside the table.
           */}
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'info'}
               className={`rules-modal__tab ${activeTab === 'info' ? 'rules-modal__tab--active' : ''}`}
               onClick={() => setActiveTab('info')}
             >
               Table Info
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rules'}
               className={`rules-modal__tab ${activeTab === 'rules' ? 'rules-modal__tab--active' : ''}`}
               onClick={() => setActiveTab('rules')}
             >
               Rules
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'limits'}
               className={`rules-modal__tab ${activeTab === 'limits' ? 'rules-modal__tab--active' : ''}`}
               onClick={() => setActiveTab('limits')}
             >
               Betting Limits
             </button>
             <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'rankings'}
               className={`rules-modal__tab ${activeTab === 'rankings' ? 'rules-modal__tab--active' : ''}`}
               onClick={() => setActiveTab('rankings')}
             >

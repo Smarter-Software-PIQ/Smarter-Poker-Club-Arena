@@ -26,6 +26,12 @@
  */
 
 import { WebSocket } from 'ws';
+import { WEBSOCKET_HARD_BACKPRESSURE_BYTES } from '../transport/webSocketBackpressure.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function normalizeChannelId(id: string): string {
+  return UUID_RE.test(id) ? id.toLowerCase() : id;
+}
 
 // ─── Domain types ─────────────────────────────────────────────────────────────
 
@@ -115,12 +121,19 @@ export class ChannelHub {
   // torn down only when the LAST one closes.
   private connections: Map<string, Set<WebSocket>> = new Map();
   private privateSenders = new WeakMap<WebSocket, (data: string) => void>();
+  private backpressureEvictors = new WeakMap<WebSocket, () => void>();
 
   // clubId → Set<userId>
   private clubSubs: Map<string, Set<string>> = new Map();
 
+  // Reverse index: userId → Set<clubId> so disconnect cleanup is O(user_clubs)
+  private userClubSubs: Map<string, Set<string>> = new Map();
+
   // tournamentId → Set<userId>
   private tournamentSubs: Map<string, Set<string>> = new Map();
+
+  // Reverse index: userId → Set<tournamentId> so disconnect cleanup is O(user_subs)
+  private userTournamentSubs: Map<string, Set<string>> = new Map();
 
   // Set of userIds subscribed to the lobby
   private lobbySubscribers: Set<string> = new Set();
@@ -152,8 +165,14 @@ export class ChannelHub {
    * sockets (tabs/devices). ChannelWebSocketServer owns bounded admission and
    * refuses excess arrivals before registration; the hub never evicts a live tab.
    */
-  addConnection(userId: string, ws: WebSocket, sendPrivate?: (data: string) => void): void {
+  addConnection(
+    userId: string,
+    ws: WebSocket,
+    sendPrivate?: (data: string) => void,
+    onBackpressure?: () => void
+  ): void {
     if (sendPrivate) this.privateSenders.set(ws, sendPrivate);
+    if (onBackpressure) this.backpressureEvictors.set(ws, onBackpressure);
     let set = this.connections.get(userId);
     if (!set) {
       set = new Set();
@@ -176,6 +195,7 @@ export class ChannelHub {
     const set = this.connections.get(userId);
     if (closingWs) {
       this.privateSenders.delete(closingWs);
+      this.backpressureEvictors.delete(closingWs);
       // Late close of a socket that is no longer registered (already removed,
       // or torn down by a previous full removal) — nothing to do. This is the
       // same reconnect-race guard as before, generalised to the multi-socket
@@ -187,22 +207,42 @@ export class ChannelHub {
       if (set.size > 0) return;
     }
     // Last socket (or legacy full removal): tear the user down.
-    // Fan out leave events for every club the user was subscribed to.
-    for (const [clubId, members] of this.clubSubs) {
-      if (members.has(userId)) {
-        members.delete(userId);
-        // Clean up presence
-        const presenceMap = this.presence.get(clubId);
-        if (presenceMap) {
-          presenceMap.delete(userId);
+    // Fan out leave events for every club the user was subscribed to in O(user_clubs).
+    const userClubs = this.userClubSubs.get(userId);
+    if (userClubs) {
+      for (const clubId of userClubs) {
+        const members = this.clubSubs.get(clubId);
+        if (members && members.delete(userId)) {
+          if (members.size === 0) {
+            this.clubSubs.delete(clubId);
+          }
+          // Clean up presence
+          const presenceMap = this.presence.get(clubId);
+          if (presenceMap) {
+            presenceMap.delete(userId);
+            if (presenceMap.size === 0) {
+              this.presence.delete(clubId);
+            }
+          }
+          // Fan out leave event to remaining club members
+          this._broadcastLeaveEvent(userId, clubId);
         }
-        // Fan out leave event to remaining club members
-        this._broadcastLeaveEvent(userId, clubId);
       }
+      this.userClubSubs.delete(userId);
     }
 
-    for (const members of this.tournamentSubs.values()) {
-      members.delete(userId);
+    const userTournaments = this.userTournamentSubs.get(userId);
+    if (userTournaments) {
+      for (const tournamentId of userTournaments) {
+        const members = this.tournamentSubs.get(tournamentId);
+        if (members) {
+          members.delete(userId);
+          if (members.size === 0) {
+            this.tournamentSubs.delete(tournamentId);
+          }
+        }
+      }
+      this.userTournamentSubs.delete(userId);
     }
 
     this.lobbySubscribers.delete(userId);
@@ -217,22 +257,24 @@ export class ChannelHub {
    * then fans out a join event to all existing subscribers.
    */
   joinClub(userId: string, clubId: string): void {
-    const members = this._getOrCreateSet(this.clubSubs, clubId);
+    const normalizedClubId = normalizeChannelId(clubId);
+    const members = this._getOrCreateSet(this.clubSubs, normalizedClubId);
     const alreadyJoined = members.has(userId);
     members.add(userId);
+    this._getOrCreateSet(this.userClubSubs, userId).add(normalizedClubId);
 
     // Seed presence if not already tracked
-    this._ensurePresence(userId, clubId);
+    this._ensurePresence(userId, normalizedClubId);
 
     if (!alreadyJoined) {
       // Send full sync to the new subscriber
-      const presenceMap = this.presence.get(clubId)!;
+      const presenceMap = this.presence.get(normalizedClubId)!;
       const allMembers = Array.from(presenceMap.values());
       const userPresence = presenceMap.get(userId)!;
 
       const syncMsg: ClubPresenceUpdateMsg = {
         type: 'CLUB_PRESENCE_UPDATE',
-        clubId,
+        clubId: normalizedClubId,
         members: allMembers,
         event: 'sync',
       };
@@ -241,7 +283,7 @@ export class ChannelHub {
       // Fan out join event to everyone else in the club
       const joinMsg: ClubPresenceUpdateMsg = {
         type: 'CLUB_PRESENCE_UPDATE',
-        clubId,
+        clubId: normalizedClubId,
         members: allMembers,
         event: 'join',
         changed: userPresence,
@@ -254,20 +296,39 @@ export class ChannelHub {
    * Unsubscribe a user from a club channel and fan out the leave event.
    */
   leaveClub(userId: string, clubId: string): void {
-    const members = this.clubSubs.get(clubId);
+    const normalizedClubId = normalizeChannelId(clubId);
+    const members = this.clubSubs.get(normalizedClubId);
+    const userClubs = this.userClubSubs.get(userId);
+    if (userClubs) {
+      userClubs.delete(normalizedClubId);
+      if (userClubs.size === 0) {
+        this.userClubSubs.delete(userId);
+      }
+    }
     if (!members) return;
 
-    members.delete(userId);
+    const wasMember = members.delete(userId);
+    if (members.size === 0) {
+      this.clubSubs.delete(normalizedClubId);
+    }
 
-    const presenceMap = this.presence.get(clubId);
+    const presenceMap = this.presence.get(normalizedClubId);
     const leavingPresence = presenceMap?.get(userId);
-    presenceMap?.delete(userId);
+    if (presenceMap) {
+      presenceMap.delete(userId);
+      if (presenceMap.size === 0) {
+        this.presence.delete(normalizedClubId);
+      }
+    }
+
+    // Never broadcast a leave event to a club the user was not subscribed to.
+    if (!wasMember || members.size === 0) return;
 
     // Fan out leave event to remaining members
     const remaining = Array.from(presenceMap?.values() ?? []);
     const leaveMsg: ClubPresenceUpdateMsg = {
       type: 'CLUB_PRESENCE_UPDATE',
-      clubId,
+      clubId: normalizedClubId,
       members: remaining,
       event: 'leave',
       changed: leavingPresence,
@@ -284,11 +345,13 @@ export class ChannelHub {
     status: 'online' | 'at_table' | 'away',
     currentTableId?: string
   ): void {
+    const normalizedClubId = normalizeChannelId(clubId);
     // Ensure subscribed
-    const members = this._getOrCreateSet(this.clubSubs, clubId);
+    const members = this._getOrCreateSet(this.clubSubs, normalizedClubId);
     members.add(userId);
+    this._getOrCreateSet(this.userClubSubs, userId).add(normalizedClubId);
 
-    const presenceMap = this._getOrCreatePresenceMap(clubId);
+    const presenceMap = this._getOrCreatePresenceMap(normalizedClubId);
     const entry: ClubPresence = {
       userId,
       status,
@@ -300,27 +363,56 @@ export class ChannelHub {
     const allMembers = Array.from(presenceMap.values());
     const syncMsg: ClubPresenceUpdateMsg = {
       type: 'CLUB_PRESENCE_UPDATE',
-      clubId,
+      clubId: normalizedClubId,
       members: allMembers,
       event: 'sync',
       changed: entry,
     };
-    this.broadcastToClub(clubId, syncMsg);
+    this.broadcastToClub(normalizedClubId, syncMsg);
   }
 
   // ─── Tournament subscriptions ───────────────────────────────────────────────
 
   /** B13: is this user currently subscribed to that club's channel? */
   isInClub(userId: string, clubId: string): boolean {
-    return this.clubSubs.get(clubId)?.has(userId) ?? false;
+    const normalizedClubId = normalizeChannelId(clubId);
+    return this.userClubSubs.get(userId)?.has(normalizedClubId) ?? false;
+  }
+
+  userClubSubscriptionCount(userId: string): number {
+    return this.userClubSubs.get(userId)?.size ?? 0;
   }
 
   joinTournament(userId: string, tournamentId: string): void {
-    this._getOrCreateSet(this.tournamentSubs, tournamentId).add(userId);
+    const normalizedId = normalizeChannelId(tournamentId);
+    this._getOrCreateSet(this.tournamentSubs, normalizedId).add(userId);
+    this._getOrCreateSet(this.userTournamentSubs, userId).add(normalizedId);
   }
 
   leaveTournament(userId: string, tournamentId: string): void {
-    this.tournamentSubs.get(tournamentId)?.delete(userId);
+    const normalizedId = normalizeChannelId(tournamentId);
+    const members = this.tournamentSubs.get(normalizedId);
+    if (members) {
+      members.delete(userId);
+      if (members.size === 0) {
+        this.tournamentSubs.delete(normalizedId);
+      }
+    }
+    const userTournaments = this.userTournamentSubs.get(userId);
+    if (userTournaments) {
+      userTournaments.delete(normalizedId);
+      if (userTournaments.size === 0) {
+        this.userTournamentSubs.delete(userId);
+      }
+    }
+  }
+
+  isInTournament(userId: string, tournamentId: string): boolean {
+    return this.userTournamentSubs.get(userId)?.has(normalizeChannelId(tournamentId)) ?? false;
+  }
+
+  userTournamentSubscriptionCount(userId: string): number {
+    return this.userTournamentSubs.get(userId)?.size ?? 0;
   }
 
   // ─── Lobby subscriptions ────────────────────────────────────────────────────
@@ -428,11 +520,28 @@ export class ChannelHub {
     if (ws.readyState !== 1 /* ws.OPEN */) return;
     try {
       const privateSend = this.privateSenders.get(ws);
-      if (privateSend && (msg.type === 'FINANCIAL_UPDATE' || msg.type === 'HAND_REPLAY_EVENT'))
+      if (privateSend && (msg.type === 'FINANCIAL_UPDATE' || msg.type === 'HAND_REPLAY_EVENT')) {
         privateSend(JSON.stringify(msg));
-      else ws.send(JSON.stringify(msg));
+        return;
+      }
+      if ((ws.bufferedAmount ?? 0) > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
+        this.evictBackedUpSocket(ws);
+        return;
+      }
+      ws.send(JSON.stringify(msg));
     } catch {
       /* swallow — transport error handled by ws.on('error') */
+    }
+  }
+
+  private evictBackedUpSocket(ws: WebSocket): void {
+    const evict = this.backpressureEvictors.get(ws);
+    if (evict) {
+      try {
+        evict();
+      } catch {
+        /* transport retirement must never break fan-out */
+      }
     }
   }
 
@@ -456,14 +565,21 @@ export class ChannelHub {
       if (userId === skip) continue;
       const set = this.connections.get(userId);
       if (!set) continue;
-      for (const ws of set) {
+      for (const ws of [...set]) {
         if (ws.readyState !== 1 /* ws.OPEN */) continue;
         try {
           data ??= JSON.stringify(msg);
           const privateSend = this.privateSenders.get(ws);
-          if (privateSend && (msg.type === 'FINANCIAL_UPDATE' || msg.type === 'HAND_REPLAY_EVENT'))
+          if (
+            privateSend &&
+            (msg.type === 'FINANCIAL_UPDATE' || msg.type === 'HAND_REPLAY_EVENT')
+          ) {
             privateSend(data);
-          else ws.send(data);
+          } else if ((ws.bufferedAmount ?? 0) > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
+            this.evictBackedUpSocket(ws);
+          } else {
+            ws.send(data);
+          }
         } catch {
           /* swallow - transport error handled by ws.on('error') */
         }

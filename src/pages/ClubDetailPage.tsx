@@ -32,6 +32,8 @@ import { ClubsService } from '../services/ClubsService';
 import ConfirmModal from '../components/common/ConfirmModal';
 import PageSkeleton from '../components/common/PageSkeleton';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useDialogEscape } from '../hooks/useDialogEscape';
 import { resolveClubUUID } from '../utils/clubIdResolver';
 import { resolveClubLookupFilter } from '../utils/strictClubIdResolver';
 import { withClubContext } from '../utils/clubScopedPath';
@@ -384,6 +386,9 @@ export default function ClubDetailPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [agentsLoading, setAgentsLoading] = useState(false);
   const [showAgentManager, setShowAgentManager] = useState(false);
+  const agentManagerOpen = Boolean(showAgentManager && clubId);
+  const agentManagerTrapRef = useFocusTrap<HTMLDivElement>(agentManagerOpen);
+  useDialogEscape(agentManagerOpen, () => setShowAgentManager(false));
   const [savingSettings, setSavingSettings] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
   const [showMemberMenu, setShowMemberMenu] = useState<string | null>(null);
@@ -473,32 +478,6 @@ export default function ClubDetailPage() {
       }
     }
     loadClubData(() => isMounted);
-    return () => {
-      isMounted = false;
-    };
-  }, [clubId]);
-
-  // Check if club is in a union
-  // FIX: Must resolve clubId to UUID first — union_clubs stores UUIDs, not integer club_ids
-  useEffect(() => {
-    if (!clubId) return;
-    let isMounted = true;
-    (async () => {
-      try {
-        const resolvedId = await resolveClubUUID(clubId);
-        const { data } = await supabase
-          .from('union_clubs')
-          .select('union_id')
-          .eq('club_id', resolvedId)
-          .limit(1)
-          .maybeSingle();
-        if (!isMounted) return;
-        if (data) setIsInUnion(true);
-      } catch (e) {
-        reportError(e, 'ClubDetailPage.async');
-        /* fail-open */
-      }
-    })();
     return () => {
       isMounted = false;
     };
@@ -647,31 +626,7 @@ export default function ClubDetailPage() {
           {
             event: '*',
             schema: 'public',
-            table: 'clubs',
-            filter: `id=eq.${resolvedId}`,
-          },
-          () => {
-            loadClubData();
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
             table: 'club_members',
-            filter: `club_id=eq.${resolvedId}`,
-          },
-          () => {
-            loadClubData();
-          }
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'tables',
             filter: `club_id=eq.${resolvedId}`,
           },
           () => {
@@ -879,23 +834,51 @@ export default function ClubDetailPage() {
         }
       }
 
-      // Load tables
-      const { data: tableData } = await supabase
-        .from('tables')
-        .select('id, name, game_variant, stakes, current_players, max_players, status, created_at')
-        .eq('club_id', resolvedId)
-        .eq('is_deleted', false);
+      // Load tables and union membership in parallel
+      const [tablesRes, unionRes] = await Promise.all([
+        supabase
+          .from('tables')
+          .select(
+            'id, name, game_variant, stakes, current_players, max_players, status, created_at'
+          )
+          .eq('club_id', resolvedId)
+          .eq('is_deleted', false),
+        supabase
+          .from('union_clubs')
+          .select('union_id')
+          .eq('club_id', resolvedId)
+          .limit(1)
+          .maybeSingle()
+          .then(
+            (r) => r,
+            (error) => ({ data: null, error })
+          ),
+      ]);
 
+      const { data: ucRow, error: ucError } = unionRes;
+      if (ucError) {
+        reportError(ucError, 'ClubDetailPage.union_clubs');
+      } else if (!getIsMounted || getIsMounted()) {
+        setIsInUnion(Boolean(ucRow));
+      }
+
+      const tableData = tablesRes.data;
       if (tableData) {
-        const mappedTablesResult: ClubTable[] = tableData.map((t: any) => ({
-          id: t.id,
-          name: formatGameTitle(t.name) || 'Table',
-          gameVariant: t.game_variant || 'NLH',
-          stakes: t.stakes || '1/2',
-          currentPlayers: t.current_players || 0,
-          maxPlayers: t.max_players || 6,
-          status: t.status || 'waiting',
-        }));
+        const mappedTablesResult: ClubTable[] = tableData
+          .map((t: any) => ({
+            id: t.id,
+            name: formatGameTitle(t.name) || 'Table',
+            gameVariant: t.game_variant || 'NLH',
+            stakes: t.stakes || '1/2',
+            currentPlayers: t.current_players || 0,
+            maxPlayers: t.max_players || 6,
+            status: t.status || 'waiting',
+          }))
+          .sort(
+            (a, b) =>
+              (b.currentPlayers > 0 ? 1 : 0) - (a.currentPlayers > 0 ? 1 : 0) ||
+              b.currentPlayers - a.currentPlayers
+          );
         mappedTables = mappedTablesResult;
         if (getIsMounted && !getIsMounted()) return;
         setTables(mappedTablesResult);
@@ -1954,10 +1937,21 @@ export default function ClubDetailPage() {
       {/* Agent Manager - Navigate to dedicated page */}
       {showAgentManager && clubId && (
         <div className={styles.modalOverlay} onClick={() => setShowAgentManager(false)}>
-          <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
+          <div
+            ref={agentManagerTrapRef}
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="club-agent-manager-title"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className={styles.modalHeader}>
-              <h3>Agent Management</h3>
-              <button onClick={() => setShowAgentManager(false)} aria-label="Close Agent Manager">
+              <h3 id="club-agent-manager-title">Agent Management</h3>
+              <button
+                type="button"
+                onClick={() => setShowAgentManager(false)}
+                aria-label="Close Agent Manager"
+              >
                 ×
               </button>
             </div>

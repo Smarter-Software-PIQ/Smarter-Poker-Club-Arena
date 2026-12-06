@@ -50,7 +50,19 @@ PERSON_TABLES = {("public", "profiles"), ("auth", "users")}
 # The next conserved pair is one line here.
 CONSERVED = (
     (("public", "ca_promo_play_through_grants"), "remaining", ("public", "ca_promo_principal_custody"), "amount"),
+    (("public", "ca_promo_profit_earning_sources"), "amount", ("public", "ca_promo_profit_earning_source_slices"), "amount"),
+    (("public", "ca_promo_integrity_cases"), "amount", ("public", "ca_promo_integrity_custody"), "amount"),
 )
+# Trigger-enforced conserved pairs whose child links to its parent without a
+# declared single-column pg_constraint foreign key (migration 20261116161707),
+# and pairs whose trigger enforces sum(child.amount) <= parent.amount
+# (fn_ca_promo_integrity_is_conserved allows principal retirement on loss).
+CONSERVED_LINK_OVERRIDES = {
+    (("public", "ca_promo_integrity_cases"), ("public", "ca_promo_integrity_custody")): ("case_id", "id"),
+}
+CONSERVED_UPPER_BOUND = {
+    (("public", "ca_promo_integrity_cases"), ("public", "ca_promo_integrity_custody")),
+}
 
 CONN = os.environ.get("SEED_DATABASE_URL") or ("host=aws-0-us-west-2.pooler.supabase.com port=5432 user=postgres.kuklfnapbkmacvwxktbh "
         "dbname=postgres sslmode=require application_name=standby_seed_extract")
@@ -105,8 +117,10 @@ def csv_rows(path):
         return list(csv.DictReader(data))
 
 
-def conservation(out, parent, value, child, amount, child_col, parent_col):
-    """Prove parent.<value> = sum(child.<amount>) for every exported parent row."""
+def conservation(out, parent, value, child, amount, child_col, parent_col, upper_bound=None):
+    """Prove parent.<value> = sum(child.<amount>) (or <= for upper-bound pairs) for every exported parent row."""
+    if upper_bound is None:
+        upper_bound = (parent, child) in CONSERVED_UPPER_BOUND
     parent_name, child_name = ".".join(parent), ".".join(child)
     parent_path, child_path = (os.path.join(out, n + ".csv") for n in (parent_name, child_name))
     if not os.path.exists(parent_path):
@@ -119,7 +133,10 @@ def conservation(out, parent, value, child, amount, child_col, parent_col):
     parents = csv_rows(parent_path)
     owed = {row[parent_col]: Decimal(row[value]) for row in parents}
     orphans = sorted(set(held) - set(owed))
-    broken = sorted(k for k, v in owed.items() if held.get(k, Decimal(0)) != v)
+    if upper_bound:
+        broken = sorted(k for k, v in owed.items() if held.get(k, Decimal(0)) > v)
+    else:
+        broken = sorted(k for k, v in owed.items() if held.get(k, Decimal(0)) != v)
     if orphans or broken:
         raise SeedConservationError(
             f"seed refused: {parent_name}.{value} is not conserved by {child_name}.{amount}: "
@@ -127,6 +144,40 @@ def conservation(out, parent, value, child, amount, child_col, parent_col):
             f"{' (first ' + broken[0] + ')' if broken else ''}; {len(orphans)} child keys have no copied parent. "
             "The Backup Engine cannot thaw on such a copy; nothing was written to manifest.json.")
     return {"parent": parent_name, "child": child_name, "parentRows": len(parents), "childRows": len(children)}
+
+
+def cash_cluster_parents(out):
+    """Prove every exported cash table cluster_id has its public.cash_games parent and every horse seat has its public.tables parent."""
+    tables_path = os.path.join(out, "public.tables.csv")
+    games_path = os.path.join(out, "public.cash_games.csv")
+    seats_path = os.path.join(out, "public.table_seats.csv")
+    tables = csv_rows(tables_path) if os.path.exists(tables_path) else []
+    games = csv_rows(games_path) if os.path.exists(games_path) else []
+    seats = csv_rows(seats_path) if os.path.exists(seats_path) else []
+    table_ids = {r["id"] for r in tables if r.get("id")}
+    cluster_refs = {r["cluster_id"] for r in tables if r.get("cluster_id")}
+    game_ids = {r["id"] for r in games if r.get("id")}
+    missing_clusters = sorted(cluster_refs - game_ids)
+    if missing_clusters:
+        raise SeedConservationError(
+            f"seed refused: {len(missing_clusters)} of {len(cluster_refs)} exported cash table cluster_id(s) "
+            f"have no copied public.cash_games parent (first {missing_clusters[0]}). "
+            "The Backup Engine cannot seed orphan cash cluster parents; nothing was written to manifest.json."
+        )
+    seat_refs = {r["table_id"] for r in seats if r.get("table_id")}
+    missing_tables = sorted(seat_refs - table_ids)
+    if missing_tables:
+        raise SeedConservationError(
+            f"seed refused: {len(missing_tables)} of {len(seat_refs)} exported horse seat table_id(s) "
+            f"have no copied public.tables parent (first {missing_tables[0]}). "
+            "Nothing was written to manifest.json."
+        )
+    return {
+        "tables": len(tables),
+        "cashGames": len(games),
+        "tableSeats": len(seats),
+        "referencedClusters": len(cluster_refs),
+    }
 
 
 def playable_memberships(where):
@@ -172,7 +223,7 @@ def main():
     # Name-based person columns without an FK (user_id, player_id, ...).
     named = q(f"""select table_schema, table_name, column_name from information_schema.columns
                    where table_schema in ({schemas}) and data_type='uuid'
-                     and column_name ~ '^(user_id|player_id|owner_id|agent_id|profile_id|created_by|host_id|requested_by|seat_user_id)$'""")
+                     and column_name ~ '^(user_id|player_id|owner_id|agent_id|profile_id|created_by|host_id|requested_by|seat_user_id|source_user_id|recipient_id|reviewed_by)$'""")
     for s, t, col in named:
         cols = person_cols.setdefault((s, t), [])
         if col not in cols:
@@ -194,6 +245,8 @@ def main():
                          and (n.nspname, c.relname, rn.nspname, r.relname) in (values {wanted})""")
         for parent, value, child, amount in pairs:
             found = [(cc, pc) for cs, ct, cc, ps, pt, pc in links if (cs, ct) == child and (ps, pt) == parent]
+            if not found and (parent, child) in CONSERVED_LINK_OVERRIDES:
+                found = [CONSERVED_LINK_OVERRIDES[(parent, child)]]
             if len(found) != 1:
                 raise SeedConservationError(f"seed refused: {'.'.join(child)} must have exactly one single-column "
                                             f"foreign key to {'.'.join(parent)}; the catalog shows {len(found)}")
@@ -275,19 +328,23 @@ def main():
                     child_name = ".".join(child)
                     child_bytes = next(int(r[3]) for r in tables if (r[0], r[1]) == child)
                     if child_bytes > BYTE_CAP:
-                        extra.append((child_name, None, ("skipped", {"table": child_name, "why": f"large_{child_bytes//1048576}_MB"})))
+                        extra.append((child_name, None, [], ("skipped", {"table": child_name, "why": f"large_{child_bytes//1048576}_MB"})))
                         continue
                     child_col, parent_col = follows[child][3:]
                     child_out = os.path.join(OUT, child_name + ".csv")
-                    exports.append((f'select * from "{child[0]}"."{child[1]}" where "{child_col}" in '
-                                    f'(select "{parent_col}" from "{s}"."{t}" where {where})', child_out))
-                    extra.append((child_name, child_out, None))
+                    child_where = (f'"{child_col}" in '
+                                   f'(select "{parent_col}" from "{s}"."{t}" where {where})')
+                    if child in person_cols:
+                        person_pred = " and ".join(f'("{c}" is null or "{c}" in {horses})' for c in person_cols[child])
+                        child_where = f"({child_where}) and ({person_pred})"
+                    exports.append((f'select * from "{child[0]}"."{child[1]}" where {child_where}', child_out))
+                    extra.append((child_name, child_out, person_cols.get(child, []), None))
                 copy_out_together(exports)
                 copied[1]["rows"] = len(csv_rows(out))
                 return [copied] + [skipped or ("copied", {"table": child_name, "rows": len(csv_rows(child_out)),
-                                                          "excludedRows": [], "excludedRowCount": 0, "personFilter": [],
+                                                          "excludedRows": [], "excludedRowCount": 0, "personFilter": child_person_filter,
                                                           "followsParent": name})
-                                   for child_name, child_out, skipped in extra]
+                                   for child_name, child_out, child_person_filter, skipped in extra]
             if key == ("public", "club_members") or not (os.path.exists(out) and os.path.getsize(out) > 0 and os.path.exists(out + ".done")):
                 copy_out(f'select * from "{s}"."{t}" where {where}', out)
                 open(out + ".done", "w").close()
@@ -304,10 +361,60 @@ def main():
                         os.remove(stale)
             return ("skipped", {"table": name, "why": "error: " + str(exc)[:160]})
 
-    # Cash tables first, then exactly their parents and seats, then the rest.
+    # Cash tables, their cluster parents, and their horse seats leave production
+    # in ONE repeatable-read snapshot (2026-12-06, run 47613776403: reading
+    # public.tables and public.cash_games in separate autocommit queries raced a
+    # concurrent cash-game deletion between the two reads, leaving an orphan
+    # cluster_id in public.tables.csv without its public.cash_games parent).
     ordered = sorted(tables)
     first = [r for k in ("tables", "cash_games", "table_seats") for r in ordered if (r[0], r[1]) == ("public", k)]
-    results = [one(r) for r in first]
+    if ("public", "tables") in present and ("public", "cash_games") in present:
+        cg_row = next(r for r in first if (r[0], r[1]) == ("public", "cash_games"))
+        cg_est, cg_bytes = int(cg_row[2]), int(cg_row[3])
+        if cg_bytes > BYTE_CAP:
+            raise SeedEligibilityError("cash_games exceeds the seed byte budget")
+        if ("public", "cash_games") not in person_cols and cg_est > ROW_CAP:
+            raise SeedEligibilityError("cash_games exceeds the seed row budget")
+        tables_where = "tournament_id is null and status in ('waiting','running','active')"
+        cash_selects = {
+            ("public", "tables"): f'select * from "public"."tables" where {tables_where}',
+            ("public", "cash_games"): (
+                f'select * from "public"."cash_games" where id in '
+                f'(select cluster_id from public.tables where {tables_where} and cluster_id is not null)'
+            ),
+            ("public", "table_seats"): (
+                f'select * from "public"."table_seats" where left_at is null and user_id in {horses} '
+                f'and table_id in (select id from public.tables where {tables_where})'
+            ),
+        }
+        joint = [((r[0], r[1]), cash_selects[(r[0], r[1])], os.path.join(OUT, f"{r[0]}.{r[1]}.csv")) for r in first]
+        try:
+            copy_out_together([(sql, out) for _, sql, out in joint])
+        except SeedEligibilityError:
+            raise
+        except Exception as exc:
+            for _, _, stale in joint:
+                if os.path.exists(stale):
+                    os.remove(stale)
+            raise SeedEligibilityError("cash_games extraction failed") from exc
+        results = []
+        for key, _, out in joint:
+            exported_rows = csv_rows(out)
+            if key == ("public", "cash_games") and len(exported_rows) > ROW_CAP * 4:
+                raise SeedEligibilityError("cash_games exceeds the filtered seed row budget")
+            if not exported_rows:
+                if os.path.exists(out):
+                    os.remove(out)
+                continue
+            results.append(("copied", {
+                "table": f"{key[0]}.{key[1]}",
+                "rows": len(exported_rows),
+                "excludedRows": [],
+                "excludedRowCount": 0,
+                "personFilter": person_cols.get(key, []),
+            }))
+    else:
+        results = [one(r) for r in first]
     with ThreadPoolExecutor(max_workers=4) as pool:
         results += list(pool.map(one, [r for r in ordered if r not in first]))
     for res in results:
@@ -320,12 +427,14 @@ def main():
     # Refuse the bundle before manifest.json exists: no loader can take it.
     manifest["conserved"] = [conservation(OUT, parent, value, child, amount, child_col, parent_col)
                              for child, (parent, value, amount, child_col, parent_col) in sorted(follows.items())]
+    manifest["cashClusterParents"] = cash_cluster_parents(OUT)
     # Horses' auth identities (no email/phone carried; ids only).
     copy_out(f"select id, aud, role, created_at from auth.users where id in {horses}", os.path.join(OUT, "auth.users.csv"))
     for f in os.listdir(OUT):
         if f.endswith(".done"):
             os.remove(os.path.join(OUT, f))
-    json.dump(manifest, open(os.path.join(OUT, "manifest.json"), "w"), indent=1)
+    with open(os.path.join(OUT, "manifest.json"), "w") as mf:
+        json.dump(manifest, mf, indent=1)
     print(json.dumps({"copied": len(manifest["copied"]), "skipped": len(manifest["skipped"]),
                       "rows": sum(c["rows"] for c in manifest["copied"])}))
 

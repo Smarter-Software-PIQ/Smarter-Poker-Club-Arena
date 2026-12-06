@@ -458,11 +458,6 @@ function DashboardTab({ clubId }: { clubId: string }) {
       channel
         .on(
           'postgres_changes',
-          { event: '*', schema: 'public', table: 'tables', filter: `club_id=eq.${resolvedId}` },
-          () => loadRef.current()
-        )
-        .on(
-          'postgres_changes',
           {
             event: '*',
             schema: 'public',
@@ -477,26 +472,6 @@ function DashboardTab({ clubId }: { clubId: string }) {
             event: '*',
             schema: 'public',
             table: 'cashout_requests',
-            filter: `club_id=eq.${resolvedId}`,
-          },
-          () => loadRef.current()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'tournaments',
-            filter: `club_id=eq.${resolvedId}`,
-          },
-          () => loadRef.current()
-        )
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'settlement_periods',
             filter: `club_id=eq.${resolvedId}`,
           },
           () => loadRef.current()
@@ -2024,7 +1999,9 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
               .from('player_sessions')
               .select('total_hands, net_result, duration_minutes')
               .eq('club_id', uuid)
-              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()),
+              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+              .order('created_at', { ascending: false })
+              .limit(2000),
           ]);
 
         const tbls = tables || [];

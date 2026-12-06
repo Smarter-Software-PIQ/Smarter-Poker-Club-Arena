@@ -227,8 +227,29 @@ export const NIGHT_MIN_PLAYERS = 4;
  * Without a floor the parking cascades: the wind-down thins tables as it runs,
  * every table falls under NIGHT_MIN_PLAYERS, every table is parked, and the
  * host has nowhere left to seat anybody.
+ *
+ * 2026-12-06 (incident 942f1432): lowered from 3 to 2 to match PR #12726
+ * (migration 20261205234624), which set the 05:00-08:59 Chicago horse-only
+ * cash cap to 2 tables. Pinned against fn_cash_hourly_table_range by
+ * tests/fleet-floor-honours-designed-cash-cap.law.test.ts.
  */
-export const NIGHT_MIN_OPEN_TABLES = 3;
+export const NIGHT_MIN_OPEN_TABLES = 2;
+
+/**
+ * Resolve the active America/Chicago hour's designed minimum open tables from
+ * `public.fn_cash_hourly_table_range` (`target_min`), failing closed to
+ * `NIGHT_MIN_OPEN_TABLES` (2) when the DB value is absent, non-integer, or < 1.
+ */
+export function resolveDesignedFleetFloorTables(designedMinTables?: number | null): number {
+  if (
+    typeof designedMinTables === 'number' &&
+    Number.isInteger(designedMinTables) &&
+    designedMinTables >= 1
+  ) {
+    return designedMinTables;
+  }
+  return NIGHT_MIN_OPEN_TABLES;
+}
 
 /** A full ring. What one kept-open table is assumed to hold. */
 export const NIGHT_SEATS_PER_TABLE = 6;
@@ -246,9 +267,14 @@ export const NIGHT_SEATS_PER_TABLE = 6;
  * Rounded UP and against the WIDEST end of the seats-per-horse band, because
  * one extra open table is a far cheaper mistake than having nowhere to seat.
  */
-export function nightTablesNeeded(maxBodies: number, chicagoHour: number): number {
+export function nightTablesNeeded(
+  maxBodies: number,
+  chicagoHour: number,
+  designedMinTables?: number | null
+): number {
   const seats = Math.max(0, maxBodies) * seatsPerHorseBand(chicagoHour).max;
-  return Math.max(NIGHT_MIN_OPEN_TABLES, Math.ceil(seats / NIGHT_SEATS_PER_TABLE));
+  const floorTables = resolveDesignedFleetFloorTables(designedMinTables);
+  return Math.max(floorTables, Math.ceil(seats / NIGHT_SEATS_PER_TABLE));
 }
 
 /** Night hard cap applies 03:00-08:00 Chicago inclusive of 03, exclusive of 08

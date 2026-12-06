@@ -12,6 +12,7 @@ import { readPresence } from '../../lib/ownProfile';
 import './OnlineFriendsPill.css';
 import { generateDefaultAvatar } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
+import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 
 interface OnlineFriend {
@@ -31,10 +32,24 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
 
   useEffect(() => {
     if (!userId) return;
-    loadOnlineFriends();
-    // Refresh every 60 seconds to keep online status current
-    const interval = setInterval(loadOnlineFriends, 60_000);
-    return () => clearInterval(interval);
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    if (!isHidden()) loadOnlineFriends();
+    // Refresh every 60 seconds while visible to keep online status current
+    const interval = setInterval(() => {
+      if (!isHidden()) loadOnlineFriends();
+    }, 60_000);
+    const onVisible = () => {
+      if (!isHidden()) loadOnlineFriends();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [userId]);
 
   // Q3: Bus listeners — instant refresh when friends come online or status changes
@@ -51,7 +66,9 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
       const { data: friendships } = await supabase
         .from('friendships')
         .select('friend_id, user_id')
-        .or(`user_id.eq.${userId},friend_id.eq.${userId}`)
+        .or(
+          `user_id.eq.${sanitizePostgrestFilterValue(userId)},friend_id.eq.${sanitizePostgrestFilterValue(userId)}`
+        )
         .eq('status', 'accepted')
         .limit(20);
 

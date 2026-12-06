@@ -181,9 +181,22 @@ function sameTags(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((tag, index) => tag === b[index]);
 }
 
+type NoteInvalidationListener = (userId: string, targetUserId: string) => void;
+
 class PlayerNotesServiceClass {
   private cache: Map<string, PlayerNote> = new Map();
   private listeners: Set<NoteChangeListener> = new Set();
+  private invalidationListeners: Set<NoteInvalidationListener> = new Set();
+
+  /**
+   * Subscribe to cross-device cache invalidations for one opponent's note.
+   */
+  subscribeInvalidation(listener: NoteInvalidationListener): () => void {
+    this.invalidationListeners.add(listener);
+    return () => {
+      this.invalidationListeners.delete(listener);
+    };
+  }
 
   /**
    * Subscribe to note saves and deletes made from this device. Returns the
@@ -232,6 +245,33 @@ class PlayerNotesServiceClass {
       }
     }
     return targets;
+  }
+
+  /**
+   * The signed-in player's own tags on a set of opponents (the Smarter HUD seat plate's tag mark,
+   * 2026-12-05). One narrow read for a whole table: ids and tags only, never note text. Rows are
+   * self-owned under RLS, so only the note's author ever reads them. Opponents with no tags are
+   * absent from the map. A failed read throws; it is never "no tags".
+   */
+  async getTagsForTargets(
+    userId: string,
+    targetIds: readonly string[]
+  ): Promise<Map<string, string[]>> {
+    const ids = [...new Set(targetIds.filter((id) => typeof id === 'string' && id))].slice(0, 20);
+    const out = new Map<string, string[]>();
+    if (!userId || ids.length === 0) return out;
+    const { data, error } = await supabase
+      .from('player_notes')
+      .select('target_user_id, tags')
+      .eq('user_id', userId)
+      .in('target_user_id', ids);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const target = row.target_user_id as string | null;
+      const tags = cleanTags(row.tags as string[] | null);
+      if (target && tags.length > 0) out.set(target, tags);
+    }
+    return out;
   }
 
   /**
@@ -593,6 +633,13 @@ class PlayerNotesServiceClass {
    */
   invalidate(userId: string, targetId: string): void {
     this.cache.delete(`${userId}:${targetId}`);
+    for (const listener of this.invalidationListeners) {
+      try {
+        listener(userId, targetId);
+      } catch {
+        /* listener failure must never break realtime invalidation */
+      }
+    }
   }
 
   /**

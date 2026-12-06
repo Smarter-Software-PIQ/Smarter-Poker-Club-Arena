@@ -37,6 +37,13 @@ import { playerExperienceTelemetry } from '../observability/PlayerExperienceTele
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import {
+  type UpgradeSocket,
+  guardUpgradeSocket,
+  upgradeSocketOpen,
+  refuseUpgradeWithStatus,
+  handOffUpgrade,
+} from './upgradeSocketGuard.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -356,6 +363,7 @@ interface ConnectionState {
 
 /** Mux cap — matches the client's 4-table device cap. */
 const MUX_MAX_TABLES = 4;
+const TABLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── Default JWT verification (Supabase) ──────────────────────────────────────
 
@@ -432,27 +440,43 @@ async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
 function refuseUpgrade(
   wss: WebSocketServer,
   req: IncomingMessage,
-  socket: import('stream').Duplex,
+  socket: UpgradeSocket,
   head: Buffer,
   verdict: TokenDenial,
-  path: 'table' | 'multi'
+  path: 'table' | 'multi',
+  release?: () => void
 ): void {
   recordWsAuthRefusal(path, verdict.denied);
   if (verdict.denied === 'unavailable') {
-    socket.write(
+    refuseUpgradeWithStatus(
+      socket,
       'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
     );
-    socket.destroy();
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    try {
-      ws.close(CLOSE_AUTH_FAILED, authRejectionReason(verdict.code));
-    } catch {
-      ws.terminate();
-    }
-  });
+  handOffUpgrade(
+    wss,
+    req,
+    socket,
+    head,
+    (ws) => {
+      try {
+        ws.close(CLOSE_AUTH_FAILED, authRejectionReason(verdict.code));
+      } catch {
+        ws.terminate();
+      }
+    },
+    release
+  );
 }
+
+export {
+  type UpgradeSocket,
+  guardUpgradeSocket,
+  upgradeSocketOpen,
+  refuseUpgradeWithStatus,
+  handOffUpgrade,
+};
 
 /**
  * Refuse a bundle older than this engine serves (Phase 4, 2026-09-05).
@@ -474,13 +498,18 @@ function refuseUpgrade(
 export function refuseProtocol(
   wss: WebSocketServer,
   req: IncomingMessage,
-  socket: import('stream').Duplex,
+  socket: UpgradeSocket,
   head: Buffer,
   saw: number,
-  path: 'table' | 'multi' | 'channel'
+  path: 'table' | 'multi' | 'channel',
+  release?: () => void
 ): void {
   recordWsProtocolRefusal(path);
+  // Synchronous from the upgrade listener, so the socket cannot have been
+  // abandoned during an await; `ws` listens for its errors from the first line
+  // of handleUpgrade and destroys a socket that is no longer open.
   wss.handleUpgrade(req, socket, head, (ws) => {
+    release?.();
     try {
       ws.close(CLOSE_UPGRADE_REQUIRED, `upgrade_required:${saw}<${MIN_CLIENT_PROTOCOL}`);
     } catch {
@@ -623,13 +652,23 @@ export class EngineWebSocketServer {
    */
   attach(httpServer: HttpServer): void {
     httpServer.on('upgrade', (req, socket, head) => {
+      // First thing, before any write or await: Node removed the http
+      // server's own 'error' listener before emitting 'upgrade', and an
+      // unheard socket error restarts the engine (see guardUpgradeSocket).
+      // A socket that is not ours keeps this guard too - the channel server
+      // adds and releases its own, and a path nobody serves must not be
+      // fatal either; ws destroys on error exactly as this listener does.
+      const release = guardUpgradeSocket(socket);
+
       // A target that cannot be parsed is refused here, for both WebSocket
       // servers: this listener is attached first, and an exception thrown in
       // an upgrade listener restarts the whole engine (see upgradeTarget.ts).
       const url = parseUpgradeTarget(req.url);
       if (!url) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(
+          socket,
+          'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+        );
         return;
       }
 
@@ -657,7 +696,8 @@ export class EngineWebSocketServer {
           socket,
           head,
           clientProtocolVersion(url),
-          url.pathname === '/ws/multi' ? 'multi' : 'table'
+          url.pathname === '/ws/multi' ? 'multi' : 'table',
+          release
         );
         return;
       }
@@ -670,10 +710,10 @@ export class EngineWebSocketServer {
         const upgradeStartedAt = performance.now();
         const muxToken = extractBearerToken(req.headers['sec-websocket-protocol']);
         if (!muxToken) {
-          socket.write(
+          refuseUpgradeWithStatus(
+            socket,
             'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
           );
-          socket.destroy();
           return;
         }
         const muxClientIp = extractClientIp(req);
@@ -688,25 +728,33 @@ export class EngineWebSocketServer {
                 socket,
                 head,
                 muxDenial ?? { denied: 'invalid', code: 'invalid' },
-                'multi'
+                'multi',
+                release
               );
               return;
             }
             const userId = auth.userId;
-            this.wss.handleUpgrade(req, socket, head, (ws) => {
-              this.onUpgradedMux(ws, userId, muxClientIp, muxToken, clientDevicePlatform(url));
-              if (this.connections.has(ws)) {
-                playerExperienceTelemetry.recordReconnectLatency(
-                  Math.max(0, performance.now() - upgradeStartedAt)
-                );
-              }
-            });
+            handOffUpgrade(
+              this.wss,
+              req,
+              socket,
+              head,
+              (ws) => {
+                this.onUpgradedMux(ws, userId, muxClientIp, muxToken, clientDevicePlatform(url));
+                if (this.connections.has(ws)) {
+                  playerExperienceTelemetry.recordReconnectLatency(
+                    Math.max(0, performance.now() - upgradeStartedAt)
+                  );
+                }
+              },
+              release
+            );
           })
           .catch(() => {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
           });
         return;
       }
@@ -718,15 +766,16 @@ export class EngineWebSocketServer {
       if (!tableId) {
         // Always write a proper HTTP status before destroying so the client
         // sees 400 instead of Caddy's 502 upstream-down response.
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(socket, 'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n');
         return;
       }
 
       const token = extractBearerToken(req.headers['sec-websocket-protocol']);
       if (!token) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(
+          socket,
+          'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+        );
         return;
       }
 
@@ -750,8 +799,15 @@ export class EngineWebSocketServer {
               socket,
               head,
               denial ?? { denied: 'invalid', code: 'invalid' },
-              'table'
+              'table',
+              release
             );
+            return;
+          }
+          // The peer may have left while the token was checked: spend no
+          // database read on a socket nobody is holding.
+          if (!upgradeSocketOpen(socket)) {
+            socket.destroy();
             return;
           }
           const viewerAccess = await this.authorizeConnection(tableId, auth.userId);
@@ -763,8 +819,10 @@ export class EngineWebSocketServer {
                 : viewerAccess.reason === 'check_failed'
                   ? '503 Service Unavailable'
                   : '403 Forbidden';
-            socket.write(`HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`);
-            socket.destroy();
+            refuseUpgradeWithStatus(
+              socket,
+              `HTTP/1.1 ${status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n`
+            );
             return;
           }
 
@@ -773,10 +831,10 @@ export class EngineWebSocketServer {
           // players' actions / chat / etc. Belt-and-suspenders relative to
           // the buyin gate at /api/club-arena/buyin.
           if (banned) {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
             return;
           }
 
@@ -794,10 +852,10 @@ export class EngineWebSocketServer {
             !this.tableExists(tableId) &&
             !(this.ensureTable && (await this.ensureTable(tableId)))
           ) {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
-            socket.destroy();
             return;
           }
 
@@ -814,9 +872,13 @@ export class EngineWebSocketServer {
           //   • whoever is already connected keeps their seat. This refuses
           //     the arriving connection, it never drops a seated player.
           if (this.isIpConflict(tableId, auth.userId, clientIp, viewerAccess.ipRestricted)) {
-            socket.write(
+            refuseUpgradeWithStatus(
+              socket,
               'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
             );
+            return;
+          }
+          if (!upgradeSocketOpen(socket)) {
             socket.destroy();
             return;
           }
@@ -827,28 +889,35 @@ export class EngineWebSocketServer {
           // blind. Fire-and-forget — never blocks the upgrade.
           this.logConnectionAudit(auth.userId, tableId, clientIp);
 
-          this.wss.handleUpgrade(req, socket, head, (ws) => {
-            this.onUpgraded(
-              ws,
-              req,
-              auth.userId,
-              tableId,
-              clientIp,
-              token,
-              clientDevicePlatform(url)
-            );
-            if (this.connections.has(ws)) {
-              playerExperienceTelemetry.recordReconnectLatency(
-                Math.max(0, performance.now() - upgradeStartedAt)
+          handOffUpgrade(
+            this.wss,
+            req,
+            socket,
+            head,
+            (ws) => {
+              this.onUpgraded(
+                ws,
+                req,
+                auth.userId,
+                tableId,
+                clientIp,
+                token,
+                clientDevicePlatform(url)
               );
-            }
-          });
+              if (this.connections.has(ws)) {
+                playerExperienceTelemetry.recordReconnectLatency(
+                  Math.max(0, performance.now() - upgradeStartedAt)
+                );
+              }
+            },
+            release
+          );
         })
         .catch(() => {
-          socket.write(
+          refuseUpgradeWithStatus(
+            socket,
             'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
           );
-          socket.destroy();
         });
     });
 
@@ -1325,6 +1394,7 @@ export class EngineWebSocketServer {
       // and 39073463654). Private state still waits for a definite Alive.
       if (!this.sendControl(conn, { type: 'SUBSCRIBED', tableId })) return;
       this.hub.resync(tableId, existing);
+      this.notifyAlive(tableId, conn.userId);
       if (
         !(await this.sessionCanReceive(conn)) ||
         !this.connectionCanWrite(conn) ||
@@ -1522,7 +1592,8 @@ export class EngineWebSocketServer {
     conn: ConnectionState,
     msg: { type?: string; tableId?: unknown; platform?: unknown; hand_id?: unknown; r?: unknown }
   ): void {
-    const tableId = typeof msg.tableId === 'string' ? msg.tableId : '';
+    const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
+    const tableId = TABLE_UUID_RE.test(rawTableId) ? rawTableId.toLowerCase() : rawTableId;
     switch (msg.type) {
       case 'PONG':
         conn.lastPongAt = Date.now();
@@ -1534,7 +1605,15 @@ export class EngineWebSocketServer {
         }
         return;
       case 'SUBSCRIBE':
-        if (!tableId) return;
+        if (!rawTableId || !TABLE_UUID_RE.test(rawTableId)) {
+          this.sendMuxError(
+            conn,
+            rawTableId.slice(0, 64),
+            'INVALID_TABLE_ID',
+            'Invalid table identifier'
+          );
+          return;
+        }
         // Lightning Phase 8: a Lightning room's SUBSCRIBE names the device class.
         void this.handleMuxSubscribe(conn, tableId, framePlatformOf(msg.platform));
         return;
@@ -1542,7 +1621,10 @@ export class EngineWebSocketServer {
         if (!tableId || !conn.subs) return;
         const sub = conn.subs.get(tableId);
         conn.subs.delete(tableId);
-        if (sub && typeof sub !== 'symbol') this.hub.unsubscribe(tableId, sub);
+        if (sub && typeof sub !== 'symbol') {
+          this.hub.unsubscribe(tableId, sub);
+          this.notifyDisconnectIfLast(tableId, conn.userId);
+        }
         return;
       }
       case 'RESYNC': {
@@ -1591,11 +1673,7 @@ export class EngineWebSocketServer {
     }
     conn.inboundCount++;
     if (conn.inboundCount > INBOUND_RATE_LIMIT) {
-      try {
-        conn.ws.close(CLOSE_RATE_LIMITED, 'rate-limited');
-      } catch {
-        /* ignore */
-      }
+      this.retireConnection(conn, CLOSE_RATE_LIMITED, 'rate-limited');
       return;
     }
 
@@ -1606,11 +1684,7 @@ export class EngineWebSocketServer {
         ? raw.byteLength
         : (raw as Buffer).length;
     if (size > MAX_INBOUND_MESSAGE_BYTES) {
-      try {
-        conn.ws.close(CLOSE_BAD_REQUEST, 'payload too large');
-      } catch {
-        /* ignore */
-      }
+      this.retireConnection(conn, CLOSE_BAD_REQUEST, 'payload too large');
       return;
     }
 
@@ -1686,12 +1760,15 @@ export class EngineWebSocketServer {
     if (conn.isMux) {
       this.connections.delete(ws);
       if (conn.subs) {
+        const settledTableIds: string[] = [];
         for (const [tableId, sub] of conn.subs) {
-          if (typeof sub !== 'symbol') this.hub.unsubscribe(tableId, sub);
+          if (typeof sub !== 'symbol') {
+            this.hub.unsubscribe(tableId, sub);
+            settledTableIds.push(tableId);
+          }
         }
-        const tableIds = [...conn.subs.keys()];
         conn.subs.clear();
-        for (const tableId of tableIds) {
+        for (const tableId of settledTableIds) {
           this.notifyDisconnectIfLast(tableId, conn.userId);
         }
       }
@@ -1716,7 +1793,8 @@ export class EngineWebSocketServer {
       if (other.userId !== userId) continue;
       if (otherWs.readyState !== WebSocket.OPEN) continue;
       if (other.tableId === tableId) return; // still connected on another socket
-      if (other.isMux && other.subs?.has(tableId)) return;
+      const otherSub = other.subs?.get(tableId);
+      if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
     }
     try {
       this.onDisconnect(tableId, userId);

@@ -32,6 +32,8 @@ def assert_sql(expression,label):
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-popular-games-get-the-tables-postgres.py')],check=True)
 # 20261130015136: a Lightning pool opens its next table (Dan 2026-11-29). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-opens-its-next-table-postgres.py')],check=True)
+# 20261206000259: a Lightning pool is sized to its people (2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-is-sized-to-its-people-postgres.py')],check=True)
 # 20261201054411: the cluster tick never breaks a table inside its human wait (Dan 2026-11-29). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-the-tick-never-breaks-a-table-inside-its-human-wait-postgres.py')],check=True)
 # 20261201152918: a new table holds its slot for thirty minutes (Dan 2026-12-01). Its own disposable PostgreSQL.
@@ -404,3 +406,5 @@ subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-tables-follow
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekends-run-twenty-percent-more-postgres.py')],check=True)
 # 20261205145812: every played game gets a table before any game gets two (Dan 2026-12-05). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-every-played-game-gets-a-table-first-postgres.py')],check=True)
+# 20261205234624: the weekday early morning (05:00-08:59) runs two cash tables (2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekday-early-morning-two-tables-postgres.py')],check=True)

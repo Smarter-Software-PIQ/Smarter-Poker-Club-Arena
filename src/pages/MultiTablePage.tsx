@@ -88,6 +88,7 @@ import { gameCode, gameCodeFromName, isTournamentGameCode } from '../utils/gameC
 import { readTournamentTabInfo, tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
 import { reportError } from '../utils/errorReporter';
 import { reportRemovedTournamentSeats } from '../services/tournamentSeatExitReport';
+import { moveHudSessionRecap } from '../services/playerHud/hudSessionRecap';
 import { stakesLabel } from '../lib/bettingStructure';
 import { swipeTargetIndex } from '../utils/swipeTarget';
 import {
@@ -1681,6 +1682,7 @@ export default function MultiTablePage() {
                 return;
               }
               sessionStatsService.moveSession(oldTab.id, newId, user.id);
+              moveHudSessionRecap(user.id, oldTab.id, newId);
               if (tablesRef.current.some((tab) => tab.id === newId)) {
                 requestSeatResync();
                 return;
@@ -4633,18 +4635,22 @@ export default function MultiTablePage() {
         crest="flat"
         pill="Seat Safe"
         pillInk="green"
-        foot="foot"
+        plates={{
+          secondary: {
+            label: 'Return To Lobby',
+            ink: 'silver',
+            onClick: () => navigate('/'),
+          },
+          primary: {
+            label: 'Reload',
+            ink: 'white',
+            onClick: () => window.location.reload(),
+          },
+        }}
       >
         <p className="sc-copy sc-copy--center multi-table-page__crashed-body">
           Your Seat And Your Chips Are Safe On The Server. Your Other Tables Are Still Running.
         </p>
-        <button
-          type="button"
-          className="multi-table-page__way-out sc-ink--blue"
-          onClick={() => window.location.reload()}
-        >
-          Reload
-        </button>
       </SpadeConsole>
     </div>
   );
@@ -4861,6 +4867,9 @@ export default function MultiTablePage() {
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, etc.) owns
+      // Tab focus traversal and number keys; never switch tables behind it.
+      if (document.querySelector('[aria-modal="true"]')) return;
       // Number keys 1..MAX_TABLES to switch tables. Derived from the constant
       // rather than a hardcoded '4' so the cap has exactly one definition.
       if (e.key >= '1' && e.key <= String(MAX_TABLES)) {

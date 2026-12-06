@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import {
   classifyEngineReleaseTriage,
+  classifyFleetFloorTriage,
   validateIncidentClaimInputs,
   validateIncidentInspectInputs,
 } from '../../scripts/ci/triage-engine-release-incident.mjs';
@@ -117,6 +118,49 @@ describe('triage-engine-release-incident — read-only triage and sanctioned cla
     expect(() => validateIncidentInspectInputs({ incidentId: 'not-a-uuid' })).toThrow(/UUID/);
   });
 
+  it('classifies ClubArenaFleetFloorLost live dealing tables against active fn_cash_hourly_table_range target', () => {
+    expect(
+      classifyFleetFloorTriage({
+        dealingTables: 2,
+        targetMin: 1,
+        tableCap: 2,
+        localHour: 6,
+      })
+    ).toMatchObject({
+      verdict: 'at_or_above_designed_floor',
+      dealingTables: 2,
+      targetMin: 1,
+      tableCap: 2,
+      localHour: 6,
+    });
+
+    expect(
+      classifyFleetFloorTriage({
+        dealingTables: 1,
+        targetMin: 4,
+        tableCap: 5,
+        localHour: 14,
+      })
+    ).toMatchObject({
+      verdict: 'below_designed_floor',
+      dealingTables: 1,
+      targetMin: 4,
+      tableCap: 5,
+      localHour: 14,
+    });
+
+    expect(
+      classifyFleetFloorTriage({
+        dealingTables: null,
+        targetMin: 2,
+        tableCap: 3,
+        localHour: 4,
+      })
+    ).toMatchObject({
+      verdict: 'unknown',
+    });
+  });
+
   it('keeps the workflow strictly manual-only, least-privilege, bot-guarded, fast-checkout, and free of SSH/release mutation', () => {
     expect(Object.keys(WF.on)).toEqual(['workflow_dispatch']);
     expect(WF.on.workflow_dispatch.inputs.operation.options).toEqual([
@@ -168,6 +212,12 @@ describe('triage-engine-release-incident — read-only triage and sanctioned cla
     expect(inspectBody).not.toMatch(
       /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|GRANT|REVOKE|CREATE)\b/i
     );
+    expect(inspectBody).toContain('FROM smarter_private.reliability_observations');
+    expect(inspectBody).toContain('FROM smarter_private.reliability_incident_events');
+    expect(inspectBody).toContain('LIMIT 25');
+    expect(inspectBody).toContain('smarter_private.ca_engine_crash_incident_outcomes');
+    expect(inspectBody).toContain('smarter_private.ca_engine_crash_events');
+    expect(inspectBody).toContain('smarter_private.ca_engine_crash_player_path');
     const claimBody = scriptText.slice(claimStart);
     expect(claimBody).toContain('SELECT smarter_private.fn_claim_reliability_incident(');
     expect(claimBody).toContain('$1::uuid');

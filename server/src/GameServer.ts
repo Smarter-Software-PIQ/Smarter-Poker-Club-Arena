@@ -79,6 +79,7 @@ import {
   type EmptyPastStartEvent,
 } from './tournament/emptyPastStartEvent.js';
 import { throughCancellationLane } from './tournament/cancellationLane.js';
+import { synchronizedBreakCallAt } from './tournament/cutoverHourBreak.js';
 import { wakeCommitsASeat } from './tournament/committedSeatShow.js';
 import { projectTournamentAdmission } from './tournament/tournamentAdmission.js';
 import {
@@ -167,6 +168,7 @@ import {
 import { HorseFleetManager } from './services/HorseFleetManager.js';
 import { ClusterController } from './cluster/ClusterController.js';
 import { LightningOperatorEvents } from './lightning/LightningOperatorEvents.js';
+import { EngineChangeFeed, type FeedRealtimeClient } from './services/supabase/engineChangeFeed.js';
 import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
@@ -4268,15 +4270,31 @@ export class GameServer {
     // settled boundary; the database validates and moves every chip.
     autoRebuy: new LightningAutoRebuyExecutor(),
   });
-  private lightningOperatorEvents = new LightningOperatorEvents(undefined, undefined, (receipt) => {
-    void this.getTableEngine(receipt.table_id)
-      ?.reflectLightningTopUp(receipt)
-      .catch((error) => reportError(error, 'LightningTopUp.reflect'));
-    tableStateHub.emitEvent(receipt.pool_session_id, {
-      type: 'lightning_top_up_completed',
-      ...receipt,
-    });
+  /**
+   * ENGINE-ONLY CHANGE FEED (2026-12-05). cash_cluster_events reaches this
+   * process as a private Realtime broadcast (migration 20261205191347, topic
+   * engine:change-feed) instead of through Realtime's WAL poller, skipping
+   * retention deletes (~3,000/min) and redundant per-seat/tick sub-events.
+   * postgres_changes stays only as the fallback while the feed is down.
+   */
+  private engineChangeFeed = new EngineChangeFeed({
+    client: supabase as unknown as FeedRealtimeClient,
+    onError: (error, site) => reportError(error, `GameServer.${site}`),
   });
+  private lightningOperatorEvents = new LightningOperatorEvents(
+    undefined,
+    undefined,
+    (receipt) => {
+      void this.getTableEngine(receipt.table_id)
+        ?.reflectLightningTopUp(receipt)
+        .catch((error) => reportError(error, 'LightningTopUp.reflect'));
+      tableStateHub.emitEvent(receipt.pool_session_id, {
+        type: 'lightning_top_up_completed',
+        ...receipt,
+      });
+    },
+    this.engineChangeFeed
+  );
   private lightningSupervisor = new LightningSupervisor({
     presenceSource: () => this.lightningPresenceReports(),
     hosting: this.lightningHosting,
@@ -4357,6 +4375,8 @@ export class GameServer {
 
   // Synchronized break timer — last hand announced at :55, break runs 5 min after it lands
   private breakTimer: NodeJS.Timeout | null = null;
+  /** A cutover hour's last-hand call, deferred from :55 to the maintenance last hand. */
+  private cutoverHourBreakTimer: NodeJS.Timeout | null = null;
   /**
    * The maintenance break that hides the engine restart (Dan 2026-09-01).
    *
@@ -5781,6 +5801,10 @@ export class GameServer {
       clearTimeout(this.breakTimer);
       this.breakTimer = null;
     }
+    if (this.cutoverHourBreakTimer) {
+      clearTimeout(this.cutoverHourBreakTimer);
+      this.cutoverHourBreakTimer = null;
+    }
     /**
      * Drop the maintenance break's TIMERS but deliberately NOT its row.
      *
@@ -5858,6 +5882,9 @@ export class GameServer {
       ownershipFailures.push(externalOwnershipResult.reason);
     }
 
+    await this.engineChangeFeed
+      .stop()
+      .catch((err) => reportError(err, 'GameServer.engine_change_feed_stop_failed'));
     if (this.tournamentManagerWakeChannel) {
       const wakeChannel = this.tournamentManagerWakeChannel;
       this.tournamentManagerWakeChannel = null;
@@ -6980,6 +7007,9 @@ export class GameServer {
       '# HELP poker_horses_seated Horses seated with chips across every live table and Lightning pool',
       '# TYPE poker_horses_seated gauge',
       `poker_horses_seated ${horseSeatCounts.horses}`,
+      '# HELP poker_fleet_floor_target_tables Active America/Chicago hour designed minimum tables from fn_cash_hourly_table_range (fail-closed fallback 2)',
+      '# TYPE poker_fleet_floor_target_tables gauge',
+      `poker_fleet_floor_target_tables ${this.dealRateVerifier.snapshot().fleetFloorTargetTables}`,
       '# HELP poker_tables_with_horses Live tables holding at least one horse with chips',
       '# TYPE poker_tables_with_horses gauge',
       `poker_tables_with_horses ${horseSeatCounts.tables}`,
@@ -7305,6 +7335,7 @@ export class GameServer {
       // publication. See services/supabase/handOutboxListener.ts.
       ...handProjectionWakesToPrometheus(),
       ...this.handOutboxListener.toPrometheus(),
+      ...this.engineChangeFeed.toPrometheus(),
       // Which transport renews leases (2026-09-24). transport="shared" climbing
       // while ENGINE_PG_LISTEN_URL is set means the dedicated session is down.
       // See services/leaseHeartbeatSession.ts.
@@ -7784,13 +7815,46 @@ export class GameServer {
      */
     this.breakTimer = setTimeout(() => {
       if (!this.running) return;
-      this.launchServerLifecycleJob(
-        this.triggerSynchronizedBreak(),
-        'GameServer.synchronized_break_failed'
-      );
+      this.callSynchronizedBreak('GameServer.synchronized_break_failed');
       // Re-arm from the wall clock, never from this moment.
       this.scheduleSynchronizedBreaks();
     }, msUntilNextBreak);
+  }
+
+  /**
+   * ONE PAUSE IN A CUTOVER HOUR, NOT TWO (2026-12-06).
+   *
+   * In an hour whose scheduled maintenance break starts within one tournament
+   * break of :55 (the three-hourly cutover at 01, 04, 07, 10, 13, 16, 19 and
+   * 22 Chicago), the tournament's last hand is called WITH the maintenance
+   * last hand, so its break is the maintenance window. Calling it at :55 made
+   * the tournament break run :55 to :05 (tournamentBreakEndsAt ends it with
+   * the maintenance break): measured 2026-12-06, every MTT dealt its last hand
+   * by 12:58 Chicago and dealt again at 13:05:01, ten minutes of pause. Every
+   * other hour still calls it at :55. See tournament/cutoverHourBreak.ts.
+   */
+  private callSynchronizedBreak(errorLabel: string): void {
+    const now = Date.now();
+    const callAt = synchronizedBreakCallAt(
+      now,
+      this.maintenanceBreak.msUntilNextLastHand(),
+      GameServer.BREAK_DURATION_MS
+    );
+    if (callAt <= now) {
+      this.launchServerLifecycleJob(this.triggerSynchronizedBreak(), errorLabel);
+      return;
+    }
+    console.log(
+      `[GameServer] Cutover hour: tournament last hand called with the maintenance last hand at ${new Date(
+        callAt
+      ).toISOString()} - one pause, not two`
+    );
+    if (this.cutoverHourBreakTimer) clearTimeout(this.cutoverHourBreakTimer);
+    this.cutoverHourBreakTimer = setTimeout(() => {
+      this.cutoverHourBreakTimer = null;
+      if (!this.running) return;
+      this.launchServerLifecycleJob(this.triggerSynchronizedBreak(), errorLabel);
+    }, callAt - now);
   }
 
   /**
@@ -8396,10 +8460,7 @@ export class GameServer {
     console.log(
       `[GameServer] Started inside the :${GameServer.BREAK_START_MINUTE} break window - taking this hour's break now`
     );
-    this.launchServerLifecycleJob(
-      this.triggerSynchronizedBreak(),
-      'GameServer.synchronized_break_catch_up_failed'
-    );
+    this.callSynchronizedBreak('GameServer.synchronized_break_catch_up_failed');
   }
 
   /** Nothing starting from here on is in a break, and must not be held. */
@@ -16025,6 +16086,9 @@ export class GameServer {
         handId,
         // the club's HUD switch: a room is governed by its cluster's game (PlayerHudTableSwitch.ts)
         hudSwitchKey: host.clusterId || null,
+        anonymous:
+          host.isAnonymous === true ||
+          (host as unknown as { rules?: { is_anonymous?: boolean } }).rules?.is_anonymous === true,
       };
     }
     const tournamentId = engine.getTournamentId();
@@ -16036,8 +16100,9 @@ export class GameServer {
       // the chairs that HOLD a seat: a busted tournament player not yet stood up is not one (ENGINE-GAMES)
       seatedUserIds: engine.playerHudSeatHolderIds(),
       handCount: engine.getHandCount(),
-      // the club's HUD switch: the table's cash game when it has one, else the table (PlayerHudTableSwitch.ts)
-      hudSwitchKey: engine.playerHudCashGameId() ?? tableId,
+      // the club's HUD switch: the table's cash game or tournament when it has one, else the table (PlayerHudTableSwitch.ts)
+      hudSwitchKey: engine.playerHudCashGameId() ?? engine.playerHudTournamentId() ?? tableId,
+      anonymous: engine.playerHudIsAnonymous(),
     };
   }
 

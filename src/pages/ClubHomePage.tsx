@@ -66,7 +66,15 @@ import {
  * - Active tables/games grid
  */
 
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import {
+  Suspense,
+  useState,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useMemo,
+  useCallback,
+} from 'react';
 import type { ClubRole } from '../types/clubRoles';
 import { isClubStaff } from '../types/clubRoles';
 import { MEDIA_BASE } from '../utils/mediaBase';
@@ -256,6 +264,19 @@ import { prepareTableForEntry, warmTable } from '../services/tableWarmup';
 import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
+  ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
+  ACADEMY_GRADUATION_HANDOFF_KEY,
+  hasActiveAcademyGraduationHandoff,
+} from '../lib/academyGraduationHandoff';
+
+const LazyAcademyFirstTwentyLobbyBanner = lazyWithRetry(() =>
+  import('../components/academy/AcademyFirstTwentyGuide').then((m) => ({
+    default: m.AcademyFirstTwentyLobbyBanner,
+  }))
+);
 
 // Shark Club fallback logo — used when DB logo_url is null
 /* Dan 2026-08-20: "replace the old logo image with the new one". v25 was a
@@ -770,6 +791,11 @@ interface ClubHomePageProps {
   onInitialGameTypeConsumed?: () => void;
 }
 
+const UNION_LOOKUP_TTL_MS = 10_000;
+type UnionLookupResult = { data: { union_id?: string | null } | null; error: unknown };
+const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
+const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
+
 export default function ClubHomePage({
   clubIdOverride,
   initialGameType,
@@ -1029,6 +1055,29 @@ function ClubHomePageContent({
          itself still applies, so an explicit tab change filters the linked
          game out and closes its card exactly as it does any other (#8072). */
   const [searchParams, setSearchParams] = useSearchParams();
+  const academySearch = searchParams.toString();
+  const [showAcademyFirstTwenty, setShowAcademyFirstTwenty] = useState(() =>
+    hasActiveAcademyGraduationHandoff(academySearch)
+  );
+  useEffect(() => {
+    setShowAcademyFirstTwenty(hasActiveAcademyGraduationHandoff(academySearch));
+  }, [academySearch]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncAcademy = () =>
+      setShowAcademyFirstTwenty(hasActiveAcademyGraduationHandoff(academySearch));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === ACADEMY_GRADUATION_HANDOFF_KEY) syncAcademy();
+    };
+    window.addEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
+    window.addEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [academySearch]);
   const urlSyncEnabled = !clubIdOverride;
   const [linkedGameId, setLinkedGameId] = useState<string | null>(() =>
     urlSyncEnabled ? searchParams.get('game') : null
@@ -1136,6 +1185,7 @@ function ClubHomePageContent({
      ?game=<id> link is judged dead against this, never against a half list. */
   const [gameListsLoaded, setGameListsLoaded] = useState(false);
   const [userRole, setUserRole] = useState<ClubRole>('player');
+  const [clubMemberBalance, setClubMemberBalance] = useState<number | null>(null);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [quickStartInvite, setQuickStartInvite] = useState(false);
   const [deletingTableId, setDeletingTableId] = useState<string | null>(null);
@@ -1426,6 +1476,7 @@ function ClubHomePageContent({
 
     setIsOwner(false);
     setUserRole('player');
+    setClubMemberBalance(null);
     setIsInUnion(false);
     setUnionName(null);
     setUnionIdForCreate(undefined);
@@ -1587,39 +1638,85 @@ function ClubHomePageContent({
       }
       if (!isCurrent()) return;
 
-      // Check if this club is in a union — if so, listen on union_id in addition to club_id
+      // Check if this club is in a union - if so, listen on union_id in addition to club_id.
+      // Reuse sessionStorage, short-TTL cache, or loadClubData's in-flight lookup to avoid
+      // firing a duplicate union_clubs query on mount.
       let unionId: string | null = null;
+      let unionResolved = false;
       try {
-        const { data: ucCheck, error: ucError } = await supabase
-          .from('union_clubs')
-          .select('union_id')
-          .eq('club_id', resolvedId)
-          .limit(1)
-          .maybeSingle();
-        /* FAILURE IS NOT ABSENCE - the same law loadClubData spends forty
-           lines honouring, which this path did not. The error was destructured
-           away and the catch below is commented "standalone club", so an RLS
-           blip or a timeout was silently read as "this club is not in a union".
-           Everything downstream then diverges from the fetch: the two union
-           channels are never subscribed (union tables and tournaments stop
-           arriving live), belongsInTableList admits foreign rows, and the
-           BBJ subscription binds to the retired
-           club-level pool instead of the union pool that actually grows, and
-           the table-delete scoping narrows to club_id. Fall back to the same
-           cached answer loadClubData uses rather than guessing. */
-        if (ucError) throw ucError;
-        if (ucCheck?.union_id) {
-          unionId = ucCheck.union_id;
+        const cachedSession = sessionStorage.getItem(`ca_union_of_${resolvedId}`);
+        if (cachedSession) {
+          unionId = cachedSession;
+          unionResolved = true;
         }
-      } catch (e) {
-        reportError(e, 'ClubHomePage.setupRealtime');
-        // Last known good, written by loadClubData's own union resolution
-        // under the same key (sessionStorage — see `unionCacheKey` there).
+      } catch {
+        /* storage disabled */
+      }
+      if (!unionResolved) {
+        const recent = recentUnionLookups.get(resolvedId);
+        if (recent && recent.expiresAt > Date.now()) {
+          unionId = recent.unionId;
+          unionResolved = true;
+        }
+      }
+      if (!unionResolved) {
         try {
-          const cached = sessionStorage.getItem(`ca_union_of_${resolvedId}`);
-          if (cached) unionId = cached;
-        } catch {
-          /* storage disabled */
+          let pending = inFlightUnionLookups.get(resolvedId);
+          if (!pending) {
+            const req: Promise<UnionLookupResult> = Promise.resolve(
+              supabase
+                .from('union_clubs')
+                .select('union_id')
+                .eq('club_id', resolvedId)
+                .limit(1)
+                .maybeSingle()
+                .then(
+                  (r) => {
+                    if (!r.error) {
+                      recentUnionLookups.set(resolvedId, {
+                        unionId: r.data?.union_id ?? null,
+                        expiresAt: Date.now() + UNION_LOOKUP_TTL_MS,
+                      });
+                    }
+                    return r;
+                  },
+                  (error) => ({ data: null, error })
+                )
+            );
+            const tracked = req.finally(() => {
+              if (inFlightUnionLookups.get(resolvedId) === tracked) {
+                inFlightUnionLookups.delete(resolvedId);
+              }
+            });
+            inFlightUnionLookups.set(resolvedId, tracked);
+            pending = tracked;
+          }
+          const { data: ucCheck, error: ucError } = await pending;
+          /* FAILURE IS NOT ABSENCE - the same law loadClubData spends forty
+             lines honouring, which this path did not. The error was destructured
+             away and the catch below is commented "standalone club", so an RLS
+             blip or a timeout was silently read as "this club is not in a union".
+             Everything downstream then diverges from the fetch: the two union
+             channels are never subscribed (union tables and tournaments stop
+             arriving live), belongsInTableList admits foreign rows, and the
+             BBJ subscription binds to the retired
+             club-level pool instead of the union pool that actually grows, and
+             the table-delete scoping narrows to club_id. Fall back to the same
+             cached answer loadClubData uses rather than guessing. */
+          if (ucError) throw ucError;
+          if (ucCheck?.union_id) {
+            unionId = ucCheck.union_id;
+          }
+        } catch (e) {
+          reportError(e, 'ClubHomePage.setupRealtime');
+          // Last known good, written by loadClubData's own union resolution
+          // under the same key (sessionStorage - see `unionCacheKey` there).
+          try {
+            const cached = sessionStorage.getItem(`ca_union_of_${resolvedId}`);
+            if (cached) unionId = cached;
+          } catch {
+            /* storage disabled */
+          }
         }
       }
 
@@ -2025,10 +2122,12 @@ function ClubHomePageContent({
       // the one we are deliberately tearing down.
       masterBus.removeChannelFactory(`club-tables-${clubId}`);
       if (mountInstanceId > 1) masterBus.removeChannelFactory(channelKey);
-      if (mountInstanceId > 1) {
-        masterBus.removeRegisteredChannel(channelKey, activeChannel ?? undefined);
-      } else {
-        masterBus.removeRegisteredChannel(`club-tables-${clubId}`);
+      if (activeChannel) {
+        if (mountInstanceId > 1) {
+          masterBus.removeRegisteredChannel(channelKey, activeChannel);
+        } else {
+          masterBus.removeRegisteredChannel(`club-tables-${clubId}`, activeChannel);
+        }
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2599,15 +2698,6 @@ function ClubHomePageContent({
     enabled: !!resolvedClubId && !isAutomaticArena,
   });
 
-  useMasterBusChannel({
-    channelName: clubId ? `club-agents-${clubId}` : null,
-    table: 'agents',
-    filter: resolvedClubId ? `club_id=eq.${resolvedClubId}` : null,
-    event: '*',
-    onPayload: () => setAgentSetupRevision((revision) => revision + 1),
-    enabled: !!resolvedClubId && isOwner,
-  });
-
   // ── Bus Listeners: cross-page event reactivity (subscribeDebounced) ──
   useEffect(() => {
     let isMounted = true;
@@ -2933,6 +3023,8 @@ function ClubHomePageContent({
 
             if (home.membership) {
               setUserRole((home.membership.role as ClubRole) || 'player');
+              const chipBal = Number((home.membership as { chip_balance?: unknown }).chip_balance);
+              if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
             }
             const bal = Number(home.bbj?.main_balance);
             if (Number.isFinite(bal)) setJackpotAmount(bal);
@@ -2977,9 +3069,24 @@ function ClubHomePageContent({
         .limit(1)
         .maybeSingle()
         .then(
-          (r) => r,
+          (r) => {
+            if (!r.error) {
+              recentUnionLookups.set(resolvedId, {
+                unionId: r.data?.union_id ?? null,
+                expiresAt: Date.now() + UNION_LOOKUP_TTL_MS,
+              });
+            }
+            return r;
+          },
           (error) => ({ data: null, error })
         );
+      const trackedUnionRowPromise: Promise<UnionLookupResult> = Promise.resolve(unionRowPromise);
+      inFlightUnionLookups.set(resolvedId, trackedUnionRowPromise);
+      void trackedUnionRowPromise.finally(() => {
+        if (inFlightUnionLookups.get(resolvedId) === trackedUnionRowPromise) {
+          inFlightUnionLookups.delete(resolvedId);
+        }
+      });
 
       /* Standalone clubs need a live member count (clubs.member_count is
          denormalised and goes stale).
@@ -3066,7 +3173,7 @@ function ClubHomePageContent({
           ? { data: null, error: null }
           : await supabase
               .from('club_members')
-              .select('role, status')
+              .select('role, status, chip_balance')
               .eq('club_id', resolvedId)
               .eq('user_id', authUser.id)
               .maybeSingle();
@@ -3099,6 +3206,8 @@ function ClubHomePageContent({
         if (memberResult.data) {
           if (getIsMounted && !getIsMounted()) return;
           setUserRole(memberResult.data.role || 'member');
+          const chipBal = Number((memberResult.data as { chip_balance?: unknown }).chip_balance);
+          if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
         }
       }
 
@@ -3803,6 +3912,7 @@ function ClubHomePageContent({
       if (gameType === 'ALL' && cashStatusFilter === 'RUNNING') {
         const status = String(table.status).toUpperCase();
         if (!['RUNNING', 'IN_PROGRESS'].includes(status)) return false;
+        if ((cashEntry(table as unknown as LobbyTableRow).players || 0) <= 0) return false;
       }
 
       // A shared link's game is exempt from the saved filters (linkedGameId).
@@ -4179,11 +4289,13 @@ function ClubHomePageContent({
       if (document.visibilityState === 'visible') load();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onVisibilityChange);
 
     return () => {
       cancelled = true;
       unsub();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onVisibilityChange);
     };
   }, [currentUserId]);
 
@@ -4353,7 +4465,7 @@ function ClubHomePageContent({
              the set makes the seated branch reachable for seat-first games
              and changes nothing for cash rows, which still key on table_id. */
           .from('table_seats')
-          .select('table_id, tables!table_seats_table_id_fkey(tournament_id)')
+          .select('table_id, tables!table_seats_table_id_fkey(tournament_id, cluster_id)')
           .eq('user_id', currentUserId)
           .is('left_at', null)
           .limit(QUERY_LIMITS.LIST),
@@ -4380,10 +4492,12 @@ function ClubHomePageContent({
         setSeatedTableIds(
           new Set(
             (seatsRes.data || []).flatMap((r: any) => {
-              const tournamentId = Array.isArray(r.tables)
-                ? r.tables[0]?.tournament_id
-                : r.tables?.tournament_id;
-              return tournamentId ? [r.table_id, tournamentId] : [r.table_id];
+              const tbl = Array.isArray(r.tables) ? r.tables[0] : r.tables;
+              const tournamentId = tbl?.tournament_id;
+              const clusterId = tbl?.cluster_id;
+              const ids = tournamentId ? [r.table_id, tournamentId] : [r.table_id];
+              if (clusterId) ids.push(clusterId);
+              return ids;
             })
           )
         );
@@ -4652,6 +4766,7 @@ function ClubHomePageContent({
 
   const handleJoinTable = useCallback(
     (tableId: string) => {
+      if (!gameEntryScope.active || gameEntryScope.busy) return;
       haptic.medium();
       /* JOIN GAME (Gate 4, 2026-09-05). A must-move game is one row on the
          board (R10) and its row is Main 1 - but JOIN must never simply open
@@ -4666,15 +4781,14 @@ function ClubHomePageContent({
          seat to choose. Its one door is the Lightning route, which opens the
          player's pool session or takes them through the Cluster's join. */
       if (row?.cluster_id && isLightningMode(row.cluster_mode)) {
-        // Leaving unmounts the panel. Closing it first also schedules the
-        // lobby's query-string sync, which can overwrite this navigation.
+        // Leaving unmounts a routed lobby; an embedded lobby closes its body portal.
+        if (clubIdOverride) setPanelOpen(false);
         navigate(lightningJoinRoute(row.cluster_id));
         return;
       }
-      setPanelOpen(false);
       if (row?.cluster_id && row.cluster_must_move !== false) {
-        if (!gameEntryScope.active || gameEntryScope.busy) return;
         gameEntryScope.busy = true;
+        setPreparingCashScope(gameEntryScope);
         const gameId = row.cluster_id;
         void (async () => {
           try {
@@ -4685,12 +4799,15 @@ function ClubHomePageContent({
               // Watch from Main 1 while the place is held; the Must Move box
               // on that table shows the list place and offers the chair when
               // one opens.
-              warmTable(tableId);
-              navigate(`/table/${tableId}`);
+              const waitDest = r.table_id || tableId;
+              warmTable(waitDest);
+              setPanelOpen(false);
+              navigate(`/table/${waitDest}`);
               return;
             }
             const dest = r.table_id || tableId;
             warmTable(dest);
+            setPanelOpen(false);
             navigate(`/table/${dest}`);
           } catch (err) {
             if (!gameEntryScope.active) return;
@@ -4698,10 +4815,12 @@ function ClubHomePageContent({
             toast.warning(await withFreezeTime(joinGameRefusalText(err)));
           } finally {
             gameEntryScope.busy = false;
+            setPreparingCashScope((scope) => (scope === gameEntryScope ? null : scope));
           }
         })();
         return;
       }
+      setPanelOpen(false);
       // Execute navigate in the next tick to ensure the panel unmounts safely
       // without interrupting React Router transition internals
       // The card is closing and TablePage is one tick away - warm the table so
@@ -5988,7 +6107,13 @@ function ClubHomePageContent({
                 )}
               </button>
             )}
-            <LobbyPlayerWalletRow userId={currentUser?.id} clubId={clubId} />
+            {!isAutomaticArena && (
+              <LobbyPlayerWalletRow
+                userId={currentUser?.id}
+                clubId={clubId}
+                clubBalance={clubMemberBalance}
+              />
+            )}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
@@ -6035,6 +6160,25 @@ function ClubHomePageContent({
             counts and working Join buttons for a platform that is
             deliberately standing still. Renders nothing outside a break. */}
           <MaintenanceBreakBanner />
+          {showAcademyFirstTwenty && (
+            <Suspense fallback={null}>
+              <LazyAcademyFirstTwentyLobbyBanner
+                tables={tables}
+                search={academySearch}
+                clubId={clubId || null}
+                seatsClosedReason={arenaSeatsClosedLabel || null}
+                onSitRecommendedTable={(recTableId) => {
+                  haptic.medium();
+                  navigate(withClubContext(`/table/${recTableId}`, clubId));
+                }}
+                onFallbackScroll={() => {
+                  document
+                    .getElementById('lobby-game-section-controls')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+              />
+            </Suspense>
+          )}
           <ClubLobbyCommandTop
             /* Controls stay in document flow and return only at their original
              position. Opening the sheet never changes that scroll contract. */
@@ -6260,6 +6404,32 @@ function ClubHomePageContent({
                       <strong className="lobby-sortline__title">
                         {gameSection === 'cash' ? 'Cash Games' : 'Tournaments'}
                       </strong>
+                      {showsCash && (
+                        <>
+                          <button
+                            type="button"
+                            className={`quickprefs__chip ${!showEmptyTables ? 'is-on' : ''}`}
+                            aria-pressed={!showEmptyTables}
+                            onClick={() => {
+                              haptic.selection();
+                              setShowEmptyTables(false);
+                            }}
+                          >
+                            <LobbyFilterLabel>Active Now</LobbyFilterLabel>
+                          </button>
+                          <button
+                            type="button"
+                            className={`quickprefs__chip ${showEmptyTables ? 'is-on' : ''}`}
+                            aria-pressed={showEmptyTables}
+                            onClick={() => {
+                              haptic.selection();
+                              setShowEmptyTables(true);
+                            }}
+                          >
+                            <LobbyFilterLabel>All Games</LobbyFilterLabel>
+                          </button>
+                        </>
+                      )}
                       <span className="lobby-sortline__rule" aria-hidden="true" />
                       <LobbyMenu
                         ariaLabel="Sort Games"
@@ -6612,6 +6782,18 @@ function ClubHomePageContent({
                         <p className="empty-hint">
                           Empty Tables Are Hidden. Select Show Empty Tables To Include Them.
                         </p>
+                        <div className="empty-actions">
+                          <button
+                            type="button"
+                            className="empty-action"
+                            onClick={() => {
+                              haptic.selection();
+                              setShowEmptyTables(true);
+                            }}
+                          >
+                            Show Empty Tables
+                          </button>
+                        </div>
                       </>
                     ) : totalHere === 0 ? (
                       <>
@@ -6757,8 +6939,14 @@ function ClubHomePageContent({
           clubId={clubId}
           inviteCode={clubInviteCode}
           currentUserId={currentUserId}
-          waitlisted={waitlistedTableIds.has(selectedEntry.id)}
-          seated={seatedTableIds.has(selectedEntry.id)}
+          waitlisted={
+            waitlistedTableIds.has(selectedEntry.id) ||
+            Boolean(selectedEntry.game && waitlistedTableIds.has(selectedEntry.game.id))
+          }
+          seated={
+            seatedTableIds.has(selectedEntry.id) ||
+            Boolean(selectedEntry.game && seatedTableIds.has(selectedEntry.game.id))
+          }
           registered={registeredTournamentIds.has(selectedEntry.id)}
           /* `deletingTableId` was set in three places and read in none, so a
              table delete showed no busy state anywhere; `isRegisteringMtt`

@@ -27,6 +27,8 @@ import {
   playerHudPlateAllowed,
   playerHudPlatePayload,
   readPlayerHudPlateChoice,
+  readPlayerHudTable,
+  requestPlayerHudTable,
   writePlayerHudPlateChoice,
 } from '../../src/services/playerHud/PlayerHudService';
 import {
@@ -70,6 +72,7 @@ const plate = () => document.querySelector<HTMLButtonElement>('.hud-plate');
 const waitForPlate = () => waitFor(() => expect(plate()).not.toBeNull(), { timeout: 3000 });
 
 beforeEach(() => {
+  vi.spyOn(playerNotesService, 'getTagsForTargets').mockResolvedValue(new Map());
   vi.spyOn(playerNotesService, 'getNote').mockResolvedValue({
     note: 'Calls Wide',
     color: '#f97316',
@@ -141,6 +144,37 @@ describe('the reader', () => {
       expect(playerHudIsBackedOff(TABLE_ID, 5_000)).toBe(true);
       expect(playerHudIsBackedOff('another-table', 5_000)).toBe(false);
     }
+  });
+
+  it('treats Lightning inter-hand 404 Table Not Ready as transient with zero backoff so the next hand succeeds', async () => {
+    const base = standInEngine('vip').deps;
+    let now = 10_000;
+    let ready = false;
+    let hits = 0;
+    __resetPlayerHudForTests({
+      ...base,
+      now: () => now,
+      fetchImpl: async () => {
+        hits += 1;
+        return ready
+          ? new Response(JSON.stringify(tablePacket('vip')), { status: 200 })
+          : new Response(JSON.stringify({ success: false, error: 'Table Not Ready' }), {
+              status: 404,
+            });
+      },
+    });
+    requestPlayerHudTable(VIEWER_ID, TABLE_ID);
+    await waitFor(() => expect(hits).toBe(1));
+    await waitFor(() => expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).status).toBe('unknown'));
+    expect(playerHudIsBackedOff(TABLE_ID, now)).toBe(false);
+
+    // Next Lightning hand deals 3.2s later: zero backoff, fetches immediately and succeeds at 200 OK.
+    now += PLAYER_HUD_MIN_REQUEST_GAP_MS + 200;
+    ready = true;
+    requestPlayerHudTable(VIEWER_ID, TABLE_ID);
+    await waitFor(() => expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).status).toBe('ok'));
+    expect(hits).toBe(2);
+    expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).packet?.access).toBe('vip');
   });
 
   it('a packet clears the pause', async () => {
@@ -296,8 +330,34 @@ describe('the seat plate', () => {
     expect(element.querySelector('.hud-meter')?.getAttribute('data-confidence')).toBe('3');
     expect(element.querySelectorAll('.hud-meter__light')).toHaveLength(3);
     expect(element.getAttribute('aria-label')).toBe(
-      'RiverFox Smarter HUD: VPIP 32 Percent High, PFR 9 Percent Low, 3-Bet 7 Percent Typical, Aggression 41 Percent Typical, 1,284 Hands, Solid Sample. Open Player HUD'
+      'RiverFox Smarter HUD: VPIP 32 Percent Loose, PFR 9 Percent Passive, 3-Bet 7 Percent Normal, Aggression 41 Percent Typical, 1,284 Hands, Solid Sample. Open Player HUD'
     );
+  });
+
+  it('the player sheet layer never buries a toast (stacks below Toast.css 10000 and the portrait lock)', () => {
+    const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+    const hudCss = strip(
+      readFileSync(join(__dirname, '../../src/components/hud/PlayerHud.css'), 'utf8')
+    );
+    const toastCss = strip(
+      readFileSync(join(__dirname, '../../src/components/common/Toast.css'), 'utf8')
+    );
+    const lockCss = strip(
+      readFileSync(join(__dirname, '../../src/components/table/PortraitLock.css'), 'utf8')
+    );
+    const sheet = Number(hudCss.match(/\.hud-sheet-layer \{[^}]*z-index: (\d+)/)?.[1]);
+    const toast = Number(toastCss.match(/\.toast-container \{[^}]*z-index: (\d+)/)?.[1]);
+    const locks = [...lockCss.matchAll(/\.portrait-lock \{[^}]*?z-index: (\d+)/g)].map((m) =>
+      Number(m[1])
+    );
+    expect(sheet).toBe(9600);
+    expect(toast).toBe(10000);
+    expect(sheet).toBeLessThan(toast);
+    expect(locks.length).toBeGreaterThan(0);
+    for (const lock of locks) {
+      expect(lock).toBeGreaterThan(sheet);
+      expect(lock).toBeLessThan(toast);
+    }
   });
 
   it('the phone stylesheet hides the third and fourth numbers and the hand count, and shows them from 600px', () => {
@@ -622,7 +682,8 @@ describe('the player sheet', () => {
     expect(tile.querySelector('.hud-tile__label')?.textContent).toBe('VPIP');
     expect(tile.querySelector('.hud-tile__value')?.textContent).toBe('32.1%');
     expect(tile.querySelector('.hud-tile__chances')?.textContent).toBe('1,284 Chances');
-    expect(tile.querySelector('.hud-tile__tone')?.textContent).toBe('High');
+    // The shared range table names the band (hudStatRanges.ts): VPIP 32.1 is above 32, Loose.
+    expect(tile.querySelector('.hud-tile__tone')?.textContent).toBe('Loose');
     // The position group is filed under Preflop, with its own title.
     expect(screen.getByRole('heading', { name: 'Position' })).toBeTruthy();
   });
@@ -661,12 +722,12 @@ describe('the player sheet', () => {
     expect(screen.getByRole('radio', { name: 'Orange' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('button', { name: 'Loose' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(text, { target: { value: 'Folds To River Bets' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Station' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calls Too Much' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Note' }));
     await waitFor(() => expect(screen.getByText('Note Saved')).toBeTruthy());
     expect(save).toHaveBeenCalledWith(VIEWER_ID, OPPONENT_ID, {
       text: 'Folds To River Bets',
-      tags: ['Loose', 'Station'],
+      tags: ['Loose', 'Calls Too Much'],
       colorLabel: 'orange',
     });
   });
@@ -698,6 +759,70 @@ describe('the player sheet', () => {
     fireEvent.click(plate()!);
     expect(await screen.findByText('These Numbers Could Not Be Loaded')).toBeTruthy();
     expect(document.querySelector('.hud-tile')).toBeNull();
+  });
+
+  it('closes portaled player sheets and HUD key panels when a multi-table tab goes inactive', async () => {
+    standInEngine('vip');
+    const { rerender } = render(
+      <HudHarness active>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    await waitForPlate();
+    fireEvent.click(plate()!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeNull());
+
+    // Switching away to another table tab closes the portaled player sheet immediately.
+    rerender(
+      <HudHarness active={false}>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Re-focusing the tab and opening the HUD key menu, then switching tabs, closes the key panel too.
+    rerender(
+      <HudHarness active>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Smarter HUD On. Open Smarter HUD' }));
+    expect(screen.getByRole('dialog', { name: 'Smarter HUD' })).toBeTruthy();
+    rerender(
+      <HudHarness active={false}>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows a saved-note indicator dot on the Notes tab and clears it when the note is removed', async () => {
+    await openSheet();
+    await waitFor(() => expect(screen.queryByTestId('hud-notes-dot')).not.toBeNull());
+    act(() => {
+      playerNotesService.notifyChanged({
+        userId: VIEWER_ID,
+        targetUserId: OPPONENT_ID,
+        hasNote: false,
+      });
+    });
+    expect(screen.queryByTestId('hud-notes-dot')).toBeNull();
   });
 
   it('My Stats is one key away and shows the same board without a Notes tab', async () => {
@@ -866,7 +991,9 @@ describe('the stat board', () => {
       'Aggression',
       'Limp',
     ]);
-    expect(tiles[0].querySelector('.hud-tile__tone')?.textContent).toBe('Low');
+    // Went To Showdown is in the shared range table: 22.8 sits in its normal band, whatever the engine's
+    // tone, and the population middle still prints beside it.
+    expect(tiles[0].querySelector('.hud-tile__tone')?.textContent).toBe('Normal');
     expect(tiles[0].querySelector('.hud-tile__typical')?.textContent).toBe('Typical 27.0%');
     // A typical rate says the word once.
     expect(tiles[1].querySelector('.hud-tile__meta')?.textContent).toBe('Typical 51.0%');

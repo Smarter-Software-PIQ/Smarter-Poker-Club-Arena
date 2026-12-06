@@ -81,6 +81,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
   // read a record through it (before none, like the options that decide in place of a draw)
   omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
+  // 2026-12-06 horse-recency: per-hand receipts for the three recency & regime-shift adaptation options
+  omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
+  omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
+  omaha_river_opening_recency_changed: 'omahaRiverOpeningIsRecencyAndRaisePriced',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -119,6 +123,9 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
   'omahaRecordReadsItsOwnCell',
+  'omahaOwnRecordIsRecencyWeighted',
+  'omahaRiverFreqIsRecencyBlended',
+  'omahaRiverOpeningIsRecencyAndRaisePriced',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

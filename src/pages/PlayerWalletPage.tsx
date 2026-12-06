@@ -53,7 +53,11 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { useToast } from '../components/common/Toast';
 import DiamondsToChipsButton from '../components/games/DiamondsToChipsButton';
-import { addChipsMessagePath, readUplineAgentId } from '../services/AddChipsRequest';
+import {
+  addChipsMessagePath,
+  readAnyUplineAgentTarget,
+  readUplineAgentId,
+} from '../services/AddChipsRequest';
 import { confirmDialog } from '../components/common/confirmDialog';
 import { TransactionHistory } from '../components/wallet/TransactionHistory';
 import DepositWithdrawModal from '../components/wallet/DepositWithdrawModal';
@@ -86,6 +90,7 @@ import './PlayerWalletPage.css';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import '../components/ops/ArenaOps.css';
 import './PlayerWalletArena.css';
+import RewardGateway from '../components/member-rewards/RewardGateway';
 import { publicOrigin } from '../lib/appBase';
 import { copyText as copyTextShared } from '../lib/share';
 
@@ -634,21 +639,27 @@ function PlayerWalletAccount({
      an unresolvable club yields null here and the store's answer stands. */
   const location = useLocation();
   const [urlClubId, setUrlClubId] = useState<string | null>(null);
+  const urlClubPromiseRef = useRef<Promise<string | null> | null>(null);
   useEffect(() => {
     const requested = readClubContextParam(location.search);
-    if (!requested) {
+    if (!requested || requested === DIAMOND_ARENA_SLUG) {
+      urlClubPromiseRef.current = null;
       setUrlClubId(null);
       return;
     }
     let cancelled = false;
-    void resolvePageClubId({ routeClubId: requested, allowFallback: false }).then((id) => {
+    const pending = resolvePageClubId({ routeClubId: requested, allowFallback: false });
+    urlClubPromiseRef.current = pending;
+    void pending.then((id) => {
+      if (urlClubPromiseRef.current === pending) urlClubPromiseRef.current = null;
       if (!cancelled) setUrlClubId(id);
     });
     return () => {
       cancelled = true;
     };
   }, [location.search]);
-  const currentClubId = urlClubId ?? lastEnteredClubId;
+  const rawClubId = urlClubId ?? lastEnteredClubId;
+  const currentClubId = rawClubId === DIAMOND_ARENA_SLUG ? null : rawClubId;
   /* The Daily Challenges door carries on the club the URL names, spelled
      exactly as the URL spelled it - the same club, and the same rule, as the
      Rewards rail on this page - so Daily Challenges opens inside that club and
@@ -1079,13 +1090,25 @@ function PlayerWalletAccount({
     return `${publicOrigin()}/hub/club-arena/profile/${user.id}`;
   }, [user?.id]);
 
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current) {
+        clearTimeout(copyResetTimerRef.current);
+        copyResetTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const copyText = async (text: string, which: 'id' | 'link') => {
     try {
       if (!(await copyTextShared(text, 'PlayerWalletPage.copy'))) throw new Error('no clipboard');
       if (!ownsAccount()) return;
       setCopied(which);
       toast.success(which === 'id' ? 'Player ID Copied' : 'Profile Link Copied');
-      setTimeout(() => {
+      if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
+      copyResetTimerRef.current = setTimeout(() => {
+        copyResetTimerRef.current = null;
         if (ownsAccount()) setCopied(null);
       }, 2000);
     } catch {
@@ -1217,23 +1240,48 @@ function PlayerWalletAccount({
      agent in that club still goes to the club cashier. */
   const [askingAgent, setAskingAgent] = useState(false);
   const goAddChips = async () => {
-    if (!currentClubId) {
-      setShowDepositModal(true);
-      return;
-    }
     if (askingAgent) return;
     setAskingAgent(true);
     try {
-      const agentId = user?.id ? await readUplineAgentId(user.id, currentClubId) : null;
-      if (!ownsAccount()) return;
-      if (agentId) navigate(addChipsMessagePath(agentId));
-      else navigate(`/clubs/${currentClubId}/cashier`);
+      let resolvedClub = currentClubId;
+      if (!resolvedClub && urlClubPromiseRef.current) {
+        const awaited = await urlClubPromiseRef.current;
+        if (!ownsAccount()) return;
+        if (awaited && awaited !== DIAMOND_ARENA_SLUG) resolvedClub = awaited;
+      }
+      if (resolvedClub) {
+        const currentClubId = resolvedClub;
+        const agentId = user?.id ? await readUplineAgentId(user.id, currentClubId) : null;
+        if (!ownsAccount()) return;
+        if (agentId) navigate(addChipsMessagePath(agentId));
+        else navigate(`/clubs/${currentClubId}/cashier`);
+        return;
+      }
+      if (user?.id) {
+        const fallback = await readAnyUplineAgentTarget(user.id);
+        if (!ownsAccount()) return;
+        if (fallback.agentId) {
+          navigate(addChipsMessagePath(fallback.agentId));
+          return;
+        }
+        if (fallback.clubId) {
+          navigate(`/clubs/${fallback.clubId}/cashier`);
+          return;
+        }
+      }
+      setShowDepositModal(true);
     } finally {
       if (ownsAccount()) setAskingAgent(false);
     }
   };
-  const goCashOut = () => {
-    if (currentClubId) navigate(`/clubs/${currentClubId}/cashier`);
+  const goCashOut = async () => {
+    let resolvedClub = currentClubId;
+    if (!resolvedClub && urlClubPromiseRef.current) {
+      const awaited = await urlClubPromiseRef.current;
+      if (!ownsAccount()) return;
+      if (awaited && awaited !== DIAMOND_ARENA_SLUG) resolvedClub = awaited;
+    }
+    if (resolvedClub) navigate(`/clubs/${resolvedClub}/cashier`);
     else setShowWithdrawModal(true);
   };
   const goBuyDiamonds = () => navigate('/marketplace?tab=diamonds');
@@ -1783,111 +1831,113 @@ function PlayerWalletAccount({
           {/* EARN */}
           {activeTab === 'earn' && (
             <div className="wallet-grid">
-              <section
-                className="vault-panel accent arena-case arena-ops-case"
-                aria-labelledby="daily-title"
-              >
-                <h3 id="daily-title" className="vault-panel__title arena-section-title">
-                  Daily Login Reward
-                </h3>
-                <p className="vault-panel__sub">
-                  Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.
-                  {progress && progress.nextLoginReward > 0 && !claimedToday
-                    ? ` Your Next Claim Pays ${fmtNum(progress.nextLoginReward)}.`
-                    : ''}
-                  {progress && claimedToday && progress.nextLoginReward > 0
-                    ? ` Tomorrow Pays ${fmtNum(progress.nextLoginReward)}.`
-                    : ''}
-                </p>
-                {progress?.partial && (
-                  <p className="vault-panel__sub" role="status">
-                    Some Of These Figures Could Not Be Read Just Now And May Be Low. The Claim
-                    Itself Is Unaffected.
+              <RewardGateway lane="missions" wallet inline>
+                <section
+                  className="vault-panel accent arena-case arena-ops-case"
+                  aria-labelledby="daily-title"
+                >
+                  <h3 id="daily-title" className="vault-panel__title arena-section-title">
+                    Daily Login Reward
+                  </h3>
+                  <p className="vault-panel__sub">
+                    Claim Once A Day. The Payout Climbs With Your Streak, Up To 25 Diamonds.
+                    {progress && progress.nextLoginReward > 0 && !claimedToday
+                      ? ` Your Next Claim Pays ${fmtNum(progress.nextLoginReward)}.`
+                      : ''}
+                    {progress && claimedToday && progress.nextLoginReward > 0
+                      ? ` Tomorrow Pays ${fmtNum(progress.nextLoginReward)}.`
+                      : ''}
                   </p>
-                )}
-                <dl className="earn-stats">
-                  <div className="earn-stat arena-meter">
-                    <dt>Streak</dt>
-                    <dd>
-                      {progress
-                        ? `${fmtNum(progress.loginStreak)} Days`
-                        : progressError
-                          ? 'Unavailable'
-                          : 'Checking'}
-                    </dd>
-                  </div>
-                  <div className="earn-stat arena-meter">
-                    <dt>Earned Today</dt>
-                    <dd>
-                      {progress
-                        ? `${fmtNum(progress.earnedToday)} / ${fmtNum(progress.dailyCap)}`
-                        : progressError
-                          ? 'Unavailable'
-                          : 'Checking'}
-                    </dd>
-                  </div>
-                  <div className="earn-stat arena-meter">
-                    <dt>Multiplier</dt>
-                    <dd>
-                      {progress
-                        ? `${progress.multiplier}x${progress.isVip ? ' VIP' : ''}`
-                        : progressError
-                          ? 'Unavailable'
-                          : 'Checking'}
-                    </dd>
-                  </div>
-                </dl>
-                {progress && progress.dailyCap > 0 && (
-                  <div
-                    className="earn-meter"
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={progress.dailyCap}
-                    aria-valuenow={Math.min(progress.earnedToday, progress.dailyCap)}
-                    aria-label="Diamonds Earned Today"
-                  >
+                  {progress?.partial && (
+                    <p className="vault-panel__sub" role="status">
+                      Some Of These Figures Could Not Be Read Just Now And May Be Low. The Claim
+                      Itself Is Unaffected.
+                    </p>
+                  )}
+                  <dl className="earn-stats">
+                    <div className="earn-stat arena-meter">
+                      <dt>Streak</dt>
+                      <dd>
+                        {progress
+                          ? `${fmtNum(progress.loginStreak)} Days`
+                          : progressError
+                            ? 'Unavailable'
+                            : 'Checking'}
+                      </dd>
+                    </div>
+                    <div className="earn-stat arena-meter">
+                      <dt>Earned Today</dt>
+                      <dd>
+                        {progress
+                          ? `${fmtNum(progress.earnedToday)} / ${fmtNum(progress.dailyCap)}`
+                          : progressError
+                            ? 'Unavailable'
+                            : 'Checking'}
+                      </dd>
+                    </div>
+                    <div className="earn-stat arena-meter">
+                      <dt>Multiplier</dt>
+                      <dd>
+                        {progress
+                          ? `${progress.multiplier}x${progress.isVip ? ' VIP' : ''}`
+                          : progressError
+                            ? 'Unavailable'
+                            : 'Checking'}
+                      </dd>
+                    </div>
+                  </dl>
+                  {progress && progress.dailyCap > 0 && (
                     <div
-                      className="earn-meter__fill"
-                      style={{
-                        width: `${Math.min(100, (progress.earnedToday / progress.dailyCap) * 100)}%`,
-                      }}
-                    />
+                      className="earn-meter"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={progress.dailyCap}
+                      aria-valuenow={Math.min(progress.earnedToday, progress.dailyCap)}
+                      aria-label="Diamonds Earned Today"
+                    >
+                      <div
+                        className="earn-meter__fill"
+                        style={{
+                          width: `${Math.min(100, (progress.earnedToday / progress.dailyCap) * 100)}%`,
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="vault-form__row">
+                    <span className="vault-form__hint">
+                      {progressError ? (
+                        <>
+                          Reward Status Is Unavailable.{' '}
+                          <button
+                            type="button"
+                            className="vault-link"
+                            onClick={() => {
+                              setProgressError(false);
+                              void loadProgress();
+                            }}
+                          >
+                            Retry
+                          </button>
+                        </>
+                      ) : (
+                        'Diamonds Land In Your Wallet Instantly.'
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      className="vault-btn primary"
+                      onClick={handleClaimDaily}
+                      disabled={claiming || claimedToday}
+                    >
+                      {claiming
+                        ? 'Claiming...'
+                        : claimedToday
+                          ? 'Claimed Today'
+                          : 'Claim Daily Diamonds'}
+                    </button>
                   </div>
-                )}
-                <div className="vault-form__row">
-                  <span className="vault-form__hint">
-                    {progressError ? (
-                      <>
-                        Reward Status Is Unavailable.{' '}
-                        <button
-                          type="button"
-                          className="vault-link"
-                          onClick={() => {
-                            setProgressError(false);
-                            void loadProgress();
-                          }}
-                        >
-                          Retry
-                        </button>
-                      </>
-                    ) : (
-                      'Diamonds Land In Your Wallet Instantly.'
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="vault-btn primary"
-                    onClick={handleClaimDaily}
-                    disabled={claiming || claimedToday}
-                  >
-                    {claiming
-                      ? 'Claiming...'
-                      : claimedToday
-                        ? 'Claimed Today'
-                        : 'Claim Daily Diamonds'}
-                  </button>
-                </div>
-              </section>
+                </section>
+              </RewardGateway>
 
               <section
                 className="vault-panel arena-case arena-ops-case"
