@@ -220,12 +220,12 @@ export const SUIT_COLOR: Record<string, string> = {
 export const COLORBLIND_SUIT_COLOR: Record<string, string> = {
   s: '#0F172A',
   h: '#DC2626',
-  d: '#0284C7',
-  c: '#7C3AED',
+  d: '#1D4ED8',
+  c: '#0D9488',
   spades: '#0F172A',
   hearts: '#DC2626',
-  diamonds: '#0284C7',
-  clubs: '#7C3AED',
+  diamonds: '#1D4ED8',
+  clubs: '#0D9488',
 };
 
 export const COLORBLIND_SUIT_BADGE: Record<string, 'S' | 'H' | 'D' | 'C'> = {
