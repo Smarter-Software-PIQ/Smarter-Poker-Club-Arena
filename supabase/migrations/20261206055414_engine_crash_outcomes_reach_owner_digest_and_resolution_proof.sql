@@ -43,7 +43,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '8s';
 SET LOCAL timezone = 'UTC';
 
 -- ---------------------------------------------------------------------------
