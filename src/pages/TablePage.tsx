@@ -286,6 +286,7 @@ import { normalizeCardBack, type DeckStyle } from '../components/table/CardImage
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
+  ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
   ACADEMY_GRADUATION_HANDOFF_KEY,
   hasActiveAcademyGraduationHandoff,
   recordAcademyFirstTwentyHand,
@@ -11325,9 +11326,11 @@ function LiveTablePage({
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === ACADEMY_GRADUATION_HANDOFF_KEY) syncAcademy();
     };
+    window.addEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
     window.addEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
     window.addEventListener('storage', onStorage);
     return () => {
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
       window.removeEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
       window.removeEventListener('storage', onStorage);
     };
@@ -22380,11 +22383,11 @@ function LiveTablePage({
                   heroPfrThisHandRef.current,
                   `${tableId}:${hn}`
                 );
-              if (tableId && hasActiveAcademyGraduationHandoff()) {
+              if (tableId && outcome.dealtIn && hn > 0 && hasActiveAcademyGraduationHandoff()) {
                 recordAcademyFirstTwentyHand(`${tableId}:${hn}`);
               }
               masterBus.emit('HAND_COMPLETED', {
-                handId: String(tableStateRef.current.handNumber ?? hn),
+                handId: String(Number(tableStateRef.current.handNumber) || hn),
                 tableId: tableId || '',
                 won: outcome.won === true,
                 potWon: Number(outcome.potWon) || 0,
@@ -30276,7 +30279,10 @@ function LiveTablePage({
         // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
         // designed backdrop, so a 404 / decode failure / slow first paint can
         // no longer leave the page empty — see lib/tableTheme.
-        ...({ '--reward-deck-image': rewardLook.deckImage, '--reward-dealer-image': rewardLook.dealerImage } as React.CSSProperties),
+        ...({
+          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-dealer-image': rewardLook.dealerImage,
+        } as React.CSSProperties),
         backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
         backgroundImage: themeReady
           ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
