@@ -1,6 +1,6 @@
 # holdemTournamentAggressionIsPriced: Authority For The Live Switch
 
-**State: OFF.** Default OFF (ships dark at `shadow` cap; read strictly `=== true`). Passed league evaluation at `+1.053 ± 0.374 bb/100`; registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql` and removed from `OPTION_SWITCH_REFUSED`.
+**State: OFF.** Evidence NOT MET: default OFF (ships dark at `shadow` cap; read strictly `=== true`). Passed offline league evaluation at `+1.053 ± 0.374 bb/100` (`z = +2.814`), but real-card replay is not yet recorded; registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql` and removed from `OPTION_SWITCH_REFUSED`.
 
 ## What It Does
 

@@ -1,6 +1,6 @@
 # holdemTournamentIcmCacheIsTableShared: Authority For The Live Switch
 
-**State: OFF.** Default OFF (ships dark at `shadow` cap; read strictly `=== true`). Registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql`.
+**State: OFF.** Evidence NOT MET: default OFF (ships dark at `shadow` cap; read strictly `=== true`); offline league grade and real-card replay are pending. Registered in `supabase/migrations/20261206204502_horse_option_register_nlh_tourn_burls_parity.sql`.
 
 ## What It Does
 
