@@ -317,10 +317,48 @@ END $$;
 SET CONSTRAINTS ALL IMMEDIATE;ROLLBACK;'''
  e.sql(db,place_after,label='per-player-place-scope-passes-and-preserves-fail-closed',seconds=120)
  e.report['native'].append({'case':'per-player-place-scope-before-and-after','assertions':4})
- if winnings.read_text()!=winnings_sql or nonpart_fix_mig.read_text()!=nonpart_fix_sql or nonpart_mig.read_text()!=nonpart_sql or place_mig.read_text()!=place_sql:raise RuntimeError('winnings source changed during qualification')
+ siblings_mig=ROOT/'supabase/migrations/20261202214043_promo_siblings_preserve_owed_lots_and_scope_cash_prelock.sql'
+ siblings_sql=siblings_mig.read_text()
+ guarded_siblings=subprocess.run(['node','--input-type=module','-e',wrapper,siblings_mig.name],input=siblings_sql,text=True,capture_output=True,check=True,cwd=ROOT).stdout
+ # The owed-charge helper lives past the BBJ cut of 20261116190221 that this harness loads;
+ # install its exact merged bytes so the siblings migration's probe executes the real body.
+ owed_helper=__import__('re').search(r"CREATE FUNCTION public\.fn_ca_promo_profit_event_charge_is_owed\(.*?END \$\$;",winnings_sql,__import__('re').S).group(0)
+ e.sql(db,'BEGIN;\n'+owed_helper+'\nCOMMIT;',label='owed-charge-helper-from-20261116190221')
+ e.sql(db,guarded_siblings,label='real-applier-promo-siblings-hardening-200100')
+ siblings_proof='BEGIN;\n'+(out/'opening.sql').read_text()+(root/roster.FIXTURE).read_text()+'''
+UPDATE ca_promo_play_through_settings SET enforced_from=clock_timestamp()-interval '1 second';
+DO $$DECLARE
+ v_finish text := pg_get_functiondef('public.fn_ca_promo_integrity_finish_event(uuid)'::regprocedure);
+ v_cap text := pg_get_functiondef('public.fn_ca_promo_profit_capture_cash(uuid,uuid,jsonb,jsonb,jsonb)'::regprocedure);
+ r jsonb;
+BEGIN
+ IF position('fn_ca_promo_profit_event_charge_is_owed' IN v_finish)=0 THEN
+  RAISE EXCEPTION 'fn_ca_promo_integrity_finish_event missing owed-charge guard';
+ END IF;
+ IF position('ORDER BY k.id' IN v_finish)=0 THEN
+  RAISE EXCEPTION 'fn_ca_promo_integrity_finish_event missing global case-id prelock';
+ END IF;
+ IF position('COALESCE((p_places->>h.user_id::text)::uuid,p_table)' IN v_cap)=0 THEN
+  RAISE EXCEPTION 'fn_ca_promo_profit_capture_cash missing per-player place prelock scoping';
+ END IF;
+ -- Full accepted-hand commit through fn_ca_commit_hand_settlement -> fn_ca_promo_profit_capture_cash
+ -- with an undealt bystander holding an integrity case on the same table succeeds cleanly.
+ INSERT INTO ca_promo_integrity_cases(id,hand_id,source_club_id,source_user_id,club_id,recipient_id,amount,evidence)
+ VALUES('70000000-0000-0000-0000-000000000299',gen_random_uuid(),'20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000002','20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000099',12,'{"fixture":"bystander"}');
+ INSERT INTO ca_promo_integrity_custody VALUES('70000000-0000-0000-0000-000000000299','20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000099','table_stack','88100000-0000-0000-0000-000000000001',12);
+ r:=pg_temp.roster_commit(8800009,'88400000-0000-0000-0000-000000000201');
+ IF r->>'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'accepted hand with bystander hold failed: %',r; END IF;
+ IF public.fn_ca_promo_integrity_locked_at('20000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000099','table_stack','88100000-0000-0000-0000-000000000001') IS DISTINCT FROM 12::numeric THEN
+  RAISE EXCEPTION 'bystander integrity custody was modified';
+ END IF;
+END $$;
+SET CONSTRAINTS ALL IMMEDIATE;ROLLBACK;'''
+ e.sql(db,siblings_proof,label='promo-siblings-owed-lots-and-bystander-prelock-proof',seconds=120)
+ e.report['native'].append({'case':'promo-siblings-owed-lots-and-bystander-prelock','assertions':4})
+ if winnings.read_text()!=winnings_sql or nonpart_fix_mig.read_text()!=nonpart_fix_sql or nonpart_mig.read_text()!=nonpart_sql or place_mig.read_text()!=place_sql or siblings_mig.read_text()!=siblings_sql:raise RuntimeError('winnings source changed during qualification')
  e.report['selected_winnings_sha256']=roster.sha(winnings)
  e.report['qualification_limits']=['Actual original accepted-hand/seat/journal/provenance chain; original W/P opening source is explicitly typed. Selected W prefix excludes separately qualified BBJ source. Notification-only fixture sink, no notice-delivery claim.']
- inputs_w=[winnings,nonpart_fix_mig,nonpart_mig,place_mig]
+ inputs_w=[winnings,nonpart_fix_mig,nonpart_mig,place_mig,siblings_mig]
  if fee.read_text()!=fee_sql or ticket.read_text()!=ticket_sql or integrity.read_text()!=integrity_sql:raise RuntimeError('prerequisite changed during qualification')
  e.report['status']='passed'
  e.report['native'].append({'case':'actual-accepted-cash-hand-and-replay','assertions':5})
