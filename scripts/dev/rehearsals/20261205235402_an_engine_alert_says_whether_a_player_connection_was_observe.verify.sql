@@ -275,7 +275,58 @@ BEGIN
   END IF;
   v_checks := v_checks + 1;
 
-  -- I. No client role reads the record, and the trigger is in place and enabled.
+  -- I. Same-incident recurrence preserves confirmed_restart and player_connection_failed
+  --    over a later benign blip, and a skipped post-interval sample never finalizes early.
+  DECLARE
+    v_rec_inc uuid;
+    v_rec_e1 bigint;
+    v_rec_e2 bigint;
+  BEGIN
+    INSERT INTO smarter_private.reliability_incidents
+      (fingerprint, incident_class, title, severity, source, alertname, group_key, first_observed_at, last_observed_at, opened_at)
+    VALUES ('verify-recurrence-1', 'engine_crash', 'EngineUnreachable (recurrence)', 'critical', 'engine-crash-alarm', 'EngineUnreachable',
+            'engine_crash|Recurrence', v_t + interval '1800 seconds', v_t + interval '2400 seconds', v_t + interval '1800 seconds')
+    RETURNING id INTO v_rec_inc;
+    INSERT INTO smarter_private.reliability_observations (incident_id, inbox_event_id, status, severity, observed_at)
+    VALUES (v_rec_inc, 910010, 'firing', 'critical', v_t + interval '1800 seconds'),
+           (v_rec_inc, 910011, 'firing', 'critical', v_t + interval '2400 seconds');
+    INSERT INTO smarter_private.ca_engine_crash_events
+      (watch_key, kind, detected_at, stopped_at, back_at, crashed_instance, cause, probe, alert_event_id)
+    VALUES ('live', 'restart', v_t + interval '1810 seconds', v_t + interval '1800 seconds', v_t + interval '1840 seconds',
+            'verify-rec-1', '{"kind":"killed"}', '{"failures":3}', 910010)
+    RETURNING id INTO v_rec_e1;
+    INSERT INTO smarter_private.ca_engine_crash_outcomes (event_id, outcome, decided_by)
+    VALUES (v_rec_e1, 'confirmed_restart', 'watch-step');
+    INSERT INTO public.probe_heartbeats (probe_name, status, duration_ms, details, occurred_at)
+    VALUES ('table-socket-probe', 'failed', 2000, '{"status":"failed","failed_step":"socket","outcome":"refused"}', v_t + interval '1820 seconds');
+    -- Skipped sample after interval does NOT finalize v_rec_e1 early:
+    INSERT INTO public.probe_heartbeats (probe_name, status, duration_ms, details, occurred_at)
+    VALUES ('table-socket-probe', 'skipped', 300, '{"status":"skipped","reason":"maintenance_break"}', v_t + interval '1860 seconds');
+    IF EXISTS (SELECT 1 FROM smarter_private.ca_engine_crash_player_path x WHERE x.event_id = v_rec_e1) THEN
+      RAISE EXCEPTION 'VERIFY FAILED: I a skipped probe sample prematurely finalized a player-path record';
+    END IF;
+    -- Real sample finalizes v_rec_e1 as player_connection_failed:
+    INSERT INTO public.probe_heartbeats (probe_name, status, duration_ms, details, occurred_at)
+    VALUES ('table-socket-probe', 'ok', 800, '{"steps":{"socket":{"outcome":"ok","snapshot":true}}}', v_t + interval '1900 seconds');
+    -- Later benign recurrence on the same incident:
+    INSERT INTO smarter_private.ca_engine_crash_events
+      (watch_key, kind, detected_at, stopped_at, back_at, crashed_instance, cause, probe, alert_event_id)
+    VALUES ('live', 'outage', v_t + interval '2410 seconds', v_t + interval '2400 seconds', v_t + interval '2430 seconds',
+            'verify-rec-2', '{"kind":"health_probe_failed"}', '{"failures":2}', 910011)
+    RETURNING id INTO v_rec_e2;
+    INSERT INTO smarter_private.ca_engine_crash_outcomes (event_id, outcome, decided_by)
+    VALUES (v_rec_e2, 'same_instance_kept_serving', 'watch-step');
+    INSERT INTO public.probe_heartbeats (probe_name, status, duration_ms, details, occurred_at)
+    VALUES ('table-socket-probe', 'ok', 800, '{"steps":{"socket":{"outcome":"ok","snapshot":true}}}', v_t + interval '2415 seconds'),
+           ('table-socket-probe', 'ok', 800, '{"steps":{"socket":{"outcome":"ok","snapshot":true}}}', v_t + interval '2500 seconds');
+    SELECT * INTO r FROM smarter_private.ca_engine_crash_incident_outcomes WHERE incident_id = v_rec_inc;
+    IF r.counted_as IS DISTINCT FROM 'confirmed_restart' OR r.player_path IS DISTINCT FROM 'player_connection_failed' THEN
+      RAISE EXCEPTION 'VERIFY FAILED: I later recurrence overwrote stronger incident outcome/path (counted_as %, player_path %)', r.counted_as, r.player_path;
+    END IF;
+    v_checks := v_checks + 2;
+  END;
+
+  -- J. No client role reads the record, and the trigger is in place and enabled.
   IF has_table_privilege('anon', 'smarter_private.ca_engine_crash_player_path', 'SELECT')
      OR has_table_privilege('authenticated', 'smarter_private.ca_engine_crash_player_path', 'SELECT')
      OR has_table_privilege('service_role', 'smarter_private.ca_engine_crash_player_path', 'INSERT')

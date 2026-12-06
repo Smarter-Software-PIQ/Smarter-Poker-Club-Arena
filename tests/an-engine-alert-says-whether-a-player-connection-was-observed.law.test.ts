@@ -81,6 +81,9 @@ describe('LAW: an engine alert says whether a player connection was observed', (
     expect(proof).toContain(
       "t.tgname = 'ca_engine_crash_player_path_on_sample' AND t.tgenabled = 'O'"
     );
+    expect(proof).toContain(
+      "NOT has_table_privilege('authenticated', 'smarter_private.ca_engine_crash_player_path', 'SELECT')"
+    );
     // The original record still says what it said.
     expect(proof).toContain("WHERE e.id = 11) = 'killed'");
   });
@@ -120,17 +123,19 @@ describe('LAW: an engine alert says whether a player connection was observed', (
     expect(read).toContain(
       'h.occurred_at - make_interval(secs => greatest(coalesce(h.duration_ms, 0), 0) / 1000.0) <= p_to'
     );
-    // A skipped run observed nothing: listed, never counted as an observation.
+    // A skipped run observed nothing: listed inside, never counted, and never masks real before/after samples.
     expect(read).toContain("ELSIF r.status = 'skipped' THEN v_skipped := v_skipped + 1;");
+    expect(read.split("AND h.status <> 'skipped'").length - 1).toBe(2);
+    expect(read).toContain("interval '10 minutes'");
     expect(read).toContain("'samples_inside', v_ok + v_failed,");
     expect(read).toContain("'sample_before', v_before,");
     expect(read).toContain("'sample_after', v_after));");
     expect(read).not.toMatch(/\b(INSERT|UPDATE|DELETE)\b/);
   });
 
-  it('the record is written by the first probe sample after the interval, for the live watch only', () => {
+  it('the record is written by the first non-skipped probe sample after the interval, for the live watch only', () => {
     expect(sql).toContain(
-      "CREATE TRIGGER ca_engine_crash_player_path_on_sample\n  AFTER INSERT ON public.probe_heartbeats\n  FOR EACH ROW WHEN (NEW.probe_name = 'table-socket-probe')\n  EXECUTE FUNCTION smarter_private.ca_engine_crash_player_path_on_sample();"
+      "CREATE TRIGGER ca_engine_crash_player_path_on_sample\n  AFTER INSERT ON public.probe_heartbeats\n  FOR EACH ROW WHEN (NEW.probe_name = 'table-socket-probe' AND NEW.status <> 'skipped')\n  EXECUTE FUNCTION smarter_private.ca_engine_crash_player_path_on_sample();"
     );
     const fn = body(sql, 'smarter_private.ca_engine_crash_player_path_on_sample');
     expect(fn).toContain('SECURITY DEFINER');
@@ -140,7 +145,7 @@ describe('LAW: an engine alert says whether a player connection was observed', (
       'e.alert_event_id IS NOT NULL',
       'e.back_at IS NOT NULL',
       'e.back_at < v_started',
-      "e.detected_at >= NEW.occurred_at - interval '1 day'",
+      "e.back_at >= NEW.occurred_at - interval '7 days'",
       'NOT EXISTS (SELECT 1 FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = e.id)',
     ]) {
       expect(fn, k).toContain(k);
@@ -216,6 +221,7 @@ describe('LAW: an engine alert says whether a player connection was observed', (
     expect(added).toContain("WHEN e.id IS NOT NULL THEN 'pending'");
     expect(added).toContain('pp.samples_inside AS player_path_samples_inside,');
     expect(added.trim().endsWith('pp.evidence AS player_path_evidence')).toBe(true);
+    expect(sql).toContain('WITH incident_events AS (');
     expect(sql).toContain(
       'CREATE OR REPLACE VIEW smarter_private.ca_engine_crash_incident_outcomes\nWITH (security_invoker = true) AS'
     );

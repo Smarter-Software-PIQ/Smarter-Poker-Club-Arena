@@ -69,7 +69,7 @@
 --
 -- No foreign key (DDL policy rule 7): event_id is ca_engine_crash_events.id.
 --
--- @live-proof: (SELECT to_regclass('smarter_private.ca_engine_crash_player_path') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.probe_heartbeats'::regclass AND t.tgname = 'ca_engine_crash_player_path_on_sample' AND t.tgenabled = 'O') AND (SELECT p.observation FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = 11) = 'unobserved' AND (SELECT p.evidence->>'statement' FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = 11) = 'player connection unobserved during this interval' AND (SELECT count(*) FROM smarter_private.reliability_incident_events x WHERE x.incident_id = '937401d7-0ad1-4fb2-866a-c6d7ad7fe273' AND x.kind = 'engine_crash_player_path') = 1 AND (SELECT e.cause->>'kind' FROM smarter_private.ca_engine_crash_events e WHERE e.id = 11) = 'killed' AND (SELECT v.player_path FROM smarter_private.ca_engine_crash_incident_outcomes v WHERE v.incident_id = '937401d7-0ad1-4fb2-866a-c6d7ad7fe273') = 'unobserved')
+-- @live-proof: (SELECT to_regclass('smarter_private.ca_engine_crash_player_path') IS NOT NULL AND EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = 'public.probe_heartbeats'::regclass AND t.tgname = 'ca_engine_crash_player_path_on_sample' AND t.tgenabled = 'O') AND NOT has_table_privilege('anon', 'smarter_private.ca_engine_crash_player_path', 'SELECT') AND NOT has_table_privilege('authenticated', 'smarter_private.ca_engine_crash_player_path', 'SELECT') AND has_table_privilege('service_role', 'smarter_private.ca_engine_crash_player_path', 'SELECT') AND NOT has_table_privilege('service_role', 'smarter_private.ca_engine_crash_player_path', 'INSERT') AND (SELECT p.observation FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = 11) = 'unobserved' AND (SELECT p.evidence->>'statement' FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = 11) = 'player connection unobserved during this interval' AND (SELECT count(*) FROM smarter_private.reliability_incident_events x WHERE x.incident_id = '937401d7-0ad1-4fb2-866a-c6d7ad7fe273' AND x.kind = 'engine_crash_player_path') = 1 AND (SELECT e.cause->>'kind' FROM smarter_private.ca_engine_crash_events e WHERE e.id = 11) = 'killed' AND (SELECT v.player_path FROM smarter_private.ca_engine_crash_incident_outcomes v WHERE v.incident_id = '937401d7-0ad1-4fb2-866a-c6d7ad7fe273') = 'unobserved')
 
 BEGIN;
 
@@ -169,22 +169,21 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  -- The nearest sample that had already finished when the interval began.
+  -- The nearest non-skipped sample that had already finished when the interval began.
   SELECT smarter_private.ca_engine_crash_player_path_sample(h.id, h.status, h.duration_ms, h.details, h.occurred_at, 'before')
            || jsonb_build_object('ended_seconds_before_interval', round(extract(epoch FROM (p_from - h.occurred_at))::numeric, 1))
     INTO v_before
     FROM public.probe_heartbeats h
-   WHERE h.probe_name = c_probe AND h.occurred_at < p_from AND h.occurred_at >= p_from - interval '1 hour'
+   WHERE h.probe_name = c_probe AND h.status <> 'skipped' AND h.occurred_at < p_from AND h.occurred_at >= p_from - interval '1 hour'
    ORDER BY h.occurred_at DESC LIMIT 1;
 
-  -- Every sample whose own span overlapped the interval. A run takes at most
-  -- about a minute (the route's 60 second limit), so two minutes of slack
-  -- on the index range reaches every row that can overlap.
+  -- Every sample whose own span overlapped the interval. Ten minutes of slack
+  -- on the index range reaches every slow or stalled probe run that can overlap.
   FOR r IN
     SELECT h.id, h.status, h.duration_ms, h.details, h.occurred_at
       FROM public.probe_heartbeats h
      WHERE h.probe_name = c_probe
-       AND h.occurred_at >= p_from AND h.occurred_at <= p_to + interval '2 minutes'
+       AND h.occurred_at >= p_from AND h.occurred_at <= p_to + interval '10 minutes'
        AND h.occurred_at - make_interval(secs => greatest(coalesce(h.duration_ms, 0), 0) / 1000.0) <= p_to
      ORDER BY h.occurred_at
   LOOP
@@ -199,13 +198,13 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- The first sample that started after the interval ended.
+  -- The first non-skipped sample that started after the interval ended.
   SELECT smarter_private.ca_engine_crash_player_path_sample(h.id, h.status, h.duration_ms, h.details, h.occurred_at, 'after')
            || jsonb_build_object('started_seconds_after_interval', round(extract(epoch FROM (
                 h.occurred_at - make_interval(secs => greatest(coalesce(h.duration_ms, 0), 0) / 1000.0) - p_to))::numeric, 1))
     INTO v_after
     FROM public.probe_heartbeats h
-   WHERE h.probe_name = c_probe AND h.occurred_at > p_to AND h.occurred_at <= p_to + interval '1 hour'
+   WHERE h.probe_name = c_probe AND h.status <> 'skipped' AND h.occurred_at > p_to AND h.occurred_at <= p_to + interval '1 hour'
      AND h.occurred_at - make_interval(secs => greatest(coalesce(h.duration_ms, 0), 0) / 1000.0) > p_to
    ORDER BY h.occurred_at LIMIT 1;
 
@@ -328,7 +327,7 @@ BEGIN
          AND e.alert_event_id IS NOT NULL
          AND e.back_at IS NOT NULL
          AND e.back_at < v_started
-         AND e.detected_at >= NEW.occurred_at - interval '1 day'
+         AND e.back_at >= NEW.occurred_at - interval '7 days'
          AND NOT EXISTS (SELECT 1 FROM smarter_private.ca_engine_crash_player_path p WHERE p.event_id = e.id)
        ORDER BY e.id
     LOOP
@@ -343,7 +342,7 @@ $function$;
 
 CREATE TRIGGER ca_engine_crash_player_path_on_sample
   AFTER INSERT ON public.probe_heartbeats
-  FOR EACH ROW WHEN (NEW.probe_name = 'table-socket-probe')
+  FOR EACH ROW WHEN (NEW.probe_name = 'table-socket-probe' AND NEW.status <> 'skipped')
   EXECUTE FUNCTION smarter_private.ca_engine_crash_player_path_on_sample();
 
 REVOKE ALL ON FUNCTION smarter_private.ca_engine_crash_player_path_append_only() FROM PUBLIC, anon, authenticated;
@@ -365,28 +364,52 @@ REVOKE ALL ON FUNCTION smarter_private.ca_engine_crash_player_path_on_sample() F
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW smarter_private.ca_engine_crash_incident_outcomes
 WITH (security_invoker = true) AS
-WITH linked AS (
+WITH incident_events AS (
+  SELECT DISTINCT i.id AS incident_id, i.group_key, e.id AS crash_event_id
+    FROM smarter_private.reliability_incidents i
+    JOIN smarter_private.reliability_observations o ON o.incident_id = i.id
+    JOIN smarter_private.ca_engine_crash_events e ON e.alert_event_id = o.inbox_event_id
+   WHERE i.incident_class = 'engine_crash'
+), linked AS (
   SELECT i.id AS incident_id, i.group_key,
-         (SELECT e.id
-            FROM smarter_private.reliability_observations o
-            JOIN smarter_private.ca_engine_crash_events e ON e.alert_event_id = o.inbox_event_id
-           WHERE o.incident_id = i.id
-           ORDER BY e.id DESC LIMIT 1) AS crash_event_id
+         (SELECT ie.crash_event_id
+            FROM incident_events ie
+            LEFT JOIN smarter_private.ca_engine_crash_events e0 ON e0.id = ie.crash_event_id
+            LEFT JOIN smarter_private.ca_engine_crash_outcomes oc0 ON oc0.event_id = ie.crash_event_id
+           WHERE ie.incident_id = i.id
+           ORDER BY CASE oc0.outcome WHEN 'confirmed_restart' THEN 3
+                                     WHEN 'endpoint_recovered_unconfirmed' THEN 2
+                                     WHEN 'same_instance_kept_serving' THEN 1
+                                     ELSE 0 END DESC,
+                    CASE WHEN e0.back_at IS NULL THEN 1 ELSE 0 END DESC,
+                    ie.crash_event_id DESC
+           LIMIT 1) AS crash_event_id,
+         (SELECT ie.crash_event_id
+            FROM incident_events ie
+            JOIN smarter_private.ca_engine_crash_player_path pp0 ON pp0.event_id = ie.crash_event_id
+           WHERE ie.incident_id = i.id
+           ORDER BY CASE pp0.observation WHEN 'player_connection_failed' THEN 4
+                                         WHEN 'mixed' THEN 3
+                                         WHEN 'player_connected' THEN 2
+                                         WHEN 'unobserved' THEN 1
+                                         ELSE 0 END DESC,
+                    ie.crash_event_id DESC
+           LIMIT 1) AS path_event_id
     FROM smarter_private.reliability_incidents i
    WHERE i.incident_class = 'engine_crash'
 ), episode AS (
-  SELECT l.group_key,
+  SELECT ie.group_key,
          CASE max(CASE oc.outcome WHEN 'confirmed_restart' THEN 3
                                   WHEN 'endpoint_recovered_unconfirmed' THEN 2
                                   WHEN 'same_instance_kept_serving' THEN 1 END)
            WHEN 3 THEN 'confirmed_restart'
            WHEN 2 THEN 'endpoint_recovered_unconfirmed'
            WHEN 1 THEN 'same_instance_kept_serving' END AS episode_outcome
-    FROM linked l
-    JOIN smarter_private.ca_engine_crash_outcomes oc ON oc.event_id = l.crash_event_id
-   GROUP BY l.group_key
+    FROM incident_events ie
+    JOIN smarter_private.ca_engine_crash_outcomes oc ON oc.event_id = ie.crash_event_id
+   GROUP BY ie.group_key
 ), episode_path AS (
-  SELECT l.group_key,
+  SELECT ie.group_key,
          CASE max(CASE pp.observation WHEN 'player_connection_failed' THEN 4
                                       WHEN 'mixed' THEN 3
                                       WHEN 'player_connected' THEN 2
@@ -395,9 +418,9 @@ WITH linked AS (
            WHEN 3 THEN 'mixed'
            WHEN 2 THEN 'player_connected'
            WHEN 1 THEN 'unobserved' END AS episode_player_path
-    FROM linked l
-    JOIN smarter_private.ca_engine_crash_player_path pp ON pp.event_id = l.crash_event_id
-   GROUP BY l.group_key
+    FROM incident_events ie
+    JOIN smarter_private.ca_engine_crash_player_path pp ON pp.event_id = ie.crash_event_id
+   GROUP BY ie.group_key
 )
 SELECT i.id AS incident_id,
        i.alertname,
@@ -427,7 +450,7 @@ SELECT i.id AS incident_id,
   LEFT JOIN smarter_private.ca_engine_crash_events e ON e.id = l.crash_event_id
   LEFT JOIN smarter_private.ca_engine_crash_outcomes oc ON oc.event_id = l.crash_event_id
   LEFT JOIN episode ep ON ep.group_key = l.group_key
-  LEFT JOIN smarter_private.ca_engine_crash_player_path pp ON pp.event_id = l.crash_event_id
+  LEFT JOIN smarter_private.ca_engine_crash_player_path pp ON pp.event_id = coalesce(l.path_event_id, l.crash_event_id)
   LEFT JOIN episode_path epp ON epp.group_key = l.group_key;
 
 COMMENT ON VIEW smarter_private.ca_engine_crash_incident_outcomes IS
