@@ -1,3 +1,12 @@
+import { setOwnTurnActive } from '../lib/actionLane';
+import {
+  INITIAL_SLOW_CONNECTION_STATE,
+  SLOW_CONNECTION_MESSAGE,
+  STILL_HERE_MESSAGE,
+  noteHeroTapped,
+  noteHeroTimeout,
+  stepSlowConnection,
+} from '../lib/tablePresenceNotices';
 import { captureChip, type SharedChip } from '../lib/sharedChipFlights';
 import { seatPaint, type SeatPaint, type SeatPaintEvent } from '../lib/sharedSeatPresentation';
 import type { SeatSlotProps } from '../components/table/SeatSlot';
@@ -260,6 +269,7 @@ import {
 import { SeatSlot } from '../components/table/SeatSlot';
 import { PlayerHudProvider } from '../components/hud/PlayerHudContext';
 import { PlayerHudDock } from '../components/hud/PlayerHudDock';
+import { moveHudSessionRecap } from '../services/playerHud/hudSessionRecap';
 import { PotDisplay } from '../components/table/PotDisplay';
 import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
@@ -298,6 +308,7 @@ const LazyAcademyFirstTwentyTableStrip = lazyWithRetry(() =>
   }))
 );
 import { FaceDeckContext } from '../components/table/faceDeckContext';
+import { TableScalerContext, type TableScalerSize } from '../components/table/tableScalerContext';
 // (The rabbit-hunt artwork note that used to sit here moved to RabbitHunt.tsx,
 // which is where the image is now actually imported and rendered. It had been
 // stranded above the table-skin registry for weeks, describing an import that
@@ -844,7 +855,7 @@ import {
   tableDecisionIsReady,
 } from '../lib/tableActionDecision';
 import { safeErrorMessage, shouldSurfaceError } from '../utils/safeErrorMessage';
-import { serverNow } from '../utils/serverClock';
+import { currentFrameLagMs, serverNow } from '../utils/serverClock';
 import { breakCountdownKey, shouldResyncAtBreakCountdown } from '../lib/breakCountdownResync';
 import { visibleTimeBankAllowance } from '../utils/timeBankAllowanceView';
 // Dan 2026-08-21, item 15: hero's live hand strength under their seat box.
@@ -1182,6 +1193,7 @@ import {
   getGameVariantLabel,
   heroCardsCollideWithBoard,
   heroHoleCardsAreForThisHand,
+  boardCanJudgeHolding,
 } from '../lib/tableCardDisplay';
 import {
   heroCardHoldAllowed,
@@ -1837,6 +1849,11 @@ function LiveTablePage({
   const navigate = useNavigate();
   const location = useLocation();
   const toast = useToast();
+  /* Turns in a row the clock ran out with no tap in between (2026-12-06). */
+  const heroTimeoutStreakRef = useRef(0);
+  /* The slow-connection warning's memory outlives effect re-runs, so its
+     two-minute spacing holds whatever re-renders (2026-12-06). */
+  const slowConnectionStateRef = useRef(INITIAL_SLOW_CONNECTION_STATE);
 
   // ─── MULTI-TABLE SOUND GATE ───
   // In multi-table mode, only the actively-focused tab plays ambient sounds
@@ -2704,6 +2721,8 @@ function LiveTablePage({
     /* The break's end, from the database, handed to the reconnect ladder so it
        waits out a restart it may never have been told about over a socket. */
     scheduledRestartUntil: maintenanceBreak.active ? maintenanceBreak.breakEndsAtMs : null,
+    /* Its own turn is cut out of a backlog first (2026-12-06). */
+    ownUserId: userId && userId !== 'guest' ? userId : null,
   });
 
   /**
@@ -2761,7 +2780,10 @@ function LiveTablePage({
     event: engineLastEvent,
     enabled: !followingPlayer,
     follow: (destination) => {
-      if (tableId) sessionStatsService.moveSession(tableId, destination, userId);
+      if (tableId) {
+        sessionStatsService.moveSession(tableId, destination, userId);
+        moveHudSessionRecap(userId, tableId, destination);
+      }
       if (embeddedTableId) {
         onTableInfoUpdate?.({ movedToTableId: destination });
         return;
@@ -8434,6 +8456,36 @@ function LiveTablePage({
     tableState.currentPlayerSeat > 0 &&
     tableState.currentPlayerSeat === tableState.heroSeat &&
     tableState.isHandInProgress;
+
+  /* THE ACTION LANE (2026-12-06): while this table has the viewer's own
+     decision up, background reads elsewhere in the app wait (lib/actionLane),
+     so a weak connection carries the action first. Cleared on every change
+     and on unmount, so a closed table can never hold a read. */
+  useEffect(() => {
+    const laneKey = `table:${tableId || ''}`;
+    setOwnTurnActive(laneKey, isHeroTurnContext);
+    return () => setOwnTurnActive(laneKey, false);
+  }, [tableId, isHeroTurnContext]);
+
+  /* SLOW CONNECTION (2026-12-06): while the viewer holds a seat, warn once
+     per episode when the engine's frames reach this device late, naming the
+     pre-action buttons, which the engine plays on time however late the
+     screen is. See lib/tablePresenceNotices. */
+  const heroSeatedForNotices = tableState.heroSeat > 0;
+  useEffect(() => {
+    if (!heroSeatedForNotices) return;
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      const step = stepSlowConnection(slowConnectionStateRef.current, currentFrameLagMs(now), now);
+      slowConnectionStateRef.current = step.state;
+      if (step.warn) toast.warning(SLOW_CONNECTION_MESSAGE, 6000);
+    };
+    const id = window.setInterval(tick, 1000);
+    return () => {
+      window.clearInterval(id);
+    };
+  }, [heroSeatedForNotices, toast]);
 
   /**
    * ═══ AN ARMED PRE-ACTION MUST NOT FLASH THE ACTION PANEL (Dan 2026-08-29) ═══
@@ -14246,6 +14298,10 @@ function LiveTablePage({
           tableId,
           rowHandNumber: typeof row.hand_number === 'number' ? row.hand_number : undefined,
           currentHandNumber: heroHandRef.current,
+          /* The board below is read from committed table state, which can
+             still be the previous hand's while HAND_STARTED has already moved
+             heroHandRef on (2026-12-06, boardCanJudgeHolding). */
+          boardHandNumber: boardNow.handNumber ?? 0,
           cards: Array.isArray(probeCards)
             ? (probeCards as Array<{ rank?: unknown; suit?: unknown }>)
             : null,
@@ -14643,6 +14699,13 @@ function LiveTablePage({
           }
           if (!Array.isArray(probe)) return false;
           const board = tableStateRef.current;
+          /* A row for a hand newer than the board on screen cannot be
+             disproved by it: that board is the previous hand's, waiting for
+             the commit that empties it (2026-12-06, boardCanJudgeHolding). */
+          if (
+            !boardCanJudgeHolding((data as { hand_number?: unknown }).hand_number, board.handNumber)
+          )
+            return false;
           return heroCardsCollideWithBoard(
             probe as Array<{ rank?: unknown; suit?: unknown }>,
             board.communityCards,
@@ -14933,6 +14996,9 @@ function LiveTablePage({
       return;
     }
     if (
+      /* The same rule the doors use: a holding stamped for a hand newer than
+         the board's is not judged by it (2026-12-06, boardCanJudgeHolding). */
+      !boardCanJudgeHolding(heroCardsHandRef.current, tableState.handNumber ?? 0) ||
       !heroCardsCollideWithBoard(
         cards,
         tableState.communityCards,
@@ -15634,7 +15700,13 @@ function LiveTablePage({
             !timeBankUnlimitedRef.current &&
             (handState.show_buy_more as boolean);
           const timedOutAction = handState.timed_out_action as string;
-          if (showBuyMore) {
+          /* ARE YOU STILL HERE (2026-12-06): the second turn in a row the
+             clock ran out, say so before the third sits the player out. */
+          const streak = noteHeroTimeout(heroTimeoutStreakRef.current);
+          heroTimeoutStreakRef.current = streak.streak;
+          if (streak.warn) {
+            toast.warning(STILL_HERE_MESSAGE, 8000);
+          } else if (showBuyMore) {
             // Player has ZERO time banks left — prompt to buy more
             toast.warning(
               `You Were Auto-${timedOutAction === 'check' ? 'Checked' : 'Folded'}, No Time Banks Remaining. Visit The Diamond Store To Purchase More!`,
@@ -24880,6 +24952,23 @@ function LiveTablePage({
   ]);
   // Spectators use the desktop reference's unprojected oval on phones.
   const tablePerspectiveTaper = heroAtTable ? undefined : 0;
+  // Single authoritative scaler snapshot shared with table subcomponents via
+  // TableScalerContext so no child attaches a duplicate ResizeObserver on
+  // `.table-scaler` or loops in synchronous `useLayoutEffect` measurements.
+  const sharedScalerSize = useMemo<TableScalerSize | null>(() => {
+    if (scalerSize.w <= 0 || scalerSize.h <= 0) return null;
+    const isPortraitViewport =
+      typeof window !== 'undefined' &&
+      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+      window.innerHeight > window.innerWidth;
+    return {
+      w: scalerSize.w,
+      h: scalerSize.h,
+      railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+      portraitTags: isPortraitViewport,
+      portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
+    };
+  }, [scalerSize.w, scalerSize.h, seatViewportWidth, tablePerspectiveTaper]);
   /* The face of the hero's waiting chair between Lightning hands, worked out
      once rather than per seat (lightningStandInIdentity). Null at a Classic
      table, whose stand-in chair is untouched. */
@@ -27194,6 +27283,8 @@ function LiveTablePage({
       try {
         // Read at the tap: a retained callback must not send a token from an
         // earlier render. A missing decision is refreshed, never sent unbound.
+        // Any tap is the player at the table (2026-12-06, lib/tablePresenceNotices).
+        heroTimeoutStreakRef.current = noteHeroTapped();
         const res = await submitTableDecision({
           actionContext: tableStateRef.current.actionContext,
           allowContextless: false,
@@ -31674,20 +31765,7 @@ function LiveTablePage({
             seatPositions={seatPositions}
             isVisible={dealerVisualIndex >= 0}
             playSounds={ambientSoundsAllowed}
-            scalerSize={
-              scalerSize.w > 0 && scalerSize.h > 0
-                ? {
-                    w: scalerSize.w,
-                    h: scalerSize.h,
-                    railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
-                    portraitTags:
-                      typeof window !== 'undefined' &&
-                      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-                      window.innerHeight > window.innerWidth,
-                    portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
-                  }
-                : null
-            }
+            scalerSize={sharedScalerSize}
           />
 
           {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
@@ -35421,13 +35499,16 @@ function LiveTablePage({
      drawn with, instead of borrowing whichever ancestor carries one. */
   return (
     <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
-      <PlayerHudProvider
-        tableId={tableId}
-        viewerId={tableState.heroSeat > 0 ? userId : null}
-        handNumber={tableState.handNumber}
-      >
-        {tablePage}
-      </PlayerHudProvider>
+      <TableScalerContext.Provider value={sharedScalerSize}>
+        <PlayerHudProvider
+          tableId={tableId}
+          viewerId={tableState.heroSeat > 0 ? userId : null}
+          handNumber={tableState.handNumber}
+          active={isActive}
+        >
+          {tablePage}
+        </PlayerHudProvider>
+      </TableScalerContext.Provider>
     </FaceDeckContext.Provider>
   );
 }
