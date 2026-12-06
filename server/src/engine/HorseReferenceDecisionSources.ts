@@ -255,6 +255,12 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the one opponent record's bet-read rows of a hand (opponentRecordIsOnePerPlayer, default off): the bet-read learners' own increments from the showdown reveal only; derived counts, no card",
     'src/engine/opponentRecord/ShowdownReveal.ts':
       "the one opponent record's only card input (opponentRecordIsOnePerPlayer, default off): holdings of unmucked showdown entries only",
+    'src/engine/opponentRecord/OpponentWagerRead.ts':
+      'the default-off read of his wagers from his one record (opponentWagerFrequencyPricesTheCall v2, lane AGGREAD lead-15 2026-12-05): first-wager rate, called and resolved wagers, folds to a raise; people prior, other games shrunk in; posterior on a fixed grid; pure, no database, no clock',
+    'src/engine/opponentRecord/OpponentWagerReadConstants.ts':
+      "the wager read's measured constants loader (people-only fit; opponentWagerFrequencyPricesTheCall, default off)",
+    'src/engine/opponentRecord/OpponentWagerReadConstants.json':
+      "the wager read's measured constants (people's rate and composition cells, composition-frequency slope, fold to a raise, cross-game carry; people only, fit window Nov 4-20 2026)",
     'src/engine/opponentHud/OpponentHudProfile.ts':
       'the lifetime public opponent profile: statistic registry, public hand record and recall keys read by the accessor; public fields only',
     'src/engine/HorseOmahaRiverCurrentNutsCallFloor.ts':
