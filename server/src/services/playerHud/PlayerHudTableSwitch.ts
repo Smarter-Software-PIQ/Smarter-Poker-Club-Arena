@@ -72,7 +72,11 @@ export class PlayerHudTableSwitches {
   /**
    * Is the HUD off at this table: true off, false on, null could not tell. Never throws.
    */
-  async hudOff(record: { hudSwitchKey?: string | null }): Promise<boolean | null> {
+  async hudOff(record: {
+    hudSwitchKey?: string | null;
+    anonymous?: boolean;
+  }): Promise<boolean | null> {
+    if (record.anonymous === true) return true;
     try {
       if (!record.hudSwitchKey) return false;
       const answer = await this.one(record.hudSwitchKey);

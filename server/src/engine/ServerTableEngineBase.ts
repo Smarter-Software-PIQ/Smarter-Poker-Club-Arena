@@ -8963,6 +8963,15 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
+   * THE SMARTER HUD (2026-12-06, lane HUD-OPS): whether this table hides player identities (`tables.is_anonymous === true`),
+   * from memory. Anonymous tables never serve `/hud/table` or `/hud/player` so lifetime counts and user IDs cannot
+   * deanonymize a masked seat. Read-only.
+   */
+  playerHudIsAnonymous(): boolean {
+    return this.tableInfo?.is_anonymous === true;
+  }
+
+  /**
    * THE SMARTER HUD (2026-12-03, lane ENGINE-GAMES): the user ids that HOLD A SEAT at this table right now, for
    * the HUD's seated-players-only rule (services/playerHud/PlayerHudSeated.ts). Every chair of the roster,
    * sitting out included, EXCEPT a tournament chair with no chips that is not in the hand being dealt: that is a

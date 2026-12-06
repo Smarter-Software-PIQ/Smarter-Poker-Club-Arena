@@ -17,8 +17,20 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   navigate: vi.fn(),
   createTournament: vi.fn(),
+  upsertSchedule: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
+
+vi.mock('../../src/services/TournamentScheduleService', async (original) => {
+  const actual = await original<typeof import('../../src/services/TournamentScheduleService')>();
+  return {
+    ...actual,
+    tournamentScheduleService: {
+      ...actual.tournamentScheduleService,
+      upsert: mocks.upsertSchedule,
+    },
+  };
+});
 
 vi.mock('../../src/services/TournamentService', async (original) => {
   const actual = await original<typeof import('../../src/services/TournamentService')>();
@@ -51,10 +63,22 @@ vi.mock('../../src/lib/supabase', () => ({
           }
         : {
             select: () => ({
-              eq: () => ({ eq: async () => ({ data: [], error: null }) }),
+              eq: () => ({
+                eq: () => {
+                  const res = Promise.resolve({ data: [], error: null });
+                  return Object.assign(res, {
+                    order: async () => ({ data: [], error: null }),
+                  });
+                },
+                in: () => ({
+                  order: async () => ({ data: [], error: null }),
+                }),
+              }),
+              order: async () => ({ data: [], error: null }),
             }),
           },
   },
+  getAuthUser: vi.fn().mockResolvedValue({ data: { user: { id: 'u-1' } } }),
 }));
 vi.mock('react-router-dom', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router-dom')>();
@@ -115,6 +139,8 @@ beforeEach(() => {
   mocks.navigate.mockReset();
   mocks.createTournament.mockReset();
   mocks.createTournament.mockResolvedValue({ id: 'tr-99', creationStagePlan: null });
+  mocks.upsertSchedule.mockReset();
+  mocks.upsertSchedule.mockResolvedValue('sched-77');
   for (const f of Object.values(mocks.toast)) f.mockReset();
   switchAnswer = { data: { ok: true, key: 'g1', hud_off: true }, error: null };
   mocks.rpc.mockImplementation(async (fn: string) => {
@@ -186,7 +212,7 @@ describe('the cash create flow', () => {
     fireEvent.click(save);
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        'Game Created With The HUD Allowed: You Cannot Change The HUD Setting For This Game'
+        'Game Created With The HUD Allowed: You Cannot Change This Smarter HUD Setting'
       )
     );
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/clubs/club-1'));
@@ -226,11 +252,37 @@ describe('Edit Table on Game Management', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Off' }));
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe(
-        'You Cannot Change The HUD Setting For This Game'
+        'You Cannot Change This Smarter HUD Setting'
       )
     );
     expect(screen.getByRole('button', { name: 'Allowed' }).getAttribute('aria-pressed')).toBe(
       'true'
+    );
+  });
+
+  it('shows clubHudOff notice when whole-club HUD is off and renders initial read failure as role="alert"', async () => {
+    const { PlayerHudSwitchField } = await import('../../src/pages/GameManagementPage');
+    mocks.rpc.mockImplementationOnce(async () => ({
+      data: { ok: true, key: 't1', hud_off: false, club_hud_off: true },
+      error: null,
+    }));
+    const { unmount } = render(<PlayerHudSwitchField tableId="t1" />);
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe(
+        'Turned Off Across This Club In Club Settings'
+      )
+    );
+    unmount();
+
+    mocks.rpc.mockImplementationOnce(async () => ({
+      data: { ok: false, reason: 'not_authorized' },
+      error: null,
+    }));
+    render(<PlayerHudSwitchField tableId="t2" />);
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'You Cannot Change This Smarter HUD Setting'
+      )
     );
   });
 
@@ -271,6 +323,27 @@ describe('Whole-Club Smarter HUD switch on Club Settings', () => {
       expect(screen.getByRole('status').textContent).toBe('Smarter HUD Turned Off In This Club')
     );
     expect(mocks.toast.success).toHaveBeenCalledWith('Smarter HUD Turned Off In This Club');
+  });
+
+  it('shows pending copy while initial read is in flight and defaults cleanly to ON on game_not_found', async () => {
+    const { ClubPlayerHudSwitchSection } = await import('../../src/pages/ClubSettingsPage');
+    let resolveRead!: (v: { data: unknown; error: unknown }) => void;
+    mocks.rpc.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          resolveRead = r;
+        })
+    );
+
+    render(<ClubPlayerHudSwitchSection clubId="club-uuid-pre-mig" />);
+    const sw = screen.getByRole('switch', { name: PLAYER_HUD_CLUB_SWITCH_LABEL });
+    expect(sw.textContent).toBe('...');
+    expect(screen.getByText('Checking Current Setting')).toBeTruthy();
+
+    resolveRead({ data: { ok: false, reason: 'game_not_found' }, error: null });
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    expect(sw.textContent).toBe('ON');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
@@ -315,10 +388,101 @@ describe('CreateTournamentModal Smarter HUD switch', () => {
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
-        'Tournament Created With The HUD Allowed: You Cannot Change The HUD Setting For This Game'
+        'Tournament Created With The HUD Allowed: You Cannot Change This Smarter HUD Setting'
       )
     );
     await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  });
+
+  it('saves setPlayerHudTableSwitch(scheduleId, true) in schedule_only mode when HUD is turned off', async () => {
+    const { default: CreateTournamentModal } =
+      await import('../../src/components/club/CreateTournamentModal');
+    const onSuccess = vi.fn();
+    render(<CreateTournamentModal clubId="club-1" onClose={vi.fn()} onSuccess={onSuccess} />);
+
+    fireEvent.change(screen.getByLabelText(/Tournament Name/i), {
+      target: { value: 'Daily Midnight' },
+    });
+    fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'daily' } });
+    fireEvent.change(screen.getByLabelText('Start Time'), {
+      target: { value: 'schedule_only' },
+    });
+    fireEvent.click(screen.getByRole('switch', { name: PLAYER_HUD_TOURNAMENT_SWITCH_LABEL }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Tournament' }));
+
+    await waitFor(() => expect(mocks.upsertSchedule).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'sched-77', p_hud_off: true });
+    expect(mocks.createTournament).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('TableConfigPage SNG and MTT Smarter HUD switch', () => {
+  it('offers the switch on SNG and MTT tabs and saves it on tournamentId and scheduleId when turned off', async () => {
+    const { MemoryRouter } = await import('react-router-dom');
+    const { default: TableConfigPage } = await import('../../src/pages/TableConfigPage');
+    const onExit = vi.fn();
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <TableConfigPage
+          clubIdOverride="club-1"
+          gameTypeOverride="nlh"
+          accessPrevalidated
+          embedded
+          onExit={onExit}
+        />
+      </MemoryRouter>
+    );
+
+    // SNG tab: turn HUD off and click Start
+    fireEvent.click(screen.getByRole('button', { name: 'SNG' }));
+    const sngToggle = screen.getByRole('switch', {
+      name: PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
+    }) as HTMLInputElement;
+    expect(sngToggle.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Payout Structure'), {
+      target: { value: 'winner_take_all' },
+    });
+    fireEvent.click(sngToggle);
+    expect(sngToggle.checked).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(mocks.createTournament).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'tr-99', p_hud_off: true });
+    unmount();
+
+    // MTT tab with Repeat=daily and no start date/time (schedule-only): saves on scheduleId
+    mocks.rpc.mockClear();
+    mocks.createTournament.mockClear();
+    mocks.upsertSchedule.mockClear();
+
+    render(
+      <MemoryRouter>
+        <TableConfigPage
+          clubIdOverride="club-1"
+          gameTypeOverride="nlh"
+          accessPrevalidated
+          embedded
+          onExit={onExit}
+        />
+      </MemoryRouter>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'MTT' }));
+    const mttToggle = screen.getByRole('switch', {
+      name: PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
+    }) as HTMLInputElement;
+    expect(mttToggle.checked).toBe(true);
+    fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'daily' } });
+    fireEvent.click(mttToggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+
+    await waitFor(() => expect(mocks.upsertSchedule).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'sched-77', p_hud_off: true });
+    expect(mocks.createTournament).not.toHaveBeenCalled();
   });
 });
 
@@ -328,12 +492,29 @@ describe('the switch service', () => {
       ok: true,
       key: 'g1',
       hudOff: true,
+      clubHudOff: false,
     });
-    expect(await getPlayerHudTableSwitch('g1')).toEqual({ ok: true, key: 'g1', hudOff: false });
+    expect(await getPlayerHudTableSwitch('g1')).toEqual({
+      ok: true,
+      key: 'g1',
+      hudOff: false,
+      clubHudOff: false,
+    });
+    mocks.rpc.mockImplementationOnce(async () => ({
+      data: { ok: true, key: 'g1', hud_off: false, club_hud_off: true },
+      error: null,
+    }));
+    expect(await getPlayerHudTableSwitch('g1')).toEqual({
+      ok: true,
+      key: 'g1',
+      hudOff: false,
+      clubHudOff: true,
+    });
     switchAnswer = { data: { ok: false, reason: 'game_not_found' }, error: null };
     expect(await setPlayerHudTableSwitch('x', false)).toEqual({
       ok: false,
       message: 'This Game Was Not Found',
+      reason: 'game_not_found',
     });
     switchAnswer = { data: null, error: { message: 'boom' } };
     expect(await setPlayerHudTableSwitch('x', false)).toEqual({

@@ -78,8 +78,13 @@ export function ClubPlayerHudSwitchSection({ clubId }: { clubId: string }) {
     setHudStatus(null);
     void getPlayerHudTableSwitch(clubId).then((answer) => {
       if (!live) return;
-      if (answer.ok) setHudAllowed(!answer.hudOff);
-      else setHudStatus({ text: answer.message, refused: true });
+      if (answer.ok) {
+        setHudAllowed(!answer.hudOff);
+      } else if (answer.reason === 'game_not_found') {
+        setHudAllowed(true);
+      } else {
+        setHudStatus({ text: answer.message, refused: true });
+      }
     });
     return () => {
       live = false;
@@ -115,9 +120,11 @@ export function ClubPlayerHudSwitchSection({ clubId }: { clubId: string }) {
         <div className="toggle-info">
           <span className="toggle-label">{PLAYER_HUD_CLUB_SWITCH_LABEL}</span>
           <span className="toggle-desc">
-            {hudAllowed === false
-              ? 'Smarter HUD Is Turned Off Across Every Table And Tournament In This Club'
-              : 'VIP Members Seated In This Club May See The Smarter HUD Unless Turned Off On A Game'}
+            {hudAllowed === null
+              ? 'Checking Current Setting'
+              : hudAllowed === false
+                ? 'Smarter HUD Is Turned Off Across Every Table And Tournament In This Club'
+                : 'VIP Members Seated In This Club May See The Smarter HUD Unless Turned Off On A Game'}
           </span>
         </div>
         <div className="arena-switch settings-toggle">
@@ -130,7 +137,7 @@ export function ClubPlayerHudSwitchSection({ clubId }: { clubId: string }) {
             onClick={() => void toggleClubHud()}
             disabled={hudAllowed === null || savingHud}
           >
-            {hudAllowed === false ? 'OFF' : 'ON'}
+            {hudAllowed === null ? '...' : hudAllowed === false ? 'OFF' : 'ON'}
           </button>
         </div>
       </div>

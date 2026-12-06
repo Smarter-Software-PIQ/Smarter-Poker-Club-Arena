@@ -25,6 +25,7 @@
  */
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 import { playerHudRollout, type PlayerHudRollout } from '../services/playerHud/PlayerHudRollout.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { PUBLIC_COUNT_NOT_JUDGED, PUBLIC_COUNT_REASON_PREFIX } from './PublicCountReview.js';
 import { toAntiCheatEvent, type AntiCheatEventInsert, type IntegrityFlag } from './types.js';
 
@@ -34,6 +35,7 @@ export type PlayerHudIntegrityPublish = 0 | 1;
 
 export const PUBLIC_COUNT_SINK_DEDUPE_MS = 24 * 60 * 60_000;
 export const PUBLIC_COUNT_SINK_FAILURE_COOLDOWN_MS = 5 * 60_000;
+export const PUBLIC_COUNT_SINK_INSERT_TIMEOUT_MS = 5_000;
 export const PUBLIC_COUNT_SINK_CACHE_MAX = 50_000;
 export const PUBLIC_COUNT_SINK_MAX_WRITES_PER_PASS = 25;
 export const PUBLIC_COUNT_TRIGGERED_BY = 'system:public_counts' as const;
@@ -88,10 +90,11 @@ export interface PublicCountEventSinkDeps {
   feedEnabled?: () => boolean;
   rollout?: () => PlayerHudRollout;
   publishSetting?: () => PlayerHudIntegrityPublish;
-  insertEvent?: (row: AntiCheatEventInsert) => Promise<{ error: unknown }>;
+  insertEvent?: (row: AntiCheatEventInsert, signal?: AbortSignal) => Promise<{ error: unknown }>;
   now?: () => number;
   dedupeMs?: number;
   failureCooldownMs?: number;
+  insertTimeoutMs?: number;
   cacheMax?: number;
   maxWritesPerPass?: number;
 }
@@ -109,11 +112,12 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
   private readonly rollout: () => PlayerHudRollout;
   private readonly publishSetting: () => PlayerHudIntegrityPublish;
   private readonly insertOption:
-    | ((row: AntiCheatEventInsert) => Promise<{ error: unknown }>)
+    | ((row: AntiCheatEventInsert, signal?: AbortSignal) => Promise<{ error: unknown }>)
     | null;
   private readonly now: () => number;
   private readonly dedupeMs: number;
   private readonly failureCooldownMs: number;
+  private readonly insertTimeoutMs: number;
   private readonly cacheMax: number;
   private readonly maxWritesPerPass: number;
   /** dedupeKey -> expiry timestamp (ms) until which another insert for this key is suppressed */
@@ -128,6 +132,10 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
     this.now = deps.now ?? (() => Date.now());
     this.dedupeMs = deps.dedupeMs ?? PUBLIC_COUNT_SINK_DEDUPE_MS;
     this.failureCooldownMs = deps.failureCooldownMs ?? PUBLIC_COUNT_SINK_FAILURE_COOLDOWN_MS;
+    this.insertTimeoutMs = Math.max(
+      1,
+      Math.floor(deps.insertTimeoutMs ?? PUBLIC_COUNT_SINK_INSERT_TIMEOUT_MS)
+    );
     this.cacheMax = deps.cacheMax ?? PUBLIC_COUNT_SINK_CACHE_MAX;
     this.maxWritesPerPass = deps.maxWritesPerPass ?? PUBLIC_COUNT_SINK_MAX_WRITES_PER_PASS;
   }
@@ -162,21 +170,29 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
   }
 
   private async resolveInsert(): Promise<
-    (row: AntiCheatEventInsert) => Promise<{ error: unknown }>
+    (row: AntiCheatEventInsert, signal: AbortSignal) => Promise<{ error: unknown }>
   > {
-    if (this.insertOption) return this.insertOption;
+    if (this.insertOption) {
+      const custom = this.insertOption;
+      return bindToProcessRoot((row: AntiCheatEventInsert, signal: AbortSignal) =>
+        custom(row, signal)
+      );
+    }
     const { supabase } = await import('../services/supabase.js');
-    return async (row: AntiCheatEventInsert) => {
-      const { error } = await supabase.from('anti_cheat_events').insert({
-        event_type: row.event_type,
-        player_id: row.player_id,
-        club_id: row.club_id,
-        table_id: row.table_id,
-        details: row.details,
-        triggered_by: row.triggered_by,
-      });
+    return bindToProcessRoot(async (row: AntiCheatEventInsert, signal: AbortSignal) => {
+      const { error } = await supabase
+        .from('anti_cheat_events')
+        .insert({
+          event_type: row.event_type,
+          player_id: row.player_id,
+          club_id: row.club_id,
+          table_id: row.table_id,
+          details: row.details,
+          triggered_by: row.triggered_by,
+        })
+        .abortSignal(signal);
       return { error };
-    };
+    });
   }
 
   /**
@@ -215,8 +231,18 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
           continue;
         }
 
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), this.insertTimeoutMs);
+        (timer as { unref?: () => void }).unref?.();
         try {
-          const { error } = await insert(payload);
+          const { error } = await Promise.race([
+            insert(payload, ac.signal),
+            new Promise<never>((_, reject) =>
+              ac.signal.addEventListener('abort', () => reject(new Error('insert_timeout')), {
+                once: true,
+              })
+            ),
+          ]);
           if (error) {
             this.counters.errors += 1;
             this.remember(key, at + this.failureCooldownMs, at);
@@ -228,6 +254,8 @@ export class PublicCountEventSink implements PublicCountEventSinkPort {
         } catch {
           this.counters.errors += 1;
           this.remember(key, at + this.failureCooldownMs, at);
+        } finally {
+          clearTimeout(timer);
         }
       }
       return written;

@@ -1217,6 +1217,13 @@ export default function CreateTournamentModal({
           active: true,
           config: rpcConfig,
         });
+        if (!hudAllowed && scheduleId) {
+          const hud = await setPlayerHudTableSwitch(scheduleId, true);
+          if (!hud.ok) {
+            reportError(new Error(hud.message), 'CreateTournamentModal.schedule_hud_switch_failed');
+            toast.error(`Schedule Saved With The HUD Allowed: ${hud.message}`);
+          }
+        }
         if (!isCurrent()) return;
         savedSchedule.current = { scope: scheduleScope, id: scheduleId };
         toast.success(

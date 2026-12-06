@@ -35,6 +35,7 @@ import {
   type PublicCountEventSinkPort,
   type PublicCountFlagContext,
 } from './PublicCountEventSink.js';
+import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 
 /**
  * 2026-12-03, lane INTEGRITY-WIRE: the public-count review (PublicCountReview.ts) as the feed sees it. `active()` is
@@ -178,11 +179,13 @@ export class IntegrityFeed {
       this.analysisQueued = true;
       return;
     }
-    this.scheduledHandle = setImmediate(() => {
-      this.scheduledHandle = null;
-      if (this.disposed) return;
-      void this.drainScheduledAnalyze();
-    });
+    this.scheduledHandle = setImmediate(
+      bindToProcessRoot(() => {
+        this.scheduledHandle = null;
+        if (this.disposed) return;
+        void this.drainScheduledAnalyze();
+      })
+    );
   }
 
   private async drainScheduledAnalyze(): Promise<void> {
@@ -282,19 +285,49 @@ export class IntegrityFeed {
     snapshot: readonly NormalizedHand[],
     userIds: readonly string[]
   ): PublicCountFlagContext {
-    if (userIds.length === 0) return {};
-    const wanted = new Set(userIds);
+    const uniqueUsers = [...new Set(userIds.filter(Boolean))];
+    if (uniqueUsers.length === 0) return {};
+
+    const contextOf = (hand: NormalizedHand): PublicCountFlagContext => ({
+      clubId: hand.clubId ?? null,
+      tableId: hand.tableId && hand.tableId !== 'unknown-table' ? hand.tableId : null,
+    });
+
+    if (uniqueUsers.length >= 2) {
+      const wanted = new Set(uniqueUsers);
+      let sharedFallback: PublicCountFlagContext | null = null;
+      for (let i = snapshot.length - 1; i >= 0; i -= 1) {
+        const hand = snapshot[i];
+        if (!hand) continue;
+        let first: string | null = null;
+        let sharedCount = 0;
+        for (const p of hand.players) {
+          if (!wanted.has(p.userId)) continue;
+          if (first === null) {
+            first = p.userId;
+            sharedCount = 1;
+          } else if (p.userId !== first) {
+            sharedCount = 2;
+            break;
+          }
+        }
+        if (sharedCount < 2) continue;
+        if (hand.clubId) return contextOf(hand);
+        sharedFallback ??= contextOf(hand);
+      }
+      return sharedFallback ?? {};
+    }
+
+    const target = uniqueUsers[0]!;
+    let soloFallback: PublicCountFlagContext | null = null;
     for (let i = snapshot.length - 1; i >= 0; i -= 1) {
       const hand = snapshot[i];
       if (!hand) continue;
-      if (hand.players.some((p) => wanted.has(p.userId))) {
-        return {
-          clubId: hand.clubId ?? null,
-          tableId: hand.tableId && hand.tableId !== 'unknown-table' ? hand.tableId : null,
-        };
-      }
+      if (!hand.players.some((p) => p.userId === target)) continue;
+      if (hand.clubId) return contextOf(hand);
+      soloFallback ??= contextOf(hand);
     }
-    return {};
+    return soloFallback ?? {};
   }
 
   /** Cancel any queued observe-only background scan. */

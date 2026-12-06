@@ -395,16 +395,27 @@ export function PlayerHudSwitchField({
   label?: string;
 }) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [clubHudOff, setClubHudOff] = useState(false);
   const [saving, setSaving] = useState(false);
   // what the last answer said: a refusal (alert) or the saved state (status); said here, inside the dialog
   const [note, setNote] = useState<{ text: string; refused: boolean } | null>(null);
 
   useEffect(() => {
     let live = true;
+    setAllowed(null);
+    setClubHudOff(false);
+    setNote(null);
     void getPlayerHudTableSwitch(tableId).then((answer) => {
       if (!live) return;
-      if (answer.ok) setAllowed(!answer.hudOff);
-      else setNote({ text: answer.message, refused: false });
+      if (answer.ok) {
+        setAllowed(!answer.hudOff);
+        setClubHudOff(answer.clubHudOff);
+        if (answer.clubHudOff) {
+          setNote({ text: 'Turned Off Across This Club In Club Settings', refused: false });
+        }
+      } else {
+        setNote({ text: answer.message, refused: true });
+      }
     });
     return () => {
       live = false;
@@ -418,8 +429,13 @@ export function PlayerHudSwitchField({
     setSaving(false);
     if (answer.ok) {
       setAllowed(!answer.hudOff);
+      const clubOffNow = answer.clubHudOff || clubHudOff;
       setNote({
-        text: answer.hudOff ? 'Smarter HUD Turned Off' : 'Smarter HUD Allowed',
+        text: answer.hudOff
+          ? 'Smarter HUD Turned Off'
+          : clubOffNow
+            ? 'Turned Off Across This Club In Club Settings'
+            : 'Smarter HUD Allowed',
         refused: false,
       });
     } else {
@@ -456,7 +472,9 @@ export function PlayerHudSwitchField({
             {note.text}
           </p>
         ) : (
-          <p role="status">{note.text}</p>
+          <p role="status" style={{ margin: 0, fontSize: '12px', color: '#dce5ef' }}>
+            {note.text}
+          </p>
         ))}
     </div>
   );
