@@ -71,6 +71,9 @@ import {
   MIN_CLIENT_PROTOCOL,
   clientProtocolVersion,
   refuseProtocol,
+  guardUpgradeSocket,
+  handOffUpgrade,
+  refuseUpgradeWithStatus,
   REAUTH_INTERVAL_MS,
   REAUTH_MAX_PER_SWEEP,
   MAX_SOCKETS_PER_USER,
@@ -81,6 +84,8 @@ import {
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
 const CLUB_MEMBERSHIP_CACHE_MAX = 10_000;
 const MAX_PENDING_CLUB_JOINS = 64;
+const MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER = 64;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 interface PendingClubJoin {
   failures: number;
@@ -277,6 +282,12 @@ export class ChannelWebSocketServer {
       // Only handle our path — leave /ws/table/:tableId to EngineWebSocketServer
       if (url.pathname !== '/ws/channel') return;
 
+      // Ours from here: guard the socket before any write or await. Node
+      // removed the http server's 'error' listener before 'upgrade', and a
+      // peer that resets while the token is checked must not restart the
+      // engine (EngineWebSocketServer: guardUpgradeSocket).
+      const release = guardUpgradeSocket(socket);
+
       /* Protocol gate (Realtime Phase 4, 2026-09-05), the same one the table
          sockets carry and for the same reason: the origin keeps old assets, so
          a tab from yesterday is talking to today's engine. Refused with a
@@ -288,14 +299,16 @@ export class ChannelWebSocketServer {
         // inlined the same four lines, so the counter and any future change to
         // how a refusal is written would have reached one socket and not the
         // other.
-        refuseProtocol(this.wss, req, socket, head, clientProtocolVersion(url), 'channel');
+        refuseProtocol(this.wss, req, socket, head, clientProtocolVersion(url), 'channel', release);
         return;
       }
 
       const token = extractBearerToken(req.headers['sec-websocket-protocol']);
       if (!token) {
-        socket.write('HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
-        socket.destroy();
+        refuseUpgradeWithStatus(
+          socket,
+          'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+        );
         return;
       }
 
@@ -309,31 +322,45 @@ export class ChannelWebSocketServer {
             // blip for 22 hours; an invalid token is now closed with 4401 and
             // an auth:<code> reason, an auth outage stays a retryable 503.
             if (denial?.denied === 'unavailable') {
-              socket.write(
+              refuseUpgradeWithStatus(
+                socket,
                 'HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
               );
-              socket.destroy();
               return;
             }
-            this.wss.handleUpgrade(req, socket, head, (ws) => {
-              try {
-                ws.close(CLOSE_AUTH_FAILED, authRejectionReason(denial?.code ?? 'invalid'));
-              } catch {
-                ws.terminate();
-              }
-            });
+            handOffUpgrade(
+              this.wss,
+              req,
+              socket,
+              head,
+              (ws) => {
+                try {
+                  ws.close(CLOSE_AUTH_FAILED, authRejectionReason(denial?.code ?? 'invalid'));
+                } catch {
+                  ws.terminate();
+                }
+              },
+              release
+            );
             return;
           }
           const userId = auth.userId;
-          this.wss.handleUpgrade(req, socket, head, (ws) => {
-            this.onUpgraded(ws, userId, token);
-          });
+          handOffUpgrade(
+            this.wss,
+            req,
+            socket,
+            head,
+            (ws) => {
+              this.onUpgraded(ws, userId, token);
+            },
+            release
+          );
         })
         .catch(() => {
-          socket.write(
+          refuseUpgradeWithStatus(
+            socket,
             'HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
           );
-          socket.destroy();
         });
     });
 
@@ -500,7 +527,7 @@ export class ChannelWebSocketServer {
   private joinClubIfMember(conn: ConnectionState, clubId: string): void {
     // Invalid IDs are permanent request errors, never a reason to schedule
     // repeated membership reads during transport recovery.
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clubId)) {
+    if (!UUID_RE.test(clubId)) {
       channelHub.sendWs(conn.ws, {
         type: 'CHANNEL_ERROR',
         code: 'INVALID_CLUB_ID',
@@ -602,6 +629,45 @@ export class ChannelWebSocketServer {
         pending.presence.status,
         pending.presence.currentTableId
       );
+    }
+  }
+
+  private joinTournament(conn: ConnectionState, tournamentId: unknown): void {
+    if (typeof tournamentId !== 'string' || !UUID_RE.test(tournamentId)) {
+      channelHub.sendWs(conn.ws, {
+        type: 'CHANNEL_ERROR',
+        code: 'INVALID_TOURNAMENT_ID',
+        message: 'Invalid Tournament Identifier',
+      });
+      return;
+    }
+    const { userId } = conn;
+    if (
+      !channelHub.isInTournament(userId, tournamentId) &&
+      channelHub.userTournamentSubscriptionCount(userId) >= MAX_TOURNAMENT_SUBSCRIPTIONS_PER_USER
+    ) {
+      channelHub.sendWs(conn.ws, {
+        type: 'CHANNEL_ERROR',
+        code: 'TOURNAMENT_JOIN_LIMIT',
+        message: 'Too Many Active Tournament Subscriptions',
+      });
+      return;
+    }
+    channelHub.joinTournament(userId, tournamentId);
+    // Subscribe before reading synchronously: a transition cannot fall
+    // between the initial state and the live subscription. No database
+    // read or gameplay mutation is allowed in this presentation callback.
+    if (this.tournamentHandForHand) {
+      const active = this.tournamentHandForHand(tournamentId);
+      channelHub.sendToUser(userId, {
+        type: 'TOURNAMENT_EVENT',
+        tournamentId,
+        event: {
+          type: 'tournament_presentation',
+          payload: { handForHand: typeof active === 'boolean' ? active : null },
+          timestamp: new Date().toISOString(),
+        },
+      });
     }
   }
 
@@ -733,24 +799,7 @@ export class ChannelWebSocketServer {
         return;
 
       case 'JOIN_TOURNAMENT':
-        if (typeof msg.tournamentId === 'string' && msg.tournamentId) {
-          channelHub.joinTournament(userId, msg.tournamentId);
-          // Subscribe before reading synchronously: a transition cannot fall
-          // between the initial state and the live subscription. No database
-          // read or gameplay mutation is allowed in this presentation callback.
-          if (this.tournamentHandForHand) {
-            const active = this.tournamentHandForHand(msg.tournamentId);
-            channelHub.sendToUser(userId, {
-              type: 'TOURNAMENT_EVENT',
-              tournamentId: msg.tournamentId,
-              event: {
-                type: 'tournament_presentation',
-                payload: { handForHand: typeof active === 'boolean' ? active : null },
-                timestamp: new Date().toISOString(),
-              },
-            });
-          }
-        }
+        this.joinTournament(conn, msg.tournamentId);
         return;
 
       case 'LEAVE_TOURNAMENT':

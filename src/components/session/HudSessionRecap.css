@@ -1,125 +1,102 @@
-/* The Smarter HUD session recap in #SmarterDesign chrome: thin chrome case, readout
-   meters, and cobalt chrome-active CTA. Mobile first (375px). */
+/* The Smarter HUD session recap: one #SmarterDesign chrome case under the session numbers. 375px first. */
 .hud-recap {
   margin: 10px auto 0;
   width: 100%;
   max-width: 680px;
   box-sizing: border-box;
-  padding: 10px 10px 12px;
-  border: 5px solid transparent !important;
-  border-image: url('../lobby/console-art/chrome-stat.webp') 11 / 6px stretch !important;
-  border-radius: 0 !important;
-  background:
-    radial-gradient(ellipse at 90% -40%, #1e3853, transparent 63%),
-    linear-gradient(145deg, #091727, #030b14 74%) !important;
-  background-clip: padding-box !important;
-  box-shadow: none !important;
-  color: #f1f5fc;
+  padding: 12px 14px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: transparent;
+  border-image-source: url('/assets/club-buttons/arena-chrome-v1/chrome-case.webp');
+  border-image-slice: 41;
+  border-image-width: 19px;
+  border-image-repeat: stretch;
+  border-radius: 0;
+  background: linear-gradient(180deg, #101d2b, #08111c);
+  color: #f3f9ff;
   text-align: center;
 }
 .hud-recap__title {
   margin: 0 0 8px;
-  padding: 0 3px 5px;
-  border-bottom: 1px solid #253e57;
-  color: #f1f5fc;
-  font:
-    800 15px/1.1 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
-  letter-spacing: 0.02em;
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #a2dfff;
+  text-shadow: 0 1px 2px #020812;
 }
 .hud-recap__stats {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  gap: 5px;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 8px;
   margin: 0;
 }
 .hud-recap__stats > div {
-  box-sizing: border-box;
+  flex: 1 1 0;
   min-width: 0;
-  padding: 5px 4px;
-  border: 5px solid transparent;
-  border-image: url('../lobby/console-art/chrome-stat.webp') 11 / 6px stretch;
-  border-radius: 0;
-  background: linear-gradient(155deg, #12273b, #07111c 70%);
-  background-clip: padding-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 8px;
+  background: #0a1624;
+  border: 1px solid #2b4761;
 }
 .hud-recap__stats dt {
-  color: #9fbacc;
-  font:
-    700 11px/1.2 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: #b4cbe0;
+  overflow-wrap: anywhere;
 }
 .hud-recap__stats dd {
-  margin: 2px 0 0;
-  color: #f1f5fc;
-  font:
-    800 19px/1.1 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
+  margin: 4px 0 0;
+  font-size: 1.125rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
+  color: #f3f9ff;
 }
 .hud-recap__offer {
   margin-top: 10px;
-  padding-top: 8px;
-  border-top: 1px solid #253e57;
+  padding-top: 10px;
+  border-top: 1px solid #2b4761;
 }
 .hud-recap__pitch,
 .hud-recap__price {
-  margin: 0 0 6px;
-  color: #dce5ef;
-  font:
-    500 12.5px/1.35 Inter,
-    Arial,
-    sans-serif;
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .hud-recap__price {
-  color: #9fbacc;
-  font-variant-numeric: tabular-nums;
+  color: #b4cbe0;
 }
-[role='dialog'] .hud-recap__cta.hud-recap__cta,
-[aria-modal='true'] .hud-recap__cta.hud-recap__cta,
 .hud-recap__cta {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   min-height: 44px;
-  min-width: 148px;
-  margin-top: 2px;
-  padding: 6px 18px;
-  border: 5px solid transparent !important;
-  border-image: url('../lobby/console-art/chrome-active.webp') 11 / 6px stretch !important;
-  border-radius: 0 !important;
-  background: linear-gradient(#1678ec, #064da9 52%, #082d60) !important;
-  background-clip: padding-box !important;
-  box-shadow: none !important;
-  transform: none !important;
-  color: #fff !important;
-  font:
-    700 15px/1.1 'Roboto Condensed',
-    'Arial Narrow',
-    Arial,
-    sans-serif;
-  letter-spacing: 0.02em;
+  min-width: 152px;
+  padding: 0 20px;
+  border-style: solid;
+  border-width: 1px;
+  border-color: transparent;
+  border-image-source: url('/assets/club-buttons/arena-chrome-v1/chrome-active.webp');
+  border-image-slice: 11;
+  border-image-width: 6px;
+  border-image-repeat: stretch;
+  border-radius: 0;
+  background: linear-gradient(180deg, #1b4d78, #0e2c48);
+  color: #f3f9ff;
+  font-weight: 800;
+  font-size: 0.875rem;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px #020812;
   cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
 }
-[role='dialog'] .hud-recap__cta.hud-recap__cta:active,
-[aria-modal='true'] .hud-recap__cta.hud-recap__cta:active,
 .hud-recap__cta:active {
-  filter: brightness(0.86);
+  filter: brightness(1.14);
 }
-[role='dialog'] .hud-recap__cta.hud-recap__cta:focus-visible,
-[aria-modal='true'] .hud-recap__cta.hud-recap__cta:focus-visible,
 .hud-recap__cta:focus-visible {
-  outline: 2px solid #9ae5ff;
+  outline: 2px solid #74dfff;
   outline-offset: 2px;
 }
