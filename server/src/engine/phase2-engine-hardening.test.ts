@@ -407,23 +407,35 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       expect(engine.wakeWaitingForPlayers).toHaveBeenCalledTimes(1);
       expect(loneEvents).toEqual(['cash-lone']);
 
-      // When a horse sits, wakeWaitingForPlayers still fires, but noteLoneHumanSeated does NOT.
+      // ServerTableEngine stays blind to horse identity (Law 10.5): any lone seated arrival
+      // notifies the fleet, and HorseFleetManager decides rescue eligibility via humanNeedsRescue.
       loneEvents.length = 0;
       mockLoadSeatedPlayers.mockResolvedValue([
         {
-          user_id: 'horse-1',
+          user_id: 'player-2',
           occupancy_id: 'occ-2',
           seat_number: 3,
           stack: 200,
-          username: 'Bot',
+          username: 'PlayerTwo',
           avatar_url: null,
           equipped_frame: null,
           equipped_aura: null,
           is_horse: true,
         },
+        {
+          user_id: 'human-1',
+          occupancy_id: 'occ-1',
+          seat_number: 2,
+          stack: 200,
+          username: 'Hero',
+          avatar_url: null,
+          equipped_frame: null,
+          equipped_aura: null,
+          is_horse: false,
+        },
       ]);
-      const resHorse = await engine.noteSeatArrival('horse-1', { state: 'seated' });
-      expect(resHorse).toEqual({ ok: true });
+      const resSecond = await engine.noteSeatArrival('player-2', { state: 'seated' });
+      expect(resSecond).toEqual({ ok: true });
       expect(engine.wakeWaitingForPlayers).toHaveBeenCalledTimes(2);
       expect(loneEvents).toEqual([]);
     });

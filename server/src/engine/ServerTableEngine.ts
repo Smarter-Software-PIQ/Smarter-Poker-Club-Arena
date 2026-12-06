@@ -898,7 +898,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
          its next cycle (services/HorseLineOnArrival). */
       if (seatedNow && committed.length >= (Number(this.tableInfo.max_players) || Infinity))
         noteCashSeatCommitted(this.tableId);
-      else if (seatedRow && !seatedRow.is_horse && committed.length < this.minPlayersToDeal())
+      else if (seatedNow && committed.length < this.minPlayersToDeal())
         noteLoneHumanSeated(this.tableId);
       return seatedNow ? { ok: true } : { ok: false, reason: 'not_seated' };
     }
