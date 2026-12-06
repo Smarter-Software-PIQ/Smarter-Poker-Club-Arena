@@ -404,3 +404,5 @@ subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-cash-tables-follow
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-weekends-run-twenty-percent-more-postgres.py')],check=True)
 # 20261205145812: every played game gets a table before any game gets two (Dan 2026-12-05). Its own disposable PostgreSQL.
 subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-every-played-game-gets-a-table-first-postgres.py')],check=True)
+# 20261206000259: a Lightning pool is sized to its people (2026-12-05). Its own disposable PostgreSQL.
+subprocess.run([sys.executable,'-B',str(ROOT/'scripts/ci/test-a-lightning-pool-is-sized-to-its-people-postgres.py')],check=True)
