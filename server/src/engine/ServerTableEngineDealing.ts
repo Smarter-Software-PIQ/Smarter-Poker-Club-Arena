@@ -1301,7 +1301,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ) {
             this.markProgress();
           }
-          await this.sleep(3000);
+          await this.waitForPlayersPause(3000);
           continue;
         }
 
@@ -2708,6 +2708,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          AHaltedTableFinishesItsHandAndDealsNoOther.law.test.ts. */
       const leaveSweepCanRace =
         !this.isTournamentTable() &&
+        this.seatedPlayers.length > 0 &&
         this.preparedLeavePending === null &&
         (this.dealingHaltLock
           ? this.shouldSweepQueuedLeaves()
@@ -2855,6 +2856,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const prepared = this.preparedLeavePending;
     this.preparedLeavePending = null;
     if (prepared) return prepared;
+    // Dormant 0-seat table: loadSeatedPlayers just returned zero rows with
+    // left_at IS NULL, so no leave_pending seat can exist on this table.
+    if (this.seatedPlayers.length === 0) return [];
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
