@@ -25,6 +25,7 @@ import path from 'node:path';
 import { HandController } from './HandController.js';
 import { serverAutoReasonFor } from './ServerTableEngineTurns.js';
 import type { HandConfig, SeatPlayer } from '../types.js';
+import { sliceMethod } from '../testHelpers/sourceWindow.js';
 
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), 'utf8');
 
@@ -119,7 +120,7 @@ describe('a server-made action says why', () => {
     const turns = read('src/engine/ServerTableEngineTurns.ts');
     const dealing = read('src/engine/ServerTableEngineDealing.ts');
     // forceResolveSeat hands the reason to the controller and remembers the turn.
-    const force = turns.slice(turns.indexOf('protected forceResolveSeat('));
+    const force = sliceMethod(turns, 'protected forceResolveSeat(');
     expect(force).toMatch(/autoReason: ServerAutoReason = serverAutoReasonFor\(reason\)/);
     expect(force).toMatch(/reason\s*\),\s*autoReason\s*\)/);
     expect(force).toContain('this.noteServerResolvedTurn(seatPlayerId, autoReason)');
@@ -133,7 +134,7 @@ describe('a server-made action says why', () => {
 
   it('a late tap is told how late it was', () => {
     const turns = read('src/engine/ServerTableEngineTurns.ts');
-    const note = turns.slice(turns.indexOf('protected noteLateActionFromSeat('));
+    const note = sliceMethod(turns, 'protected noteLateActionFromSeat(');
     expect(note).toContain("type: 'late_action_refused'");
     expect(note).toContain('late_by_ms: late.lateByMs');
     expect(note).toContain('Date.now() - resolved.displayDeadlineMs');

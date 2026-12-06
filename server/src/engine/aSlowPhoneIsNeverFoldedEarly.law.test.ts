@@ -36,6 +36,7 @@ import path from 'node:path';
 import { DisconnectEngine } from './DisconnectEngine.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';
 import { DeadlineScheduler } from './DeadlineScheduler.js';
+import { sliceEnclosingBlock, sliceMethod } from '../testHelpers/sourceWindow.js';
 
 function mkAdvancingEngine() {
   let now = 2_000_000_000_000;
@@ -147,12 +148,15 @@ describe('a slow phone is never folded early', () => {
       /this\.disconnectEngine\.onPlayerTurn\(\s*this\.tableId,\s*player\.user_id,\s*canCheckForPreAction,\s*Date\.now\(\) \+ actionTime \* 1000 \+ 2000\s*\)/
     );
     // The refused-context branch proves presence before it answers.
-    const refusal = turns.slice(
-      turns.indexOf("code: actionContext === null ? 'ACTION_CONTEXT_REQUIRED' : 'STALE_ACTION'") -
-        400,
-      turns.indexOf("code: actionContext === null ? 'ACTION_CONTEXT_REQUIRED' : 'STALE_ACTION'")
+    const refusal = sliceEnclosingBlock(
+      turns,
+      "code: actionContext === null ? 'ACTION_CONTEXT_REQUIRED' : 'STALE_ACTION'",
+      0,
+      2
     );
     expect(refusal).toContain('this.noteLateActionFromSeat(userId)');
-    expect(turns).toContain('this.disconnectEngine?.recordPresenceProof(this.tableId, userId)');
+    expect(sliceMethod(turns, 'protected noteLateActionFromSeat(')).toContain(
+      'this.disconnectEngine?.recordPresenceProof(this.tableId, userId)'
+    );
   });
 });

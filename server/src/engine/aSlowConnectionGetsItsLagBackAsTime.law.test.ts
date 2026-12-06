@@ -27,6 +27,7 @@ import {
   LAG_SAMPLE_TTL_MS,
   LAG_NOISE_FLOOR_MS,
 } from './seatLatency.js';
+import { sliceMethod, sliceEnclosingBlock } from '../testHelpers/sourceWindow.js';
 
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), 'utf8');
 const code = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
@@ -101,8 +102,8 @@ describe('the engine applies it to every turn clock', () => {
   });
 
   it('each measurement is told to that player alone, so the ring can show the true time', () => {
-    const record = live.slice(live.indexOf('public recordSeatLatency('));
-    expect(record.slice(0, 600)).toMatch(
+    const record = sliceMethod(turns, 'public recordSeatLatency(');
+    expect(record).toMatch(
       /this\.hub\?\.sendToUser\(this\.tableId, userId, \{\s*type: 'seat_lag',[\s\S]*one_way_lag_ms: this\.seatLatency\.oneWayLagMs\(userId\)/
     );
   });
@@ -110,10 +111,8 @@ describe('the engine applies it to every turn clock', () => {
   it('the rule never reads seat identity', () => {
     const ledger = code(read('src/engine/seatLatency.ts'));
     expect(ledger).not.toMatch(/is_horse|isHorse|horse/i);
-    const arm = live.slice(
-      live.indexOf('this.turnLagMs = this.seatLatency.oneWayLagMs'),
-      live.indexOf('2000 + 2 * this.turnLagMs')
-    );
+    const arm = sliceEnclosingBlock(turns, 'this.turnLagMs = this.seatLatency.oneWayLagMs');
+    expect(arm).toContain('this.startTurnTimer(');
     expect(arm).not.toMatch(/is_horse|isHorse/);
   });
 });
