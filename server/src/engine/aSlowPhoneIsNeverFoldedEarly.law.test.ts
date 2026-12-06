@@ -153,6 +153,6 @@ describe('a slow phone is never folded early', () => {
       turns.indexOf("code: actionContext === null ? 'ACTION_CONTEXT_REQUIRED' : 'STALE_ACTION'")
     );
     expect(refusal).toContain('this.noteLateActionFromSeat(userId)');
-    expect(turns).toContain('this.disconnectEngine.recordPresenceProof(this.tableId, userId)');
+    expect(turns).toContain('this.disconnectEngine?.recordPresenceProof(this.tableId, userId)');
   });
 });
