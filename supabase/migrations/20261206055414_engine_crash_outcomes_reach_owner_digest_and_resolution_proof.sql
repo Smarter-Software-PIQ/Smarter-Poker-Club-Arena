@@ -54,9 +54,33 @@ DO $edit_original_alert_proof$
 DECLARE
   v_fn regprocedure := 'public.fn_sp_original_alert_proof(bigint)'::regprocedure;
   v_def text := pg_get_functiondef(v_fn);
-  v_old text := $o$    IF FOUND THEN kind:='local_runtime_resolved'; reference:='Matching resolved local runtime event '||witness; END IF;
+  v_old text := $o$  ELSIF original.source LIKE 'local.%-runtime' AND original.status='firing' THEN
+    SELECT closed.id::text INTO witness FROM public.operational_alert_events closed
+    WHERE closed.source=original.source AND closed.status='resolved'
+      AND closed.alertname=original.alertname
+      AND nullif(original.event_key,'') IS NOT NULL
+      AND closed.event_key=original.event_key||':resolved'
+      AND closed.payload->>'resolves'=original.event_key
+      AND COALESCE(closed.last_received_at,closed.received_at)>=COALESCE(original.last_received_at,original.received_at)
+      AND CASE WHEN pg_input_is_valid(closed.payload->>'resolved_at','timestamp with time zone')
+        THEN (closed.payload->>'resolved_at')::timestamptz>=original.received_at
+        ELSE false END
+    ORDER BY closed.id DESC LIMIT 1;
+    IF FOUND THEN kind:='local_runtime_resolved'; reference:='Matching resolved local runtime event '||witness; END IF;
   ELSIF original.source='sp-critical-pager'$o$;
-  v_new text := $n$    IF FOUND THEN kind:='local_runtime_resolved'; reference:='Matching resolved local runtime event '||witness; END IF;
+  v_new text := $n$  ELSIF original.source LIKE 'local.%-runtime' AND original.status='firing' THEN
+    SELECT closed.id::text INTO witness FROM public.operational_alert_events closed
+    WHERE closed.source=original.source AND closed.status='resolved'
+      AND closed.alertname=original.alertname
+      AND nullif(original.event_key,'') IS NOT NULL
+      AND closed.event_key=original.event_key||':resolved'
+      AND closed.payload->>'resolves'=original.event_key
+      AND COALESCE(closed.last_received_at,closed.received_at)>=COALESCE(original.last_received_at,original.received_at)
+      AND CASE WHEN pg_input_is_valid(closed.payload->>'resolved_at','timestamp with time zone')
+        THEN (closed.payload->>'resolved_at')::timestamptz>=original.received_at
+        ELSE false END
+    ORDER BY closed.id DESC LIMIT 1;
+    IF FOUND THEN kind:='local_runtime_resolved'; reference:='Matching resolved local runtime event '||witness; END IF;
   ELSIF original.source='engine-crash-alarm' AND original.status='firing' THEN
     SELECT closed.id::text INTO witness FROM public.operational_alert_events closed
     WHERE closed.source='engine-crash-alarm' AND closed.status='resolved'
