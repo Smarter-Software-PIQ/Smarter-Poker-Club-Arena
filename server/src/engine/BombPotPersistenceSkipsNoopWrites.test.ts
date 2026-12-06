@@ -181,7 +181,7 @@ describe('realtime no-op write guards are wired into engine and client table wri
       'utf8'
     );
     expect(tableServiceSrc).toContain(
-      '.or(`current_players.is.null,current_players.neq.${count}`)'
+      '.or(`current_players.is.null,current_players.neq.${Math.trunc(count)}`)'
     );
   });
 });
