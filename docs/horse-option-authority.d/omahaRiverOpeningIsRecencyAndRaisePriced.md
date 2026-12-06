@@ -33,7 +33,7 @@ Diagnostic finding (Wave 1, why Evidence was NOT MET): even against a normal ~8.
 
 Recalibrated `omahaRiverOpeningBetRule` in `HorseOmahaRiverOpeningBet.ts`:
 
-- Prices raise-back exclusively on **excess** raise frequency above `popRate` (`excessRaise = max(0, raiseRate - popRate)`) with `raiseRide = (1 - eqCall) * P` (removing the unpriced `+ B` term when `eqCall = 0` that penalized pure river bluffs against normal raise rates) and preserves stationary `nEff` weighting when recent and lifetime fold rates agree.
+- Prices raise-back exclusively on **excess** raise frequency above `popRate` (`excessRaise = max(0, raiseRate - popRate)`) with `equityAtRisk = eqCall * (pot + 2 * B) * (1 - r)` (`0` when `eqCall = 0`, removing the unpriced `+ B` term that penalized pure river bluffs against normal raise rates) and preserves stationary `nEff` weighting when recent and lifetime fold rates agree.
 - Re-tested in a strictly causal memory-ON people-only replay (Nov 28 - Dec 6, 2026: 4,452 warm-up + 1,414 evaluation hands, `EQUITY_GOVERNOR=off`, exact live production switch stack as baseline): across 196 PLO5 and 10 PLO4 river decisions, changed 3 PLO5 decisions (`2` `check -> bet`, `1` `bet -> bet`, **0 cancelled bluffs (`bet -> check`)**, 1 distinct human villain, 0 PLO4 changes, 0 errors, 0 missing receipts). Stays OFF until live shadow and multi-villain replay satisfy Evidence MET.
 
 - Cost law (`anOmahaRecencyAdaptationIsFast.law.test.ts`, limit 4.0): ratio 1.00 (telemetry off), 0.98 (telemetry on).

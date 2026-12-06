@@ -32,7 +32,7 @@ Extended the existing `omahaOwnRecordIsRecencyWeighted` path while preserving fl
 
 - **Deterministic 12-hour half-life timestamp decay** driven strictly from `handTimestampMs` (propagated by `HorseExploitHydrator` and `workerRuntime`, never wall-clock `Date.now()`).
 - **O(1) pooled 3x3 cross-street shift detector (`z^2`)** across flop/turn/river buckets so a sudden street-wide gear change accelerates adaptation even before a single narrow `(street, size, line)` cell fills.
-- **Faster `big`-bucket response & frequency-implied fold-spiral breaker**: when an opponent accumulates `>= 16` recent betting opportunities with sparse showdowns because Horses have been folding out, public bet-frequency elevation smoothly informs the recent bluff prior without reading unshown cards.
+- **Faster `big`-bucket response & frequency-implied fold-spiral breaker**: when an opponent accumulates `>= 8` recent betting opportunities (`OMAHA_RECENCY_SPIRAL_MIN_SEEN = 8`) with sparse showdowns because Horses have been folding out, public bet-frequency elevation smoothly informs the recent bluff prior (preserving Bayes-implied baseline value share when `shown < 2`) without reading unshown cards.
 - **Complete flop coverage**: wired all four previously unwrapped flop `omahaOwnRecordOf` read sites in `HorseLogic.ts`.
 - Strictly causal memory-ON people-only replay (Nov 28 - Dec 6, 2026: 4,452 warm-up + 1,414 evaluation hands, `EQUITY_GOVERNOR=off`): 787 PLO5 / 39 PLO4 decisions evaluated with `0` errors and `0` missing receipts. Live `shadow` trial active on production since `audit #269` (`2026-12-06T18:09:16Z`).
 

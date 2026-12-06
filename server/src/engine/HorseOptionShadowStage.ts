@@ -314,7 +314,7 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   // 2026-12-06 horse-recency: PLO4/PLO5 cash recency & regime-shift adaptation
   omahaOwnRecordIsRecencyWeighted: Object.freeze({
     games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['turn', 'river']),
+    streets: Object.freeze(['flop', 'turn', 'river']),
   }),
   omahaRiverFreqIsRecencyBlended: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -332,10 +332,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   omahaHudReadsAreRecencyBlended: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['preflop', 'flop', 'turn', 'river']),
+    companions: Object.freeze(['omahaOpponentLifetimeHud', 'omahaOpponentLifetimeHudDecides']),
   }),
   omahaDeepTurnRealizationIsDynamic: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
+    companions: Object.freeze(['omahaFacingBetEv']),
   }),
   omahaBetSizeReadsFoldElasticity: Object.freeze({
     games: Object.freeze([4, 5] as const),

@@ -31,6 +31,7 @@ import {
   hudPreflopExactCounts,
   hudRecencyBlendActive,
   hudStat,
+  noteHudRecencyBlendHit,
   HUD_DEFAULT_K,
 } from './opponentHud/OpponentHud.js';
 import type { HudFamily, HudTableSize } from './opponentHud/OpponentHudProfile.js';
@@ -228,7 +229,8 @@ function readShRate(
       typeof base.prior === 'number' && Number.isFinite(base.prior) ? base.prior : priorOrBase;
     const pSh = clamp((h + HUD_DEFAULT_K * prior) / (n + HUD_DEFAULT_K), 0.01, 0.99);
     // omahaHudReadsAreRecencyBlended: when active, blend 6-max lifetime `sh` rate with 7-day recency `eff` rate
-    // on sample size and Laplace-smoothed divergence so preflop gear-shifts adapt within ~1 week.
+    // on sample size and Laplace-smoothed divergence ONLY when `eff` is not HU-contaminated (`shShare >= 0.8`),
+    // and increment the recency hit counter so preflop flips emit `omaha_hud_recency_changed`.
     if (
       hudRecencyBlendActive() &&
       base.n >= 12 &&
@@ -237,15 +239,23 @@ function readShRate(
       typeof base.p === 'number' &&
       Number.isFinite(base.p)
     ) {
-      const pRawSh = h / n;
-      const pPool = (h + base.hits + 1) / (n + base.n + 2);
-      const se2 = pPool * (1 - pPool) * (1 / base.n + 1 / n);
-      const diff = base.raw - pRawSh;
-      const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
-      const wBase = Math.min(0.5, base.n / (base.n + 24));
-      const wShift = z2 > 1 ? Math.min(0.75, z2 / (z2 + 4)) : 0;
-      const wRec = clamp(Math.max(wBase, wShift), 0, 0.75);
-      return clamp(wRec * base.p + (1 - wRec) * pSh, 0.01, 0.99);
+      const huSplit = hudPreflopExactCounts(userId, family, stat, 'hu');
+      const huOpps =
+        huSplit && Number.isFinite(huSplit.opps) && huSplit.opps > 0 ? huSplit.opps : 0;
+      const shShare = n / Math.max(1, n + huOpps);
+      if (shShare >= 0.8) {
+        const pRawSh = h / n;
+        const pPool = (h + base.hits + 1) / (n + base.n + 2);
+        const se2 = pPool * (1 - pPool) * (1 / base.n + 1 / n);
+        const diff = base.raw - pRawSh;
+        const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
+        const wBase = Math.min(0.5, base.n / (base.n + 24));
+        const wShift = z2 > 1 ? Math.min(0.75, z2 / (z2 + 4)) : 0;
+        const wRec = clamp(Math.max(wBase, wShift), 0, 0.75);
+        const blended = clamp(wRec * base.p + (1 - wRec) * pSh, 0.01, 0.99);
+        if (Math.abs(blended - pSh) > 1e-6) noteHudRecencyBlendHit();
+        return blended;
+      }
     }
     return pSh;
   }

@@ -3646,6 +3646,14 @@
       "why": "one-time Horse onboarding player_number assignment; never read by any poker decision"
     },
     {
+      "file": "services/HorseOnboarding.ts",
+      "fn": "createHorse",
+      "kind": "draw",
+      "text": "playerNumber = 100000 + ((hash(`${id}:${attempt}`) >>> 3) % 900000);",
+      "cls": "C",
+      "why": "one-time Horse onboarding player_number collision fallback; never read by any poker decision"
+    },
+    {
       "file": "services/horseAliasStyles.ts",
       "fn": "styledAlias",
       "kind": "draw",

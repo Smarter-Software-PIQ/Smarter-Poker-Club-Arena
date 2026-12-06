@@ -115,11 +115,11 @@ LIMIT 100`.trim();
 }
 
 /** Read-only SQL: public hand_history slice for 48h human stats & Horse tells (strictly non-mucked hand_name only). */
-export function buildHandsSql({ sinceMs, untilMs, games = DEFAULT_GAMES, limit = 8000 }) {
+export function buildHandsSql({ sinceMs, untilMs, games = DEFAULT_GAMES, limit = 20000 }) {
   if (!Number.isFinite(sinceMs) || !Number.isFinite(untilMs) || !(sinceMs < untilMs)) {
     throw new Error('sinceMs must be before untilMs');
   }
-  const lim = Math.max(1, Math.min(20000, Math.floor(Number(limit) || 8000)));
+  const lim = Math.max(1, Math.min(50000, Math.floor(Number(limit) || 20000)));
   const gList = validateGames(games);
   const gSql = gList.map((g) => `'${g}'`).join(', ');
   const a = `'${iso(sinceMs)}'::timestamptz`;
@@ -335,11 +335,13 @@ export function analyzeHands(hands) {
       let firstBetRaised = false;
       let checksOnStreet = 0;
       const facedFirstBet = new Set();
+      const riverAggressors = new Set();
 
       for (const a of sa) {
         const uid = String(a.userId ?? uidBySeat.get(a.seat) ?? '');
         if (!uid) continue;
         const side = horseByUid.get(uid) ? 'horse' : 'person';
+        if (street === 'river' && isWager(a)) riverAggressors.add(uid);
         const pot = Number(a.pot);
         const amt = Number(a.amount);
         const frac = Number.isFinite(pot) && pot > 0 && Number.isFinite(amt) && amt > 0 ? amt / pot : null;
@@ -405,7 +407,10 @@ export function analyzeHands(hands) {
       }
       if (street === 'river') {
         for (const [uid, cls] of sdClassByUid.entries()) {
-          if (!horseByUid.get(uid)) addPair(getP(game, uid)['sd.strong.r'], cls >= 4);
+          // Match OpponentHudProfile `sd.strong.r` definition strictly: shown river bets/raises only (not passive calls/check-downs).
+          if (!horseByUid.get(uid) && riverAggressors.has(uid)) {
+            addPair(getP(game, uid)['sd.strong.r'], cls >= 4);
+          }
         }
       }
     }
@@ -415,7 +420,15 @@ export function analyzeHands(hands) {
 }
 
 /** Combine cohort query rows + 48h hand analysis into structured report JSON. */
-export function buildRegimeAndTellReport({ sinceMs, untilMs, games, netThresholdBb, cohortRows, hands }) {
+export function buildRegimeAndTellReport({
+  sinceMs,
+  untilMs,
+  games,
+  netThresholdBb,
+  cohortRows,
+  hands,
+  handsLimit = 20000,
+}) {
   const { player48, tellsByGame } = analyzeHands(hands);
   const statsKeys = ['pf.vpip', 'pf.pfr', 'pf.3bet', 'r.betCk', 'r.fb', 'sd.strong.r'];
 
@@ -437,8 +450,13 @@ export function buildRegimeAndTellReport({ sinceMs, untilMs, games, netThreshold
       const rLife = rateOf(life.n, life.h);
       const r7 = rateOf(rec7.n, rec7.h);
       const r48 = rateOf(w48.n, w48.h);
-      const z48vLife = twoPropZ(w48.n, w48.h, life.n, life.h);
-      const z48v7 = twoPropZ(w48.n, w48.h, rec7.n, rec7.h);
+      // Compare 48h window against non-overlapping prior baseline (`base - win48h`) to avoid variance understatement.
+      const lifeRestN = Math.max(0, life.n - w48.n);
+      const lifeRestH = Math.max(0, Math.min(lifeRestN, life.h - w48.h));
+      const rec7RestN = Math.max(0, rec7.n - w48.n);
+      const rec7RestH = Math.max(0, Math.min(rec7RestN, rec7.h - w48.h));
+      const z48vLife = twoPropZ(w48.n, w48.h, lifeRestN, lifeRestH);
+      const z48v7 = twoPropZ(w48.n, w48.h, rec7RestN, rec7RestH);
       const flag =
         w48.n >= SHIFT_MIN_N &&
         ((z48vLife !== null && Math.abs(z48vLife) >= SHIFT_Z_BAR) ||
@@ -498,6 +516,7 @@ export function buildRegimeAndTellReport({ sinceMs, untilMs, games, netThreshold
     };
   }
 
+  const handsAnalyzed = (hands ?? []).length;
   return {
     schema: 'horse-regime-and-tell-report/v1',
     observationOnly: true,
@@ -505,7 +524,9 @@ export function buildRegimeAndTellReport({ sinceMs, untilMs, games, netThreshold
     until: iso(untilMs),
     games,
     netThresholdBb,
-    handsAnalyzed: (hands ?? []).length,
+    handsAnalyzed,
+    handsLimit,
+    handsTruncated: handsAnalyzed >= handsLimit,
     cohort,
     tells,
   };
@@ -518,7 +539,7 @@ export function formatRegimeAndTellMarkdown(report) {
   const L = [
     '# Horse Regime-Shift & Predictability Tell Report (observation-only)',
     '',
-    `Range: ${report.since} to ${report.until} | Games: ${report.games.join(', ')} | Threshold: |net| >= ${report.netThresholdBb} bb | Hands analyzed: ${report.handsAnalyzed}`,
+    `Range: ${report.since} to ${report.until} | Games: ${report.games.join(', ')} | Threshold: |net| >= ${report.netThresholdBb} bb | Hands analyzed: ${report.handsAnalyzed}${report.handsTruncated ? ` (TRUNCATED at limit ${report.handsLimit})` : ''}`,
     '',
     '## 48h Human Regime-Shift Cohort',
     '',

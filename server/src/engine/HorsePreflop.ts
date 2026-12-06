@@ -3419,12 +3419,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         callThresh += 0.03;
       }
     }
-    if (
-      ctx.isOmaha &&
-      typeof ctx.seatRelOopCallBump === 'number' &&
-      ctx.seatRelOopCallBump > 0 &&
-      !pressureIp
-    ) {
+    if (ctx.isOmaha && typeof ctx.seatRelOopCallBump === 'number' && ctx.seatRelOopCallBump > 0) {
       callThresh = Math.min(0.95, callThresh + ctx.seatRelOopCallBump);
     }
     // TOURNAMENT AGGRESSION: re-raise ranges stated as hand shares (the

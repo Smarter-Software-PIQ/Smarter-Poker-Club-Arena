@@ -89,14 +89,29 @@ function isLocalFnvBucketDraw(c: ts.CallExpression, localFnv: ReadonlySet<string
   if (!ts.isIdentifier(c.expression) || !localFnv.has(c.expression.text)) return false;
   const nm = c.expression.text;
   if (/(?:bucket|Bucket)$/.test(nm)) return true;
-  const p = c.parent;
-  if (
-    p &&
-    ts.isBinaryExpression(p) &&
-    p.left === c &&
-    p.operatorToken.kind === ts.SyntaxKind.PercentToken
-  ) {
-    return true;
+  let cur: ts.Node = c;
+  while (cur.parent) {
+    const p = cur.parent;
+    if (ts.isParenthesizedExpression(p)) {
+      cur = p;
+      continue;
+    }
+    if (
+      ts.isBinaryExpression(p) &&
+      p.left === cur &&
+      p.operatorToken.kind === ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken
+    ) {
+      cur = p;
+      continue;
+    }
+    if (
+      ts.isBinaryExpression(p) &&
+      p.left === cur &&
+      p.operatorToken.kind === ts.SyntaxKind.PercentToken
+    ) {
+      return true;
+    }
+    break;
   }
   return false;
 }

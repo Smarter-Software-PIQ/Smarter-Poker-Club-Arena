@@ -819,6 +819,8 @@ export function omahaRiverOpeningBetRule(
       // THE BLUFF: his fold read in the order his own record -> people's population for the line and size ->
       // equilibrium (HorseOmahaPeopleFold.ts), size by size; the blocker leg on every size that clears
       const line = omahaPeopleFoldLineOf(gs.actionHistory, 'river', hero.seat);
+      const smallPopM = omahaPeopleFoldMultiplier(variant, 'river', line, 0.45).m;
+      const bigPopM = omahaPeopleFoldMultiplier(variant, 'river', line, 0.95).m;
       const foldAt = (B: number) => {
         const popM = omahaPeopleFoldMultiplier(variant, 'river', line, B / gs.pot).m;
         if (useElasticity) {
@@ -827,8 +829,8 @@ export function omahaRiverOpeningBetRule(
             potFrac: B / gs.pot,
             foldSmall: useRecord?.foldSmall,
             foldBig: useRecord?.foldBig,
-            smallPrior: OMAHA_RIVER_OPENING_EQ_FOLD.small * popM,
-            bigPrior: OMAHA_RIVER_OPENING_EQ_FOLD.big * popM,
+            smallPrior: OMAHA_RIVER_OPENING_EQ_FOLD.small * smallPopM,
+            bigPrior: OMAHA_RIVER_OPENING_EQ_FOLD.big * bigPopM,
             k,
           });
           return { m: popM * el.multiplier, n: el.nEff };
@@ -880,18 +882,20 @@ export function omahaRiverOpeningBetRule(
       raiseBack = omahaRiverOpeningRaiseBack(variant, recencyRecs?.recentRaise);
     }
     const recOnlyResult = useRecency ? evaluate(activeRecord, raiseBack, false) : baseResult;
+    const elOnlyResult = useRecency && useElasticity ? evaluate(record, null, true) : baseResult;
     const finalResult = useElasticity ? evaluate(activeRecord, raiseBack, true) : recOnlyResult;
+    const recOffRef = useElasticity ? elOnlyResult.decision : baseResult.decision;
     const recDiffers =
       useRecency &&
-      (recOnlyResult.decision.action !== baseResult.decision.action ||
-        (recOnlyResult.decision.amount ?? 0) !== (baseResult.decision.amount ?? 0));
+      (finalResult.decision.action !== recOffRef.action ||
+        (finalResult.decision.amount ?? 0) !== (recOffRef.amount ?? 0));
     const elDiffers =
       useElasticity &&
       (finalResult.decision.action !== recOnlyResult.decision.action ||
         (finalResult.decision.amount ?? 0) !== (recOnlyResult.decision.amount ?? 0));
     return {
       ...finalResult,
-      ...(recDiffers ? { recencyChanged: true, offDecision: baseResult.decision } : {}),
+      ...(recDiffers ? { recencyChanged: true, offDecision: recOffRef } : {}),
       ...(elDiffers
         ? { elasticityChanged: true, elasticityOffDecision: recOnlyResult.decision }
         : {}),

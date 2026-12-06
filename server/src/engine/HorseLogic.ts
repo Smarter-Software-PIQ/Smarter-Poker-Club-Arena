@@ -1301,6 +1301,8 @@ import {
 // the hold'em solver range did not answer. See HorseEvEngine.ts.
 import {
   evaluateSpot,
+  hudCalibratedFold,
+  mdfFold,
   riverCallVerdict,
   type EvOpponentModel,
   type HorseEvIndifferenceContext,
@@ -2225,6 +2227,21 @@ function actsLastPostflop(
   const heroPos = pos(heroSeat);
   for (const s of live) if (pos(s) > heroPos) return false;
   return true;
+}
+
+/** True when `oppSeat` acts strictly after `heroSeat` in postflop clockwise order from `dealerSeat`. */
+function actsAfterPostflop(
+  oppSeat: number,
+  heroSeat: number,
+  dealerSeat: number | undefined
+): boolean {
+  if (dealerSeat === undefined || oppSeat === heroSeat) return false;
+  const WRAP = 1024;
+  const pos = (seat: number) => {
+    const d = seat - dealerSeat;
+    return d <= 0 ? d + WRAP : d;
+  };
+  return pos(oppSeat) > pos(heroSeat);
 }
 
 /**
@@ -14056,7 +14073,7 @@ function omahaBareOverpairPeopleEquity(
                   countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKeyP),
                 })
               ),
-            omahaDecisionAtMs(gs)
+            omahaDecisionAtMs(gs, opts.decisionTimeMs)
           )
         : null,
       hiddenKeyP
@@ -15629,7 +15646,7 @@ function omahaFacingBetEvRule(
           ev.riverFreqRecency.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
-      if (tele && ev.deepTurnRealization?.changed)
+      if (tele && ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteDecisionRuleReceipt(
           'omaha_deep_turn_realization_changed',
           ev.deepTurnRealization.offCall ? { action: 'call' } : { action: 'fold' },
@@ -15722,16 +15739,20 @@ type OmahaFacingBetEvAnswer = {
   deepTurnRealization?: { changed: boolean; offCall: boolean };
 };
 
-/** Deterministic decision timestamp extracted from actionHistory (never wall-clock Date.now()). */
-function omahaDecisionAtMs(gs: HorseGameStateV2): number {
+/** Deterministic decision timestamp extracted from actionHistory or opts.decisionTimeMs (never Date.now()). */
+function omahaDecisionAtMs(gs: HorseGameStateV2, fallbackMs?: number): number {
   const hist = gs.actionHistory;
-  if (!Array.isArray(hist)) return 0;
   let latest = 0;
-  for (let i = hist.length - 1; i >= 0; i--) {
-    const ts = hist[i]?.timestamp;
-    if (typeof ts === 'number' && Number.isFinite(ts) && ts > latest) latest = ts;
+  if (Array.isArray(hist)) {
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const ts = hist[i]?.timestamp;
+      if (typeof ts === 'number' && Number.isFinite(ts) && ts > latest) latest = ts;
+    }
   }
-  return latest;
+  if (latest > 0) return latest;
+  return typeof fallbackMs === 'number' && Number.isFinite(fallbackMs) && fallbackMs > 0
+    ? fallbackMs
+    : 0;
 }
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
@@ -15978,12 +15999,6 @@ function omahaLateFlattenedCallIsPricedRule(
             { action: 'fold' },
             afterBoat
           );
-        if (ev.deepTurnRealization?.changed)
-          noteDecisionRuleReceipt(
-            'omaha_deep_turn_realization_changed',
-            { action: 'fold' },
-            afterBoat
-          );
       }
       return afterBoat;
     }
@@ -15996,8 +16011,6 @@ function omahaLateFlattenedCallIsPricedRule(
         noteDecisionRuleReceipt('omaha_own_record_recency_changed', afterBoat, folded);
       if (ev.riverFreqRecency?.changed)
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', afterBoat, folded);
-      if (ev.deepTurnRealization?.changed)
-        noteDecisionRuleReceipt('omaha_deep_turn_realization_changed', afterBoat, folded);
     }
     return folded;
   } catch {
@@ -16181,7 +16194,7 @@ function omahaFacingBetEvCount(
     memo.pricedKey === pricedKey
   )
     return memo.answer;
-  const decisionAtMs = omahaDecisionAtMs(gs);
+  const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
   const blendedBox = { hit: false };
   const computeInner = (
     innerOpts: HorseDecideOpts,
@@ -16738,7 +16751,15 @@ function omahaFacingBetEvCount(
             const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
             const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
             const heroBehind = Math.max(0, (player.stack ?? 0) - spot.paid);
-            const oppBehind = bettor ? Math.max(0, bettor.stack ?? 0) : heroBehind;
+            const liveOppsBehind = (gs.players ?? [])
+              .filter((p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out)
+              .map((p) => Math.max(0, p.stack ?? 0));
+            const oppBehind =
+              liveOppsBehind.length > 0
+                ? Math.max(...liveOppsBehind)
+                : bettor
+                  ? Math.max(0, bettor.stack ?? 0)
+                  : heroBehind;
             const effBehind = Math.min(heroBehind, oppBehind);
             const riverPotAfterCall = Math.max(1e-9, spot.winnable + spot.paid);
             const sprAfterCall = effBehind / riverPotAfterCall;
@@ -16747,13 +16768,21 @@ function omahaFacingBetEvCount(
             if (mind && bettor?.user_id) {
               const fam = (player.cards ?? []).length === 5 ? 'plo5' : 'plo4';
               const rBetCk = hudStat(bettor.user_id, fam, 'r.betCk', 0.35, false);
+              const rBetCkBase =
+                typeof rBetCk.prior === 'number' && Number.isFinite(rBetCk.prior)
+                  ? rBetCk.prior
+                  : 0.35;
               if (rBetCk.n > 0 && typeof rBetCk.p === 'number' && Number.isFinite(rBetCk.p)) {
-                riverBetCkDelta = rBetCk.p - 0.35;
+                riverBetCkDelta = rBetCk.p - rBetCkBase;
               }
               const rRaiseKey = spot.callers + spot.behind === 0 ? 'r.rBet.hu' : 'r.rBet.mw';
               const rRaise = hudStat(bettor.user_id, fam, rRaiseKey, 0.08, false);
+              const rRaiseBase =
+                typeof rRaise.prior === 'number' && Number.isFinite(rRaise.prior)
+                  ? rRaise.prior
+                  : 0.08;
               if (rRaise.n > 0 && typeof rRaise.p === 'number' && Number.isFinite(rRaise.p)) {
-                riverRaiseDelta = rRaise.p - 0.08;
+                riverRaiseDelta = rRaise.p - rRaiseBase;
               }
             }
             return { inPosition, sprAfterCall, riverBetCkDelta, riverRaiseDelta };
@@ -16868,6 +16897,9 @@ function omahaFacingBetEvCount(
             turnPotAnswer = { ...meta, paired: paired !== null, called };
             if (called && withPot) {
               verdict = withPot;
+              if (deepTurnRealizationAnswer && verdict.call === deepTurnRealizationAnswer.offCall) {
+                deepTurnRealizationAnswer = null;
+              }
             }
           }
           // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): fold -> call only
@@ -20030,25 +20062,26 @@ export class HorseLogic {
     // HorseOmahaPreflopHudPriced.ts). Already scoped by `withOmahaOptionGameScope` above. Off: never entered.
     if (
       opts.omahaHudReadsAreRecencyBlended === true &&
+      opts.mind !== false &&
       !hudRecencyBlendActive() &&
-      !isTournamentMode(gameState) &&
-      ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5) &&
-      (String(gameState.gameVariant ?? '').toLowerCase() === 'plo4' ||
-        String(gameState.gameVariant ?? '').toLowerCase() === 'plo5')
+      omahaNoCategoricalRulesInScope(player, gameState)
     ) {
       const streamBeforeHudRec = saveFastRandom();
       const markBeforeHudRec = hudRecencyBlendMark();
-      const hudRecDecision = withHudRecencyBlend(true, omahaDecisionAtMs(gameState), () =>
-        HorseLogic.decide(
-          player,
-          gameState,
-          style,
-          mods,
-          opts,
-          rangeCapture,
-          planReadCapture,
-          deepDiveCapture
-        )
+      const hudRecDecision = withHudRecencyBlend(
+        true,
+        omahaDecisionAtMs(gameState, opts.decisionTimeMs),
+        () =>
+          HorseLogic.decide(
+            player,
+            gameState,
+            style,
+            mods,
+            opts,
+            rangeCapture,
+            planReadCapture,
+            deepDiveCapture
+          )
       );
       if (telemetryOn(opts) && hudRecencyBlendMark() !== markBeforeHudRec) {
         const streamAfterHudRec = saveFastRandom();
@@ -22591,7 +22624,8 @@ export class HorseLogic {
           : {}),
         ...(opts.omahaBetSizeReadsFoldElasticity === true ? { elasticity: true } : {}),
       };
-      const openingAtMs = openingOn.recencyAndRaise === true ? omahaDecisionAtMs(gs) : 0;
+      const openingAtMs =
+        openingOn.recencyAndRaise === true ? omahaDecisionAtMs(gs, opts.decisionTimeMs) : 0;
       const opening = omahaRiverOpeningBetRule(
         checkedTo2.decision,
         player,
@@ -22769,19 +22803,8 @@ export class HorseLogic {
       // priced at its sizes beside the call and the fold on the bettor's measured flop range
       // (HorseOmahaFlopRaisePriced.ts). It changes only a raise (its size, or into the call or the fold).
       const flopRaiseOn = opts.omahaFlopRaiseIsPriced === true;
-      const flopRaise = omahaFlopRaisePricedRule(
-        multiwayRiverBluff.decision,
-        player,
-        gs,
-        flopRaiseOn,
-        flopRaiseOn ? omahaPricedDeps(player, gs).rake : 0,
-        flopRaiseOn
-          ? realizationFactor({
-              street: 'flop',
-              inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
-            })
-          : 1,
-        (d) => this.legalize(d, player, gs, vi),
+      const flopRaiseRecencyMark0 = omahaBetReadRecencyBlendedMark();
+      const flopRaiseOwnRec =
         flopRaiseOn && opts.mind !== false
           ? (() => {
               const bettor = (gs.players ?? []).find(
@@ -22804,11 +22827,28 @@ export class HorseLogic {
                           countsHidden: false,
                         })
                       ),
-                    omahaDecisionAtMs(gs)
+                    omahaDecisionAtMs(gs, opts.decisionTimeMs)
                   )
                 : null;
             })()
-          : null,
+          : null;
+      const flopRaiseRecencyBlended =
+        opts.omahaOwnRecordIsRecencyWeighted === true &&
+        omahaBetReadRecencyBlendedMark() !== flopRaiseRecencyMark0;
+      const flopRaise = omahaFlopRaisePricedRule(
+        multiwayRiverBluff.decision,
+        player,
+        gs,
+        flopRaiseOn,
+        flopRaiseOn ? omahaPricedDeps(player, gs).rake : 0,
+        flopRaiseOn
+          ? realizationFactor({
+              street: 'flop',
+              inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
+            })
+          : 1,
+        (d) => this.legalize(d, player, gs, vi),
+        flopRaiseOwnRec,
         // PLO-OWNER lead-12 lane value 2026-12-01 (omahaRaiseFoldIsPeopleMeasured, default off): his fold share to the
         // raise from people's measured answers (HorseOmahaPeopleRaiseFold.ts) instead of the equilibrium share.
         flopRaiseOn && opts.omahaRaiseFoldIsPeopleMeasured === true
@@ -22817,6 +22857,65 @@ export class HorseLogic {
         // its per-hand receipt: the equilibrium answer beside it, priced only with telemetry on (read by no decision)
         tele
       );
+      const offFlopRaiseRecency =
+        flopRaiseOn && flopRaiseRecencyBlended
+          ? (() => {
+              const bettor = (gs.players ?? []).find(
+                (p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out
+              );
+              const pot = gs.pot ?? 0;
+              const his = bettor && Number.isFinite(bettor.bet) ? bettor.bet : 0;
+              const mine = Number.isFinite(player.bet) ? player.bet : 0;
+              const offRec =
+                bettor && mine <= 0
+                  ? omahaBetReadWithRecency(
+                      false,
+                      () =>
+                        omahaOwnRecordOf(
+                          bettor.user_id,
+                          omahaOwnRecordKeyOf({
+                            game: String(gs.gameVariant ?? ''),
+                            street: 'flop',
+                            size: potFraction(his / Math.max(pot - his, 1e-9)),
+                            line: 'any',
+                            countsHidden: false,
+                          })
+                        ),
+                      0
+                    )
+                  : null;
+              return omahaFlopRaisePricedRule(
+                multiwayRiverBluff.decision,
+                player,
+                gs,
+                flopRaiseOn,
+                omahaPricedDeps(player, gs).rake,
+                realizationFactor({
+                  street: 'flop',
+                  inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []),
+                }),
+                (d) => this.legalize(d, player, gs, vi),
+                offRec,
+                opts.omahaRaiseFoldIsPeopleMeasured === true
+                  ? { heroActsLast: actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []) }
+                  : null,
+                false
+              );
+            })()
+          : null;
+      if (
+        tele &&
+        offFlopRaiseRecency &&
+        (offFlopRaiseRecency.decision.action !== flopRaise.decision.action ||
+          (offFlopRaiseRecency.decision.amount ?? null) !== (flopRaise.decision.amount ?? null))
+      ) {
+        noteFire('omaha_own_record_recency_changed');
+        noteDecisionRuleReceipt(
+          'omaha_own_record_recency_changed',
+          offFlopRaiseRecency.decision,
+          flopRaise.decision
+        );
+      }
       if (flopRaiseOn && opts.omahaRaiseFoldIsPeopleMeasured === true && flopRaise.verdict && tele)
         noteFire('omaha_raise_fold_people_measured_flop');
       // PER-HAND OPTION RECEIPT (lead-13 RECEIPTS 2026-12-03, telemetry only): omahaRaiseFoldIsPeopleMeasured changed
@@ -22922,7 +23021,9 @@ export class HorseLogic {
       // by pricing half-pot up-sizing of exposed weak small bets and small-bet trapping with non-vulnerable
       // strong hands against aggressive small-bet raisers (HorseOmahaSmallBetRangeProtection.ts).
       const smallBetProtectRes =
-        opts.omahaSmallBetRangeIsProtected === true && strongCheck.decision.action === 'bet'
+        opts.omahaSmallBetRangeIsProtected === true &&
+        opts.mind !== false &&
+        strongCheck.decision.action === 'bet'
           ? omahaSmallBetRangeProtectionRule(strongCheck.decision, player, gs, {
               hud: { stat: hudStat },
               rake: omahaPricedDeps(player, gs).rake,
@@ -26585,43 +26686,34 @@ export class HorseLogic {
         if (
           opts.omahaSeatRelativeAggressionIsPriced !== true ||
           opts.mind === false ||
-          !vi.isOmaha ||
-          vi.isHiLo ||
-          isTournamentMode(gs) ||
-          (vi.holeCount !== 4 && vi.holeCount !== 5)
+          vi.isFixedLimit ||
+          !omahaNoCategoricalRulesInScope(player, gs)
         )
           return {};
         const fam = vi.holeCount === 5 ? 'plo5' : 'plo4';
-        const behindOfSr = (seat: number): number | null =>
-          gs.straddleActive === true
-            ? preflopStraddleOpenBehind(seat, gs, opts.v13 !== false)
-            : preflopPlayersBehind(seat, gs, opts.v13 !== false);
-        const heroBehindSr = behindOfSr(player.seat);
         const ipStats: OmahaIpAggressorStats[] = [];
         for (const p of gs.players) {
           if (p.seat === player.seat || p.is_folded || p.is_all_in || p.is_sitting_out) continue;
           const pPos = classifyGamePosition(p.seat, gs, opts.v13 !== false);
+          // Use true postflop clockwise order from dealerSeat (avoids straddle UTG-as-IP and null fail-open bugs).
+          const pActsAfterPostflop = actsAfterPostflop(p.seat, player.seat, gs.dealerSeat);
           let isIp = false;
           if (raises === 0) {
-            const pBehind = behindOfSr(p.seat);
             if (
-              (heroBehindSr === null || pBehind === null || pBehind < heroBehindSr) &&
+              pActsAfterPostflop &&
               pPos !== 'sb' &&
               pPos !== 'bb' &&
               !history.some((a) => a.seat === p.seat && MANIAC_VOLUNTARY.has(a.action))
             )
               isIp = true;
           } else if (raises === 1) {
-            // Opener when hero is in the blinds (OOP), or an unacted IP seat still behind hero.
             const heroIsBlind = position === 'sb' || position === 'bb';
-            const pBehind = behindOfSr(p.seat);
-            if (p.seat === lastRaiserSeat && heroIsBlind && pPos !== 'sb') isIp = true;
+            if (p.seat === lastRaiserSeat && heroIsBlind && pActsAfterPostflop) isIp = true;
             else if (
-              heroBehindSr !== null &&
-              pBehind !== null &&
-              pBehind < heroBehindSr &&
+              pActsAfterPostflop &&
               pPos !== 'sb' &&
-              pPos !== 'bb'
+              pPos !== 'bb' &&
+              !history.some((a) => a.seat === p.seat && MANIAC_VOLUNTARY.has(a.action))
             )
               isIp = true;
           }
@@ -26638,11 +26730,20 @@ export class HorseLogic {
           if (s3b.n > 0 || sStab.n > 0 || sRaise.n > 0) {
             ipStats.push({
               threeBetP: s3b.n > 0 ? s3b.p : null,
-              threeBetPrior: OMAHA_SEAT_REL_PRIOR_3BET,
+              threeBetPrior:
+                typeof s3b.prior === 'number' && Number.isFinite(s3b.prior)
+                  ? s3b.prior
+                  : OMAHA_SEAT_REL_PRIOR_3BET,
               flopStabP: sStab.n > 0 ? sStab.p : null,
-              flopStabPrior: OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
+              flopStabPrior:
+                typeof sStab.prior === 'number' && Number.isFinite(sStab.prior)
+                  ? sStab.prior
+                  : OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
               flopRaiseBetP: sRaise.n > 0 ? sRaise.p : null,
-              flopRaiseBetPrior: OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
+              flopRaiseBetPrior:
+                typeof sRaise.prior === 'number' && Number.isFinite(sRaise.prior)
+                  ? sRaise.prior
+                  : OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
             });
           }
         }
@@ -33290,6 +33391,10 @@ export class HorseLogic {
       // The best action by EV, mixed near indifference. A bet from here is a
       // bluff or a semi-bluff, so it registers a barrel plan like every
       // heuristic bluff does.
+      const pendingV38Receipts: {
+        el: { before: 'bet' | 'check'; after: 'bet' | 'check' } | null;
+        sr: { before: 'bet' | 'check'; after: 'bet' | 'check' } | null;
+      } = { el: null, sr: null };
       if (
         (opts.v38Ev ?? true) !== false &&
         (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2 || vi.isFixedLimit) &&
@@ -33556,8 +33661,9 @@ export class HorseLogic {
           noteFire('omaha_flop_bet_measured_fold_share_unpriced_kept');
         if (measuredFold38?.kind === 'priced' && tele15)
           noteFire('omaha_flop_bet_measured_fold_share_priced');
-        // omahaBetSizeReadsFoldElasticity (default off; 2026-12-06): keep small (<0.5 pot) and big (>=0.5 pot)
-        // opponent fold records independent across candidate v38 flop/turn bet sizes (HU PLO4/PLO5 cash).
+        // omahaBetSizeReadsFoldElasticity (default off; 2026-12-06): keep small (<=0.70 pot) and big (>0.70 pot)
+        // opponent fold records independent across candidate v38 flop/turn bet sizes (HU PLO4/PLO5 cash), applying
+        // the relative elasticity tilt without double-counting the opponent's pooled fold rate or dropping models38.
         const baseFoldShare38 =
           peopleFold38?.kind === 'priced'
             ? peopleFold38.foldShareOf
@@ -33570,12 +33676,9 @@ export class HorseLogic {
           if (
             opts.omahaBetSizeReadsFoldElasticity !== true ||
             !useMind ||
-            isTournamentMode(gs) ||
             oppCount !== 1 ||
-            !vi.isOmaha ||
-            vi.isHiLo ||
             vi.isFixedLimit ||
-            (vi.holeCount !== 4 && vi.holeCount !== 5) ||
+            !omahaNoCategoricalRulesInScope(player, gs) ||
             (street !== 'flop' && street !== 'turn')
           )
             return undefined;
@@ -33602,34 +33705,39 @@ export class HorseLogic {
               foldSmall: recEl.foldSmall,
               foldBig: recEl.foldBig,
             });
-            if (!el.hasRecord)
+            if (!el.hasRecord || Math.abs(el.relativeTilt - 1) <= 1e-6)
               return baseFoldShare38 ? baseFoldShare38(oppIdx, potFacing, wager) : null;
             const rawBase = baseFoldShare38 ? baseFoldShare38(oppIdx, potFacing, wager) : null;
             const anchor =
               rawBase !== null && Number.isFinite(rawBase)
                 ? rawBase
-                : Math.max(0.02, Math.min(0.92, wager / Math.max(1e-9, potFacing + wager)));
-            return Math.max(0.02, Math.min(0.92, anchor * el.multiplier));
+                : hudCalibratedFold(
+                    mdfFold(potFacing, wager, models38[oppIdx]?.foldMul ?? 1),
+                    models38[oppIdx]?.foldCal,
+                    false,
+                    potFacing,
+                    wager,
+                    stack
+                  );
+            return Math.max(0.02, Math.min(0.92, anchor * el.relativeTilt));
           };
         })();
         // omahaSeatRelativeAggressionIsPriced (default off; 2026-12-06): OOP flop c-bet realization discount
-        // against aggressive in-position opponents (HorseOmahaSeatRelativeAggression.ts).
+        // against aggressive in-position opponents acting strictly after hero (HorseOmahaSeatRelativeAggression.ts).
         const seatRelFlop38 = (() => {
           if (
             opts.omahaSeatRelativeAggressionIsPriced !== true ||
             !useMind ||
             ip ||
             street !== 'flop' ||
-            isTournamentMode(gs) ||
-            !vi.isOmaha ||
-            vi.isHiLo ||
-            (vi.holeCount !== 4 && vi.holeCount !== 5)
+            vi.isFixedLimit ||
+            !omahaNoCategoricalRulesInScope(player, gs)
           )
             return null;
           const fam = vi.holeCount === 5 ? 'plo5' : 'plo4';
           const ipStats: OmahaIpAggressorStats[] = [];
           for (const opp of opponents) {
-            if (!opp?.user_id) continue;
+            if (!opp?.user_id || !actsAfterPostflop(opp.seat, player.seat, gs.dealerSeat)) continue;
             const sStab = hudStat(
               opp.user_id,
               fam,
@@ -33647,9 +33755,15 @@ export class HorseLogic {
             if (sStab.n > 0 || sRaise.n > 0) {
               ipStats.push({
                 flopStabP: sStab.n > 0 ? sStab.p : null,
-                flopStabPrior: OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
+                flopStabPrior:
+                  typeof sStab.prior === 'number' && Number.isFinite(sStab.prior)
+                    ? sStab.prior
+                    : OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
                 flopRaiseBetP: sRaise.n > 0 ? sRaise.p : null,
-                flopRaiseBetPrior: OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
+                flopRaiseBetPrior:
+                  typeof sRaise.prior === 'number' && Number.isFinite(sRaise.prior)
+                    ? sRaise.prior
+                    : OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
               });
             }
           }
@@ -33763,12 +33877,18 @@ export class HorseLogic {
                   verdict38.pick.kind === 'bet' &&
                   Math.abs(offElV38.pick.sizeFrac - verdict38.pick.sizeFrac) > 1e-6);
               if (elChanged) {
-                noteFire('omaha_bet_size_elasticity_changed');
-                noteDecisionRuleReceipt(
-                  'omaha_bet_size_elasticity_changed',
-                  { action: offElV38.pick.kind === 'bet' ? 'bet' : 'check' },
-                  { action: verdict38.pick.kind === 'bet' ? 'bet' : 'check' }
-                );
+                const beforeA = offElV38.pick.kind === 'bet' ? 'bet' : 'check';
+                const afterA = verdict38.pick.kind === 'bet' ? 'bet' : 'check';
+                if (afterA === 'bet') {
+                  noteFire('omaha_bet_size_elasticity_changed');
+                  noteDecisionRuleReceipt(
+                    'omaha_bet_size_elasticity_changed',
+                    { action: beforeA },
+                    { action: afterA }
+                  );
+                } else {
+                  pendingV38Receipts.el = { before: beforeA, after: afterA };
+                }
               }
             }
             if (seatRelFlop38 !== null) {
@@ -33783,12 +33903,18 @@ export class HorseLogic {
                   verdict38.pick.kind === 'bet' &&
                   Math.abs(offSrV38.pick.sizeFrac - verdict38.pick.sizeFrac) > 1e-6);
               if (srChanged) {
-                noteFire('omaha_seat_relative_aggression_changed');
-                noteDecisionRuleReceipt(
-                  'omaha_seat_relative_aggression_changed',
-                  { action: offSrV38.pick.kind === 'bet' ? 'bet' : 'check' },
-                  { action: verdict38.pick.kind === 'bet' ? 'bet' : 'check' }
-                );
+                const beforeA = offSrV38.pick.kind === 'bet' ? 'bet' : 'check';
+                const afterA = verdict38.pick.kind === 'bet' ? 'bet' : 'check';
+                if (afterA === 'bet') {
+                  noteFire('omaha_seat_relative_aggression_changed');
+                  noteDecisionRuleReceipt(
+                    'omaha_seat_relative_aggression_changed',
+                    { action: beforeA },
+                    { action: afterA }
+                  );
+                } else {
+                  pendingV38Receipts.sr = { before: beforeA, after: afterA };
+                }
               }
             }
           } finally {
@@ -33916,50 +34042,6 @@ export class HorseLogic {
       let cbetFreqMult = boardFavorsAggressor ? 1.35 : 1.0;
       // horsePlayStyles: the pressure style in position c-bets and barrels more often.
       if (styleCbetMul !== 1) cbetFreqMult *= styleCbetMul;
-      // omahaSeatRelativeAggressionIsPriced (default off; 2026-12-06): trim OOP flop c-bet frequency against
-      // aggressive in-position opponents.
-      const seatRelCbetMult = (() => {
-        if (
-          opts.omahaSeatRelativeAggressionIsPriced !== true ||
-          !useMind ||
-          ip ||
-          street !== 'flop' ||
-          isTournamentMode(gs) ||
-          !vi.isOmaha ||
-          vi.isHiLo ||
-          (vi.holeCount !== 4 && vi.holeCount !== 5)
-        )
-          return 1;
-        const fam = vi.holeCount === 5 ? 'plo5' : 'plo4';
-        const ipStats: OmahaIpAggressorStats[] = [];
-        for (const opp of opponents) {
-          if (!opp?.user_id) continue;
-          const sStab = hudStat(
-            opp.user_id,
-            fam,
-            'f.stab.hu',
-            OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
-            false
-          );
-          const sRaise = hudStat(
-            opp.user_id,
-            fam,
-            'f.rBet.hu',
-            OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
-            false
-          );
-          if (sStab.n > 0 || sRaise.n > 0) {
-            ipStats.push({
-              flopStabP: sStab.n > 0 ? sStab.p : null,
-              flopStabPrior: OMAHA_SEAT_REL_PRIOR_FLOP_STAB,
-              flopRaiseBetP: sRaise.n > 0 ? sRaise.p : null,
-              flopRaiseBetPrior: OMAHA_SEAT_REL_PRIOR_FLOP_RAISE,
-            });
-          }
-        }
-        return ipStats.length > 0 ? omahaSeatRelativeAdjustment(ipStats).oopFlopCbetMult : 1;
-      })();
-      if (seatRelCbetMult < 1) cbetFreqMult *= seatRelCbetMult;
       // V16 DEEP READS: heads-up, c-bet the player in front of you, not the
       // population average. 0.6 + ftc maps a 75% folder to x1.35 and a 30%
       // station to x0.9, clamped to keep the read a reshaping, not a switch.
@@ -34090,6 +34172,22 @@ export class HorseLogic {
           vi,
           params,
           useSizing
+        );
+      }
+      if (pendingV38Receipts.el) {
+        noteFire('omaha_bet_size_elasticity_changed');
+        noteDecisionRuleReceipt(
+          'omaha_bet_size_elasticity_changed',
+          { action: pendingV38Receipts.el.before },
+          { action: pendingV38Receipts.el.after }
+        );
+      }
+      if (pendingV38Receipts.sr) {
+        noteFire('omaha_seat_relative_aggression_changed');
+        noteDecisionRuleReceipt(
+          'omaha_seat_relative_aggression_changed',
+          { action: pendingV38Receipts.sr.before },
+          { action: pendingV38Receipts.sr.after }
         );
       }
       return { action: 'check', thinkTime: 0 };
@@ -34649,7 +34747,7 @@ export class HorseLogic {
                         countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKeyP),
                       })
                     ),
-                  omahaDecisionAtMs(gs)
+                  omahaDecisionAtMs(gs, opts.decisionTimeMs)
                 )
               : null,
             hiddenKeyP
@@ -36449,14 +36547,8 @@ export class HorseLogic {
             const heroActsLast8 = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
             const his8 = Number.isFinite(opponents[0].bet) ? opponents[0].bet : 0;
             const mine8 = Number.isFinite(player.bet) ? player.bet : 0;
-            const r8 = omahaFlopRaisePricedRule(
-              probe8,
-              player,
-              gs,
-              true,
-              omahaPricedDeps(player, gs).rake,
-              realizationFactor({ street: 'flop', inPosition: heroActsLast8 }),
-              (d) => this.legalize(d, player, gs, vi),
+            const r8Mark0 = omahaBetReadRecencyBlendedMark();
+            const r8OwnRec =
               opts.mind !== false && mine8 <= 0
                 ? omahaBetReadWithRecency(
                     opts.omahaOwnRecordIsRecencyWeighted === true,
@@ -36471,12 +36563,67 @@ export class HorseLogic {
                           countsHidden: false,
                         })
                       ),
-                    omahaDecisionAtMs(gs)
+                    omahaDecisionAtMs(gs, opts.decisionTimeMs)
                   )
-                : null,
+                : null;
+            const r8RecBlended =
+              opts.omahaOwnRecordIsRecencyWeighted === true &&
+              omahaBetReadRecencyBlendedMark() !== r8Mark0;
+            const r8 = omahaFlopRaisePricedRule(
+              probe8,
+              player,
+              gs,
+              true,
+              omahaPricedDeps(player, gs).rake,
+              realizationFactor({ street: 'flop', inPosition: heroActsLast8 }),
+              (d) => this.legalize(d, player, gs, vi),
+              r8OwnRec,
               { heroActsLast: heroActsLast8 }
             );
-            if (r8.verdict) priced8 = r8.decision;
+            if (r8.verdict) {
+              priced8 = r8.decision;
+              const offR8Recency =
+                r8RecBlended && opts.mind !== false && mine8 <= 0
+                  ? omahaFlopRaisePricedRule(
+                      probe8,
+                      player,
+                      gs,
+                      true,
+                      omahaPricedDeps(player, gs).rake,
+                      realizationFactor({ street: 'flop', inPosition: heroActsLast8 }),
+                      (d) => this.legalize(d, player, gs, vi),
+                      omahaBetReadWithRecency(
+                        false,
+                        () =>
+                          omahaOwnRecordOf(
+                            opponents[0].user_id,
+                            omahaOwnRecordKeyOf({
+                              game: String(gs.gameVariant ?? ''),
+                              street: 'flop',
+                              size: potFraction(his8 / Math.max((gs.pot ?? 0) - his8, 1e-9)),
+                              line: 'any',
+                              countsHidden: false,
+                            })
+                          ),
+                        0
+                      ),
+                      { heroActsLast: heroActsLast8 }
+                    )
+                  : null;
+              if (
+                tele15 &&
+                offR8Recency?.verdict &&
+                (offR8Recency.decision.action !== r8.decision.action ||
+                  (offR8Recency.decision.amount ?? null) !== (r8.decision.amount ?? null))
+              ) {
+                noteFire('omaha_own_record_recency_changed');
+                noteDecisionRuleReceipt(
+                  'omaha_own_record_recency_changed',
+                  offR8Recency.decision,
+                  r8.decision
+                );
+              }
+            }
           } else {
             priced8 = omahaTurnRiverRaiseNeedsNutsRule(probe8, player, gs, {
               ...opts,

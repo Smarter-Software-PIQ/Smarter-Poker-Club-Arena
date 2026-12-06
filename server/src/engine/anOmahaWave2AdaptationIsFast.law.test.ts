@@ -319,8 +319,13 @@ describe('LAW: Omaha Wave 2 adaptation options are cheap where they apply', () =
     },
     {
       name: 'omahaHudReadsAreRecencyBlended',
-      spots: flopSpots,
-      baseOpts: { omahaOpponentLifetimeHudDecides: true },
+      spots: riverSpots,
+      baseOpts: {
+        omahaOpponentLifetimeHud: true,
+        omahaOpponentLifetimeHudDecides: true,
+        omahaRiverValueBetInPositionIsPriced: true,
+        omahaRiverBluffIsPricedOnPeopleFolds: true,
+      },
       flag: 'omahaHudReadsAreRecencyBlended',
     },
     {

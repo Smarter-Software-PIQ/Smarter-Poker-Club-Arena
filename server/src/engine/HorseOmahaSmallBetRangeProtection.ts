@@ -250,10 +250,10 @@ export function omahaSmallBetRangeProtectionRule(
     if (!bd) return same;
 
     const bOrig = decision.amount;
-    if (bOrig >= hero.stack - 0.005) return same;
-    const fracOrig = bOrig / pot;
     const effStack = Math.min(hero.stack, opp.stack);
     if (!(effStack > 0.005)) return same;
+    if (bOrig >= effStack - 0.005) return same;
+    const fracOrig = bOrig / pot;
     const spr = effStack / pot;
 
     const isNutClass = omahaNutClassNow(hero, gs);
@@ -275,13 +275,13 @@ export function omahaSmallBetRangeProtectionRule(
     // LEG 1: Up-size exposed weak small bets (< 0.40 pot, !isStrong) to half-pot when strictly higher EV.
     if (fracOrig < 0.4 && !isStrong) {
       const targetAmt = round2(pot * 0.5);
-      if (targetAmt <= bOrig + 0.005 || targetAmt >= hero.stack - 0.005) return same;
+      if (targetAmt <= bOrig + 0.005 || targetAmt >= effStack - 0.005) return same;
       const legal = deps.snapLegal(targetAmt);
       if (
         !legal ||
         legal.action !== 'bet' ||
         !fin(legal.amount) ||
-        legal.amount >= hero.stack - 0.005
+        legal.amount >= effStack - 0.005
       )
         return same;
       const bAlt = round2(legal.amount);

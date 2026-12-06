@@ -950,6 +950,7 @@ function omahaBetReadApply(
       const fr = fastRowOf(rowKey(inc.userId, variant));
       let dTime = 1;
       let addW = 1;
+      let isOutOfOrder = false;
       if (atMs > 0) {
         const last = (fr.lastAtMs ??= { flop: 0, turn: 0, river: 0 });
         const prevAt = last[inc.street];
@@ -959,12 +960,37 @@ function omahaBetReadApply(
             last[inc.street] = atMs;
           } else if (atMs < prevAt) {
             addW = omahaFastTimeDecay(prevAt - atMs);
+            isOutOfOrder = true;
           }
         } else {
           last[inc.street] = atMs;
         }
       }
-      const fd = OMAHA_BET_READ_FAST_DECAY * dTime;
+      // Apply elapsed-time decay uniformly across ALL four lines of `inc.street` before advancing, so barrel/checked/raise
+      // never lose decay when an `any`-only hand advances `last[inc.street]`.
+      if (dTime < 1) {
+        for (const allLine of ['any', 'barrel', 'checked'] as const) {
+          const s = seenAt(fr, allLine);
+          s[inc.street] *= dTime;
+          const fam = familyOf(fr, allLine)[inc.street];
+          for (const b of OMAHA_BET_READ_BUCKETS) {
+            const c = fam[b];
+            c.bets *= dTime;
+            c.shown *= dTime;
+            c.value *= dTime;
+            c.hidden *= dTime;
+          }
+        }
+        const sR = seenAt(fr, 'raise');
+        sR[inc.street] *= dTime;
+        const cR = raiseCellOf(fr, inc.street);
+        cR.bets *= dTime;
+        cR.shown *= dTime;
+        cR.value *= dTime;
+        cR.hidden *= dTime;
+      }
+      // Out-of-order historical hands add with their age weight `addW` without decaying newer counts.
+      const fd = isOutOfOrder ? 1 : OMAHA_BET_READ_FAST_DECAY;
       for (const line of linesOf(inc)) {
         const seen = seenAt(fr, line);
         seen[inc.street] = seen[inc.street] * fd + addW;
@@ -1315,6 +1341,7 @@ export function omahaBetReadReset(): void {
   longLayer = null;
   activeLong = null;
   activeRecency = false;
+  activeRecencyAtMs = 0;
   recencyRowsBlended = 0;
   rows.clear();
   fastRows.clear();
@@ -1459,13 +1486,14 @@ export function omahaOwnRecordOf(
       const oldStreetBets = Math.max(0, fullStreetBets - fastStreetBets);
       let refSeen = 0;
       let refStreetBets = 0;
+      let popValShare = 0.55;
       if (oldSeenLine >= 15) {
         refSeen = oldSeenLine;
         refStreetBets = oldStreetBets;
       } else {
         const pop = rowGet(`*|${key.game}`);
         if (pop) {
-          const isMePerson = mePerson.has(rk);
+          const isMePerson = mePerson.has(rk) || activeLong?.long.mePerson.has(rk) === true;
           const popSeenLine = Math.max(0, seenAt(pop, line)[st] - (isMePerson ? fullSeenLine : 0));
           const popFamSt = familyOf(pop, line)[st];
           const popBetsLine = Math.max(
@@ -1475,6 +1503,10 @@ export function omahaOwnRecordOf(
               popFamSt.big.bets -
               (isMePerson ? fullStreetBets : 0)
           );
+          const popShownBk = popFamSt[bk].shown + (countsHidden ? popFamSt[bk].hidden : 0);
+          if (popShownBk >= 5) {
+            popValShare = Math.max(0.15, Math.min(0.85, popFamSt[bk].value / popShownBk));
+          }
           if (popSeenLine >= 30) {
             refSeen = popSeenLine;
             refStreetBets = popBetsLine;
@@ -1492,8 +1524,19 @@ export function omahaOwnRecordOf(
 
       if (blended.blended || spiral.pseudoNonValue > 0) {
         recencyRowsBlended++;
-        const outShown = (blended.blended ? blended.shown : fullShown) + spiral.pseudoNonValue;
-        const outValue = blended.blended ? blended.value : fullValue;
+        const baseShown = blended.blended ? blended.shown : fullShown;
+        const baseValue = blended.blended ? blended.value : fullValue;
+        // When an opponent has very few or zero shown bets (`baseShown < 2`), avoid creating a 0%-value cell:
+        // preserve the Bayes-implied baseline value share `(1 - excessFrac) * popValShare` alongside the excess non-value mass.
+        const impliedValueMass =
+          spiral.pseudoNonValue > 0 && baseShown < 2 && spiral.excessFrac > 0.05
+            ? spiral.pseudoNonValue *
+              ((1 - spiral.excessFrac) / Math.max(0.15, spiral.excessFrac)) *
+              popValShare *
+              ((2 - baseShown) / 2)
+            : 0;
+        const outShown = baseShown + spiral.pseudoNonValue + impliedValueMass;
+        const outValue = baseValue + impliedValueMass;
         return keyedRecord(
           {
             shown: outShown,

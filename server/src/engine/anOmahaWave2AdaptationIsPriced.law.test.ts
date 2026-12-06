@@ -46,7 +46,11 @@ import { omahaLifetimeStreetRecordHudProvider } from './opponentHud/OmahaTurn4bH
 import {
   HUD_PACKET_VERSION,
   clearDecisionHud,
+  hudFirstWagerRecord,
+  hudFirstWagerSizeCounts,
   hudLifetimeCountOf,
+  hudRecencyBlendMark,
+  hudSessionFirstWagerFoldRecord,
   hudStat,
   installDecisionHud,
   withHudRecencyBlend,
@@ -624,22 +628,24 @@ describe('LAW: Omaha Wave 2 adaptation options are priced, public-only, and byte
     });
     const elasticBig = omahaSizingFoldElasticity({
       street: 'river',
-      potFrac: 0.85,
+      potFrac: 0.95,
       foldSmall: { folds: 2, opps: 40 },
       foldBig: { folds: 34, opps: 40 },
     });
     expect(elasticSmall.multiplier).toBeLessThan(0.6);
     expect(elasticBig.multiplier).toBeGreaterThan(1.3);
+    expect(elasticSmall.relativeTilt).toBeLessThan(1);
+    expect(elasticBig.relativeTilt).toBeGreaterThan(1);
 
     const inelasticSmall = omahaSizingFoldElasticity({
       street: 'river',
-      potFrac: 0.35,
+      potFrac: 0.45,
       foldSmall: { folds: 30, opps: 40 },
       foldBig: { folds: 20, opps: 40 },
     });
     const inelasticBig = omahaSizingFoldElasticity({
       street: 'river',
-      potFrac: 0.85,
+      potFrac: 0.95,
       foldSmall: { folds: 30, opps: 40 },
       foldBig: { folds: 20, opps: 40 },
     });
@@ -776,5 +782,189 @@ describe('LAW: Omaha Wave 2 adaptation options are priced, public-only, and byte
     HorseMind.setOmahaLifetimeStreetRecordProvider(omahaLifetimeStreetRecordHudProvider);
     const decC = decideScoped(sB.hero, sB.gs, { omahaSeatRelativeAggressionIsPriced: false });
     expect(decC.value.action).toBeDefined();
+  });
+
+  it('Wave 2 audit regression guards: C1 flop fold records, C2 hudFirstWagerSizeCounts bounds, C3/M3 future session & hit marks, C4 multi-line/OOO decay, M7 effStack guard', () => {
+    // C2 + M3: decayed eff never causes bets > opps or afterOwnWager.opps > opps, and future ss.at is rejected
+    const tNow = Date.parse('2026-12-06T12:00:00Z');
+    const pktC2: OpponentHudPacket = {
+      v: HUD_PACKET_VERSION,
+      pv: HUD_PROFILE_VERSION,
+      family: 'plo5',
+      pri: {},
+      opp: {
+        'v-c2': {
+          hands: 1000,
+          rc: {},
+          eff: { 't.stab.hu': [100, 30], 't.lead.hu': [100, 20], 'f.fb.sm.hu': [40, 12] },
+          lc: { 't.stab.hu': [600, 180], 't.lead.hu': [400, 100], 'f.fb.sm.hu': [80, 24] },
+          xc: {
+            't.fw.stab.hu.b05': 260,
+            't.fw.lead.hu.b05': 140,
+            't.brl.hu.opps': 350,
+            't.brl.hu.bets': 180,
+          },
+          ss: {
+            at: tNow + 3_600_000, // 1h in future -> must be rejected
+            m: 0,
+            sW: 0,
+            sSw: 0,
+            n: 0,
+            f: 0,
+            st: { 'r.fb.sm.hu': [20, 18] },
+          },
+        },
+      },
+    };
+    installDecisionHud(pktC2);
+    HorseMind.setOmahaLifetimeStreetRecordProvider(omahaLifetimeStreetRecordHudProvider);
+    const szCounts = withHudRecencyBlend(true, tNow, () =>
+      hudFirstWagerSizeCounts('v-c2', 'plo5', { street: 'turn', players: 'hu' })
+    );
+    expect(szCounts).not.toBeNull();
+    expect(szCounts!.bets).toBeLessThanOrEqual(szCounts!.opps);
+    const fwRec = withHudRecencyBlend(true, tNow, () =>
+      hudFirstWagerRecord('v-c2', 'plo5', 'turn', 'hu')
+    );
+    expect(fwRec).not.toBeNull();
+    expect(fwRec!.afterOwnWager!.opps).toBeLessThanOrEqual(fwRec!.opps);
+    expect(hudSessionFirstWagerFoldRecord('v-c2', 'plo5', 'river', 'hu', 'small', tNow)).toBeNull();
+
+    // C1: HorseMind.omahaStrongHandCheckRecordsOf now returns flop fold records
+    const flopRecs = HorseMind.omahaStrongHandCheckRecordsOf('v-c2', 'plo5', 'flop', 1);
+    expect(flopRecs.foldSmall).not.toBeNull();
+    expect(flopRecs.foldSmall!.opps).toBe(80);
+    expect(hudRecencyBlendMark()).toBeGreaterThanOrEqual(0);
+
+    // C4: barrel line decays across 24h when any-only hand arrives, out-of-order hand does not decay newer counts
+    omahaBetReadReset();
+    const board = cards('KhQs8d7c3h');
+    const set = cards('KdKcAs4d2h');
+    const air = cards('Js9c6h5d2s');
+    const mkBarrel = (key: string, ts: number, turnBet: boolean, c: Card[]): OmahaBetReadHand => ({
+      handKey: key,
+      variant: 'plo5',
+      mode: 'cash',
+      handTimestampMs: ts,
+      actions: [
+        { stage: 'preflop', userId: 'v-c4', action: 'raise', amount: 6, origin: 'player' },
+        { stage: 'preflop', userId: `c-${key}`, action: 'call', amount: 6, origin: 'player' },
+        { stage: 'flop', userId: `c-${key}`, action: 'check', amount: 0, origin: 'player' },
+        { stage: 'flop', userId: 'v-c4', action: 'check', amount: 0, origin: 'player' },
+        { stage: 'turn', userId: `c-${key}`, action: 'check', amount: 0, origin: 'player' },
+        ...(turnBet
+          ? [
+              {
+                stage: 'turn',
+                userId: 'v-c4',
+                action: 'bet',
+                amount: 10,
+                origin: 'player' as const,
+              },
+              {
+                stage: 'turn',
+                userId: `c-${key}`,
+                action: 'call',
+                amount: 10,
+                origin: 'player' as const,
+              },
+            ]
+          : [
+              {
+                stage: 'turn',
+                userId: 'v-c4',
+                action: 'check',
+                amount: 0,
+                origin: 'player' as const,
+              },
+            ]),
+        { stage: 'river', userId: `c-${key}`, action: 'check', amount: 0, origin: 'player' },
+        { stage: 'river', userId: 'v-c4', action: 'bet', amount: 12, origin: 'player' },
+        { stage: 'river', userId: `c-${key}`, action: 'call', amount: 12, origin: 'player' },
+      ] as OmahaBetReadAction[],
+      board,
+      shown: new Map([
+        ['v-c4', c],
+        [`c-${key}`, cards('2c3d4h5s6c')],
+      ]),
+      showdown: [
+        { user_id: 'v-c4', mucked: false },
+        { user_id: `c-${key}`, mucked: false },
+      ],
+    });
+    const t0 = Date.parse('2026-12-05T00:00:00Z');
+    for (let i = 0; i < 6; i++)
+      omahaBetReadLearn(mkBarrel(`b-old-${i}`, t0 + i * 60_000, true, air));
+    omahaBetReadLearn(mkBarrel('any-later', t0 + 24 * 3_600_000, false, set));
+    omahaBetReadLearn(mkBarrel('ooo-old', t0 + 12 * 3_600_000, false, air));
+    const barrelKey = omahaOwnRecordKeyOf({
+      game: 'plo5',
+      street: 'river',
+      size: potFraction(12 / 32),
+      line: 'barrel',
+      countsHidden: false,
+    });
+    const barrelRec = omahaBetReadWithRecency(
+      true,
+      () => omahaOwnRecordOf('v-c4', barrelKey),
+      t0 + 24 * 3_600_000
+    );
+    expect(barrelRec).not.toBeNull();
+    expect(barrelRec!.shown).toBeCloseTo(6, 3);
+
+    // M7: Leg 1 respects opponent stack (`effStack`) — never up-sizes past villain's stack
+    const heroM7: SeatPlayer = {
+      seat: 1,
+      user_id: 'hero-m7',
+      username: 'hero',
+      stack: 500,
+      bet: 0,
+      totalInvested: 50,
+      cards: cards('JdTh9c4s2d'),
+      is_folded: false,
+      is_all_in: false,
+      is_sitting_out: false,
+      is_horse: true,
+    };
+    const shortOppM7: SeatPlayer = {
+      seat: 2,
+      user_id: 'short-m7',
+      username: 'short',
+      stack: 45,
+      bet: 0,
+      totalInvested: 50,
+      cards: [],
+      is_folded: false,
+      is_all_in: false,
+      is_sitting_out: false,
+      is_horse: false,
+    };
+    const gsM7 = {
+      players: [heroM7, shortOppM7],
+      communityCards: cards('8h6c3d'),
+      pot: 100,
+      currentBet: 0,
+      minRaise: 10,
+      stage: 'flop',
+      gameVariant: 'plo5',
+      bigBlind: 10,
+      smallBlind: 5,
+      dealerSeat: 1,
+      actionHistory: [],
+      gameMode: 'cash',
+    } as unknown as HorseGameStateV2;
+    const resM7 = omahaSmallBetRangeProtectionRule(
+      { action: 'bet', amount: 30, thinkTime: 0 },
+      heroM7,
+      gsM7,
+      {
+        hud: { stat: () => ({ n: 80, hits: 28, p: 0.35, raw: 0.35, prior: 0.1, k: 20 }) },
+        rake: 0.05,
+        inPosition: true,
+        snapLegal: (amt) => ({ action: 'bet', amount: amt, thinkTime: 0 }),
+      }
+    );
+    expect(resM7.changed).toBeUndefined();
+    expect(resM7.decision.amount).toBe(30);
   });
 });

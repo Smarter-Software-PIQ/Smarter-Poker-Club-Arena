@@ -275,4 +275,105 @@ describe('horse-regime-and-tell-report (observation-only diagnostic)', () => {
     });
     expect(optInPlan.some((p) => p.name === 'regime-and-tell')).toBe(true);
   });
+
+  it('M8 regression: sd.strong.r counts river bets/raises only (not passive check-downs), flags truncation, and subtracts win48h overlap', () => {
+    const sinceMs = Date.parse('2026-12-04T18:00:00Z');
+    const untilMs = Date.parse('2026-12-06T18:00:00Z');
+    const hands = [
+      // Passive river check-down -> must NOT enter sd.strong.r
+      {
+        id: 'h-passive',
+        game: 'plo5',
+        bb: 2,
+        btn: 1,
+        board: ['Ah', 'Kd', '7c', '4s', '2h'],
+        players: [
+          { seat: 1, userId: 'human-m8', isHorse: false },
+          { seat: 2, userId: 'horse-m8', isHorse: true },
+        ],
+        actions: [
+          {
+            seat: 1,
+            userId: 'human-m8',
+            stage: 'river',
+            action: 'check',
+            amount: 0,
+            origin: 'player',
+            pot: 20,
+            toCall: 0,
+          },
+          {
+            seat: 2,
+            userId: 'horse-m8',
+            stage: 'river',
+            action: 'check',
+            amount: 0,
+            origin: 'horse',
+            pot: 20,
+            toCall: 0,
+          },
+        ],
+        showdown: [{ userId: 'human-m8', handName: 'One Pair' }],
+      },
+      // River bet shown -> MUST enter sd.strong.r
+      {
+        id: 'h-bet',
+        game: 'plo5',
+        bb: 2,
+        btn: 1,
+        board: ['Ah', 'Kd', '7c', '4s', '2h'],
+        players: [
+          { seat: 1, userId: 'human-m8', isHorse: false },
+          { seat: 2, userId: 'horse-m8', isHorse: true },
+        ],
+        actions: [
+          {
+            seat: 1,
+            userId: 'human-m8',
+            stage: 'river',
+            action: 'bet',
+            amount: 20,
+            origin: 'player',
+            pot: 20,
+            toCall: 0,
+          },
+          {
+            seat: 2,
+            userId: 'horse-m8',
+            stage: 'river',
+            action: 'call',
+            amount: 20,
+            origin: 'horse',
+            pot: 40,
+            toCall: 20,
+          },
+        ],
+        showdown: [{ userId: 'human-m8', handName: 'Flush' }],
+      },
+    ];
+    const r = buildRegimeAndTellReport({
+      sinceMs,
+      untilMs,
+      games: ['plo5'],
+      netThresholdBb: 100,
+      handsLimit: 2,
+      cohortRows: [
+        {
+          uid: 'human-m8',
+          game: 'plo5',
+          hands_window: 2,
+          net_bb_window: 150,
+          life_hands: 100,
+          rec_at: '2026-12-06T18:00:00Z',
+          life: { 'sd.strong.r': [50, 25] },
+          rec: { 'sd.strong.r': [20, 10] },
+        },
+      ],
+      hands,
+    });
+    expect(r.handsTruncated).toBe(true);
+    expect(r.cohort[0].metrics['sd.strong.r'].win48h.n).toBe(1);
+    expect(r.cohort[0].metrics['sd.strong.r'].win48h.rate).toBe(1);
+    expect(formatRegimeAndTellMarkdown(r)).toContain('TRUNCATED at limit 2');
+  });
 });
