@@ -435,7 +435,8 @@ class HandHistoryServiceClass {
     const { data, error } = await supabase
       .from('hand_history')
       .select(HAND_HISTORY_COLUMNS)
-      .in('id', ids);
+      .in('id', ids)
+      .limit(ids.length);
     if (error || !data) {
       if (error) reportError(error, 'HandHistoryService.getHandsByIds_query');
       throw new Error(error?.message || 'Could not resolve Stats evidence hands');
@@ -665,7 +666,8 @@ class HandHistoryServiceClass {
       .from('hand_history')
       .select(HAND_HISTORY_COLUMNS)
       .contains('players', containmentJson);
-    if (floor !== null) query = query.or(`hand_number.gte.${floor},hand_number.is.null`);
+    if (floor !== null)
+      query = query.or(`hand_number.gte.${Math.trunc(floor)},hand_number.is.null`);
     if (opts.gameMode === 'cash') query = query.is('tournament_id', null);
     if (opts.gameMode === 'tournament') query = query.not('tournament_id', 'is', null);
     if (opts.tableId) query = query.eq('table_id', opts.tableId);
@@ -696,6 +698,37 @@ class HandHistoryServiceClass {
     }
 
     return this.mapPlayerHandRows(data as any[]);
+  }
+
+  /**
+   * HANDS AGAINST ONE OPPONENT (Smarter HUD sheet, 2026-12-05): the viewer's most recent hands in which
+   * `opponentId` was also dealt in, newest first.
+   *
+   * The same door as every other reader: `hand_history` RLS returns only rows whose `players` contain the
+   * signed-in viewer, the two-object containment is answered by the `players` GIN index, and the rows go
+   * through the common mapper, so an opponent's cards appear only where the table saw them (the stored
+   * reveal record and the called-river rule) and the viewer's own private cards only on the viewer's row.
+   * A hand dealt at an anonymous table is left out: naming its opponent would undo the anonymity.
+   * A failed read throws; it is never "no hands together".
+   */
+  async getHandsTogether(viewerId: string, opponentId: string, limit = 15): Promise<HandRecord[]> {
+    if (!viewerId || !opponentId || viewerId === opponentId) return [];
+    if (readLocalSession({ allowExpired: true })?.userId !== viewerId) return [];
+    const both = JSON.stringify([{ userId: viewerId }, { userId: opponentId }]);
+    const { data, error } = await supabase
+      .from('hand_history')
+      .select(HAND_HISTORY_COLUMNS)
+      .contains('players', both)
+      .order('hand_number', { ascending: false })
+      .limit(Math.max(1, Math.min(30, Math.floor(limit))));
+    if (error) throw error;
+    const hands = await this.mapPlayerHandRows((data ?? []) as any[]);
+    return hands.filter(
+      (hand) =>
+        !hand.anonymous_table &&
+        hand.players.some((player) => player.user_id === viewerId) &&
+        hand.players.some((player) => player.user_id === opponentId)
+    );
   }
 
   /**
@@ -765,7 +798,8 @@ class HandHistoryServiceClass {
           .from('hand_history')
           .select('id, hand_number')
           .in('id', chunk)
-          .contains('players', containmentJson);
+          .contains('players', containmentJson)
+          .limit(chunk.length);
         if (gameMode === 'cash') retainedQuery = retainedQuery.is('tournament_id', null);
         if (gameMode === 'tournament')
           retainedQuery = retainedQuery.not('tournament_id', 'is', null);
