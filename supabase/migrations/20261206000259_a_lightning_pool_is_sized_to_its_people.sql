@@ -240,4 +240,28 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- @probe-exempt: public.fn_ca_horse_roster_seat_guard trigger function cannot be called directly, and a probe insert would take row locks on the hot table_seats table; the native PG proof runs it as the real BEFORE trigger
+
+-- @probe-for: public.fn_lightning_open_next_table
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  v := public.fn_lightning_open_next_table(gen_random_uuid(), 5);
+  IF v->>'reason' IS DISTINCT FROM 'not_a_lightning_pool' THEN
+    RAISE EXCEPTION 'probe_open_next_table_unexpected:%', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_cash_hourly_table_admissions
+DO $probe$
+BEGIN
+  PERFORM count(*) FROM public.fn_cash_hourly_table_admissions();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
