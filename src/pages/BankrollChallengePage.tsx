@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { masterBus } from '../core/MasterBus';
 import { supabase } from '../lib/supabase';
 import { hasLocalSession } from '../lib/authUtils';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
@@ -33,6 +34,9 @@ interface ChallengeStatus {
   bonus_paid?: boolean;
   chips_gone?: boolean;
   club_name?: string | null;
+  started_at?: string | null;
+  expires_at?: string | null;
+  time_limit_days?: number;
 }
 
 interface BoardSignup {
@@ -60,6 +64,7 @@ interface BoardEntry {
   username: string | null;
   club: string | null;
   started_at: string;
+  expires_at?: string | null;
   status: 'active' | 'completed' | 'ended';
   ended_reason: string | null;
   ended_at: string | null;
@@ -94,6 +99,8 @@ const ENDED_SHORT: Record<string, string> = {
   busted: 'Busted',
   diamond_purchase: 'Diamond Purchase',
   diamond_transfer: 'Diamonds Received',
+  expired: '45-Day Limit',
+  chip_dumping: 'Chip Dumping',
 };
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready'; data: ChallengeStatus };
@@ -147,7 +154,7 @@ function statusLine(data: ChallengeStatus): {
   return {
     title: 'Challenge In Progress',
     message:
-      'Grow Your Wallet To 1,000 Chips. Chips On A Table Count When They Return To Your Wallet.',
+      'Grow Your Wallet To 1,000 Chips Within 45 Days. Chips On A Table Count When They Return To Your Wallet.',
     tone: 'empty',
   };
 }
@@ -158,6 +165,7 @@ export default function BankrollChallengePage() {
 
   // An older refresh must not restore permissions after a newer reply revoked them.
   const latestBoardRead = useRef(0);
+  const hadBonusPaidRef = useRef<boolean | null>(null);
   const readBoard = useCallback(async () => {
     const request = ++latestBoardRead.current;
     try {
@@ -173,34 +181,71 @@ export default function BankrollChallengePage() {
     }
   }, []);
 
-  const read = useCallback(async () => {
-    ++latestBoardRead.current;
-    setLoad({ state: 'loading' });
-    try {
-      // The rules are public. The progress and monitoring RPCs require a session.
-      if (!hasLocalSession()) {
-        const { data, error } = await supabase.auth.getSession();
-        if (error) throw error;
-        if (!data.session) {
-          setBoard(null);
-          setLoad({ state: 'ready', data: { signed_in: false, enrolled: false } });
-          return;
+  const read = useCallback(
+    async (silent = false) => {
+      const readId = ++latestBoardRead.current;
+      if (!silent) setLoad({ state: 'loading' });
+      try {
+        // The rules are public. The progress and monitoring RPCs require a session.
+        if (!hasLocalSession()) {
+          const { data, error } = await supabase.auth.getSession();
+          if (readId !== latestBoardRead.current) return;
+          if (error) throw error;
+          if (!data.session) {
+            hadBonusPaidRef.current = null;
+            setBoard(null);
+            setLoad({ state: 'ready', data: { signed_in: false, enrolled: false } });
+            return;
+          }
         }
+        const { data, error } = await supabase.rpc('fn_bankroll_challenge_my_status');
+        if (readId !== latestBoardRead.current) return;
+        if (error || !data) throw error ?? new Error('Missing challenge status');
+        const status = data as ChallengeStatus & { bonus_paid?: boolean };
+        const previouslyPaid = hadBonusPaidRef.current;
+        hadBonusPaidRef.current = status.bonus_paid === true;
+        if (previouslyPaid === false && status.bonus_paid === true) {
+          masterBus.emit('BALANCE_UPDATED', { source: 'bankroll_challenge_bonus' });
+        }
+        setLoad({ state: 'ready', data: status });
+        if (status.signed_in) await readBoard();
+        else setBoard(null);
+      } catch {
+        if (readId !== latestBoardRead.current) return;
+        setBoard(null);
+        setLoad({ state: 'error' });
       }
-      const { data, error } = await supabase.rpc('fn_bankroll_challenge_my_status');
-      if (error || !data) throw error ?? new Error('Missing challenge status');
-      const status = data as ChallengeStatus;
-      setLoad({ state: 'ready', data: status });
-      if (status.signed_in) await readBoard();
-      else setBoard(null);
-    } catch {
-      setBoard(null);
-      setLoad({ state: 'error' });
-    }
-  }, [readBoard]);
+    },
+    [readBoard]
+  );
 
   useEffect(() => {
     void read();
+    const authSub = supabase.auth.onAuthStateChange?.((event, session) => {
+      if (!session) {
+        ++latestBoardRead.current;
+        hadBonusPaidRef.current = null;
+        setBoard(null);
+        setLoad({ state: 'ready', data: { signed_in: false, enrolled: false } });
+        return;
+      }
+      if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
+        hadBonusPaidRef.current = null;
+        void read();
+      }
+    });
+    const unsubBalance = masterBus.subscribeDebounced(
+      'BALANCE_UPDATED',
+      (evt) => {
+        if (evt?.payload?.source === 'bankroll_challenge_bonus') return;
+        void read(true);
+      },
+      500
+    );
+    return () => {
+      authSub?.data?.subscription?.unsubscribe();
+      unsubBalance();
+    };
   }, [read]);
 
   const data = load.state === 'ready' ? load.data : null;
@@ -214,6 +259,11 @@ export default function BankrollChallengePage() {
     },
     { id: 'target', label: 'Target', value: exactChips(BANKROLL_CHALLENGE.targetAmount) },
     { id: 'bonus', label: 'Bonus', value: exactChips(BANKROLL_CHALLENGE.bonusAmount) },
+    {
+      id: 'time-limit',
+      label: 'Time Limit',
+      value: `${data?.time_limit_days ?? BANKROLL_CHALLENGE.timeLimitDays} Days`,
+    },
   ];
   const line = data ? statusLine(data) : null;
 
@@ -222,9 +272,9 @@ export default function BankrollChallengePage() {
       <ArenaWorkspaceHeader
         area="finance"
         title="25 To 1K Bankroll Challenge"
-        subtitle="Turn 25 Free Chips Into 1,000 And Claim A 2,500 Chip Bonus"
+        subtitle="Turn 25 Free Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
         helpTitle="Bankroll Challenge"
-        summary="Start With 25 Free Chips, Grow Them To 1,000 With Chips You Earn, And Receive A 2,500 Chip Bonus."
+        summary="Start With 25 Free Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
       />
 
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-progress">
@@ -259,6 +309,17 @@ export default function BankrollChallengePage() {
           />
         )}
         {line && <ArenaState tone={line.tone} title={line.title} message={line.message} />}
+        {data?.enrolled && data.status === 'active' && data.expires_at && (
+          <p className="bankroll-challenge-page__note">
+            Challenge Deadline:{' '}
+            {new Date(data.expires_at).toLocaleDateString(undefined, {
+              year: 'numeric',
+              month: 'short',
+              day: 'numeric',
+            })}{' '}
+            ({data.time_limit_days ?? BANKROLL_CHALLENGE.timeLimitDays}-Day Cap).
+          </p>
+        )}
         {data?.enrolled && data.status === 'active' && (data.on_table ?? 0) > 0 && (
           <p className="bankroll-challenge-page__note">
             {exactChips(data.on_table ?? 0)} Chips On A Table Count When You Cash Out.

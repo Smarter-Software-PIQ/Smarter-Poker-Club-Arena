@@ -286,6 +286,7 @@ import { normalizeCardBack, type DeckStyle } from '../components/table/CardImage
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
+  ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
   ACADEMY_GRADUATION_HANDOFF_KEY,
   hasActiveAcademyGraduationHandoff,
   recordAcademyFirstTwentyHand,
@@ -2308,7 +2309,11 @@ function LiveTablePage({
            or failed pick still reveals; the offer then places the prize. */
         if (typeof slot === 'number' && slot >= 1) {
           try {
-            await supabase.rpc('fn_mystery_bounty_pick', { p_award_id: awardId, p_slot: slot });
+            const { error: pickErr } = await supabase.rpc('fn_mystery_bounty_pick', {
+              p_award_id: awardId,
+              p_slot: slot,
+            });
+            if (pickErr) reportError(pickErr, 'TablePage.pickMysteryChest');
           } catch (err) {
             reportError(err, 'TablePage.pickMysteryChest');
           }
@@ -11325,9 +11330,11 @@ function LiveTablePage({
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === ACADEMY_GRADUATION_HANDOFF_KEY) syncAcademy();
     };
+    window.addEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
     window.addEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
     window.addEventListener('storage', onStorage);
     return () => {
+      window.removeEventListener(ACADEMY_FIRST_TWENTY_UPDATED_EVENT, syncAcademy);
       window.removeEventListener(ACADEMY_FIRST_TWENTY_CHANGED_EVENT, syncAcademy);
       window.removeEventListener('storage', onStorage);
     };
@@ -22380,11 +22387,11 @@ function LiveTablePage({
                   heroPfrThisHandRef.current,
                   `${tableId}:${hn}`
                 );
-              if (tableId && hasActiveAcademyGraduationHandoff()) {
+              if (tableId && outcome.dealtIn && hn > 0 && hasActiveAcademyGraduationHandoff()) {
                 recordAcademyFirstTwentyHand(`${tableId}:${hn}`);
               }
               masterBus.emit('HAND_COMPLETED', {
-                handId: String(tableStateRef.current.handNumber ?? hn),
+                handId: String(Number(tableStateRef.current.handNumber) || hn),
                 tableId: tableId || '',
                 won: outcome.won === true,
                 potWon: Number(outcome.potWon) || 0,
@@ -28482,7 +28489,16 @@ function LiveTablePage({
       showSessionHUD ||
       showGameRules ||
       showIdentityModal ||
-      showHandRevealModal,
+      showHandRevealModal ||
+      showTournamentLobby ||
+      showTournamentInfo ||
+      showProfileModal ||
+      showHeroHub ||
+      showSessionStats ||
+      showSitOut ||
+      showFriendInvitePicker ||
+      showLeaderboard ||
+      addOnPeriod.active,
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -28557,6 +28573,11 @@ function LiveTablePage({
       setShowProfileModal(false);
       setShowSessionStats(false);
       setShowHeroHub(false);
+      setShowTournamentLobby(false);
+      setShowShareHand(false);
+      setShowSitOut(false);
+      setShowFriendInvitePicker(false);
+      setShowLeaderboard(false);
       /* The one exception, and it is a money rule: the seat-first buy-in
          sheet is dismissible ONLY while nothing is in flight. `seatFirstPending`
          means a debit has been sent and not yet answered; wiping the sheet
@@ -30276,7 +30297,10 @@ function LiveTablePage({
         // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
         // designed backdrop, so a 404 / decode failure / slow first paint can
         // no longer leave the page empty — see lib/tableTheme.
-        ...({ '--reward-deck-image': rewardLook.deckImage, '--reward-dealer-image': rewardLook.dealerImage } as React.CSSProperties),
+        ...({
+          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-dealer-image': rewardLook.dealerImage,
+        } as React.CSSProperties),
         backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
         backgroundImage: themeReady
           ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
@@ -31650,6 +31674,20 @@ function LiveTablePage({
             seatPositions={seatPositions}
             isVisible={dealerVisualIndex >= 0}
             playSounds={ambientSoundsAllowed}
+            scalerSize={
+              scalerSize.w > 0 && scalerSize.h > 0
+                ? {
+                    w: scalerSize.w,
+                    h: scalerSize.h,
+                    railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+                    portraitTags:
+                      typeof window !== 'undefined' &&
+                      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+                      window.innerHeight > window.innerWidth,
+                    portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
+                  }
+                : null
+            }
           />
 
           {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
@@ -35383,7 +35421,11 @@ function LiveTablePage({
      drawn with, instead of borrowing whichever ancestor carries one. */
   return (
     <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
-      <PlayerHudProvider tableId={tableId} viewerId={userId} handNumber={tableState.handNumber}>
+      <PlayerHudProvider
+        tableId={tableId}
+        viewerId={tableState.heroSeat > 0 ? userId : null}
+        handNumber={tableState.handNumber}
+      >
         {tablePage}
       </PlayerHudProvider>
     </FaceDeckContext.Provider>
