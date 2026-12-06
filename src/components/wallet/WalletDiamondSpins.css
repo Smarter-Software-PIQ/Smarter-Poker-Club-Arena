@@ -1,15 +1,71 @@
-/* ── Diamond Spins (owner, 2026-12-05): an arena case like the rest of the
-   page, one line and one lit key, no second copy of the diamond balance. ── */
-.wallet-page.arena-workspace .wallet-spins__note {
+/* ── Diamond Spins on the wallet (owner, 2026-12-05): the Diamond Spins title
+   art, the real wheel drifting, then a centred title, line and one lit key.
+   Everything in the case is centred. ── */
+.wallet-page.arena-workspace .wallet-spins {
+  align-items: center;
+  text-align: center;
+}
+
+.wallet-page.arena-workspace .wallet-spins__badge {
+  display: block;
+  width: min(100%, 300px);
+  height: auto;
+  margin: 2px auto 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.wallet-page.arena-workspace .wallet-spins__wheel {
+  display: grid;
+  place-items: center;
+  width: 240px;
+  height: 240px;
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wallet-page.arena-workspace .wallet-spins__wheel:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+
+.wallet-page.arena-workspace .wallet-spins__wheel-rest {
+  display: block;
+  width: 240px;
+  height: 240px;
+}
+
+.wallet-page.arena-workspace .wallet-spins__title {
+  width: 100%;
   margin: 0;
-  color: #dce5ef;
+  color: #f1f5fc;
+  font:
+    800 20px/1.1 'Roboto Condensed',
+    'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: -0.2px;
+  text-align: center;
+}
+
+.wallet-page.arena-workspace .wallet-spins__note {
+  width: 100%;
+  margin: 0;
+  color: #9fbacc;
   font:
     13px/1.4 Arial,
     sans-serif;
+  text-align: center;
 }
 
 .wallet-page.arena-workspace .wallet-spins__actions {
-  margin: 0;
+  width: 100%;
+  margin: 2px 0 0;
 }
 
 .wallet-page.arena-workspace .wallet-spins__actions > .wallet-spins__go {
@@ -17,7 +73,7 @@
   background: linear-gradient(#1678ec, #064da9 52%, #082d60);
   letter-spacing: 0;
   text-transform: none;
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
 }
 
@@ -25,6 +81,7 @@
   border-image-source: var(--arena-active);
 }
 
-.wallet-page.arena-workspace .wallet-spins__actions > .wallet-spins__go:active {
+.wallet-page.arena-workspace .wallet-spins__actions > .wallet-spins__go:active,
+.wallet-page.arena-workspace .wallet-spins__wheel:active {
   filter: brightness(0.86);
 }

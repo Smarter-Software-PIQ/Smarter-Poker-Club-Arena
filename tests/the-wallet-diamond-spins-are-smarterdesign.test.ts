@@ -14,11 +14,19 @@ describe('the wallet Diamond Spins case', () => {
     expect(PAGE).not.toMatch(/DiamondsToChipsButton/);
     expect(PAGE).toContain('<WalletDiamondSpins clubId={currentClubId}');
     expect(SPINS).toContain('arena-case');
-    expect(SPINS).toContain('arena-section-title');
   });
 
   it('prints no diamond figures: the Diamonds tile above is the one balance', () => {
     expect(SPINS).not.toMatch(/formatWalletDiamonds|entry\.diamonds|toLocaleString|compactChips/);
+  });
+
+  it('shows the real Diamond Spins wheel turning, with centred words (owner, second pass)', () => {
+    expect(SPINS).toContain("import('../wheel/DiamondWheel')");
+    expect(SPINS).toContain('spinning={false}');
+    expect(SPINS).toContain('diamond-spins-badge.webp');
+    const css = readFileSync('src/components/wallet/WalletDiamondSpins.css', 'utf8');
+    expect(css).toMatch(/\.wallet-spins__title \{[^}]*text-align: center/);
+    expect(css).toMatch(/\.wallet-spins__note \{[^}]*text-align: center/);
   });
 
   it('keeps the same door rule and destination as the painted door', () => {
