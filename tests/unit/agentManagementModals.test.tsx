@@ -36,9 +36,23 @@ const mocks = vi.hoisted(() => ({
   reportError: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
+  toastWarning: vi.fn(),
+  toast: null as unknown as {
+    success: ReturnType<typeof vi.fn>;
+    error: ReturnType<typeof vi.fn>;
+    info: ReturnType<typeof vi.fn>;
+    warning: ReturnType<typeof vi.fn>;
+  },
   commissionModalProps: [] as Array<Record<string, unknown>>,
   captureCommissionModalProps: false,
 }));
+mocks.toast = {
+  success: mocks.toastSuccess,
+  error: mocks.toastError,
+  info: mocks.toastInfo,
+  warning: mocks.toastWarning,
+};
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -111,13 +125,10 @@ vi.mock('../../src/services/ClubInviteService', () => ({
   getMyInviteLink: (...args: unknown[]) => mocks.getMyInviteLink(...args),
 }));
 
+// Match ToastProvider's memoized context identity (src/components/common/Toast.tsx:460)
+// so effects listing `toast` in dependencies do not re-trigger on every render.
 vi.mock('../../src/components/common/Toast', () => ({
-  useToast: () => ({
-    success: mocks.toastSuccess,
-    error: mocks.toastError,
-    info: vi.fn(),
-    warning: vi.fn(),
-  }),
+  useToast: () => mocks.toast,
 }));
 
 vi.mock('../../src/services/AgentService', () => ({
@@ -599,6 +610,7 @@ describe('Bug 3: AgentManagementPage Create Agent modal re-entry lock, close gua
     // Select an eligible member once the async getEligibleMembers list renders
     const select = await screen.findByRole('combobox');
     await screen.findByRole('option', { name: /Eligible Player/ });
+    expect(mocks.eligibleMembers).toHaveBeenCalledTimes(1);
     fireEvent.change(select, { target: { value: ids.candidateUserId } });
 
     const submitBtn = screen.getByRole('button', { name: 'Create Agent' });
