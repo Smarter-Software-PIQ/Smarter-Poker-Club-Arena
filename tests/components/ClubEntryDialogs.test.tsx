@@ -84,22 +84,20 @@ describe('Club Entry dialog runtime surfaces', () => {
     expect(joinSpy).toHaveBeenCalledTimes(1);
 
     await waitFor(() => {
-      for (const closeBtn of screen.getAllByRole('button', { name: 'Close' })) {
-        expect(closeBtn).toBeDisabled();
-      }
+      expect(document.querySelector('[data-testid="sc-close"]')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     });
 
-    // Escape, backdrop, header X, and Close plate must all be blocked while joining.
+    // Escape, backdrop, and Close plate must all be blocked while joining (header X is hidden).
     fireEvent.keyDown(document, { key: 'Escape' });
     const overlay = container.firstElementChild as HTMLElement;
     fireEvent.click(overlay);
-    for (const closeBtn of screen.getAllByRole('button', { name: 'Close' })) {
-      fireEvent.click(closeBtn);
-    }
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).not.toHaveBeenCalled();
 
     resolveJoin({ success: false, error: 'Club full' });
     await waitFor(() => {
+      expect(document.querySelector('[data-testid="sc-close"]')).not.toBeNull();
       for (const closeBtn of screen.getAllByRole('button', { name: 'Close' })) {
         expect(closeBtn).toBeEnabled();
       }
