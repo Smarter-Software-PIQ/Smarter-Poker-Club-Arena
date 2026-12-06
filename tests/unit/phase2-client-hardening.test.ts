@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { renderHook, act } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sliceBlockAfter } from '../helpers/sourceWindow';
 
 const { mockFrom, mockGetChannels, mockRemoveChannel, mockChannel, mockGetSession } = vi.hoisted(
   () => ({
@@ -205,11 +206,10 @@ describe('Phase 2 client hardening', () => {
     });
 
     it('guards RUNNING cash filter with occupancy > 0', () => {
-      const runningIdx = clubHomeSrc.indexOf(
+      const block = sliceBlockAfter(
+        clubHomeSrc,
         "if (gameType === 'ALL' && cashStatusFilter === 'RUNNING')"
       );
-      expect(runningIdx).toBeGreaterThan(-1);
-      const block = clubHomeSrc.slice(runningIdx, runningIdx + 300);
       expect(block).toContain('cashEntry(table as unknown as LobbyTableRow).players');
     });
 
