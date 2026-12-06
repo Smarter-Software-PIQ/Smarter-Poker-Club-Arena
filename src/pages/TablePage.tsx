@@ -30648,8 +30648,8 @@ function LiveTablePage({
                 tableState.clusterId &&
                 !anchorLightningClusterId &&
                 !lightningRoom && (
-                  <div className="hud-seat-change-dock">
-                    <TableErrorBoundary componentName="CashClusterHUD" subPanel>
+                  <TableErrorBoundary componentName="CashClusterHUD" subPanel>
+                    <div className="hud-seat-change-dock">
                       <CashClusterHUD
                         gameId={tableState.clusterId}
                         refreshKey={clusterRefreshKey}
@@ -30669,8 +30669,8 @@ function LiveTablePage({
                           navigate(`/table/${dest}?buyin=1`);
                         }}
                       />
-                    </TableErrorBoundary>
-                  </div>
+                    </div>
+                  </TableErrorBoundary>
                 )}
               {/* The MiniStatsCard stats icon that used to sit under the bar is
                 REMOVED (Dan 2026-08-30): the level bar itself opens the
