@@ -21,6 +21,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { sliceEnclosingBlock } from './helpers/sourceWindow';
 
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -35,10 +36,10 @@ const signal = read('server/src/services/playerTimeoutSignal.ts');
 describe('a connected player forced out is an incident', () => {
   it('the engine signals a connected forced sit-out and resolves on sit-back', () => {
     expect(engine).toMatch(/from '\.\.\/services\/playerTimeoutSignal\.js'/);
-    const handler = engine.slice(
-      engine.indexOf("event.type === 'PLAYER_SAT_OUT' || event.type === 'PLAYER_SAT_BACK'")
+    const block = sliceEnclosingBlock(
+      engine,
+      "const sittingOut = event.type === 'PLAYER_SAT_OUT';"
     );
-    const block = handler.slice(0, 4000);
     expect(block).toMatch(/sittingOut && event\.reason === 'forced'/);
     expect(block).toMatch(/this\.disconnectEngine\.isConnected\(this\.tableId, event\.playerId\)/);
     expect(block).toMatch(/kind: 'forced_sit_out',\s*failing: true/);

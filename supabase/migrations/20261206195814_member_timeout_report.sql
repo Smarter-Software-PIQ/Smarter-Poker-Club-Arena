@@ -165,6 +165,19 @@ BEGIN
 END
 $function$;
 
+-- @probe-for: public.ca_club_member_timeouts
+DO $probe$
+BEGIN
+  -- Run as the migration's own session (no auth.uid()), the roster access
+  -- rule answers NULL and the function must return NULL, never an empty report.
+  IF public.ca_club_member_timeouts(gen_random_uuid(), gen_random_uuid(), 14) IS NOT NULL THEN
+    RAISE EXCEPTION 'ca_club_member_timeouts answered a viewer with no roster access';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 REVOKE ALL ON FUNCTION public.ca_club_member_timeouts(uuid, uuid, integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ca_club_member_timeouts(uuid, uuid, integer) TO authenticated, service_role;
 
@@ -249,6 +262,37 @@ BEGIN
     NULL, v_member, true, v_now, v_observation, NULL, NULL, v_now);
 END
 $function$;
+
+-- @probe-for: public.fn_ca_player_timeout_signal
+DO $probe$
+DECLARE
+  v_user uuid := gen_random_uuid();
+  v_table uuid := gen_random_uuid();
+BEGIN
+  -- A firing signal opens one client_health incident for the member; the
+  -- resolving signal closes the member; a repeat changes nothing. All undone.
+  PERFORM public.fn_ca_player_timeout_signal('forced_sit_out', true, v_user, v_table, NULL, 1, '{}'::jsonb);
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.reliability_alert_members m
+                  WHERE m.member_key = 'player-timeout:forced_sit_out:' || v_user || ':' || v_table
+                    AND m.status = 'firing') THEN
+    RAISE EXCEPTION 'fn_ca_player_timeout_signal did not record a firing member';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.reliability_incidents i
+                  WHERE i.incident_class = 'client_health' AND i.alertname = 'ConnectedPlayerForcedOut'
+                    AND i.scope->>'user_id' = v_user::text AND i.status <> 'closed') THEN
+    RAISE EXCEPTION 'fn_ca_player_timeout_signal did not open a client_health incident';
+  END IF;
+  PERFORM public.fn_ca_player_timeout_signal('forced_sit_out', true, v_user, v_table, NULL, 1, '{}'::jsonb);
+  PERFORM public.fn_ca_player_timeout_signal('forced_sit_out', false, v_user, v_table, NULL, 2, '{}'::jsonb);
+  IF EXISTS (SELECT 1 FROM smarter_private.reliability_alert_members m
+              WHERE m.member_key = 'player-timeout:forced_sit_out:' || v_user || ':' || v_table
+                AND m.status = 'firing') THEN
+    RAISE EXCEPTION 'fn_ca_player_timeout_signal did not resolve the member';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_player_timeout_signal(text, boolean, uuid, uuid, uuid, bigint, jsonb)
   FROM PUBLIC, anon, authenticated;
