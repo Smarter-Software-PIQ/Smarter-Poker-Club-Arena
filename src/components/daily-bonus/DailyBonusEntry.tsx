@@ -72,6 +72,7 @@ export default function DailyBonusEntry({ suspended = false }: { suspended?: boo
   const [open, setOpen] = useState(false);
   const [pilot, setPilot] = useState<{ member: string; state: Pilot } | null>(null);
   const [today, setToday] = useState<string | null>(null);
+  const shownPilotKeyRef = useRef<string | null>(null);
   const asked = useRef<Asked | null>(null);
   const active = useRef(false);
   const pending = useRef<symbol | null>(null);
@@ -156,20 +157,8 @@ export default function DailyBonusEntry({ suspended = false }: { suspended?: boo
           );
         }
         if (!program.eligible || program.claimed || program.shownToday) return;
-        const shown = await rewardsRpc(userId, 'arena', 'shown', { p_day: program.date });
-        if (
-          shown.program !== 'daily_v1' ||
-          !shown.canShow ||
-          !active.current ||
-          pending.current !== request ||
-          userRef.current !== userId ||
-          suspendedRef.current ||
-          isQuietPath(pathRef.current)
-        )
-          return;
-        setPilot({ member: userId, state: shown });
-        setToday(shown.date);
-        markSeenToday(userId, shown.date);
+        setPilot({ member: userId, state: program });
+        setToday(program.date);
         setOpen(true);
         return;
       }
@@ -231,6 +220,7 @@ export default function DailyBonusEntry({ suspended = false }: { suspended?: boo
     setOpen(false);
     setToday(null);
     setPilot(null);
+    shownPilotKeyRef.current = null;
     return () => {
       active.current = false;
       pending.current = null;
@@ -268,6 +258,35 @@ export default function DailyBonusEntry({ suspended = false }: { suspended?: boo
   useEffect(() => {
     if (open && isQuietPath(pathname)) setOpen(false);
   }, [open, pathname]);
+
+  // Only spend today's daily_v1 popup once the modal actually owns turn.onScreen
+  // on a non-quiet path, so route handoff or prompt-lane holding never burns the day unseen.
+  useEffect(() => {
+    if (!open || !userId || !turn.onScreen || isQuietPath(pathname)) return;
+    if (!pilot || pilot.member !== userId) return;
+    const key = `${userId}:${pilot.state.date}`;
+    if (shownPilotKeyRef.current === key) return;
+    shownPilotKeyRef.current = key;
+    markSeenToday(userId, pilot.state.date);
+    let alive = true;
+    void rewardsRpc(userId, 'arena', 'shown', { p_day: pilot.state.date })
+      .then((shown) => {
+        if (!alive || userRef.current !== userId) return;
+        if (shown.program === 'daily_v1') {
+          if (!shown.canShow) {
+            setOpen(false);
+            return;
+          }
+          setPilot({ member: userId, state: shown });
+        }
+      })
+      .catch((err) => {
+        reportDailyBonusStatusError(err, 'DailyBonusEntry.shown');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, userId, turn.onScreen, pathname, pilot]);
 
   if (!open || !userId || !turn.onScreen) return null;
 

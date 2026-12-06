@@ -1177,6 +1177,7 @@ function ClubHomePageContent({
      ?game=<id> link is judged dead against this, never against a half list. */
   const [gameListsLoaded, setGameListsLoaded] = useState(false);
   const [userRole, setUserRole] = useState<ClubRole>('player');
+  const [clubMemberBalance, setClubMemberBalance] = useState<number | null>(null);
   const [showShareSheet, setShowShareSheet] = useState(false);
   const [quickStartInvite, setQuickStartInvite] = useState(false);
   const [deletingTableId, setDeletingTableId] = useState<string | null>(null);
@@ -1467,6 +1468,7 @@ function ClubHomePageContent({
 
     setIsOwner(false);
     setUserRole('player');
+    setClubMemberBalance(null);
     setIsInUnion(false);
     setUnionName(null);
     setUnionIdForCreate(undefined);
@@ -2974,6 +2976,8 @@ function ClubHomePageContent({
 
             if (home.membership) {
               setUserRole((home.membership.role as ClubRole) || 'player');
+              const chipBal = Number((home.membership as { chip_balance?: unknown }).chip_balance);
+              if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
             }
             const bal = Number(home.bbj?.main_balance);
             if (Number.isFinite(bal)) setJackpotAmount(bal);
@@ -3107,7 +3111,7 @@ function ClubHomePageContent({
           ? { data: null, error: null }
           : await supabase
               .from('club_members')
-              .select('role, status')
+              .select('role, status, chip_balance')
               .eq('club_id', resolvedId)
               .eq('user_id', authUser.id)
               .maybeSingle();
@@ -3140,6 +3144,8 @@ function ClubHomePageContent({
         if (memberResult.data) {
           if (getIsMounted && !getIsMounted()) return;
           setUserRole(memberResult.data.role || 'member');
+          const chipBal = Number((memberResult.data as { chip_balance?: unknown }).chip_balance);
+          if (Number.isFinite(chipBal)) setClubMemberBalance(chipBal);
         }
       }
 
@@ -6029,7 +6035,13 @@ function ClubHomePageContent({
                 )}
               </button>
             )}
-            <LobbyPlayerWalletRow userId={currentUser?.id} clubId={clubId} />
+            {!isAutomaticArena && (
+              <LobbyPlayerWalletRow
+                userId={currentUser?.id}
+                clubId={clubId}
+                clubBalance={clubMemberBalance}
+              />
+            )}
           </div>
 
           {/* ── NO SEARCH BOX ────────────────────────────────────────────────
