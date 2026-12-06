@@ -309,6 +309,15 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaGiveUpPricedTurnCallIsAtIndifference: FACING_BET_EV,
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
+  omahaCheapCallEquityIsNodeKeyed: {
+    kind: 'priced',
+    range: 'no new range: the token-call bar keeps the range model it already prices against',
+    equity:
+      "the same equity model, drawn from a stream keyed by the node's public state and the Horse's own cards at 3x the variant's sample budget without the early exit (HorseTokenCallNodeKeyedEquity.ts)",
+    realization: "the token-call bar's own realization",
+    price:
+      'the call where that node-keyed estimate meets the required equity at the effective price < 0.15 (omahaCheapCallEquityIsNodeKeyed, PLO4/PLO5)',
+  },
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
