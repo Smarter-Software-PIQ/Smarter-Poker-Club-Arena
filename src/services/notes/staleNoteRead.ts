@@ -26,8 +26,8 @@ export const STALE_READ_MIN_CONFIDENCE = 2;
 type Expectation = { stats: readonly string[]; expected: Exclude<PlayerHudTone, 'mid'> };
 
 /**
- * What each tag says about the numbers. A tag with no line here (Shark, Bluffs, Value Heavy, Tilts Easy,
- * Tricky) is not a claim about a rate the HUD measures, so it is never judged.
+ * What each tag says about the numbers. A tag with no line here (Shark, Bluffs, Bluffs Rivers, Value Heavy, Tilts Easy,
+ * Tilts, Tricky) is not a claim about a rate the HUD measures, so it is never judged.
  * `stats` lists the stat ids in order of preference: the first one the packet carries is used.
  */
 export const TAG_EXPECTATIONS: Readonly<Record<string, readonly Expectation[]>> = {
@@ -38,6 +38,11 @@ export const TAG_EXPECTATIONS: Readonly<Record<string, readonly Expectation[]>> 
   Fish: [{ stats: ['vpip'], expected: 'high' }],
   Whale: [{ stats: ['vpip'], expected: 'high' }],
   Gambler: [{ stats: ['vpip'], expected: 'high' }],
+  // The Smarter HUD quick tag (hudNoteTags.ts): the same read as Station.
+  'Calls Too Much': [
+    { stats: ['vpip'], expected: 'high' },
+    { stats: ['af', 'pfr'], expected: 'low' },
+  ],
   Station: [
     { stats: ['vpip'], expected: 'high' },
     { stats: ['af', 'pfr'], expected: 'low' },

@@ -2,13 +2,14 @@
  * THE SMARTER HUD PLAYER SHEET (2026-12-03): one opponent in depth, opened by tapping a seat plate.
  *
  * Four simple tabs (Preflop, Postflop, Showdown, Notes), big numbers with their labels and sample sizes,
- * and the chrome "?" that explains each number in one plain sentence. My Stats, the viewer's own profile,
+ * and the chrome "?" that explains each number in one plain sentence. Under them, Hands Vs You (2026-12-05)
+ * lists the viewer's recent hands with this opponent, each opening the hand replayer. My Stats, the viewer's own profile,
  * is one key away in the head of the sheet.
  *
  * It renders nothing unless the engine's table packet says 'vip' or 'trial' for this viewer, and it
  * prints the in-depth packet only when that packet says the same.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { loadPlayerHudPlayer, playerHudRenders } from '../../services/playerHud/PlayerHudService';
 import type { PlayerHudPlayerPacket } from '../../services/playerHud/playerHudTypes';
 import { usePlayerHudContext } from './playerHudContextValue';
@@ -16,6 +17,7 @@ import { HudSheetFrame } from './HudSheetFrame';
 import { HudSampleLine, HudStatBoard } from './HudStatBoard';
 import { HudNotesTab } from './HudNotesTab';
 import { HudMyStats } from './HudMyStats';
+import { HudHandReplayLayer, HudHandsVsYou } from './HudHandsVsYou';
 import './PlayerHud.css';
 
 type Loaded =
@@ -35,10 +37,16 @@ export function HudPlayerSheet() {
   const [attempt, setAttempt] = useState(0);
   const [helpOpen, setHelpOpen] = useState(false);
   const [showMine, setShowMine] = useState(false);
+  /** Hands Vs You (2026-12-05): the list in place of the numbers, and the hand being replayed. */
+  const [showHands, setShowHands] = useState(false);
+  const [replayHandId, setReplayHandId] = useState<string | null>(null);
+  const closeReplay = useCallback(() => setReplayHandId(null), []);
 
   useEffect(() => {
     setHelpOpen(false);
     setShowMine(false);
+    setShowHands(false);
+    setReplayHandId(null);
   }, [targetId]);
 
   useEffect(() => {
@@ -73,6 +81,8 @@ export function HudPlayerSheet() {
     );
   }
 
+  if (replayHandId) return <HudHandReplayLayer handId={replayHandId} onBack={closeReplay} />;
+
   const seat = context.hud.seatFor(target.userId);
   const hands = loaded.phase === 'ready' ? loaded.packet.hands : (seat?.hands ?? 0);
   const confidence = loaded.phase === 'ready' ? loaded.packet.confidence : (seat?.confidence ?? 0);
@@ -92,42 +102,66 @@ export function HudPlayerSheet() {
           My Stats
         </button>
       </div>
-      {loaded.phase === 'loading' && (
-        <p className="hud-board__empty" role="status">
-          Loading Numbers
-        </p>
-      )}
-      {loaded.phase === 'failed' && (
-        <div className="hud-notes">
-          <p className="hud-board__empty" role="alert">
-            These Numbers Could Not Be Loaded
-          </p>
-          <div className="hud-keys">
-            <button
-              type="button"
-              className="hud-key-button"
-              onClick={() => setAttempt((n) => n + 1)}
-            >
-              Try Again
+      {showHands ? (
+        <>
+          <h3 className="hud-group__title">Hands Vs You</h3>
+          <HudHandsVsYou
+            viewerId={viewerId}
+            targetId={target.userId}
+            targetName={target.name}
+            onReplay={setReplayHandId}
+          />
+          <div className="hud-keys hud-sheet__more">
+            <button type="button" className="hud-key-button" onClick={() => setShowHands(false)}>
+              Back To Numbers
             </button>
           </div>
-        </div>
-      )}
-      {loaded.phase === 'ready' && (
-        <HudStatBoard
-          key={target.userId}
-          packet={loaded.packet}
-          helpOpen={helpOpen}
-          notes={
-            <HudNotesTab
-              viewerId={viewerId}
-              targetId={target.userId}
-              targetName={target.name}
-              groups={loaded.packet.groups}
-              confidence={loaded.packet.confidence}
+        </>
+      ) : (
+        <>
+          {loaded.phase === 'loading' && (
+            <p className="hud-board__empty" role="status">
+              Loading Numbers
+            </p>
+          )}
+          {loaded.phase === 'failed' && (
+            <div className="hud-notes">
+              <p className="hud-board__empty" role="alert">
+                These Numbers Could Not Be Loaded
+              </p>
+              <div className="hud-keys">
+                <button
+                  type="button"
+                  className="hud-key-button"
+                  onClick={() => setAttempt((n) => n + 1)}
+                >
+                  Try Again
+                </button>
+              </div>
+            </div>
+          )}
+          {loaded.phase === 'ready' && (
+            <HudStatBoard
+              key={target.userId}
+              packet={loaded.packet}
+              helpOpen={helpOpen}
+              notes={
+                <HudNotesTab
+                  viewerId={viewerId}
+                  targetId={target.userId}
+                  targetName={target.name}
+                  groups={loaded.packet.groups}
+                  confidence={loaded.packet.confidence}
+                />
+              }
             />
-          }
-        />
+          )}
+          <div className="hud-keys hud-sheet__more">
+            <button type="button" className="hud-key-button" onClick={() => setShowHands(true)}>
+              Hands Vs You
+            </button>
+          </div>
+        </>
       )}
     </HudSheetFrame>
   );

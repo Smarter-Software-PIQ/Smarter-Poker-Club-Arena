@@ -36,10 +36,11 @@ import {
   hudPlateLabel,
   hudSampleWord,
   hudStatLabel,
-  hudToneWord,
   hudWhole,
 } from '../../services/playerHud/playerHudText';
+import { hudStatBand } from '../../services/playerHud/hudStatRanges';
 import { usePlayerHudContext } from './playerHudContextValue';
+import { HudNoteTagMark } from './HudNoteTagMark';
 import './PlayerHud.css';
 
 export interface HudSeatPlateProps {
@@ -409,13 +410,15 @@ export function HudSeatPlate({ playerId, playerName }: HudSeatPlateProps) {
   if (!context || !seat || !visible) return null;
 
   const stats = seat.plate.slice(0, HUD_PLATE_MAX_STATS);
+  const noteTags = context.noteTagsFor(playerId);
   const spoken = [
     ...stats.map((stat) => {
-      const tone = hudToneWord(stat.tone);
-      return `${hudStatLabel(stat)} ${hudWhole(stat.pct)} Percent${tone ? ` ${tone}` : ''}`;
+      const { word } = hudStatBand(stat);
+      return `${hudStatLabel(stat)} ${hudWhole(stat.pct)} Percent${word ? ` ${word}` : ''}`;
     }),
     `${hudCount(seat.hands)} Hands`,
     hudSampleWord(seat.confidence),
+    ...(noteTags.length > 0 ? [`Your Tags: ${noteTags.join(', ')}`] : []),
   ].join(', ');
 
   return (
@@ -432,19 +435,25 @@ export function HudSeatPlate({ playerId, playerName }: HudSeatPlateProps) {
       }}
     >
       <span className="hud-plate__row" aria-hidden="true">
-        {stats.map((stat, index) => (
-          <span
-            key={stat.id}
-            className={`hud-plate__stat${index >= HUD_PLATE_PHONE_STATS ? ' hud-plate__stat--wide' : ''}`}
-            data-tone={stat.tone ?? 'none'}
-          >
-            <span className="hud-plate__label">{hudPlateLabel(stat)}</span>
-            <span className="hud-plate__value">
-              <span className="hud-tone-mark" data-tone={stat.tone ?? 'none'} />
-              <span className="hud-plate__num">{hudWhole(stat.pct)}</span>
+        {stats.map((stat, index) => {
+          // One shared range table decides the colour, the mark and the weight (hudStatRanges.ts).
+          const tone = hudStatBand(stat).tone ?? 'none';
+          return (
+            <span
+              key={stat.id}
+              className={`hud-plate__stat${index >= HUD_PLATE_PHONE_STATS ? ' hud-plate__stat--wide' : ''}`}
+              data-tone={tone}
+            >
+              <span className="hud-plate__label">{hudPlateLabel(stat)}</span>
+              <span className="hud-plate__value">
+                <span className="hud-tone-mark" data-tone={tone} />
+                <span className="hud-plate__num">{hudWhole(stat.pct)}</span>
+              </span>
             </span>
-          </span>
-        ))}
+          );
+        })}
+        {/* The viewer's own tags on this player: a small label mark, never the tag text (sheet). */}
+        <HudNoteTagMark tags={noteTags} />
       </span>
       <span className="hud-plate__foot" aria-hidden="true">
         <span className="hud-meter" data-confidence={seat.confidence}>
@@ -454,6 +463,8 @@ export function HudSeatPlate({ playerId, playerName }: HudSeatPlateProps) {
         </span>
         {/* The hand count is off the phone plate (it lives in the sheet); a wide table has room. */}
         <span className="hud-plate__hands">{hudCount(seat.hands)} Hands</span>
+        {/* From 600px the strip is a grid: the mark stands in the foot instead (PlayerHud.css). */}
+        <HudNoteTagMark tags={noteTags} foot />
       </span>
     </button>
   );

@@ -22,10 +22,10 @@ import {
   hudRate,
   hudSampleWord,
   hudStatLabel,
-  hudToneWord,
   hudTrendWord,
   hudTypicalLine,
 } from '../../services/playerHud/playerHudText';
+import { hudStatBand } from '../../services/playerHud/hudStatRanges';
 import './PlayerHud.css';
 
 function StatTile({ stat }: { stat: PlayerHudStat }) {
@@ -38,11 +38,15 @@ function StatTile({ stat }: { stat: PlayerHudStat }) {
       </li>
     );
   }
-  const tone = hudToneWord(stat.tone);
+  // One shared range table decides colour, mark, weight and word (hudStatRanges.ts); a thin sample is neutral.
+  const band = hudStatBand(stat);
+  const tone = band.word;
   const trend = hudTrendWord(stat.trend);
   const typical = stat.pct === null ? '' : hudTypicalLine(stat.mid ?? null);
+  // A rate the engine judged typical says so once: "Typical 24.0%", not the word twice.
+  const typicalInTone = !band.ranged && band.tone === 'mid' && !!typical;
   return (
-    <li className="hud-tile" data-tone={stat.tone ?? 'none'}>
+    <li className="hud-tile" data-tone={band.tone ?? 'none'}>
       <span className="hud-tile__label">{hudStatLabel(stat)}</span>
       <span className="hud-tile__value">
         {hudRate(stat.pct)}
@@ -52,14 +56,11 @@ function StatTile({ stat }: { stat: PlayerHudStat }) {
         <span className="hud-tile__meta">
           {tone && (
             <span className="hud-tile__tone">
-              <span className="hud-tone-mark" data-tone={stat.tone ?? 'none'} aria-hidden="true" />
-              {/* A typical rate says so once: "Typical 24.0%", not the word twice. */}
-              {stat.tone === 'mid' && typical ? typical : tone}
+              <span className="hud-tone-mark" data-tone={band.tone ?? 'none'} aria-hidden="true" />
+              {typicalInTone ? typical : tone}
             </span>
           )}
-          {typical && !(tone && stat.tone === 'mid') && (
-            <span className="hud-tile__typical">{typical}</span>
-          )}
+          {typical && !typicalInTone && <span className="hud-tile__typical">{typical}</span>}
         </span>
       )}
       <span className="hud-tile__chances">{hudCount(stat.n)} Chances</span>

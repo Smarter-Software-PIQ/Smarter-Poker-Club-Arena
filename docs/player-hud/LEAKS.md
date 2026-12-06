@@ -84,8 +84,8 @@ smarter.poker on 2026-12-05.
 | -------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
 | `vpipHigh`           | `/hub/training/preflop-charts`     | `src/pages/DiamondEarnPage.tsx` (`gto_chart_study.href`)                   |
 | `passivePreflop`     | `/hub/training/preflop-charts`     | same                                                                       |
-| `foldToThreeBetHigh` | `/hub/training/preflop-charts`     | same                                                                       |
-| `threeBetLow`        | `/hub/training/preflop-charts`     | same                                                                       |
+| `foldToThreeBetHigh` | `/hub/training/play/cash-007`      | World Hub game `cash-007`, 3-Bet Pots (pots reraised preflop)              |
+| `threeBetLow`        | `/hub/training/play/cash-007`      | World Hub game `cash-007`, 3-Bet Pots (pots reraised preflop)              |
 | `foldToCbetHigh`     | `/hub/training/play/cash-003`      | World Hub game `cash-003`, Defense Matrix (facing bets across streets)     |
 | `showdownHigh`       | `/hub/training/play/bluff-catcher` | World Hub game `bluff-catcher`, Bluff Catcher (which river calls are good) |
 | `showdownLow`        | `/hub/training/play/adv-012`       | World Hub game `adv-012`, MDF Defender (how often a range must defend)     |
@@ -97,12 +97,14 @@ route the Leak Finder key uses) and otherwise in the browser.
 
 ### Gaps
 
-1. **3-bet defence and 3-betting.** Sent to Preflop Charts as the closest page. Whether those charts cover
-   facing a 3-bet is not visible from this repository.
+1. **3-bet defence and 3-betting.** Sent to Preflop Charts until 2026-12-05; both now open the World Hub game
+   `cash-007` (3-Bet Pots, "Play hands in pots that were reraised preflop"), read from World Hub main
+   `src/data/TRAINING_LIBRARY.js` on 2026-12-05. `cash-008` (4-Bet Wars) was considered and not used: it
+   trains the decision after a 4-bet, which neither leak measures.
 2. **Facing a continuation bet, showdown frequency and short-stack shoving** were general-hub links until
    2026-12-05 and now open the World Hub games above.
 3. **A World Hub game id is not checked by this repository's CI**, which cannot read the World Hub. If the
-   World Hub renames or retires one of the four ids, its link opens the game route's own not-found state;
+   World Hub renames or retires one of these ids, its link opens the game route's own not-found state;
    change the id here in the same change that retires it there.
 4. **Personal Assistant Leak Finder** (`/hub/personal-assistant/leaks`, linked from this page already). It is
    an analysis page, not a drill, and already has its own key on Player Stats, so it is not a "Train This"

@@ -70,6 +70,7 @@ const plate = () => document.querySelector<HTMLButtonElement>('.hud-plate');
 const waitForPlate = () => waitFor(() => expect(plate()).not.toBeNull(), { timeout: 3000 });
 
 beforeEach(() => {
+  vi.spyOn(playerNotesService, 'getTagsForTargets').mockResolvedValue(new Map());
   vi.spyOn(playerNotesService, 'getNote').mockResolvedValue({
     note: 'Calls Wide',
     color: '#f97316',
@@ -296,7 +297,7 @@ describe('the seat plate', () => {
     expect(element.querySelector('.hud-meter')?.getAttribute('data-confidence')).toBe('3');
     expect(element.querySelectorAll('.hud-meter__light')).toHaveLength(3);
     expect(element.getAttribute('aria-label')).toBe(
-      'RiverFox Smarter HUD: VPIP 32 Percent High, PFR 9 Percent Low, 3-Bet 7 Percent Typical, Aggression 41 Percent Typical, 1,284 Hands, Solid Sample. Open Player HUD'
+      'RiverFox Smarter HUD: VPIP 32 Percent Loose, PFR 9 Percent Passive, 3-Bet 7 Percent Normal, Aggression 41 Percent Typical, 1,284 Hands, Solid Sample. Open Player HUD'
     );
   });
 
@@ -622,7 +623,8 @@ describe('the player sheet', () => {
     expect(tile.querySelector('.hud-tile__label')?.textContent).toBe('VPIP');
     expect(tile.querySelector('.hud-tile__value')?.textContent).toBe('32.1%');
     expect(tile.querySelector('.hud-tile__chances')?.textContent).toBe('1,284 Chances');
-    expect(tile.querySelector('.hud-tile__tone')?.textContent).toBe('High');
+    // The shared range table names the band (hudStatRanges.ts): VPIP 32.1 is above 32, Loose.
+    expect(tile.querySelector('.hud-tile__tone')?.textContent).toBe('Loose');
     // The position group is filed under Preflop, with its own title.
     expect(screen.getByRole('heading', { name: 'Position' })).toBeTruthy();
   });
@@ -661,12 +663,12 @@ describe('the player sheet', () => {
     expect(screen.getByRole('radio', { name: 'Orange' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('button', { name: 'Loose' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.change(text, { target: { value: 'Folds To River Bets' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Station' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Calls Too Much' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save Note' }));
     await waitFor(() => expect(screen.getByText('Note Saved')).toBeTruthy());
     expect(save).toHaveBeenCalledWith(VIEWER_ID, OPPONENT_ID, {
       text: 'Folds To River Bets',
-      tags: ['Loose', 'Station'],
+      tags: ['Loose', 'Calls Too Much'],
       colorLabel: 'orange',
     });
   });
@@ -866,7 +868,9 @@ describe('the stat board', () => {
       'Aggression',
       'Limp',
     ]);
-    expect(tiles[0].querySelector('.hud-tile__tone')?.textContent).toBe('Low');
+    // Went To Showdown is in the shared range table: 22.8 sits in its normal band, whatever the engine's
+    // tone, and the population middle still prints beside it.
+    expect(tiles[0].querySelector('.hud-tile__tone')?.textContent).toBe('Normal');
     expect(tiles[0].querySelector('.hud-tile__typical')?.textContent).toBe('Typical 27.0%');
     // A typical rate says the word once.
     expect(tiles[1].querySelector('.hud-tile__meta')?.textContent).toBe('Typical 51.0%');

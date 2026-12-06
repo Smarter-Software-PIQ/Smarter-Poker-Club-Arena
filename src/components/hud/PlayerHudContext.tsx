@@ -10,6 +10,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { usePlayerHud } from '../../hooks/usePlayerHud';
+import { useHudNoteTags } from './useHudNoteTags';
 import {
   PlayerHudContext,
   type HudSheetTarget,
@@ -45,6 +46,9 @@ export function PlayerHudProvider({
   }, []);
   const seatKey = useMemo(() => Object.keys(seated).sort().join(','), [seated]);
   const hud = usePlayerHud(tableId, { viewerId, seatKey, handNumber });
+  const realViewer = viewerId && viewerId !== 'guest' ? viewerId : null;
+  // The viewer's own note tags, read only while the plates may draw (an entitled viewer, switched on).
+  const noteTagsFor = useHudNoteTags(realViewer, seatKey, hud.showPlates);
 
   const [sheet, setSheet] = useState<HudSheetTarget | null>(null);
   const openSheet = useCallback((target: HudSheetTarget) => setSheet(target), []);
@@ -59,9 +63,9 @@ export function PlayerHudProvider({
   const value = useMemo<PlayerHudContextValue | null>(
     () =>
       tableId && viewerId && viewerId !== 'guest'
-        ? { tableId, viewerId, hud, registerSeat, sheet, openSheet, closeSheet }
+        ? { tableId, viewerId, hud, registerSeat, sheet, openSheet, closeSheet, noteTagsFor }
         : null,
-    [tableId, viewerId, hud, registerSeat, sheet, openSheet, closeSheet]
+    [tableId, viewerId, hud, registerSeat, sheet, openSheet, closeSheet, noteTagsFor]
   );
   return <PlayerHudContext.Provider value={value}>{children}</PlayerHudContext.Provider>;
 }

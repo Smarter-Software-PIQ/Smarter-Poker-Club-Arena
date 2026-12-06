@@ -19,6 +19,8 @@ export interface PlayerHudContextValue {
   sheet: HudSheetTarget | null;
   openSheet: (target: HudSheetTarget) => void;
   closeSheet: () => void;
+  /** The viewer's own note tags on a seated opponent (empty when none); only the note's author has any. */
+  noteTagsFor: (userId: string) => readonly string[];
 }
 
 export const PlayerHudContext = createContext<PlayerHudContextValue | null>(null);
