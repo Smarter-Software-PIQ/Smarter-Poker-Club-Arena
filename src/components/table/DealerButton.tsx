@@ -30,6 +30,7 @@ import {
   type Size,
 } from './tableGeometry';
 import { soundService } from '../../services/SoundService';
+import { useTableScalerSize } from './tableScalerContext';
 
 /* ═══════════════════════════════════════════════════════════════════════════
    THE PUCK NEVER STANDS ON A NAME PLATE
@@ -407,6 +408,13 @@ export interface DealerButtonProps {
    * not tock every hand. TablePage passes its ambientSoundsAllowed.
    */
   playSounds?: boolean;
+  /**
+   * Single-source-of-truth measured `.table-scaler` geometry from TablePage
+   * (2026-12-06, client_crash_log #3479 / React error #185). When provided,
+   * DealerButton skips its own ResizeObserver and synchronous useLayoutEffect
+   * setState, preventing nested layout-commit loops during rapid table mounts.
+   */
+  scalerSize?: Size | null;
 }
 
 /**
@@ -418,6 +426,7 @@ export function DealerButton({
   seatPositions,
   isVisible,
   playSounds = true,
+  scalerSize: propScalerSize = null,
 }: DealerButtonProps) {
   // COMPETITOR-PARITY 2026-08-19: one very soft felt 'tock' as the puck lands
   // on its new seat. Skipped on first mount — only actual moves speak. The
@@ -449,11 +458,17 @@ export function DealerButton({
    * carries a 0.6s transition on left/top.
    */
   const getAnimationSpeed = React.useContext(TableAnimationClock);
+  const contextScalerSize = useTableScalerSize();
+  const providedScalerSize = propScalerSize ?? contextScalerSize;
   const elRef = useRef<HTMLDivElement | null>(null);
-  const [scalerSize, setScalerSize] = useState<Size | null>(null);
+  const [measuredScalerSize, setMeasuredScalerSize] = useState<Size | null>(null);
+  const lastMeasuredRef = useRef<Size | null>(null);
+  const hasProvidedScalerSize = providedScalerSize != null;
   useLayoutEffect(() => {
+    if (hasProvidedScalerSize) return;
     const host = elRef.current?.offsetParent as HTMLElement | null;
     if (!host) return;
+    let rafId: number | null = null;
     const read = () => {
       const w = host.offsetWidth;
       const h = host.offsetHeight;
@@ -466,25 +481,46 @@ export function DealerButton({
         window.innerHeight > window.innerWidth;
       const portraitTaper =
         host.closest('.table-page')?.getAttribute('data-hero') === 'false' ? 0 : undefined;
-      setScalerSize((prev) =>
+      const prev = lastMeasuredRef.current;
+      if (
         prev &&
         prev.w === w &&
         prev.h === h &&
         prev.railBets === railBets &&
         prev.portraitTags === portraitTags &&
         prev.portraitTaper === portraitTaper
-          ? prev
-          : { w, h, railBets, portraitTags, portraitTaper }
-      );
+      ) {
+        return;
+      }
+      const next: Size = { w, h, railBets, portraitTags, portraitTaper };
+      lastMeasuredRef.current = next;
+      setMeasuredScalerSize(next);
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(read);
+    const scheduleRead = () => {
+      if (rafId !== null) return;
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          read();
+        });
+      } else {
+        read();
+      }
+    };
+    const ro = new ResizeObserver(scheduleRead);
     ro.observe(host);
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId);
+      }
+    };
     // Re-armed when the puck appears, since there is no element to measure from
     // while it is hidden.
-  }, [isVisible]);
+  }, [isVisible, hasProvidedScalerSize]);
+  const scalerSize = providedScalerSize ?? measuredScalerSize;
 
   const prevIndexRef = useRef<number | null>(null);
   useEffect(() => {
