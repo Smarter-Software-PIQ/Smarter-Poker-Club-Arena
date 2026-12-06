@@ -293,6 +293,27 @@ Revert tests: the #12345 unit fix reverted fails "an average person's record lea
 - Guard: `aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts` "real recorded river nodes against people: only fold to call, only with the river prior on". Bypass: 15 tests fail.
 - Gaps: none found.
 
+### opponentRecordIsOnePerPlayer (lead-15 lane SEATJOIN, 2026-12-05, ships dark; stage 1 of 2)
+
+- Symptom: owner, Dec 3 11:12-11:13 PM: a player new to the TABLE, with an established history, must be played from his full shared record on his first hand ("Horses have a shared memory, and should be picked up from the very first hand").
+- Why: every opponent read was filed by context or kept per decision worker (audit `plo-lead7-01TLQer8/l14-seatjoin/A-TRACE.md`):
+  - the durable rows are keyed game x cash/tournament x table size x speed/ante, so a new size (heads-up always), game or speed started empty;
+  - the style postflop maps and the bet reads lived in each worker for 72 hours, fed by a mirror that sheds;
+  - the one lifetime per-player store (the HUD) had no decision reader.
+    On top of that, every consumer waited on 8-40-hand steps.
+- How it got there: each read was added for one context. "A new table is not a new player" was patched with a 0.6-weight donor for short<->full only, never as one record.
+- Fix (stage 1): ONE record per player, the per-context sections of the lifetime HUD profile, written only by applyHudHand. The sections are set-determined (crash rebuilds are bit-identical) and all families load at sit, Lightning entry and boot. The read (`OpponentRecordRead`) carries his other contexts and games as a prior at people's measured agreement, with mean and sd and no count floor. Stage 2 moves the reads onto it.
+- Guard: `server/src/engine/opponentRecord/anOpponentIsReadFromHisOneRecord.law.test.ts` (no database call or await on the record's decision path; no table/seat/shard/worker/fence key; every family loads at sit; mutation-checked), `server/src/services/OpponentRecordStore.test.ts` (crash rebuild bit-identical; the other-game prior from the cache) and `server/src/engine/opponentRecord/aRecordFieldNeverMovesTheStrategyDraw.test.ts`.
+- Gaps: stage 2 (consumers) not built; tournaments have no fitted cells yet; a tournament registration is not seen by the engine, so the record loads at table assignment.
+
+### The Boot Read That Was All Or Nothing (lane SEATJOIN, 2026-12-05)
+
+- Symptom: 4 of the last 72 decision-worker boots kept no saved opponent profile (`horse_pooled_public_bootstrap_unavailable`: Dec 1 10 of 32, Dec 2 3 of 24, Dec 3 4 of 48; 0 before Nov 19). On those workers every known player was a stranger until his next accepted hand.
+- Why: `readHorsePooledPublicBootstrap` read the whole saved table (34,423 rows, ~64 MB of JSON) in ~35 serial pages under one 30 s budget. Any failure (the budget running out while eight workers boot at once, one HTTP error) returned null, and an empty catch swallowed the reason. Every row was valid and a page costs 32 ms in the database, so the time is the growing serial transfer.
+- Fix: `readHorsePooledPublicBootstrapByEvidence` reads most-evidence first (keyset on `fn_horse_exact_profiles_boot_page`). It keeps every page read, skips one malformed row instead of all of them, and counts why it stopped (`horse_pooled_public_bootstrap_unavailable_<reason>`, `_partial_<reason>`). The legacy read answers until the function is installed. No retry loop.
+- Guard: `server/src/services/HorsePooledPublicBootstrapByEvidence.test.ts` (the old read returns nothing where the new one keeps the 2,000 most-observed rows).
+- Gaps: the transfer is still the whole table when nothing fails; with the record on, a worker no longer needs it for the record's reads.
+
 ## Preflop And The VPIP Floor
 
 ### vpipFloorLimpFoldsToARaise

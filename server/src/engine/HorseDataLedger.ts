@@ -3336,6 +3336,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'opponentRecordIsOnePerPlayer',
+    "PLO-OWNER lead-15 2026-12-05 (lane SEATJOIN; owner Dec 3 11:12-11:13 PM: 'new players to the TABLE that already have an established history' and 'Horses have a shared memory, and should be picked up from the very first hand'; audit l14-seatjoin/A-TRACE.md: every opponent read was filed by game, cash/tournament, table size and speed/ante, or kept per decision worker for 72 hours, so a known player was read as a stranger at a new size, game or speed). Default off (read === true), Evidence in docs/horse-option-authority.d. One record per player: the lifetime HUD profile (one main-thread store keyed by player and family) gains per-context sections (cash|tournament x hu|short|full x table|lightning: integer lifetime counts and a canonical 64-hand ring, a function of the SET of hands so a crash rebuild from hand_history is bit-identical), maintained by applyHudHand on every path; a seated player's rows of every family load at sit, registration, Lightning entry and boot; every decision carries each opponent's read for its context built on the main thread (no database call; cold counted). The read (OpponentRecordRead): his own cell updates a prior made from his other contexts and games, each moved by people's measured offset and weighed by the measured agreement, shrunk at the measured K; mean and sd, no count floor.",
+    'V94'
+  ),
+  flag(
     'holdemTurnBluffIsPricedOnPeople',
     "PLO-OWNER lead-9 2026-11-27 (lane nlzb; daily real-hand audits, NLH cash against people: missed turn bluffs are a top Hold'em chip leak; measured on people's answers: a heads-up turn barrel is not a profitable pure bluff, people fold 34% where break-even is 36%, while a small bet after a checked flop is, 39% where break-even is 22%; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em cash, table and Lightning, one board, heads-up, turn, the flop checked through, not facing a wager (after a flop wager the option stands aside: people fold a turn bet at or below equilibrium there): the brain's check becomes a bluff at the legal priced size of highest EV only when the hand has no value size, the bluff prices above the check by more than the error of his fold, and the Horse's cards block his calling part or its line range outscores his. His fold is read size by size: his own lifetime turn record of that size, shrunk to people's measured turn fold for the Horse's line and that size (answers by people only), shrunk to equilibrium (HorseHoldemPeopleTurnFold). Off never runs it.",
     "Hold'em Strategy"
@@ -11297,6 +11302,48 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'HorseLogic.holdemRiverFacingBetOnPeople (holdemRiverFacingBetPriorIsPeopleMeasured)',
     "a fold facing the first bet of a heads-up river could not be priced on people's measured river first bets: the fold stands",
     "Hold'em Strategy"
+  ),
+  receipt(
+    'opponent_record_read',
+    'HorseMind.blendDurableRead (opponentRecordIsOnePerPlayer)',
+    "an exploit read took his counters from the decision's one-record field (his cell, his other contexts and games at people's measured agreement; per-hand receipt)",
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_cold_read',
+    'HorseMind.blendDurableRead (opponentRecordIsOnePerPlayer)',
+    'the decision carried no record read of this opponent (his rows were not loaded): read as people, never a presumption or a worker row',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_call_down_weight_seen',
+    'HorseMind (opponentRecordIsOnePerPlayer)',
+    "NLH: the maniac call-down multiplier applied at the record's continuous weight n / (n + K) in place of holdemCallDownNeedsStyleEvidence's withhold",
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_cold',
+    'OpponentHudStore.recordPacketFor (opponentRecordIsOnePerPlayer)',
+    'an opponent of a decision had no loaded rows when the record field was built (counted failure mode; warmed)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_packet_error',
+    'OpponentHudStore.recordPacketFor (opponentRecordIsOnePerPlayer)',
+    'the record field could not be built; the decision carried none',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_reason_on',
+    'OpponentHudStore.setRecordReason (opponentRecordIsOnePerPlayer)',
+    'the one-record maintenance reason turned on (switch row not off)',
+    'PLO Strategy'
+  ),
+  receipt(
+    'opponent_record_reason_off',
+    'OpponentHudStore.setRecordReason (opponentRecordIsOnePerPlayer)',
+    'the one-record maintenance reason turned off',
+    'PLO Strategy'
   ),
   receipt(
     'holdem_turn_plan_call',

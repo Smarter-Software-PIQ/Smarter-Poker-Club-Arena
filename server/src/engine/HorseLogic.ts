@@ -6912,6 +6912,12 @@ export interface HorseDecideOpts {
    * Horse called his stab, the brain's FOLD becomes a call where the same plan calls on the card that came. It never
    * folds a call, never raises, never acts facing a raise or in a re-raised pot. Off: byte-identical. */
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced?: boolean;
+  /** opponentRecordIsOnePerPlayer (PLO-OWNER lead-15 lane SEATJOIN 2026-12-05, default OFF, read === true; owner Dec 3:
+   *  "Horses have a shared memory, and should be picked up from the very first hand"): every read of an opponent comes
+   *  from ONE record per player (the lifetime HUD profile's per-context sections, one main-thread store), read for the
+   *  decision's context from his own cell, his other contexts and his other games (a prior, never a reset) with its
+   *  uncertainty in place of hand-count steps (OpponentRecordRead). */
+  opponentRecordIsOnePerPlayer?: boolean;
   /** PLO-OWNER lead-9 2026-11-27 (lane nlzb; daily real-hand audits list missed turn bluffs as a top Hold'em cash
    * leak; measured on people Oct 28 to Nov 27: a heads-up turn barrel is NOT a profitable pure bluff, people fold
    * 34% where break-even is 36%, while a small bet after a checked flop is, 43% where break-even is 22%): opt-in
@@ -19510,6 +19516,10 @@ export class HorseLogic {
         : {}),
       ...(opts.holdemCallDownNeedsStyleEvidence === true
         ? { holdemCallDownNeedsStyleEvidence: true }
+        : {}),
+      // THE ONE OPPONENT RECORD (2026-12-05, lane SEATJOIN, default off): only an explicit true adds the key.
+      ...(opts.opponentRecordIsOnePerPlayer === true && opts.mind !== false
+        ? { opponentRecordIsOnePerPlayer: true }
         : {}),
       // L-016 (2026-11-15): Lightning style evidence apart. Only an explicit true on a Lightning decision adds the
       // key, so with it off (or on a Classic or tournament decision) the options are exactly what they were.

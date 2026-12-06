@@ -29,6 +29,35 @@
  * forward); a replayed or retried hand changes nothing.
  */
 
+import {
+  applyRecordHand,
+  emptyRecordSections,
+  recordHandIncrements,
+  recordSizeOf,
+  validRecordSections,
+  applyRecordBetRows,
+  applyRecordStyle,
+  recordStyleOfHand,
+  type RecordStyleHand,
+  type OpponentRecordSections,
+  type RecordSpeed,
+} from '../opponentRecord/OpponentRecordSections.js';
+import { recordBetRowsOfHand, type RecordBetRows } from '../opponentRecord/RecordBetRead.js';
+
+/**
+ * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05). While the
+ * main thread's store has it on, every applied hand also feeds the profile's per-context sections (`orec`), inside
+ * applyHudHand itself so the live update, the load-time ring, the boot catch-up and the backfill are ONE writer. Off
+ * (the default), nothing reads the hand's speed, no `orec` is written and every profile is byte-identical.
+ */
+let recordSectionsOn = false;
+export function setOpponentRecordSections(on: boolean): void {
+  recordSectionsOn = on === true;
+}
+export function opponentRecordSectionsOn(): boolean {
+  return recordSectionsOn;
+}
+
 export const HUD_PROFILE_VERSION = 1 as const;
 export const HUD_FAMILIES = ['plo4', 'plo5', 'nlh'] as const;
 export type HudFamily = (typeof HUD_FAMILIES)[number];
@@ -160,6 +189,10 @@ export interface HudHandRecord {
   winners: string[];
   /** a tournament hand (lead ruling 18:38Z: tournaments are counted; their big blind is chips, never a stake band) */
   tournament?: true;
+  /** the hand's speed from its public memory domain; read only while the one-record sections are on */
+  speed?: RecordSpeed;
+  /** the one record's derived bet-read rows per player (RecordBetRead; counts only, no card); only while on */
+  br?: Record<string, RecordBetRows>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -299,7 +332,21 @@ export function handRecordFromRow(row: unknown): HudHandRecord | HudRowRefusal {
     showdown,
     winners: [...winners].sort(),
     ...(tournament ? { tournament: true as const } : {}),
+    ...(recordSectionsOn ? speedOf(r.public_memory_domain) : {}),
+    ...(recordSectionsOn ? betRowsOf(row) : {}),
   };
+}
+/** The one record's derived bet-read rows of the hand (RecordBetRead: its one card input is the showdown reveal). */
+function betRowsOf(row: unknown): { br?: Record<string, RecordBetRows> } {
+  const br = recordBetRowsOfHand(row);
+  return br ? { br } : {};
+}
+/** R5: one hand's style increments, computed once per hand record for all its players. */
+const styleOfHand = new WeakMap<HudHandRecord, RecordStyleHand>();
+/** The public speed of a hand (table | lightning) from its memory domain; absent when the row does not state it. */
+function speedOf(domain: unknown): { speed?: RecordSpeed } {
+  const d = obj(domain);
+  return d && (d.speed === 'table' || d.speed === 'lightning') ? { speed: d.speed } : {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -546,6 +593,8 @@ export interface OpponentHudProfile {
   /** exact lifetime counters (HUD_EXACT_COUNTERS; sparse, absent = 0). The whole map is absent on a profile built
    *  before they existed: it then reads as null, never as zeros. */
   xc?: Record<string, number>;
+  /** THE ONE OPPONENT RECORD's per-context sections (OpponentRecordSections); absent while the option is off */
+  orec?: OpponentRecordSections;
 }
 
 /**
@@ -693,6 +742,7 @@ export function validHudProfile(x: unknown): x is OpponentHudProfile {
     for (const [k, v] of Object.entries(xc))
       if (!EXACT_SET.has(k) || !Number.isSafeInteger(v) || (v as number) < 0) return false;
   }
+  if (p.orec !== undefined && !validRecordSections(p.orec)) return false;
   return true;
 }
 
@@ -1433,6 +1483,63 @@ export function applyHudHand(
   }
   for (const k of Object.keys(sums)) if (!(k in days)) delete sums[k];
   if (rec.at > profile.wm) profile.wm = rec.at;
+  // THE ONE OPPONENT RECORD: the same hand, once (the refusals above ran first), into its context section.
+  if (recordSectionsOn && rec.speed) {
+    const inc = recordHandIncrements(
+      rec.actions.map((a) => ({
+        ...(a.userId ? { userId: a.userId } : {}),
+        stage: a.stage,
+        action: a.action,
+        amount: a.amount,
+      }))
+    ).get(profile.user);
+    if (inc)
+      applyRecordHand(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        rec.at,
+        prefix,
+        inc
+      );
+  }
+  if (recordSectionsOn && rec.br) {
+    const mine = rec.br[profile.user.toLowerCase()];
+    if (mine) applyRecordBetRows((profile.orec ??= emptyRecordSections()), mine);
+  }
+  // R5: his postflop aggression and river size-shown from the same hand (public actions + showdown names only)
+  if (recordSectionsOn && rec.speed) {
+    let sty = styleOfHand.get(rec);
+    if (!sty) {
+      sty = recordStyleOfHand(
+        rec.actions.map((a) => ({
+          ...(a.userId ? { userId: a.userId } : {}),
+          stage: a.stage,
+          action: a.action,
+          amount: a.amount,
+        })),
+        rec.showdown
+      );
+      styleOfHand.set(rec, sty);
+    }
+    const u = profile.user.toLowerCase();
+    const agg = sty.agg.get(u);
+    const river = sty.river.get(u);
+    if (agg || river)
+      applyRecordStyle(
+        (profile.orec ??= emptyRecordSections()),
+        {
+          mode: rec.tournament ? 'tournament' : 'cash',
+          size: recordSizeOf(rec.seats.length),
+          speed: rec.speed,
+        },
+        agg,
+        river
+      );
+  }
   return null;
 }
 

@@ -40,6 +40,9 @@ const READERS = [
   'HorseOmahaPricedWiring.ts',
   'horseDecision/protocol.ts',
   'horseDecision/workerRuntime.ts',
+  // the one opponent record's read (its own option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN
+  // 2026-12-05; criteria: l14-seatjoin/BARS.md, law anOpponentIsReadFromHisOneRecord): it names the HUD's family type
+  'opponentRecord/OpponentRecordRead.ts',
 ].sort();
 
 afterEach(() => {
