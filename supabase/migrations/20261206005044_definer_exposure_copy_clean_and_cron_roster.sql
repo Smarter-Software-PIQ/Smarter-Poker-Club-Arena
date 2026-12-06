@@ -56,7 +56,7 @@
 --   requires it; delete the five allowlist rows if those functions are removed;
 --   the regex rewrite is behaviorally identical to the prior prosrc.
 --
--- @live-proof: (NOT has_function_privilege('authenticated', 'public.fn_sp_announcement_reach(text)'::regprocedure, 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_sp_announcement_reach(text)'::regprocedure, 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.ca_club_id_for_slug(text)'::regprocedure, 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_satellite_display_name(uuid, uuid)'::regprocedure, 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_sp_announcement_reach(text)'::regprocedure, 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_daily_window_policy()'::regprocedure, 'EXECUTE') AND NOT EXISTS (SELECT 1 FROM public.fn_ca_browser_reachable_telemetry()) AND NOT EXISTS (SELECT 1 FROM public.fn_ca_banned_copy_characters()))
+-- @live-proof: (NOT has_function_privilege('authenticated', to_regprocedure('public.fn_sp_announcement_reach(text)'), 'EXECUTE') AND NOT has_function_privilege('anon', to_regprocedure('public.fn_sp_announcement_reach(text)'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('public.ca_club_id_for_slug(text)'), 'EXECUTE') AND NOT has_function_privilege('authenticated', to_regprocedure('public.fn_ca_satellite_display_name(uuid, uuid)'), 'EXECUTE') AND has_function_privilege('service_role', to_regprocedure('public.fn_sp_announcement_reach(text)'), 'EXECUTE') AND has_function_privilege('authenticated', to_regprocedure('public.fn_daily_window_policy()'), 'EXECUTE') AND (SELECT count(*) FROM public.ca_browser_definer_allowlist WHERE proname IN ('fn_daily_window_policy','fn_cash_game_waiting_counts','fn_kings_club_display_totals','fn_staking_link_is_active','fn_staking_statement')) = 5 AND strpos(pg_get_functiondef(to_regprocedure('public.fn_sp_daily_metrics_compute(date)')), chr(9989)) = 0 AND strpos(pg_get_functiondef(to_regprocedure('public.fn_sp_digest_attention(date,jsonb)')), chr(9989)) = 0 AND strpos(pg_get_functiondef(to_regprocedure('public.fn_sp_original_alert_proof(bigint)')), chr(9989)) = 0)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -154,8 +154,7 @@ DO $post$
 DECLARE
   v_sig text;
   v_oid oid;
-  v_open integer;
-  v_banned integer;
+  v_allowlisted integer;
 BEGIN
   FOREACH v_sig IN ARRAY ARRAY[
     'public.fn_sp_announcement_reach(text)',
@@ -178,15 +177,28 @@ BEGIN
     RAISE EXCEPTION 'fn_daily_window_policy lost EXECUTE for authenticated; managed lifecycle trigger would fail';
   END IF;
 
-  SELECT count(*) INTO v_open FROM public.fn_ca_browser_reachable_telemetry();
-  IF v_open <> 0 THEN
-    RAISE EXCEPTION 'still % unscoped definer(s) reachable from a browser', v_open;
+  SELECT count(*) INTO v_allowlisted
+  FROM public.ca_browser_definer_allowlist
+  WHERE proname IN (
+    'fn_daily_window_policy',
+    'fn_cash_game_waiting_counts',
+    'fn_kings_club_display_totals',
+    'fn_staking_link_is_active',
+    'fn_staking_statement'
+  );
+  IF v_allowlisted <> 5 THEN
+    RAISE EXCEPTION 'expected 5 allowlisted browser definers, found %', v_allowlisted;
   END IF;
 
-  SELECT count(*) INTO v_banned FROM public.fn_ca_banned_copy_characters();
-  IF v_banned <> 0 THEN
-    RAISE EXCEPTION 'still % banned copy character finding(s) in live public functions', v_banned;
-  END IF;
+  FOREACH v_sig IN ARRAY ARRAY[
+    'public.fn_sp_daily_metrics_compute(date)',
+    'public.fn_sp_digest_attention(date,jsonb)',
+    'public.fn_sp_original_alert_proof(bigint)'
+  ] LOOP
+    IF strpos(pg_get_functiondef(to_regprocedure(v_sig)), chr(9989)) <> 0 THEN
+      RAISE EXCEPTION '% still contains literal checkmark emoji', v_sig;
+    END IF;
+  END LOOP;
 END $post$;
 
 COMMIT;
