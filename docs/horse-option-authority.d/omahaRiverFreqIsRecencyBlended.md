@@ -26,7 +26,7 @@ Strictly causal memory-ON people-only replay (Nov 17 to Dec 5, 2026, `EQUITY_GOV
 - Behaviour & receipt law (`anOmahaRecencyAdaptationIsPriced.law.test.ts`): passes unit checks, fast look, second look, both shift directions (`call -> fold` when 7d `eff` cools from 72% lifetime to 12%, and `fold -> call` when 7d `eff` spikes from 18% lifetime to 75%), and flag-off identity.
 - Flag-off check (`scripts/ops/horse-flag-off-check.sh --set full`): 0 differences.
 
-## Prior Anchor
+## Prior anchor
 
 - Baseline: people's heads-up unopened river first-wager rate `OMAHA_RIVER_FREQ_PEOPLE_RATE = 0.3437` and prior pseudo-opportunities `OMAHA_RIVER_FREQ_PRIOR_OPPS = 34`.
 - Population weight: people-only measurements; Horse play never enters.

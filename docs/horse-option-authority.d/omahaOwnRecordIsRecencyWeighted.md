@@ -26,7 +26,7 @@ Strictly causal memory-ON people-only replay (Nov 17 to Dec 5, 2026, `EQUITY_GOV
 - Behaviour & receipt law (`anOmahaRecencyAdaptationIsPriced.law.test.ts`): passes unit checks, fast look, second look, both shift directions (`call -> fold` and `fold -> call`), tournament exclusion, and flag-off identity.
 - Flag-off check (`scripts/ops/horse-flag-off-check.sh --set full`): 0 differences.
 
-## Prior Anchor
+## Prior anchor
 
 - Baseline: unchanged `HorseOmahaFacingBetPeoplePrior` people-only cell and equilibrium anchor.
 - Population weight: unchanged; `fastRows` stores per-opponent rows only and never writes to the population row or census.

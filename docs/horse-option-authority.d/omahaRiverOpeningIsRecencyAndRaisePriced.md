@@ -33,7 +33,7 @@ Diagnostic finding (why Evidence is NOT MET): even against a normal ~8.1% river 
 - Behaviour & receipt law (`anOmahaRecencyAdaptationIsPriced.law.test.ts`): passes unit checks, fast look, second look, expired-session guard, and flag-off identity.
 - Flag-off check (`scripts/ops/horse-flag-off-check.sh --set full`): 0 differences.
 
-## Prior Anchor
+## Prior anchor
 
 - Baseline: people-only HU river raise-facing-bet rate (`0.0889` PLO4 / `0.0689` PLO5, `k = 40`) and existing `HorseOmahaPeopleFold` / equilibrium fold anchor.
 - Population weight: people-only measurements; Horse play never enters.
