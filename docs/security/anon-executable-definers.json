@@ -148,6 +148,16 @@
       "fn": "fn_social_profile_post_count(p_author_id uuid)",
       "reason": "public-read",
       "note": "The Posts number on a public profile. Read-only; returns one integer: how many of one author's social_posts the caller may see, decided by auth.uid() exactly as the social_posts SELECT policies decide it, computed set-wise so a heavy author no longer times out at anon's 3 s budget. A signed-out visitor learns only the count the public profile already shows. Refuses if the policy changes. Deliberately granted to anon in migration 20261126232411."
+    },
+    {
+      "fn": "fn_staking_link_is_active(p_token uuid)",
+      "reason": "credential-read",
+      "note": "Public staking share-link liveness probe (smarter.poker/s/<token>). Takes a random 128-bit UUID token minted by the authenticated player and returns only a boolean: true if an unrevoked, unexpired staking_share_links row exists for that token, false otherwise. Read-only STABLE SQL; reveals no player, backer, amount, wallet or enumeration capability. Granted to anon in World Hub migration 20261128120608_fn_staking_link_is_active.sql."
+    },
+    {
+      "fn": "fn_staking_statement(p_token uuid)",
+      "reason": "credential-read",
+      "note": "Public backer staking statement reader (smarter.poker/s/<token>). Takes a random 128-bit UUID token minted by the authenticated player and returns only the scoped statement rows (entry_date, category, gross_result, player_share, backer_share, makeup) for a valid, unrevoked, unexpired staking_share_links token; returns zero rows for any unknown, revoked or expired token. Read-only STABLE SQL; exposes no user IDs, wallets, private notes or enumeration. Granted to anon in World Hub migration 20261128101849_staking_share_links.sql."
     }
   ]
 }
