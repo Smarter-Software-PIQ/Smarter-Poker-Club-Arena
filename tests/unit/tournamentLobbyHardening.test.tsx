@@ -297,7 +297,7 @@ describe('Bug 4: TournamentPage busy locks, unregister refresh, and ownsSelectio
     );
 
     const regBtn = await screen.findByRole('button', { name: /Register \(110\)/i });
-    expect(regBtn).toBeDisabled();
+    await waitFor(() => expect(regBtn).toBeDisabled());
   });
 
   it('locks Unregister against double-submit and refreshes selected tournament on success', async () => {
@@ -425,7 +425,7 @@ describe('Bug 5: XMTTPage unregister lock and errorTimerRef lifecycle', () => {
     );
 
     const unregBtn = await screen.findByRole('button', { name: 'Unregister' });
-    expect(unregBtn).toBeDisabled();
+    await waitFor(() => expect(unregBtn).toBeDisabled());
   });
 
   it('clears pending errorTimerRef before loadDetail sets actionError and clears timer on unmount', async () => {
@@ -530,7 +530,7 @@ describe('Bug 6: RegistrationApprovalsPanel busyRef, mountedRef & activeTourname
     fireEvent.click(revokeBtn);
     fireEvent.click(revokeBtn);
     expect(deleteSpy).toHaveBeenCalledTimes(1);
-    expect(revokeBtn).toBeDisabled();
+    await waitFor(() => expect(revokeBtn).toBeDisabled());
 
     approvedRows = [];
     await act(async () => {
