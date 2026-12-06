@@ -500,6 +500,11 @@ import {
   tokenCallPriceApplies,
   tokenCallRequiredEquity,
 } from './HorseTokenCallPrice.js';
+import {
+  NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE,
+  tokenCallEquityIsNodeKeyedApplies,
+  tokenCallNodeSeed,
+} from './HorseTokenCallNodeKeyedEquity.js';
 import { plo6TopSetIsCurrentNuts } from './HorsePlo6TopSetNut.js';
 import { plo6NoMultiwayBetWithWeakMadeHand } from './HorsePlo6MultiwayWeakBet.js';
 import {
@@ -1101,6 +1106,7 @@ import {
   nextCardOutlook,
   estimateRiverRangeComposition,
   saveFastRandom,
+  seedFastRandom,
   restoreFastRandom,
   setOmahaBandFallbackInBandUnit,
 } from './HorseEval.js';
@@ -5673,6 +5679,8 @@ export interface HorseDecideOpts {
    * (HorseTokenCallPrice.ts, PLO6-AUDIT-010). Default on; false only for
    * the regression's non-vacuity control. */
   tokenCallPrice?: boolean;
+  /** FIND15 (default OFF): token-price Omaha equity drawn from a node-keyed stream at 3x budget. */
+  omahaCheapCallEquityIsNodeKeyed?: boolean;
   /** PLO6 cash, the raiser faced is an observed maniac and not all in, the
    * call is under 40% of the stack: a refusal by the price arithmetic goes
    * to the range play instead of folding outright (PLO6-AUDIT-013,
@@ -10301,6 +10309,8 @@ let barrelOutlookAppliedPending = false;
 // decision in place of a random draw (OMAHA_PRICED_IN_PLACE_* bits: the line price of omahaFlopTurnBluffIsLinePriced,
 // a yielded bluff roll of the three roll options); named with the action decidePostflop returns. Reset per decide.
 let omahaPricedInPlacePending = 0;
+/** FIND15 (omahaCheapCallEquityIsNodeKeyed): the postflop decision priced a node-keyed token-price estimate. */
+let nodeKeyedTokenEquityPending = false;
 // holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the brain's own equity of this postflop
 // decision, handed from decidePostflop to the option's hook in the reference (set only while the option is on, read
 // once by the same decision: keyed by the state object and seat, cleared per decide and on read).
@@ -20697,6 +20707,7 @@ export class HorseLogic {
         // The opportunity count for the postflop upgrade counters (01, 02, 06).
         if (tele) noteFire('decide_postflop');
         classCapFloorHeldPending = false;
+        nodeKeyedTokenEquityPending = false;
         decision = this.decidePostflop(
           player,
           gs,
@@ -20710,6 +20721,12 @@ export class HorseLogic {
           rangeCapture,
           planReadCapture
         );
+        if (nodeKeyedTokenEquityPending) {
+          nodeKeyedTokenEquityPending = false;
+          // PER-HAND OPTION RECEIPT (telemetry only): the option-off estimate is a draw on the shared stream, so the
+          // receipt names the action decided on the node-keyed estimate in its place (before: none).
+          if (tele) noteDecisionRuleReceipt('omaha_token_call_equity_node_keyed', null, decision);
+        }
         if (omahaPricedInPlacePending !== 0) {
           const pricedInPlace = omahaPricedInPlacePending;
           omahaPricedInPlacePending = 0;
@@ -27791,20 +27808,59 @@ export class HorseLogic {
             samples: [],
           }
         : undefined;
-      equity = simulateEquity(
-        player.cards,
-        gs.communityCards,
-        mcOpps,
-        vi,
-        vi.iterations,
-        bands,
-        useAdaptiveMC,
-        hiLoSplit,
-        oppReads,
-        outcomes7,
-        player.knownDeadCards,
-        rangeCapture?.begin(0, gs.players, opponents, mcOpps, bands, oppReads)
-      );
+      // FIND15 (omahaCheapCallEquityIsNodeKeyed, default OFF): at a token-price Omaha node the estimate the call bar
+      // prices is drawn from a stream keyed by the node, at 3x the budget without the early exit, so the same node
+      // never calls in one stream and folds in another (HorseTokenCallNodeKeyedEquity.ts).
+      const nodeKeyedTokenEquity = tokenCallEquityIsNodeKeyedApplies({
+        enabled: opts.omahaCheapCallEquityIsNodeKeyed === true,
+        variant: String(gs.gameVariant ?? '').toLowerCase(),
+        isOmaha: vi.isOmaha,
+        isHiLo: vi.isHiLo,
+        tournament: isTournamentMode(gs),
+        multiBoard: false,
+        bombPot: gs.bombPot === true,
+        postflop: street === 'flop' || street === 'turn' || street === 'river',
+        toCall,
+        pot,
+      });
+      const streamBeforeTokenEquity = nodeKeyedTokenEquity ? saveFastRandom() : 0;
+      if (nodeKeyedTokenEquity)
+        seedFastRandom(
+          tokenCallNodeSeed({
+            variant: String(gs.gameVariant ?? ''),
+            street,
+            hole: player.cards,
+            board: gs.communityCards,
+            pot,
+            toCall,
+            opponents: mcOpps,
+            seats: (gs.players ?? []).map(
+              (p) => [p.seat, p.stack, p.bet, p.is_folded === true] as const
+            ),
+          })
+        );
+      try {
+        equity = simulateEquity(
+          player.cards,
+          gs.communityCards,
+          mcOpps,
+          vi,
+          nodeKeyedTokenEquity
+            ? vi.iterations * NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE
+            : vi.iterations,
+          bands,
+          nodeKeyedTokenEquity ? false : useAdaptiveMC,
+          hiLoSplit,
+          oppReads,
+          outcomes7,
+          player.knownDeadCards,
+          rangeCapture?.begin(0, gs.players, opponents, mcOpps, bands, oppReads)
+        );
+      } finally {
+        if (nodeKeyedTokenEquity) restoreFastRandom(streamBeforeTokenEquity);
+      }
+      if (nodeKeyedTokenEquity) nodeKeyedTokenEquityPending = true;
+      if (nodeKeyedTokenEquity && tele15) noteFire('omaha_token_call_equity_node_keyed');
       if (outcomes7) outcomeBoards7.push(outcomes7);
       boardEq36.push(equity);
     } else {

@@ -68,6 +68,8 @@ const COVERED = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-05 lead-15 FIND15 (P31)
+  'omahaCheapCallEquityIsNodeKeyed',
 ];
 
 /** Where a bare test file name is looked up. */

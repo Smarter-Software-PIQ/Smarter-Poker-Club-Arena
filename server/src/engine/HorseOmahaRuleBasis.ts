@@ -1354,6 +1354,15 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     price:
       "q priced at the call's bluff-catcher indifference share paid / (paid + winnable), below his record's q (omahaRaisedOwnBetReadsRaiserRecord)",
   },
+  omaha_token_call_equity_node_keyed: {
+    kind: 'priced',
+    range: 'no new range: the token-call bar keeps the range model it already prices against',
+    equity:
+      "the same equity model, drawn from a stream keyed by the node's public state and the Horse's own cards at 3x the variant's sample budget without the early exit (HorseTokenCallNodeKeyedEquity.ts)",
+    realization: "the token-call bar's own realization",
+    price:
+      'the call where that node-keyed estimate meets the required equity at the effective price < 0.15 (omahaCheapCallEquityIsNodeKeyed, PLO4/PLO5)',
+  },
   omaha_raised_own_bet_record_call: {
     kind: 'priced',
     range:

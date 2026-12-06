@@ -344,6 +344,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
   }),
+  // lead-15 FIND15 2026-12-05: token-price facing-bet equity on a node-keyed stream (PLO4/PLO5, every postflop street)
+  omahaCheapCallEquityIsNodeKeyed: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   omahaTurnBetPriorIsPotTypeSplit: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
