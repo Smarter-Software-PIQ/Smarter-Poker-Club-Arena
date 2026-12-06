@@ -24,6 +24,8 @@ DECLARE
   v_promo_returns_installed boolean;
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
+  v_owner_claims_installed boolean;
+  v_owner_principal_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -269,6 +271,30 @@ BEGIN
     RAISE EXCEPTION 'cashier bank-target mint migration history missing';
   END IF;
 
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations WHERE version = '20261206045003'
+  ) INTO v_owner_claims_installed;
+  IF v_owner_claims_installed AND NOT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261206045003'
+       AND name = 'owner_wallet_claims_settle_available_chips'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = 'b0a1a29368ef9fcc2854b3ce846dd81f'
+  ) THEN
+    RAISE EXCEPTION 'cashier owner claim migration history drift';
+  END IF;
+
+  SELECT EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version = '20261206070000')
+    INTO v_owner_principal_installed;
+  IF v_owner_principal_installed AND (NOT v_owner_claims_installed OR NOT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261206070000'
+       AND name = 'owner_promo_principal_returns_to_its_original_fund'
+       AND cardinality(statements)=1 AND md5(statements[1])='1da4133c1100069727b70ea1667cf3a8'
+  )) THEN
+    RAISE EXCEPTION 'owner original promo principal migration history drift';
+  END IF;
+
   v_contract := jsonb_build_array(
     jsonb_build_object(
       'signature', 'public.fn_club_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid)',
@@ -277,6 +303,7 @@ BEGIN
       'hash', '54450c4c6f5e6ca4d3b7804a669bf0cc',
       'promo_successor_version', '20261116154841',
       'promo_successor_hash', 'ed52d9c36de610678fcd443acbeb8191',
+      'owner_claim_successor_hash', '3a20185a5c5aa82c015fc9fe122bb84b',
       'owner', 'postgres'
     ),
     jsonb_build_object(
@@ -649,7 +676,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_clawback_promo_from_club(uuid,uuid,numeric,text,uuid)',
-      'hash', 'd3019113da444c545a7b4475b700ad99'
+      'hash', 'd3019113da444c545a7b4475b700ad99',
+      'owner_claim_successor_hash', '30cf33342c11d82953df1c067963f665'
     ),
     jsonb_build_object(
       'signature', 'public.fn_diamond_spin_statements(date)',
@@ -684,6 +712,9 @@ BEGIN
        OR (v_item ->> 'promo_successor_version' = '20261116154841' AND v_promo_returns_installed)
        OR (v_item ->> 'promo_successor_version' = '20261124004000' AND v_promo_all_sources_installed) THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'promo_successor_hash');
+    END IF;
+    IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
     END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN
@@ -723,6 +754,100 @@ BEGIN
       RAISE EXCEPTION 'cashier function ACL drift: %', v_item ->> 'signature';
     END IF;
   END LOOP;
+
+  IF v_owner_principal_installed THEN
+    FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
+      jsonb_build_object('signature','public.fn_owner_return_promo_principal(uuid,uuid,text,uuid,numeric,uuid,uuid,text)','hash','47bdf30a31ec18cdefb5c2d8eff5e73f',
+        'browser',true,'definer',true),
+      jsonb_build_object('signature','public.fn_owner_promo_principal_options(uuid,uuid,text,uuid)','hash','6b188d268f7c5cd1222d03ab101441f2',
+        'browser',true,'definer',true),
+      jsonb_build_object('signature','public.fn_cashier_browser_recovery_valid(uuid,uuid,text,text,jsonb)','hash','fff4f952030310f876984848ab00a858',
+        'browser',false,'definer',false),
+      jsonb_build_object('signature','smarter_private.owner_promo_return_origin(public.ca_promo_play_through_grants,uuid,uuid)','hash','1faca22e797dfe595d32fff9e10cb7de',
+        'browser',false,'definer',false),
+      jsonb_build_object('signature','smarter_private.collect_owner_promo_principal(uuid)','hash','a9ff322653f75b67d86ade9fe1ec2e40',
+        'browser',false,'definer',false),
+      jsonb_build_object('signature','smarter_private.collect_owner_wallet_claim(uuid)','hash','4696227961868458df8813898097ea42',
+        'browser',false,'definer',false),
+      jsonb_build_object('signature','smarter_private.owner_claim_receipt(smarter_private.owner_wallet_claims)','hash','7db947dcbc332cd2889a424b6dfd4f99',
+        'browser',false,'definer',false)
+    )) LOOP
+      v_oid:=to_regprocedure(v_item->>'signature');
+      IF v_oid IS NULL OR md5(pg_get_functiondef(v_oid)) IS DISTINCT FROM v_item->>'hash'
+         OR (SELECT p.prosecdef FROM pg_proc p WHERE p.oid=v_oid) IS DISTINCT FROM (v_item->>'definer')::boolean
+         OR has_function_privilege('anon',v_oid,'EXECUTE') OR has_function_privilege('service_role',v_oid,'EXECUTE')
+         OR has_function_privilege('authenticated',v_oid,'EXECUTE') IS DISTINCT FROM (v_item->>'browser')::boolean THEN
+        RAISE EXCEPTION 'owner original promo principal body or access drift: %',v_item->>'signature';
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF v_owner_claims_installed THEN
+    FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
+      jsonb_build_object('signature', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
+        'hash', '537988baae1f9e9d5151927b2a703bf9'),
+      jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
+        'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
+      jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
+        'hash', CASE WHEN v_owner_principal_installed THEN '157d700bf197cc8fbcf1bee2cd69c85d' ELSE '62cf3cb39ba31cca96923a7280253b83' END),
+      jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',
+        'hash', '442b3f33cba65cd523de02658013be87')
+    )) LOOP
+      v_oid := to_regprocedure(v_item->>'signature');
+      IF v_oid IS NULL OR md5(pg_get_functiondef(v_oid)) IS DISTINCT FROM v_item->>'hash'
+         OR has_function_privilege('anon',v_oid,'EXECUTE')
+         OR has_function_privilege('service_role',v_oid,'EXECUTE')
+         OR NOT has_function_privilege('authenticated',v_oid,'EXECUTE') THEN
+        RAISE EXCEPTION 'owner cashier function body or access drift: %',v_item->>'signature';
+      END IF;
+    END LOOP;
+  END IF;
+
+  IF EXISTS (SELECT FROM supabase_migrations.schema_migrations WHERE version='20261206050500') THEN
+    IF NOT v_owner_claims_installed OR NOT EXISTS (
+      SELECT FROM supabase_migrations.schema_migrations
+       WHERE version = '20261206050500'
+         AND name = 'member_wallet_spend_respects_open_owner_claim'
+         AND cardinality(statements)=1 AND md5(statements[1])='a33e8042b955f8e0881585b5ec015667'
+    ) THEN
+      RAISE EXCEPTION 'owner wallet reservation migration history drift';
+    END IF;
+    FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
+      jsonb_build_object('signature','public.atomic_deduct_wallet_and_log(uuid,numeric,text,text,uuid,uuid,uuid)',
+        'hash','398fe637689eb47195c92f157239c2da','definer',false,'service_execute',true),
+      jsonb_build_object('signature','smarter_private.check_owner_claim_spend(uuid,uuid,text,numeric,numeric,timestamptz)',
+        'hash','f6f6be02f0a381ba5d2bd982548183ac','definer',true,'service_execute',true),
+      jsonb_build_object('signature','smarter_private.owner_claim_is_voluntary_debit()',
+        'hash','beb94e961621c4ef52b1ed7d883a523a','definer',false,'service_execute',false),
+      jsonb_build_object('signature','smarter_private.guard_owner_claim_voluntary_agent_debit()',
+        'hash','eee0f9281094732aa1a649b739239803','definer',true,'service_execute',false),
+      jsonb_build_object('signature','smarter_private.guard_owner_claim_voluntary_member_debit()',
+        'hash','e599327c5e0fc0b133daa543c56152ae','definer',true,'service_execute',false)
+    )) LOOP
+      v_oid := to_regprocedure(v_item->>'signature');
+      IF v_oid IS NULL OR md5(pg_get_functiondef(v_oid)) IS DISTINCT FROM v_item->>'hash'
+         OR (SELECT p.prosecdef FROM pg_proc p WHERE p.oid=v_oid) IS DISTINCT FROM (v_item->>'definer')::boolean
+         OR has_function_privilege('anon',v_oid,'EXECUTE')
+         OR has_function_privilege('authenticated',v_oid,'EXECUTE')
+         OR has_function_privilege('service_role',v_oid,'EXECUTE') IS DISTINCT FROM (v_item->>'service_execute')::boolean THEN
+        RAISE EXCEPTION 'owner wallet reservation function body or access drift: %',v_item->>'signature';
+      END IF;
+    END LOOP;
+    IF EXISTS (
+      SELECT FROM (VALUES
+        ('agents', 'zzzzz_owner_claim_new_agent_spend', '45d4d98dd94c2cb0b368df674d044a3f'),
+        ('club_members', 'zzzzz_owner_claim_new_member_spend', '0878ac0e898f08059150a77fe47a7faf')
+      ) AS expected(relation, name, definition_hash)
+      WHERE NOT EXISTS (
+        SELECT FROM pg_trigger t JOIN public.ca_declared_money_triggers d
+          ON d.table_name=expected.relation AND d.trigger_name=t.tgname
+         WHERE t.tgrelid=to_regclass('public.'||expected.relation) AND t.tgname=expected.name
+           AND t.tgenabled='O' AND NOT t.tgisinternal AND md5(pg_get_triggerdef(t.oid))=expected.definition_hash
+      )
+    ) THEN
+      RAISE EXCEPTION 'owner wallet reservation trigger attachment or declaration drift';
+    END IF;
+  END IF;
 
   -- Private helpers are source-pinned separately because they must not satisfy
   -- the browser EXECUTE contract above. Only the two pure read helpers remain
