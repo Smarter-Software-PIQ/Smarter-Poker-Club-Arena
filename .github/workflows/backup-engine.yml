@@ -264,8 +264,10 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -464,7 +466,8 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
-            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" gh api "$@"; return $?; }
+            local id=(); [ "${1:-}" = --idempotent ] && { id=(--idempotent); shift; }
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" "${id[@]}" -- gh api "$@"; return $?; }
             e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
               [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
               [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
@@ -496,7 +499,7 @@ jobs:
               { echo "### Backup Engine"; echo ""; echo "- FREEZE BASELINE \`$baseline\`: unselectable (\`CONTROL_INPUTS\` diverged from \`main\`); skipped wasted certification and planned as before."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
             fi
             if [ "$baseline_state" = due ] && [[ "$baseline" =~ ^[0-9a-f]{40}$ ]]; then
-              gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$baseline" -f state=pending -f context="$STATUS_CONTEXT" \
+              gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$baseline" -f state=pending -f context="$STATUS_CONTEXT" \
                 -f description="Backup Engine claimed tonight's freeze baseline (run $RUN_ID)" \
                 -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >/dev/null \
                 || echo "::warning::could not write the freeze-baseline claim; certifying anyway"
@@ -798,6 +801,7 @@ jobs:
             scripts/release/backup-dedupe-check.py
             scripts/release/backup-step-helpers.py
             scripts/release/copy-age.py
+            scripts/release/gh-retry.sh
             scripts/release/step-down-past-held-migration.py
             scripts/verification-harness/leaderboard-native-function-batch.mjs
             scripts/ci/test_native_supabase_export.py
@@ -843,7 +847,7 @@ jobs:
           FREEZE_BASELINE: ${{ needs.plan.outputs.freeze_baseline }}
           PLAN_PRIORITY: ${{ needs.plan.outputs.priority }}
           POST_SEAL: ${{ needs.plan.outputs.post_seal }}
-          KEEP_SERVING: ${{ github.event_name == 'workflow_dispatch' && inputs.after_cycle != '' && inputs.sha == '' && '1' || '' }}
+          KEEP_SERVING: ${{ github.event_name == 'workflow_dispatch' && (inputs.after_cycle != '' || inputs.wakeup_reason != '') && inputs.sha == '' && '1' || '' }}
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/standby; chmod 600 ~/.ssh/standby
@@ -1248,7 +1252,8 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
-            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" gh api "$@"; return $?; }
+            local id=(); [ "${1:-}" = --idempotent ] && { id=(--idempotent); shift; }
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" "${id[@]}" -- gh api "$@"; return $?; }
             e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
               [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
               [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
@@ -1668,8 +1673,10 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -1694,7 +1701,7 @@ jobs:
             --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable
           case "$current" in
             missing|pending|failure|error)
-              gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context="$STATUS_CONTEXT" \
+              gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=pending -f context="$STATUS_CONTEXT" \
                 -f description='Backup Engine is building, booting and soaking this version' \
                 -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
               echo "wrote=1" >> "$GITHUB_OUTPUT"
@@ -1711,6 +1718,7 @@ jobs:
           sparse-checkout: |
             scripts/ci/read-engine-prequalification.py
             scripts/release/backup-step-helpers.py
+            scripts/release/gh-retry.sh
             scripts/release/step-down-past-held-migration.py
             scripts/release/draft-revert-bad-commit.py
             scripts/release/resolve-prestaged-image.py
@@ -1836,7 +1844,7 @@ jobs:
           PLAN_PRIORITY: ${{ needs.plan.outputs.priority }}
           POST_SEAL: ${{ needs.plan.outputs.post_seal }}
           SEALED_SHA: ${{ needs.plan.outputs.sealed_sha }}
-          KEEP_SERVING: ${{ github.event_name == 'workflow_dispatch' && inputs.after_cycle != '' && inputs.sha == '' && '1' || '' }}
+          KEEP_SERVING: ${{ github.event_name == 'workflow_dispatch' && (inputs.after_cycle != '' || inputs.wakeup_reason != '') && inputs.sha == '' && '1' || '' }}
           RUN_ID: ${{ github.run_id }}
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -2037,8 +2045,10 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2128,61 +2138,13 @@ jobs:
             fi
           fi
           if [ "$write" = 1 ]; then
-          gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context="$STATUS_CONTEXT" -f description="$desc" \
+          gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context="$STATUS_CONTEXT" -f description="$desc" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
           fi
           echo "$state: $desc"
           echo "state=$state" >> "${GITHUB_OUTPUT:-/dev/null}"
           echo "terminal_written=1" >> "${GITHUB_OUTPUT:-/dev/null}"
           [ "$state" = success ]
-      - name: Reconcile any stranded pending status if interrupted before verdict
-        id: reconcile_pending
-        if: always() && steps.certify.outputs.yielded != '1' && steps.verdict.outputs.terminal_written != '1' && (steps.pending.outputs.wrote == '1' || needs.plan.outputs.freeze_baseline == '1')
-        continue-on-error: true
-        timeout-minutes: 2
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SHA: ${{ needs.refresh.outputs.sha || needs.plan.outputs.sha }}
-        run: |
-          set -euo pipefail
-          [[ "${SHA:-}" =~ ^[0-9a-f]{40}$ ]] || exit 0
-          gh_api_retry() {
-            local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
-            local err rc attempt
-            err=$(mktemp)
-            for attempt in 1 2 3 4; do
-              rc=0
-              gh api "$@" 2>"$err" || rc=$?
-              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
-              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
-                cat "$err" >&2
-                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
-                continue
-              fi
-              cat "$err" >&2; rm -f "$err"; return "$rc"
-            done
-          }
-          current=$(gh_api_retry "repos/$GITHUB_REPOSITORY/commits/$SHA/statuses?per_page=100" \
-            --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable
-          case "$current" in
-            success)
-              echo "PRESERVED: $SHA already holds $STATUS_CONTEXT = success; reconcile_pending wrote nothing."
-              ;;
-            pending)
-              gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state=error -f context="$STATUS_CONTEXT" \
-                -f description='Backup Engine interrupted before verdict (retryable)' \
-                -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
-              echo "RECONCILED STALE PENDING: updated $SHA from pending to error (retryable)."
-              echo "reconciled=1" >> "${GITHUB_OUTPUT:-/dev/null}"
-              ;;
-            failure|error)
-              echo "ALREADY TERMINAL: $SHA already holds $STATUS_CONTEXT = $current; reconcile_pending wrote nothing."
-              ;;
-            *)
-              echo "::warning::Could not confirm $STATUS_CONTEXT on $SHA ($current); writing nothing rather than risk overwriting a standing success."
-              ;;
-          esac
       - name: Find newest clean unblocked ancestor after HEAD refusal (max 1 fallback)
         id: fallback_plan
         if: always() && steps.verdict.outputs.state == 'failure' && steps.certify.outputs.yielded != '1' && needs.refresh.result == 'success' && needs.refresh.outputs.stepped_down != '1' && needs.plan.outputs.freeze_baseline != '1' && needs.plan.outputs.priority != 'booking' && github.event.inputs.sha == '' && (github.event_name == 'push' || needs.plan.outputs.post_seal == '1' || (github.event_name == 'workflow_dispatch' && (inputs.after_cycle != '' || inputs.wakeup_reason != '')))
@@ -2197,8 +2159,10 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2260,8 +2224,10 @@ jobs:
         run: |
           set -uo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2282,14 +2248,34 @@ jobs:
           if [ "$current" = success ] || [ "$current" = unreadable ]; then
             echo "PRESERVED: $FALLBACK_SHA holds $STATUS_CONTEXT = $current; skipping fallback certification."
             echo "wrote_pending=0" >> "$GITHUB_OUTPUT"
+            echo "skipped=1" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$FALLBACK_SHA" -f state=pending -f context="$STATUS_CONTEXT" \
-            -f description='Backup Engine fallback certifying clean ancestor' \
-            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null || { echo "rc=1" >> "$GITHUB_OUTPUT"; exit 0; }
-          echo "wrote_pending=1" >> "$GITHUB_OUTPUT"
           install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/standby; chmod 600 ~/.ssh/standby
           printf '%s\n' "$STANDBY_HOST_KEY" > ~/.ssh/known_hosts
+          # If HEAD rehearsal failed, standby-engine marked database.json as spent (spentBy / restoreValidated=false).
+          # Reset via fast CoW restore-snapshot BEFORE writing pending or certifying $FALLBACK_SHA; if reset fails
+          # or copy state is unreadable, skip cleanly without poisoning $FALLBACK_SHA with failure.
+          db_state=$(ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 "root@$STANDBY_HOST" \
+            "python3 -c 'import json; d=json.load(open(\"/var/lib/club-arena-standby/database.json\")); print(\"spent\" if (\"spentBy\" in d or d.get(\"restoreValidated\") is not True or d.get(\"restoreErrors\") != 0) else \"valid\")'" 2>/dev/null) || db_state=unreadable
+          if [ "$db_state" = spent ]; then
+            echo "Fallback pre-check: Backup DB copy is spent after HEAD rehearsal; resetting via standby-engine restore-snapshot."
+            if ! ssh -i ~/.ssh/standby -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 "root@$STANDBY_HOST" "standby-engine restore-snapshot" >/dev/null 2>&1; then
+              echo "::warning::Could not reset spent Backup DB copy via restore-snapshot; skipping fallback certification cleanly without writing failure on $FALLBACK_SHA."
+              echo "wrote_pending=0" >> "$GITHUB_OUTPUT"
+              echo "skipped=1" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          elif [ "$db_state" != valid ]; then
+            echo "::warning::Backup DB copy state is unreadable ($db_state); skipping fallback certification cleanly without writing failure on $FALLBACK_SHA."
+            echo "wrote_pending=0" >> "$GITHUB_OUTPUT"
+            echo "skipped=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$FALLBACK_SHA" -f state=pending -f context="$STATUS_CONTEXT" \
+            -f description='Backup Engine fallback certifying clean ancestor' \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null || { echo "wrote_pending=0" >> "$GITHUB_OUTPUT"; echo "skipped=1" >> "$GITHUB_OUTPUT"; exit 0; }
+          echo "wrote_pending=1" >> "$GITHUB_OUTPUT"
           fb_serving=$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://engine.smarter.poker/health 2>/dev/null \
             | jq -r '.releaseSha // ""' 2>/dev/null) || fb_serving=''
           SOAK_SECONDS=900
@@ -2351,11 +2337,14 @@ jobs:
           INSTALLED: ${{ steps.fallback_certify.outputs.installed }}
           UPLOAD_OUTCOME: ${{ steps.fallback_upload.outcome }}
           WROTE_PENDING: ${{ steps.fallback_certify.outputs.wrote_pending }}
+          SKIPPED: ${{ steps.fallback_certify.outputs.skipped }}
         run: |
           set -euo pipefail
           gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2370,34 +2359,108 @@ jobs:
               cat "$err" >&2; rm -f "$err"; return "$rc"
             done
           }
+          if [ "${SKIPPED:-}" = 1 ]; then
+            echo "FALLBACK SKIPPED: fallback_certify skipped cleanly before touching $FALLBACK_SHA; writing nothing."
+            echo "terminal_written=1" >> "${GITHUB_OUTPUT:-/dev/null}"
+            exit 0
+          fi
           [[ "${FALLBACK_SHA:-}" =~ ^[0-9a-f]{40}$ ]] || exit 0
           current=$(gh_api_retry "repos/$GITHUB_REPOSITORY/commits/$FALLBACK_SHA/statuses?per_page=100" \
             --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable
           if [ "$current" = success ]; then
             echo "PRESERVED: $FALLBACK_SHA already holds $STATUS_CONTEXT = success; fallback_verdict wrote nothing."
+            echo "terminal_written=1" >> "${GITHUB_OUTPUT:-/dev/null}"
             exit 0
           fi
+          valid_cert=$(python3 -c 'import json; d=json.load(open("fallback-artifact/certificate.json")); assert isinstance(d, dict) and d.get("schema") == "club-arena-standby-certificate/v1"; print("1")' 2>/dev/null || echo 0)
           if [ "$RC" = 0 ] && [ "$UPLOAD_OUTCOME" = success ] && [[ "$INSTALLED" =~ ^[0-9a-f]{64}$ ]]; then
             state=success
             desc="Certified on the Backup Engine; installed migrations $INSTALLED"
-          elif [ -n "$RC" ]; then
+          elif [ -n "$RC" ] && [ "$valid_cert" = 1 ]; then
             state=failure
             reasons=$(python3 -c 'import json; r=",".join(json.load(open("fallback-artifact/certificate.json")).get("reasons",[])); print(r if r else "see run")' 2>/dev/null || echo 'see run')
             [ -n "$reasons" ] || reasons='see run'
             desc="Backup Engine refused: ${reasons:0:117}"
           else
             state=error
-            desc='Backup Engine interrupted before verdict (retryable)'
+            desc='Backup Engine fallback interrupted or missing certificate (retryable)'
           fi
           if [ "$current" != unreadable ] || [ "${WROTE_PENDING:-}" = 1 ]; then
-            gh_api_retry "repos/$GITHUB_REPOSITORY/statuses/$FALLBACK_SHA" -f state="$state" -f context="$STATUS_CONTEXT" \
+            gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$FALLBACK_SHA" -f state="$state" -f context="$STATUS_CONTEXT" \
               -f description="$desc" \
               -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
           fi
           echo "FALLBACK VERDICT ($FALLBACK_SHA): $state: $desc"
-          echo "state=$state" >> "$GITHUB_OUTPUT"
+          echo "state=$state" >> "${GITHUB_OUTPUT:-/dev/null}"
+          echo "terminal_written=1" >> "${GITHUB_OUTPUT:-/dev/null}"
           if [ "$state" = success ]; then
             { echo "### Backup Engine (Clean-Ancestor Fallback)"; echo ""; echo "- HEAD \`$PRIMARY_SHA\` was refused, so clean ancestor \`$FALLBACK_SHA\` was certified and is selectable (\`installed migrations $INSTALLED\`)."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          fi
+      - name: Reconcile any stranded pending status if interrupted before verdict
+        id: reconcile_pending
+        if: always() && steps.certify.outputs.yielded != '1' && ((steps.verdict.outputs.terminal_written != '1' && (steps.pending.outputs.wrote == '1' || needs.plan.outputs.freeze_baseline == '1')) || (steps.fallback_plan.outputs.sha != '' && steps.fallback_verdict.outputs.terminal_written != '1' && steps.fallback_certify.outputs.wrote_pending == '1'))
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.refresh.outputs.sha || needs.plan.outputs.sha }}
+          PRIMARY_TERMINAL: ${{ steps.verdict.outputs.terminal_written }}
+          PRIMARY_PENDING: ${{ steps.pending.outputs.wrote }}
+          FREEZE_BASELINE: ${{ needs.plan.outputs.freeze_baseline }}
+          FALLBACK_SHA: ${{ steps.fallback_plan.outputs.sha }}
+          FALLBACK_TERMINAL: ${{ steps.fallback_verdict.outputs.terminal_written }}
+          FALLBACK_PENDING: ${{ steps.fallback_certify.outputs.wrote_pending }}
+        run: |
+          set -euo pipefail
+          gh_api_retry() {
+            local idem=()
+            if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
+          reconcile_one() {
+            local target="$1"
+            [[ "$target" =~ ^[0-9a-f]{40}$ ]] || return 0
+            local current
+            current=$(gh_api_retry "repos/$GITHUB_REPOSITORY/commits/$target/statuses?per_page=100" \
+              --jq "[.[] | select(.context == \"$STATUS_CONTEXT\")][0].state // \"missing\"" 2>/dev/null) || current=unreadable
+            case "$current" in
+              success)
+                echo "PRESERVED: $target already holds $STATUS_CONTEXT = success; reconcile_pending wrote nothing."
+                ;;
+              pending)
+                gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/$target" -f state=error -f context="$STATUS_CONTEXT" \
+                  -f description='Backup Engine interrupted before verdict (retryable)' \
+                  -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+                echo "RECONCILED STALE PENDING: updated $target from pending to error (retryable)."
+                echo "reconciled=1" >> "${GITHUB_OUTPUT:-/dev/null}"
+                ;;
+              failure|error)
+                echo "ALREADY TERMINAL: $target already holds $STATUS_CONTEXT = $current; reconcile_pending wrote nothing."
+                ;;
+              *)
+                echo "::warning::Could not confirm $STATUS_CONTEXT on $target ($current); writing nothing rather than risk overwriting a standing success."
+                ;;
+            esac
+          }
+          if [ "${PRIMARY_TERMINAL:-}" != 1 ] && { [ "${PRIMARY_PENDING:-}" = 1 ] || [ "${FREEZE_BASELINE:-}" = 1 ] || [ -z "${PRIMARY_PENDING+x}" ]; }; then
+            reconcile_one "${SHA:-}"
+          fi
+          if [ "${FALLBACK_TERMINAL:-}" != 1 ] && [ "${FALLBACK_PENDING:-}" = 1 ]; then
+            reconcile_one "${FALLBACK_SHA:-}"
           fi
       - name: Enforce certify job verdict
         id: enforce_verdict

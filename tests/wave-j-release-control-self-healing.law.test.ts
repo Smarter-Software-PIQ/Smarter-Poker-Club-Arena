@@ -404,60 +404,56 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
         MIGRATION_FILE: 'supabase/migrations/20261205120000_example.sql',
       };
 
-      const makePrelude = (opts: {
-        activeRuns: number;
-        statusState: string;
-        candidateSha?: string;
-      }) => `
-        curl() { echo '{"running":true,"releaseSha":"${serving}"}'; }
-        git() {
-          case "$*" in
-            *fetch*) return 0 ;;
-            *rev-parse*) echo "${head}" ;;
-            *merge-base\\ --is-ancestor*) return 0 ;;
-            *log\\ -1*) echo "${opts.candidateSha ?? head}" ;;
-            *) return 0 ;;
-          esac
-        }
-        gh() {
-          case "$*" in
-            *workflows/backup-engine.yml/runs*)
-              echo "${opts.activeRuns}"
-              ;;
-            */statuses*)
-              echo "${opts.statusState}"
-              ;;
-            *) echo '{}' ;;
-          esac
-        }
-      `;
+      const runCheck = (opts: { activeRuns: number; statusState: string; candidateSha?: string }) =>
+        withTmpDir('wave-j-wake-bin-', (binDir) => {
+          const fakeGh = join(binDir, 'gh');
+          writeFileSync(
+            fakeGh,
+            `#!/usr/bin/env bash
+case "$*" in
+  *workflows/backup-engine.yml/runs*) echo "${opts.activeRuns}" ;;
+  */statuses*) echo "${opts.statusState}" ;;
+  *) echo '{}' ;;
+esac
+`
+          );
+          chmodSync(fakeGh, 0o755);
+          return runBash(
+            `
+            curl() { echo '{"running":true,"releaseSha":"${serving}"}'; }
+            git() {
+              case "$*" in
+                *fetch*) return 0 ;;
+                *rev-parse*) echo "${head}" ;;
+                *merge-base\\ --is-ancestor*) return 0 ;;
+                *log\\ -1*) echo "${opts.candidateSha ?? head}" ;;
+                *) return 0 ;;
+              esac
+            }
+            ${checkStep.run}
+            `,
+            {
+              ...commonEnv,
+              PATH: `${binDir}:${process.env.PATH ?? ''}`,
+            },
+            ROOT
+          );
+        });
 
       // Case A: uncertified commit ahead of serving + 0 active Backup runs -> wake=true.
-      const resA = runBash(
-        makePrelude({ activeRuns: 0, statusState: 'failure' }) + checkStep.run,
-        commonEnv,
-        ROOT
-      );
+      const resA = runCheck({ activeRuns: 0, statusState: 'failure' });
       expect(resA.status, resA.stderr).toBe(0);
       expect(resA.output).toContain('wake=true');
       expect(resA.output).toContain('wakeup_reason=after-migration:20261205120000');
 
       // Case B: active Backup run already targeting main -> skip.
-      const resB = runBash(
-        makePrelude({ activeRuns: 1, statusState: 'failure' }) + checkStep.run,
-        commonEnv,
-        ROOT
-      );
+      const resB = runCheck({ activeRuns: 1, statusState: 'failure' });
       expect(resB.status, resB.stderr).toBe(0);
       expect(resB.output).toContain('wake=false');
       expect(resB.stdout).toContain('already targeting main');
 
       // Case C: candidate already holds state=success -> skip.
-      const resC = runBash(
-        makePrelude({ activeRuns: 0, statusState: 'success' }) + checkStep.run,
-        commonEnv,
-        ROOT
-      );
+      const resC = runCheck({ activeRuns: 0, statusState: 'success' });
       expect(resC.status, resC.stderr).toBe(0);
       expect(resC.output).toContain('wake=false');
       expect(resC.stdout).toContain('already holds');
@@ -469,11 +465,56 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
       (s: { id?: string }) => s.id === 'reconcile_pending'
     );
 
-    it('wires reconcile_pending as if: always() gated on non-yielded, non-terminal runs', () => {
+    it('wires reconcile_pending AFTER fallback_verdict as if: always() covering both primary and fallback SHAs', () => {
       expect(reconcileStep).toBeDefined();
       expect(String(reconcileStep.if)).toContain('always()');
       expect(String(reconcileStep.if)).toContain("steps.certify.outputs.yielded != '1'");
       expect(String(reconcileStep.if)).toContain("steps.verdict.outputs.terminal_written != '1'");
+      expect(String(reconcileStep.if)).toContain(
+        "steps.fallback_verdict.outputs.terminal_written != '1'"
+      );
+      const stepIds = backup.jobs.certify.steps.map((s: { id?: string }) => s.id);
+      expect(stepIds.indexOf('reconcile_pending')).toBeGreaterThan(
+        stepIds.indexOf('fallback_verdict')
+      );
+      expect(stepIds.indexOf('reconcile_pending')).toBeLessThan(stepIds.indexOf('enforce_verdict'));
+    });
+
+    it('reconciles a stranded pending FALLBACK_SHA to error (retryable) without touching terminal primary SHA', () => {
+      const primary = 'a'.repeat(40);
+      const fallback = 'b'.repeat(40);
+      const res = runBash(
+        `
+        gh() {
+          if [[ "$*" == *"/${fallback}/statuses"* ]]; then
+            echo "pending"
+            return 0
+          fi
+          echo "POST:$*" >> "$RUNNER_TEMP/calls"
+          return 0
+        }
+        ${reconcileStep.run}
+        cat "$RUNNER_TEMP/calls"
+        `,
+        {
+          GH_TOKEN: 'tok',
+          SHA: primary,
+          PRIMARY_TERMINAL: '1',
+          PRIMARY_PENDING: '1',
+          FREEZE_BASELINE: '',
+          FALLBACK_SHA: fallback,
+          FALLBACK_TERMINAL: '',
+          FALLBACK_PENDING: '1',
+          STATUS_CONTEXT: 'backup-engine/certified',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_RUN_ID: '778',
+        }
+      );
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toContain(`statuses/${fallback}`);
+      expect(res.stdout).toContain('state=error');
+      expect(res.stdout).not.toContain(`statuses/${primary}`);
     });
 
     it('updates pending -> error (retryable) on interrupted run and NEVER overwrites success or unreadable status', () => {
@@ -554,7 +595,7 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
       (s: { id?: string }) => s.id === 'enforce_verdict'
     );
 
-    it('is bounded to max 1 fallback per run, uses separate FALLBACK_SHA env, and enforces honest workflow conclusion', () => {
+    it('is bounded to max 1 fallback per run, uses separate FALLBACK_SHA env, enforces honest conclusion, and includes wakeup_reason in KEEP_SERVING', () => {
       expect(fallbackPlanStep).toBeDefined();
       expect(String(fallbackPlanStep.if)).toContain("needs.refresh.outputs.stepped_down != '1'");
       expect(String(fallbackPlanStep.if)).toContain("steps.certify.outputs.yielded != '1'");
@@ -563,6 +604,116 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
         '${{ needs.refresh.outputs.sha || needs.plan.outputs.sha }}'
       );
       expect(enforceStep).toBeDefined();
+      const turnStep = backup.jobs.refresh.steps.find((s: { id?: string }) => s.id === 'turn');
+      const certifyStep = backup.jobs.certify.steps.find(
+        (s: { id?: string }) => s.id === 'certify'
+      );
+      expect(turnStep.env.KEEP_SERVING).toContain("inputs.wakeup_reason != ''");
+      expect(certifyStep.env.KEEP_SERVING).toContain("inputs.wakeup_reason != ''");
+    });
+
+    it('resets a spent DB copy via standby-engine restore-snapshot before fallback certify and skips cleanly if reset fails', () => {
+      const fbCertStep = backup.jobs.certify.steps.find(
+        (s: { id?: string }) => s.id === 'fallback_certify'
+      );
+      const fbVerdictStep = backup.jobs.certify.steps.find(
+        (s: { id?: string }) => s.id === 'fallback_verdict'
+      );
+      const fallback = '3'.repeat(40);
+      const primary = '1'.repeat(40);
+
+      // Case A: spent DB copy and restore-snapshot fails -> skipped=1, wrote_pending=0, ZERO status POSTs.
+      const resSkip = runBash(
+        `
+        gh() {
+          if [[ "$*" == *"/statuses?per_page=100"* ]]; then echo "missing"; return 0; fi
+          echo "UNEXPECTED_GH_WRITE:$*" >&2
+          return 99
+        }
+        ssh() {
+          if [[ "$*" == *"database.json"* ]]; then echo "spent"; return 0; fi
+          if [[ "$*" == *"restore-snapshot"* ]]; then echo "restore_attempted" >> "$RUNNER_TEMP/ssh_calls"; return 1; fi
+          echo "UNEXPECTED_SSH:$*" >&2
+          return 99
+        }
+        ${fbCertStep.run}
+        cat "$RUNNER_TEMP/ssh_calls"
+        `,
+        {
+          GH_TOKEN: 'tok',
+          SSH_KEY: 'fake-key',
+          STANDBY_HOST: '127.0.0.1',
+          STANDBY_HOST_KEY: '127.0.0.1 ssh-ed25519 AAAA',
+          FALLBACK_SHA: fallback,
+          PRIMARY_SHA: primary,
+          STATUS_CONTEXT: 'backup-engine/certified',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_RUN_ID: '779',
+        }
+      );
+      expect(resSkip.status, resSkip.stderr).toBe(0);
+      expect(resSkip.stdout).toContain('resetting via standby-engine restore-snapshot');
+      expect(resSkip.stdout).toContain('Could not reset spent Backup DB copy');
+      expect(resSkip.output).toContain('skipped=1');
+      expect(resSkip.output).toContain('wrote_pending=0');
+      expect(resSkip.stderr).not.toContain('UNEXPECTED_GH_WRITE');
+
+      // Case B: fallback_verdict writes state=error (retryable) rather than failure when no valid certificate JSON exists.
+      const resErr = runBash(
+        `
+        gh() {
+          if [[ "$*" == *"/statuses?per_page=100"* ]]; then echo "pending"; return 0; fi
+          echo "POST:$*" >> "$RUNNER_TEMP/calls"
+          return 0
+        }
+        ${fbVerdictStep.run}
+        cat "$RUNNER_TEMP/calls"
+        `,
+        {
+          GH_TOKEN: 'tok',
+          FALLBACK_SHA: fallback,
+          PRIMARY_SHA: primary,
+          RC: '1',
+          INSTALLED: '',
+          UPLOAD_OUTCOME: 'skipped',
+          WROTE_PENDING: '1',
+          SKIPPED: '',
+          STATUS_CONTEXT: 'backup-engine/certified',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_RUN_ID: '780',
+        }
+      );
+      expect(resErr.status, resErr.stderr).toBe(0);
+      expect(resErr.stdout).toContain('state=error');
+      expect(resErr.stdout).not.toContain('state=failure');
+      expect(resErr.output).toContain('state=error');
+      expect(resErr.output).toContain('terminal_written=1');
+
+      // Case C: fallback_verdict writes nothing when SKIPPED=1.
+      const resSkippedVerdict = runBash(
+        `
+        gh() { echo "UNEXPECTED_WRITE:$*" >&2; return 99; }
+        ${fbVerdictStep.run}
+        `,
+        {
+          GH_TOKEN: 'tok',
+          FALLBACK_SHA: fallback,
+          PRIMARY_SHA: primary,
+          RC: '',
+          INSTALLED: '',
+          UPLOAD_OUTCOME: 'skipped',
+          WROTE_PENDING: '0',
+          SKIPPED: '1',
+          STATUS_CONTEXT: 'backup-engine/certified',
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_SERVER_URL: 'https://github.com',
+          GITHUB_RUN_ID: '781',
+        }
+      );
+      expect(resSkippedVerdict.status, resSkippedVerdict.stderr).toBe(0);
+      expect(resSkippedVerdict.stderr).not.toContain('UNEXPECTED_WRITE');
     });
 
     it('walks down to the newest unblocked ancestor ahead of servingSha and skips already-certified commits', () => {
@@ -720,35 +871,42 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
       const { port } = server.address() as { port: number };
       const apiUrl = `http://127.0.0.1:${port}`;
       try {
-        const makeRunner = (opts: {
+        const makeRunner = async (opts: {
           cutoff: number;
           readiness: string;
           activeBackup: number;
           priorRescue: boolean;
-        }) =>
-          runBashAsync(
-            `
+        }) => {
+          const binDir = mkdtempSync(join(tmpdir(), 'wave-j-rescue-bin-'));
+          try {
+            const fakeGh = join(binDir, 'gh');
+            writeFileSync(
+              fakeGh,
+              `#!/usr/bin/env bash
+case "$*" in
+  *runs/7001/jobs*)
+    echo '{"jobs":[{"name":"Prove Whether The Server Tree Changed","status":"in_progress","conclusion":null,"steps":[{"name":"Wait once for the reserved cutoff and bind protected source","status":"in_progress","conclusion":null}]}]}'
+    ;;
+  *workflows/backup-engine.yml/runs?branch=main*)
+    echo "${opts.activeBackup}"
+    ;;
+  *workflows/backup-engine.yml/runs?event=workflow_dispatch*)
+    if [ "${opts.priorRescue ? '1' : '0'}" = "1" ]; then
+      echo '{"workflow_runs":[{"id":88,"display_title":"Backup wakeup readiness-rescue:${cycle} deadbeef"}]}'
+    else
+      echo '{"workflow_runs":[]}'
+    fi
+    ;;
+  *) echo '{}' ;;
+esac
+`
+            );
+            chmodSync(fakeGh, 0o755);
+            return await runBashAsync(
+              `
           sleep() { return 0; }
           timeout() { shift; "$@"; }
           git() { return 0; }
-          gh() {
-            case "$*" in
-              *runs/7001/jobs*)
-                echo '{"jobs":[{"name":"Prove Whether The Server Tree Changed","status":"in_progress","conclusion":null,"steps":[{"name":"Wait once for the reserved cutoff and bind protected source","status":"in_progress","conclusion":null}]}]}'
-                ;;
-              *workflows/backup-engine.yml/runs?branch=main*)
-                echo "${opts.activeBackup}"
-                ;;
-              *workflows/backup-engine.yml/runs?event=workflow_dispatch*)
-                if [ "${opts.priorRescue ? '1' : '0'}" = "1" ]; then
-                  echo '{"workflow_runs":[{"id":88,"display_title":"Backup wakeup readiness-rescue:${cycle} deadbeef"}]}'
-                else
-                  echo '{"workflow_runs":[]}'
-                fi
-                ;;
-              *) echo '{}' ;;
-            esac
-          }
           python3() {
             case "$*" in
               *three-hourly-readiness.py*)
@@ -766,20 +924,26 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
           }
           ${evalStep.run}
           `,
-            {
-              GH_TOKEN: 'tok',
-              REPO: 'o/r',
-              GITHUB_API_URL: apiUrl,
-              GITHUB_REPOSITORY: 'o/r',
-              GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/stage-engine-release.yml@refs/heads/main',
-              GITHUB_EVENT_NAME: 'push',
-              GITHUB_SHA: 'f'.repeat(40),
-              THIS_RUN_ID: '7001',
-              GITHUB_RUN_ID: '7001',
-              GITHUB_RUN_ATTEMPT: '1',
-            },
-            ROOT
-          );
+              {
+                GH_TOKEN: 'tok',
+                REPO: 'o/r',
+                GITHUB_API_URL: apiUrl,
+                GITHUB_REPOSITORY: 'o/r',
+                GITHUB_WORKFLOW_REF:
+                  'o/r/.github/workflows/stage-engine-release.yml@refs/heads/main',
+                GITHUB_EVENT_NAME: 'push',
+                GITHUB_SHA: 'f'.repeat(40),
+                THIS_RUN_ID: '7001',
+                GITHUB_RUN_ID: '7001',
+                GITHUB_RUN_ATTEMPT: '1',
+                PATH: `${binDir}:${process.env.PATH ?? ''}`,
+              },
+              ROOT
+            );
+          } finally {
+            rmSync(binDir, { recursive: true, force: true });
+          }
+        };
 
         // AT RISK + 60m left + 0 active + 0 prior rescue -> rescue=true
         const fire = await makeRunner({
@@ -860,8 +1024,14 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
       );
     });
 
-    it('writes a valid structured not-observed record accepted by correlate-cutover-spectator (exit 3) when cancelled with neither file', () => {
+    it('writes a valid atomic not-observed-interrupted record via correlate-cutover-spectator --write-interrupted-fallback (exit 3) when cancelled with neither file', () => {
       withTmpDir('wave-j-spectator-cancel-', (dir) => {
+        execFileSync('mkdir', ['-p', join(dir, 'scripts/ci')]);
+        execFileSync('cp', [
+          join(ROOT, 'scripts/ci/correlate-cutover-spectator.mjs'),
+          join(ROOT, 'scripts/ci/cutover-spectator-admission.mjs'),
+          join(dir, 'scripts/ci/'),
+        ]);
         const res = runBash(
           trapStep.run,
           {
@@ -888,10 +1058,9 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
         const parsed = JSON.parse(raw);
         expect(parsed).toMatchObject({
           runId,
-          outcome: 'not-observed-setup',
+          outcome: 'not-observed-interrupted',
           target: targetSha,
           reason: 'spectator_cancelled_observe',
-          setupStage: 'observe',
         });
         expect(res.output).toContain(`not_observed=${raw}`);
 
@@ -917,6 +1086,35 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
           },
         });
         expect(cli.status).toBe(3);
+      });
+    });
+
+    it('F12 guard: REFUSES to emit any not-observed record when observe failed AFTER globalSetup completed', () => {
+      withTmpDir('wave-j-spectator-f12-', (dir) => {
+        writeFileSync(join(dir, 'cutover-spectator-setup-complete.json'), '{"completed":true}');
+        const res = runBash(
+          trapStep.run,
+          {
+            GITHUB_RUN_ID: '46915578056',
+            GITHUB_RUN_ATTEMPT: '1',
+            CUTOVER_SPECTATOR_TARGET: targetSha,
+            PREDECESSOR_NOT_OBSERVED: '',
+            RETIRED_NOT_OBSERVED: '',
+            PREDECESSOR_OUTCOME: 'success',
+            NPM_CI_OUTCOME: 'success',
+            PLAYWRIGHT_DEPS_OUTCOME: 'success',
+            ACCOUNT_OUTCOME: 'success',
+            PREPARE_OUTCOME: 'success',
+            OBSERVE_OUTCOME: 'failure',
+            RETIRED_OUTCOME: 'success',
+            JOB_STATUS: 'failure',
+          },
+          dir
+        );
+        expect(res.status, res.stderr).toBe(0);
+        expect(existsSync(join(dir, 'cutover-spectator-not-observed.json'))).toBe(false);
+        expect(res.output).toBe('');
+        expect(res.stdout).toContain('F12 guard');
       });
     });
 
@@ -1061,13 +1259,13 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
       });
     });
 
-    it('delegates to scripts/release/gh-retry.sh when executable', () => {
+    it('delegates to scripts/release/gh-retry.sh with -- separator and --idempotent on status writes, and checks out gh-retry.sh in sparse-checkouts', () => {
       withTmpDir('wave-j-retry-helper-', (dir) => {
         execFileSync('mkdir', ['-p', join(dir, 'scripts/release')]);
         const helperPath = join(dir, 'scripts/release/gh-retry.sh');
         writeFileSync(helperPath, '#!/usr/bin/env bash\necho "HELPER_USED:$*"\n');
         chmodSync(helperPath, 0o755);
-        const res = runBash(
+        const resGet = runBash(
           `
           set -euo pipefail
           ${ghApiRetryFn}
@@ -1076,9 +1274,39 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
           {},
           dir
         );
-        expect(res.status, res.stderr).toBe(0);
-        expect(res.stdout.trim()).toBe('HELPER_USED:gh api repos/o/r/ping');
+        expect(resGet.status, resGet.stderr).toBe(0);
+        expect(resGet.stdout.trim()).toBe('HELPER_USED:-- gh api repos/o/r/ping');
+
+        const resIdem = runBash(
+          `
+          set -euo pipefail
+          ${ghApiRetryFn}
+          gh_api_retry --idempotent "repos/o/r/statuses/abc" -f state=pending
+          `,
+          {},
+          dir
+        );
+        expect(resIdem.status, resIdem.stderr).toBe(0);
+        expect(resIdem.stdout.trim()).toBe(
+          'HELPER_USED:--idempotent -- gh api repos/o/r/statuses/abc -f state=pending'
+        );
       });
+
+      // Verify sparse-checkouts include scripts/release/gh-retry.sh (or scripts/release).
+      const applyText = readFileSync(
+        join(ROOT, '.github/workflows/apply-merged-migration.yml'),
+        'utf8'
+      );
+      const backupText = readFileSync(join(ROOT, '.github/workflows/backup-engine.yml'), 'utf8');
+      const stageText = readFileSync(
+        join(ROOT, '.github/workflows/stage-engine-release.yml'),
+        'utf8'
+      );
+      expect(applyText).toContain('scripts/release/gh-retry.sh');
+      expect(backupText).toContain('scripts/release/gh-retry.sh');
+      expect(stageText).toContain('/scripts/release/gh-retry.sh');
+      // Verify commit-status writes in backup-engine.yml pass --idempotent.
+      expect(backupText).toContain('gh_api_retry --idempotent "repos/$GITHUB_REPOSITORY/statuses/');
     });
   });
 });
