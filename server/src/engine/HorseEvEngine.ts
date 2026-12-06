@@ -202,6 +202,12 @@ export interface EvSpot {
   /** PRNG for the mixed strategy */
   rand: () => number;
   /**
+   * When true, never mix near-indifference candidates with `rand()`: always pick the deterministic
+   * argmax EV (exact ties within 1e-9 broken canonically: check > call > bet > raise > fold, smaller wager first).
+   * Absent or false: byte-identical original mixed-strategy path.
+   */
+  deterministicEv?: boolean;
+  /**
    * omahaFlopBetPricesTheRaise (default off; HorseOmahaFlopBetRaiseBranch):
    * the third answer to a bet facing no bet, heads-up. For the wager `s` it
    * gives the share of his WHOLE range that raises it (taken from the top of
@@ -626,7 +632,29 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
     });
   }
 
-  candidates.sort((a, b) => b.ev - a.ev);
+  if (spot.deterministicEv === true) {
+    const tieRank = (a: EvAction): number =>
+      a.kind === 'check'
+        ? 0
+        : a.kind === 'call'
+          ? 1
+          : a.kind === 'bet'
+            ? 2
+            : a.kind === 'raise'
+              ? 3
+              : 4;
+    candidates.sort((a, b) => {
+      const diff = b.ev - a.ev;
+      if (Math.abs(diff) > 1e-9) return diff;
+      const rankDiff = tieRank(a) - tieRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      const amtA = a.kind === 'bet' || a.kind === 'raise' ? a.amount : 0;
+      const amtB = b.kind === 'bet' || b.kind === 'raise' ? b.amount : 0;
+      return amtA - amtB;
+    });
+  } else {
+    candidates.sort((a, b) => b.ev - a.ev);
+  }
   const best = candidates[0];
 
   // omahaFlopTurnBluffIsLinePriced L3: deterministic, bet only on a measured edge over the check.
@@ -651,6 +679,10 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
       }
       return { pick: pickG, best, candidates };
     }
+  }
+
+  if (spot.deterministicEv === true) {
+    return { pick: best, best, candidates };
   }
 
   // Mixed strategy at indifference: every candidate within the window is
@@ -706,6 +738,7 @@ export function riverCallVerdict(args: {
   riskPremium?: number;
   indifference?: HorseEvIndifferenceContext;
   rand: () => number;
+  deterministicEv?: boolean;
 }): { call: boolean; required: number; evCall: number } {
   const c = Math.max(0, Math.min(args.toCall, args.stack));
   const exact = Number.isFinite(args.callDeductionFraction);
@@ -728,6 +761,9 @@ export function riverCallVerdict(args: {
   // Indifference band: within 1.5 equity points of the required number the
   // solver mixes; so does this.
   const gap = args.equity - required;
+  if (args.deterministicEv === true) {
+    return { call: evCall >= 0, required, evCall };
+  }
   if (Math.abs(gap) <= 0.015) {
     const draw = args.rand();
     if (args.indifference) {

@@ -502,6 +502,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-01 PLO-OWNER lead-12 RR-FLOP: a re-raised-pot flop fold priced against people's re-raised flop wagers;
   // fold -> call only (ships dark)
   'omahaReraisedFlopFoldIsPriced',
+  // 2026-12-03 PLO-OWNER lead-14 BOMBPOT: PLO5 two-board bomb pot facing-bet decisions priced against the contenders
+  // (fold <-> call beyond the sample error; a raise only when priced, never the V36/V86 rolls) (ships dark)
+  'omahaBombPotFacingBetIsPriced',
   // 2026-12-03 PLO-OWNER lead-13 FLOP3B: a re-raised flop fold becomes a call where the class's realised call value is
   // above 0 by more than its SE; fold -> call only (ships dark)
   'omahaReraisedFlopFoldIsRealisedPrice',
