@@ -648,6 +648,12 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaBarrelPlanRollIsPriced: priced(
     'a heads-up PLO4/PLO5 cash flop or turn decision with nothing to call where a V86 persona probe, the V86 nut combo-draw pump or a V7 turn barrel-plan continuation or give-up roll would have been drawn: no roll; the V38 EV engine prices the bet against the check, its turn scare-card blocker read not depending on the drawn plan (default OFF; PLO-OWNER lead-12 2026-12-01)'
   ),
+  omahaValueRollIsPriced: priced(
+    "a heads-up PLO4/PLO5 cash decision where a value-class roll (V1 leads, T1/T2/T3 persona trap hashes, V2 slowplay, V3 no third barrel, V4 dangered check, V6 river block bet, V7 thin value, V8 value raise facing a wager) would decide: no roll; the continuing-range price (flop/turn), the river opening price on people's folds (river) or the raise price (V8) decides and picks the size"
+  ),
+  omahaThinValueBetIsPricedOnContinuingRange: priced(
+    "a heads-up PLO4/PLO5 cash flop or turn decision with nothing to call where the V7 thin-value roll and its size roll would be drawn: no roll; the check and every legal size are priced on his answer shares (his own record -> people -> equilibrium), the Horse's equity against the holdings that continue and each line's people-measured realization; a bet only on an edge over the check larger than the error of the cells it reads; never a raise (default OFF; PLO-OWNER lead-12 2026-12-01)"
+  ),
   omahaFourWayPlusRiverBluffIsPricedOnBlockers: priced(
     "a four-way or wider river check (three or more opponents) with nothing to call and no river wager becomes the best-priced bluff only where the bet, scored as lost whenever anybody continues, beats the check by more than the error of the opponents' fold rates (each his own record, then people's multiway population, then equilibrium) AND the Horse's cards raise the field's fold share AND the Horse beats under half of the hands each opponent folds (default OFF; PLO-OWNER lead-9 2026-11-27)"
   ),

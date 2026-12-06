@@ -1,6 +1,9 @@
 import { confirmedHuman } from './HorseConfirmedSeatRole.js';
 import { randomUUID } from 'node:crypto';
-import { closeHourlyCashTable } from '../services/supabase/cashHourlyTables.js';
+import {
+  closeHourlyCashTable,
+  hourlyCashCloseCannotApply,
+} from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
 /**
@@ -219,6 +222,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       !authority.verified ||
       authority.scope !== 'cash'
     )
+      return false;
+    // An empty table is never closed by this RPC (its own fast path); once the
+    // floor policy is proven enabled here, do not send the round trip. An
+    // unknown earlier outcome still retries with its original operation id.
+    if (!this.hourlyCashOperationId && hourlyCashCloseCannotApply(this.seatedPlayers.length))
       return false;
     const releaseBoundary = await this.acquireSeatBoundary();
     try {
@@ -3644,6 +3652,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.currentHandKillCancellation = null;
       // PER-HAND OPTION RECEIPTS: the count belongs to one hand.
       this.currentHandOptionReceipts = new Map();
+      // THE TRIAL: the receipts belong to one hand.
+      this.currentHandTrialReceipts = [];
       // vpipFloorLimpFoldsToARaise: a floor limp is remembered for one hand.
       if (this.currentHandVpipFloorLimps.size > 0) this.currentHandVpipFloorLimps = new Set();
       this.currentHandWinnersByBoard = [];

@@ -1777,6 +1777,82 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaValueRollIsPriced',
+    "PLO-OWNER lead-13 worker RANDVAL 2026-12-03 (plo-lead7-01TLQer8/l13-randval/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up. Where a value-class roll would decide the action (V1 value leads, T1/T2/T3 persona trap hashes, V2 slowplay, V3 no third barrel, V4 dangered check, V6 river block bet, V7 thin value, V8 value raise facing a wager): no roll; flop/turn the continuing-range price (HorseOmahaThinValueContinuingRange), river the heads-up river opening price on people's folds (omahaRiverOpeningPeopleVerdict), V8 the flop raise price with people's fold to a raise or the turn/river priced raise rule with the nut rule. The price picks the size. Unpriceable: the roll stands (receipt). Default off (read === true); scopable per game.",
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_raise',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: the raise price made the raise (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_call',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: no raise priced above the call (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_v8_fold',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 value-raise roll did not roll: the raise price found the fold best (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_unpriced_v8',
+    'HorseLogic.decidePostflop (V8 value raise facing a wager, HorseOmahaValueRollIsPriced)',
+    'the V8 raise price could not price the spot (no flop raise verdict, or the proposed raise is not legal): the roll stands (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_bet',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the best size, made where a value-class roll would have decided; it beat the check by more than its error (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_check',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the check: no size beat it by more than its error where a value-class roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_raise',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the priced raise, where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_call',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the call: no raise priced above it where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_value_roll_priced_fold',
+    'HorseLogic.decidePostflop (value-class roll sites, HorseOmahaValueRollIsPriced)',
+    'no value-class roll: the fold: the raise price found the fold best where the V8 value-raise roll would have decided (omahaValueRollIsPriced)',
+    'V94'
+  ),
+  flag(
+    'omahaThinValueBetIsPricedOnContinuingRange',
+    "PLO-OWNER lead-12 worker VALUE2 2026-12-01 (plo-lead7-01TLQer8/l12-value2/BUILD.md). PLO4/PLO5 cash in the priced scope (table and Lightning, one board, high only, no bomb pot), heads-up, the flop or the turn, nothing to call, where the V7 thin-value roll (thinFreq) and its size roll would be drawn; default off (read === true). No roll: the check and every legal size (0.33, 0.5, 0.75, the pot) are priced; his fold / call / raise share per size band is his own public record (decision HUD) shrunk toward PEOPLE's measured answers to a Horse's heads-up first wager (game x street x board high card x band) and the equilibrium anchor; the Horse's equity is taken against the holdings that continue (the strongest raise, the next call, ranked by showdown strength over runouts); each line's realization is measured on people's hands; a bet is made only on an edge over the check larger than the error of the cells it reads (HorseOmahaThinValueContinuingRange.ts). Never a raise.",
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_bet',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: the priced bet at its best size beat the check by more than the error of the cells it reads (omahaThinValueBetIsPricedOnContinuingRange)',
+    'V94'
+  ),
+  receipt(
+    'omaha_thin_value_priced_check',
+    'HorseLogic.decidePostflop (V7 thin value, HorseOmahaThinValueContinuingRange)',
+    'the V7 thin-value roll did not roll: no size beat the check by more than the error of the cells it reads, the Horse checked (omahaThinValueBetIsPricedOnContinuingRange)',
+    'V94'
+  ),
+  flag(
     'omahaFourWayPlusRiverBluffIsPricedOnBlockers',
     "PLO-OWNER lead-9 lane underbluff 2026-11-27. PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, river with three or more opponents live (four-way and wider), nothing to call and no river wager; default off (read === true). A final check becomes the best-priced bet only when the bet, scored as lost whenever anybody continues, beats the check by more than the error of the opponents' fold rates (each opponent: his own lifetime public multiway river fold record -> people's multiway population -> the multiway equilibrium) AND the Horse's cards raise the share of the field that folds AND the Horse beats under half of the hands each opponent folds. Only a check into a bet (HorseOmahaMultiwayRiverBluff.ts).",
     'V94'
@@ -2763,6 +2839,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'horseDecision workerRuntime (OPTION SHADOW, HorseOptionShadow)',
     "option_shadow_<option>_changed_seen / option_shadow_<option>_same_seen: a registered non-style option in shadow (passes nothing to the brain, so the acted decision is the release default) or in on_shadow (passes true, exactly as on; re-decided with false) was re-decided once with its value flipped from the same RNG position, never acted on, and the counterfactual action or amount differed / did not differ; option_shadow_<option>_changed_person_seen / _same_person_seen: the same, only when a person (a seat that is not a Horse) was dealt into the hand (Horse-only = all minus person); the journal field HorseDecision.optionShadowReceipt carries the counterfactual action and amount, street, variant, format and person presence; option_shadow_rotated_out_seen: another option in shadow of the same decision was not re-decided (one per decision, rotated by decision key); option_shadow_skipped_backlog_seen / _skipped_budget_seen / _skipped_scale_seen / _skipped_rate_seen: no re-decision because work was queued, the decision had spent the 15 ms budget, the governor scale moved, or the per-minute budget (HORSE_OPTION_SHADOW_PER_MINUTE) was used (PEOPLE FIRST, 2026-11-21: that budget never refuses a decision with a person dealt in, only Horse-only ones, so _skipped_rate_ fires for a person only when the budget is 0); option_shadow_skipped_<backlog|budget|scale|stage_disabled|rate>_person_seen: the person-present subset of that skip (Horse-only = all minus person); option_shadow_rate_person_over_seen: a decision with a person dealt in was re-decided after the per-minute budget was already used; option_shadow_scale_mismatch_seen / _redecide_failed_seen / _unencodable_seen: the re-decision ran at another scale, threw, or its receipt threw (nothing committed changes); occurrence counters; named *_seen; since 2026-11-27 (lead-8 acttool) a changed staged PLO re-decision also counts option_shadow_<option>_dir_<from>_to_<to>_seen and option_shadow_<option>_cell_<street>_<size>_<from>_to_<to>_seen (+ _person_seen; fmt_l_ copies on Lightning), and the stage counts option_shadow_<option>_stage_skipped_<reason>[_person]_seen, _stage_slow_seen, _stage_self_disabled_seen per option (since 2026-12-02, lead-13 lane cost: _stage_gc_profiled_seen, _stage_major_gc_seen and _stage_gc_only_slow_seen, with the shared option_shadow_stage_gc_only_slow_seen: a major collection inside the re-decision is not charged to the option); since 2026-12-01 (lead-12 lane aces2) a staged pick dropped for backlog counts its person-present subset too (option_shadow_skipped_backlog_person_seen and option_shadow_<option>_stage_skipped_backlog_person_seen; before, every backlog skip was counted Horse-only), and when the second look of a decision whose pick was staged answers differently from the fast answer the stage compares against, option_shadow_<option>_second_look_moved_<from>_to_<to>_seen (or _second_look_moved_size_seen when only the amount moved; + _person_seen) is counted after the answer is sent; option_shadow_second_look_compare_failed_seen: that count threw (nothing committed changes); since 2026-12-01 (lead-12 lane INFRA, RARE-SPOT ADMISSION) a staged pick whose option declares an eligibility check that holds for the answered decision counts option_shadow_<option>_eligible_seen, _eligible_held_seen (held across a backlog), _eligible_redecided_seen, _eligible_redecided_from_frame_seen (re-decided from its decision's frozen read frame after other jobs), _eligible_changed_seen and _eligible_skipped_<budget|scale|stage_disabled|eligible_ceiling|held_overflow|held_expired|held_reads_unavailable|stopped>_seen (each + _person_seen), option_shadow_stage_eligible_failed_seen when the check threw, and for any pick the stage re-decided whose second look answered, option_shadow_<option>_admitted_second_look_<same|moved_<from>_to_<to>|moved_size>_seen (+ _person_seen)",
     '2026-11-18'
+  ),
+  receipt(
+    'option_trial_*',
+    'horseDecision workerRuntime + HorseOptionTrial.OptionTrialHolder (THE TRIAL, 2026-12-03, PLO-OWNER lead-14 worker TRIAL)',
+    'the randomised split trial of one option (dark until the lead arms one): option_trial_capable_seen (this worker reads trials; at most once a minute; the database entry check E9 reads it), option_trial_config_invalid_seen / _stale_seen / _unreadable_seen (the delivered trial reading was not usable: no trial), option_trial_<option>_running_seen / option_trial_none_seen (the trial in force changed), option_trial_<option>_<on|off>_<changed|same|unread>_seen (one in-trial decision by arm: the verdict of the option differed from before, did not, or could not be read), option_trial_<option>_tripped_<undeclared|stackoff|slow>_seen and option_trial_tripped_<trial id>_seen (the trial stopped in this worker; the database stops it everywhere at three workers), option_trial_verdict_failed_seen / option_trial_receipt_failed_seen (a verdict or its receipt threw; the acted decision is unchanged); occurrence counters, named *_seen',
+    '2026-12-03'
   ),
   receipt(
     'lightning_horse_fallback_*',
@@ -9624,6 +9706,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     0.99
   ),
   receipt(
+    'icm_mc_estimator_*',
+    'HorseLogic.noteIcmEstimatorCacheUse (IcmModel shared Monte Carlo clock-population cache)',
+    'MTTCOST15 2026-12-05: one count per build (icm_mc_estimator_build_seen), cache hit (_hit_seen) and eviction (_evict_seen) the tournament utility and continuation nodes caused in a live decision; the build share by hour is the live read of the tournament-utility cost',
+    'Phase7'
+  ),
+  receipt(
     'phase7_utility_override',
     'HorseTournamentUtility.evaluateTournamentUtility',
     'action-specific utility overrode the legacy heuristic or solver proposal',
@@ -11864,6 +11952,10 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+  // the V7 thin-value price names its two answers by prefix
+  omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
+  // the value-roll price names its answers by prefix (priced and unpriced, per site)
+  omahaValueRollIsPriced: { prefixes: ['omaha_value_roll_priced_', 'omaha_value_roll_unpriced_'] },
   // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
   omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
   // the line-split turn prior names its own receipts in their descriptions; declared by prefix

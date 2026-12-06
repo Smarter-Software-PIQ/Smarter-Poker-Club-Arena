@@ -1600,6 +1600,20 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaValueRollIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_value_roll_priced_", "omaha_value_roll_unpriced_"],
+      "unlessOn": []
+    },
+    "omahaThinValueBetIsPricedOnContinuingRange": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_thin_value_priced_"],
+      "unlessOn": []
+    },
     "omahaFourWayPlusRiverBluffIsPricedOnBlockers": {
       "releaseDefault": "off",
       "source": "ledger",
