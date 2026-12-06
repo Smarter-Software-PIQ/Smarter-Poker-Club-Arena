@@ -234,6 +234,15 @@ export default function HandHistoryPage() {
   const [flagsKnown, setFlagsKnown] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [replayId, setReplayId] = useState<string | null>(null);
+  // The replay is a modal dialog: Escape closes it like the X and the backdrop.
+  useEffect(() => {
+    if (!replayId) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setReplayId(null);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [replayId]);
   const [detailSelection, setDetailSelection] = useState<{
     scope: string;
     hand: HandRecord;

@@ -259,8 +259,8 @@ describe('useRewardAppearance multi-table coalescing & DailyBonusEntry onScreen 
     h4.unmount();
   });
 
-  it('DailyBonusEntry does NOT burn daily_v1 shown_today while turn.onScreen is false', async () => {
-    mocks.promptTurn = { clear: true, onScreen: false };
+  it('DailyBonusEntry stays quiet for daily_v1 members and never burns shown_today', async () => {
+    mocks.promptTurn = { clear: true, onScreen: true };
     mocks.rewardsRpc.mockImplementation(async (_u: string, _lane: string, action?: string) => ({
       program: 'daily_v1',
       lane: 'arena',
@@ -276,22 +276,12 @@ describe('useRewardAppearance multi-table coalescing & DailyBonusEntry onScreen 
       choices: [],
     }));
 
-    const view = render(<DailyBonusEntry />);
+    render(<DailyBonusEntry />);
     await act(async () => {
       for (let i = 0; i < 5; i += 1) await Promise.resolve();
     });
     expect(screen.queryByRole('dialog')).toBeNull();
-    // Status read ran, but 'shown' mutation was NOT fired because turn.onScreen === false!
     expect(mocks.rewardsRpc.mock.calls.some((c) => c[2] === 'shown')).toBe(false);
-
-    // Grant prompt-lane turn.onScreen -> modal renders AND 'shown' fires exactly once:
-    mocks.promptTurn = { clear: true, onScreen: true };
-    view.rerender(<DailyBonusEntry />);
-    await act(async () => {
-      for (let i = 0; i < 5; i += 1) await Promise.resolve();
-    });
-    expect(screen.getByRole('dialog', { name: 'daily rewards gateway' })).toBeTruthy();
-    expect(mocks.rewardsRpc.mock.calls.filter((c) => c[2] === 'shown')).toHaveLength(1);
   });
 });
 

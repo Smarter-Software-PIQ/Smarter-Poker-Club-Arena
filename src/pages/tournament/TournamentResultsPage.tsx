@@ -819,7 +819,15 @@ export default function TournamentResultsPage() {
             {biggestHits.map((h) => (
               <div
                 key={h.tournamentId}
+                role="button"
+                tabIndex={0}
                 className="arena-meter tr-hit-card"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.currentTarget.click();
+                  }
+                }}
                 onClick={() => {
                   const t = tournaments.find((x) => x.id === h.tournamentId);
                   if (t) {
@@ -965,6 +973,14 @@ export default function TournamentResultsPage() {
             {tournaments.map((t) => (
               <div
                 key={t.id}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectTournament(selectedTournament?.id === t.id ? null : t);
+                  }
+                }}
                 onClick={() => selectTournament(selectedTournament?.id === t.id ? null : t)}
                 className={
                   selectedTournament?.id === t.id
