@@ -1,5 +1,5 @@
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useToast } from '../../components/common/Toast';
