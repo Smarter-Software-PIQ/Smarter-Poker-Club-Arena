@@ -143,6 +143,7 @@ export interface TableModalsLayerProps {
     showPotOdds: boolean;
     animationSpeed: number;
     fourColorDeck: boolean;
+    colorBlindDeck?: boolean;
     confirmAllIn: boolean;
     /* Dan 2026-08-28: read back into the settings panel instead of the old
        hardcoded `true` that snapped the toggle ON every render. */
@@ -460,6 +461,7 @@ export interface TableModalsLayerProps {
       showPotOdds: boolean;
       animationSpeed: 'slow' | 'normal' | 'fast';
       fourColorDeck: boolean;
+      colorBlindDeck: boolean;
       showStackInBB: boolean;
       confirmAllIn: boolean;
       sitOutNextHand: boolean;
@@ -876,6 +878,17 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
   // The one place a seat becomes a note target; null at an anonymous table.
   const noteTarget = seatNotesHidden ? null : selectedPlayerForNotes;
 
+  // The Hand Replay sheet is a full-screen dialog; Escape closes it like every
+  // other table dialog instead of trapping a keyboard player behind it.
+  React.useEffect(() => {
+    if (!showHandReplay) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseHandReplay();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showHandReplay, onCloseHandReplay]);
+
   return (
     <>
       {/* Player Notes Modal */}
@@ -904,17 +917,27 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
         >
           <div
             className="hand-replay-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Hand Replay"
             onClick={(e) => e.stopPropagation()}
             style={{
               width: '100%',
               height: '100%',
               maxWidth: '100vw',
-              maxHeight: '100vh',
+              /* dvh, not vh: on iOS Safari 100vh is the height WITHOUT the
+                 browser chrome, so the bottom of the replay sat under it. */
+              maxHeight: '100dvh',
               overflow: 'hidden',
               position: 'relative',
             }}
           >
-            <button className="modal-close" onClick={onCloseHandReplay}>
+            <button
+              type="button"
+              className="modal-close"
+              aria-label="Close Hand Replay"
+              onClick={onCloseHandReplay}
+            >
               ✕
             </button>
             {lastHandId ? (
@@ -1407,6 +1430,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
                 ? 'fast'
                 : 'normal',
           fourColorDeck: userSettings.fourColorDeck,
+          colorBlindDeck: Boolean(userSettings.colorBlindDeck),
           showStackInBB: v8Settings.show_stack_in_bb,
           /* Was hardcoded `true`, so the toggle snapped back ON on every
              render even though the table honoured the stored value. */
