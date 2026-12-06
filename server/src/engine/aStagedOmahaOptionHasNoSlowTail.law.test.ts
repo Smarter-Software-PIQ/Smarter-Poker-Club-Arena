@@ -89,9 +89,9 @@ const HOLDEM_NODES: TailNode[] = gunzipSync(
   .filter((l) => l.trim())
   .map((l) => JSON.parse(l) as TailNode);
 
-/** The hold'em staged options (no game 4/5), with the companions the stage passes. */
+/** The hold'em staged options (including game-agnostic options staged in hold'em), with the companions the stage passes. */
 const HOLDEM_STAGED = Object.entries(OPTION_SHADOW_STAGE)
-  .filter(([, e]) => !e.games.some((g) => g === 4 || g === 5))
+  .filter(([, e]) => e.games.some((g) => g !== 4 && g !== 5))
   .map(([name, e]) => ({ name, companions: [...(e.companions ?? [])] }));
 
 /** The staged options re-decided in PLO4/PLO5 after the flop, with the companions the stage passes. */

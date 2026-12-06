@@ -324,6 +324,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),
   }),
+  // 2026-12-06 Mandate #1: game-agnostic core math-EV determinism across PLO4/PLO5 cash and NLH cash/Lightning/tournaments
+  horseCoreEvIsDeterministic: Object.freeze({
+    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
+  }),
   omahaRiverCheckedTurnBetReadsHisLineFrequency: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),

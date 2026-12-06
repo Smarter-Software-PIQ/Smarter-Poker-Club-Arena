@@ -306,6 +306,7 @@ function mixTakesLower(
   gap: number,
   uncertainty: number
 ): boolean {
+  if (opts.horseCoreEvIsDeterministic === true) return false;
   if (opts.omahaPricedMix !== true) return false;
   const p = omahaPricedMixProbability(Math.abs(gap), uncertainty);
   if (!(p > 0)) return false;

@@ -1440,6 +1440,8 @@ interface StyleParams {
   callRespect?: number;
   /** V48: the authored persona's solver adherence, 0.5..1 (1 = always). */
   gtoAdherence?: number;
+  /** horseCoreEvIsDeterministic (default OFF): zero +/-4% pot size jitter in snapFraction. */
+  deterministicEv?: boolean;
 }
 
 const STYLE_PARAMS: Record<HorseStyle, StyleParams> = {
@@ -4387,6 +4389,14 @@ export interface HorseDecideOpts {
    * (HorseOmahaThinValueContinuingRange.ts).
    */
   omahaThinValueBetIsPricedOnContinuingRange?: boolean;
+  /**
+   * CORE MATH-EV DETERMINISM (default OFF, read === true; 2026-12-06, owner Mandate #1):
+   * eliminates core EV indifference coin flips, hourly wall-clock mood drift, size/strength
+   * jitter, v87SpotUnit hash rolls, followsSolver hash deviation, and omahaValueSizeIsUnreadable /
+   * omahaSlowplayUnit FNV hash rolls across all games (PLO4/5/6, NLH cash/Lightning/tournaments).
+   * Off: 100% byte-identical.
+   */
+  horseCoreEvIsDeterministic?: boolean;
   /**
    * PLO-OWNER lead-13 worker RANDVAL 2026-12-03 (default off, read `=== true`): PLO4/PLO5 cash in the priced scope,
    * heads-up, where a value-class roll would decide the action (V1 leads, T1/T2/T3 persona trap hashes, V2 slowplay,
@@ -10048,7 +10058,11 @@ let pendingPlanFingerprintTelemetry = false;
  *  family with a little jitter; extreme fractions (geometric jams) pass
  *  through untouched. */
 const SIZE_FAMILIES = [0.33, 0.5, 0.66, 0.8, 1.0, 1.3];
-function snapFraction(frac: number, familyBias: number = 0.5): number {
+function snapFraction(
+  frac: number,
+  familyBias: number = 0.5,
+  deterministicEv: boolean = false
+): number {
   // V28 AUDIT FIX: the passthrough floor was 0.25, so the river BLOCK BET
   // (0.27-0.33) and the V10 range-advantage small c-bet (0.28-0.34) all
   // snapped up into the 0.33 family — two deliberately distinct small sizes
@@ -10062,6 +10076,7 @@ function snapFraction(frac: number, familyBias: number = 0.5): number {
   // (+/-3% of pot), zero-mean across the fleet. Two horses picking "half
   // pot" land on 0.47 and 0.53 for the rest of their lives - the kind of
   // signature real players carry and observers can even learn.
+  if (deterministicEv) return best + (familyBias - 0.5) * 0.06;
   return best + (fastRandom() - 0.5) * 0.08 + (familyBias - 0.5) * 0.06;
 }
 
@@ -18250,20 +18265,31 @@ function omahaValueSizeIsUnreadableRule(
       (gs as { allInOrFold?: boolean }).allInOrFold === true
     )
       return decision;
-    const stream = saveFastRandom();
-    const spotKey = omahaSlowplaySpotKey(player, gs);
+    let draws: { keepUnit: number; bandUnit: number };
+    if (opts.horseCoreEvIsDeterministic === true) {
+      draws = { keepUnit: 0.5, bandUnit: 0.5 };
+    } else {
+      const stream = saveFastRandom();
+      const spotKey = omahaSlowplaySpotKey(player, gs);
+      draws = {
+        keepUnit: omahaSlowplayUnit(stream, spotKey, OMAHA_VALUE_SIZE_KEEP_SALT),
+        bandUnit: omahaSlowplayUnit(stream, spotKey, OMAHA_VALUE_SIZE_BAND_SALT),
+      };
+    }
     const result = omahaValueSizeBand(
       decision,
       player,
       gs,
-      {
-        keepUnit: omahaSlowplayUnit(stream, spotKey, OMAHA_VALUE_SIZE_KEEP_SALT),
-        bandUnit: omahaSlowplayUnit(stream, spotKey, OMAHA_VALUE_SIZE_BAND_SALT),
-      },
+      draws,
       () => omahaNutClassNow(player, gs) || hasRiverNuts(player, gs, true)
     );
     if (tele && result.changed === 'band') noteFire('omaha_value_size_band_applied');
     if (tele && result.changed === 'full_pot_kept') noteFire('omaha_value_size_full_pot_kept');
+    if (tele && opts.horseCoreEvIsDeterministic === true && result.changed !== null) {
+      noteFire('horse_core_ev_deterministic_omaha_size_applied');
+      noteFire('horse_core_ev_deterministic_decided');
+      noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', decision, result.decision);
+    }
     return result.decision;
   } catch {
     return decision;
@@ -18295,8 +18321,9 @@ function omahaStrongHandSlowplayMixRule(
       }
     };
     const readOf = (seat: number): OmahaSlowplayRead => omahaSlowplayReadOf(conditional(seat));
-    const stream = saveFastRandom();
-    const spotKey = omahaSlowplaySpotKey(player, gs);
+    const detCore = opts.horseCoreEvIsDeterministic === true;
+    const stream = detCore ? 0 : saveFastRandom();
+    const spotKey = detCore ? '' : omahaSlowplaySpotKey(player, gs);
     // omahaSlowplayMixInLightning (default off): the mix's game includes the Lightning pools.
     const lightning = opts.omahaSlowplayMixInLightning === true;
     // Once per decision (BrainTelemetry ONCE_PER_DECISION_RECEIPTS): the mix's public spot held in a Lightning
@@ -18313,13 +18340,13 @@ function omahaStrongHandSlowplayMixRule(
     const result =
       decision.action === 'bet'
         ? omahaSlowplayCheckDecision(decision, player, gs, {
-            unit: omahaSlowplayUnit(stream, spotKey, OMAHA_SLOWPLAY_CHECK_SALT),
+            unit: detCore ? 0.5 : omahaSlowplayUnit(stream, spotKey, OMAHA_SLOWPLAY_CHECK_SALT),
             read: readOf,
             lightning,
           })
         : omahaSlowplayCallDecision(decision, player, gs, {
             lightning,
-            unit: omahaSlowplayUnit(stream, spotKey, OMAHA_SLOWPLAY_CALL_SALT),
+            unit: detCore ? 0.5 : omahaSlowplayUnit(stream, spotKey, OMAHA_SLOWPLAY_CALL_SALT),
             read: omahaSlowplayReadMost(
               (gs.players ?? [])
                 .filter((p) => p.seat !== player.seat && !p.is_folded && !p.is_sitting_out)
@@ -20366,7 +20393,11 @@ export class HorseLogic {
         horseId: player.user_id,
         mode: isTournamentMode(gs) ? 'tournament' : 'cash',
         bigBlind: gs.bigBlind,
+        ...(opts.horseCoreEvIsDeterministic === true ? { deterministicEv: true } : {}),
       };
+    }
+    if (opts.horseCoreEvIsDeterministic === true) {
+      params.deterministicEv = true;
     }
     const toCall = Math.max(0, gs.currentBet - player.bet);
 
@@ -20476,7 +20507,10 @@ export class HorseLogic {
     // V9: hourly mood gear-shift — a horse's bluff/aggression volume drifts
     // hour to hour the way a human's does. Zero-mean across the fleet.
     if ((opts.v9Mood ?? opts.v9) !== false) {
-      const m01 = moodOf(player.user_id, opts.decisionTimeMs);
+      const m01 =
+        opts.horseCoreEvIsDeterministic === true
+          ? 0.5
+          : moodOf(player.user_id, opts.decisionTimeMs);
       params.bluffFreq *= 0.88 + 0.24 * m01;
       params.aggression *= 0.96 + 0.08 * m01;
     }
@@ -22994,7 +23028,12 @@ export class HorseLogic {
     else strength = 0.3;
     // V70 reuses the same draw for the open strength, so the RNG stream is
     // identical with the flag on and off.
-    const strengthJitter = fastRandom() * 0.06 - 0.03;
+    let strengthJitter: number;
+    if (opts.horseCoreEvIsDeterministic === true) {
+      strengthJitter = 0;
+    } else {
+      strengthJitter = fastRandom() * 0.06 - 0.03;
+    }
     strength = clamp01(strength + strengthJitter);
 
     const history = (gs.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -23861,7 +23900,13 @@ export class HorseLogic {
           const hand48 = gs.actionHistory?.[0]?.timestamp ?? 0;
           if (
             adh48 < 1 &&
-            !followsSolver(player.user_id, hand48, `openjam:${chartDepthBB}`, adh48)
+            !followsSolver(
+              player.user_id,
+              hand48,
+              `openjam:${chartDepthBB}`,
+              adh48,
+              opts.horseCoreEvIsDeterministic === true
+            )
           ) {
             if (telemetryOn(opts)) noteFire('v48_gto_deviation');
           } else {
@@ -24253,8 +24298,21 @@ export class HorseLogic {
             if (jamRisk58 > 0 && eq38 >= jamRequired58) return { action: 'all_in', thinkTime: 0 };
             return { action: 'fold', thinkTime: 0 };
           }
-          const callIt = Math.abs(gap38) <= 0.015 ? fastRandom() < 0.5 + gap38 / 0.03 : gap38 > 0;
-          if (callIt) {
+          let callIt38: boolean;
+          if (opts.horseCoreEvIsDeterministic === true) {
+            callIt38 = gap38 >= 0;
+            if (Math.abs(gap38) <= 0.015 && telemetryOn(opts)) {
+              noteFire('horse_core_ev_deterministic_preflop_band_resolved');
+              noteFire('horse_core_ev_deterministic_decided');
+              noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', null, {
+                action: callIt38 ? 'call' : 'fold',
+              });
+            }
+          } else {
+            const callIt = Math.abs(gap38) <= 0.015 ? fastRandom() < 0.5 + gap38 / 0.03 : gap38 > 0;
+            callIt38 = callIt;
+          }
+          if (callIt38) {
             // Clearly ahead of the price with chips behind and others still
             // to act: put them in, so nobody gets a cheap look (gated on V86
             // allowIsolationJam so we never blind-jam 100bb into an uncapped raiser).
@@ -26981,6 +27039,7 @@ export class HorseLogic {
         };
     }
     const planHandKey = horsePlanHandKey(gs.actionHistory, opts.mindPlanContext);
+    const detCoreEv = opts.horseCoreEvIsDeterministic === true;
     const evIndifference = (): HorseEvIndifferenceContext | undefined =>
       params.evIndifference && {
         ...params.evIndifference,
@@ -26990,6 +27049,7 @@ export class HorseLogic {
           params.evIndifference.mode === 'tournament'
             ? (heroBubbleFactor(gs, player.stack / gs.bigBlind, player.user_id) ?? undefined)
             : undefined,
+        ...(detCoreEv ? { deterministicEv: true } : {}),
       };
     const useSizeReads = opts.v7SizeReads ?? useV7;
     // V12.3: barrel plans live in HorseMind.plans, so they must obey
@@ -29650,7 +29710,9 @@ export class HorseLogic {
     const tptk87 = isV87Nlh && v87IsTptkOrOverpair(player.cards, board, cat);
     const premiumLocked87 = isV87Nlh && isPremiumMadeHand(player.cards, board);
     const unit87 = (tag: string): number =>
-      v87SpotUnit(tag, player.user_id, player.cards, board, gs.pot, street, player.seat);
+      detCoreEv
+        ? 0.5
+        : v87SpotUnit(tag, player.user_id, player.cards, board, gs.pot, street, player.seat);
     const bb87 = gs.bigBlind > 0 ? gs.bigBlind : 1;
     const invested87 = Math.max(
       0,
@@ -30203,8 +30265,16 @@ export class HorseLogic {
                 runout: runout86,
               }
             : {}),
+          ...(detCoreEv ? { deterministicEv: true } : {}),
           rand: fastRandom,
         });
+        if (detCoreEv && remainder.deterministicMixResolved && tele15) {
+          noteFire('horse_core_ev_deterministic_mix_resolved');
+          noteFire('horse_core_ev_deterministic_decided');
+          noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', null, {
+            action: remainder.pick.kind,
+          });
+        }
         if (remainder.best.kind === 'bet') {
           if (tele15) noteFire('horse_continuation_terminal_flop_value');
           return { action: 'bet', amount: remainder.best.amount, thinkTime: 0 };
@@ -33222,7 +33292,7 @@ export class HorseLogic {
           normalizeWager: indifference38
             ? (amount) => {
                 const fraction = useSizing
-                  ? snapFraction(amount / pot, params.familyBias ?? 0.5)
+                  ? snapFraction(amount / pot, params.familyBias ?? 0.5, detCoreEv)
                   : amount / pot;
                 const legal = this.legalize(
                   { action: 'bet', amount: pot * fraction * params.sizingMultiplier, thinkTime: 0 },
@@ -33299,8 +33369,16 @@ export class HorseLogic {
           ...(v38LineContinuation !== null ? { lineContinuation: v38LineContinuation } : {}),
           ...(v38CheckContinuation !== null ? { checkContinuation: v38CheckContinuation } : {}),
           ...(v38LineGate !== null ? { lineGate: v38LineGate } : {}),
+          ...(detCoreEv ? { deterministicEv: true } : {}),
           rand: fastRandom,
         });
+        if (detCoreEv && verdict38.deterministicMixResolved && tele15) {
+          noteFire('horse_core_ev_deterministic_mix_resolved');
+          noteFire('horse_core_ev_deterministic_decided');
+          noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', null, {
+            action: verdict38.pick.kind,
+          });
+        }
         if (raiseBranch38?.kind === 'priced' && tele15) {
           noteFire('omaha_flop_bet_raise_branch_priced');
           noteFire(`omaha_flop_bet_raise_branch_${omahaFlopBetRaiseBranchChange(verdict38)}`);
@@ -37180,8 +37258,16 @@ export class HorseLogic {
           rakeMarg,
           callDeductionFraction,
           riskPremium: risk38,
+          ...(detCoreEv ? { deterministicEv: true } : {}),
           rand: fastRandom,
         });
+        if (detCoreEv && v.deterministicBandResolved && tele15) {
+          noteFire('horse_core_ev_deterministic_river_band_resolved');
+          noteFire('horse_core_ev_deterministic_decided');
+          noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', null, {
+            action: v.call ? 'call' : 'fold',
+          });
+        }
         if (tele15) noteFire(v.call ? 'v38_river_call' : 'v38_river_fold');
         if (v.call) return { action: 'call', amount: toCall, thinkTime: 0 };
         return {
@@ -37280,8 +37366,16 @@ export class HorseLogic {
               runout: v66Class ? undefined : runout86,
             }
           : {}),
+        ...(detCoreEv ? { deterministicEv: true } : {}),
         rand: fastRandom,
       });
+      if (detCoreEv && verdict38.deterministicMixResolved && tele15) {
+        noteFire('horse_core_ev_deterministic_mix_resolved');
+        noteFire('horse_core_ev_deterministic_decided');
+        noteDecisionRuleReceipt('horse_core_ev_deterministic_decided', null, {
+          action: verdict38.pick.kind,
+        });
+      }
       const callEv = verdict38.candidates.find((a) => a.kind === 'call');
       if (
         comboRaise38 &&
@@ -37491,7 +37585,9 @@ export class HorseLogic {
     params: StyleParams,
     snap: boolean = true
   ): HorseDecision {
-    const frac = snap ? snapFraction(fraction, params.familyBias ?? 0.5) : fraction;
+    const frac = snap
+      ? snapFraction(fraction, params.familyBias ?? 0.5, params.deterministicEv === true)
+      : fraction;
     // V23: a chip is actually going in — record the raise-response plan.
     if (pendingRaisePlan && gs.stage !== 'preflop') {
       HorseMind.noteRaisePlan(planHandKey, player.user_id, gs.stage, pendingRaisePlan);

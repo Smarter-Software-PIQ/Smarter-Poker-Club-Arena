@@ -33,8 +33,18 @@ import { describe, expect, it } from 'vitest';
 import { drawKey, drawsIn, scanCensusScope } from './HorseDecisionRollCensus.test-support.js';
 
 const SRC = join(__dirname, '..');
-/** Class A entries on origin/main 652cdc5f755b, 2026-12-03 (88 action + 68 size). Only ever lowered. */
+/**
+ * Class A entries on origin/main 652cdc5f755b, 2026-12-03 (88 action + 68 size) = 156,
+ * plus 53 pre-existing hidden hash/clock/jitter/persona-dial sites uncovered when the AST
+ * scanner was extended on 2026-12-06 (owner Mandate #1: v87SpotUnit/unit87, omahaSlowplayUnit,
+ * omahaShownFieldMixUnit, omahaRiverBluffCatchMixUnit, oopReraiseKeepUnit, moodOf,
+ * wantsStraddle, followsSolver, resolveIndifferenceTieBreak jitter, and engine personaHash
+ * dials). Frozen and strictly shrink-only: only ever lowered.
+ */
 const CLASS_A_BASELINE_2026_12_03 = 156;
+const CLASS_A_UNCOVERED_HIDDEN_2026_12_06 = 53;
+const CLASS_A_BASELINE_2026_12_06 =
+  CLASS_A_BASELINE_2026_12_03 + CLASS_A_UNCOVERED_HIDDEN_2026_12_06;
 /** Files whose draws are estimates by design: a new B entry may be declared here. */
 const SAMPLER_FILES = [
   /^engine\/HorseEval\.ts$/,
@@ -59,7 +69,7 @@ const NON_DECISION_FILES = [
 ];
 /** B / C entries frozen inside decision files (everything not matched above). */
 const DECISION_FILE_B_C: Record<string, { B: number; C: number }> = {
-  'engine/HorseLogic.ts': { B: 1, C: 12 },
+  'engine/HorseLogic.ts': { B: 1, C: 13 },
 };
 const CLASSES = new Set(['A-action', 'A-size', 'B', 'C']);
 
@@ -113,14 +123,14 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
     expect(stale.map(drawKey), 'remove it, and lower frozenClassA when it was class A').toEqual([]);
   });
 
-  it('class A is frozen and shrink-only: its count equals frozenClassA, which never exceeds the 2026-12-03 baseline', () => {
+  it('class A is frozen and shrink-only: its count equals frozenClassA, which never exceeds the 2026-12-06 hardened baseline', () => {
     const a = census.filter(isA).length;
     expect(
       a,
       'frozenClassA must equal the number of class-A entries (lower it when a roll is replaced)'
     ).toBe(doc.frozenClassA);
     expect(doc.frozenClassA, 'a new coin flip needs an owner order').toBeLessThanOrEqual(
-      CLASS_A_BASELINE_2026_12_03
+      CLASS_A_BASELINE_2026_12_06
     );
   });
 
@@ -153,7 +163,7 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
     }
   });
 
-  it('the scanner finds every kind of draw and handoff and ignores comments, strings and stream helpers', () => {
+  it('the scanner finds every kind of draw, hash-unit, clock mood and handoff and ignores comments, strings, stream helpers and table-talk mood', () => {
     const src = [
       'function decidePostflop() {',
       '  // if (fastRandom() < 0.9) a comment',
@@ -166,6 +176,11 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
       '  const w = Math.random();',
       '  seedFastRandom(7); saveFastRandom();',
       '  const z = horseBetSizeRandom();',
+      '  if (unit87("rivertrap") < 0.2) return check;',
+      '  const kUnit = omahaSlowplayUnit(st, spotKey, 7);',
+      '  const m = moodOf(id, nowMs);',
+      '  const h = personaHash(id) % 1000;',
+      '  if (!followsSolver(id, hand, "open", 0.8)) return fold;',
       '}',
       'export function preflop(ctx: { rand: () => number }) { return ctx.rand() < 0.75; }',
     ].join('\n');
@@ -177,7 +192,19 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
       ['decidePostflop', 'draw', 8],
       ['decidePostflop', 'draw', 9],
       ['decidePostflop', 'draw', 11],
-      ['preflop', 'draw', 13],
+      ['decidePostflop', 'draw', 12],
+      ['decidePostflop', 'draw', 13],
+      ['decidePostflop', 'draw', 14],
+      ['decidePostflop', 'draw', 15],
+      ['decidePostflop', 'draw', 16],
+      ['preflop', 'draw', 18],
     ]);
+    // Cosmetic chat services using moodOf(event) / personaHash are not decision draws.
+    expect(
+      drawsIn(
+        'services/HorseTableTalk.ts',
+        'const m = moodOf(req.event); const p = personaHash(k);'
+      )
+    ).toEqual([]);
   });
 });

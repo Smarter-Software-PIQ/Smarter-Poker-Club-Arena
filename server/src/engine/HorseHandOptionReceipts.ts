@@ -82,6 +82,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
   omaha_river_opening_recency_changed: 'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
+  horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -122,6 +124,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  'horseCoreEvIsDeterministic',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
