@@ -4168,6 +4168,18 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { v17PosIsPriced: true },
     b: {},
   },
+  // 2026-12-04 PLO-OWNER lead-14 lane PREFLOPROLL (preflopDecisionIsDeterministic, default OFF): no preflop coin
+  // flips (HorsePreflopDeterministic.ts), PLO4 / PLO5 / NLH cash, six-max mirror.
+  ...(['plo4', 'plo5', 'nlh'] as const).map((variant) => ({
+    name: `${variant}_preflop_decision_is_deterministic`,
+    variant,
+    seats: 6,
+    stackBB: 100,
+    pairs: 6000,
+    productionStyles: true,
+    a: { preflopDecisionIsDeterministic: true },
+    b: {},
+  })),
   // 2026-11-21 Hold'em Strategy lane (cashDefenceTrimColdCalls, default OFF):
   // trims V85+V87 non-BTN IP cold-call and multiway double-stacking flatting
   // bloat on NLH cash tables while preserving 3-bet widths, single-raised

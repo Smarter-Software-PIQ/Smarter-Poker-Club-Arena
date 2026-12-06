@@ -29,9 +29,9 @@
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "callIt",
-      "text": "const callIt = Math.abs(gap38) <= 0.015 ? fastRandom() < 0.5 + gap38 / 0.03 : gap38 > 0;",
+      "text": "? fastRandom() < 0.5 + gap38 / 0.03",
       "cls": "preflop",
-      "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it"
+      "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it. The off arm only: with preflopDecisionIsDeterministic on (PLO4/PLO5/NLH cash, default OFF) the V38 call band is PRICED (call iff the price is met), no coin"
     },
     {
       "file": "HorseLogic.ts",
