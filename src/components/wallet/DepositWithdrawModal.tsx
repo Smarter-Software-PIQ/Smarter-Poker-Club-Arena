@@ -574,7 +574,7 @@ export default function DepositWithdrawModal({
                 </p>
               </div>
               <button type="button" className={styles.doneBtn} onClick={handleClose}>
-                Close
+                Done
               </button>
             </>
           ) : (
