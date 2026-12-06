@@ -30648,29 +30648,27 @@ function LiveTablePage({
                 tableState.clusterId &&
                 !anchorLightningClusterId &&
                 !lightningRoom && (
-                  <TableErrorBoundary componentName="CashClusterHUD" subPanel>
-                    <div className="hud-seat-change-dock">
-                      <CashClusterHUD
-                        gameId={tableState.clusterId}
-                        refreshKey={clusterRefreshKey}
-                        seatChangeEnabled={seatChangeEnabled}
-                        onOpenLobby={() => setShowMustMoveLobby(true)}
-                        onSeatChange={() => setShowMustMoveLobby(true)}
-                        onGoToTable={(dest) => {
-                          if (dest === tableId) {
-                            autoBuyInFiredRef.current = false;
-                            setAcceptedChair((count) => count + 1);
-                            return;
-                          }
-                          if (embeddedTableId) {
-                            onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
-                            return;
-                          }
-                          navigate(`/table/${dest}?buyin=1`);
-                        }}
-                      />
-                    </div>
-                  </TableErrorBoundary>
+                  <div className="hud-seat-change-dock">
+                    <CashClusterHUD
+                      gameId={tableState.clusterId}
+                      refreshKey={clusterRefreshKey}
+                      seatChangeEnabled={seatChangeEnabled}
+                      onOpenLobby={() => setShowMustMoveLobby(true)}
+                      onSeatChange={() => setShowMustMoveLobby(true)}
+                      onGoToTable={(dest) => {
+                        if (dest === tableId) {
+                          autoBuyInFiredRef.current = false;
+                          setAcceptedChair((count) => count + 1);
+                          return;
+                        }
+                        if (embeddedTableId) {
+                          onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
+                          return;
+                        }
+                        navigate(`/table/${dest}?buyin=1`);
+                      }}
+                    />
+                  </div>
                 )}
               {/* The MiniStatsCard stats icon that used to sit under the bar is
                 REMOVED (Dan 2026-08-30): the level bar itself opens the

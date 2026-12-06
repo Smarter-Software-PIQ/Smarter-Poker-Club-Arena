@@ -116,6 +116,10 @@ describe('TableErrorBoundary sub-panel isolation', () => {
 
   it('wires scoped sub-panel boundaries in TablePage, TableModalsLayer, and table recovery fallbacks', () => {
     const tablePage = readFileSync(join(ROOT, 'src/pages/TablePage.tsx'), 'utf8');
+    const cashClusterHud = readFileSync(
+      join(ROOT, 'src/components/table/CashClusterHUD.tsx'),
+      'utf8'
+    );
     const modalsLayer = readFileSync(
       join(ROOT, 'src/components/table/TableModalsLayer.tsx'),
       'utf8'
@@ -127,7 +131,9 @@ describe('TableErrorBoundary sub-panel isolation', () => {
     );
 
     expect(tablePage).toContain('<TableErrorBoundary componentName="TableHUD" subPanel>');
-    expect(tablePage).toContain('<TableErrorBoundary componentName="CashClusterHUD" subPanel>');
+    expect(cashClusterHud).toContain(
+      '<TableErrorBoundary componentName="CashClusterHUD" subPanel>'
+    );
     expect(tablePage).toContain('<TableErrorBoundary componentName="TournamentHUD" subPanel>');
     expect(tablePage).toContain('<TableErrorBoundary componentName="TableChat" subPanel>');
     expect(tablePage).toContain('<TableErrorBoundary componentName="HandDetailModal" subPanel>');
