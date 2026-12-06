@@ -15,15 +15,45 @@ const ROOT = resolve(__dirname, '../..');
 const MIG_DIR = join(ROOT, 'supabase/migrations');
 
 describe('unbatched hot-table backfill guard before merge', () => {
-  it('covers all six hot tables', () => {
-    expect(HOT_BACKFILL_TABLES).toEqual([
+  it('covers all production hot tables verified against supabase-schema-manifest.json', () => {
+    const manifest = JSON.parse(
+      readFileSync(join(ROOT, 'scripts/ci/supabase-schema-manifest.json'), 'utf8')
+    ) as { tables: string[] };
+    const manifestTables = new Set(manifest.tables);
+
+    const productionHotTables = [
       'chip_ledger',
       'profiles',
       'table_seats',
+      'hand_history',
       'hand_histories',
-      'rakeback_payouts',
-      'rakeback_ledger',
-    ]);
+      'rakeback_period_payouts',
+      'rakeback_periods',
+      'rakeback_daily_user',
+      'rakeback_distributions',
+    ] as const;
+
+    for (const table of productionHotTables) {
+      expect(HOT_BACKFILL_TABLES, `${table} in HOT_BACKFILL_TABLES`).toContain(table);
+      expect(manifestTables.has(table), `${table} exists in supabase-schema-manifest.json`).toBe(
+        true
+      );
+    }
+
+    // Explicitly pin hand_history (singular) and rakeback_period_payouts for unbatched UPDATE and INSERT ... SELECT
+    for (const table of ['hand_history', 'rakeback_period_payouts'] as const) {
+      const upd = unbatchedHotTableBackfillFindings(
+        `BEGIN;\nUPDATE public.${table} SET updated_at = now();\nCOMMIT;\n`
+      );
+      expect(upd.findings, `unbatched UPDATE on ${table}`).toHaveLength(1);
+      expect(upd.findings[0]).toMatchObject({ kind: 'update', table: `public.${table}` });
+
+      const ins = unbatchedHotTableBackfillFindings(
+        `BEGIN;\nINSERT INTO public.audit_copy (id) SELECT id FROM public.${table};\nCOMMIT;\n`
+      );
+      expect(ins.findings, `unbatched INSERT ... SELECT from ${table}`).toHaveLength(1);
+      expect(ins.findings[0]).toMatchObject({ kind: 'insert-select', table: `public.${table}` });
+    }
   });
 
   it.each(HOT_BACKFILL_TABLES)(

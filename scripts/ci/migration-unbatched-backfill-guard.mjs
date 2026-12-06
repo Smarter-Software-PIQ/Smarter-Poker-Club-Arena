@@ -12,8 +12,9 @@
  * install-time DO blocks — never comments, string literals, CREATE VIEW, or
  * CREATE FUNCTION/PROCEDURE definitions) for unbounded full-table UPDATE or
  * INSERT ... SELECT statements touching hot tables:
- *   chip_ledger, profiles, table_seats, hand_histories,
- *   rakeback_payouts, rakeback_ledger
+ *   chip_ledger, profiles, table_seats, hand_history, hand_histories,
+ *   rakeback_period_payouts, rakeback_periods, rakeback_daily_user,
+ *   rakeback_distributions (plus legacy aliases rakeback_payouts, rakeback_ledger)
  * that lack a non-tautological WHERE predicate, LIMIT / FETCH FIRST, cursor
  * batching, OR an explicit `-- @offline-budget:` / `-- @bounded-backfill:`
  * annotation.
@@ -23,7 +24,12 @@ export const HOT_BACKFILL_TABLES = Object.freeze([
   'chip_ledger',
   'profiles',
   'table_seats',
+  'hand_history',
   'hand_histories',
+  'rakeback_period_payouts',
+  'rakeback_periods',
+  'rakeback_daily_user',
+  'rakeback_distributions',
   'rakeback_payouts',
   'rakeback_ledger',
 ]);
