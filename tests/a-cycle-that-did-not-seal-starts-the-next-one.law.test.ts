@@ -361,25 +361,28 @@ describe('the Stage job', () => {
 
 describe('the keep-serving Backup proves its intent and is never green for nothing (O27b)', () => {
   const ADMITTED = "(github.event_name == 'workflow_dispatch' && inputs.after_cycle != '')";
+  const WAKEUP_ADMITTED =
+    "(github.event_name == 'workflow_dispatch' && inputs.wakeup_reason != '')";
   const REFUSAL =
     "!((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]'))";
   const PROVE = 'Prove a job-token dispatch is the exact intent its trusted sender recorded';
 
   it.each(['refresh', 'certify'])(
-    '%s admits exactly the after_cycle dispatch and proves it first',
+    '%s admits exactly the after_cycle and wakeup_reason dispatches and proves them first',
     (name) => {
       const job = backup.jobs[name];
       expect(job.if).toContain(
-        `(${REFUSAL} || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || ${ADMITTED})`
+        `(${REFUSAL} || (github.event_name == 'repository_dispatch' && github.event.action == 'run-post-deploy-e2e') || ${ADMITTED} || ${WAKEUP_ADMITTED})`
       );
       const first = job.steps[0];
       expect(first.name).toBe(PROVE);
       expect(first.if).toContain(
         "(github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch')"
       );
-      expect(first.run).toMatch(
-        /if \[ "\$\{GITHUB_EVENT_NAME:-\}" = workflow_dispatch \]; then\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-keep-serving\n\s*else\n\s+node "\$RUNNER_TEMP\/dispatch-intent\.mjs" prove --receiver backup-after-seal\n\s*fi/
-      );
+      expect(first.run).toContain('prove --receiver backup-after-keep-serving');
+      expect(first.run).toContain('prove --receiver backup-after-migration');
+      expect(first.run).toContain('prove --receiver backup-readiness-rescue');
+      expect(first.run).toContain('prove --receiver backup-after-seal');
       // Nothing of the job runs before the proof.
       expect(JSON.stringify(first)).not.toMatch(/secrets\./);
     }
@@ -390,6 +393,7 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
     for (const key of ['intent_run_id', 'intent_run_attempt', 'intent_nonce'])
       expect(inputs[key]).toMatchObject({ required: false, type: 'string', default: '' });
     expect(inputs.sha).toMatchObject({ required: false, type: 'string', default: '' });
+    expect(inputs.wakeup_reason).toMatchObject({ required: false, type: 'string', default: '' });
     expect(Object.keys(inputs).sort()).toEqual([
       'after_cycle',
       'intent_nonce',
@@ -397,6 +401,7 @@ describe('the keep-serving Backup proves its intent and is never green for nothi
       'intent_run_id',
       'refresh',
       'sha',
+      'wakeup_reason',
     ]);
   });
 
@@ -768,6 +773,156 @@ describe('the owner note says it plainly, once per cycle', () => {
     });
     expect(newestFailedOlderPending).toContain('failed its safety test');
     expect(newestFailedOlderPending).not.toContain('still finishing its test');
+  });
+
+  it('classifies specific Wave J failure causes before generic fallbacks and keeps plain-copy bounds', () => {
+    const cases: Array<[string, object, string]> = [
+      [
+        'database_refresh_failed',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            { sha: 'a'.repeat(40), reason: 'Backup certificate is error: database_refresh_failed' },
+          ],
+        },
+        'the Backup server could not refresh its database copy before the cutoff',
+      ],
+      [
+        'hand_gap_unintended_delay_exceeded',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'b'.repeat(40),
+              reason:
+                'Backup certificate is failure: Backup Engine refused: hand_gap_unintended_delay_exceeded',
+            },
+          ],
+        },
+        'the newest build tripped the hand-gap pacing check during its Backup test',
+      ],
+      [
+        'rollback_rehearsal_failed',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'c'.repeat(40),
+              reason: 'Backup certificate is failure: rollback_rehearsal_failed',
+            },
+          ],
+        },
+        'the newest build failed its rollback rehearsal on the Backup server',
+      ],
+      [
+        'stale-pending',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: 'd'.repeat(40),
+              reason:
+                'Backup certificate is stale-pending (run 47123456789 completed without verdict)',
+            },
+          ],
+        },
+        'the Backup test runner stopped without finishing its verdict before the cutoff',
+      ],
+      [
+        'uninstalled ordinary migration',
+        {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [
+            {
+              sha: 'e'.repeat(40),
+              reason: 'uninstalled ordinary migration 20261205120000 still absent from production',
+            },
+          ],
+        },
+        'a merged database migration did not finish installing in production before the cutoff',
+      ],
+      [
+        'carries uninstalled',
+        {
+          reason: NO_EVIDENCE,
+          refusedCandidates: [
+            {
+              sha: '1'.repeat(40),
+              reason: 'DEFERRED: carries uninstalled migration(s) 20261205130000',
+            },
+          ],
+        },
+        'a merged database migration did not finish installing in production before the cutoff',
+      ],
+      [
+        'control_inputs mismatch in detail',
+        {
+          reason: NO_EVIDENCE,
+          deferredCandidates: [
+            {
+              sha: '2'.repeat(40),
+              reason: 'prequalification unavailable',
+              detail: 'control_inputs mismatch against selected control',
+            },
+          ],
+        },
+        'release controls changed after the newest build was tested',
+      ],
+    ];
+
+    for (const [label, selection, expectedPlain] of cases) {
+      const rendered = noteFor('2026-12-05T13', 'false', selection);
+      expect(rendered, label).toContain(`did not happen: ${expectedPlain}.`);
+      expect(rendered, label).not.toContain('—');
+      expect(rendered, label).not.toMatch(/[0-9a-f]{12}/);
+      expect(rendered.length, label).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('detail_summary names the 12-char blocking SHA, refusal reason, and uninstalled migration versions', () => {
+    const detailFor = (selection: object) =>
+      py('detail', '--selection', sel(selection)).out.detail ?? '';
+
+    const withMigrations = detailFor({
+      reason: NO_EVIDENCE,
+      deferredCandidates: [
+        {
+          sha: 'abcdef1234567890abcdef1234567890abcdef12',
+          reason: 'Backup copy lacks installed migration 20261205120000, 20261205121500',
+        },
+      ],
+    });
+    expect(withMigrations).toContain('blocking_sha=abcdef123456');
+    expect(withMigrations).toContain(
+      'reason=Backup copy lacks installed migration 20261205120000, 20261205121500'
+    );
+    expect(withMigrations).toContain('migrations=20261205120000,20261205121500');
+
+    const withRefusedDetail = detailFor({
+      reason: NO_EVIDENCE,
+      refusedCandidates: [
+        {
+          sha: '9988776655443322110099887766554433221100',
+          reason: 'prequalification unavailable',
+          detail: 'control_inputs mismatch',
+        },
+      ],
+    });
+    expect(withRefusedDetail).toBe(
+      'blocking_sha=998877665544; reason=prequalification unavailable (control_inputs mismatch)'
+    );
+
+    const withUninstalledArray = detailFor({
+      reason: 'carries uninstalled ordinary migration',
+      uninstalledMigrations: ['20261205140000', '20261205140000'],
+    });
+    expect(withUninstalledArray).toBe(
+      'reason=carries uninstalled ordinary migration; migrations=20261205140000'
+    );
+
+    expect(detailFor({ reason: 'current', deferredCandidates: [], refusedCandidates: [] })).toBe(
+      ''
+    );
   });
 
   it('says nothing when the cycle had nothing new to ship', () => {

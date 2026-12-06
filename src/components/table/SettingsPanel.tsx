@@ -37,6 +37,7 @@ export interface TableSettings {
   showPotOdds: boolean;
   animationSpeed: 'slow' | 'normal' | 'fast';
   fourColorDeck: boolean;
+  colorBlindDeck?: boolean;
   showStackInBB: boolean;
   showBetSizePresets: boolean;
   confirmAllIn: boolean;
@@ -77,6 +78,7 @@ export const DEFAULT_TABLE_SETTINGS: TableSettings = {
   showPotOdds: false,
   animationSpeed: 'normal',
   fourColorDeck: true,
+  colorBlindDeck: false,
   showStackInBB: false,
   showBetSizePresets: true,
   confirmAllIn: true,
@@ -116,6 +118,7 @@ const RESETTABLE_KEYS = [
   'autoPostBlinds',
   'showPotOdds',
   'fourColorDeck',
+  'colorBlindDeck',
   'showBetSizePresets',
   'showTicker',
   'animationSpeed',
@@ -207,6 +210,10 @@ export function SettingsPanel({
   // Handle toggle change
   const handleToggle = useCallback(
     (key: keyof TableSettings) => {
+      if (key === 'fourColorDeck' && settings.colorBlindDeck) {
+        onSettingsChange({ fourColorDeck: true, colorBlindDeck: false });
+        return;
+      }
       onSettingsChange({ [key]: !settings[key] });
     },
     [settings, onSettingsChange]
@@ -369,8 +376,15 @@ export function SettingsPanel({
             <SettingToggle
               label="Four-Color Deck"
               description="Hearts (Red), Diamonds (Blue), Clubs (Green), Spades (Black)"
-              checked={settings.fourColorDeck}
+              checked={settings.fourColorDeck && !settings.colorBlindDeck}
               onChange={() => handleToggle('fourColorDeck')}
+            />
+
+            <SettingToggle
+              label="Color-Blind Safe Deck"
+              description="High-Contrast Suits With Distinct Geometric Letter Badges"
+              checked={Boolean(settings.colorBlindDeck)}
+              onChange={() => handleToggle('colorBlindDeck')}
             />
 
             {/* FIX 220: Legacy showStackInBB toggle REMOVED — Bible V8 §11.1

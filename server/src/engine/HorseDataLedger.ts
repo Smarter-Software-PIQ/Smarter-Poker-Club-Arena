@@ -1437,6 +1437,21 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaOwnRecordIsRecencyWeighted',
+    "2026-12-06 horse-recency (HorseOmahaOwnRecordRecency.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside omahaFacingBetEv turn and river facing-bet pricing: blends each opponent's 72-hour HorseOmahaBetRead cell with a parallel fast-decay layer (decay 0.99 per street opportunity) weighted smoothly by sample size and standardized two-proportion divergence z^2. Thin-sample opponents (< 4 fast or < 4 older shown bets) keep 100% of their 72-hour cell; high-volume regime shifts (loose -> value-heavy or tight -> aggressive) adapt within ~1 session. Public actions and showdown reveals only; no identity input.",
+    'V94'
+  ),
+  flag(
+    'omahaRiverFreqIsRecencyBlended',
+    "2026-12-06 horse-recency (HorseOmahaRiverFrequencyPrior.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside omahaFacingBetPriorIsPeopleMeasured's heads-up river price, a river bet (never a raise) in a single-raised or limped pot: reads the bettor's 7-day recency-blended unopened river first-wager record (OPPONENT-HUD eff) in place of undecayed lifetime counts and applies two-way relaxation (omahaRiverFrequencyPriorTwoWay: both fold -> call for active bettors and call -> fold for tightened/value-heavy bettors). Public actions of the bettor and people-only measurements; no identity input.",
+    'V94'
+  ),
+  flag(
+    'omahaRiverOpeningIsRecencyAndRaisePriced',
+    "2026-12-06 horse-recency (HorseOmahaRiverOpeningBet.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside the heads-up river opening bet price (HorseOmahaRiverOpeningBet): blends the opponent's 7-day recency-blended river fold counts (OPPONENT-HUD eff) with live-session river fold counts (OPPONENT-HUD ss.st) on sample size and divergence z^2, and prices his recency-blended heads-up river raise-facing-bet rate (eff['r.rBet.hu'], shrunk toward people-only measured rates PLO4 0.0889 / PLO5 0.0689) into river bluff EV and error margin. Public actions only; no identity input.",
+    'V94'
+  ),
+  flag(
     'omahaRiverCheckedTurnBetReadsHisLineFrequency',
     "PLO-OWNER lead-11 lane LINEREC 2026-11-29 (plo-lead7-01TLQer8/l11-linerec/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside omahaFacingBetPriorIsPeopleMeasured's heads-up river price, a river bet (never a raise) in a single-raised or limped pot whose turn checked through: the bettor's own public record on that line (OPPONENT-HUD r.probe: his first river wagers after a checked turn per opportunity), shrunk to people's measured rate, where its two-standard-error lower bound is above people's, mapped to the heads-up line by odds ratio, read as value first up to every value hand he can hold (people-measured), sets the prior mean of his shown-bet record (HorseOmahaRiverLineFrequencyPrior); only a fold becomes a call. Public actions of the bettor and people-only measurements; no identity input.",
     'V94'
@@ -2839,6 +2854,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'horseDecision workerRuntime (OPTION SHADOW, HorseOptionShadow)',
     "option_shadow_<option>_changed_seen / option_shadow_<option>_same_seen: a registered non-style option in shadow (passes nothing to the brain, so the acted decision is the release default) or in on_shadow (passes true, exactly as on; re-decided with false) was re-decided once with its value flipped from the same RNG position, never acted on, and the counterfactual action or amount differed / did not differ; option_shadow_<option>_changed_person_seen / _same_person_seen: the same, only when a person (a seat that is not a Horse) was dealt into the hand (Horse-only = all minus person); the journal field HorseDecision.optionShadowReceipt carries the counterfactual action and amount, street, variant, format and person presence; option_shadow_rotated_out_seen: another option in shadow of the same decision was not re-decided (one per decision, rotated by decision key); option_shadow_skipped_backlog_seen / _skipped_budget_seen / _skipped_scale_seen / _skipped_rate_seen: no re-decision because work was queued, the decision had spent the 15 ms budget, the governor scale moved, or the per-minute budget (HORSE_OPTION_SHADOW_PER_MINUTE) was used (PEOPLE FIRST, 2026-11-21: that budget never refuses a decision with a person dealt in, only Horse-only ones, so _skipped_rate_ fires for a person only when the budget is 0); option_shadow_skipped_<backlog|budget|scale|stage_disabled|rate>_person_seen: the person-present subset of that skip (Horse-only = all minus person); option_shadow_rate_person_over_seen: a decision with a person dealt in was re-decided after the per-minute budget was already used; option_shadow_scale_mismatch_seen / _redecide_failed_seen / _unencodable_seen: the re-decision ran at another scale, threw, or its receipt threw (nothing committed changes); occurrence counters; named *_seen; since 2026-11-27 (lead-8 acttool) a changed staged PLO re-decision also counts option_shadow_<option>_dir_<from>_to_<to>_seen and option_shadow_<option>_cell_<street>_<size>_<from>_to_<to>_seen (+ _person_seen; fmt_l_ copies on Lightning), and the stage counts option_shadow_<option>_stage_skipped_<reason>[_person]_seen, _stage_slow_seen, _stage_self_disabled_seen per option (since 2026-12-02, lead-13 lane cost: _stage_gc_profiled_seen, _stage_major_gc_seen and _stage_gc_only_slow_seen, with the shared option_shadow_stage_gc_only_slow_seen: a major collection inside the re-decision is not charged to the option); since 2026-12-01 (lead-12 lane aces2) a staged pick dropped for backlog counts its person-present subset too (option_shadow_skipped_backlog_person_seen and option_shadow_<option>_stage_skipped_backlog_person_seen; before, every backlog skip was counted Horse-only), and when the second look of a decision whose pick was staged answers differently from the fast answer the stage compares against, option_shadow_<option>_second_look_moved_<from>_to_<to>_seen (or _second_look_moved_size_seen when only the amount moved; + _person_seen) is counted after the answer is sent; option_shadow_second_look_compare_failed_seen: that count threw (nothing committed changes); since 2026-12-01 (lead-12 lane INFRA, RARE-SPOT ADMISSION) a staged pick whose option declares an eligibility check that holds for the answered decision counts option_shadow_<option>_eligible_seen, _eligible_held_seen (held across a backlog), _eligible_redecided_seen, _eligible_redecided_from_frame_seen (re-decided from its decision's frozen read frame after other jobs), _eligible_changed_seen and _eligible_skipped_<budget|scale|stage_disabled|eligible_ceiling|held_overflow|held_expired|held_reads_unavailable|stopped>_seen (each + _person_seen), option_shadow_stage_eligible_failed_seen when the check threw, and for any pick the stage re-decided whose second look answered, option_shadow_<option>_admitted_second_look_<same|moved_<from>_to_<to>|moved_size>_seen (+ _person_seen)",
     '2026-11-18'
+  ),
+  receipt(
+    'option_trial_*',
+    'horseDecision workerRuntime + HorseOptionTrial.OptionTrialHolder (THE TRIAL, 2026-12-03, PLO-OWNER lead-14 worker TRIAL)',
+    'the randomised split trial of one option (dark until the lead arms one): option_trial_capable_seen (this worker reads trials; at most once a minute; the database entry check E9 reads it), option_trial_config_invalid_seen / _stale_seen / _unreadable_seen (the delivered trial reading was not usable: no trial), option_trial_<option>_running_seen / option_trial_none_seen (the trial in force changed), option_trial_<option>_<on|off>_<changed|same|unread>_seen (one in-trial decision by arm: the verdict of the option differed from before, did not, or could not be read), option_trial_<option>_tripped_<undeclared|stackoff|slow>_seen and option_trial_tripped_<trial id>_seen (the trial stopped in this worker; the database stops it everywhere at three workers), option_trial_verdict_failed_seen / option_trial_receipt_failed_seen (a verdict or its receipt threw; the acted decision is unchanged); occurrence counters, named *_seen',
+    '2026-12-03'
   ),
   receipt(
     'lightning_horse_fallback_*',
@@ -6883,6 +6904,30 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_own_record_recency_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaOwnRecordRecency)',
+    'the two-window regime-shift recency blend on the per-opponent bet record changed the facing-bet verdict (omahaOwnRecordIsRecencyWeighted)',
+    'V94'
+  ),
+  receipt(
+    'omaha_river_freq_recency_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRiverFrequencyPrior)',
+    "the heads-up river bettor's 7-day recency-blended river first-wager frequency was read for two-way pricing (omahaRiverFreqIsRecencyBlended)",
+    'V94'
+  ),
+  receipt(
+    'omaha_river_freq_recency_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaRiverFrequencyPrior)',
+    'the 7-day recency-blended two-way river frequency prior changed the river facing-bet verdict (omahaRiverFreqIsRecencyBlended)',
+    'V94'
+  ),
+  receipt(
+    'omaha_river_opening_recency_changed',
+    'HorseLogic decideInternal (HorseOmahaRiverOpeningBet)',
+    'recency/session river fold blending and river raise-back pricing changed the heads-up river opening decision (omahaRiverOpeningIsRecencyAndRaisePriced)',
+    'V94'
+  ),
+  receipt(
     'omaha_river_line_frequency_read',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetEv)',
     "the heads-up river bettor's own record on the checked-turn line was read for the price: a river bet after a checked-through turn in a single-raised or limped pot (omahaRiverCheckedTurnBetReadsHisLineFrequency)",
@@ -9700,6 +9745,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     0.99
   ),
   receipt(
+    'icm_mc_estimator_*',
+    'HorseLogic.noteIcmEstimatorCacheUse (IcmModel shared Monte Carlo clock-population cache)',
+    'MTTCOST15 2026-12-05: one count per build (icm_mc_estimator_build_seen), cache hit (_hit_seen) and eviction (_evict_seen) the tournament utility and continuation nodes caused in a live decision; the build share by hour is the live read of the tournament-utility cost',
+    'Phase7'
+  ),
+  receipt(
     'phase7_utility_override',
     'HorseTournamentUtility.evaluateTournamentUtility',
     'action-specific utility overrode the legacy heuristic or solver proposal',
@@ -11936,6 +11987,10 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsRealisedPrice: { prefixes: ['omaha_reraised_flop_realised'] },
+  // 2026-12-06 horse-recency: each option names its own receipts in their descriptions; declared by prefix
+  omahaOwnRecordIsRecencyWeighted: { prefixes: ['omaha_own_record_recency_'] },
+  omahaRiverFreqIsRecencyBlended: { prefixes: ['omaha_river_freq_recency_'] },
+  omahaRiverOpeningIsRecencyAndRaisePriced: { prefixes: ['omaha_river_opening_recency_'] },
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
