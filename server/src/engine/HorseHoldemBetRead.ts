@@ -601,8 +601,66 @@ export function holdemBetReadDropLong(): void {
   longLayer = null;
   activeLong = null;
 }
+/**
+ * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default OFF; lane SEATJOIN 2026-12-05, bars SJ13/SJ17):
+ * HorseOmahaBetRead's rule. A player's row lives in his one record (lifetime, every worker, from hand_history), built
+ * by this learner's own arithmetic (holdemBetReadRecordRowsOf); inside holdemBetReadWithRecordRows a covered
+ * player's read is his record row and nothing from this worker's store. Outside it every read is as before.
+ */
+export type HoldemBetReadRecordRow = number[];
+export const HOLDEM_BET_READ_ROW_SLOTS = SLOTS;
+/** Per covered player (lower-case id): his row, or null when the record holds none (no record, never the store's). */
+export type HoldemBetReadRecordRows = Readonly<Record<string, HoldemBetReadRecordRow | null>>;
+let recordRows: HoldemBetReadRecordRows | null = null;
+/** The decision worker's install (OpponentRecordDecision.installDecisionRecord): this decision's covered players' rows,
+ *  or null (nothing covered: every read as before). Replaced by the next decision's install. */
+export function holdemBetReadSetRecordRows(byUser: HoldemBetReadRecordRows | null): void {
+  recordRows = byUser;
+}
+export function holdemBetReadWithRecordRows<T>(
+  byUser: HoldemBetReadRecordRows | null | undefined,
+  fn: () => T
+): T {
+  if (!byUser) return fn();
+  const before = recordRows;
+  recordRows = byUser;
+  try {
+    return fn();
+  } finally {
+    recordRows = before;
+  }
+}
+/** A stored row: SLOTS finite non-negative numbers. */
+export function holdemBetReadValidRow(x: unknown): x is HoldemBetReadRecordRow {
+  return (
+    Array.isArray(x) &&
+    x.length === SLOTS &&
+    x.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+  );
+}
+/** One hand's per-player rows by this learner's own arithmetic on a scratch store (the record's writer). Pure. */
+export function holdemBetReadRecordRowsOf(
+  incs: HoldemBetReadHandIncrements
+): Map<string, HoldemBetReadRecordRow> {
+  const scratch: StoreState = { rows: new Map(), handsSeen: new Set() };
+  const before = holdemBetReadUseStore(scratch as unknown as HoldemBetReadStore);
+  const long = activeLong;
+  const rec = recordRows;
+  activeLong = null;
+  recordRows = null;
+  try {
+    holdemBetReadApply(incs, 1);
+  } finally {
+    holdemBetReadUseStore(before);
+    activeLong = long;
+    recordRows = rec;
+  }
+  return new Map(scratch.rows);
+}
 /** A read's row: the recent store's, plus the active long layer's (a new array; neither is touched). */
 function rowGet(k: string): Row | undefined {
+  if (recordRows && Object.prototype.hasOwnProperty.call(recordRows, k))
+    return recordRows[k] ?? undefined;
   const a = rows.get(k);
   if (!activeLong) return a;
   const b = activeLong.long.rows.get(k);

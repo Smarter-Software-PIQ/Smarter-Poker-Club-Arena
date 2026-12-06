@@ -64,6 +64,25 @@ import {
   withTransientBackfillRetry,
 } from '../engine/opponentHud/OpponentHudBackfillPlan.js';
 import { noteFire } from '../engine/BrainTelemetry.js';
+import { setOpponentRecordSections } from '../engine/opponentHud/OpponentHudProfile.js';
+import type { RecordBetRows } from '../engine/opponentRecord/RecordBetRead.js';
+import {
+  OPPONENT_RECORD_OPTION,
+  recordSizeOf,
+  type RecordMode,
+  type RecordSpeed,
+  recordBetRowsForRead,
+  recordStyleForRead,
+  type RecordStyleRead,
+} from '../engine/opponentRecord/OpponentRecordSections.js';
+import { wagerCellsOfProfile } from '../engine/opponentRecord/OpponentWagerRead.js';
+import {
+  opponentRecordRead,
+  type OpponentRecordPacket,
+  type OpponentRecordRead,
+  type RecordReadConstants,
+} from '../engine/opponentRecord/OpponentRecordRead.js';
+import { OPPONENT_RECORD_CONSTANTS } from '../engine/opponentRecord/OpponentRecordConstants.js';
 import { optionSwitchDecisionOpts, parseOptionSwitchConfig } from '../engine/HorseOptionSwitch.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
 
@@ -125,13 +144,20 @@ export const HUD_LIVE_SNAPSHOT_FAMILIES: readonly HudFamily[] = ['plo4', 'plo5']
  * its opponent's packet (the option reads r.fb.sm.hu / r.fb.bg.hu). Every other NLH decision, and every NLH decision
  * while none is switched, carries nothing, exactly as before (AUDIT-24H P1-2).
  */
-export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = ['holdemRiverBluffIsPricedOnPeople'];
+export const HUD_NLH_RIVER_CONSUMERS: readonly string[] = [
+  'holdemRiverBluffIsPricedOnPeople',
+  // lead-14 AGGREAD (default off): the river facing-wager call priced on his wager frequency (t/r stab/lead .hu)
+  'opponentWagerFrequencyPricesTheCall',
+];
 /**
  * NLH cash consumers of the lifetime turn record (lead-9 2026-11-27), the same rule one street earlier: while one of
  * these options has a switch row that is not off AND the store is armed, the HEADS-UP TURN decision of an NLH cash
  * hand carries its opponent's packet (the option reads t.fb.sm.hu / t.fb.bg.hu). Nothing else changes.
  */
-export const HUD_NLH_TURN_CONSUMERS: readonly string[] = ['holdemTurnBluffIsPricedOnPeople'];
+export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
+  'holdemTurnBluffIsPricedOnPeople',
+  'opponentWagerFrequencyPricesTheCall',
+];
 export const HUD_CATCHUP_PAUSE_MS = 200;
 export const HUD_CATCHUP_SLOW_MS = 1_000;
 export const HUD_CATCHUP_MAX_PAUSE_MS = 10_000;
@@ -158,6 +184,7 @@ export const HUD_ALERT_WINDOW_MS = 5 * 60_000;
 export const HUD_RECONCILE_HOUR = 4;
 export const HUD_RECONCILE_MINUTE = 40;
 
+export type { OpponentRecordPacket } from '../engine/opponentRecord/OpponentRecordRead.js';
 export type HudEvent = 'sit' | 'move' | 'lightning' | 'boot' | 'hand' | 'decision' | 'hud';
 const EVENTS: readonly HudEvent[] = ['sit', 'move', 'lightning', 'boot', 'hand', 'decision'];
 /**
@@ -363,6 +390,24 @@ export class OpponentHudStore {
   private armedState = false;
   private horseArmedState = false;
   private playerHudArmedState = false;
+  /**
+   * THE ONE OPPONENT RECORD (option opponentRecordIsOnePerPlayer, default off): a third maintenance reason. On, the
+   * profiles are maintained with their per-context sections (applyHudHand), every seat event warms the player's rows
+   * of EVERY family (a first PLO5 hand is read from his PLO4/NLH rows), and decisions carry the record's read. Off:
+   * nothing here changes.
+   */
+  private recordArmedState = false;
+  setRecordReason(on: boolean): void {
+    const next = on === true;
+    if (next === this.recordArmedState) return;
+    this.recordArmedState = next;
+    setOpponentRecordSections(next);
+    noteFire(next ? 'opponent_record_reason_on' : 'opponent_record_reason_off');
+    this.applyArming();
+  }
+  recordOn(): boolean {
+    return this.recordArmedState && this.armedState;
+  }
   /** an NLH river consumer (HUD_NLH_RIVER_CONSUMERS) has a switch row that is not off */
   private nlhRiverConsumerState = false;
   setNlhRiverConsumer(on: boolean): void {
@@ -431,7 +476,7 @@ export class OpponentHudStore {
     return this.playerHudArmedState;
   }
   private applyArming(): void {
-    const next = this.horseArmedState || this.playerHudArmedState;
+    const next = this.horseArmedState || this.playerHudArmedState || this.recordArmedState;
     if (next === this.armedState) return;
     this.armedState = next;
     if (next) {
@@ -932,6 +977,72 @@ export class OpponentHudStore {
    * option is not armed or the game is not PLO4/PLO5 cash (then the snapshot and its key are exactly as before).
    * Counts, per opponent, whether his profile was ready and whether he has waited past the 15-second deadline.
    */
+  /**
+   * THE ONE OPPONENT RECORD's decision field: every opponent's read for THIS decision's context, built on the main
+   * thread from what is warm (never a database call; decide() never waits). An opponent whose rows are not yet loaded
+   * is listed as cold (counted: opponent_record_cold) and warmed; a player seated at least one deal is never cold
+   * (loads at sit, registration, Lightning entry and boot).
+   */
+  recordPacketFor(input: {
+    family: HudFamily;
+    mode: RecordMode;
+    size: ReturnType<typeof recordSizeOf>;
+    speed: RecordSpeed;
+    heroId: string;
+    opponentIds: readonly string[];
+    constants?: RecordReadConstants;
+  }): { opponentRecord?: OpponentRecordPacket } {
+    try {
+      if (!this.recordOn()) return {};
+      const constants = input.constants ?? OPPONENT_RECORD_CONSTANTS;
+      const ctx = { family: input.family, mode: input.mode, size: input.size, speed: input.speed };
+      const opponents: Record<string, OpponentRecordRead | null> = {};
+      const bet: Record<string, RecordBetRows | null> = {};
+      const sty: Record<string, RecordStyleRead> = {};
+      const wag: NonNullable<OpponentRecordPacket['wag']> = {};
+      const cold: string[] = [];
+      for (const u of [...new Set(input.opponentIds)].filter((x) => x !== input.heroId).sort()) {
+        const rows: Partial<Record<HudFamily, OpponentHudProfile['orec']>> = {};
+        let ready = false;
+        let marks = '';
+        for (const fam of HUD_FAMILIES) {
+          const e = this.cache.get(key(fam, u));
+          if (e?.state !== 'ready') continue;
+          ready = true;
+          rows[fam] = e.profile.orec;
+          // AGGREAD v2: his wager cells in every loaded game (the same cached profile, nothing else read)
+          (wag[u] ??= {})[fam] = wagerCellsOfProfile(e.profile);
+          marks += `${fam}:${e.profile.hands}:${e.profile.wm};`;
+        }
+        if (!ready) {
+          opponents[u] = null;
+          cold.push(u);
+          noteFire('opponent_record_cold');
+          continue;
+        }
+        const k = `rec|${u}|${marks}|${ctx.family}|${ctx.mode}|${ctx.size}|${ctx.speed}|${constants.version}`;
+        let read = this.recordReadCache.get(k);
+        if (!read) {
+          read = opponentRecordRead(rows, ctx, constants);
+          this.recordReadCache.set(k, read);
+          while (this.recordReadCache.size > 4000)
+            this.recordReadCache.delete(this.recordReadCache.keys().next().value!);
+        }
+        opponents[u] = read;
+        bet[u] = recordBetRowsForRead(rows[ctx.family], ctx.family);
+        sty[u] = recordStyleForRead(rows, ctx, constants);
+      }
+      for (const fam of HUD_FAMILIES) if (cold.length) this.warm(cold, fam, 'decision');
+      return {
+        opponentRecord: { v: 1, ctx, constants: constants.version, opponents, bet, sty, wag },
+      };
+    } catch {
+      noteFire('opponent_record_packet_error');
+      return {};
+    }
+  }
+  private readonly recordReadCache = new Map<string, OpponentRecordRead>();
+
   packetFor(input: {
     family: string | null | undefined;
     cash: boolean;
@@ -1834,6 +1945,9 @@ export function warmOpponentHudSeats(
     void tournament;
     if (!shared || !family) return;
     shared.warm(userIds, family, event);
+    // THE ONE OPPONENT RECORD: the player's rows of every family, so his first hand of a new game reads his others
+    if (shared.recordOn())
+      for (const other of HUD_FAMILIES) if (other !== family) shared.warm(userIds, other, event);
   } catch {
     /* never into a seat path */
   }
@@ -1843,6 +1957,59 @@ export function warmOpponentHudSeats(
  *  cash decision, and for a heads-up NLH cash river (turn) decision while an NLH river (turn) consumer is switched
  *  (HUD_NLH_RIVER_CONSUMERS, HUD_NLH_TURN_CONSUMERS); `{}` otherwise (then the snapshot is byte-identical). Never
  *  throws. */
+/**
+ * THE ONE OPPONENT RECORD's early load: a player who enters a Lightning pool (his room is authorized) has his rows of
+ * every family loaded then, before his first Lightning hand is formed, so no decision against him is cold. Only while
+ * opponentRecordIsOnePerPlayer is not off; never throws; never awaited by a caller.
+ */
+export function warmOpponentRecordPlayers(userIds: readonly string[], event: HudEvent): void {
+  try {
+    if (!shared || !shared.recordOn()) return;
+    for (const fam of HUD_FAMILIES) shared.warm(userIds, fam, event);
+  } catch {
+    /* never into an entry path */
+  }
+}
+
+/**
+ * THE ONE OPPONENT RECORD's snapshot field: `{ opponentRecord }` for every PLO4/PLO5/NLH decision, cash and
+ * tournament, table and Lightning, while opponentRecordIsOnePerPlayer is not off; `{}` otherwise (the snapshot is then
+ * byte-identical). Main thread, no database call, never throws.
+ */
+export function opponentRecordSnapshotField(
+  gs: {
+    gameVariant?: unknown;
+    gameMode?: unknown;
+    tournament?: unknown;
+    players?: readonly { user_id?: string; seat?: number; is_folded?: boolean }[];
+    dealtSeatIds?: readonly number[] | null;
+    publicMemoryDomain?: unknown;
+  },
+  heroId: string
+): { opponentRecord?: OpponentRecordPacket } {
+  try {
+    if (!shared || !shared.recordOn()) return {};
+    const family = familyOf(gs.gameVariant);
+    if (!family) return {};
+    const d = gs.publicMemoryDomain as { speed?: unknown } | null | undefined;
+    const speed: RecordSpeed = d && d.speed === 'lightning' ? 'lightning' : 'table';
+    const players = gs.players ?? [];
+    const dealt = Array.isArray(gs.dealtSeatIds) ? gs.dealtSeatIds.length : players.length;
+    return shared.recordPacketFor({
+      family,
+      mode: gs.gameMode === 'tournament' || !!gs.tournament ? 'tournament' : 'cash',
+      size: recordSizeOf(dealt),
+      speed,
+      heroId,
+      opponentIds: players
+        .filter((p) => p && typeof p.user_id === 'string')
+        .map((p) => p.user_id as string),
+    });
+  } catch {
+    return {};
+  }
+}
+
 export function opponentHudSnapshotField(
   gs: {
     gameVariant?: unknown;
@@ -1911,6 +2078,10 @@ export function armOpponentHudFromSwitch(message: { status?: unknown; config?: u
     shared.setArmed(
       parsed.ok && optionSwitchDecisionOpts(parsed.states).omahaOpponentLifetimeHud === true
     );
+    {
+      const state = parsed.ok ? parsed.states[OPPONENT_RECORD_OPTION] : undefined;
+      shared.setRecordReason(state === 'on' || state === 'shadow' || state === 'on_shadow');
+    }
     shared.setNlhRiverConsumer(
       parsed.ok &&
         HUD_NLH_RIVER_CONSUMERS.some((name) => {
@@ -1927,6 +2098,7 @@ export function armOpponentHudFromSwitch(message: { status?: unknown; config?: u
     );
   } catch {
     shared?.setArmed(false);
+    shared?.setRecordReason(false);
     shared?.setNlhRiverConsumer(false);
     shared?.setNlhTurnConsumer(false);
   }
@@ -2094,7 +2266,7 @@ export function supabaseHudDeps(clientForTest?: unknown): OpponentHudStoreDeps {
       const { data, error, status } = await (
         await client()
       )
-        .rpc('fn_opponent_hud_hands_page', {
+        .rpc('fn_opponent_hud_hands_page_v2', {
           p_after_at: afterAt,
           p_after_id: afterId,
           p_until: untilIso ?? new Date().toISOString(),

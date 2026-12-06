@@ -112,7 +112,12 @@ describe('P12.2 Phase 12 policy digest', () => {
     // 87 since 2026-11-25: HorseMind carries how an opener answers a 3-bet of his own open (HorseOpenerAnswersThreeBet).
     // 88 since 2026-11-26: HorseLogic, OpponentHud, OpponentHudExploit and the math core read the equilibrium anchor
     // (HorseEquilibriumAnchor; lane prior-anchor, readers default OFF).
-    expect(closure).toHaveLength(88);
+    // 99 since 2026-12-05: HorseLogic and HorseMind read the one opponent record (opponentRecord/: Read, Sections,
+    // Decision, Constants .ts + .json, RecordBetRead, ShowdownReveal; option opponentRecordIsOnePerPlayer, default
+    // OFF) and the modules those import (the bet-read learners' closure).
+    // 89 since 2026-12-04: HorseMind and HorseOpponentExploit read the continuous maniac width and call-down weight of
+    // opponentWagerFrequencyPricesTheCall (HorseOpponentWagerFrequency; lead-14 AGGREAD, default OFF).
+    expect(closure).toHaveLength(100);
     expect(closure).toContain('src/engine/HorseStyleShadow.ts');
     expect(HORSE_PHASE12_POLICY_SOURCE_FILES).toContain('src/engine/HorseStyleShadow.ts');
     expect(closure).toContain('src/engine/HorseOpponentStyle.ts');

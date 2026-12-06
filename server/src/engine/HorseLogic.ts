@@ -65,6 +65,12 @@ import {
   holdemFacingBetFlopWasChecked,
   holdemTurnFacingBetOwnShares,
   holdemTurnFacingBetPeopleShares,
+  holdemFacingBetPeopleShares,
+  holdemFacingBetTopShare,
+  holdemTurnFacingBetRegionEquities,
+  HOLDEM_FACING_BET_OWN_PRIOR_BETS,
+  HOLDEM_FACING_BET_TOP_REGIONS,
+  HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
 import {
   holdemBetReadBarrelOf,
@@ -261,6 +267,7 @@ import {
   OMAHA_EV_BLUFF_POOL,
   omahaFacingBetEvSpot,
   omahaFacingBetEvVerdict,
+  type OmahaFacingBetEvRead,
 } from './HorseOmahaFacingBetEv.js';
 import { omahaFacingBetValueRangeOver } from './HorseOmahaFacingBetValueRange.js';
 import {
@@ -281,12 +288,21 @@ import {
   type OmahaPricedFacingVerdict,
 } from './HorseOmahaFacingBetPriced.js';
 import { omahaFlopCallTreeRule } from './HorseOmahaFlopCallTree.js';
+import { opponentWagerRead, wagerReadInPriceUnit } from './opponentRecord/OpponentWagerRead.js';
+import { OWF2_CONSTANTS } from './opponentRecord/OpponentWagerReadConstants.js';
 import { omahaMultiwayValueBetRule } from './HorseOmahaMultiwayValueBet.js';
 import { omahaMeasuredLineOf } from './HorseOmahaMeasuredBettorRange.js';
 import {
+  omahaPeopleNonTop20Reference,
   omahaPeoplePriorShare,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
+import {
+  owfHoldemShares,
+  owfStatOf,
+  owfVerdict,
+  type OwfLine,
+} from './HorseOpponentWagerFrequency.js';
 import {
   omahaTurnFlopLineOf,
   omahaTurnLinePeoplePriorShare,
@@ -880,6 +896,10 @@ import {
   omahaPeopleRaiseFoldReadCount,
 } from './HorseOmahaPricedWiring.js';
 import { hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
+import {
+  decisionRecordInstalled,
+  recordWagerCellsOf,
+} from './opponentRecord/OpponentRecordDecision.js';
 import {
   hudAnchorMode,
   hudAnchorOptionsOn,
@@ -6577,6 +6597,13 @@ export interface HorseDecideOpts {
    *  the lifetime maniac call-down multiplier stays neutral. Receipt holdem_call_down_needs_style_evidence_seen. Read
    *  only as === true: default OFF. */
   holdemCallDownNeedsStyleEvidence?: boolean;
+  /** opponentWagerFrequencyPricesTheCall (PLO-OWNER lead-14 lane AGGREAD 2026-12-04, default OFF, read === true): the
+   *  bettor's lifetime public wager frequency (HUD: first wagers per opportunity by street, line and players; raises per
+   *  bet faced; bets folded to counted) bridged two-sided to his non-value share and fed into the existing facing-wager
+   *  prices (PLO omahaFacingBetEvVerdict, NLH holdemFacingBetPrice / turn region equities): call when the EV at the
+   *  band edge least favourable to a call is above zero, fold when the most favourable is below, else unchanged; never
+   *  a raise. In NLH the maniac sample gate and the call-down withhold read continuously (HorseOpponentWagerFrequency). */
+  opponentWagerFrequencyPricesTheCall?: boolean;
   /** STYLE READ #3 (2026-11-13): a large turn bet, a large river bet or ANY
    *  river raise from a credibly value-heavy bettor earns extra respect,
    *  capped at the existing callDownRespectShift ceiling (+0.15), never on a
@@ -6912,6 +6939,12 @@ export interface HorseDecideOpts {
    * Horse called his stab, the brain's FOLD becomes a call where the same plan calls on the card that came. It never
    * folds a call, never raises, never acts facing a raise or in a re-raised pot. Off: byte-identical. */
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced?: boolean;
+  /** opponentRecordIsOnePerPlayer (PLO-OWNER lead-15 lane SEATJOIN 2026-12-05, default OFF, read === true; owner Dec 3:
+   *  "Horses have a shared memory, and should be picked up from the very first hand"): every read of an opponent comes
+   *  from ONE record per player (the lifetime HUD profile's per-context sections, one main-thread store), read for the
+   *  decision's context from his own cell, his other contexts and his other games (a prior, never a reset) with its
+   *  uncertainty in place of hand-count steps (OpponentRecordRead). */
+  opponentRecordIsOnePerPlayer?: boolean;
   /** PLO-OWNER lead-9 2026-11-27 (lane nlzb; daily real-hand audits list missed turn bluffs as a top Hold'em cash
    * leak; measured on people Oct 28 to Nov 27: a heads-up turn barrel is NOT a profitable pure bluff, people fold
    * 34% where break-even is 36%, while a small bet after a checked flop is, 43% where break-even is 22%): opt-in
@@ -15465,7 +15498,22 @@ function omahaFacingBetEvRule(
     // the expected value said call. (Outside the policy graph the live rule
     // does not run, and the call is still blocked: the safe direction.)
     const liveFoldBlocks = verdict.call && plo6RiverLiveFoldStands(player, gs, opts);
-    const evCall = verdict.call && !liveFoldBlocks;
+    const evCallOff = verdict.call && !liveFoldBlocks;
+    // opponentWagerFrequencyPricesTheCall (default off): where the whole band of his frequency price agrees, it decides
+    // (call or fold); inside the band the verdict above stands. Never a raise (only call / fold are produced below).
+    let evCall = evCallOff;
+    const owf = opts.opponentWagerFrequencyPricesTheCall === true ? ev.owf : undefined;
+    if (owf) {
+      owfNoteEvidence(opts, owf.n);
+      if (owf.decided === 'call') evCall = true;
+      else if (owf.decided === 'fold') evCall = false;
+      if (tele) noteFire(owf.decided === null ? 'owf_omaha_band_stands' : 'owf_omaha_band_decided');
+    }
+    const owfChanged = evCall !== evCallOff;
+    if (tele && owfChanged) {
+      if (evCall) noteFire('owf_omaha_call');
+      else noteFire('owf_omaha_fold');
+    }
     if (tele) {
       noteFire(
         liveFoldBlocks
@@ -15530,6 +15578,13 @@ function omahaFacingBetEvRule(
       }
     }
     if (evCall === legacyCall) {
+      // PER-HAND OPTION RECEIPT: opponentWagerFrequencyPricesTheCall kept the decision the verdict would have changed
+      if (tele && owfChanged)
+        noteDecisionRuleReceipt(
+          evCall ? 'owf_omaha_call' : 'owf_omaha_fold',
+          { action: evCallOff ? 'call' : 'fold' },
+          decision
+        );
       // PER-HAND OPTION RECEIPT (telemetry only): omahaTurnBetPriorIsPotTypeSplit kept a call the verdict without its
       // re-raised pot's turn read folds (fold -> call only: that verdict would have folded this call).
       if (tele && evCall && ev.turnPot?.called)
@@ -15555,8 +15610,11 @@ function omahaFacingBetEvRule(
     // this change is named, so the hand records which option acted (HorseHandOptionReceipts). The most specific input
     // first; one receipt per change keeps the receipt chain exact.
     if (tele) {
-      const by =
-        ev.turnPot?.called && evCall
+      const by = owfChanged
+        ? evCall
+          ? 'owf_omaha_call'
+          : 'owf_omaha_fold'
+        : ev.turnPot?.called && evCall
           ? 'omaha_turn_pot_prior_call'
           : ev.riverFreqCalled
             ? 'omaha_river_frequency_prior_called'
@@ -15607,7 +15665,125 @@ type OmahaFacingBetEvAnswer = {
   turnPot?: { multiway: boolean; shown: number; paired: boolean; called: boolean };
   /** omahaRiverBetPriorReadsHisFrequency: his river frequency turned the fold into the call */
   riverFreqCalled?: true;
+  /** opponentWagerFrequencyPricesTheCall: the two-sided frequency price (decided null = within its band) */
+  owf?: OwfAnswer;
 };
+type OwfAnswer = {
+  decided: 'call' | 'fold' | null;
+  evLo: number;
+  evHi: number;
+  stat: string;
+  opps: number;
+  wagers: number;
+  /** v2 evidence used (WagerRead.n): own F opps, own S resolved, own R raised, other games' F + S */
+  n: readonly [number, number, number, number];
+};
+/** opponentWagerFrequencyPricesTheCall: the bettor's first wager line on this street (a check before it: 'stab'). */
+function owfFirstWagerLine(
+  history: HorseGameStateV2['actionHistory'],
+  street: string,
+  bettorSeat: number
+): 'stab' | 'lead' {
+  for (const a of history ?? []) {
+    if (a.stage !== street) continue;
+    if (a.action === 'check') return 'stab';
+    if (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
+      return a.seat === bettorSeat ? 'lead' : 'stab';
+  }
+  return 'lead';
+}
+/** opponentWagerFrequencyPricesTheCall: fire the evidence the price used (per decision; receipts name it): his own
+ *  wager opportunities' bucket, and v2's sources (his own called-and-resolved wagers, his folds to a raise, his
+ *  record in his other games; none of them: people's read). */
+function owfNoteEvidence(
+  opts: HorseDecideOpts,
+  n: readonly [number, number, number, number]
+): void {
+  if (!telemetryOn(opts)) return;
+  const opps = n[0];
+  if (n[1] > 0) noteFire('owf2_evidence_own_shown');
+  if (n[2] > 0) noteFire('owf2_evidence_fold_to_raise');
+  if (n[3] > 0) noteFire('owf2_evidence_other_game');
+  if (n[0] + n[1] + n[2] + n[3] <= 0) noteFire('owf2_evidence_people');
+  noteFire(
+    opps <= 0
+      ? 'owf_evidence_none'
+      : opps < 5
+        ? 'owf_evidence_1_4'
+        : opps < 20
+          ? 'owf_evidence_5_19'
+          : 'owf_evidence_20_plus'
+  );
+}
+/** opponentWagerFrequencyPricesTheCall (PLO): the reads at the band's two edges, from the same people-prior input. */
+function owfOmahaReads(
+  priorInput: Parameters<typeof omahaPeoplePriorShare>[0],
+  gs: HorseGameStateV2,
+  bettorUserId: string,
+  bettorSeat: number,
+  players: 'hu' | 'mw'
+): {
+  lo: OmahaFacingBetEvRead;
+  hi: OmahaFacingBetEvRead;
+  stat: string;
+  opps: number;
+  wagers: number;
+  /** v2 evidence used (WagerRead.n): own F opps, own S resolved, own R raised, other games' F + S */
+  n: readonly [number, number, number, number];
+} | null {
+  const variant = String(gs.gameVariant ?? '').toLowerCase();
+  if (variant !== 'plo4' && variant !== 'plo5') return null;
+  const street = priorInput.street;
+  const line: OwfLine = priorInput.isRaise
+    ? 'raise'
+    : owfFirstWagerLine(gs.actionHistory, street, bettorSeat);
+  const stat = owfStatOf(street, line, players);
+  // v2 (lead-15): his wagers are read from his ONE record (frequency, called-and-resolved outcomes, folds to a raise;
+  // this game, then his other games, then people). No record field in the decision (the one record off): stands.
+  if (!decisionRecordInstalled()) return null;
+  const ref = omahaPeopleNonTop20Reference(
+    street,
+    priorInput.potFrac,
+    priorInput.isRaise,
+    priorInput.multiway,
+    priorInput.hidden
+  );
+  const pNT = ref.value;
+  if (pNT === null || !(pNT > 0) || !(pNT < 1)) return null;
+  const rd = opponentWagerRead(
+    recordWagerCellsOf(bettorUserId) ?? {},
+    variant,
+    street,
+    line,
+    players,
+    OWF2_CONSTANTS,
+    pNT
+  );
+  if (!rd) return null;
+  // his read IS the evidence of his composition (it holds his shown and mucked called wagers), so the price reads it
+  // with no second copy of his shown record
+  const at = (m: number): OmahaFacingBetEvRead | null => {
+    const s = omahaPeoplePriorShare({
+      ...priorInput,
+      record: null,
+      frequency: null,
+      lineFrequency: null,
+      owfPriorMean: wagerReadInPriceUnit(pNT, rd, m),
+    });
+    return s
+      ? {
+          ...OMAHA_EV_UNKNOWN_READ,
+          pricedShare: s.share,
+          pricedRegions: s.regions,
+          ...(s.giveUp !== undefined ? { pricedGiveUp: s.giveUp } : {}),
+        }
+      : null;
+  };
+  const lo = at(rd.qLo);
+  const hi = at(rd.qHi);
+  if (!lo || !hi) return null;
+  return { lo, hi, stat, opps: rd.n[0], wagers: rd.n[1], n: rd.n };
+}
 
 /** The turn and river facing-bet verdict decides (omahaFacingBetEv, or omahaFacingBetValueShareIsMeasured). */
 function omahaFacingBetEvOn(opts: HorseDecideOpts): boolean {
@@ -15666,6 +15842,8 @@ let omahaFacingBetEvCountMemo: {
   riverFreq: boolean;
   /** omahaRiverCheckedTurnBetReadsHisLineFrequency */
   riverLineFreq: boolean;
+  /** opponentWagerFrequencyPricesTheCall */
+  owfOn: boolean;
   /** omahaFacingBetRangeIsMeasuredByLine and its siblings (HorseOmahaFacingBetPriced) */
   pricedKey: string;
   /** omahaGiveUpPricedTurnCallIsAtIndifference */
@@ -15928,6 +16106,12 @@ function omahaFacingBetEvCount(
     opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // opponentWagerFrequencyPricesTheCall (default off): his HUD wager frequency, two-sided, inside #12116's people price
+  const owfOn =
+    opts.opponentWagerFrequencyPricesTheCall === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): his checked-turn river line record inside #12116's price
   const riverLineFreq =
     opts.omahaRiverCheckedTurnBetReadsHisLineFrequency === true &&
@@ -15996,6 +16180,7 @@ function omahaFacingBetEvCount(
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
     memo.riverLineFreq === riverLineFreq &&
+    memo.owfOn === owfOn &&
     memo.pricedKey === pricedKey
   )
     return memo.answer;
@@ -16134,6 +16319,8 @@ function omahaFacingBetEvCount(
     // by the bettor's own shown bets (HorseOmahaFacingBetPeoplePrior); a raise reads the people raise cell only.
     let riverFreqRead: typeof read | null = null;
     let riverLineRead: typeof read | null = null;
+    // opponentWagerFrequencyPricesTheCall (default off): the reads at the band's two edges
+    let owfReads: ReturnType<typeof owfOmahaReads> = null;
     // omahaTurnBetPriorIsPotTypeSplit (default off): the re-raised pot's turn read, used below only where it turns the
     // served fold into a call
     let turnPotRead: typeof read | null = null;
@@ -16275,6 +16462,13 @@ function omahaFacingBetEvCount(
               : null,
         };
         const anchored = omahaPeoplePriorShare(priorInput);
+        if (owfOn && anchored && bettor) {
+          try {
+            owfReads = owfOmahaReads(priorInput, gs, bettor.user_id, spot.bettorSeat, 'hu');
+          } catch {
+            owfReads = null;
+          }
+        }
         if (anchored) {
           readBeforeAnchor = read;
           read = {
@@ -16450,6 +16644,29 @@ function omahaFacingBetEvCount(
                   )
                 : null,
           });
+          if (anchored && owfOn && bettor) {
+            try {
+              owfReads = owfOmahaReads(
+                {
+                  street: 'river',
+                  potFrac: spot.potFrac,
+                  isRaise: false,
+                  multiway: true,
+                  paid: spot.paid,
+                  winnable: spot.winnable,
+                  rake: omahaFacingBetDeduction(player, gs, opts),
+                  twoStreet: false,
+                  record: null,
+                },
+                gs,
+                bettor.user_id,
+                spot.bettorSeat,
+                'mw'
+              );
+            } catch {
+              owfReads = null;
+            }
+          }
           if (anchored) {
             readBeforeAnchor = read;
             read = {
@@ -16577,6 +16794,24 @@ function omahaFacingBetEvCount(
         verdict = withLine;
         if (telemetryOn(opts)) noteFire('omaha_river_line_frequency_called');
       }
+    }
+    // opponentWagerFrequencyPricesTheCall (default off): the verdict at the band's two edges; decided only where the
+    // whole band agrees (the rule applies it, both directions)
+    let owfAnswer: OwfAnswer | null = null;
+    if (owfReads && verdict) {
+      const r = owfReads as NonNullable<typeof owfReads>;
+      const vLo = verdictOf(spot, r.lo);
+      const vHi = verdictOf(spot, r.hi);
+      if (vLo && vHi)
+        owfAnswer = {
+          decided: owfVerdict(vLo.ev, vHi.ev),
+          evLo: vLo.ev,
+          evHi: vHi.ev,
+          stat: r.stat,
+          opps: r.opps,
+          wagers: r.wagers,
+          n: r.n,
+        };
     }
     peopleFieldPriced = verdict !== null && peopleFieldOf(spot) !== null;
     // Receipt only: the people-measured field changed the verdict the stated field constants give.
@@ -16779,6 +17014,7 @@ function omahaFacingBetEvCount(
     if (answer && checkedFlopRecordRead) answer = { ...answer, checkedFlopRecord: true };
     if (answer && turnPotAnswer) answer = { ...answer, turnPot: turnPotAnswer };
     if (answer && riverFreqCalled) answer = { ...answer, riverFreqCalled: true };
+    if (answer && owfAnswer) answer = { ...answer, owf: owfAnswer };
   }
   omahaFacingBetEvCountMemo = {
     player,
@@ -16810,6 +17046,7 @@ function omahaFacingBetEvCount(
     riverPotSplit,
     riverFreq,
     riverLineFreq,
+    owfOn,
     pricedKey,
     answer,
   };
@@ -19511,6 +19748,16 @@ export class HorseLogic {
       ...(opts.holdemCallDownNeedsStyleEvidence === true
         ? { holdemCallDownNeedsStyleEvidence: true }
         : {}),
+      // THE ONE OPPONENT RECORD (2026-12-05, lane SEATJOIN, default off): only an explicit true adds the key.
+      ...(opts.opponentRecordIsOnePerPlayer === true && opts.mind !== false
+        ? { opponentRecordIsOnePerPlayer: true }
+        : {}),
+      // opponentWagerFrequencyPricesTheCall (default off): plumbing only, key added only when true.
+      // postflop decisions only: the maniac width also reaches preflop re-raise sites, which are under the owner's
+      // preflop range hold; the option never changes a preflop decision
+      ...(opts.opponentWagerFrequencyPricesTheCall === true && gameState.stage !== 'preflop'
+        ? { opponentWagerFrequencyPricesTheCall: true }
+        : {}),
       // L-016 (2026-11-15): Lightning style evidence apart. Only an explicit true on a Lightning decision adds the
       // key, so with it off (or on a Classic or tournament decision) the options are exactly what they were.
       ...(opts.lightningStyleReadSeparate === true &&
@@ -20585,6 +20832,10 @@ export class HorseLogic {
           decision = this.holdemTurnRiverPlanOnPeople(decision, player, gs, vi, opts);
         if (opts.holdemRiverFacingBetPriorIsPeopleMeasured === true)
           decision = this.holdemRiverFacingBetOnPeople(decision, player, gs, vi, opts);
+        // opponentWagerFrequencyPricesTheCall (default off): the heads-up river first bet and the turn first bet after a
+        // checked flop priced on his HUD wager frequency, two-sided (after every Hold'em facing-bet option above)
+        if (opts.opponentWagerFrequencyPricesTheCall === true)
+          decision = this.holdemWagerFrequencyPriced(decision, player, gs, vi, opts);
         // holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default off): the tournament bluff priced.
         if (
           opts.holdemTournamentRiverBluffIsPriced === true ||
@@ -38297,6 +38548,173 @@ export class HorseLogic {
    * bets of that size, line and pot type -> equilibrium. Every other decision is kept: it never folds a call, never
    * raises, and prices nothing facing a raise. Draws nothing from fastRandom.
    */
+  /**
+   * opponentWagerFrequencyPricesTheCall (PLO-OWNER lead-14 lane AGGREAD 2026-12-04, default off, read `=== true`): NLH
+   * cash (table and Lightning), one board, heads-up, facing the street's FIRST wager (the Horse has nothing in on the
+   * street, nobody folded to it): the river (any line) and the turn after a checked flop. The decision a fold or a call.
+   * The bettor's shares are the existing ones (his shown record over people's cell: holdemFacingBetOwnShares /
+   * holdemTurnFacingBetOwnShares) with people's non-top share replaced, as the prior of his record, by the share his
+   * HUD wager frequency implies (HorseOpponentWagerFrequency), evaluated at the band's two edges; the call's value is
+   * the existing holdemFacingBetPrice on the exact region wins (river) or the river-card equities (turn). CALL iff both
+   * values > 0, FOLD iff both < 0, else the decision stands. Never a raise. Draws nothing from fastRandom.
+   */
+  private static holdemWagerFrequencyPriced(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.opponentWagerFrequencyPricesTheCall !== true) return decision;
+    if (gs.stage !== 'river' && gs.stage !== 'turn') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (decision.action !== 'fold' && !isCall) return decision;
+    const tele = telemetryOn(opts);
+    const river = gs.stage === 'river';
+    try {
+      const board = gs.communityCards ?? [];
+      if (board.length !== (river ? 5 : 4)) return decision;
+      const history = gs.actionHistory ?? [];
+      const isWager = (a: string) => a === 'bet' || a === 'raise' || a === 'all_in';
+      if (history.some((x) => x.stage === gs.stage && x.action === 'fold')) return decision;
+      const wagers = history.filter((x) => x.stage === gs.stage && isWager(String(x.action)));
+      if (
+        !(owed > 0) ||
+        heroIn > 0 ||
+        !(heroStack > 0) ||
+        wagers.length !== 1 ||
+        (wagers[0] as { seat: number }).seat !== opp.seat
+      )
+        return decision;
+      if (!river && !holdemFacingBetFlopWasChecked(history)) return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      const winnable = pot - (owed - toCall);
+      const before = pot - villainIn;
+      if (!(before > 0) || !(winnable > 0)) return decision;
+      const ratio = villainIn / before;
+      const potType = holdemFacingBetPotOf(history);
+      const wins = river
+        ? holdemFacingBetRegionWins(player.cards, board)
+        : holdemTurnFacingBetRegionEquities(player.cards, board);
+      if (wins === null) {
+        if (tele) noteFire('owf_holdem_unpriced');
+        return decision;
+      }
+      let own: ReturnType<typeof holdemFacingBetOwnShares>;
+      let people: ReturnType<typeof holdemFacingBetPeopleShares>;
+      if (river) {
+        const line = holdemFacingBetLineOf(history, opp.seat);
+        people = holdemFacingBetPeopleShares(ratio, line, potType);
+        own = holdemFacingBetOwnShares(
+          ratio,
+          line,
+          potType,
+          opts.mind !== false ? holdemBetReadOf(opp.user_id, line, ratio) : null
+        );
+      } else {
+        if (potType === 'reraised') return decision;
+        people = holdemTurnFacingBetPeopleShares(ratio, potType);
+        own = holdemTurnFacingBetOwnShares(
+          ratio,
+          potType,
+          opts.mind !== false ? holdemBetReadTurnOf(opp.user_id, ratio) : null
+        );
+      }
+      const q0 = 1 - holdemFacingBetTopShare(people.share);
+      const stat = owfStatOf(
+        river ? 'river' : 'turn',
+        owfFirstWagerLine(history, String(gs.stage), opp.seat),
+        'hu'
+      );
+      // v2 (lead-15): his ONE record (this game, his other games, people); no record field in the decision: stands
+      const rd = decisionRecordInstalled()
+        ? opponentWagerRead(
+            recordWagerCellsOf(opp.user_id) ?? {},
+            'nlh',
+            river ? 'river' : 'turn',
+            stat.split('.')[1] as OwfLine,
+            'hu',
+            OWF2_CONSTANTS,
+            q0
+          )
+        : null;
+      if (!rd || !(q0 > 0 && q0 < 1)) {
+        if (tele) noteFire('owf_holdem_unpriced');
+        return decision;
+      }
+      owfNoteEvidence(opts, rd.n);
+      const rake = rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat));
+      const valueAt = (m: number): number | null => {
+        // people's region shape at his read's non-value share (his read holds his shown record: no second copy)
+        const share = owfHoldemShares(
+          people.share,
+          people.share,
+          HOLDEM_FACING_BET_TOP_REGIONS,
+          1,
+          0,
+          wagerReadInPriceUnit(q0, rd, m)
+        );
+        const p = holdemFacingBetPrice(wins.wins, { share, n: own.n }, winnable, toCall, rake);
+        return p ? p.value : null;
+      };
+      const decided = owfVerdict(valueAt(rd.qLo), valueAt(rd.qHi));
+      if (decided === null || (decided === 'call') === isCall) {
+        if (tele) noteFire('owf_holdem_stands');
+        return decision;
+      }
+      let out: HorseDecision;
+      if (decided === 'call') {
+        out = this.legalize({ action: 'call', amount: toCall, thinkTime: 0 }, player, gs, vi);
+        if (out.action !== 'call' && out.action !== 'all_in') {
+          if (tele) noteFire('owf_holdem_unpriced');
+          return decision;
+        }
+      } else {
+        out = { ...decision, action: 'fold' };
+        delete out.amount;
+      }
+      if (tele) {
+        if (decided === 'call') {
+          noteFire('owf_holdem_call');
+          noteDecisionRuleReceipt('owf_holdem_call', decision, out);
+        } else {
+          noteFire('owf_holdem_fold');
+          noteDecisionRuleReceipt('owf_holdem_fold', decision, out);
+        }
+      }
+      return out;
+    } catch {
+      if (tele) noteFire('owf_holdem_unpriced');
+      return decision;
+    }
+  }
+
   private static holdemRiverFacingBetOnPeople(
     decision: HorseDecision,
     player: SeatPlayer,

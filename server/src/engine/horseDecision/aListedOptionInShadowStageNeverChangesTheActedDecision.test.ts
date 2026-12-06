@@ -333,6 +333,8 @@ const presence = (s: FastHorseDecisionRequest) =>
   optionShadowPersonPresence(s.gameState as never, s.player.user_id);
 
 describe('the stage table', () => {
+  /** the options priced in both PLO4/PLO5 and hold'em (each listed by name, with the lane that added it) */
+  const CROSS_GAME_STAGED_OPTIONS: readonly string[] = ['opponentWagerFrequencyPricesTheCall'];
   it('lists PLO4/PLO5 and hold-em options, never the opponent lifetime HUD, and its names take shadow where registered', () => {
     const names = Object.keys(OPTION_SHADOW_STAGE);
     expect(names.length).toBeGreaterThan(0);
@@ -346,6 +348,11 @@ describe('the stage table', () => {
         // an Omaha option is staged in PLO4/PLO5 cash only, exactly as before 2026-11-24
         for (const g of entry.games) expect([4, 5], name).toContain(g);
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
+      } else if (CROSS_GAME_STAGED_OPTIONS.includes(name)) {
+        // CROSS-GAME (2026-12-05, lead-15 AGGREAD): an option priced in BOTH PLO4/PLO5 and hold'em cash (one read for
+        // every game) is staged in exactly those cash games, with no companion; it is named here, never inferred
+        for (const g of entry.games) expect([4, 5, 'nlh_cash', 'nlh_lightning'], name).toContain(g);
+        expect(entry.companions, name).toBeUndefined();
       } else {
         // HOLD'EM SHADOW (2026-11-24): any other option is staged in hold'em games only, with no companion
         for (const g of entry.games)

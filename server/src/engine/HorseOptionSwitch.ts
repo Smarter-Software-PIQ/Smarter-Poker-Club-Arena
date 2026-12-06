@@ -376,6 +376,12 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-11-28 PLO-OWNER lead-10 (lane nlt): a fold facing the first bet of a heads-up NLH cash turn after a checked
   // flop priced with the river played to a plan, and the plan's river calls made (ship dark)
   'holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced',
+  // 2026-12-05 PLO-OWNER lead-15 (lane SEATJOIN): every opponent read from ONE record per player, from his first hand
+  // at any table, size, game or speed (ship dark)
+  'opponentRecordIsOnePerPlayer',
+  // 2026-12-04 PLO-OWNER lead-14 (lane AGGREAD): the facing-wager call priced two-sided on the bettor's lifetime wager
+  // frequency (HUD), PLO4/PLO5 and NLH cash (ship dark)
+  'opponentWagerFrequencyPricesTheCall',
   // 2026-11-27 PLO-OWNER lead-9: the NLH cash heads-up turn bluff after a checked-through flop priced on people's
   // turn fold by size and his own turn record by size; blockers or the range advantage required (ship dark)
   'holdemTurnBluffIsPricedOnPeople',
@@ -1304,6 +1310,16 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "NLH cash (table and Lightning), heads-up, flop checked through, facing the turn's first bet and that bettor's river bet after the call",
     "a fold becomes a call when it beats the fold with the river played to a plan on his own stabs and river bets, then people's; the plan's river calls are made",
+  ],
+  opponentRecordIsOnePerPlayer: [
+    'PLO Strategy',
+    'PLO4/PLO5 and NLH, cash and tournaments, table and Lightning, every street: every read of an opponent',
+    'his ONE lifetime record from his first hand: his own cell, then his other contexts and games as a measured prior; uncertainty replaces hand-count steps',
+  ],
+  opponentWagerFrequencyPricesTheCall: [
+    'PLO Strategy',
+    'PLO4/PLO5 and NLH cash (table and Lightning), turn and river facing a first wager or a raise, the decision a call or a fold',
+    'the call priced on his lifetime wager frequency (HUD), two-sided: call above its band, fold below it; never a raise',
   ],
   holdemTurnBluffIsPricedOnPeople: [
     HOLDEM,

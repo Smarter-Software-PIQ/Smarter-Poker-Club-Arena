@@ -61,6 +61,11 @@ const COVERED = [
   'omahaOwnRecordReadsLongWindow',
   'holdemOwnRecordReadsLongWindow',
   'omahaThinValueBetIsPricedOnContinuingRange',
+  // 2026-12-04 lead-14 AGGREAD: the wager-frequency price and its no-count-step guard law
+  'opponentWagerFrequencyPricesTheCall',
+  // 2026-12-05 lead-15: the one opponent record (#12717); its section heading names it, and the opponent* names
+  // above now read it
+  'opponentRecordIsOnePerPlayer',
   'omahaValueRollIsPriced',
   // 2026-12-04 lead-14 MTTBET (P24)
   'holdemTournamentFirstBetIsPricedOnPeople',
@@ -116,7 +121,8 @@ describe('LAW: the Horse option root-cause record keeps its method and names onl
     const headings = [...text.matchAll(/^### (.+)$/gm)].map((m) => m[1]!);
     const inHeadings = new Set(
       headings.flatMap((h) =>
-        [...h.matchAll(/\b((?:omaha|holdem|vpip)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
+        // 2026-12-04 lead-14 AGGREAD: a cross-game option is named opponent*
+        [...h.matchAll(/\b((?:omaha|holdem|vpip|opponent)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
       )
     );
     expect(COVERED.filter((o) => !inHeadings.has(o))).toEqual([]);
