@@ -180,8 +180,10 @@ describe('realtime no-op write guards are wired into engine and client table wri
       join(process.cwd(), '../src/services/TableService.ts'),
       'utf8'
     );
+    // #12814 (Wave M, PostgREST sanitization) interpolates a truncated integer
+    // into the filter; the no-op guard is the same filter on the same column.
     expect(tableServiceSrc).toContain(
-      '.or(`current_players.is.null,current_players.neq.${count}`)'
+      '.or(`current_players.is.null,current_players.neq.${Math.trunc(count)}`)'
     );
   });
 });
