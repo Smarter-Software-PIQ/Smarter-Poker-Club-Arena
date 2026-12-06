@@ -72,6 +72,7 @@ export class LightningOperatorEvents {
         }
       })
     );
+    this.feed.start();
     if (this.feed.isConnected) {
       subscription.set(1);
       this.resync();

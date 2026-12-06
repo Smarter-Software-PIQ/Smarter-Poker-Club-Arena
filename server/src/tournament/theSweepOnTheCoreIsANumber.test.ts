@@ -241,18 +241,10 @@ describe('the measured fan-out is replaced, not merely charted', () => {
   });
 
   it('drives bounty crash recovery from Realtime plus one persisted due instant', () => {
-    // 2026-12-05: the row handler and the Realtime channel are their own
-    // methods so the LISTEN change feed (the primary transport since then)
-    // calls the very same handler; the pins read all three together.
-    const subscription = [
-      sliceMethod(GAME_SERVER, 'private startTournamentBountyObligationSubscription('),
-      sliceMethod(GAME_SERVER, 'private receiveTournamentBountyObligation('),
-      sliceMethod(GAME_SERVER, 'private openTournamentBountyObligationChannel('),
-    ].join('\n');
-    const feeds = sliceMethod(GAME_SERVER, 'private startTournamentChangeFeeds(');
-    expect(feeds).toContain('ENGINE_CHANGE_FEED_CHANNELS.tournamentBountyObligations');
-    expect(feeds).toContain('this.receiveTournamentBountyObligation(row)');
-    expect(feeds).toContain('this.requestPendingTournamentBountyRecovery()');
+    const subscription = sliceMethod(
+      GAME_SERVER,
+      'private startTournamentBountyObligationSubscription('
+    );
     const discovery = sliceMethod(GAME_SERVER, 'private async discoverTournaments(');
     const drain = sliceMethod(GAME_SERVER, 'private async sweepPendingTournamentBounties(');
     expect(subscription).toContain("table: 'tournament_bounty_obligations'");

@@ -116,6 +116,7 @@ describe('private original top-up completion delivery', () => {
 describe('cash_cluster_events over the engine change feed (2026-12-05)', () => {
   class FakeFeed {
     isConnected = false;
+    start = vi.fn();
     rows: Array<(row: Record<string, unknown>) => void> = [];
     states: Array<(connected: boolean) => void> = [];
     on(_channel: string, listener: (row: Record<string, unknown>) => void) {
@@ -155,6 +156,7 @@ describe('cash_cluster_events over the engine change feed (2026-12-05)', () => {
     feed.isConnected = true;
     const events = new LightningOperatorEvents(f.db as any, f.send, undefined, feed as any, 10);
     events.start();
+    expect(feed.start).toHaveBeenCalledOnce();
     expect(f.db.channel).not.toHaveBeenCalled();
     feed.deliver({ id: 7, game_id: 'cluster-a', kind: 'operator_pause', at: 'now' });
     await vi.waitFor(() => expect(f.send).toHaveBeenCalledOnce());

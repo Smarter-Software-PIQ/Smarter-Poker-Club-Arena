@@ -1,37 +1,38 @@
 import { reconnectDelayMs } from './enginePgSession.js';
 
 /**
- * ENGINE-ONLY CHANGE FEEDS AS PRIVATE REALTIME BROADCASTS (2026-12-05).
+ * ENGINE-ONLY CHANGE FEED AS PRIVATE REALTIME BROADCAST (2026-12-05).
  *
- * Four tables in the supabase_realtime publication had exactly one kind of
- * subscriber: this engine. Realtime's WAL poller decoded and RLS-checked every
- * change to them (104.8M cash_cluster_events and 2.26M tournament_manager_wakes
- * changes between 2026-10-04 and 2026-12-05) to deliver frames the database can
- * send directly. Migration 20261205191347_engine_change_feeds_broadcast_to_the_engine
- * adds an AFTER trigger per table that calls realtime.send onto the private
- * topic `engine:change-feed`, inside the writer's transaction, with exactly the
- * fields the engine handlers read from Realtime's payload.new. Realtime streams
+ * `cash_cluster_events` in `supabase_realtime` had only one subscriber: this
+ * engine (`LightningOperatorEvents`). Realtime's WAL poller decoded and
+ * RLS-checked every change to it (104.8M of the 116M published changes between
+ * 2026-10-04 and 2026-12-05, including ~3,000/min retention deletes and ~22
+ * per-seat/tick inserts per Lightning hand). Migration
+ * 20261205191347_engine_change_feeds_broadcast_to_the_engine adds an AFTER
+ * INSERT trigger on `cash_cluster_events` (filtered to exclude duplicate
+ * same-transaction per-seat/instance sub-events and no-op matcher retries) that
+ * calls `realtime.send` onto the private topic `engine:change-feed` with
+ * exactly the fields `LightningOperatorEvents` reads. Realtime streams
  * committed messages in commit order over its pgoutput slot: no wal2json, no
- * apply_rls, no poll. (Not LISTEN/NOTIFY: a notifying commit takes Postgres's
- * cluster-wide notify lock, and these rows are written inside Lightning hand,
- * rebuy and bust commits; tests/a-hand-commit-never-takes-the-notify-lock.)
+ * apply_rls, no retention-delete decoding, and fewer Realtime messages per
+ * Lightning hand than `postgres_changes` delivered.
+ *
+ * Low-volume tournament engine feeds (`tournament_manager_wakes`,
+ * `tournament_bounty_obligations`, `tournament_deal_votes`, ~90/min combined)
+ * deliberately remain on `postgres_changes` so tournaments stay untouched and
+ * their billed Realtime message count is not doubled (1 sent + 1 received vs 1
+ * postgres_changes delivery).
  *
  * This is a SIGNAL transport, as postgres_changes was. Neither replays: a
- * message sent while nobody listened is gone. Every consumer therefore keeps
- * its durable catch-up (the wake drain, the bounty recovery read, the operator
- * resync) and runs it on every `connected` transition here, exactly as it ran
- * it on every postgres_changes SUBSCRIBED. While this channel is down each
- * consumer keeps (or reopens) its postgres_changes channel as the fallback, so
- * a dropped channel costs a transport switch, never a lost wake.
+ * message sent while nobody listened is gone. `LightningOperatorEvents`
+ * therefore keeps its operator resync on every `connected` transition here, and
+ * falls back to `postgres_changes` only while this channel is down.
  */
 
 export const ENGINE_CHANGE_FEED_TOPIC = 'engine:change-feed';
 
 export const ENGINE_CHANGE_FEED_CHANNELS = {
   cashClusterEvents: 'ca_cash_cluster_events',
-  tournamentManagerWakes: 'ca_tournament_manager_wakes',
-  tournamentBountyObligations: 'ca_tournament_bounty_obligations',
-  tournamentDealVotes: 'ca_tournament_deal_votes',
 } as const;
 
 export type EngineChangeFeedChannel =
@@ -138,7 +139,7 @@ export class EngineChangeFeed {
       if (status === 'SUBSCRIBED') {
         this.attempt = 0;
         this.connectsTotal++;
-        // Listening from here on: consumers drain their durable rows now.
+        // Listening from here on: consumers resync their durable state now.
         this.setConnected(true);
       } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
         if (status !== 'CLOSED' || this.connected)
