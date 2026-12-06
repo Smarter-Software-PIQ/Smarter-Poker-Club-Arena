@@ -84,3 +84,23 @@ export const CLAIM_SOURCE_LABELS: Record<ClaimSource, string> = {
   promo_wallet: 'Agent Promo Wallet',
   member_promo_wallet: 'Member Promo Wallet',
 };
+
+/** An owner can request more than is held. Only quote a shortfall to an exact cent. */
+export function ownerClaimQueuePreview(
+  requested: string | number,
+  available: string | number
+): string {
+  // A legacy numeric response can be too large to distinguish adjacent hundredths.
+  if (
+    !/^\d+(?:\.\d{1,2})?$/.test(String(available)) ||
+    (typeof available === 'number' && available >= 2 ** 46)
+  ) {
+    return Number(requested) < Number(available)
+      ? ''
+      : 'The Receipt Will Show Any Amount Due From Future Available Chips.';
+  }
+  const due = ownerClaimCents(requested) - ownerClaimCents(available);
+  if (due <= 0n) return '';
+  const amount = (due / 100n).toString() + '.' + (due % 100n).toString().padStart(2, '0');
+  return `At Least ${exactChipFigure(amount)} Will Be Collected From Future Available Chips.`;
+}

@@ -5,6 +5,7 @@ import {
   memberClaimRpc,
   ownerClaimAmount,
   ownerClaimReceipt,
+  ownerClaimQueuePreview,
   type OwnerClaimReceipt,
   type ClaimSource,
   OWNER_CLAIM_SOURCES,
@@ -3955,6 +3956,13 @@ function CashierTradeWorkspace() {
     claimWalletRead?.key === claimWalletKey
       ? (claimWalletRead.balances[mgmtClaimSource] ?? null)
       : null;
+  const claimQueuePreview =
+    ownerQueuedClaim && requestedClaim.ok && claimWalletBalance !== null
+      ? ownerClaimQueuePreview(
+          ownerClaimAmount(mgmtClaimAmount, requestedClaim.value),
+          claimWalletBalance
+        )
+      : '';
   const claimWalletError = claimWalletRead?.key === claimWalletKey ? claimWalletRead.error : null;
 
   useEffect(() => {
@@ -7152,17 +7160,11 @@ function CashierTradeWorkspace() {
                         Claims Submitted During Maintenance Collect After Play Resumes.
                       </p>
                     )}
-                    {ownerQueuedClaim &&
-                      !breakFrozen &&
-                      requestedClaim.ok &&
-                      claimWalletBalance !== null &&
-                      requestedClaim.value > claimWalletBalance && (
-                        <p className={styles.modalHint}>
-                          {exactChipFigure(claimWalletBalance)} In This Wallet. At Least{' '}
-                          {exactChipFigure(requestedClaim.value - claimWalletBalance)} Will Be
-                          Collected From Future Available Chips.
-                        </p>
-                      )}
+                    {!breakFrozen && claimQueuePreview && claimWalletBalance !== null && (
+                      <p className={styles.modalHint}>
+                        {exactChipFigure(claimWalletBalance)} In This Wallet. {claimQueuePreview}
+                      </p>
+                    )}
                     {claimWalletError && (
                       <div className={styles.modalHint} role="alert">
                         {claimWalletError}{' '}
