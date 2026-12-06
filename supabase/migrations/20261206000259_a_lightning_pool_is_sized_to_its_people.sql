@@ -1,4 +1,4 @@
--- @live-proof: to_regprocedure('public.fn_ca_horse_lightning_pool_room(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_ca_horse_lightning_pool_full(uuid,uuid)') IS NOT NULL AND position('fn_ca_horse_lightning_pool_full(v_game, NEW.user_id)' IN pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)) > 0 AND position('fn_ca_horse_lightning_pool_full(p_game_id)' IN pg_get_functiondef('public.fn_lightning_open_next_table(uuid,integer)'::regprocedure)) > 0 AND position('fn_ca_horse_lightning_pool_full(t.cluster_id)' IN pg_get_functiondef('public.fn_cash_hourly_table_admissions()'::regprocedure)) > 0 AND md5(pg_get_functiondef('public.fn_lightning_horse_admit_paced(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ba5d6df55992dde8d2dce9a9295816cd' AND NOT has_function_privilege('anon', 'public.fn_ca_horse_lightning_pool_room(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_horse_lightning_pool_full(uuid,uuid)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_horse_lightning_pool_full(uuid,uuid)', 'EXECUTE') AND NOT EXISTS (SELECT 1 FROM public.cash_games g, LATERAL public.fn_ca_horse_lightning_pool_room(g.id) r WHERE r.target IS DISTINCT FROM greatest(2, coalesce(g.handedness, 6)) * (r.humans + 2))
+-- @live-proof: to_regprocedure('public.fn_ca_horse_lightning_pool_room(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_ca_horse_lightning_pool_full(uuid,uuid)') IS NOT NULL AND to_regprocedure('public.fn_ca_lightning_pool_needs_ring(uuid,uuid)') IS NOT NULL AND position('fn_ca_horse_lightning_pool_full(v_game, NEW.user_id)' IN pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)) > 0 AND position('fn_ca_horse_lightning_pool_full(p_game_id)' IN pg_get_functiondef('public.fn_lightning_open_next_table(uuid,integer)'::regprocedure)) > 0 AND position('fn_ca_lightning_pool_needs_ring(p_game_id)' IN pg_get_functiondef('public.fn_lightning_open_next_table(uuid,integer)'::regprocedure)) > 0 AND position('fn_ca_horse_lightning_pool_full(t.cluster_id)' IN pg_get_functiondef('public.fn_cash_hourly_table_admissions()'::regprocedure)) > 0 AND position('fn_ca_lightning_pool_needs_ring(t.cluster_id)' IN pg_get_functiondef('public.fn_cash_hourly_table_admissions()'::regprocedure)) > 0 AND position('fn_ca_lightning_pool_needs_ring(t.cluster_id, p_user_id)' IN pg_get_functiondef('public.fn_cash_hourly_table_admit(uuid,uuid)'::regprocedure)) > 0 AND md5(pg_get_functiondef('public.fn_lightning_horse_admit_paced(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ba5d6df55992dde8d2dce9a9295816cd' AND NOT has_function_privilege('anon', 'public.fn_ca_horse_lightning_pool_room(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_horse_lightning_pool_full(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_lightning_pool_needs_ring(uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_lightning_pool_needs_ring(uuid,uuid)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_horse_lightning_pool_full(uuid,uuid)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_lightning_pool_needs_ring(uuid,uuid)', 'EXECUTE') AND NOT EXISTS (SELECT 1 FROM public.cash_games g, LATERAL public.fn_ca_horse_lightning_pool_room(g.id) r WHERE r.target IS DISTINCT FROM greatest(2, coalesce(g.handedness, 6)) * (r.humans + 2))
 -- 20261206000259_a_lightning_pool_is_sized_to_its_people.sql
 --
 -- A LIGHTNING POOL IS SIZED TO ITS PEOPLE (2026-12-05, Dan's Supabase cost
@@ -6,13 +6,18 @@
 --
 -- WHAT WAS WRONG (production, read-only, 2026-12-05):
 --   * Nothing bounds how many Horses a Lightning pool seats. In pool mode the
---     hourly census counts every table of the game as a human table while a
---     person is in it or inside the human dwell (fn_cash_hourly_table_census),
---     so the hourly cap never applies; the paced door
+--     hourly census counts every occupied table of the game as a human table
+--     while a person is in it or inside the human dwell (fn_cash_hourly_table_census),
+--     so the hourly cap never applies once a ring is occupied; the paced door
 --     (fn_lightning_horse_admit_paced) only spaces arrivals 70-90 s apart; and
 --     fn_lightning_open_next_table opens another table whenever every chair is
---     taken and two Horses are buyers. The pool grows ring by ring for as long
---     as Horses are free.
+--     taken and two Horses are buyers. Conversely, under the tightened 2-10
+--     hourly horse-only floor caps (20261205234624), an empty 2nd or 3rd ring
+--     needed by a human's Lightning pool had f.table_id IS NULL, so
+--     fn_lightning_open_next_table, fn_cash_hourly_table_admissions, and
+--     fn_cash_hourly_table_admit treated that empty ring as an unsolicited
+--     horse-only floor start and refused it whenever the horse-only floor cap
+--     was full, stranding a single human at 6 players instead of 18.
 --   * Concurrent pool size (lightning_pool_session open at 15-minute samples):
 --     2026-11-06..11-13 averaged 40-50 players a day, peaking at 63-84; since
 --     11-14 the daily peak is 10-21.
@@ -44,6 +49,14 @@
 --     further person adds a ring (24, 30, ...).
 --   * fn_ca_horse_lightning_pool_full(game, exclude): the pool already
 --     holds its target.
+--   * fn_ca_lightning_pool_needs_ring(game, exclude): true when an enabled
+--     active Lightning pool (cluster_mode = 'lightning') has active human
+--     demand (fn_cash_cluster_human_demand.demand = true) and is below its
+--     target (!fn_ca_horse_lightning_pool_full). Allows Ring 2 / Ring 3 to open
+--     and seat Horses as additional human-demand capacity even when the
+--     horse-only hourly floor cap (2-10 tables) is full, without draining the
+--     horse-only Must-Move floor; once human demand + dwell end, those rings
+--     re-enter the hourly floor census and drain normally.
 --   * fn_ca_horse_roster_seat_guard (the trigger every Horse seat passes), in
 --     its branch for every Lightning game but c79d8ec2 (which keeps its own
 --     10-player door): in pool mode a Horse is not seated while the pool holds
@@ -51,24 +64,27 @@
 --     classifies as lightning_demand). It reads nothing but the pool's count;
 --     the paced door fn_lightning_horse_admit_paced (70-90 s arrivals, the
 --     heads-up rescue) is not touched, so the Lightning readiness law_10_5
---     recognition of its exact md5 (20261112135242) still holds. The two new
---     helpers are fleet plumbing (fn_ca_horse_*), like the guard itself.
+--     recognition of its exact md5 (20261112135242) still holds. The new
+--     helpers are fleet plumbing (fn_ca_*), like the guard itself.
 --   * fn_lightning_open_next_table: a pool that holds its target opens no
---     table for Horse buyers (reason pool_holds_its_players). A person's Join
---     still opens a table when every chair is taken (fn_cash_game_join is not
---     touched), and a person is never refused anywhere.
---   * fn_cash_hourly_table_admissions (the fleet's advisory list): a pool
---     table is not offered to a Horse while the pool holds its target, so the
---     fleet does not try a buy-in the door would refuse.
+--     table for Horse buyers (reason pool_holds_its_players); an active
+--     human-demand pool below its target opens its next ring even when the
+--     horse-only floor cap is full. A person's Join still opens a table when
+--     every chair is taken (fn_cash_game_join is not touched), and a person is
+--     never refused anywhere.
+--   * fn_cash_hourly_table_admissions & fn_cash_hourly_table_admit: a pool
+--     table is not offered to a Horse while the pool holds its target, and an
+--     active human-demand pool below target admits its rings as human-demand
+--     expansion capacity (preserving per-table arrival pacing and pool packing).
 -- Nothing is taken from a seated Horse: a pool above its target shrinks only
 -- as Horses leave on their own (they turn over every 20-30 minutes). Horses
 -- are counted as players and keep every rule, pace, rebuy, chip and payout
 -- (CLAUDE.md 10.5); this only decides how many Horses the fleet sends.
 -- Tournaments are untouched: every function here reads cash games only.
 --
--- Preimages are production's (md5-pinned); each body is changed by one
--- replacement that must match exactly once. Native proof:
--- scripts/ci/test-a-lightning-pool-is-sized-to-its-people-postgres.py.
+-- Preimages are production's (md5-pinned); each body is changed by exact
+-- anchored replacement. Native proof:
+-- scripts/ci/test-a-lightning-pool-is-sized-to_its-people-postgres.py.
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -87,6 +103,10 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_cash_hourly_table_admissions()'::regprocedure))
        IS DISTINCT FROM 'ebaa91737c1204a8e50a305a9fa15aa7' THEN
     RAISE EXCEPTION 'pool_sized_to_its_people_predecessor_changed:fn_cash_hourly_table_admissions';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_cash_hourly_table_admit(uuid,uuid)'::regprocedure))
+       IS DISTINCT FROM '92db5e43110482059e946db6b69ce363' THEN
+    RAISE EXCEPTION 'pool_sized_to_its_people_predecessor_changed:fn_cash_hourly_table_admit';
   END IF;
 END $preimage$;
 
@@ -143,6 +163,29 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_horse_lightning_pool_full(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_horse_lightning_pool_full(uuid, uuid) TO service_role;
 
+CREATE FUNCTION public.fn_ca_lightning_pool_needs_ring(p_game_id uuid, p_exclude uuid DEFAULT NULL)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'pg_temp'
+AS $function$
+ -- A LIGHTNING POOL IS SIZED TO ITS PEOPLE (20261206000259): true when an
+ -- enabled active Lightning pool has human demand (seated/pooled person or
+ -- departure dwell) and has not yet reached its target (ring x (people + 2)).
+ SELECT p_game_id IS NOT NULL
+    AND EXISTS (
+      SELECT 1 FROM public.cash_games cg
+       WHERE cg.id = p_game_id
+         AND coalesce(cg.enabled, false)
+         AND coalesce(cg.lightning_enabled, false)
+         AND cg.cluster_mode = 'lightning'
+    )
+    AND coalesce((public.fn_cash_cluster_human_demand(p_game_id) ->> 'demand')::boolean, false)
+    AND NOT public.fn_ca_horse_lightning_pool_full(p_game_id, p_exclude);
+$function$;
+REVOKE ALL ON FUNCTION public.fn_ca_lightning_pool_needs_ring(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_lightning_pool_needs_ring(uuid, uuid) TO service_role;
+
 -- The Horse seat door (the trigger every Horse seat passes). Replaced byte for
 -- byte, exactly once, in the branch for every Lightning game but c79d8ec2.
 DO $guard$
@@ -182,7 +225,7 @@ END $guard$;
 REVOKE ALL ON FUNCTION public.fn_ca_horse_roster_seat_guard() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_horse_roster_seat_guard() TO service_role;
 
--- The Horse buyers' table opener. Replaced byte for byte, exactly once.
+-- The Horse buyers' table opener. Replaced byte for byte, once per anchor.
 DO $opener$
 DECLARE
   s text;
@@ -198,12 +241,22 @@ DECLARE
     RETURN jsonb_build_object('opened', false, 'reason', 'pool_holds_its_players');
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.tables tb$r$;
+  cap_anchor constant text := $a$  IF NOT public.fn_cash_hourly_feeder_admissible(p_game_id) THEN
+    RETURN jsonb_build_object('opened', false, 'reason', 'hourly_cap');
+  END IF;$a$;
+  cap_repl constant text := $r$  IF NOT public.fn_ca_lightning_pool_needs_ring(p_game_id)
+     AND NOT public.fn_cash_hourly_feeder_admissible(p_game_id) THEN
+    RETURN jsonb_build_object('opened', false, 'reason', 'hourly_cap');
+  END IF;$r$;
 BEGIN
   s := pg_get_functiondef('public.fn_lightning_open_next_table(uuid,integer)'::regprocedure);
   IF (length(s) - length(replace(s, anchor, ''))) / length(anchor) <> 1 THEN
     RAISE EXCEPTION 'the pool test of fn_lightning_open_next_table must appear exactly once';
   END IF;
-  EXECUTE replace(s, anchor, repl);
+  IF (length(s) - length(replace(s, cap_anchor, ''))) / length(cap_anchor) <> 1 THEN
+    RAISE EXCEPTION 'the hourly cap test of fn_lightning_open_next_table must appear exactly once';
+  END IF;
+  EXECUTE replace(replace(s, anchor, repl), cap_anchor, cap_repl);
 END $opener$;
 REVOKE ALL ON FUNCTION public.fn_lightning_open_next_table(uuid, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_open_next_table(uuid, integer) TO service_role;
@@ -237,11 +290,11 @@ AS $function$
  -- empty table that outranks the worst kept one may take its slot.
  plan AS MATERIALIZED(SELECT * FROM public.fn_cash_hourly_slot_plan())
  SELECT t.id,
- (NOT public.fn_cash_hourly_table_enabled() OR ((coalesce(f.humans,0)>0 OR CASE WHEN f.table_id IS NULL
+ (NOT public.fn_cash_hourly_table_enabled() OR ((coalesce(f.humans,0)>0 OR public.fn_ca_lightning_pool_needs_ring(t.cluster_id) OR CASE WHEN f.table_id IS NULL
   THEN b.occupied+b.reserved-CASE WHEN EXISTS(SELECT 1 FROM opening o WHERE o.id=t.id) THEN 1 ELSE 0 END<b.cap
        OR coalesce(pl.yields,false)
   ELSE coalesce(pl.n,0)<=b.retained END)
- AND (f.table_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM public.cash_hourly_table_pacing
+ AND (f.table_id IS NOT NULL OR public.fn_ca_lightning_pool_needs_ring(t.cluster_id) OR NOT EXISTS(SELECT 1 FROM public.cash_hourly_table_pacing
   WHERE scope='floor' AND next_open_at>clock_timestamp()))
  AND (p.table_id IS NULL OR p.next_horse_at<=clock_timestamp())))
  -- A LIGHTNING POOL FILLS ITS FULLEST TABLE FIRST (20261201153659).
@@ -262,13 +315,62 @@ ALTER FUNCTION public.fn_cash_hourly_table_admissions() OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.fn_cash_hourly_table_admissions() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_table_admissions() TO service_role;
 
+-- The authoritative Horse cash admission door (preimage pinned in $preimage$).
+-- An empty ring opened to serve human demand in a Lightning pool records
+-- human_started = true (so it stays additional capacity while human demand is
+-- active and drains normally once human demand ends) and treats the ring as
+-- human-demand admitted up to target.
+DO $admit$
+DECLARE
+  s text;
+  origin_anchor constant text := $a$ IF empty THEN
+  INSERT INTO public.cash_hourly_table_origins(table_id,human_started) VALUES(p_table_id,false)
+  ON CONFLICT(table_id) DO UPDATE SET human_started=false;
+ END IF;$a$;
+  origin_repl constant text := $r$ IF empty THEN
+  INSERT INTO public.cash_hourly_table_origins(table_id,human_started)
+  VALUES(p_table_id, public.fn_ca_lightning_pool_needs_ring(t.cluster_id, p_user_id))
+  ON CONFLICT(table_id) DO UPDATE SET human_started=EXCLUDED.human_started;
+ END IF;$r$;
+  human_anchor constant text := $a$ SELECT EXISTS(SELECT 1 FROM public.table_seats s LEFT JOIN public.profiles p ON p.id=s.user_id
+ WHERE s.table_id=p_table_id AND s.left_at IS NULL AND p.is_horse IS DISTINCT FROM true)
+ OR public.fn_cash_table_holds_its_human(p_table_id, now_at) INTO human;$a$;
+  human_repl constant text := $r$ SELECT EXISTS(SELECT 1 FROM public.table_seats s LEFT JOIN public.profiles p ON p.id=s.user_id
+ WHERE s.table_id=p_table_id AND s.left_at IS NULL AND p.is_horse IS DISTINCT FROM true)
+ OR public.fn_cash_table_holds_its_human(p_table_id, now_at)
+ OR public.fn_ca_lightning_pool_needs_ring(t.cluster_id, p_user_id) INTO human;$r$;
+BEGIN
+  s := pg_get_functiondef('public.fn_cash_hourly_table_admit(uuid,uuid)'::regprocedure);
+  IF (length(s) - length(replace(s, origin_anchor, ''))) / length(origin_anchor) <> 1 THEN
+    RAISE EXCEPTION 'the empty-table origin branch of fn_cash_hourly_table_admit must appear exactly once';
+  END IF;
+  IF (length(s) - length(replace(s, human_anchor, ''))) / length(human_anchor) <> 1 THEN
+    RAISE EXCEPTION 'the human-wait branch of fn_cash_hourly_table_admit must appear exactly once';
+  END IF;
+  EXECUTE replace(replace(s, origin_anchor, origin_repl), human_anchor, human_repl);
+END $admit$;
+REVOKE ALL ON FUNCTION public.fn_cash_hourly_table_admit(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_cash_hourly_table_admit(uuid, uuid) TO service_role;
+
 -- @probe-for: public.fn_ca_horse_lightning_pool_room
 DO $probe$
 BEGIN
   PERFORM public.fn_ca_horse_lightning_pool_full(gen_random_uuid());
+  PERFORM public.fn_ca_lightning_pool_needs_ring(gen_random_uuid());
   PERFORM * FROM public.fn_ca_horse_lightning_pool_room(
     coalesce((SELECT g.id FROM public.cash_games g WHERE coalesce(g.lightning_enabled, false) ORDER BY g.id LIMIT 1),
              gen_random_uuid()));
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_lightning_pool_needs_ring
+DO $probe$
+BEGIN
+  IF public.fn_ca_lightning_pool_needs_ring(NULL) THEN
+    RAISE EXCEPTION 'probe_needs_ring_null_must_be_false';
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -293,6 +395,15 @@ END $probe$;
 DO $probe$
 BEGIN
   PERFORM count(*) FROM public.fn_cash_hourly_table_admissions();
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_cash_hourly_table_admit
+DO $probe$
+BEGIN
+  PERFORM public.fn_cash_hourly_table_admit(gen_random_uuid(), gen_random_uuid());
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

@@ -6,9 +6,14 @@
  * with nobody in it (Dan 2026-11-17, "Fill each to 10-12"), 18 with one
  * person (where the wait for the next hand stops improving), 24 with two. The
  * Horse seat trigger refuses a Horse at a full pool, Horse buyers open no
- * table for it and the fleet is not offered its chairs. A person is never
- * refused, nothing is taken from a seated Horse, and the paced door keeps its
- * exact bytes (its Lightning readiness law_10_5 recognition, 20261112135242).
+ * table for it and the fleet is not offered its chairs. Conversely, while an
+ * enabled Lightning pool has active human demand and is below its target,
+ * fn_ca_lightning_pool_needs_ring admits Rings 2 & 3 as additional
+ * human-demand capacity even when the tightened 2-10 horse-only hourly floor
+ * cap is full, without draining the horse-only Must-Move floor. A person is
+ * never refused, nothing is taken from a seated Horse, and the paced door
+ * keeps its exact bytes (its Lightning readiness law_10_5 recognition,
+ * 20261112135242).
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -27,7 +32,7 @@ describe('a Lightning pool is sized to its people', () => {
     );
     expect(MIGRATION).toContain('greatest(2, coalesce(cg.handedness, 6)) AS ring');
     expect(MIGRATION).toContain(
-      "(g.ring * ((SELECT count(*) FROM seated WHERE NOT horse) + 2))::integer"
+      '(g.ring * ((SELECT count(*) FROM seated WHERE NOT horse) + 2))::integer'
     );
     const target = (people: number, ring = 6) => ring * (people + 2);
     expect([target(0), target(1), target(2)]).toEqual([12, 18, 24]);
@@ -39,8 +44,12 @@ describe('a Lightning pool is sized to its people', () => {
   });
 
   it('refuses only a Horse, at the Horse seat trigger, with the refusal the fleet classifies', () => {
-    expect(MIGRATION).toContain("pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)");
-    expect(MIGRATION).toContain('IF public.fn_ca_horse_lightning_pool_full(v_game, NEW.user_id) THEN');
+    expect(MIGRATION).toContain(
+      "pg_get_functiondef('public.fn_ca_horse_roster_seat_guard()'::regprocedure)"
+    );
+    expect(MIGRATION).toContain(
+      'IF public.fn_ca_horse_lightning_pool_full(v_game, NEW.user_id) THEN'
+    );
     expect(MIGRATION).toContain(
       "MESSAGE='LIGHTNING_ADMISSION_DEMAND: the pool already holds the players its people need'"
     );
@@ -52,7 +61,9 @@ describe('a Lightning pool is sized to its people', () => {
   });
 
   it('keeps the paced door byte for byte, so its readiness recognition holds', () => {
-    expect(MIGRATION).not.toMatch(/s := pg_get_functiondef\('public\.fn_lightning_horse_admit_paced/);
+    expect(MIGRATION).not.toMatch(
+      /s := pg_get_functiondef\('public\.fn_lightning_horse_admit_paced/
+    );
     expect(MIGRATION).not.toMatch(/FUNCTION public\.fn_lightning_horse_admit_paced/);
     expect(MIGRATION).toContain(
       "md5(pg_get_functiondef('public.fn_lightning_horse_admit_paced(uuid,uuid,timestamp with time zone)'::regprocedure)) = 'ba5d6df55992dde8d2dce9a9295816cd'"
@@ -65,11 +76,32 @@ describe('a Lightning pool is sized to its people', () => {
     expect(MIGRATION).toContain('AND NOT public.fn_ca_horse_lightning_pool_full(t.cluster_id),');
   });
 
+  it('admits multi-ring expansion up to target for human-demand pools even when the horse-only floor cap is full', () => {
+    expect(MIGRATION).toContain(
+      'CREATE FUNCTION public.fn_ca_lightning_pool_needs_ring(p_game_id uuid, p_exclude uuid DEFAULT NULL)'
+    );
+    expect(MIGRATION).toContain(
+      "coalesce((public.fn_cash_cluster_human_demand(p_game_id) ->> 'demand')::boolean, false)"
+    );
+    expect(MIGRATION).toContain(
+      'AND NOT public.fn_ca_horse_lightning_pool_full(p_game_id, p_exclude);'
+    );
+    expect(MIGRATION).toContain('IF NOT public.fn_ca_lightning_pool_needs_ring(p_game_id)');
+    expect(MIGRATION).toContain('OR public.fn_ca_lightning_pool_needs_ring(t.cluster_id)');
+    expect(MIGRATION).toContain(
+      'OR public.fn_ca_lightning_pool_needs_ring(t.cluster_id, p_user_id) INTO human;'
+    );
+    expect(MIGRATION).toContain(
+      'VALUES(p_table_id, public.fn_ca_lightning_pool_needs_ring(t.cluster_id, p_user_id))'
+    );
+  });
+
   it('pins its predecessors and keeps the native proof in CI', () => {
     for (const md5 of [
       '1ac012558b74645624102d94e92b3fa0',
       '485f48a727fc13d9723a4771ca9a70c7',
       'ebaa91737c1204a8e50a305a9fa15aa7',
+      '92db5e43110482059e946db6b69ce363',
     ])
       expect(MIGRATION).toContain(`IS DISTINCT FROM '${md5}'`);
     expect(read('scripts/ci/test-hourly-cash-caps-postgres.py')).toContain(
