@@ -267,7 +267,7 @@ describe('Academy First 20 Hands graduation handoff and guided session', () => {
     fireEvent.click(sitBtn);
     expect(onSit).not.toHaveBeenCalled();
 
-    const kingsLink = closedDiamond.getByRole('link', { name: "Open King's Club Free Tables" });
+    const kingsLink = closedDiamond.getByRole('link', { name: 'Open Kings Club Free Tables' });
     expect(kingsLink).toHaveAttribute('href', `${APP_BASE_URL}clubs/kings-club?academy=first20`);
 
     closedDiamond.unmount();
@@ -295,7 +295,7 @@ describe('Academy First 20 Hands graduation handoff and guided session', () => {
     expect(
       frozenKings.getByRole('button', { name: 'Sit At Recommended First Table' })
     ).toBeDisabled();
-    expect(frozenKings.queryByRole('link', { name: "Open King's Club Free Tables" })).toBeNull();
+    expect(frozenKings.queryByRole('link', { name: 'Open Kings Club Free Tables' })).toBeNull();
   });
 
   it('enforces single-writer hand counting: AcademyFirstTwentyTableStrip never double-counts HAND_COMPLETED ("0" or "43") and updates cleanly through completion and dismiss', () => {

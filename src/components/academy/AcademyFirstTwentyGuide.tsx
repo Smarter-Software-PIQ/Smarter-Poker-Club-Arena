@@ -201,7 +201,7 @@ export function AcademyFirstTwentyLobbyBanner({
               href={`${APP_BASE_URL}clubs/kings-club?academy=first20`}
               className={styles.primaryLink}
             >
-              Open King&apos;s Club Free Tables
+              Open Kings Club Free Tables
             </a>
           )}
         </div>
