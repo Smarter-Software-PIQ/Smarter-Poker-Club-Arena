@@ -5647,6 +5647,8 @@ export interface HorseDecideOpts {
    * (HorseTokenCallPrice.ts, PLO6-AUDIT-010). Default on; false only for
    * the regression's non-vacuity control. */
   tokenCallPrice?: boolean;
+  /** FIND15 (default OFF): a premium 4-bet over a 3-bet is priced and made at the one rule-2 size. */
+  holdemPremiumFourBetIsOneSize?: boolean;
   /** PLO6 cash, the raiser faced is an observed maniac and not all in, the
    * call is under 40% of the stack: a refusal by the price arithmetic goes
    * to the range play instead of folding outright (PLO6-AUDIT-013,
@@ -11118,6 +11120,7 @@ export function holdemPremiumAggression(
       actionHistory: gs.actionHistory,
       chipUnit: gs.chipUnit ?? (isTournamentMode(gs) ? 1 : 0.01),
       dominatedFold: opts.holdemDominatedFold !== false,
+      fourBetIsOneSize: opts.holdemPremiumFourBetIsOneSize === true,
       tournament: isTournamentMode(gs),
       openRaiseTo: () => holdemPremiumOpenRaiseTo(player, gs, opts),
       threeBetRaiseTo: (callers) => {
@@ -11153,6 +11156,8 @@ export function holdemPremiumAggression(
     else if (verdict.rule === 'four_bettor_continues') noteFire('holdem_four_bettor_continues');
     else if (verdict.rule === 'premium_flat_deep_three_bet')
       noteFire('holdem_premium_flat_deep_three_bet');
+    else if (verdict.rule === 'premium_four_bet_one_size')
+      noteFire('holdem_premium_four_bet_one_size');
     else noteFire('holdem_premium_postflop_bet');
     noteHorseActionClamped(
       String(gs.gameVariant ?? 'nlh'),
@@ -11161,6 +11166,17 @@ export function holdemPremiumAggression(
     );
   }
   const next = verdict.decision;
+  // FIND15 per-hand acted receipt (HorseHandOptionReceipts): the one-size 4-bet changed this decision.
+  if (
+    verdict.rule === 'premium_four_bet_one_size' &&
+    (next.action !== decision.action || next.amount !== decision.amount)
+  ) {
+    noteDecisionRuleReceipt(
+      'holdem_premium_four_bet_one_size',
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: next.action, amount: next.amount ?? null }
+    );
+  }
   if (next.action === 'raise' || next.action === 'bet' || next.action === 'all_in') {
     return tournamentShoveDiscipline(next, player, gs);
   }

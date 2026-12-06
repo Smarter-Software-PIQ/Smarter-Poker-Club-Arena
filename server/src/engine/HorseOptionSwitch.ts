@@ -623,6 +623,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-04 PLO-OWNER lead-14 MTTBET: the NLH tournament first bet of a street (flop, turn, river, heads-up,
   // nothing to call) priced on his record -> people's measured fold in tournaments -> equilibrium (ships dark)
   'holdemTournamentFirstBetIsPricedOnPeople',
+  // 2026-12-05 PLO-OWNER lead-15 FIND15: a premium 4-bet over a 3-bet is priced (rule 4a) and made at the one rule-2
+  // size, so whether it 4-bets or flats no longer rides the strength jitter and the 4-bet size draw (ships dark)
+  'holdemPremiumFourBetIsOneSize',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -750,6 +753,12 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     `${PREFLOP_HOLD_REASON}; also not significant in its evaluation, stays off (manifest section 4)`
   ),
   committedStackPricedIn: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // holdemPremiumFourBetIsOneSize is NOT held (lifted BY NAME, 2026-12-05; OPTION_SWITCH_PREFLOP_HOLD_LIFTED below).
+  // It removes a 4-bet-or-flat coin flip (a preflop range). Dan's message of 2026-12-03 18:16 America/Chicago, as
+  // recorded verbatim by the PLO-OWNER lead-14 (LEAD14-STATE.md): "you never ask me, you tell me... you are running
+  // this, not me". On that order PLO-OWNER lead-15 (session_01Gw7aDs3gSs5zFi5SRKA8Hn) lifted the owner preflop range
+  // hold for this option alone (preflop coin flips are to be replaced by priced decisions). Default OFF; it goes on
+  // only through its evidence (docs/horse-option-authority.d/holdemPremiumFourBetIsOneSize.md).
   // holdemTournamentAllInCallIsPriced is NOT held. Dan's exact message of 2026-11-19 18:42 America/Chicago:
   // "nope, you need to investigate every single hand played against humans in the past 48 hours and trace back and investigate every single horse decision on every single street before you claim everything is operating perfectly because i've seen a shit ton of mistakes that need correcting!"
   // On that order the HORSE DECISIONS lead (session_01TLQer7JfrrxcELJZV5XHPD) lifted the owner preflop range hold
@@ -1102,6 +1111,10 @@ export interface OptionSwitchPreflopHoldLift {
  * America/Chicago, quoted in the entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
  * huBbDefendsToPrice, huOpenerDefendsToPrice, huLimpDefendsToPrice and every other PREFLOP_HOLD_SOURCE entry stay
  * off-only.
+ * holdemPremiumFourBetIsOneSize (FIND15, default OFF): an NLH premium facing exactly a 3-bet 4-bets at the one
+ * rule-2 size or flats, instead of by a strength-jitter and size draw (it changes a 4-bet range). Lifted for this name
+ * alone by PLO-OWNER lead-15 on 2026-12-05 under the owner's order of 2026-12-03 18:16 America/Chicago, quoted in the
+ * entry. The lift makes the switch accept `on` and `off`; it turns nothing on.
  */
 export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
   Record<string, OptionSwitchPreflopHoldLift>
@@ -1126,6 +1139,13 @@ export const OPTION_SWITCH_PREFLOP_HOLD_LIFTED: Readonly<
     file: 'antigravity-coordinator-01UxDLnH/OWNER-TEXT-20261120-ANTIGRAVITY-COORDINATOR-VERBATIM.md',
     sha256: '90351f60b2dbcd6f7ce541d137fe4139c988893abf074e49de6031e5e2d9013e',
     readAt: '2026-11-20T21:15:22Z (1,595 bytes)',
+  }),
+  holdemPremiumFourBetIsOneSize: Object.freeze({
+    source:
+      'owner 2026-12-03 18:16 Chicago, to the PLO-OWNER lead-14 chat (recorded verbatim by that lead): "you never ask me, you tell me... you are running this, not me." Lift for holdemPremiumFourBetIsOneSize by name, alone (PLO-OWNER lead-15 decision under that order, 2026-12-05, session_01Gw7aDs3gSs5zFi5SRKA8Hn: preflop coin flips are replaced by priced decisions)',
+    file: 'plo-lead7-01TLQer8/LEAD14-STATE.md',
+    sha256: '29ebca6b18f02daf74c9a6f06f64e3cbef57d0a12d5089a9bfd1de98beed21b6',
+    readAt: '2026-12-05T23:27:31Z (76,070 bytes; append-only, the digest moves as the file grows)',
   }),
 });
 /** The names whose off-only entry is the owner preflop range hold (used by the lift law test). */
@@ -1249,6 +1269,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, SNG, Spin, heads-up; not all-in-or-fold, not satellites), heads-up in the pot, flop and turn, nothing to call",
     "a check becomes the size whose gain on his record -> people's tournament fold -> equilibrium (bubble factor on losses) clears its error",
+  ],
+  holdemPremiumFourBetIsOneSize: [
+    HOLDEM,
+    "Hold'em (NLH), preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold",
+    'the 4-bet is priced by rule 4a and made at one size (2.3x the 3-bet + one per caller): the same node always 4-bets or always flats',
   ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,

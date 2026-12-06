@@ -3511,6 +3511,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemPremiumFourBetIsOneSize',
+    'PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the QQ complaint law and the Phase 3 4-bet-then-fold law failed on the node-mixed stream of #12701). Default off (read === true); the owner preflop range hold is lifted for it by name (lead-15, 2026-12-05, OPTION_SWITCH_PREFLOP_HOLD_LIFTED). NLH preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold: the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet plus one per caller), whichever layer proposed it, so the strength jitter and the 4-bet size draw no longer decide whether the same node 4-bets or flats. HorseHoldemPremiumAggression.ts',
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentTurnBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people: missed turn bluffs the second tournament leak after the flop). Default off (read === true). The same as holdemTournamentRiverBluffIsPriced on the turn: heads-up in the pot, not facing a wager, the check becomes a blocker or range-advantage bluff only when it prices above the check (equity realization out of position as the cash opening side's), losses weighted by the pay-jump bubble factor; stands down where a live pay jump cannot be priced. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -8907,6 +8912,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Hold em premium aggression'
   ),
   receipt(
+    'holdem_premium_four_bet_one_size',
+    'HorseLogic.decide (HorseHoldemPremiumAggression)',
+    'default-off holdemPremiumFourBetIsOneSize: an NLH premium facing exactly a 3-bet was priced by rule 4a at the one rule-2 4-bet size and 4-bet at that size or flatted, whatever the strength jitter and the 4-bet size draw said',
+    'Hold em premium aggression'
+  ),
+  receipt(
     'holdem_premium_flat_deep_three_bet',
     'HorseLogic.decide (HorseHoldemPremiumAggression)',
     'NLH QQ/AK 4-bet too deep to call the 5-bet jam it invites turned into a flat call of the 3-bet',
@@ -11938,6 +11949,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
+  // FIND15: the one-size premium 4-bet names its own receipt; declared by prefix
+  holdemPremiumFourBetIsOneSize: { prefixes: ['holdem_premium_four_bet_one_size'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
