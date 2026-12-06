@@ -146,6 +146,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "holdemRiverFacingBetPriorIsPeopleMeasured (default OFF): river only, heads-up NLH cash, facing the river's first bet; returns the decision it was given unless the option is on, the decision is a fold and the call clears its error (aHoldemRiverFacingBetPriorIsPeopleMeasured.law.test.ts)",
   },
   {
+    owner: 'holdemFacingBetTwoSided',
+    kind: 'postflop',
+    proof:
+      'holdemFacingBetIsTwoSidedAndRecencyPriced (default OFF): turn and river only, heads-up NLH cash, facing a wager or raise; returns the decision it was given unless the option is on and the two-sided EV verdict calls or folds (aHoldemCashBurlsParityIsPriced.law.test.ts)',
+  },
+  {
     owner: 'holdemTournamentBluffPriced',
     kind: 'postflop',
     proof:

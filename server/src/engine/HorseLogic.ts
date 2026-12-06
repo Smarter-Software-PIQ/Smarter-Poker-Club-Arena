@@ -59,18 +59,48 @@ import {
   holdemFacingBetLineOf,
   holdemFacingBetOwnShares,
   holdemFacingBetMeanErrorShares,
+  holdemFacingBetPeopleShares,
   holdemFacingBetPotOf,
   holdemFacingBetPrice,
+  holdemFacingBetRealized,
   holdemFacingBetRegionWins,
   holdemFacingBetFlopWasChecked,
   holdemTurnFacingBetOwnShares,
   holdemTurnFacingBetPeopleShares,
+  HOLDEM_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
 import {
   holdemBetReadBarrelOf,
   holdemBetReadOf,
+  holdemBetReadRaiseOf,
+  holdemBetReadTurnLineOf,
   holdemBetReadTurnOf,
+  holdemBetReadWithLongWindow,
+  holdemBetReadWithRecency,
 } from './HorseHoldemBetRead.js';
+import {
+  holdemFacingBetTwoSidedVerdict,
+  holdemFacingRaiseOwnShares,
+  holdemFacingWagerAnchorRatio,
+  holdemFacingWagerCombinedShares,
+  holdemFacingWagerFlopLineOf,
+  holdemTurnFacingWagerOwnShares,
+  holdemTurnFacingWagerRegionEquities,
+  type HoldemFacingWagerHudInput,
+} from './HorseHoldemFacingBetTwoSided.js';
+import {
+  HOLDEM_SEAT_REL_PRIOR_3BET,
+  HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
+  HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
+  holdemBlendFoldRecencyRecord,
+  holdemDeepTurnRealization,
+  holdemSeatRelativeAdjustment,
+  holdemSizingFoldElasticity,
+  holdemSmallBetRangeProtectionRule,
+  holdemTurnBluffAllLinesFold,
+  holdemTurnDrawOuts,
+  type HoldemIpAggressorStats,
+} from './HorseHoldemCashAdaptationParity.js';
 import {
   holdemTurnRiverPlanRiverPrice,
   holdemTurnRiverPlanTurnPrice,
@@ -736,6 +766,7 @@ import {
 // STYLE READ (2026-11-13): the opponent's style on two axes, and the small
 // pure helpers each default-off consumer below asks. See HorseOpponentStyle.ts.
 import {
+  HOLDEM_CONTINUOUS_HONESTY_MIN_POT_FRACTION,
   STYLE_THRESHOLDS,
   bigBetRespect,
   bluffCatchEquityCap,
@@ -881,7 +912,14 @@ import {
   omahaHudPricedRaiseOverCall,
   omahaPeopleRaiseFoldReadCount,
 } from './HorseOmahaPricedWiring.js';
-import { hudStat, hudStatIn } from './opponentHud/OpponentHud.js';
+import {
+  hudRecentFirstWagerFoldRecord,
+  hudRecentFirstWagerRecord,
+  hudRecentRiverRaiseRecord,
+  hudSessionFirstWagerFoldRecord,
+  hudStat,
+  hudStatIn,
+} from './opponentHud/OpponentHud.js';
 import {
   hudAnchorMode,
   hudAnchorOptionsOn,
@@ -2210,6 +2248,37 @@ function actsLastPostflop(
   const heroPos = pos(heroSeat);
   for (const s of live) if (pos(s) > heroPos) return false;
   return true;
+}
+
+/** True when `oppSeat` acts strictly after `heroSeat` in postflop clockwise order from `dealerSeat`. */
+function actsAfterPostflop(
+  oppSeat: number,
+  heroSeat: number,
+  dealerSeat: number | undefined
+): boolean {
+  if (dealerSeat === undefined || oppSeat === heroSeat) return false;
+  const WRAP = 1024;
+  const pos = (seat: number) => {
+    const d = seat - dealerSeat;
+    return d <= 0 ? d + WRAP : d;
+  };
+  return pos(oppSeat) > pos(heroSeat);
+}
+
+/** Deterministic decision timestamp extracted from actionHistory or opts.decisionTimeMs (never Date.now()). */
+function holdemDecisionAtMs(gs: HorseGameStateV2, fallbackMs?: number): number {
+  const hist = gs.actionHistory;
+  let latest = 0;
+  if (Array.isArray(hist)) {
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const ts = hist[i]?.timestamp;
+      if (typeof ts === 'number' && Number.isFinite(ts) && ts > latest) latest = ts;
+    }
+  }
+  if (latest > 0) return latest;
+  return typeof fallbackMs === 'number' && Number.isFinite(fallbackMs) && fallbackMs > 0
+    ? fallbackMs
+    : 0;
 }
 
 /**
@@ -6949,6 +7018,33 @@ export interface HorseDecideOpts {
    * fold is read size by size: his own lifetime turn record of that size, shrunk to PEOPLE's measured turn fold for
    * the Horse's line and that size, shrunk to equilibrium (HorseHoldemPeopleTurnFold). Off: byte-identical. */
   holdemTurnBluffIsPricedOnPeople?: boolean;
+  /**
+   * BURLS / TAG TWO-SIDED FACING-BET, RAISE-READ & RECENCY PARITY (default OFF, read `=== true`; 2026-12-06):
+   * NLH cash (table and Lightning), one board, heads-up on the turn or river, facing the street's first bet or
+   * a raise of the Horse's own first wager of the street (decision fold or call):
+   *   - Prices calls two-sided (HorseHoldemFacingBetTwoSided): calls when EV - err > 0 and folds marginal
+   *     bluff-catchers when EV + err < 0 against honest bettors and value-heavy turn/river raisers.
+   *   - Reads opponent's own record with 12h/0.99 recency decay + pooled cross-street regime-shift blend +
+   *     fold-spiral breaker + turn-barrel (b/c) & turn/river raise tracking + long-window layer when loaded,
+   *     backed by lifetime + 7-day recency HUD frequency/showdown reads (solving 72h amnesia).
+   *   - Enables continuous size-conditioned big-bet honesty down to 0.40-pot on turn/river bets and raises.
+   * Pure math-core EV; zero random draws; zero identity logic; OFF is 100% byte-identical.
+   */
+  holdemFacingBetIsTwoSidedAndRecencyPriced?: boolean;
+  /**
+   * NLH CASH WAVE-2 ADAPTATION PARITY (default OFF, read `=== true`; 2026-12-06):
+   * Brings full Wave-2 adaptation parity + Burls/TAG NLH Cash upgrades to NLH cash (table and Lightning):
+   *   - Turn bluffs on ALL lines (agg barrel, vsAgg probe, chk stab) using lifetime + 7d recency + live-session
+   *     turn fold records over people's line priors.
+   *   - Deterministic EV-priced preflop light 3-bets & squeezes replacing the hard !tightOpener veto and
+   *     f3bScale <= 1.45 cap in HorsePreflop (zero coin flip).
+   *   - Sizing-elasticity curve (independent <=0.70 vs >0.70 pot fold records) in NLH opening-bet sizing EV.
+   *   - Small-bet range protection (<0.40-pot weak up-sizing & strong-hand protection on deep stacks).
+   *   - Deep-stack dynamic turn realization (SPR-scaled with NLH draw shield & opponent river aggression).
+   *   - Seat-relative IP/OOP aggression using exact postflop acting order (`actsAfterPostflop`).
+   * Pure math-core EV; zero random draws; zero identity logic; OFF is 100% byte-identical.
+   */
+  holdemCashAdaptationParityIsPriced?: boolean;
   /** plo-lead7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people: missed river bluffs, the
    * top tournament leak after the flop): opt-in (`=== true`), default OFF. NLH tournaments (MTT, SNG, Spin,
    * heads-up), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the
@@ -20743,7 +20839,8 @@ export class HorseLogic {
           opts.holdemOpeningValueBetIsPriced === true ||
           opts.holdemOpeningBluffIsPriced === true ||
           opts.holdemRiverBluffIsPricedOnPeople === true ||
-          opts.holdemTurnBluffIsPricedOnPeople === true
+          opts.holdemTurnBluffIsPricedOnPeople === true ||
+          opts.holdemCashAdaptationParityIsPriced === true
         )
           decision = this.holdemOpeningPriced(decision, player, gs, vi, opts);
         // holdemMultiwayOpeningBluffIsPriced / holdemMultiwayOpeningValueBetIsPriced (default off): the first bet of
@@ -20761,6 +20858,10 @@ export class HorseLogic {
           decision = this.holdemTurnRiverPlanOnPeople(decision, player, gs, vi, opts);
         if (opts.holdemRiverFacingBetPriorIsPeopleMeasured === true)
           decision = this.holdemRiverFacingBetOnPeople(decision, player, gs, vi, opts);
+        // holdemFacingBetIsTwoSidedAndRecencyPriced (default off): two-sided facing-bet & facing-raise pricing
+        // with 12h recency, pooled regime-shift, fold-spiral breaker, and lifetime/7d HUD integration.
+        if (opts.holdemFacingBetIsTwoSidedAndRecencyPriced === true)
+          decision = this.holdemFacingBetTwoSided(decision, player, gs, vi, opts);
         // holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default off): the tournament bluff priced.
         if (
           opts.holdemTournamentRiverBluffIsPriced === true ||
@@ -22721,6 +22822,46 @@ export class HorseLogic {
           );
         }
         return { decision: fourBetPriced };
+      }
+      // holdemCashAdaptationParityIsPriced (default off; 2026-12-06): small-bet size-tell protection for NLH cash
+      // heads-up flop/turn bets (guarded by effStack and opts.mind !== false; pure arithmetic).
+      if (
+        opts.holdemCashAdaptationParityIsPriced === true &&
+        !vi.isOmaha &&
+        !isTournamentMode(gs)
+      ) {
+        const holdemSmallBet = holdemSmallBetRangeProtectionRule(strongCheck.decision, player, gs, {
+          hud: {
+            stat: (oppId, stat, prior, receipt) => {
+              const r = hudStat(oppId, 'nlh', stat, prior, receipt ?? false);
+              return { p: r.p, n: r.n, k: r.k };
+            },
+          },
+          rake: rakeDrag(
+            gs.pot ?? 0,
+            gs.bigBlind,
+            gs.rakeConfig,
+            dealtHorseTableSize(gs, player.seat)
+          ),
+          inPosition: actsLastPostflop(player.seat, gs.dealerSeat, gs.players, opts.v13 !== false),
+          mindOn: opts.mind !== false,
+          snapLegal: (amt) =>
+            this.legalize({ action: 'bet', amount: amt, thinkTime: 0 }, player, gs, vi),
+        });
+        if (holdemSmallBet.changed) {
+          if (tele) {
+            if (holdemSmallBet.changed === 'upsized')
+              noteFire('holdem_cash_adaptation_parity_small_bet_upsized');
+            else noteFire('holdem_cash_adaptation_parity_small_bet_trapped');
+            noteFire('holdem_cash_adaptation_parity_small_bet_changed');
+            noteDecisionRuleReceipt(
+              'holdem_cash_adaptation_parity_small_bet_changed',
+              strongCheck.decision,
+              holdemSmallBet.decision
+            );
+          }
+          (strongCheck as { decision: HorseDecision }).decision = holdemSmallBet.decision;
+        }
       }
       return { decision: strongCheck.decision };
     };
@@ -26334,6 +26475,102 @@ export class HorseLogic {
         }
         return { locked: sr.locked, urgent: sr.urgent, coversAll: sr.coversAll };
       })(),
+      ...(opts.holdemCashAdaptationParityIsPriced === true &&
+      String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
+      !vi.isOmaha &&
+      !vi.isShortDeck &&
+      !vi.isFixedLimit &&
+      !isTournamentMode(gs) &&
+      opts.mind !== false
+        ? {
+            holdemCashAdaptationParity: (() => {
+              const ipStats: HoldemIpAggressorStats[] = [];
+              for (const o of gs.players) {
+                if (o.seat === player.seat || o.is_folded || (o.is_sitting_out && !o.is_all_in))
+                  continue;
+                if (!actsAfterPostflop(o.seat, player.seat, gs.dealerSeat)) continue;
+                const s3b = hudStat(o.user_id, 'nlh', 'pf.3bet', HOLDEM_SEAT_REL_PRIOR_3BET, false);
+                const sStab = hudStat(
+                  o.user_id,
+                  'nlh',
+                  'f.stab.hu',
+                  HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
+                  false
+                );
+                const sRaise = hudStat(
+                  o.user_id,
+                  'nlh',
+                  'f.rBet.hu',
+                  HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
+                  false
+                );
+                if (s3b.n > 0 || sStab.n > 0 || sRaise.n > 0) {
+                  ipStats.push({
+                    threeBetP: s3b.n > 0 ? s3b.p : null,
+                    threeBetPrior:
+                      typeof s3b.prior === 'number' && Number.isFinite(s3b.prior)
+                        ? s3b.prior
+                        : HOLDEM_SEAT_REL_PRIOR_3BET,
+                    flopStabP: sStab.n > 0 ? sStab.p : null,
+                    flopStabPrior:
+                      typeof sStab.prior === 'number' && Number.isFinite(sStab.prior)
+                        ? sStab.prior
+                        : HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
+                    flopRaiseBetP: sRaise.n > 0 ? sRaise.p : null,
+                    flopRaiseBetPrior:
+                      typeof sRaise.prior === 'number' && Number.isFinite(sRaise.prior)
+                        ? sRaise.prior
+                        : HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
+                  });
+                }
+              }
+              const adj = holdemSeatRelativeAdjustment(ipStats);
+              let lightThreeBet:
+                | {
+                    readonly raiserFoldTo3Bet?: number | null;
+                    readonly raiserFoldTo3BetOpps?: number | null;
+                    readonly raiserFourBetRate?: number | null;
+                    readonly raiserFourBetOpps?: number | null;
+                    readonly isTightOpener?: boolean;
+                    readonly heroInvested: number;
+                  }
+                | undefined;
+              if (raises === 1 && lastRaiserSeat >= 0) {
+                const raiserSeatObj = gs.players.find((p) => p.seat === lastRaiserSeat);
+                const rUid = raiserSeatObj?.user_id;
+                const hudF3b = rUid ? hudStat(rUid, 'nlh', 'pf.f3bet', 0.5, false) : null;
+                const hud4b = rUid ? hudStat(rUid, 'nlh', 'pf.4bet', 0.08, false) : null;
+                const f3bRate =
+                  hudF3b && hudF3b.n > 0 && hudF3b.raw !== null
+                    ? hudF3b.raw
+                    : typeof raiserF3b === 'number'
+                      ? raiserF3b
+                      : null;
+                const f3bOpps =
+                  hudF3b && hudF3b.n > 0 ? hudF3b.n : typeof raiserF3b === 'number' ? 12 : 0;
+                const tightRead =
+                  styleOpenerApplied ||
+                  personaHeldByTightRead ||
+                  (rUid ? tightOpenerRespect(HorseMind.styleReadUncounted(rUid)) !== null : false);
+                lightThreeBet = {
+                  raiserFoldTo3Bet: f3bRate,
+                  raiserFoldTo3BetOpps: f3bOpps,
+                  raiserFourBetRate: hud4b && hud4b.n > 0 ? hud4b.raw : null,
+                  raiserFourBetOpps: hud4b && hud4b.n > 0 ? hud4b.n : 0,
+                  isTightOpener: tightRead,
+                  heroInvested: Math.max(0, Number(player.bet ?? 0)),
+                };
+              }
+              return {
+                ...(raises === 0 && adj.openBump > 0 ? { seatRelOpenBump: adj.openBump } : {}),
+                ...(raises === 1 && adj.oopCallBump > 0
+                  ? { seatRelOopCallBump: adj.oopCallBump }
+                  : {}),
+                ...(lightThreeBet ? { lightThreeBet } : {}),
+              };
+            })(),
+          }
+        : {}),
       rand: fastRandom,
     };
     // v53PloTourneyIcm receipt: the same context without the ICM shifts, on
@@ -26667,19 +26904,46 @@ export class HorseLogic {
       },
       ...(readReceipt15 ? { preflopReadReceipt: readReceipt15 } : {}),
     });
+    let finalPreflop: HorseDecision;
     switch (intent.a) {
       case 'jam':
-        return withAuthority({ action: 'all_in', thinkTime: 0 });
+        finalPreflop = withAuthority({ action: 'all_in', thinkTime: 0 });
+        break;
       case 'check':
-        return withAuthority({ action: 'check', thinkTime: 0 });
+        finalPreflop = withAuthority({ action: 'check', thinkTime: 0 });
+        break;
       case 'call':
-        return withAuthority({ action: 'call', amount: toCall, thinkTime: 0 });
+        finalPreflop = withAuthority({ action: 'call', amount: toCall, thinkTime: 0 });
+        break;
       case 'raiseTo':
-        return withAuthority(this.raiseTo(null, intent.to ?? gs.currentBet * 3, player, gs, vi));
+        finalPreflop = withAuthority(
+          this.raiseTo(null, intent.to ?? gs.currentBet * 3, player, gs, vi)
+        );
+        break;
       case 'fold':
       default:
-        return withAuthority({ action: 'fold', thinkTime: 0 });
+        finalPreflop = withAuthority({ action: 'fold', thinkTime: 0 });
+        break;
     }
+    if (
+      intent.receipt === 'holdem_cash_adaptation_parity_three_bet' ||
+      intent.receipt === 'holdem_cash_adaptation_parity_seat_rel_open' ||
+      intent.receipt === 'holdem_cash_adaptation_parity_seat_rel_call'
+    ) {
+      if (telemetryOn(opts)) {
+        if (intent.receipt === 'holdem_cash_adaptation_parity_three_bet')
+          noteFire('holdem_cash_adaptation_parity_three_bet');
+        else if (intent.receipt === 'holdem_cash_adaptation_parity_seat_rel_open')
+          noteFire('holdem_cash_adaptation_parity_seat_rel_open');
+        else noteFire('holdem_cash_adaptation_parity_seat_rel_call');
+        noteDecisionRuleReceipt(
+          'holdem_cash_adaptation_parity_preflop_changed',
+          null,
+          finalPreflop
+        );
+      }
+    }
+    return finalPreflop;
   }
 
   private static decidePreflop(
@@ -35717,12 +35981,19 @@ export class HorseLogic {
           bettor === styleFoldBluffRead.userId
             ? styleFoldBluffRead.style
             : HorseMind.styleRead(bettor);
+        const contMin64 =
+          opts.holdemFacingBetIsTwoSidedAndRecencyPriced === true &&
+          String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
+          !isTournamentMode(gs)
+            ? HOLDEM_CONTINUOUS_HONESTY_MIN_POT_FRACTION
+            : undefined;
         return (
           bigBetRespect(read, {
             street: 'river',
             potFraction: potFrac,
             isRaise: wager.record.action === 'raise',
             heroHasBlocker: blocker,
+            ...(contMin64 !== undefined ? { continuousMinPotFraction: contMin64 } : {}),
           }) > 0
         );
       } catch {
@@ -36688,8 +36959,14 @@ export class HorseLogic {
           // after this and keeps the last word).
           const armBb =
             opts.styleBigBetHonesty === true ? 'on' : styleShadowArm(opts, 'styleBigBetHonesty');
+          const contMinBb =
+            opts.holdemFacingBetIsTwoSidedAndRecencyPriced === true &&
+            String(gs.gameVariant ?? '').toLowerCase() === 'nlh' &&
+            !isTournamentMode(gs)
+              ? HOLDEM_CONTINUOUS_HONESTY_MIN_POT_FRACTION
+              : undefined;
           if (
-            armBb !== null &&
+            (armBb !== null || contMinBb !== undefined) &&
             !vi.isOmaha &&
             (isRiver || street === 'turn') &&
             !styleBountyContext(trustedTournament)
@@ -36702,15 +36979,21 @@ export class HorseLogic {
                 potFraction: potFrac,
                 isRaise: currentWager.record.action === 'raise',
                 heroHasBlocker: blocker,
+                ...(contMinBb !== undefined ? { continuousMinPotFraction: contMinBb } : {}),
               }) - v16TellAdd
             );
-            if (styleAdd > 0 && armBb === 'shadow')
+            if (styleAdd > 0 && armBb === 'shadow' && contMinBb === undefined)
               noteStyleShadowEngaged('styleBigBetHonesty', bbStyle.confidenceCap);
             else if (styleAdd > 0) {
-              noteStyleEngaged('styleBigBetHonesty', bbStyle.confidenceCap, 'on');
+              if (armBb === 'on') {
+                noteStyleEngaged('styleBigBetHonesty', bbStyle.confidenceCap, 'on');
+                noteStyleOptionApplied('styleBigBetHonesty');
+                if (telemetryOn(opts)) noteFire('style_big_bet_honesty_seen');
+              }
               respect += styleAdd;
-              noteStyleOptionApplied('styleBigBetHonesty');
-              if (telemetryOn(opts)) noteFire('style_big_bet_honesty_seen');
+              if (contMinBb !== undefined && potFrac < STYLE_THRESHOLDS.bigBetMinPotFraction) {
+                if (telemetryOn(opts)) noteFire('holdem_facing_bet_two_sided_size_honesty');
+              }
             }
           }
           // #3 river bluff-catch cap. Multiway too: a bluff-catcher must beat the bettor, so the bettor's bluff share
@@ -38631,6 +38914,277 @@ export class HorseLogic {
   }
 
   /**
+   * holdemFacingBetIsTwoSidedAndRecencyPriced (default off, read `=== true`; 2026-12-06):
+   * NLH cash (table and Lightning), one board, heads-up at the time of the wager, TURN or RIVER.
+   * Facing (F) the street's first bet (hero has nothing in on the street) or (R) a raise of hero's
+   * own first wager of the street, when the decision so far is a FOLD or a CALL:
+   *   - Reads opponent's own record WITH 12h/0.99 recency decay + pooled regime-shift + fold-spiral
+   *     breaker + long-window layer (when loaded), covering river bets, turn stabs, turn barrels/probes
+   *     (b/c), and turn/river raises.
+   *   - Integrates lifetime + 7-day recency HUD evidence (`eff`) to solve 72h amnesia on infrequent regulars.
+   *   - When `holdemCashAdaptationParityIsPriced === true`, scales turn equities by `holdemDeepTurnRealization`.
+   *   - Two-sided verdict: CALL when EV - err > 0, FOLD when EV + err < 0, else decision stands. Never raises.
+   * Pure math-core EV; draws nothing from fastRandom.
+   */
+  private static holdemFacingBetTwoSided(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemFacingBetIsTwoSidedAndRecencyPriced !== true) return decision;
+    if (gs.stage !== 'turn' && gs.stage !== 'river') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(owed > 0) || !(heroStack > 0)) return decision;
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (decision.action !== 'fold' && !isCall) return decision;
+    const tele = telemetryOn(opts);
+    const river = gs.stage === 'river';
+    try {
+      const history = gs.actionHistory ?? [];
+      const street = gs.stage as 'turn' | 'river';
+      if (history.some((x) => x.stage === street && x.action === 'fold')) return decision;
+      const wagers = history.filter(
+        (x) =>
+          x.stage === street &&
+          (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in')
+      );
+      let kind: 'bet' | 'raise';
+      if (wagers.length === 1 && (wagers[0] as { seat: number }).seat === opp.seat && heroIn === 0)
+        kind = 'bet';
+      else if (
+        wagers.length === 2 &&
+        (wagers[0] as { seat: number }).seat === player.seat &&
+        (wagers[1] as { seat: number }).seat === opp.seat &&
+        heroIn > 0
+      )
+        kind = 'raise';
+      else return decision;
+      const board = gs.communityCards ?? [];
+      if (board.length !== (river ? 5 : 4)) return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      const winnable = pot - (owed - toCall);
+      if (!(winnable > toCall)) return decision;
+      const rawWins = river
+        ? holdemFacingBetRegionWins(player.cards, board)
+        : holdemTurnFacingWagerRegionEquities(player.cards, board);
+      if (rawWins === null) {
+        if (tele) noteFire('holdem_facing_bet_two_sided_unpriced');
+        return decision;
+      }
+      const potType = holdemFacingBetPotOf(history);
+      const mind = opts.mind !== false;
+      const decisionAtMs = holdemDecisionAtMs(gs, opts.decisionTimeMs);
+
+      // Build lifetime + 7-day recency HUD evidence (`eff`) for this opponent & street (zero direct HUD import in consumer).
+      let hudInput: HoldemFacingWagerHudInput | null = null;
+      if (mind && opp.user_id) {
+        const sk = river ? 'r' : 't';
+        const beforePot = Math.max(1e-9, pot - villainIn);
+        const sizeKey = villainIn / beforePot > 0.7 ? 'bg' : 'sm';
+        const wsd = hudStat(opp.user_id, 'nlh', 'sd.wsd', 0.5, false);
+        const ftr = hudStat(opp.user_id, 'nlh', `${sk}.fRaise`, 0.52, false);
+        let wagerOpps = 0;
+        let wagerHits = 0;
+        let vsOpps = 0;
+        let vsHits = 0;
+        if (kind === 'raise') {
+          const rb = hudStat(opp.user_id, 'nlh', `${sk}.rBet.hu`, 0.09, false);
+          wagerOpps = rb.n;
+          wagerHits = rb.hits;
+          const vsR = hudStat(opp.user_id, 'nlh', `vs.${sk}.raise.${sizeKey}`, 0.22, false);
+          const sdSt = hudStat(opp.user_id, 'nlh', `sd.strong.${sk}`, 0.22, false);
+          vsOpps = vsR.n > 0 ? vsR.n : sdSt.n;
+          vsHits = vsR.n > 0 ? vsR.hits : sdSt.hits;
+        } else {
+          const fw = hudRecentFirstWagerRecord(opp.user_id, 'nlh', street, 'hu');
+          if (fw) {
+            wagerOpps = fw.opps;
+            wagerHits = fw.bets;
+          }
+          const vsStab = hudStat(opp.user_id, 'nlh', `vs.${sk}.stab.${sizeKey}`, 0.22, false);
+          const vsLead = hudStat(opp.user_id, 'nlh', `vs.${sk}.lead.${sizeKey}`, 0.22, false);
+          const sdSt = hudStat(opp.user_id, 'nlh', `sd.strong.${sk}`, 0.22, false);
+          if (vsStab.n + vsLead.n > 0) {
+            vsOpps = vsStab.n + vsLead.n;
+            vsHits = vsStab.hits + vsLead.hits;
+          } else {
+            vsOpps = sdSt.n;
+            vsHits = sdSt.hits;
+          }
+        }
+        if (wagerOpps > 0 || vsOpps > 0 || wsd.n > 0) {
+          hudInput = {
+            kind,
+            street,
+            wagerOpps,
+            wagerHits,
+            valueShownOpps: vsOpps,
+            valueShownHits: vsHits,
+            wsdOpps: wsd.n,
+            wsdHits: wsd.hits,
+            foldToRaiseOpps: ftr.n,
+            foldToRaiseHits: ftr.hits,
+          };
+        }
+      }
+
+      // Apply deep-stack dynamic turn realization when holdemCashAdaptationParityIsPriced is also ON.
+      let winsToPrice = rawWins.wins;
+      if (!river && opts.holdemCashAdaptationParityIsPriced === true) {
+        const effBehind = Math.max(
+          0,
+          Math.min(heroStack - toCall, Math.max(0, Number(opp.stack ?? 0)))
+        );
+        const sprAfterCall = effBehind / Math.max(1e-9, pot + toCall);
+        const inPos = !actsAfterPostflop(opp.seat, player.seat, gs.dealerSeat);
+        const rBetCk =
+          mind && opp.user_id ? hudStat(opp.user_id, 'nlh', 'r.betCk', 0.34, false) : null;
+        const rRaiseRec =
+          mind && opp.user_id ? hudRecentRiverRaiseRecord(opp.user_id, 'nlh', 'hu') : null;
+        const rBetDelta =
+          rBetCk && rBetCk.n > 0 && rBetCk.p !== null && rBetCk.prior !== null
+            ? rBetCk.p - rBetCk.prior
+            : 0;
+        const rRaisePrior = 0.09;
+        const rRaiseShrunk =
+          rRaiseRec && rRaiseRec.opps > 0
+            ? (rRaiseRec.raises + 20 * rRaisePrior) / (rRaiseRec.opps + 20)
+            : rRaisePrior;
+        const deepReal = holdemDeepTurnRealization({
+          inPosition: inPos,
+          sprAfterCall,
+          riverBetCkDelta: rBetDelta,
+          riverRaiseDelta: rRaiseShrunk - rRaisePrior,
+          drawOuts: holdemTurnDrawOuts(player.cards, board),
+          madeShield: (rawWins.wins[1] as number) >= 0.65 ? 0.85 : 0,
+        });
+        winsToPrice = holdemFacingBetRealized(rawWins.wins, deepReal.realization);
+      }
+
+      const shares = holdemBetReadWithLongWindow(true, () =>
+        holdemBetReadWithRecency(
+          true,
+          () => {
+            if (kind === 'raise') {
+              const ratio = holdemFacingWagerAnchorRatio(toCall, winnable);
+              return holdemFacingRaiseOwnShares(
+                street,
+                potType,
+                ratio,
+                mind ? holdemBetReadRaiseOf(opp.user_id, street) : null,
+                hudInput
+              );
+            }
+            const before = pot - villainIn;
+            const ratio = before > 0 ? villainIn / before : 0;
+            if (river) {
+              const line = holdemFacingBetLineOf(history, opp.seat);
+              return holdemFacingWagerCombinedShares({
+                people: holdemFacingBetPeopleShares(ratio, line, potType),
+                kOwn: HOLDEM_FACING_BET_OWN_PRIOR_BETS,
+                ownRecord: mind ? holdemBetReadOf(opp.user_id, line, ratio) : null,
+                hud: hudInput,
+              });
+            }
+            const line = holdemFacingWagerFlopLineOf(history, opp.seat);
+            const record = !mind
+              ? null
+              : line === 'x'
+                ? holdemBetReadTurnOf(opp.user_id, ratio)
+                : holdemBetReadTurnLineOf(opp.user_id, line, ratio);
+            return holdemTurnFacingWagerOwnShares(ratio, line, potType, record, hudInput);
+          },
+          decisionAtMs
+        )
+      );
+      if (tele && shares.shown > 0) noteFire('holdem_facing_bet_two_sided_own_record_read');
+      const price = holdemFacingBetPrice(
+        winsToPrice,
+        shares,
+        winnable,
+        toCall,
+        rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat))
+      );
+      const verdict = holdemFacingBetTwoSidedVerdict(price, {
+        shown: shares.shown,
+        valueHeavy: shares.valueHeavy,
+        isCall,
+      });
+      if (verdict === null) {
+        if (tele)
+          noteFire(
+            price === null
+              ? 'holdem_facing_bet_two_sided_unpriced'
+              : 'holdem_facing_bet_two_sided_stands'
+          );
+        return decision;
+      }
+      if (verdict === 'fold') {
+        if (!isCall) {
+          if (tele) noteFire('holdem_facing_bet_two_sided_stands');
+          return decision;
+        }
+        const folded: HorseDecision = { ...decision, action: 'fold' };
+        delete folded.amount;
+        if (tele) {
+          noteFire('holdem_facing_bet_two_sided_fold');
+          noteDecisionRuleReceipt('holdem_facing_bet_two_sided_fold', decision, folded);
+        }
+        return folded;
+      }
+      if (isCall) {
+        if (tele) noteFire('holdem_facing_bet_two_sided_stands');
+        return decision;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_facing_bet_two_sided_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_facing_bet_two_sided_call');
+        noteDecisionRuleReceipt('holdem_facing_bet_two_sided_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_facing_bet_two_sided_unpriced');
+      return decision;
+    }
+  }
+
+  /**
    * holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced (PLO-OWNER lead-10 2026-11-28, default off, read `=== true`): NLH
    * cash (table and Lightning), one board, heads-up, the flop checked through, a limped or single-raised pot.
    *  - TURN, facing the turn's FIRST bet (the Horse has nothing in on the turn, nobody raised, nobody folded to it): the
@@ -38822,14 +39376,17 @@ export class HorseLogic {
     const peopleOn = opts.holdemRiverBluffIsPricedOnPeople === true;
     // holdemTurnBluffIsPricedOnPeople (lead-9 2026-11-27, default off): the turn bluff priced on people's fold
     const turnPeopleOn = opts.holdemTurnBluffIsPricedOnPeople === true;
-    if (!valueOn && !bluffOn && !peopleOn && !turnPeopleOn) return decision;
+    // holdemCashAdaptationParityIsPriced (2026-12-06, default off): turn bluffs on all lines + elasticity + realization
+    const parityOn = opts.holdemCashAdaptationParityIsPriced === true;
+    if (!valueOn && !bluffOn && !peopleOn && !turnPeopleOn && !parityOn) return decision;
     const street = gs.stage;
     if (street !== 'flop' && street !== 'turn' && street !== 'river') return decision;
     if (
       !valueOn &&
       !bluffOn &&
       !(peopleOn && street === 'river') &&
-      !(turnPeopleOn && street === 'turn')
+      !(turnPeopleOn && street === 'turn') &&
+      !(parityOn && street === 'turn')
     )
       return decision;
     if (
@@ -38894,8 +39451,97 @@ export class HorseLogic {
         return d === 0 ? 100 : d;
       };
       const inPosition = order(player.seat) > order(opp.seat);
-      const r = street === 'river' || inPosition ? 1 : HOLDEM_PRICED_REALIZATION_OOP;
+      const baseR = street === 'river' || inPosition ? 1 : HOLDEM_PRICED_REALIZATION_OOP;
       const pot = Math.max(0, Number(gs.pot ?? 0));
+      let r = baseR;
+      const decisionAtMs = parityOn ? holdemDecisionAtMs(gs, opts.decisionTimeMs) : 0;
+      let parityFoldSm: { folds: number; opps: number } | null = null;
+      let parityFoldBg: { folds: number; opps: number } | null = null;
+      if (parityOn && opts.mind !== false && opp.user_id) {
+        const effSm = hudRecentFirstWagerFoldRecord(opp.user_id, 'nlh', street, 'hu', 'small');
+        const effBg = hudRecentFirstWagerFoldRecord(opp.user_id, 'nlh', street, 'hu', 'big');
+        const sesSm = hudSessionFirstWagerFoldRecord(
+          opp.user_id,
+          'nlh',
+          street,
+          'hu',
+          'small',
+          decisionAtMs
+        );
+        const sesBg = hudSessionFirstWagerFoldRecord(
+          opp.user_id,
+          'nlh',
+          street,
+          'hu',
+          'big',
+          decisionAtMs
+        );
+        const lifeRec =
+          street === 'turn'
+            ? HorseMind.holdemTurnFirstWagerFoldRecordOf(opp.user_id)
+            : street === 'river'
+              ? HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id)
+              : null;
+        parityFoldSm = holdemBlendFoldRecencyRecord(lifeRec?.foldSmall, effSm, sesSm);
+        parityFoldBg = holdemBlendFoldRecencyRecord(lifeRec?.foldBig, effBg, sesBg);
+        if (street === 'turn') {
+          const effBehind = Math.max(0, Math.min(heroStack, villainStack));
+          const rBetCk = hudStat(opp.user_id, 'nlh', 'r.betCk', 0.34, false);
+          const rRaiseRec = hudRecentRiverRaiseRecord(opp.user_id, 'nlh', 'hu');
+          const rBetDelta =
+            rBetCk.n > 0 && rBetCk.p !== null && rBetCk.prior !== null
+              ? rBetCk.p - rBetCk.prior
+              : 0;
+          const rRaiseShrunk =
+            rRaiseRec && rRaiseRec.opps > 0
+              ? (rRaiseRec.raises + 20 * 0.09) / (rRaiseRec.opps + 20)
+              : 0.09;
+          r = holdemDeepTurnRealization({
+            inPosition,
+            sprAfterCall: effBehind / Math.max(1e-9, pot),
+            riverBetCkDelta: rBetDelta,
+            riverRaiseDelta: rRaiseShrunk - 0.09,
+            drawOuts: holdemTurnDrawOuts(player.cards, board),
+            baseRealization: baseR,
+          }).realization;
+        } else if (
+          street === 'flop' &&
+          !inPosition &&
+          actsAfterPostflop(opp.seat, player.seat, gs.dealerSeat)
+        ) {
+          const sStab = hudStat(
+            opp.user_id,
+            'nlh',
+            'f.stab.hu',
+            HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
+            false
+          );
+          const sRaise = hudStat(
+            opp.user_id,
+            'nlh',
+            'f.rBet.hu',
+            HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
+            false
+          );
+          if (sStab.n > 0 || sRaise.n > 0) {
+            const seatAdj = holdemSeatRelativeAdjustment([
+              {
+                flopStabP: sStab.n > 0 ? sStab.p : null,
+                flopStabPrior:
+                  typeof sStab.prior === 'number' && Number.isFinite(sStab.prior)
+                    ? sStab.prior
+                    : HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
+                flopRaiseBetP: sRaise.n > 0 ? sRaise.p : null,
+                flopRaiseBetPrior:
+                  typeof sRaise.prior === 'number' && Number.isFinite(sRaise.prior)
+                    ? sRaise.prior
+                    : HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
+              },
+            ]);
+            r = Math.max(0.55, baseR - seatAdj.oopFlopRealizationDrop);
+          }
+        }
+      }
       const spot = {
         street: street as 'flop' | 'turn' | 'river',
         pot,
@@ -38925,25 +39571,84 @@ export class HorseLogic {
               : NaN;
         if (Number.isFinite(to) && to > heroIn && !legal.has(to)) legal.set(to, d);
       }
-      const priced = holdemOpeningPrice(
-        { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
-        range,
-        base,
-        [...legal.keys()].sort((x, y) => x - y)
-      );
+      const sortedTos = [...legal.keys()].sort((x, y) => x - y);
+      const parityElasticityFold =
+        parityOn && (parityFoldSm !== null || parityFoldBg !== null)
+          ? (matched: number, into: number): number => {
+              const baseF = holdemPricedFold(matched, into, foldRef);
+              const el = holdemSizingFoldElasticity({
+                street,
+                potFrac: into > 0 ? matched / into : 0.5,
+                foldSmall: parityFoldSm,
+                foldBig: parityFoldBg,
+              });
+              return Math.max(0.01, Math.min(0.95, baseF * el.relativeTilt));
+            }
+          : undefined;
+      const parityAltered =
+        parityOn && (parityElasticityFold !== undefined || Math.abs(r - baseR) > 1e-9);
+      const priced = parityAltered
+        ? holdemOpeningPrice(
+            { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
+            range,
+            base,
+            sortedTos,
+            parityElasticityFold
+          )
+        : holdemOpeningPrice(
+            { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r: baseR },
+            range,
+            base,
+            sortedTos
+          );
+      const pricedBase =
+        parityAltered && (valueOn || resizeTurn)
+          ? holdemOpeningPrice(
+              { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r: baseR },
+              range,
+              base,
+              sortedTos
+            )
+          : priced;
       const thinkTime = decision.thinkTime ?? 0;
       const value = holdemOpeningBest(priced.bets, true);
+      const valueBase = priced === pricedBase ? value : holdemOpeningBest(pricedBase.bets, true);
       if (resizeTurn) {
         const mine = priced.bets.find((b) => Math.abs(b.to - Number(decision.amount)) <= 1e-9);
         if (value && mine && mine.value && value.ev > mine.ev + 1e-9 && value.to !== mine.to) {
-          if (tele) noteFire('holdem_opening_value_resized');
-          return { ...(legal.get(value.to) as HorseDecision), thinkTime };
+          const resized: HorseDecision = { ...(legal.get(value.to) as HorseDecision), thinkTime };
+          if (tele) {
+            noteFire('holdem_opening_value_resized');
+            if (parityOn && (!valueBase || valueBase.to !== value.to)) {
+              noteFire('holdem_cash_adaptation_parity_opening_changed');
+              noteDecisionRuleReceipt(
+                'holdem_cash_adaptation_parity_opening_changed',
+                decision,
+                resized
+              );
+            }
+          }
+          return resized;
         }
         return decision;
       }
       if (valueOn && value && value.ev > priced.check + 1e-9) {
-        if (tele) noteFire('holdem_opening_value_bet');
-        return { ...(legal.get(value.to) as HorseDecision), thinkTime };
+        const vBet: HorseDecision = { ...(legal.get(value.to) as HorseDecision), thinkTime };
+        if (tele) {
+          noteFire('holdem_opening_value_bet');
+          if (
+            parityOn &&
+            (!valueBase || valueBase.ev <= pricedBase.check + 1e-9 || valueBase.to !== value.to)
+          ) {
+            noteFire('holdem_cash_adaptation_parity_opening_changed');
+            noteDecisionRuleReceipt(
+              'holdem_cash_adaptation_parity_opening_changed',
+              decision,
+              vBet
+            );
+          }
+        }
+        return vBet;
       }
       // holdemRiverBluffIsPricedOnPeople: the river bluff with his fold read size by size, his own lifetime river
       // record of that size -> people's measured river fold for the Horse's line and that size -> equilibrium
@@ -39018,6 +39723,80 @@ export class HorseLogic {
           noteDecisionRuleReceipt('holdem_river_people_bluff_bet', decision, bluffed);
         }
         return bluffed;
+      }
+      // holdemCashAdaptationParityIsPriced (default off; 2026-12-06): extends turn bluffing beyond the
+      // checked-flop (`chk`) ceiling to barrel (`agg`) and probe (`vsAgg`) lines whenever the opponent's own
+      // lifetime + 7-day recency + live-session turn fold record clears break-even + SE over people's line prior.
+      const parityTurnLine =
+        parityOn && street === 'turn' && a === 'check'
+          ? holdemPeopleTurnLineOf(gs.actionHistory, player.seat)
+          : null;
+      if (parityTurnLine !== null && (parityTurnLine !== 'chk' || !turnPeopleOn)) {
+        if (!value) {
+          const betOpps = counters?.foldToBetOpp ?? 0;
+          const unsizedFallback =
+            !parityFoldSm && !parityFoldBg && betOpps > 0
+              ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps }
+              : null;
+          const foldReadAll = (matched: number, into: number): { fold: number; n: number } =>
+            holdemTurnBluffAllLinesFold({
+              line: parityTurnLine,
+              matched,
+              into,
+              foldSmall: parityFoldSm,
+              foldBig: parityFoldBg,
+              unsizedFallback,
+            });
+          const onAllLines = holdemOpeningPrice(
+            { pot, heroIn, villainIn, heroStack, villainStack, foldRef, r },
+            range,
+            base,
+            sortedTos,
+            (matched, into) => foldReadAll(matched, into).fold
+          );
+          if (!holdemOpeningBest(onAllLines.bets, true)) {
+            let pick: { bet: (typeof onAllLines.bets)[number]; score: number } | null = null;
+            for (const bet of onAllLines.bets) {
+              const add = Math.max(0, Math.min(bet.to - heroIn, heroStack));
+              const his = Math.max(0, Math.min(bet.to - villainIn, villainStack));
+              const matched = Math.max(0, Math.min(add, villainIn + his - heroIn));
+              const se = holdemPeopleTurnFoldSe(bet.foldBase, foldReadAll(matched, pot).n);
+              const slope = Math.max(0, pot + matched - bet.callEquity * (pot + matched + his));
+              const score = bet.ev - se * slope;
+              if (score > onAllLines.check + 1e-9 && (!pick || score > pick.score + 1e-9))
+                pick = { bet, score };
+            }
+            if (pick) {
+              let edge = pick.bet.fold > pick.bet.foldBase + 1e-9;
+              if (!edge) {
+                const { range: mine } = this.holdemPricedLineRead(
+                  player,
+                  opp,
+                  [],
+                  gs,
+                  HOLDEM_OPENING_FOLD_ANCHOR,
+                  HOLDEM_OPENING_BET_SHARE_ANCHOR
+                );
+                edge = mine.total > 0 && holdemRangeAdvantage(mine, base, board) > 0.5;
+              }
+              if (edge) {
+                const bluffed: HorseDecision = {
+                  ...(legal.get(pick.bet.to) as HorseDecision),
+                  thinkTime,
+                };
+                if (tele) {
+                  noteFire('holdem_cash_adaptation_parity_turn_bluff_bet');
+                  noteDecisionRuleReceipt(
+                    'holdem_cash_adaptation_parity_turn_bluff_bet',
+                    decision,
+                    bluffed
+                  );
+                }
+                return bluffed;
+              }
+            }
+          }
+        }
       }
       // holdemTurnBluffIsPricedOnPeople: the turn bluff after a checked-through flop (the line where people fold a
       // turn bet above equilibrium; after a flop wager this option stands aside), his fold read size by size: his

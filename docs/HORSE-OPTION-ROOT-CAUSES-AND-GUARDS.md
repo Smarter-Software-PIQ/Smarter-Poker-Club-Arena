@@ -392,6 +392,22 @@ Revert tests: the #12345 unit fix reverted fails "an average person's record lea
 - Guard: `anOmahaRecencyAdaptationIsPriced.law.test.ts`, `anOmahaRecencyAdaptationIsFast.law.test.ts` (ratio 0.98-1.00, limit 4), `server/src/engine/opponentHud/OpponentHudContextReads.law.test.ts`.
 - Gaps: `raiseBack.se` margin term is over-conservative on real river bluffs and must be recalibrated before any live switch-on attempt.
 
+### holdemFacingBetIsTwoSidedAndRecencyPriced (nlh-cash-burls-parity, 2026-12-06, ships dark)
+
+- Symptom: in NLH cash against tight value-heavy regulars (e.g. 0.50-pot turn/river value bets and 100%-value turn/river raises), Horses repeatedly called off marginal bluff-catchers because `holdemRiverFacingBetOnPeople` and `holdemTurnRiverPlanOnPeople` were strictly one-way (`decision.action !== 'fold'`), `HorseHoldemBetRead` tracked zero turn barrels or turn/river raises and erased infrequent regulars every 72h, and `HorseOpponentStyle` ignored honest bets below `0.66`-pot.
+- Why and how it got there: NLH cash facing-bet options were built specifically to fix over-folding (one-way `fold -> call`), `HorseHoldemBetRead` never added turn-barrel (`b`/`c`) or raise slots or fast timestamp-aware recency decay, and `STYLE_THRESHOLDS.bigBetMinPotFraction` was fixed at `0.66`. Class K5 (one-way defense gate and sample-window mismatch).
+- Fix: `HorseHoldemFacingBetTwoSided.ts` + additive fast-decay (12h deterministic timestamp half-life + 0.99 per opp, out-of-order safe), turn barrel (`b`/`c`), and turn/river raise tracking in `HorseHoldemBetRead.ts` + continuous `0.40`-pot size-conditioned honesty in `HorseOpponentStyle.ts` + lifetime and 7d recency HUD frequency adjustment + NLH HUD turn/river packet attach in `OpponentHudStore.ts`. Default OFF, Evidence NOT MET pending offline Burls/NLH replay and live shadow.
+- Guard: `aHoldemCashBurlsParityIsPriced.law.test.ts` (Burls 0.50-pot honest folds, 100%-value raise folds, loose-bluffer fold-to-call and value-heavy safety guard, 12h recency and out-of-order decay, pooled shift and fold-spiral breaker, tournament/Omaha isolation, per-hand receipts, flag-off byte-identity), `aHoldemCashBurlsParityIsFast.law.test.ts` (ratio <= 4, telemetry off and on), `SecondLookIsNotLive.test.ts`.
+- Gaps: needs live shadow and full NLH cash replay before Evidence MET.
+
+### holdemCashAdaptationParityIsPriced (nlh-cash-burls-parity, 2026-12-06, ships dark)
+
+- Symptom: NLH cash Horses stood aside on turn barrel/probe bluffs against high-fold turn regulars (60%+ fold rate) because `holdemTurnBluffIsPricedOnPeople` hard-gated `turnLine === 'chk'`, vetoed profitable light 3-bets and squeezes against tight openers who fold heavily to 3-bets via `!tightOpener` and coin flips in `HorsePreflop.ts`, and lacked Wave-2 Omaha's sizing elasticity, deep-stack small-bet range protection, dynamic turn realization, and seat-relative IP/OOP aggression.
+- Why and how it got there: `holdemTurnBluffIsPricedOnPeople` restricted to `chk` because people's aggregate barrel fold rate was near break-even, `HorsePreflop.ts` carried legacy boolean `!tightOpener` and `f3bScale <= 1.45` caps with `ctx.rand()` rolls, and Wave-2 Omaha adaptation modules had not yet been ported to NLH cash. Class K5.
+- Fix: `HorseHoldemCashAdaptationParity.ts` wired into `HorseLogic.ts`, `HorsePreflop.ts`, and `OpponentHudStore.ts` (all-lines turn bluff with lifetime + 7d recency + session fold blending over people's line priors; deterministic EV light 3-bets/squeezes replacing `!tightOpener` and coin flips; sizing-elasticity fold curve; small-bet `<0.40`-pot range protection guarded by `effStack` and `mind !== false`; SPR-scaled deep turn realization; seat-relative IP/OOP aggression via `actsAfterPostflop`). Default OFF, Evidence NOT MET pending offline replay and live shadow.
+- Guard: `aHoldemCashBurlsParityIsPriced.law.test.ts` (all-lines turn barrel/probe bluffs vs unknown stand-down, tight-opener EV 3-bet/squeeze vs low-f3b fold, sizing elasticity, small-bet upsize and trap + station/mind-off safety, deep turn realization, seat-relative IP/OOP aggression, tournament/Omaha isolation, per-hand receipts, flag-off byte-identity), `aHoldemCashBurlsParityIsFast.law.test.ts` (ratio <= 4, telemetry off and on), `everyHorseDecisionRollIsDeclared.law.test.ts`.
+- Gaps: needs live shadow and full NLH cash replay before Evidence MET.
+
 ## Coin Flips In Every Game
 
 ### Coin flips outside the Omaha census (lane ROLLCENSUS, 2026-12-03)

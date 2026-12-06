@@ -530,6 +530,17 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_cash', 'nlh_lightning'],
     ['turn', 'river']
   ),
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & facing-raise defence with recency
+  holdemFacingBetIsTwoSidedAndRecencyPriced: holdemStage(
+    ['nlh_cash', 'nlh_lightning'],
+    ['turn', 'river']
+  ),
+  // 2026-12-06 NLH cash Wave-2 adaptation parity: preflop EV light 3-bet, all-lines turn bluffs, elasticity, small-bet,
+  // deep turn realization and seat-relative IP/OOP aggression
+  holdemCashAdaptationParityIsPriced: holdemStage(
+    ['nlh_cash', 'nlh_lightning'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
 });
 
 /**

@@ -757,6 +757,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the public action-line Bayesian range narrowing, polar vs capped read and turn/river raise sizing recognition consumed by reference postflop',
     'src/engine/HorseCardRemovalScorer.ts':
       'the combinatorial nut-blocker fold-equity bonus and missed-draw fold-blocker penalty consumed by reference postflop EV pricing',
+    'src/engine/HorseHoldemFacingBetTwoSided.ts':
+      'the default-off NLH cash two-sided turn and river facing-bet and facing-raise defence (2026-12-06, holdemFacingBetIsTwoSidedAndRecencyPriced): pure EV verdict (fold-to-call and call-to-fold), 12h/72h recency blend, pooled regime-shift z^2, fold-spiral breaker, frozen people-only raise table, and lifetime+7d HUD frequency prior adjustment; pure arithmetic, no clock, no random draw',
+    'src/engine/HorseHoldemCashAdaptationParity.ts':
+      'the default-off NLH cash Wave-2 adaptation parity helpers (2026-12-06, holdemCashAdaptationParityIsPriced): all-lines turn bluffing with lifetime+7d+session fold reads, deterministic EV light 3-bets/squeezes replacing !tightOpener, sizing elasticity, small-bet range protection, deep-stack turn realization, and seat-relative IP/OOP aggression; pure arithmetic, no clock, no random draw',
   });
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(

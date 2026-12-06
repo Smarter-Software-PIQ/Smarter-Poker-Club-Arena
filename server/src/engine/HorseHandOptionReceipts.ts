@@ -82,6 +82,13 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
   omaha_river_opening_recency_changed: 'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: per-hand receipts for two-sided facing-bet/raise defence & adaptation parity
+  holdem_facing_bet_two_sided_fold: 'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  holdem_facing_bet_two_sided_call: 'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -122,6 +129,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  'holdemCashAdaptationParityIsPriced',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

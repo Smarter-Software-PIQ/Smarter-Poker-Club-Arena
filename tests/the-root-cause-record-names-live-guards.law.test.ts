@@ -68,6 +68,9 @@ const COVERED = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // 2026-12-06 nlh-cash-burls-parity
+  'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  'holdemCashAdaptationParityIsPriced',
 ];
 
 /** Where a bare test file name is looked up. */
