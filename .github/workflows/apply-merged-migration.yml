@@ -484,7 +484,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do

@@ -267,7 +267,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -467,10 +467,10 @@ jobs:
           set -euo pipefail
           gh_api_retry() {
             local id=(); [ "${1:-}" = --idempotent ] && { id=(--idempotent); shift; }
-            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" "${id[@]}" -- gh api "$@"; return $?; }
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && [ "$(type -t gh)" != function ] && { "$h" "${id[@]}" -- gh api "$@"; return $?; }
             e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
               [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
-              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
+              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|50[234] (Bad|Service|Gateway)|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
               cat "$e" >&2; rm -f "$e"; return "$rc"; done
           }
           sha="${INPUT_SHA:-$GITHUB_SHA}"
@@ -1252,11 +1252,10 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
-            local id=(); [ "${1:-}" = --idempotent ] && { id=(--idempotent); shift; }
-            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" "${id[@]}" -- gh api "$@"; return $?; }
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && [ "$(type -t gh)" != function ] && { "$h" -- gh api "$@"; return $?; }
             e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
               [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
-              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
+              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|50[234] (Bad|Service|Gateway)|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
               cat "$e" >&2; rm -f "$e"; return "$rc"; done
           }
           install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/standby; chmod 600 ~/.ssh/standby
@@ -1676,7 +1675,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2048,7 +2047,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2162,7 +2161,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2227,7 +2226,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2344,7 +2343,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
@@ -2416,7 +2415,7 @@ jobs:
             local idem=()
             if [ "${1:-}" = "--idempotent" ]; then idem=(--idempotent); shift; fi
             local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
+            if [ -x "$helper" ] && [ "$(type -t gh 2>/dev/null)" != function ]; then "$helper" "${idem[@]}" -- gh api "$@"; return $?; fi
             local err rc attempt
             err=$(mktemp)
             for attempt in 1 2 3 4; do
