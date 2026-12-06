@@ -58,6 +58,7 @@ export async function readAnyUplineAgentTarget(
       .select('club_id, agent_id')
       .eq('user_id', userId)
       .in('status', ['active', 'approved'])
+      .order('club_id', { ascending: true })
       .limit(25);
     if (error) {
       reportError(error, 'AddChipsRequest.readAnyUplineAgentTarget');

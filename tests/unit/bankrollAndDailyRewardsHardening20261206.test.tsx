@@ -291,12 +291,14 @@ describe('readAnyUplineAgentTarget cold-wallet lookup', () => {
       select: () => ({
         eq: () => ({
           in: () => ({
-            limit: async () => ({
-              data: [
-                { club_id: 'club-1', agent_id: 'agent-77' },
-                { club_id: 'club-2', agent_id: 'agent-77' },
-              ],
-              error: null,
+            order: () => ({
+              limit: async () => ({
+                data: [
+                  { club_id: 'club-1', agent_id: 'agent-77' },
+                  { club_id: 'club-2', agent_id: 'agent-77' },
+                ],
+                error: null,
+              }),
             }),
           }),
         }),
@@ -311,9 +313,11 @@ describe('readAnyUplineAgentTarget cold-wallet lookup', () => {
       select: () => ({
         eq: () => ({
           in: () => ({
-            limit: async () => ({
-              data: [{ club_id: 'club-only', agent_id: null }],
-              error: null,
+            order: () => ({
+              limit: async () => ({
+                data: [{ club_id: 'club-only', agent_id: null }],
+                error: null,
+              }),
             }),
           }),
         }),
