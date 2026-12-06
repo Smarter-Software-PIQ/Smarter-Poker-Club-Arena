@@ -17,6 +17,8 @@ import { supabase } from '../lib/supabase';
 export const PLAYER_HUD_SET_SWITCH_RPC = 'fn_player_hud_set_table_switch' as const;
 export const PLAYER_HUD_GET_SWITCH_RPC = 'fn_player_hud_get_table_switch' as const;
 export const PLAYER_HUD_SWITCH_LABEL = 'Allow Smarter HUD At This Table' as const;
+export const PLAYER_HUD_CLUB_SWITCH_LABEL = 'Allow Smarter HUD In This Club' as const;
+export const PLAYER_HUD_TOURNAMENT_SWITCH_LABEL = 'Allow Smarter HUD In This Tournament' as const;
 
 export type PlayerHudSwitchAnswer =
   | { ok: true; key: string; hudOff: boolean }

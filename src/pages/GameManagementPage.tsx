@@ -34,6 +34,7 @@ import { GAME_CREATION_DENIED } from '../lib/gameCreationAccess';
 import { fetchGameCreationAccess } from '../services/GameAccessService';
 import {
   PLAYER_HUD_SWITCH_LABEL,
+  PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
   getPlayerHudTableSwitch,
   setPlayerHudTableSwitch,
 } from '../services/PlayerHudTableSwitchService';
@@ -386,7 +387,13 @@ export function ScheduleCloseDialog({
  * (every table of that game) or by the table: read on open, saved the moment a key is pressed, separate from Save
  * Changes. A table that is running can change it; the engine follows within a minute.
  */
-export function PlayerHudSwitchField({ tableId }: { tableId: string }) {
+export function PlayerHudSwitchField({
+  tableId,
+  label = PLAYER_HUD_SWITCH_LABEL,
+}: {
+  tableId: string;
+  label?: string;
+}) {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
   // what the last answer said: a refusal (alert) or the saved state (status); said here, inside the dialog
@@ -421,8 +428,8 @@ export function PlayerHudSwitchField({ tableId }: { tableId: string }) {
   };
 
   return (
-    <div className={styles.dialogField} role="group" aria-label={PLAYER_HUD_SWITCH_LABEL}>
-      {PLAYER_HUD_SWITCH_LABEL}
+    <div className={styles.dialogField} role="group" aria-label={label}>
+      {label}
       <div className="arena-switch arena-ops-keys">
         <button
           type="button"
@@ -692,7 +699,16 @@ export function EditGameDialog({
             />
           </label>
         )}
-        {game.kind === 'table' && <PlayerHudSwitchField tableId={game.id} />}
+        {(game.kind === 'table' || game.kind === 'tournament') && (
+          <PlayerHudSwitchField
+            tableId={game.id}
+            label={
+              game.kind === 'tournament'
+                ? PLAYER_HUD_TOURNAMENT_SWITCH_LABEL
+                : PLAYER_HUD_SWITCH_LABEL
+            }
+          />
+        )}
         <p id="edit-game-description">
           {tableStructureLocked
             ? 'This Live Table Can Be Renamed. Its Blinds, Buy-In, And Seats Are Locked.'

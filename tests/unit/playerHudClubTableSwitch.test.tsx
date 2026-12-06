@@ -16,8 +16,22 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   navigate: vi.fn(),
+  createTournament: vi.fn(),
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }));
+
+vi.mock('../../src/services/TournamentService', async (original) => {
+  const actual = await original<typeof import('../../src/services/TournamentService')>();
+  return {
+    ...actual,
+    tournamentService: {
+      ...actual.tournamentService,
+      resumePendingTournamentCreation: vi.fn().mockResolvedValue(null),
+      createTournament: mocks.createTournament,
+      buildRpcConfig: actual.tournamentService.buildRpcConfig.bind(actual.tournamentService),
+    },
+  };
+});
 
 vi.mock('../../src/hooks/useCashRakePolicyVersion', () => ({ useCashRakePolicyVersion: () => 1 }));
 vi.mock('../../src/lib/supabase', () => ({
@@ -42,16 +56,30 @@ vi.mock('../../src/lib/supabase', () => ({
           },
   },
 }));
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router-dom')>();
+  return { ...actual, useNavigate: () => mocks.navigate };
+});
 vi.mock('../../src/components/common/Toast', () => ({
   useToast: () => mocks.toast,
 }));
-vi.mock('../../src/utils/clubIdResolver', () => ({ resolveClubUUID: async (id: string) => id }));
+vi.mock('../../src/utils/clubIdResolver', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/utils/clubIdResolver')>();
+  return { ...actual, resolveClubUUID: async (id: string) => id };
+});
 vi.mock('../../src/services/GameServerAPI', () => ({ getTableState: vi.fn(async () => ({})) }));
-vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: vi.fn() } }));
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: {
+    emit: vi.fn(),
+    subscribe: vi.fn(() => () => {}),
+    subscribeDebounced: vi.fn(() => () => {}),
+  },
+}));
 
 import CashGameCreateFlow from '../../src/components/cash/CashGameCreateFlow';
 import {
+  PLAYER_HUD_CLUB_SWITCH_LABEL,
+  PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
   getPlayerHudTableSwitch,
   setPlayerHudTableSwitch,
 } from '../../src/services/PlayerHudTableSwitchService';
@@ -85,6 +113,8 @@ let switchAnswer: { data: unknown; error: unknown } = {
 beforeEach(() => {
   mocks.rpc.mockReset();
   mocks.navigate.mockReset();
+  mocks.createTournament.mockReset();
+  mocks.createTournament.mockResolvedValue({ id: 'tr-99', creationStagePlan: null });
   for (const f of Object.values(mocks.toast)) f.mockReset();
   switchAnswer = { data: { ok: true, key: 'g1', hud_off: true }, error: null };
   mocks.rpc.mockImplementation(async (fn: string) => {
@@ -202,6 +232,93 @@ describe('Edit Table on Game Management', () => {
     expect(screen.getByRole('button', { name: 'Allowed' }).getAttribute('aria-pressed')).toBe(
       'true'
     );
+  });
+
+  it('renders the tournament HUD switch label when passed PLAYER_HUD_TOURNAMENT_SWITCH_LABEL', async () => {
+    const { PlayerHudSwitchField } = await import('../../src/pages/GameManagementPage');
+    switchAnswer = { data: { ok: true, key: 'tr-1', hud_off: true }, error: null };
+    render(<PlayerHudSwitchField tableId="tr-1" label={PLAYER_HUD_TOURNAMENT_SWITCH_LABEL} />);
+    expect(
+      screen.getByRole('group', { name: 'Allow Smarter HUD In This Tournament' })
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Allowed' }).getAttribute('aria-pressed')).toBe(
+        'true'
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Off' }));
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'tr-1', p_hud_off: true });
+  });
+});
+
+describe('Whole-Club Smarter HUD switch on Club Settings', () => {
+  it('reads the club switch by club id and saves via setPlayerHudTableSwitch with Title Case feedback', async () => {
+    const { ClubPlayerHudSwitchSection } = await import('../../src/pages/ClubSettingsPage');
+    switchAnswer = { data: { ok: true, key: 'club-uuid-1', hud_off: true }, error: null };
+    render(<ClubPlayerHudSwitchSection clubId="club-uuid-1" />);
+
+    const sw = await screen.findByRole('switch', { name: PLAYER_HUD_CLUB_SWITCH_LABEL });
+    await waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true'));
+    expect(mocks.rpc).toHaveBeenCalledWith('fn_player_hud_get_table_switch', {
+      p_key: 'club-uuid-1',
+    });
+
+    fireEvent.click(sw);
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'club-uuid-1', p_hud_off: true });
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toBe('Smarter HUD Turned Off In This Club')
+    );
+    expect(mocks.toast.success).toHaveBeenCalledWith('Smarter HUD Turned Off In This Club');
+  });
+});
+
+describe('CreateTournamentModal Smarter HUD switch', () => {
+  it('offers the switch on by default, and when turned off saves setPlayerHudTableSwitch(tournamentId, true) after creation', async () => {
+    const { default: CreateTournamentModal } =
+      await import('../../src/components/club/CreateTournamentModal');
+    const onSuccess = vi.fn();
+    render(<CreateTournamentModal clubId="club-1" onClose={vi.fn()} onSuccess={onSuccess} />);
+
+    const toggle = screen.getByRole('switch', {
+      name: PLAYER_HUD_TOURNAMENT_SWITCH_LABEL,
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+
+    fireEvent.change(screen.getByLabelText(/Tournament Name/i), {
+      target: { value: 'Friday Turbo' },
+    });
+    fireEvent.click(toggle);
+    expect(toggle.checked).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Tournament' }));
+
+    await waitFor(() => expect(mocks.createTournament).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(hudCalls()).toHaveLength(1));
+    expect(hudCalls()[0][1]).toEqual({ p_key: 'tr-99', p_hud_off: true });
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
+  });
+
+  it('reports a refused tournament HUD switch in a toast without blocking creation', async () => {
+    switchAnswer = { data: { ok: false, reason: 'not_authorized' }, error: null };
+    const { default: CreateTournamentModal } =
+      await import('../../src/components/club/CreateTournamentModal');
+    const onSuccess = vi.fn();
+    render(<CreateTournamentModal clubId="club-1" onClose={vi.fn()} onSuccess={onSuccess} />);
+
+    fireEvent.change(screen.getByLabelText(/Tournament Name/i), {
+      target: { value: 'Friday Turbo' },
+    });
+    fireEvent.click(screen.getByRole('switch', { name: PLAYER_HUD_TOURNAMENT_SWITCH_LABEL }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create Tournament' }));
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        'Tournament Created With The HUD Allowed: You Cannot Change The HUD Setting For This Game'
+      )
+    );
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledTimes(1));
   });
 });
 

@@ -8954,6 +8954,15 @@ export abstract class ServerTableEngineBase {
   }
 
   /**
+   * THE SMARTER HUD (2026-12-05, lane HUD-OPS): the tournament this table belongs to (`tables.tournament_id`, which
+   * is `tournaments.id`), from memory, or null for a cash table and a table with no tournament. Read-only.
+   */
+  playerHudTournamentId(): string | null {
+    if (!this.isTournamentTable()) return null;
+    return this.tableInfo?.tournament_id || null;
+  }
+
+  /**
    * THE SMARTER HUD (2026-12-03, lane ENGINE-GAMES): the user ids that HOLD A SEAT at this table right now, for
    * the HUD's seated-players-only rule (services/playerHud/PlayerHudSeated.ts). Every chair of the roster,
    * sitting out included, EXCEPT a tournament chair with no chips that is not in the hand being dealt: that is a

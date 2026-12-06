@@ -16036,8 +16036,8 @@ export class GameServer {
       // the chairs that HOLD a seat: a busted tournament player not yet stood up is not one (ENGINE-GAMES)
       seatedUserIds: engine.playerHudSeatHolderIds(),
       handCount: engine.getHandCount(),
-      // the club's HUD switch: the table's cash game when it has one, else the table (PlayerHudTableSwitch.ts)
-      hudSwitchKey: engine.playerHudCashGameId() ?? tableId,
+      // the club's HUD switch: the table's cash game or tournament when it has one, else the table (PlayerHudTableSwitch.ts)
+      hudSwitchKey: engine.playerHudCashGameId() ?? engine.playerHudTournamentId() ?? tableId,
     };
   }
 
