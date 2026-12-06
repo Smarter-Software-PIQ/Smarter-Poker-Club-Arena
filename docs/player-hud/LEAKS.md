@@ -103,9 +103,10 @@ route the Leak Finder key uses) and otherwise in the browser.
    trains the decision after a 4-bet, which neither leak measures.
 2. **Facing a continuation bet, showdown frequency and short-stack shoving** were general-hub links until
    2026-12-05 and now open the World Hub games above.
-3. **A World Hub game id is not checked by this repository's CI**, which cannot read the World Hub. If the
-   World Hub renames or retires one of these ids, its link opens the game route's own not-found state;
-   change the id here in the same change that retires it there.
+3. **A World Hub game id is checked in the World Hub, not here.** This repository's CI cannot read the
+   World Hub, so the World Hub pins every game the Leaks section links to, `cash-007` included, in
+   `__tests__/club-arena-hud-training-games-stay-real.test.mjs` (World Hub #3694, `cash-007` added in
+   #3711). Renaming or retiring one of those ids fails World Hub CI; change the id here in the same change.
 4. **Personal Assistant Leak Finder** (`/hub/personal-assistant/leaks`, linked from this page already). It is
    an analysis page, not a drill, and already has its own key on Player Stats, so it is not a "Train This"
    destination.
