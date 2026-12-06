@@ -113,7 +113,7 @@ export function useEngineTableState(
   }, [scheduledRestartUntil]);
 
   useEffect(() => {
-    clientRef.current?.setOwnUserId(ownUserId);
+    clientRef.current?.setOwnUserId?.(ownUserId);
   }, [ownUserId]);
 
   useEffect(() => {
@@ -162,7 +162,7 @@ export function useEngineTableState(
     // not spend its first three retries escalating before the effect below
     // gets a turn.
     client.noteScheduledRestart(scheduledRestartUntilRef.current);
-    client.setOwnUserId(ownUserIdRef.current);
+    client.setOwnUserId?.(ownUserIdRef.current);
     void client.connect();
 
     return () => {

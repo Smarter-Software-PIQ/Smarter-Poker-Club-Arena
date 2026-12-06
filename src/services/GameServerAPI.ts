@@ -1078,11 +1078,14 @@ export async function sendHeartbeat(
        would outlast the trouble and stop the beats exactly when the engine
        most needs to hear one. A deadline costs one request per beat and
        nothing more, so there is no storm for the breaker to prevent. */
-    if (!isDeadlineAbort(err)) circuitBreaker.recordFailure(err, 'GameServerAPI.heartbeat');
-    /* A beat abandoned at its deadline still measured something: the round
-       trip is at least that long. On a link slower than the deadline it is
-       the only measurement there will be (2026-12-06, utils/serverClock). */ else
+    if (isDeadlineAbort(err)) {
+      /* A beat abandoned at its deadline still measured something: the round
+         trip is at least that long. On a link slower than the deadline it is
+         the only measurement there will be (2026-12-06, utils/serverClock). */
       noteRoundTrip(Date.now() - beatSentAt);
+    } else {
+      circuitBreaker.recordFailure(err, 'GameServerAPI.heartbeat');
+    }
     return { success: false, error: 'Server unreachable', code: HEARTBEAT_NOT_DELIVERED };
   }
 }

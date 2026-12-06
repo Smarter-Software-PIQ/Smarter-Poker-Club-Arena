@@ -23,7 +23,7 @@ describe('LAW: the viewer decision comes first', () => {
     expect(src).toMatch(/this\.ownTurnQueued\(\)/);
     // The table tells the client whose turn is the viewer's.
     expect(read('src/pages/TablePage.tsx')).toMatch(/ownUserId:\s*userId/);
-    expect(read('src/hooks/useEngineTableState.ts')).toMatch(/setOwnUserId\(/);
+    expect(read('src/hooks/useEngineTableState.ts')).toMatch(/setOwnUserId\??\.?\(/);
   });
 
   it('an undelivered action is re-sent at once, under the same key', () => {
@@ -54,7 +54,9 @@ describe('LAW: the viewer decision comes first', () => {
     expect(api).toMatch(/noteRoundTrip\(Date\.now\(\) - beatSentAt\)/);
     // A beat or send abandoned at its deadline is still a (lower-bound) sample:
     // on a link slower than every deadline it is the only one there will be.
-    expect(api).toMatch(/else noteRoundTrip\(Date\.now\(\) - beatSentAt\)/);
+    expect(api).toMatch(
+      /if \(isDeadlineAbort\(err\)\) \{[\s\S]{0,400}?noteRoundTrip\(Date\.now\(\) - beatSentAt\)/
+    );
     expect(api).toMatch(
       /if \(isDeadlineAbort\(err\)\) noteRoundTrip\(Date\.now\(\) - attemptSentAt\)/
     );
