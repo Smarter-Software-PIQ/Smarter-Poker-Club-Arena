@@ -7,7 +7,7 @@ const MIGRATION = join(
   ROOT_DIR,
   'supabase',
   'migrations',
-  '20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution_proof.sql'
+  '20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution.sql'
 );
 
 describe('LAW: engine crash outcomes reach owner, digest, and resolution proof', () => {

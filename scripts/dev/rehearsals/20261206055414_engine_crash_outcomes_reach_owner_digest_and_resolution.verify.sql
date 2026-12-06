@@ -1,7 +1,7 @@
 -- Verify query for migration 20261206055414 (engine crash outcomes reach owner,
 -- digest, and resolution proof). Run against the schema-only rehearsal copy:
 --
---   bash scripts/dev/rehearse-migration.sh scripts/dev/rehearsals/20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution_proof.verify.sql --wait
+--   bash scripts/dev/rehearse-migration.sh scripts/dev/rehearsals/20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution.verify.sql --wait
 
 DO $verify$
 BEGIN
@@ -72,29 +72,29 @@ BEGIN
     RAISE EXCEPTION 'VERIFY FAILED: B render_event missing Outcome or Player path: %', v_txt;
   END IF;
 
-  INSERT INTO smarter_private.reliability_notifications (kind, channel, recipient_user_id, subject, body, status)
-  VALUES ('escalation', 'in_app', '47965354-0e56-43ef-931c-ddaab82af765', 'Old pre-recovery', 'OLD ESCALATION BODY', 'sent')
+  INSERT INTO smarter_private.reliability_notifications (incident_id, seq, kind, request_id, body, state)
+  VALUES (v_inc, 1, 'escalation', '00000000-0000-4000-8000-000000000001'::uuid, 'OLD ESCALATION BODY', 'persisted_in_messenger')
   RETURNING id INTO v_notif;
   INSERT INTO smarter_private.reliability_notification_incidents (notification_id, incident_id) VALUES (v_notif, v_inc);
 
-  INSERT INTO smarter_private.reliability_notifications (kind, channel, recipient_user_id, subject, body, status)
-  VALUES ('status_change', 'in_app', '47965354-0e56-43ef-931c-ddaab82af765', 'Recovered follow-up', 'FRESH RECOVERY BODY', 'sent')
+  INSERT INTO smarter_private.reliability_notifications (incident_id, seq, kind, request_id, body, state)
+  VALUES (v_inc, 2, 'status_change', '00000000-0000-4000-8000-000000000002'::uuid, 'FRESH RECOVERY BODY', 'persisted_in_messenger')
   RETURNING id INTO v_notif;
   INSERT INTO smarter_private.reliability_notification_incidents (notification_id, incident_id) VALUES (v_notif, v_inc);
 
-  SELECT owner_user_id INTO v_owner FROM smarter_private.reliability_settings LIMIT 1;
-  IF v_owner IS NOT NULL THEN
-    PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
-    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
-    v_owner_json := public.fn_reliability_incident_for_owner(v_inc);
-    IF v_owner_json->>'handoff' IS DISTINCT FROM 'FRESH RECOVERY BODY'
-       OR v_owner_json#>>'{engine_crash_outcome,counted_as}' IS DISTINCT FROM 'same_instance_kept_serving'
-       OR v_owner_json#>>'{engine_crash_outcome,player_path}' IS DISTINCT FROM 'unobserved' THEN
-      RAISE EXCEPTION 'VERIFY FAILED: B owner incident payload unexpected: %', v_owner_json;
-    END IF;
-    v_checks := v_checks + 1;
+  SELECT coalesce(
+           (SELECT owner_user_id FROM smarter_private.reliability_settings LIMIT 1),
+           '47965354-0e56-43ef-931c-ddaab82af765'::uuid)
+    INTO v_owner;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner::text, 'role', 'authenticated')::text, true);
+  v_owner_json := public.fn_reliability_incident_for_owner(v_inc);
+  IF v_owner_json->>'handoff' IS DISTINCT FROM 'FRESH RECOVERY BODY'
+     OR v_owner_json#>>'{engine_crash_outcome,counted_as}' IS DISTINCT FROM 'same_instance_kept_serving'
+     OR v_owner_json#>>'{engine_crash_outcome,player_path}' IS DISTINCT FROM 'unobserved' THEN
+    RAISE EXCEPTION 'VERIFY FAILED: B owner incident payload unexpected: %', v_owner_json;
   END IF;
-  v_checks := v_checks + 1;
+  v_checks := v_checks + 2;
 
   RAISE EXCEPTION 'VERIFY PASSED: % checks held across twin resolution proof, render_event, and owner incident payload (nothing was kept)', v_checks;
 END checks;

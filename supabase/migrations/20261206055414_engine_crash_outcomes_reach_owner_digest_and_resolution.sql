@@ -1,4 +1,4 @@
--- 20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution_proof.sql
+-- 20261206055414_engine_crash_outcomes_reach_owner_digest_and_resolution.sql
 --
 -- Reserved collision-free across origin/main and all active worktrees on 2026-12-06 UTC.
 --
