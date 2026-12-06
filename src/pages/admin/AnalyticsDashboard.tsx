@@ -292,23 +292,17 @@ export default function AnalyticsDashboard() {
     return () => clearInterval(interval);
   }, [refreshAll]);
 
-  // Debounced refresh helper
+  // Debounced refresh helper — single ref preserved across renders and cleared on unmount.
+  const debouncedRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    const debounceTimer: ReturnType<typeof setTimeout> | null = null;
-
-    // Create a ref to store the timer for cleanup
-    const cleanupRef = { timer: null as ReturnType<typeof setTimeout> | null };
-
     return () => {
-      if (cleanupRef.timer) clearTimeout(cleanupRef.timer);
+      if (debouncedRefreshRef.current) clearTimeout(debouncedRefreshRef.current);
     };
   }, []);
 
-  // Bus listeners
-  const debouncedRefreshRef = { timer: null as ReturnType<typeof setTimeout> | null };
   const debouncedRefresh = useCallback(() => {
-    if (debouncedRefreshRef.timer) clearTimeout(debouncedRefreshRef.timer);
-    debouncedRefreshRef.timer = setTimeout(refreshAll, 5000);
+    if (debouncedRefreshRef.current) clearTimeout(debouncedRefreshRef.current);
+    debouncedRefreshRef.current = setTimeout(refreshAll, 5000);
   }, [refreshAll]);
 
   useMasterBusSubscription('HAND_COMPLETED', debouncedRefresh);
