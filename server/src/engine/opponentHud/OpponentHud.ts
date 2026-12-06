@@ -293,7 +293,8 @@ export function hudStat(
           ? pri[0]
           : null;
     const o = hudStatIsRegistered(stat) ? pk?.opp[opponentId] : undefined;
-    const c = o?.eff[stat];
+    const c0 = o?.eff[stat];
+    const c = c0 && hudRecencyBlendActive() ? blendEffWithSessionFold(o!, stat, c0) : c0;
     const n = c ? c[0] : 0;
     const hits = c ? Math.min(c[0], c[1]) : 0;
     const raw = n > 0 ? hits / n : null;
@@ -400,7 +401,8 @@ export function hudLifetimeCount(
   const stat = hudContextStatId(alias, ctx);
   try {
     const pk = installed && installed.family === family ? installed : null;
-    const c = stat ? pk?.opp[opponentId]?.lc?.[stat] : undefined;
+    const o = pk?.opp[opponentId];
+    const c = stat ? (hudRecencyContextPair(o, stat) ?? o?.lc?.[stat]) : undefined;
     return c ? { n: c[0], hits: Math.min(c[0], c[1]), stat } : { n: 0, hits: 0, stat };
   } catch {
     return { n: 0, hits: 0, stat };
@@ -414,7 +416,8 @@ export function hudLifetimeCountOf(
 ): { n: number; hits: number } {
   try {
     const pk = installed && installed.family === family ? installed : null;
-    const c = pk?.opp[opponentId]?.lc?.[stat];
+    const o = pk?.opp[opponentId];
+    const c = hudRecencyContextPair(o, stat) ?? o?.lc?.[stat];
     return c ? { n: c[0], hits: Math.min(c[0], c[1]) } : { n: 0, hits: 0 };
   } catch {
     return { n: 0, hits: 0 };
@@ -433,7 +436,9 @@ export function hudCheckedLineRecord(
 ): { bets: number; opps: number } | null {
   try {
     const pk = installed && installed.family === family ? installed : null;
-    const c = pk?.opp[opponentId]?.lc?.[`${street === 'turn' ? 't' : 'r'}.probe`];
+    const o = pk?.opp[opponentId];
+    const key = `${street === 'turn' ? 't' : 'r'}.probe`;
+    const c = hudRecencyContextPair(o, key) ?? o?.lc?.[key];
     if (!c || !(c[0] > 0)) return null;
     return { bets: Math.min(c[0], c[1]), opps: c[0] };
   } catch {
@@ -467,7 +472,8 @@ export function hudFirstWagerRecord(
     if (!pk?.opp[opponentId]) return null;
     const st = hudLifetimeCount(opponentId, family, 'x.stab', { street, players });
     const ld = hudLifetimeCount(opponentId, family, 'x.lead', { street, players });
-    const sz = pk.opp[opponentId].lc?.[`${SK[street]}.stabsz.${players}`];
+    const szKey = `${SK[street]}.stabsz.${players}`;
+    const sz = hudRecencyContextPair(pk.opp[opponentId], szKey) ?? pk.opp[opponentId].lc?.[szKey];
     const brl = street === 'flop' ? null : hudBarrelRecord(opponentId, family, { street, players });
     return {
       ...(brl ? { afterOwnWager: { bets: brl.bets, opps: brl.opps } } : {}),
@@ -794,6 +800,89 @@ export function hudRecentRiverRaiseRecord(
   } catch {
     return null;
   }
+}
+
+/**
+ * UNIFIED DECISION-SCOPED HUD RECENCY & SESSION BLEND (omahaHudReadsAreRecencyBlended, default OFF; 2026-12-06).
+ * Placed strictly below `hudSessionRecord` so the default-off `.ss` guard stays intact.
+ * When active inside `withHudRecencyBlend(true, atMs, fn)`:
+ *   1. Context readers (`hudLifetimeCount`, `hudLifetimeCountOf`, `hudCheckedLineRecord`, `hudFirstWagerRecord`)
+ *      prefer the opponent's already-shipped 7-day recency-blended `eff` counters over undecayed `lc`.
+ *   2. Any fold stat present in the opponent's live session (`ss.st[stat]`, valid when deterministic `atMs - ss.at <=
+ *      HUD_SESSION_GAP_MS`) is blended smoothly with `eff` on sample size and Laplace-smoothed z^2 divergence.
+ * Zero packet schema changes; zero Date.now(); byte-identical when inactive.
+ */
+let hudRecencyActive = false;
+let hudRecencyAtMs = 0;
+let hudRecencyHits = 0;
+
+export function hudRecencyBlendActive(): boolean {
+  return hudRecencyActive;
+}
+
+export function hudRecencyBlendMark(): number {
+  return hudRecencyHits;
+}
+
+export function withHudRecencyBlend<T>(on: boolean, atMs: number, fn: () => T): T {
+  const nextAt = on && Number.isFinite(atMs) && atMs > 0 ? atMs : 0;
+  if (on === hudRecencyActive && nextAt === hudRecencyAtMs) return fn();
+  const prevOn = hudRecencyActive;
+  const prevAt = hudRecencyAtMs;
+  hudRecencyActive = on;
+  hudRecencyAtMs = nextAt;
+  try {
+    return fn();
+  } finally {
+    hudRecencyActive = prevOn;
+    hudRecencyAtMs = prevAt;
+  }
+}
+
+function blendEffWithSessionFold(
+  o: HudPacketOpponent,
+  stat: string,
+  eff: readonly [number, number]
+): readonly [number, number] {
+  if (!hudRecencyActive || !(hudRecencyAtMs > 0)) return eff;
+  const ss = o.ss;
+  if (!ss || hudRecencyAtMs - ss.at > HUD_SESSION_GAP_MS) return eff;
+  const s = ss.st?.[stat];
+  if (!s || !Number.isFinite(s[0]) || !Number.isFinite(s[1]) || !(s[0] > 0) || s[1] < 0) return eff;
+  const rN = Number.isFinite(eff[0]) && eff[0] > 0 ? eff[0] : 0;
+  if (!(rN > 0)) return eff;
+  const rF = Math.max(0, Math.min(rN, Number.isFinite(eff[1]) ? eff[1] : 0));
+  const sN = Math.min(rN, s[0]);
+  const sF = Math.max(0, Math.min(sN, s[1]));
+  const oldN = rN - sN;
+  if (sN < 4 - 1e-9 || oldN < 4 - 1e-9) return eff;
+  const oldF = Math.max(0, Math.min(oldN, rF - sF));
+  const pRec = rF / rN;
+  const pSes = sF / sN;
+  const pOld = oldF / oldN;
+  const pPool = (rF + 1) / (rN + 2);
+  const se2 = pPool * (1 - pPool) * (1 / sN + 1 / oldN);
+  const diff = pSes - pOld;
+  const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
+  const wBase = Math.min(0.5, sN / (sN + 12));
+  const wShift = z2 > 1 ? z2 / (z2 + 4) : 0;
+  const alpha = Math.max(0, Math.min(1, Math.max(wBase, wShift)));
+  if (!(alpha > 0)) return eff;
+  const pEff = Math.max(0, Math.min(1, alpha * pSes + (1 - alpha) * pRec));
+  const nEff = Math.max(sN, alpha * sN + (1 - alpha) * rN);
+  hudRecencyHits++;
+  return [nEff, nEff * pEff];
+}
+
+function hudRecencyContextPair(
+  o: HudPacketOpponent | undefined,
+  stat: string
+): readonly [number, number] | undefined {
+  if (!hudRecencyActive || !o) return undefined;
+  const eff = o.eff[stat];
+  if (!eff || !Number.isFinite(eff[0]) || !(eff[0] > 0)) return undefined;
+  hudRecencyHits++;
+  return blendEffWithSessionFold(o, stat, eff);
 }
 /** hudStat for a context alias; an unknown alias or context reads as no evidence (the prior). */
 export function hudStatIn(

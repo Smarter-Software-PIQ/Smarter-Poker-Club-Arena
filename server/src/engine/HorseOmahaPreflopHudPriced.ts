@@ -27,7 +27,12 @@ import type { Card } from '../types.js';
 import { omahaPreflopPercentile } from './HorseEval.js';
 import { omahaReraisedEquity, omahaReraisedEquityAgainst } from './HorseOmahaReraisedPot.js';
 import { omahaReraisedCallRealization } from './HorseOmahaOopReraisedPot.js';
-import { hudPreflopExactCounts, hudStat, HUD_DEFAULT_K } from './opponentHud/OpponentHud.js';
+import {
+  hudPreflopExactCounts,
+  hudRecencyBlendActive,
+  hudStat,
+  HUD_DEFAULT_K,
+} from './opponentHud/OpponentHud.js';
 import type { HudFamily, HudTableSize } from './opponentHud/OpponentHudProfile.js';
 
 export interface SixMaxPreflopPlayer {
@@ -221,7 +226,28 @@ function readShRate(
     const h = clamp(Number.isFinite(split.hits) ? split.hits : 0, 0, n);
     const prior =
       typeof base.prior === 'number' && Number.isFinite(base.prior) ? base.prior : priorOrBase;
-    return clamp((h + HUD_DEFAULT_K * prior) / (n + HUD_DEFAULT_K), 0.01, 0.99);
+    const pSh = clamp((h + HUD_DEFAULT_K * prior) / (n + HUD_DEFAULT_K), 0.01, 0.99);
+    // omahaHudReadsAreRecencyBlended: when active, blend 6-max lifetime `sh` rate with 7-day recency `eff` rate
+    // on sample size and Laplace-smoothed divergence so preflop gear-shifts adapt within ~1 week.
+    if (
+      hudRecencyBlendActive() &&
+      base.n >= 12 &&
+      typeof base.raw === 'number' &&
+      Number.isFinite(base.raw) &&
+      typeof base.p === 'number' &&
+      Number.isFinite(base.p)
+    ) {
+      const pRawSh = h / n;
+      const pPool = (h + base.hits + 1) / (n + base.n + 2);
+      const se2 = pPool * (1 - pPool) * (1 / base.n + 1 / n);
+      const diff = base.raw - pRawSh;
+      const z2 = se2 > 1e-12 ? (diff * diff) / se2 : 0;
+      const wBase = Math.min(0.5, base.n / (base.n + 24));
+      const wShift = z2 > 1 ? Math.min(0.75, z2 / (z2 + 4)) : 0;
+      const wRec = clamp(Math.max(wBase, wShift), 0, 0.75);
+      return clamp(wRec * base.p + (1 - wRec) * pSh, 0.01, 0.99);
+    }
+    return pSh;
   }
   const v = base.p ?? base.prior;
   if (typeof v !== 'number' || !Number.isFinite(v)) return null;
