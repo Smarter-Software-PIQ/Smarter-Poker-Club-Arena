@@ -158,7 +158,7 @@ function bench(viewerCount: number, format: 'cash' | 'tournament'): Bench {
   const store = new PlayerHudFormatStore({
     format: new MemTable().deps,
     versus: new MemTable().deps,
-    now: () => Date.now(),
+    now: () => NOW,
     peekTournamentGroup: () => 'tournament',
   });
   store.setArmed(true);
