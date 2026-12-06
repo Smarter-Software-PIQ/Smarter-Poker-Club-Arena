@@ -1674,132 +1674,6 @@ jobs:
         if: always() && steps.record.outputs.code == '3'
         run: exit 1
 
-  signal:
-    name: Dispatch The Exact Main SHA
-    needs: [detect, selection]
-    if: needs.detect.outputs.release_required == 'true' && needs.detect.outputs.admission_allowed == 'true'
-    # Concurrent Stage runs offering the SAME engine SHA take turns here, so the
-    # second reads the first one's receiver in the offer step instead of racing
-    # it (2026-11-21: three owner-window dispatches inside seven seconds each
-    # sent a request; the extra receiver failed and raised a false alert).
-    concurrency:
-      group: club-arena-engine-offer-${{ needs.selection.outputs.sha || github.run_id }}
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 4
-    permissions:
-      actions: read
-      contents: write
-    steps:
-      - name: Decide whether an owed release still needs an offer
-        id: offer
-        if: needs.selection.outputs.send == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DAILY_PREPARATION: ${{ needs.detect.outputs.daily_preparation }}
-          OFFER_REASON: ${{ needs.detect.outputs.offer_reason }}
-          OWNER_WINDOW_ID: ${{ needs.detect.outputs.owner_window_id }}
-          REF_SHA: ${{ needs.selection.outputs.sha }}
-          REPO: ${{ github.repository }}
-          OFFER_INTERVAL_SECONDS: '3000'
-        run: |
-          set -euo pipefail
-          [[ "$REF_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::Protected-main push did not provide one full lowercase commit SHA."; exit 1; }
-          # Every daily offer must respect an existing owner for the selected SHA.
-          # Other callers keep the prior event-driven offer semantics.
-          # An owner window is single-use: a second dispatch of it (another
-          # custodian, a retry) joins the same dedupe as daily preparation.
-          if [ -z "${OWNER_WINDOW_ID:-}" ] && [ "${DAILY_PREPARATION:-false}" != true ] && [ "$OFFER_REASON" != behind ] && [ "$OFFER_REASON" != scheduled-cycle ]; then
-            echo "send=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          [[ "$OFFER_INTERVAL_SECONDS" =~ ^[1-9][0-9]*$ ]]
-          gh_api_retry() {
-            local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
-            local err rc attempt
-            err=$(mktemp)
-            for attempt in 1 2 3 4; do
-              rc=0
-              gh api "$@" 2>"$err" || rc=$?
-              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
-              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
-                cat "$err" >&2
-                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
-                continue
-              fi
-              cat "$err" >&2; rm -f "$err"; return "$rc"
-            done
-          }
-          # An unreadable run list fails this step: an offer that cannot see
-          # the lane it would join must not guess that the lane is empty.
-          RUNS=$(gh_api_retry \
-            "repos/$REPO/actions/workflows/auto-deploy-hetzner.yml/runs?event=repository_dispatch&per_page=100")
-          MINE=$(printf '%s' "$RUNS" | jq -c --arg title "Engine Release $REF_SHA" \
-            '[.workflow_runs[] | select(.display_title == $title) | {id, status, created_at}]')
-          ACTIVE=$(printf '%s' "$MINE" | jq -r '[.[] | select(.status != "completed")][0].id // empty')
-          if [ -n "$ACTIVE" ]; then
-            echo "::notice::Engine $REF_SHA is still owed, and receiver run $ACTIVE is already offering it."
-            echo "send=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          AGE=$(printf '%s' "$MINE" | jq -r \
-            '[.[].created_at | fromdateiso8601] | if length == 0 then "" else (now - max | floor | tostring) end')
-          if [ -n "$AGE" ]; then
-            [[ "$AGE" =~ ^-?[0-9]+$ ]]
-            if [ "$AGE" -lt "$OFFER_INTERVAL_SECONDS" ]; then
-              echo "::notice::Engine $REF_SHA is still owed; it was last offered ${AGE}s ago, inside the ${OFFER_INTERVAL_SECONDS}s window."
-              echo "send=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          echo "Engine $REF_SHA is still owed and no receiver is offering it; offering it again."
-          echo "send=true" >> "$GITHUB_OUTPUT"
-
-      - name: Send the immutable engine release request
-        if: steps.offer.outputs.send == 'true' && needs.selection.outputs.send == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REF_SHA: ${{ needs.selection.outputs.sha }}
-          CONTROL_SHA: ${{ needs.selection.outputs.control }}
-          OWNER_WINDOW_ID: ${{ needs.detect.outputs.owner_window_id }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          [[ "$REF_SHA" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::Protected-main push did not provide one full lowercase commit SHA."; exit 1; }
-          SENT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
-          # A 204 proves only that GitHub accepted the HTTP request. Perform at
-          # most one same-SHA redelivery when no correlated receiver exists;
-          # the receiver's durable exact-release dedupe makes that retry inert
-          # if GitHub merely delayed the first run. This is bounded delivery,
-          # not a polling watcher or a second deployment authority.
-          RECEIVER_ID=''
-          for delivery in 1 2; do
-            gh api --method POST "repos/$REPO/dispatches" \
-              -f event_type=deploy-club-arena-engine \
-              -F "client_payload[ref_sha]=$REF_SHA" \
-              -F "client_payload[control_sha]=$CONTROL_SHA" \
-              -F "client_payload[selection_run_id]=$GITHUB_RUN_ID" \
-              -F "client_payload[owner_window_id]=$OWNER_WINDOW_ID"
-            echo "Dispatch delivery $delivery accepted for Club Arena engine release $REF_SHA"
-            for _ in $(seq 1 12); do
-              RECEIVER_ID=$(gh api \
-                "repos/$REPO/actions/workflows/auto-deploy-hetzner.yml/runs?event=repository_dispatch&per_page=30" \
-                --jq "[.workflow_runs[] | select(.display_title == \"Engine Release $REF_SHA\" and .created_at >= \"$SENT_AT\")][0].id // empty")
-              [ -n "$RECEIVER_ID" ] && break 2
-              sleep 5
-            done
-            if [ "$delivery" = 1 ]; then
-              echo '::warning::No correlated receiver appeared after the first delivery; issuing the one permitted exact-SHA retry.'
-            fi
-          done
-          [[ "$RECEIVER_ID" =~ ^[0-9]+$ ]] \
-            || { echo "::error::GitHub accepted two bounded deliveries but no exact correlated engine-release run appeared."; exit 1; }
-          echo "Receiver run $RECEIVER_ID accepted exact engine component $REF_SHA."
-
   # BOUNDED ACTIVE SELF-HEALING AT T-82m / T-45m READINESS GATES (Wave J, 2026-12-06).
   # Runs in parallel with `detect` so it fires while >= 40 minutes still remain
   # before cutoff (never waiting until T-0m), without giving `detect` any secret
@@ -2077,3 +1951,129 @@ jobs:
           else
             echo "::warning title=READINESS RESCUE RUN NOT YET LISTED::GitHub accepted the dispatch for \"$title\" via $sender, but the run was not listed within 60s."
           fi
+
+  signal:
+    name: Dispatch The Exact Main SHA
+    needs: [detect, selection]
+    if: needs.detect.outputs.release_required == 'true' && needs.detect.outputs.admission_allowed == 'true'
+    # Concurrent Stage runs offering the SAME engine SHA take turns here, so the
+    # second reads the first one's receiver in the offer step instead of racing
+    # it (2026-11-21: three owner-window dispatches inside seven seconds each
+    # sent a request; the extra receiver failed and raised a false alert).
+    concurrency:
+      group: club-arena-engine-offer-${{ needs.selection.outputs.sha || github.run_id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Decide whether an owed release still needs an offer
+        id: offer
+        if: needs.selection.outputs.send == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DAILY_PREPARATION: ${{ needs.detect.outputs.daily_preparation }}
+          OFFER_REASON: ${{ needs.detect.outputs.offer_reason }}
+          OWNER_WINDOW_ID: ${{ needs.detect.outputs.owner_window_id }}
+          REF_SHA: ${{ needs.selection.outputs.sha }}
+          REPO: ${{ github.repository }}
+          OFFER_INTERVAL_SECONDS: '3000'
+        run: |
+          set -euo pipefail
+          [[ "$REF_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Protected-main push did not provide one full lowercase commit SHA."; exit 1; }
+          # Every daily offer must respect an existing owner for the selected SHA.
+          # Other callers keep the prior event-driven offer semantics.
+          # An owner window is single-use: a second dispatch of it (another
+          # custodian, a retry) joins the same dedupe as daily preparation.
+          if [ -z "${OWNER_WINDOW_ID:-}" ] && [ "${DAILY_PREPARATION:-false}" != true ] && [ "$OFFER_REASON" != behind ] && [ "$OFFER_REASON" != scheduled-cycle ]; then
+            echo "send=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$OFFER_INTERVAL_SECONDS" =~ ^[1-9][0-9]*$ ]]
+          gh_api_retry() {
+            local helper="scripts/release/gh-retry.sh"
+            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
+            local err rc attempt
+            err=$(mktemp)
+            for attempt in 1 2 3 4; do
+              rc=0
+              gh api "$@" 2>"$err" || rc=$?
+              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
+              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
+                cat "$err" >&2
+                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
+                continue
+              fi
+              cat "$err" >&2; rm -f "$err"; return "$rc"
+            done
+          }
+          # An unreadable run list fails this step: an offer that cannot see
+          # the lane it would join must not guess that the lane is empty.
+          RUNS=$(gh_api_retry \
+            "repos/$REPO/actions/workflows/auto-deploy-hetzner.yml/runs?event=repository_dispatch&per_page=100")
+          MINE=$(printf '%s' "$RUNS" | jq -c --arg title "Engine Release $REF_SHA" \
+            '[.workflow_runs[] | select(.display_title == $title) | {id, status, created_at}]')
+          ACTIVE=$(printf '%s' "$MINE" | jq -r '[.[] | select(.status != "completed")][0].id // empty')
+          if [ -n "$ACTIVE" ]; then
+            echo "::notice::Engine $REF_SHA is still owed, and receiver run $ACTIVE is already offering it."
+            echo "send=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          AGE=$(printf '%s' "$MINE" | jq -r \
+            '[.[].created_at | fromdateiso8601] | if length == 0 then "" else (now - max | floor | tostring) end')
+          if [ -n "$AGE" ]; then
+            [[ "$AGE" =~ ^-?[0-9]+$ ]]
+            if [ "$AGE" -lt "$OFFER_INTERVAL_SECONDS" ]; then
+              echo "::notice::Engine $REF_SHA is still owed; it was last offered ${AGE}s ago, inside the ${OFFER_INTERVAL_SECONDS}s window."
+              echo "send=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "Engine $REF_SHA is still owed and no receiver is offering it; offering it again."
+          echo "send=true" >> "$GITHUB_OUTPUT"
+
+      - name: Send the immutable engine release request
+        if: steps.offer.outputs.send == 'true' && needs.selection.outputs.send == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_SHA: ${{ needs.selection.outputs.sha }}
+          CONTROL_SHA: ${{ needs.selection.outputs.control }}
+          OWNER_WINDOW_ID: ${{ needs.detect.outputs.owner_window_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$REF_SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::Protected-main push did not provide one full lowercase commit SHA."; exit 1; }
+          SENT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          # A 204 proves only that GitHub accepted the HTTP request. Perform at
+          # most one same-SHA redelivery when no correlated receiver exists;
+          # the receiver's durable exact-release dedupe makes that retry inert
+          # if GitHub merely delayed the first run. This is bounded delivery,
+          # not a polling watcher or a second deployment authority.
+          RECEIVER_ID=''
+          for delivery in 1 2; do
+            gh api --method POST "repos/$REPO/dispatches" \
+              -f event_type=deploy-club-arena-engine \
+              -F "client_payload[ref_sha]=$REF_SHA" \
+              -F "client_payload[control_sha]=$CONTROL_SHA" \
+              -F "client_payload[selection_run_id]=$GITHUB_RUN_ID" \
+              -F "client_payload[owner_window_id]=$OWNER_WINDOW_ID"
+            echo "Dispatch delivery $delivery accepted for Club Arena engine release $REF_SHA"
+            for _ in $(seq 1 12); do
+              RECEIVER_ID=$(gh api \
+                "repos/$REPO/actions/workflows/auto-deploy-hetzner.yml/runs?event=repository_dispatch&per_page=30" \
+                --jq "[.workflow_runs[] | select(.display_title == \"Engine Release $REF_SHA\" and .created_at >= \"$SENT_AT\")][0].id // empty")
+              [ -n "$RECEIVER_ID" ] && break 2
+              sleep 5
+            done
+            if [ "$delivery" = 1 ]; then
+              echo '::warning::No correlated receiver appeared after the first delivery; issuing the one permitted exact-SHA retry.'
+            fi
+          done
+          [[ "$RECEIVER_ID" =~ ^[0-9]+$ ]] \
+            || { echo "::error::GitHub accepted two bounded deliveries but no exact correlated engine-release run appeared."; exit 1; }
+          echo "Receiver run $RECEIVER_ID accepted exact engine component $REF_SHA."

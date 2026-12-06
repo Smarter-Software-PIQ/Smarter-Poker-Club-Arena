@@ -464,34 +464,15 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
-            local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
-            local err rc attempt
-            err=$(mktemp)
-            for attempt in 1 2 3 4; do
-              rc=0
-              gh api "$@" 2>"$err" || rc=$?
-              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
-              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
-                cat "$err" >&2
-                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
-                continue
-              fi
-              cat "$err" >&2; rm -f "$err"; return "$rc"
-            done
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" gh api "$@"; return $?; }
+            e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
+              [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
+              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
+              cat "$e" >&2; rm -f "$e"; return "$rc"; done
           }
           sha="${INPUT_SHA:-$GITHUB_SHA}"
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "not an exact sha: $sha"; exit 1; }
-          # THE 04:00 BUILD IS CERTIFIED AGAINST THE FROZEN COPY (incident
-          # 076ff467, 2026-11-19). Inside tonight's release schema freeze the
-          # one shippable build is the newest server commit merged before the
-          # freeze began, and only a certificate made on a copy restored after
-          # the freeze began can pass the 03:30 contents judge. A push run is
-          # otherwise superseded or retargeted to main's newest commit, which
-          # the freeze makes unshippable, so the 04:00 cutover kept serving.
-          # The first push or schedule run of the night certifies that build
-          # once, refresh forced, never superseded (scripts/ci/backup-freeze-baseline.py).
-          # Any answer but `due` plans exactly as before.
+          # Freeze baseline (076ff467): inside nightly freeze, certify newest pre-freeze server commit once with refresh=force (scripts/ci/backup-freeze-baseline.py).
           if [ "$EVENT" = push ] || [ "$EVENT" = schedule ]; then
             tool=$(mktemp); baseline_state=unknown; baseline=''
             if gh api -H 'Accept: application/vnd.github.raw' "repos/${GITHUB_REPOSITORY:-}/contents/scripts/ci/backup-freeze-baseline.py?ref=main" > "$tool" 2>/dev/null; then
@@ -575,15 +556,7 @@ jobs:
               exit 0
             fi
             [[ "$newer" =~ ^[0-9]+$ ]] || echo "could not read this workflow's newer push runs ($newer); proceeding as the newest push"
-            # THE NEWEST PUSH RUN CERTIFIES WHAT CAN STILL SHIP (2026-11-07).
-            # The release lane offers the newest main commit touching server/**
-            # (stage-engine-release.yml TARGET_SHA, which always contains the
-            # newest engine-runtime commit LATEST_REQUIRED) and admits the newest
-            # certified commit at or behind it. When main already holds a newer
-            # server commit than this push (its push run never came, or the
-            # push head was not the server commit), certify that commit instead.
-            # Only a strictly newer descendant replaces this push; anything
-            # unreadable keeps the pushed commit, as before.
+            # Newest push certifies newest main server commit descendant; unreadable keeps pushed commit.
             repo="repos/${GITHUB_REPOSITORY:-}"
             if [ "$priority" = booking ]; then head="$sha"; else
             head=$(gh_api_retry "$repo/commits?sha=main&path=server&per_page=1" --jq '.[0].sha // ""' 2>/dev/null || echo unreadable)
@@ -591,14 +564,7 @@ jobs:
             if [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [ "$head" != "$sha" ]; then
               rel=$(gh_api_retry "$repo/compare/$sha...$head" --jq '.status' 2>/dev/null || echo unreadable)
               if [ "$rel" = ahead ]; then
-                # O37b: never retarget onto a commit whose Engine release
-                # prequalification already failed (unselectable). Otherwise
-                # control_sha != GITHUB_SHA blocks O29/O37 step-down in `due`
-                # and starves the good pushed commit $sha. `plan` has not
-                # checked out the repo yet, so check via gh api + jq with exact
-                # read-engine-prequalification.py provenance parity. Unreadable,
-                # pending, absent, or passed keeps existing retarget behavior
-                # (CLAUDE.md 10.86).
+                # O37b: skip retarget if head already failed prequalification (unselectable); unreadable/pending/absent/passed keeps retarget (10.86).
                 head_pq_raw=$(gh_api_retry "$repo/actions/workflows/engine-release-prequalification.yml/runs?branch=main&head_sha=$head&per_page=1" 2>/dev/null) || head_pq_raw=''
                 head_pq=unknown
                 if [ -n "$head_pq_raw" ]; then
@@ -1282,21 +1248,11 @@ jobs:
         run: |
           set -euo pipefail
           gh_api_retry() {
-            local helper="scripts/release/gh-retry.sh"
-            if [ -x "$helper" ]; then "$helper" gh api "$@"; return $?; fi
-            local err rc attempt
-            err=$(mktemp)
-            for attempt in 1 2 3 4; do
-              rc=0
-              gh api "$@" 2>"$err" || rc=$?
-              if [ "$rc" -eq 0 ]; then rm -f "$err"; return 0; fi
-              if [ "$attempt" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service Unavailable|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$err"; then
-                cat "$err" >&2
-                sleep "${GH_RETRY_SLEEP:-$((attempt == 1 ? 1 : attempt == 2 ? 2 : 4))}"
-                continue
-              fi
-              cat "$err" >&2; rm -f "$err"; return "$rc"
-            done
+            local h="scripts/release/gh-retry.sh" e rc a; [ -x "$h" ] && { "$h" gh api "$@"; return $?; }
+            e=$(mktemp); for a in 1 2 3 4; do rc=0; gh api "$@" 2>"$e" || rc=$?
+              [ "$rc" -eq 0 ] && { rm -f "$e"; return 0; }
+              [ "$a" -lt 4 ] && grep -Eiq 'HTTP 50[0234]|502 Bad Gateway|503 Service|504 Gateway|EOF|connection reset|TLS handshake|timed? ?out' "$e" && { cat "$e" >&2; sleep "${GH_RETRY_SLEEP:-$((a==1?1:a==2?2:4))}"; continue; }
+              cat "$e" >&2; rm -f "$e"; return "$rc"; done
           }
           install -m 700 -d ~/.ssh; printf '%s\n' "$SSH_KEY" > ~/.ssh/standby; chmod 600 ~/.ssh/standby
           printf '%s\n' "$STANDBY_HOST_KEY" > ~/.ssh/known_hosts
