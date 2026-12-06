@@ -24,7 +24,14 @@ function planShell(script: string, env: NodeJS.ProcessEnv, cwd?: string) {
     const result = spawnSync('bash', ['-c', script], {
       encoding: 'utf8',
       cwd,
-      env: { ...hookFreeEnv(), ...env, GITHUB_OUTPUT: output },
+      env: {
+        ...hookFreeEnv(),
+        GH_RETRY_BASE_SLEEP_SEC: '0',
+        GH_RETRY_MAX_JITTER_SEC: '0',
+        GH_RETRY_SLEEP: '0',
+        ...env,
+        GITHUB_OUTPUT: output,
+      },
     });
     let emitted = '';
     try {
