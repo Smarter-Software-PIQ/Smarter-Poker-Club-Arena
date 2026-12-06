@@ -91,6 +91,10 @@ export interface HudStatBoardProps {
   helpOpen: boolean;
   /** The Notes tab's content; omit it and the board has three tabs. */
   notes?: ReactNode;
+  /** True when the viewer holds a saved note, colour or tag on this opponent. */
+  hasNote?: boolean;
+  /** Optional swatch colour for the saved-note dot (falls back to --hud-tag). */
+  noteDotColor?: string | null;
   initialTab?: HudTabId;
 }
 
@@ -98,6 +102,8 @@ export function HudStatBoard({
   packet,
   helpOpen,
   notes,
+  hasNote = false,
+  noteDotColor = null,
   initialTab = 'preflop',
 }: HudStatBoardProps) {
   const baseId = useId();
@@ -125,6 +131,14 @@ export function HudStatBoard({
             onClick={() => setChosen(id)}
           >
             {HUD_TAB_LABEL[id]}
+            {id === 'notes' && hasNote && (
+              <span
+                className="hud-tabs__dot"
+                data-testid="hud-notes-dot"
+                style={noteDotColor ? { backgroundColor: noteDotColor } : undefined}
+                aria-hidden="true"
+              />
+            )}
           </button>
         ))}
       </div>

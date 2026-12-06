@@ -34,16 +34,16 @@ sample is also pulled toward typical before any rule sees it.
 
 Each row is one entry of `LEAK_RULES`. "Fires at" is inclusive. Middles are in percent, NLH / PLO4 / PLO5.
 
-| Id                   | Row title                            | Statistic (packet id)                                                 | Formats                          | Min opportunities | Reference middle   | Fires at                                          |
-| -------------------- | ------------------------------------ | --------------------------------------------------------------------- | -------------------------------- | ----------------- | ------------------ | ------------------------------------------------- |
-| `vpipHigh`           | Plays Too Many Hands                 | VPIP (`vpip`)                                                         | all                              | 300               | 24 / 34 / 40       | middle + 12 points or more                        |
-| `passivePreflop`     | Too Passive Before The Flop          | PFR (`pfr`) against VPIP (`vpip`)                                     | all                              | 300 each          | 18 / 20 / 22 (PFR) | VPIP minus PFR of 16 / 22 / 26 points or more     |
-| `foldToThreeBetHigh` | Folds Too Often To 3-Bets            | Fold To 3-Bet (`foldToThreeBet`, `foldTo3Bet`, `foldTo3bet`, `f3bet`) | all                              | 40                | 55 / 50 / 48       | middle + 13 points or more                        |
-| `threeBetLow`        | Rarely 3-Bets                        | 3-Bet (`threeBet`, `3bet`)                                            | all                              | 150               | 7 / 6 / 6          | middle - 3.5 points or less                       |
-| `foldToCbetHigh`     | Folds Too Often To Continuation Bets | Fold To C-Bet (`foldToCbetFlop`, `foldToCbet`)                        | all                              | 50                | 45 / 40 / 40       | middle + 15 points or more                        |
-| `showdownHigh`       | Goes To Showdown Too Often           | WTSD (`wtsd`)                                                         | all                              | 100               | 27 / 28 / 29       | middle + 8 points or more                         |
-| `showdownLow`        | Goes To Showdown Too Rarely          | WTSD (`wtsd`)                                                         | all                              | 100               | 27 / 28 / 29       | middle - 8 points or less                         |
-| `shortShoveLow`      | Shoves Too Rarely When Short         | Shove Rate (`shove`)                                                  | tournament, sng, spin, satellite | 40                | none               | only when the engine marks the rate `tone: 'low'` |
+| Id                   | Row title                            | Statistic (packet id)                                                 | Formats                          | Min opportunities | Reference middle   | Fires at                                                                             |
+| -------------------- | ------------------------------------ | --------------------------------------------------------------------- | -------------------------------- | ----------------- | ------------------ | ------------------------------------------------------------------------------------ |
+| `vpipHigh`           | Plays Too Many Hands                 | VPIP (`vpip`)                                                         | all                              | 300               | 24 / 34 / 40       | middle + 12 points or more                                                           |
+| `passivePreflop`     | Too Passive Before The Flop          | PFR (`pfr`) against VPIP (`vpip`)                                     | all                              | 300 each          | 18 / 20 / 22 (PFR) | VPIP minus PFR of 16 / 22 / 26 points or more                                        |
+| `foldToThreeBetHigh` | Folds Too Often To 3-Bets            | Fold To 3-Bet (`foldTo3Bet`, `foldToThreeBet`, `foldTo3bet`, `f3bet`) | all                              | 40                | 55 / 50 / 48       | middle + 13 points or more                                                           |
+| `threeBetLow`        | Rarely 3-Bets                        | 3-Bet (`threeBet`, `3bet`)                                            | all                              | 150               | 7 / 6 / 6          | middle - 3.5 points or less                                                          |
+| `foldToCbetHigh`     | Folds Too Often To Continuation Bets | Fold To C-Bet (`foldToCbetFlop`, `foldToCbet`)                        | all                              | 50                | 45 / 40 / 40       | middle + 15 points or more                                                           |
+| `showdownHigh`       | Goes To Showdown Too Often           | WTSD (`wtsd`)                                                         | all                              | 100               | 27 / 28 / 29       | middle + 8 points or more                                                            |
+| `showdownLow`        | Goes To Showdown Too Rarely          | WTSD (`wtsd`)                                                         | all                              | 100               | 27 / 28 / 29       | middle - 8 points or less                                                            |
+| `shortShoveLow`      | Shoves Too Rarely When Short         | Shove Rate (`shoveUnder10`, `shove10To15`, `shove`)                   | tournament, sng, spin, satellite | 40                | 38 / 34 / 34       | middle - 18 points or less (`shove` only when `tone: 'low'` or live middle is known) |
 
 Ranking: each leak is scored by how far past its line it sits, in units of its own margin (the passive rule
 by its gap over its line), highest first, ties in table order, at most five shown.
@@ -64,11 +64,11 @@ test fails until the doc names it).
 - **Statistic ids.** The contract names example ids (`vpip`, `pfr`, `threeBet`, `wtsd`, `cbetFlop`,
   `foldToCbetFlop`, `shove`) and no id for fold to 3-bet. The rule accepts the four spellings listed above;
   if the engine lane chose another, that rule is silent until its id is added to the row.
-- **The short-stack rule has no reference middle** because the right figure depends on the stack band the
-  engine counts. It speaks only on the engine's own `tone: 'low'`, and its "Typical" tile then reads
-  "Higher" rather than a number. The engine now sends the open-shove rate under the id `shove`, but its
-  population has no prior for a shove, so that statistic's `tone` and `mid` are null and **this rule stays
-  silent** until the engine measures a population shove rate.
+- **The short-stack rule separates short-stack bands from all-stack open shoves.** For `shoveUnder10` and
+  `shove10To15` (under 10 BB and 10 to 15 BB), it scores against the reference middle (`38 / 34 / 34`
+  minus `18` points) whenever the packet carries no `mid`. Unbanded `shove` counts deep-stack opens too
+  (`toneOnlyStatIds: ['shove']`), so it never uses the short-stack reference middle and speaks only when
+  the engine marks `tone: 'low'` or a live/packet middle is supplied for `shove`.
 - **A leak describes; it does not instruct.** Every sentence states a rate and the typical rate beside it
   (BRIEF hard rule 3). The unit test refuses "should", "must", "try" and similar in any title or sentence.
 

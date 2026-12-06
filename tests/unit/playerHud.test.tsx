@@ -27,6 +27,8 @@ import {
   playerHudPlateAllowed,
   playerHudPlatePayload,
   readPlayerHudPlateChoice,
+  readPlayerHudTable,
+  requestPlayerHudTable,
   writePlayerHudPlateChoice,
 } from '../../src/services/playerHud/PlayerHudService';
 import {
@@ -142,6 +144,37 @@ describe('the reader', () => {
       expect(playerHudIsBackedOff(TABLE_ID, 5_000)).toBe(true);
       expect(playerHudIsBackedOff('another-table', 5_000)).toBe(false);
     }
+  });
+
+  it('treats Lightning inter-hand 404 Table Not Ready as transient with zero backoff so the next hand succeeds', async () => {
+    const base = standInEngine('vip').deps;
+    let now = 10_000;
+    let ready = false;
+    let hits = 0;
+    __resetPlayerHudForTests({
+      ...base,
+      now: () => now,
+      fetchImpl: async () => {
+        hits += 1;
+        return ready
+          ? new Response(JSON.stringify(tablePacket('vip')), { status: 200 })
+          : new Response(JSON.stringify({ success: false, error: 'Table Not Ready' }), {
+              status: 404,
+            });
+      },
+    });
+    requestPlayerHudTable(VIEWER_ID, TABLE_ID);
+    await waitFor(() => expect(hits).toBe(1));
+    await waitFor(() => expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).status).toBe('unknown'));
+    expect(playerHudIsBackedOff(TABLE_ID, now)).toBe(false);
+
+    // Next Lightning hand deals 3.2s later: zero backoff, fetches immediately and succeeds at 200 OK.
+    now += PLAYER_HUD_MIN_REQUEST_GAP_MS + 200;
+    ready = true;
+    requestPlayerHudTable(VIEWER_ID, TABLE_ID);
+    await waitFor(() => expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).status).toBe('ok'));
+    expect(hits).toBe(2);
+    expect(readPlayerHudTable(VIEWER_ID, TABLE_ID).packet?.access).toBe('vip');
   });
 
   it('a packet clears the pause', async () => {
@@ -726,6 +759,70 @@ describe('the player sheet', () => {
     fireEvent.click(plate()!);
     expect(await screen.findByText('These Numbers Could Not Be Loaded')).toBeTruthy();
     expect(document.querySelector('.hud-tile')).toBeNull();
+  });
+
+  it('closes portaled player sheets and HUD key panels when a multi-table tab goes inactive', async () => {
+    standInEngine('vip');
+    const { rerender } = render(
+      <HudHarness active>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    await waitForPlate();
+    fireEvent.click(plate()!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeNull());
+
+    // Switching away to another table tab closes the portaled player sheet immediately.
+    rerender(
+      <HudHarness active={false}>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    // Re-focusing the tab and opening the HUD key menu, then switching tabs, closes the key panel too.
+    rerender(
+      <HudHarness active>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Smarter HUD On. Open Smarter HUD' }));
+    expect(screen.getByRole('dialog', { name: 'Smarter HUD' })).toBeTruthy();
+    rerender(
+      <HudHarness active={false}>
+        <div className="seat">
+          <div className="seat__info">RiverFox</div>
+          <HudSeatPlate playerId={OPPONENT_ID} playerName="RiverFox" />
+        </div>
+        <PlayerHudDock />
+      </HudHarness>
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows a saved-note indicator dot on the Notes tab and clears it when the note is removed', async () => {
+    await openSheet();
+    await waitFor(() => expect(screen.queryByTestId('hud-notes-dot')).not.toBeNull());
+    act(() => {
+      playerNotesService.notifyChanged({
+        userId: VIEWER_ID,
+        targetUserId: OPPONENT_ID,
+        hasNote: false,
+      });
+    });
+    expect(screen.queryByTestId('hud-notes-dot')).toBeNull();
   });
 
   it('My Stats is one key away and shows the same board without a Notes tab', async () => {

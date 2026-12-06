@@ -31,7 +31,7 @@
  * place (128th) at any size, and gold/silver/bronze/steel by rank.
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { createPortal } from 'react-dom';
@@ -102,6 +102,8 @@ export interface TournamentRankingCardProps {
     onPrimary: () => void;
     onSecondary: () => void;
   };
+  /** Optional post-tournament block rendered below the card (e.g. Smarter HUD session recap). */
+  footer?: ReactNode;
 }
 
 /** 1 -> "1st", 22 -> "22nd", 111 -> "111th". */
@@ -353,6 +355,7 @@ export default function TournamentRankingCard({
   onPlayAgain,
   unitCents,
   rematch,
+  footer,
 }: TournamentRankingCardProps) {
   const navigate = useNavigate();
   /* Desktop has no share sheet, so the button reports the clipboard copy on
@@ -715,6 +718,7 @@ export default function TournamentRankingCard({
               )}
             </div>
           )}
+          {footer}
         </div>
       </div>,
       document.body
@@ -1018,6 +1022,7 @@ export default function TournamentRankingCard({
               )}
             </div>
           )}
+          {footer}
         </SpadeConsole>
       </div>
     </div>,

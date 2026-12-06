@@ -141,7 +141,7 @@ export function HudNotesTab({
         className="hud-notes__text"
         value={text}
         maxLength={HUD_NOTE_MAX_LENGTH}
-        rows={4}
+        rows={3}
         placeholder="What Did You See?"
         onChange={(event) => {
           setText(event.target.value);
@@ -198,7 +198,7 @@ export function HudNotesTab({
           </button>
         ))}
       </div>
-      <div className="hud-keys">
+      <div className="hud-keys hud-notes__save">
         <button
           type="button"
           className="hud-key-button hud-key-button--primary"
@@ -208,9 +208,11 @@ export function HudNotesTab({
           {saving ? 'Saving' : 'Save Note'}
         </button>
       </div>
-      <p className="hud-notes__message" role="status">
-        {message}
-      </p>
+      {message ? (
+        <p className="hud-notes__message" role="status">
+          {message}
+        </p>
+      ) : null}
     </div>
   );
 }

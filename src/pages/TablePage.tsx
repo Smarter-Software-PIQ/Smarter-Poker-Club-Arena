@@ -259,6 +259,7 @@ import {
 import { SeatSlot } from '../components/table/SeatSlot';
 import { PlayerHudProvider } from '../components/hud/PlayerHudContext';
 import { PlayerHudDock } from '../components/hud/PlayerHudDock';
+import { moveHudSessionRecap } from '../services/playerHud/hudSessionRecap';
 import { PotDisplay } from '../components/table/PotDisplay';
 import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
@@ -2742,7 +2743,10 @@ function LiveTablePage({
     event: engineLastEvent,
     enabled: !followingPlayer,
     follow: (destination) => {
-      if (tableId) sessionStatsService.moveSession(tableId, destination, userId);
+      if (tableId) {
+        sessionStatsService.moveSession(tableId, destination, userId);
+        moveHudSessionRecap(userId, tableId, destination);
+      }
       if (embeddedTableId) {
         onTableInfoUpdate?.({ movedToTableId: destination });
         return;
@@ -30237,7 +30241,10 @@ function LiveTablePage({
         // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
         // designed backdrop, so a 404 / decode failure / slow first paint can
         // no longer leave the page empty — see lib/tableTheme.
-        ...({ '--reward-deck-image': rewardLook.deckImage, '--reward-dealer-image': rewardLook.dealerImage } as React.CSSProperties),
+        ...({
+          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-dealer-image': rewardLook.dealerImage,
+        } as React.CSSProperties),
         backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
         backgroundImage: themeReady
           ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
@@ -35337,7 +35344,12 @@ function LiveTablePage({
      drawn with, instead of borrowing whichever ancestor carries one. */
   return (
     <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
-      <PlayerHudProvider tableId={tableId} viewerId={userId} handNumber={tableState.handNumber}>
+      <PlayerHudProvider
+        tableId={tableId}
+        viewerId={userId}
+        handNumber={tableState.handNumber}
+        active={isActive}
+      >
         {tablePage}
       </PlayerHudProvider>
     </FaceDeckContext.Provider>

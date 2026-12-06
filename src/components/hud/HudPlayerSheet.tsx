@@ -12,6 +12,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { loadPlayerHudPlayer, playerHudRenders } from '../../services/playerHud/PlayerHudService';
 import type { PlayerHudPlayerPacket } from '../../services/playerHud/playerHudTypes';
+import {
+  LABEL_TO_HEX,
+  NOTE_COLORS,
+  playerNotesService,
+  type PlayerNote,
+} from '../../services/PlayerNotesService';
 import { usePlayerHudContext } from './playerHudContextValue';
 import { HudSheetFrame } from './HudSheetFrame';
 import { HudSampleLine, HudStatBoard } from './HudStatBoard';
@@ -24,6 +30,13 @@ type Loaded =
   | { phase: 'loading' }
   | { phase: 'ready'; packet: PlayerHudPlayerPacket }
   | { phase: 'failed' };
+
+function notePresence(note: PlayerNote): { hasNote: boolean; dotColor: string | null } {
+  const defaultHex = NOTE_COLORS[0].hex;
+  const colored = Boolean(note.color) && note.color !== defaultHex;
+  const hasNote = Boolean(note.note.trim()) || note.tags.length > 0 || colored;
+  return { hasNote, dotColor: colored ? note.color : null };
+}
 
 export function HudPlayerSheet() {
   const context = usePlayerHudContext();
@@ -40,6 +53,10 @@ export function HudPlayerSheet() {
   /** Hands Vs You (2026-12-05): the list in place of the numbers, and the hand being replayed. */
   const [showHands, setShowHands] = useState(false);
   const [replayHandId, setReplayHandId] = useState<string | null>(null);
+  const [noteState, setNoteState] = useState<{ hasNote: boolean; dotColor: string | null }>({
+    hasNote: false,
+    dotColor: null,
+  });
   const closeReplay = useCallback(() => setReplayHandId(null), []);
 
   useEffect(() => {
@@ -48,6 +65,42 @@ export function HudPlayerSheet() {
     setShowHands(false);
     setReplayHandId(null);
   }, [targetId]);
+
+  useEffect(() => {
+    if (!entitled || !viewerId || !targetId) {
+      setNoteState({ hasNote: false, dotColor: null });
+      return undefined;
+    }
+    let alive = true;
+    setNoteState({
+      hasNote: (context?.noteTagsFor(targetId).length ?? 0) > 0,
+      dotColor: null,
+    });
+    void playerNotesService.getNote(viewerId, targetId).then(
+      (note) => {
+        if (alive) setNoteState(notePresence(note));
+      },
+      () => {
+        if (alive) setNoteState({ hasNote: false, dotColor: null });
+      }
+    );
+    const stop = playerNotesService.subscribe((change) => {
+      if (!alive || change.userId !== viewerId || change.targetUserId !== targetId) return;
+      if (!change.hasNote) {
+        setNoteState({ hasNote: false, dotColor: null });
+        return;
+      }
+      const hex = change.colorLabel ? LABEL_TO_HEX[change.colorLabel] : undefined;
+      setNoteState({
+        hasNote: true,
+        dotColor: hex && hex !== NOTE_COLORS[0].hex ? hex : null,
+      });
+    });
+    return () => {
+      alive = false;
+      stop();
+    };
+  }, [entitled, viewerId, targetId, context]);
 
   useEffect(() => {
     if (!entitled || !tableId || !viewerId || !targetId) return undefined;
@@ -105,12 +158,14 @@ export function HudPlayerSheet() {
       {showHands ? (
         <>
           <h3 className="hud-group__title">Hands Vs You</h3>
-          <HudHandsVsYou
-            viewerId={viewerId}
-            targetId={target.userId}
-            targetName={target.name}
-            onReplay={setReplayHandId}
-          />
+          <div className="hud-sheet__scroll">
+            <HudHandsVsYou
+              viewerId={viewerId}
+              targetId={target.userId}
+              targetName={target.name}
+              onReplay={setReplayHandId}
+            />
+          </div>
           <div className="hud-keys hud-sheet__more">
             <button type="button" className="hud-key-button" onClick={() => setShowHands(false)}>
               Back To Numbers
@@ -120,23 +175,27 @@ export function HudPlayerSheet() {
       ) : (
         <>
           {loaded.phase === 'loading' && (
-            <p className="hud-board__empty" role="status">
-              Loading Numbers
-            </p>
+            <div className="hud-sheet__scroll">
+              <p className="hud-board__empty" role="status">
+                Loading Numbers
+              </p>
+            </div>
           )}
           {loaded.phase === 'failed' && (
-            <div className="hud-notes">
-              <p className="hud-board__empty" role="alert">
-                These Numbers Could Not Be Loaded
-              </p>
-              <div className="hud-keys">
-                <button
-                  type="button"
-                  className="hud-key-button"
-                  onClick={() => setAttempt((n) => n + 1)}
-                >
-                  Try Again
-                </button>
+            <div className="hud-sheet__scroll">
+              <div className="hud-notes">
+                <p className="hud-board__empty" role="alert">
+                  These Numbers Could Not Be Loaded
+                </p>
+                <div className="hud-keys">
+                  <button
+                    type="button"
+                    className="hud-key-button"
+                    onClick={() => setAttempt((n) => n + 1)}
+                  >
+                    Try Again
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -145,6 +204,8 @@ export function HudPlayerSheet() {
               key={target.userId}
               packet={loaded.packet}
               helpOpen={helpOpen}
+              hasNote={noteState.hasNote}
+              noteDotColor={noteState.dotColor}
               notes={
                 <HudNotesTab
                   viewerId={viewerId}

@@ -38,7 +38,7 @@
  * end.
  */
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -65,6 +65,9 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useSessionHandStats } from '../../hooks/useSessionHandStats';
 import { useOptionalToast } from '../common/Toast';
 import { masterBus } from '../../core/MasterBus';
+import { HudSessionRecap } from '../session/HudSessionRecap';
+import { endHudSessionRecap, peekHudSessionRecap } from '../../services/playerHud/hudSessionRecap';
+import { VIP_MEMBERSHIP_PURCHASE_PATH } from '../../hooks/useVipIntroEligibility';
 import {
   isHeadsUpFormat,
   parseRematchAnswer,
@@ -105,7 +108,10 @@ export function TournamentRankingHost() {
   // The existing auth event restores only the newly authenticated owner's cache.
   useMasterBusSubscription('AUTH_STATE_CHANGED', () => setPayload(peekSessionSummary()));
 
-  const close = useCallback(() => dismissSessionSummary(), []);
+  const close = useCallback(() => {
+    if (hudSessionRef.current) endHudSessionRecap(hudSessionRef.current);
+    dismissSessionSummary();
+  }, []);
 
   // October22: route changes during an exit are not an acknowledgement.
   // Keep the report until its own dismissal or Play Again gesture.
@@ -137,6 +143,21 @@ export function TournamentRankingHost() {
    */
   const reportUserId = payload?.tournament?.userId ?? readLocalSession()?.userId;
   const finishSequence = payload?.tournament?.finishSequence;
+  const recapTableId =
+    payload?.handStatsTarget?.tableId ?? payload?.closeTableId ?? payload?.pendingCashout?.tableId;
+  const recapCardKey =
+    payload?.tournament &&
+    (!payload.tournament.userId || payload.tournament.userId === readLocalSession()?.userId)
+      ? `${reportUserId ?? ''}:${recapTableId ?? ''}:${tournamentId ?? ''}:${finishSequence ?? ''}`
+      : null;
+  const hudSession = useMemo(
+    () => (recapCardKey ? peekHudSessionRecap(reportUserId, recapTableId) : null),
+    // The card's identity decides when to read; the record itself is not a render input.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [recapCardKey]
+  );
+  const hudSessionRef = useRef(hudSession);
+  hudSessionRef.current = hudSession;
   /* A heads-up result has exactly two entrants. Only then is the format
      asked, so no other finish ever pays for the rematch's read. */
   const reportIsTwoHanded = payload?.tournament?.entrants === 2;
@@ -472,6 +493,12 @@ export function TournamentRankingHost() {
     close();
   }, [declineRematchQuietly, close]);
 
+  const goVip = useCallback(() => {
+    declineRematchQuietly();
+    close();
+    navigate(VIP_MEMBERSHIP_PURCHASE_PATH);
+  }, [declineRematchQuietly, close, navigate]);
+
   const playAgain = useCallback(() => {
     const requested = payload?.tournament;
     const isCurrentReport = () => {
@@ -683,6 +710,7 @@ export function TournamentRankingHost() {
               }
             : undefined
         }
+        footer={<HudSessionRecap recap={hudSession} onGoVip={goVip} />}
       />
     </Suspense>
   );
