@@ -538,7 +538,7 @@ const ACADEMY_LEAK_CATALOG: ReadonlyArray<{
     field: 'limpedHands',
     label: 'Preflop Limping Leak',
     summary:
-      'Open-Limping Weakens Your Initiative — Learn Open-Raise Ranges To Take Control Preflop.',
+      'Open-Limping Weakens Your Initiative. Learn Open-Raise Ranges To Take Control Preflop.',
     ctaLabel: 'Fix Your #1 Leak In Poker Academy',
     academyUrl: '/hub/training/academy/phase-3/course-3-1',
     feltLabUrl: '/hub/training/academy/felt-lab?tier=3',
@@ -557,7 +557,7 @@ const ACADEMY_LEAK_CATALOG: ReadonlyArray<{
     id: 'short_stack_call',
     field: 'shortStackCalls',
     label: 'Pot Odds & Short-Stack Calling',
-    summary: 'Avoid Calling Off Thin Short Stacks — Master Push-Fold Math And Pot Odds Thresholds.',
+    summary: 'Avoid Calling Off Thin Short Stacks. Master Push-Fold Math And Pot Odds Thresholds.',
     ctaLabel: 'Fix Your #1 Leak In Poker Academy',
     academyUrl: '/hub/training/academy/phase-3/course-3-3',
     feltLabUrl: '/hub/training/academy/felt-lab?pack=bubble',
@@ -567,7 +567,7 @@ const ACADEMY_LEAK_CATALOG: ReadonlyArray<{
     field: 'missedValueBets',
     label: 'Postflop Value & Sizing',
     summary:
-      'Checking Back Strong Spots Leaves Chips Behind — Build Clear Postflop Value Bet Sizing.',
+      'Checking Back Strong Spots Leaves Chips Behind. Build Clear Postflop Value Bet Sizing.',
     ctaLabel: 'Fix Your #1 Leak In Poker Academy',
     academyUrl: '/hub/training/academy/phase-4/course-4-2',
     feltLabUrl: '/hub/training/academy/felt-lab?tier=4',
