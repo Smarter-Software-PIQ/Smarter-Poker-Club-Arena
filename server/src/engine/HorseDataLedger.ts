@@ -1815,6 +1815,119 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     '2026-12-04'
   ),
   flag(
+    'preflopDecisionIsDeterministic',
+    'PLO-OWNER lead-14 lane PREFLOPROLL 2026-12-04 (plo-lead7-01TLQer8/l14-pfroll/BUILD.md). PLO4/PLO5 cash (high only, one board, no bomb pot) and NLH cash, tables and Lightning, preflop; default off (read === true). Owner 2026-12-03: never random coin flips. The decision is asked in a frame whose strategy stream is seeded by the node (own cards and public state) and put back; every class-A preflop draw takes its deterministic replacement: PRICED (the V38 call band calls iff the price is met), UNJITTERED (strength), SIZE (pot under pot limit, band centre in no-limit), UNPRICED (deterministic, not a price: the share rule for the bluff, limp, trap and PLO 3-bet mix sites) (HorsePreflopDeterministic.ts).',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unjittered_strength',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNJITTERED: the V7 preflop strength jitter (+/-0.03) is 0 (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_priced_call_band',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'PRICED: facing a raise inside the V38 1.5-point band, call iff the variant price is met (gap >= 0), no coin (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_plo_three_bet_mix',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the PLO 3-bet / squeeze / shallow 4-bet persona mix goes to the top share of the hand own elite class (no player-id hash) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_refused_draw',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'a HorsePreflop draw reached the refusing sentinel under the option (must never fire; the law requires 0) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_limp_trap',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the monster over-limp trap share goes to the top of [0.93, 1] (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_bvb_limp',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the blind-vs-blind small blind limp share goes to the top of its band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_limp_behind',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the limp-behind / complete share goes to the top of its band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_slowplay_flat',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the premium slowplay flat share goes to the top of [0.95, 1] (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_squeeze_bluff',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the V7 squeeze bluff share goes to the top of its strength band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_three_bet_bluff',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the V7 3-bet bluff (and V85 squeeze) share goes to the top of its strength band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_persona_unit',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the persona re-raise unit is the hand place in the band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_four_bet_bluff',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the NLH 4-bet bluff share goes to the top of its strength band (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_unpriced_vpip_floor_call',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'UNPRICED (deterministic, not a price): the VPIP-floor call is made iff its share q >= 0.5 (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_size_open',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'SIZE: the open is the centre of its band (no draw, nearest chip step) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_size_three_bet',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'SIZE: the 3-bet is the centre of its band (no draw) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_size_four_bet',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'SIZE: the 4-bet multiplier is the centre of its band (no draw) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_size_pot',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'SIZE: the pot-limit raise is the pot (no shade draw) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  receipt(
+    'preflop_deterministic_tie',
+    'HorseLogic.decide (preflopDecisionIsDeterministic frame) / HorsePreflop (HorsePreflopDeterministic)',
+    'an exact tie decided by the fixed tie rule (the measured branch, else the equilibrium action) (preflopDecisionIsDeterministic)',
+    '2026-12-04'
+  ),
+  flag(
     'omahaBarrelPlanRollIsPriced',
     'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
     'V94'
@@ -12356,6 +12469,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   // the V7 thin-value price names its two answers by prefix
   omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
+  // the preflop draw replacements name their receipts per kind and site (preflop_deterministic_<kind>_<site>)
+  preflopDecisionIsDeterministic: { prefixes: ['preflop_deterministic_'] },
   // the value-roll price names its answers by prefix (priced and unpriced, per site)
   omahaValueRollIsPriced: { prefixes: ['omaha_value_roll_priced_', 'omaha_value_roll_unpriced_'] },
   // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix

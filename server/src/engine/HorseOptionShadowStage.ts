@@ -368,6 +368,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   horseCoreEvIsDeterministic: Object.freeze({
     games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
   }),
+  // 2026-12-04 lead-14 PREFLOPROLL: no preflop coin flips in PLO4/PLO5/NLH cash (tables and Lightning), preflop only
+  preflopDecisionIsDeterministic: Object.freeze({
+    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning'] as const),
+    streets: Object.freeze(['preflop']),
+  }),
   omahaRiverCheckedTurnBetReadsHisLineFrequency: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),

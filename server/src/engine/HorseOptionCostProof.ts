@@ -142,6 +142,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaFlopTurnBluffRollIsPriced: 'engine/anOmahaBluffRollIsPricedIsFast.law.test.ts',
   // 2026-12-01 lane random: the same scope check at the persona and plan sites
   omahaBarrelPlanRollIsPriced: 'engine/anOmahaBarrelPlanRollIsPricedIsFast.law.test.ts',
+  // 2026-12-04 lane PREFLOPROLL: one node hash and the replaced draws, inside the preflop decision that already runs
+  preflopDecisionIsDeterministic: 'engine/aPreflopDecisionIsDeterministicIsFast.law.test.ts',
   // 2026-12-04 lane MCSEED: one node hash per decision, one input hash and a stream save / seed / restore per estimate
   horseEstimatesAreSeededPerNode: 'engine/horseEstimatesAreSeededPerNodeIsFast.law.test.ts',
   omahaRaisedOwnBetReadsRaiserRecord: 'engine/anOmahaRaisedOwnBetRecordIsFast.law.test.ts',
