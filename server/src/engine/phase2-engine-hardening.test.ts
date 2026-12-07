@@ -68,6 +68,7 @@ import { SeatArrivalDisplay } from './SeatArrivalDisplay.js';
 import { GameServer } from '../GameServer.js';
 import { tableStateHub } from '../transport/TableStateHub.js';
 import { HorseFleetManager } from '../services/HorseFleetManager.js';
+import { availableNow } from '../services/HorseRegulars.js';
 import {
   noteLoneHumanSeated,
   onLoneHumanSeated,
@@ -452,6 +453,15 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
 
     it('noteLoneHumanSeated triggers debounced targeted rescue and calls wakeCashTable right after seating', async () => {
       vi.useFakeTimers();
+      // The rescue seats only an on-duty horse, and a horse's work hours come from its id and the clock
+      // (HorseWorkSchedule.onDuty -> HorseRegulars.availableNow). Pin the clock to a moment 'horse-1' works, so
+      // the test does not pass or fail by the hour of day it runs at.
+      const base = Date.UTC(2026, 11, 7, 12, 0);
+      let onShift: number | null = null;
+      for (let i = 0; i < 7 * 24 * 4 && onShift === null; i++)
+        if (availableNow('horse-1', base + i * 15 * 60_000)) onShift = base + i * 15 * 60_000;
+      expect(onShift).not.toBeNull();
+      vi.setSystemTime(onShift!);
 
       const wokenTables: string[] = [];
       const fleet = new HorseFleetManager({
