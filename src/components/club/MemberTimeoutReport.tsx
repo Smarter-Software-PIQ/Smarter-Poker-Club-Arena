@@ -92,12 +92,18 @@ export default function MemberTimeoutReport({
       <h2 id="mm-timeouts-title" className="mm-card__title">
         Timeout Report
       </h2>
-      <div className="arena-switch mm-timeouts__range" role="group" aria-label="Report Range">
+      <div
+        className="arena-switch mm-timeouts__range"
+        role="group"
+        aria-label="Timeout Report Range"
+      >
         {TIMEOUT_REPORT_DAYS.map((option) => (
           <button
             key={option}
             type="button"
             aria-pressed={days === option}
+            // Its own name: the record's ledger range above already owns "7 Days".
+            aria-label={`Timeouts ${option} Days`}
             onClick={() => setDays(option)}
           >
             {option} Days
