@@ -45,7 +45,8 @@ export type RuntimeSettingConsumer =
   | 'horse_stack_management'
   | 'player_hud_rollout'
   | 'player_hud_integrity_publish'
-  | 'tournament_horse_supply';
+  | 'tournament_horse_supply'
+  | 'lightning_operator_events';
 
 export interface RuntimeSettingSpec {
   /** Dotted key, `<area>.<name>`, as published in the settings JSON. */
@@ -329,6 +330,20 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
         'humanDemandHorseSupply.ts SPIN_WAITS_FOR_HUMAN_COMPILED (0 is off: one horse opens a Spin and the seat-first ladder fills it with horses after its waits)',
       description:
         'Spins: No Horse Is The First To Sit, Every Spin Waits At 0/3 For A Person (0 = Off, 1 = On)',
+    },
+    // ---- Lightning operator events (lightning/LightningOperatorEvents.ts): read when the change feed has been
+    // down for its grace period ----
+    {
+      key: 'lightning.operatorEventsDatabaseFallback',
+      kind: 'integer',
+      min: 0,
+      max: 1,
+      compiledDefault: 0,
+      consumer: 'lightning_operator_events',
+      source:
+        'LightningOperatorEvents.ts OPERATOR_EVENTS_DATABASE_FALLBACK_COMPILED (0 is off: the engine change feed is the only transport for cash_cluster_events)',
+      description:
+        'Lightning Operator Events: Open A Database Changes Subscription While The Engine Change Feed Is Down (0 = Off, 1 = On, Needs The Cash Cluster Events Table In The Realtime Publication)',
     },
     // ---- The game scope of the omaha* options (HorseOmahaOptionGameScope.ts): one key per listed option ----
     ...OMAHA_OPTION_GAME_SCOPE_OPTIONS.map((option) => ({
