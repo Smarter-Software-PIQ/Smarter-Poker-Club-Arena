@@ -32,7 +32,7 @@ Pure arithmetic, zero unshown opponent cards, zero identity checks, zero random 
 
 ## Replay
 
-- Replay: NOT RUN (new default-OFF option; live shadow trial and offline Burls/NLH cash replay required before Evidence MET).
+- Replay: NOT RUN (new default-OFF option; live shadow trial and offline Burls/NLH cash replay required before Evidence MET)
 
 ## Tests
 
