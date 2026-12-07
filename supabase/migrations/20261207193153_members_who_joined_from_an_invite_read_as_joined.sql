@@ -31,7 +31,11 @@
 -- Proof: scripts/ci/test-recorded-referral-placement.py. Law:
 -- tests/a-join-reads-the-recorded-referral-first.law.test.ts.
 
+-- @live-proof: SELECT position('a.verified_at IS NULL' in pg_get_functiondef('public.fn_club_invite_mark_verified(uuid)'::regprocedure)) > 0
+
 BEGIN;
+
+SET LOCAL lock_timeout = '3s';
 
 CREATE OR REPLACE FUNCTION public.fn_club_invite_mark_verified(p_user_id uuid)
  RETURNS integer
