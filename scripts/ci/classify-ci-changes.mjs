@@ -3,6 +3,7 @@ import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
+import { isServerTestClientInput, serverTestsClientInputs } from './server-tests-client-inputs.mjs';
 
 // THE CSS BEAT JOB NAMES ITS OWN INPUTS (2026-10-21).
 //
@@ -502,11 +503,33 @@ export function nativeQualificationImageChanged(paths) {
   return paths.some((p) => NATIVE_QUALIFICATION_IMAGE_INPUTS.test(p));
 }
 
+// THE SERVER SUITE READS CLIENT FILES, AND THE LIST IS MEASURED (2026-12-07).
+//
+// The server shards are gated off for a pull request that never touches the
+// server. Dozens of server tests read a file of the client tree and assert on
+// its text. #12814 changed one line of src/services/TableService.ts, every
+// check was green, and the engine test that read that line was never run: the
+// next engine commit failed prequalification on it and no engine build could
+// be certified until it was repaired by hand (#12828).
+//
+// scripts/ci/server-tests-client-inputs.json lists those client paths. It is
+// not hand-typed: a setup file in the server suite fails any server test that
+// reads a client path missing from it. A changed path on the list runs the
+// server suite. A list that cannot be read is "could not tell", so every
+// client change runs the server suite until it can be.
+export function serverSuiteReadsChangedClientPath(paths, root = REPO_ROOT) {
+  const { readable, files } = serverTestsClientInputs(root);
+  if (!readable) return paths.some((p) => p.startsWith('src/'));
+  const entries = Object.keys(files);
+  return paths.some((p) => isServerTestClientInput(entries, p));
+}
+
 export function classifyChangedPaths(paths) {
   if (!Array.isArray(paths) || paths.some((p) => typeof p !== 'string' || !p || p.includes('\0'))) {
     return all();
   }
   const matches = (pattern) => paths.some((p) => pattern.test(p));
+  const serverReadsClientPath = serverSuiteReadsChangedClientPath(paths);
   const broad = matches(wide);
   const broadClient = matches(wideClient);
   const privateRecordHosting =
@@ -691,6 +714,7 @@ export function classifyChangedPaths(paths) {
       buildGate ||
       matches(/^src\//),
     server:
+      serverReadsClientPath ||
       paths.some(accountingJobInput) ||
       // Every SQL fixture under tests/fixtures/** feeds native PostgreSQL accounting proofs
       // (PR #12539 changed tests/fixtures/test-funded-vip-void/bootstrap.sql and skipped accounting_postgres).
