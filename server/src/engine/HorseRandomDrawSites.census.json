@@ -5,7 +5,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "adjusted",
-      "text": "if (fastRandom() < nashCall) {",
+      "text": "if (opts.horseCoreEvIsDeterministic === true ? nashCall >= 0.5 : fastRandom() < nashCall) {",
       "cls": "preflop",
       "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it"
     },
@@ -245,7 +245,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "t3",
-      "text": "fastRandom() < 0.35",
+      "text": "(detCoreEv ? (nutClass15 || cat >= 7) && equity >= 0.92 : fastRandom() < 0.35)",
       "cls": "not-pot-limit",
       "note": "gated !vi.isPotLimit: never reached in PLO"
     },
@@ -311,7 +311,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "lb53",
-      "text": "if (freq53 > 0 && fastRandom() < freq53) {",
+      "text": "if (freq53 > 0 && (detCoreEv ? freq53 >= 0.5 : fastRandom() < freq53)) {",
       "cls": "unattributed",
       "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): V53 river bluff roll (freq53): a bluff roll; reached 0.9/1.8 a day with people (PLO4/PLO5), realised n 6/13 THIN; open for the river bluff lanes (C+R)"
     },
@@ -431,7 +431,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "rFr86",
-      "text": "if (fastRandom() < pFr && !drawRaiseBarred('ft')) {",
+      "text": "if ((detCoreEv ? pFr >= 0.5 : fastRandom() < pFr) && !drawRaiseBarred('ft')) {",
       "cls": "declared-unpriced-raise-roll",
       "audit": "R8ft",
       "note": "flop/turn semi-bluff raise roll; the priced option (omahaFlopDrawRaiseRollIsPriced) was removed by lead ruling 2026-12-01 (failed both games): open"
@@ -440,7 +440,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "raisedBp53",
-      "text": "fastRandom() < Math.min(",
+      "text": ": fastRandom() < Math.min(",
       "cls": "declared-unpriced-raise-roll",
       "audit": "R8gen",
       "note": "V53 generic semi-bluff raise roll: open"
@@ -448,16 +448,16 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "raiseToAmt",
-      "text": "fastRandom() < params.bluffFreq * params.aggression * 0.25 * Math.min(1.2, bluffScale)",
+      "anchor": "-",
+      "text": ": fastRandom() < params.bluffFreq * params.aggression * 0.25 * Math.min(1.2, bluffScale))",
       "cls": "unattributed",
       "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): V8 check-raise bluff roll: NOT REACHED in PLO4/PLO5 cash. Hold'em-only by its gate (useNlhX = v8Nlh && !isOmaha); its post-roll receipts are shared, so production reach is not shown: kept (lead-13 RETIRE, K2)"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "raiseToAmt",
-      "text": "fastRandom() < params.bluffFreq * 0.35 * Math.min(1.2, bluffScale)",
+      "anchor": "-",
+      "text": ": fastRandom() < params.bluffFreq * 0.35 * Math.min(1.2, bluffScale))",
       "cls": "unattributed",
       "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): V28 river bluff-raise roll: NOT REACHED in PLO4/PLO5 cash. Hold'em-only by its gate (useNlhX = v8Nlh && !isOmaha); its post-roll receipts are shared, so production reach is not shown: kept (lead-13 RETIRE, K2)"
     },
@@ -465,7 +465,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "pumpAggro86",
-      "text": "v86Hash01(v86SeedKey, 8632) < pumpAggro86 && !drawRaiseBarred('v86')",
+      "text": "(detCoreEv ? pumpAggro86 >= 0.5 : v86Hash01(v86SeedKey, 8632) < pumpAggro86) && !drawRaiseBarred('v86')",
       "cls": "declared-unpriced-raise-roll",
       "audit": "R8pump",
       "note": "V86 combo-draw pump raise (hashed): open"
@@ -474,7 +474,7 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "catchScale",
-      "text": "fastRandom() < catchScale * exploit.callDownMod",
+      "text": ": fastRandom() < catchScale * exploit.callDownMod)",
       "cls": "call",
       "note": "a river call-down mix: selects a call, not a bet or raise"
     },

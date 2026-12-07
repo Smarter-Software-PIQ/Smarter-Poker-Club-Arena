@@ -25318,7 +25318,7 @@ export class HorseLogic {
           if (gs.allInOrFold === true) noteFire('aof_closing_seat_nash_call_seen');
         }
         notePhase6Route('solver', 'chart_bb_defend');
-        if (fastRandom() < nashCall) {
+        if (opts.horseCoreEvIsDeterministic === true ? nashCall >= 0.5 : fastRandom() < nashCall) {
           // At an All-In-Or-Fold table the call of an all-in is the all-in.
           if (gs.allInOrFold === true) return { action: 'all_in', thinkTime: 0 };
           return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime: 0 };
@@ -31518,7 +31518,7 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          0.5 + fastRandom() * 0.2,
+          0.5 + (detCoreEv ? 0.1 : fastRandom() * 0.2),
           player,
           gs,
           vi,
@@ -31530,7 +31530,7 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          0.4 + fastRandom() * 0.2,
+          0.4 + (detCoreEv ? 0.1 : fastRandom() * 0.2),
           player,
           gs,
           vi,
@@ -34216,14 +34216,16 @@ export class HorseLogic {
               // turn/river root vocabulary is the 16%-pot block/probe, so
               // those streets size it as a genuine block bet.
               const frac =
-                street === 'flop' ? 0.32 + fastRandom() * 0.04 : 0.24 + fastRandom() * 0.08;
+                street === 'flop'
+                  ? 0.32 + (detCoreEv ? 0.02 : fastRandom() * 0.04)
+                  : 0.24 + (detCoreEv ? 0.04 : fastRandom() * 0.08);
               return this.betSize(planHandKey, pot, frac, player, gs, vi, params, useSizing);
             }
             if (pick === 'bet_big') {
               return this.betSize(
                 planHandKey,
                 pot,
-                0.7 + fastRandom() * 0.12,
+                0.7 + (detCoreEv ? 0.06 : fastRandom() * 0.12),
                 player,
                 gs,
                 vi,
@@ -34635,12 +34637,12 @@ export class HorseLogic {
           // bluff-catcher whatever its category number; it does not overbet.
           !dominated21 &&
           !vi.isPotLimit &&
-          fastRandom() < 0.35
+          (detCoreEv ? (nutClass15 || cat >= 7) && equity >= 0.92 : fastRandom() < 0.35)
         ) {
           return this.betSize(
             planHandKey,
             pot,
-            1.3 + fastRandom() * 0.3,
+            1.3 + (detCoreEv ? 0.15 : fastRandom() * 0.3),
             player,
             gs,
             vi,
@@ -34761,7 +34763,9 @@ export class HorseLogic {
           pot,
           Math.min(
             cap40Frac,
-            (sizeBase + 0.12 + protection + fastRandom() * 0.15) * ploDamp * exploitValueSize
+            (sizeBase + 0.12 + protection + (detCoreEv ? 0.075 : fastRandom() * 0.15)) *
+              ploDamp *
+              exploitValueSize
           ),
           player,
           gs,
@@ -34894,7 +34898,8 @@ export class HorseLogic {
         const v7Priced = valueRollPriced('v7');
         if (v7Priced) return v7Priced;
         if (vulnerable || fastRandom() < thinFreq) {
-          const rawThinFrac = (sizeBase + fastRandom() * 0.12) * ploDamp * exploitValueSize;
+          const rawThinFrac =
+            (sizeBase + (detCoreEv ? 0.06 : fastRandom() * 0.12)) * ploDamp * exploitValueSize;
           const thinFrac =
             useHiLo && cat <= 1 && !!hiLoSplit && hiLoSplit.hi < 0.22
               ? Math.min(0.45, rawThinFrac)
@@ -34906,7 +34911,7 @@ export class HorseLogic {
           return this.betSize(
             planHandKey,
             pot,
-            0.85 + 0.15 * v86Hash01(v86SeedKey, 8637),
+            0.85 + 0.15 * (detCoreEv ? 0.5 : v86Hash01(v86SeedKey, 8637)),
             player,
             gs,
             vi,
@@ -34921,7 +34926,7 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          0.85 + 0.15 * v86Hash01(v86SeedKey, 8637),
+          0.85 + 0.15 * (detCoreEv ? 0.5 : v86Hash01(v86SeedKey, 8637)),
           player,
           gs,
           vi,
@@ -35007,13 +35012,13 @@ export class HorseLogic {
         } catch {
           freq53 = 0;
         }
-        if (freq53 > 0 && fastRandom() < freq53) {
+        if (freq53 > 0 && (detCoreEv ? freq53 >= 0.5 : fastRandom() < freq53)) {
           if (tele15) noteFire(scare.any ? 'v53_river_scare_bluff' : 'v53_river_bluff');
           riverBluffDeclaredPending = true;
           return this.betSize(
             planHandKey,
             pot,
-            0.62 + fastRandom() * 0.13,
+            0.62 + (detCoreEv ? 0.065 : fastRandom() * 0.13),
             player,
             gs,
             vi,
@@ -35872,7 +35877,9 @@ export class HorseLogic {
           /* reads are best-effort */
         }
       }
-      const cbetSize = boardFavorsAggressor ? 0.28 + fastRandom() * 0.06 : 0.3 + fastRandom() * 0.1;
+      const cbetSize = boardFavorsAggressor
+        ? 0.28 + (detCoreEv ? 0.03 : fastRandom() * 0.06)
+        : 0.3 + (detCoreEv ? 0.05 : fastRandom() * 0.1);
       if (
         (initiative === 'hero' || prevChecked) &&
         oppCount <= 2 &&
@@ -38585,8 +38592,8 @@ export class HorseLogic {
         // V18 EXPLOIT SIZING: on the river, a station (valueThinMod > 1)
         // pays a bigger raise; a nit calls only what a smaller one asks.
         let sizeF = v86NearNutValueRaise
-          ? 0.85 + v86Hash01(v86SeedKey, 8640) * 0.25
-          : 0.7 + fastRandom() * 0.4;
+          ? 0.85 + (detCoreEv ? 0.125 : v86Hash01(v86SeedKey, 8640) * 0.25)
+          : 0.7 + (detCoreEv ? 0.2 : fastRandom() * 0.4);
         if ((opts.v18ExploitSize ?? true) !== false && isRiver) {
           sizeF *= 1 + (exploit.valueThinMod - 1) * 0.5;
           if (tele15 && Math.abs(exploit.valueThinMod - 1) > 0.03) {
@@ -38838,8 +38845,9 @@ export class HorseLogic {
             pFr = Math.max(pFr, ploPersona?.comboDrawAggro ?? 0.85, 0.85);
           }
         }
-        if (fastRandom() < pFr && !drawRaiseBarred('ft')) {
-          const raiseToFr = currentBet + (pot + toCall) * (0.75 + fastRandom() * 0.25);
+        if ((detCoreEv ? pFr >= 0.5 : fastRandom() < pFr) && !drawRaiseBarred('ft')) {
+          const raiseToFr =
+            currentBet + (pot + toCall) * (0.75 + (detCoreEv ? 0.125 : fastRandom() * 0.25));
           if (
             !multiBoard36 &&
             this.v78CommitsWithoutJam(
@@ -38996,16 +39004,26 @@ export class HorseLogic {
           return noteBombPotFixed(opts, raisedBp53, stack, toCall);
         }
       } else if (
-        fastRandom() <
-          Math.min(
-            pressure53 ? 0.6 : 1,
-            params.bluffFreq *
-              params.aggression *
-              bluffScale *
-              0.5 *
-              omahaDrawMod() *
-              (pressure53 ? pressure53.semiBluffMul : 1)
-          ) &&
+        (detCoreEv
+          ? Math.min(
+              pressure53 ? 0.6 : 1,
+              params.bluffFreq *
+                params.aggression *
+                bluffScale *
+                0.5 *
+                omahaDrawMod() *
+                (pressure53 ? pressure53.semiBluffMul : 1)
+            ) >= 0.5
+          : fastRandom() <
+            Math.min(
+              pressure53 ? 0.6 : 1,
+              params.bluffFreq *
+                params.aggression *
+                bluffScale *
+                0.5 *
+                omahaDrawMod() *
+                (pressure53 ? pressure53.semiBluffMul : 1)
+            )) &&
         !drawRaiseBarred('v53')
       ) {
         if (tele15 && pressure53) noteFire('v53_pressure_semibluff_raise');
@@ -39017,7 +39035,8 @@ export class HorseLogic {
         // re-rolled the dice — the exact incoherence the V7 plan layer exists
         // to remove, on the lines where a coherent story matters most.
         planBarrel(equity);
-        const raiseToAmt = currentBet + (pot + toCall) * (0.8 + fastRandom() * 0.3);
+        const raiseToAmt =
+          currentBet + (pot + toCall) * (0.8 + (detCoreEv ? 0.15 : fastRandom() * 0.3));
         // V78: a semi-bluff raise that commits 40%+ of the stack without
         // being all-in cannot fold to the re-shove it invites; price the hand
         // as a call or a fold instead. Every roll is consumed in its original
@@ -39056,7 +39075,9 @@ export class HorseLogic {
       equity < 0.42 &&
       oppCount === 1 &&
       betRatio <= (opts.v16Ratio === true ? 1.5 : 0.6) &&
-      fastRandom() < params.bluffFreq * params.aggression * 0.25 * Math.min(1.2, bluffScale)
+      (detCoreEv
+        ? params.bluffFreq * params.aggression * 0.25 * Math.min(1.2, bluffScale) >= 0.5
+        : fastRandom() < params.bluffFreq * params.aggression * 0.25 * Math.min(1.2, bluffScale))
     ) {
       // V64: on the river this is a bluff-raise with a bluff-catcher or
       // air, and those are called 85-95% of the time live. The roll above
@@ -39068,7 +39089,8 @@ export class HorseLogic {
       } else {
         // V13: same as above — a check-raise bluff is the start of a story.
         planBarrel(equity);
-        const raiseToAmt = currentBet + (pot + toCall) * (0.85 + fastRandom() * 0.25);
+        const raiseToAmt =
+          currentBet + (pot + toCall) * (0.85 + (detCoreEv ? 0.125 : fastRandom() * 0.25));
         if (
           this.v78CommitsWithoutJam(
             raiseToAmt * params.sizingMultiplier,
@@ -39105,7 +39127,9 @@ export class HorseLogic {
       // Was `betRatio <= 0.75` — also always true, so river blocker
       // raise-bluffs fired into any sizing at all.
       potFrac <= 0.75 &&
-      fastRandom() < params.bluffFreq * 0.35 * Math.min(1.2, bluffScale)
+      (detCoreEv
+        ? params.bluffFreq * 0.35 * Math.min(1.2, bluffScale) >= 0.5
+        : fastRandom() < params.bluffFreq * 0.35 * Math.min(1.2, bluffScale))
     ) {
       // V64: live, air raises on the river were called 35 of 37 times in
       // this sizing class and won 7%. The blocker bluff-raise survives only
@@ -39117,7 +39141,8 @@ export class HorseLogic {
         if (tele15 && foldBluffHeldByHonesty64 && exploit.bluffMod > 1.05)
           noteFire('style_fold_bluff_held_by_big_bet_honesty_seen');
       } else {
-        const raiseToAmt = currentBet + (pot + toCall) * (1.0 + fastRandom() * 0.3);
+        const raiseToAmt =
+          currentBet + (pot + toCall) * (1.0 + (detCoreEv ? 0.15 : fastRandom() * 0.3));
         // V78: the river blocker bluff-raise is air; one that commits 40%+
         // of the stack without jamming cannot fold to the re-shove it
         // invites (the committed branch then folds air: raise-then-fold).
@@ -40050,11 +40075,12 @@ export class HorseLogic {
           : (ploPersona?.comboDrawAggro ?? 0.65);
         if (
           (nutComboPump86 || plo8ScoopPump86) &&
-          v86Hash01(v86SeedKey, 8632) < pumpAggro86 &&
+          (detCoreEv ? pumpAggro86 >= 0.5 : v86Hash01(v86SeedKey, 8632) < pumpAggro86) &&
           !drawRaiseBarred('v86')
         ) {
           const raiseTo86 =
-            currentBet + (pot + toCall) * (0.85 + v86Hash01(v86SeedKey, 8633) * 0.15);
+            currentBet +
+            (pot + toCall) * (0.85 + (detCoreEv ? 0.075 : v86Hash01(v86SeedKey, 8633) * 0.15));
           if (
             !this.v78CommitsWithoutJam(
               raiseTo86 * params.sizingMultiplier,
@@ -40145,7 +40171,9 @@ export class HorseLogic {
         opts.omahaBombPotFacingBetIsPriced === true,
         isTournamentMode(gs)
       ) &&
-      fastRandom() < catchScale * exploit.callDownMod
+      (detCoreEv
+        ? catchScale * exploit.callDownMod >= 0.5
+        : fastRandom() < catchScale * exploit.callDownMod)
     ) {
       return { action: 'call', amount: toCall, thinkTime: 0 };
     }
