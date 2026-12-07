@@ -24,6 +24,12 @@ A second, smaller defect in the same path: each declined ask counted as an empty
 off to one every ten minutes. A person entering a held satellite late would have waited up to ten minutes for the
 fleet to notice.
 
+A third, in the roster read (`tournamentHumanEntry.ts`): it asked for up to 2,000 rows and called a roster
+incomplete only at 2,000. PostgREST caps every response at 1,000 rows on this project without an error
+(`supabase/pagination.ts`), so a roster of 1,000 or more came back as its first 1,000 rows and was read as
+complete: "no person entered" could be answered from a partial read. No event the rule applies to is that large
+today, so nothing was withheld; the limit is now the page itself and a full page answers "could not tell".
+
 ## What changed
 
 - `server/src/tournament/emptyPastStartEvent.ts`: `heldForDemand` on the event and
@@ -49,6 +55,8 @@ here (CLAUDE.md 10.5); the hold is the fleet's own registration decision.
 `GameServer.discoverTournaments` against the real `TournamentRecurringService` with only the database replaced:
 the first pass asks the fleet and is declined, the next pass cancels through `atomic_cancel_tournament`; nothing
 is cancelled inside the first minute; a satellite with a person entered is never held and never cancelled.
+
+`server/src/services/tournamentHumanEntry.test.ts` pins the roster read: a capped page is "could not tell".
 
 Not executed against production: the first real satellite under the rule starts after the cutover that carries
 both changes.

@@ -14,11 +14,17 @@
 import { supabase } from './supabase.js';
 import { reportError } from './errorReporter.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
+import { POSTGREST_PAGE } from './supabase/pagination.js';
 import { rosterHasHuman } from './humanDemandHorseSupply.js';
 
 export const HUMAN_ENTRY_ABSENT_TTL_MS = 60_000;
-/** A roster this size is not read past: unknown, so the normal field. Rule A and B events are far smaller. */
-export const HUMAN_ENTRY_ROSTER_LIMIT = 2_000;
+/**
+ * A roster this size is not read past: unknown, so the normal field. Rule A and B events are far smaller.
+ * It is PostgREST's own page (db-max-rows, 1,000 on this project; supabase/pagination.ts): a larger limit is
+ * silently capped there, so a roster of 1,000 or more came back as its first 1,000 rows and, at the 2,000 this
+ * first shipped with, was read as complete (2026-12-07).
+ */
+export const HUMAN_ENTRY_ROSTER_LIMIT = POSTGREST_PAGE;
 const CACHE_MAX = 2_000;
 
 const present = new Set<string>();
