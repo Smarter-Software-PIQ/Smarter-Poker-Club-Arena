@@ -576,7 +576,7 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
       type: 'STYLE_SWITCH_STATE',
       seq: 1,
       status: 'ok',
-      readAtEpochMs: Date.now(),
+      readAtEpochMs: Date.UTC(2026, 11, 7, 12, 0, 0),
       config: {
         version: 1,
         options: {
