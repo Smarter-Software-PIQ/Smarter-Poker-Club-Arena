@@ -689,8 +689,7 @@
     },
     "server/src/lightning/LightningOperatorEvents.test.ts": {
       "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
+      "mathRandom": 0
     },
     "server/src/lightning/LightningPhase12LoadChaos.test.ts": {
       "dateNow": 0,
