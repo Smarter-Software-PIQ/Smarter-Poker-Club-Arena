@@ -343,8 +343,10 @@ describe('the stage table', () => {
       expect(/plo6|plo8/i.test(name), name).toBe(false);
       expect(entry.games.length, name).toBeGreaterThan(0);
       if (name.startsWith('omaha')) {
-        // an Omaha option is staged in PLO4/PLO5 cash only, exactly as before 2026-11-24
-        for (const g of entry.games) expect([4, 5], name).toContain(g);
+        // an Omaha option is staged in PLO4/PLO5 cash, or 'plo5_bomb_pot' for PLO5 2-board bomb-pot options
+        const allowedGames: readonly (4 | 5 | 'plo5_bomb_pot')[] =
+          name === 'omahaBombPotFacingBetIsPriced' ? ['plo5_bomb_pot'] : [4, 5];
+        for (const g of entry.games) expect(allowedGames, name).toContain(g);
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
       } else if (name.startsWith('horse')) {
         // GAME-AGNOSTIC (2026-12-05/06, MCSEED + Math-Core): a 'horse' option acts in every game it is scoped to
@@ -382,6 +384,56 @@ describe('the stage table', () => {
   it('the fixture option the tests stage is registered and takes shadow', () => {
     expect(OPTION_SWITCH_SHADOW_NAMES).toContain(STAGED);
     expect(OPTION_SWITCH_SHADOW_NAMES).toContain(NOT_STAGED);
+  });
+  it('X-C1, M-C2, X-M1, W1-M8: stages omahaBombPotFacingBetIsPriced only on plo5_bomb_pot and wires required companions', () => {
+    expect(OPTION_SHADOW_STAGE.omahaBombPotFacingBetIsPriced?.games).toEqual(['plo5_bomb_pot']);
+    expect(OPTION_SHADOW_STAGE.omahaRiverFreqIsRecencyBlended?.companions).toEqual([
+      'omahaFacingBetEv',
+      'omahaFacingBetPriorIsPeopleMeasured',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaRiverOpeningIsRecencyAndRaisePriced?.companions).toEqual([
+      'omahaRiverValueBetInPositionIsPriced',
+      'omahaRiverBluffIsPricedOnBlockers',
+      'omahaRiverBluffIsPricedOnPeopleFolds',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaHudReadsAreRecencyBlended?.companions).toEqual([
+      'omahaOpponentLifetimeHud',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaHudReadsAreRecencyBlended?.companions).not.toContain(
+      'omahaOpponentLifetimeHudDecides'
+    );
+    const plo5 = plo4With('person', 'plo5');
+    // Give hero 5 cards so it is genuinely PLO5 (the fixture is PLO4 with 4 cards).
+    const plo5Cards = [
+      ...((plo5.player as { cards: unknown[] }).cards ?? []),
+      { rank: '9', suit: 'clubs' },
+    ];
+    (plo5.player as { cards: unknown[] }).cards = plo5Cards;
+    const plo5Bomb = JSON.parse(JSON.stringify(plo5)) as FastHorseDecisionRequest;
+    (plo5Bomb.gameState as unknown as Record<string, unknown>).bombPot = true;
+    (plo5Bomb.gameState as unknown as Record<string, unknown>).boardCount = 2;
+    (plo5Bomb.gameState as unknown as Record<string, unknown>).stage = 'flop';
+    expect(
+      optionShadowStageInScope(
+        ['omahaBombPotFacingBetIsPriced'],
+        plo5Bomb.player,
+        plo5Bomb.gameState
+      )
+    ).toEqual(['omahaBombPotFacingBetIsPriced']);
+    // Regular PLO5 cash (not bomb pot) drops omahaBombPotFacingBetIsPriced:
+    expect(
+      optionShadowStageInScope(['omahaBombPotFacingBetIsPriced'], plo5.player, plo5.gameState)
+    ).toEqual([]);
+    // 3-board PLO5 bomb pot drops omahaBombPotFacingBetIsPriced:
+    const plo5Bomb3 = JSON.parse(JSON.stringify(plo5Bomb)) as FastHorseDecisionRequest;
+    (plo5Bomb3.gameState as unknown as Record<string, unknown>).boardCount = 3;
+    expect(
+      optionShadowStageInScope(
+        ['omahaBombPotFacingBetIsPriced'],
+        plo5Bomb3.player,
+        plo5Bomb3.gameState
+      )
+    ).toEqual([]);
   });
 });
 
