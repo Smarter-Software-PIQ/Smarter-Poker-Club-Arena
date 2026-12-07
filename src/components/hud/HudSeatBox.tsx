@@ -27,6 +27,7 @@ import { hudHandsShown } from '../../services/playerHud/hudSampleBands';
 import { hudStatBand } from '../../services/playerHud/hudStatRanges';
 import { hudStatLabel, hudWhole } from '../../services/playerHud/playerHudText';
 import type { PlayerHudSeat } from '../../services/playerHud/playerHudTypes';
+import { PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX } from '../table/tableGeometry';
 import { usePlayerHudContext } from './playerHudContextValue';
 import './HudSeatBox.css';
 
@@ -192,8 +193,15 @@ export function HudSeatBox({ playerId, playerName, seat }: HudSeatBoxProps) {
         left += edge;
         return { rect: new DOMRect(left, bottom - h, w, h), shift: shift + edge };
       };
-      // The dealer button moves every hand: it may slide the box a few pixels, never shrink the table's boxes.
-      const button = [...(table ?? document).querySelectorAll<HTMLElement>('.dealer-button')]
+      // The dealer button moves every hand: off the phone it may slide the box a few pixels, never shrink the
+      // table's boxes. On a portrait phone the table's own placement already keeps the button off every box
+      // (useProtectedCardLayout), and the box must not chase it.
+      const phoneLanes =
+        window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+        window.innerHeight > window.innerWidth;
+      const button = [
+        ...(phoneLanes ? [] : (table ?? document).querySelectorAll<HTMLElement>('.dealer-button')),
+      ]
         .map((el) => el.getBoundingClientRect())
         .filter((r) => r.width > 0 && r.height > 0);
       const clearAt = (r: DOMRect, withButton: boolean) =>
