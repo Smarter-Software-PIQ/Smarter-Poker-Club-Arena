@@ -44,6 +44,7 @@
 -- UNDO: re-run the CREATE OR REPLACE of fn_sp_digest_cost_day from
 -- 20261207170249_the_daily_digest_carries_a_cost_watch.sql.
 --
+-- @live-proof: strpos(pg_get_functiondef('public.fn_sp_digest_cost_day(date)'::regprocedure), 'human AS MATERIALIZED') > 0 AND NOT has_function_privilege('anon', 'public.fn_sp_digest_cost_day(date)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_sp_digest_cost_day(date)', 'EXECUTE')
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '12s';
