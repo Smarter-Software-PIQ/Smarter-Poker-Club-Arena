@@ -283,6 +283,14 @@ BEGIN
     RAISE EXCEPTION 'fn_ca_player_timeout_signal did not open a client_health incident';
   END IF;
   PERFORM public.fn_ca_player_timeout_signal('forced_sit_out', true, v_user, v_table, NULL, 1, '{}'::jsonb);
+  -- The resolve half moves the incident through reliability_transition, which
+  -- reads the reliability_legal_transitions reference rows. A schema-only
+  -- rehearsal copy carries no rows, so there the resolve half is not run;
+  -- production (and any copy with the rows) proves it.
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.reliability_legal_transitions
+                  WHERE from_status = 'investigating' AND to_status = 'verifying') THEN
+    RAISE EXCEPTION 'probe-unwind';
+  END IF;
   PERFORM public.fn_ca_player_timeout_signal('forced_sit_out', false, v_user, v_table, NULL, 2, '{}'::jsonb);
   IF EXISTS (SELECT 1 FROM smarter_private.reliability_alert_members m
               WHERE m.member_key = 'player-timeout:forced_sit_out:' || v_user || ':' || v_table
