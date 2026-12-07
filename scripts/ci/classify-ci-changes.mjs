@@ -3,7 +3,6 @@ import { appendFileSync, readFileSync, statSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { isServerTestClientInput, serverTestsClientInputs } from './server-tests-client-inputs.mjs';
 
 // THE CSS BEAT JOB NAMES ITS OWN INPUTS (2026-10-21).
 //
@@ -517,6 +516,36 @@ export function nativeQualificationImageChanged(paths) {
 // reads a client path missing from it. A changed path on the list runs the
 // server suite. A list that cannot be read is "could not tell", so every
 // client change runs the server suite until it can be.
+//
+// The list is read here directly, with no import: the publisher's admission
+// checks out this file alone (publish-club-arena-client.yml), and there the
+// list is absent, which reads as "could not tell". The builder and checker of
+// the list, scripts/ci/server-tests-client-inputs.mjs, imports these two.
+export const SERVER_TESTS_CLIENT_INPUTS = 'scripts/ci/server-tests-client-inputs.json';
+
+/**
+ * `{ readable, files }`. An unreadable or malformed list is `readable: false`
+ * and never an empty list: the caller treats "could not tell" as "every
+ * client change may break the server suite".
+ */
+export function serverTestsClientInputs(root = REPO_ROOT) {
+  try {
+    const value = JSON.parse(readFileSync(resolve(root, SERVER_TESTS_CLIENT_INPUTS), 'utf8'));
+    const files = value?.files;
+    if (!files || typeof files !== 'object' || Array.isArray(files)) return { readable: false, files: {} };
+    return { readable: true, files };
+  } catch {
+    return { readable: false, files: {} };
+  }
+}
+
+/** True when `path` is a listed file, a listed directory, or under one. */
+export function isServerTestClientInput(entries, path) {
+  return entries.some((entry) =>
+    entry.endsWith('/') ? path === entry.slice(0, -1) || path.startsWith(entry) : path === entry
+  );
+}
+
 export function serverSuiteReadsChangedClientPath(paths, root = REPO_ROOT) {
   const { readable, files } = serverTestsClientInputs(root);
   if (!readable) return paths.some((p) => p.startsWith('src/'));
