@@ -52,7 +52,9 @@ else:
 
 parent = P(os.environ.get('TMPDIR', str(ROOT / 'work')))
 parent.mkdir(exist_ok=True)
-w = P(tempfile.mkdtemp(prefix='demand-hold-', dir=parent))
+# A short prefix: the socket path (.../work/<dir>/s/.s.PGSQL.5432) must stay under the
+# 107-byte Unix socket limit inside the GitHub runner's long checkout path.
+w = P(tempfile.mkdtemp(prefix='dh-', dir=parent))
 sock = w / 's'
 sock.mkdir()
 env = {'PATH': str(PG) + ':/usr/bin:/bin', 'LC_ALL': 'C', 'LANG': 'C'}
