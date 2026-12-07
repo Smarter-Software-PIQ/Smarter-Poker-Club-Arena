@@ -268,7 +268,7 @@ export default function HudStaffDeskPage() {
       <section className="arena-case arena-ops-case" aria-labelledby="hud-desk-beta">
         <h2 id="hud-desk-beta" className="arena-section-title">
           Beta List
-          <small>{`${figure(betaCount)} Players`}</small>
+          <small>{`${figure(betaCount)} ${betaCount === 1 ? 'Player' : 'Players'}`}</small>
         </h2>
         {overview.phase === 'loading' && (
           <ArenaState tone="loading" title="Reading The Beta List" />
@@ -314,7 +314,7 @@ export default function HudStaffDeskPage() {
       <section className="arena-case arena-ops-case" aria-labelledby="hud-desk-removed">
         <h2 id="hud-desk-removed" className="arena-section-title">
           HUD Removed
-          <small>{`${figure(revokedCount)} Players`}</small>
+          <small>{`${figure(revokedCount)} ${revokedCount === 1 ? 'Player' : 'Players'}`}</small>
         </h2>
         {overview.phase === 'ready' && overview.value.revoked.length === 0 && (
           <ArenaState tone="empty" title="No Player Has Had The HUD Removed" />
