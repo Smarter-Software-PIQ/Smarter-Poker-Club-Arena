@@ -83,12 +83,15 @@ describe('horse supply follows human demand in tournaments', () => {
   });
 
   it('a scheduled satellite gets no horse until a person is entered, and unknown is not "nobody"', () => {
-    expect(satelliteWaitsForHuman(all, satellite, false)).toBe(true);
-    expect(satelliteWaitsForHuman(all, satellite, true)).toBe(false);
-    expect(satelliteWaitsForHuman(all, satellite, null)).toBe(false);
-    expect(satelliteWaitsForHuman(all, { ...satellite, format_contract: 'sng-v1' }, false)).toBe(
-      false
-    );
+    expect(satelliteWaitsForHuman(all, satellite, false, true)).toBe(true);
+    expect(satelliteWaitsForHuman(all, satellite, true, false)).toBe(false);
+    expect(satelliteWaitsForHuman(all, satellite, null, null)).toBe(false);
+    // entrants already in it (the person left, or horses registered before the rule): filled and played, never
+    // left below a starting field in an event the empty-event cancel can no longer end
+    expect(satelliteWaitsForHuman(all, satellite, false, false)).toBe(false);
+    expect(
+      satelliteWaitsForHuman(all, { ...satellite, format_contract: 'sng-v1' }, false, true)
+    ).toBe(false);
   });
 
   it('a satellite nobody entered ends through the existing empty-event cancel, thirty minutes past start', () => {
@@ -149,7 +152,7 @@ describe('horse supply follows human demand in tournaments', () => {
         fieldGoalForDemand({ settings: all, event, humanEntered: false, normalGoal: 500 }),
         String(event.name)
       ).toBe(500);
-      expect(satelliteWaitsForHuman(all, event, false), String(event.name)).toBe(false);
+      expect(satelliteWaitsForHuman(all, event, false, true), String(event.name)).toBe(false);
     }
     // the free-entry field itself is still the owner's 400 to 600
     expect(FREE_ENTRY_FIELD_MIN).toBe(400);
@@ -162,13 +165,15 @@ describe('horse supply follows human demand in tournaments', () => {
   it('the decision sits at the registration source: every horse entry into an MTT passes it', () => {
     const recurring = read('services/TournamentRecurringService.ts');
     const door = recurring.slice(recurring.indexOf('private async registerHorses('));
-    const gate = door.indexOf('if (satelliteWaitsForHuman(demand, entryEvent, humanEntered)) {');
+    const gate = door.indexOf(
+      'if (satelliteWaitsForHuman(demand, entryEvent, humanEntered, rosterEmpty)) {'
+    );
     const firstEntry = door.indexOf("supabase.rpc('fn_register_horse_for_tournament");
     expect(gate).toBeGreaterThan(0);
     expect(firstEntry).toBeGreaterThan(gate);
     // unknown never withholds: the roster answer is null unless the rule can apply
     expect(door).toMatch(
-      /isMtt && humanDemandMatters\(demand, entryEvent\)\s*\?\s*await tournamentHumanEntered\(tournamentId\)\s*:\s*null/
+      /isMtt && humanDemandMatters\(demand, entryEvent\)\s*\?\s*await tournamentEntryState\(tournamentId\)\s*:\s*null/
     );
     // the opening field and the late plan both go through the one pure function
     expect(door).toContain('fieldGoalForDemand({');

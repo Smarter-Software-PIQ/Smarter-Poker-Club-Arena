@@ -37,6 +37,11 @@ open for registration and, thirty minutes past its start, the existing empty-eve
 (`tournament/emptyPastStartEvent.ts` -> `atomic_cancel_tournament`) cancels it. Nobody paid, so nothing is
 refunded; had anyone paid, that path refunds every entrant the same way.
 
+A satellite that already holds entrants is always filled and played. With the rule on no horse enters first, so
+entrants mean a person started it; if that person then leaves, or the rule comes on while horses are already
+registered (the first cutover), the fleet still fills it. Holding horses back there would leave the entrants below
+the starting field in an event the empty-event cancel can no longer end.
+
 **B. An ordinary paid MTT with nobody entered runs a smaller horse field.** The fleet aims at the published
 fraction (default one half) of the normal field, never below what the event needs to start; a person entering
 restores the normal field for every later arrival. Scope 1 (the default) applies it to events with no guarantee.

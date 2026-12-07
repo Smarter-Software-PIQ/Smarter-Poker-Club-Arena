@@ -22,10 +22,18 @@ export const HUMAN_ENTRY_ROSTER_LIMIT = 2_000;
 const CACHE_MAX = 2_000;
 
 const present = new Set<string>();
-const absent = new Map<string, number>();
-const inFlight = new Map<string, Promise<boolean | null>>();
+const absent = new Map<string, { until: number; rosterEmpty: boolean }>();
+const inFlight = new Map<string, Promise<TournamentEntryState | null>>();
 
-async function read(tournamentId: string): Promise<boolean | null> {
+/**
+ * What a complete roster read found. `rosterEmpty` matters to a satellite: horses are held back only from an event
+ * nobody at all has entered, so an event that already holds entrants is always filled and played.
+ */
+export type TournamentEntryState =
+  | { humanEntered: true }
+  | { humanEntered: false; rosterEmpty: boolean };
+
+async function read(tournamentId: string): Promise<TournamentEntryState | null> {
   const { data: roster, error } = await supabase
     .from('tournament_players')
     .select('user_id')
@@ -49,7 +57,9 @@ async function read(tournamentId: string): Promise<boolean | null> {
         .filter((id): id is string => typeof id === 'string' && id.length > 0)
     ),
   ];
-  if (ids.length === 0) return false;
+  if (roster.length === 0) return { humanEntered: false, rosterEmpty: true };
+  // Entries with no readable user id: not an empty roster, and not a known person.
+  if (ids.length === 0) return null;
   const horses = await selectInChunks<{ id: string }>(
     ids,
     (chunk) => supabase.from('profiles').select('id').in('id', chunk).eq('is_horse', true),
@@ -57,18 +67,21 @@ async function read(tournamentId: string): Promise<boolean | null> {
   );
   // selectInChunks has already reported the failed chunk.
   if (!horses.complete) return null;
-  return rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)));
+  return rosterHasHuman(ids, new Set(horses.rows.map((h) => h.id)))
+    ? { humanEntered: true }
+    : { humanEntered: false, rosterEmpty: false };
 }
 
-/** See the file header. One read per event is in flight at a time. */
-export function tournamentHumanEntered(
+/** See the file header. One read per event is in flight at a time. null = could not tell. */
+export function tournamentEntryState(
   tournamentId: string,
   nowMs: number = Date.now()
-): Promise<boolean | null> {
+): Promise<TournamentEntryState | null> {
   if (!tournamentId) return Promise.resolve(null);
-  if (present.has(tournamentId)) return Promise.resolve(true);
-  const until = absent.get(tournamentId);
-  if (until !== undefined && until > nowMs) return Promise.resolve(false);
+  if (present.has(tournamentId)) return Promise.resolve({ humanEntered: true });
+  const known = absent.get(tournamentId);
+  if (known !== undefined && known.until > nowMs)
+    return Promise.resolve({ humanEntered: false, rosterEmpty: known.rosterEmpty });
   const running = inFlight.get(tournamentId);
   if (running) return running;
   const started = read(tournamentId)
@@ -77,13 +90,16 @@ export function tournamentHumanEntered(
       return null;
     })
     .then((answer) => {
-      if (answer === true) {
+      if (answer?.humanEntered === true) {
         if (present.size >= CACHE_MAX) present.clear();
         present.add(tournamentId);
         absent.delete(tournamentId);
-      } else if (answer === false) {
+      } else if (answer) {
         if (absent.size >= CACHE_MAX) absent.clear();
-        absent.set(tournamentId, Date.now() + HUMAN_ENTRY_ABSENT_TTL_MS);
+        absent.set(tournamentId, {
+          until: Date.now() + HUMAN_ENTRY_ABSENT_TTL_MS,
+          rosterEmpty: answer.rosterEmpty,
+        });
       }
       return answer;
     })
@@ -92,13 +108,13 @@ export function tournamentHumanEntered(
   return started;
 }
 
-/**
- * The last complete "nobody is entered" answer, if it is still fresh; otherwise false. Synchronous and read-only,
- * for a caller deciding whether an ask is worth launching at all. Never a reason to register anybody.
- */
-export function humanKnownAbsent(tournamentId: string, nowMs: number = Date.now()): boolean {
-  const until = absent.get(tournamentId);
-  return until !== undefined && until > nowMs;
+/** Is a person entered: true, false, or null for could not tell. */
+export async function tournamentHumanEntered(
+  tournamentId: string,
+  nowMs: number = Date.now()
+): Promise<boolean | null> {
+  const state = await tournamentEntryState(tournamentId, nowMs);
+  return state ? state.humanEntered : null;
 }
 
 /** Tests only. */

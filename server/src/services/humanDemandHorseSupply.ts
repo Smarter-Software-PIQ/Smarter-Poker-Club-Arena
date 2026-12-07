@@ -11,8 +11,8 @@
  * clicks is the fleet's plumbing). It is never read by a payout, a refund, a statistic or a report: a horse that
  * did enter is paid, refunded and counted exactly as a person is.
  *
- *  A. A SATELLITE WAITS FOR A PERSON. No horse enters a scheduled (MTT-format) satellite until a person holds an
- *     entry in it. With a person in, the fleet fills it exactly as before (pre-start ramp, past-start top-up, late
+ *  A. A SATELLITE WAITS FOR A PERSON. No horse enters a scheduled (MTT-format) satellite nobody has entered: a person
+ *     enters first. An event that already holds entrants is always filled (nobody is left below a starting field). With a person in, the fleet fills it exactly as before (pre-start ramp, past-start top-up, late
  *     registration). With nobody in at its start it stays open for registration; thirty minutes later the existing
  *     empty-event rule (tournament/emptyPastStartEvent.ts, atomic_cancel_tournament) cancels it with nothing to
  *     refund. The fixed 6 and 9 seat Sit & Go feeders (sng-v1, FixedSngHorsePlan) are a different mechanism and are
@@ -192,15 +192,26 @@ export function smallerFieldApplies(
 }
 
 /**
- * RULE A. True only when the switch is on, the event is a scheduled satellite and a COMPLETE read found no person
- * entered (`humanEntered === false`). null (unknown) never holds a horse back.
+ * RULE A. True only when the switch is on, the event is a scheduled satellite and a COMPLETE read found the roster
+ * empty (`humanEntered === false` and `rosterEmpty === true`). null (unknown) never holds a horse back.
+ *
+ * AN EVENT THAT ALREADY HOLDS ENTRANTS IS ALWAYS FILLED. With the rule on, no horse enters first, so entrants mean a
+ * person started it. If that person later leaves, or the rule was switched on while horses were already registered,
+ * the fleet still fills the event and it plays: holding horses back then would strand the entrants below the
+ * starting field, in an event the empty-event cancel can no longer end.
  */
 export function satelliteWaitsForHuman(
   settings: HumanDemandSupplySettings,
   event: HumanDemandSupplyEvent,
-  humanEntered: boolean | null
+  humanEntered: boolean | null,
+  rosterEmpty: boolean | null
 ): boolean {
-  return settings.satelliteWaitsForHuman && isScheduledSatellite(event) && humanEntered === false;
+  return (
+    settings.satelliteWaitsForHuman &&
+    isScheduledSatellite(event) &&
+    humanEntered === false &&
+    rosterEmpty === true
+  );
 }
 
 /** The fewest entrants the event's own row says it needs to start (at least two). */

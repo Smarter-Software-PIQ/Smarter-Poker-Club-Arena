@@ -71,19 +71,25 @@ describe('the switches', () => {
 
 describe('A. a scheduled satellite waits for a person', () => {
   it('no person entered on a complete read: no horse is sent', () => {
-    expect(satelliteWaitsForHuman(on(), satellite, false)).toBe(true);
+    expect(satelliteWaitsForHuman(on(), satellite, false, true)).toBe(true);
   });
 
   it('a person entered: the fleet fills it as before', () => {
-    expect(satelliteWaitsForHuman(on(), satellite, true)).toBe(false);
+    expect(satelliteWaitsForHuman(on(), satellite, true, false)).toBe(false);
+  });
+
+  it('an event that already holds entrants is always filled, person or not', () => {
+    // horses registered before the rule was on, or the person who started it left
+    expect(satelliteWaitsForHuman(on(), satellite, false, false)).toBe(false);
+    expect(satelliteWaitsForHuman(on(), satellite, false, null)).toBe(false);
   });
 
   it('could not tell is never a reason to hold a horse back', () => {
-    expect(satelliteWaitsForHuman(on(), satellite, null)).toBe(false);
+    expect(satelliteWaitsForHuman(on(), satellite, null, null)).toBe(false);
   });
 
   it('switch off: unchanged whoever is entered', () => {
-    expect(satelliteWaitsForHuman(HUMAN_DEMAND_SUPPLY_OFF, satellite, false)).toBe(false);
+    expect(satelliteWaitsForHuman(HUMAN_DEMAND_SUPPLY_OFF, satellite, false, true)).toBe(false);
     expect(humanDemandMatters(HUMAN_DEMAND_SUPPLY_OFF, satellite)).toBe(false);
   });
 
@@ -96,11 +102,11 @@ describe('A. a scheduled satellite waits for a person', () => {
       false
     );
     expect(isScheduledSatellite({ ...satellite, format_contract: 'spin-v1' })).toBe(false);
-    expect(satelliteWaitsForHuman(on(), { ...satellite, format_contract: 'sng-v1' }, false)).toBe(
-      false
-    );
+    expect(
+      satelliteWaitsForHuman(on(), { ...satellite, format_contract: 'sng-v1' }, false, true)
+    ).toBe(false);
     // an unreadable format never withholds a horse
-    expect(satelliteWaitsForHuman(on(), { ...satellite, format_contract: null }, false)).toBe(
+    expect(satelliteWaitsForHuman(on(), { ...satellite, format_contract: null }, false, true)).toBe(
       false
     );
   });

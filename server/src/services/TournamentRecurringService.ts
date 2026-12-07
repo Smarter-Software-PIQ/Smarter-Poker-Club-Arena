@@ -14,7 +14,7 @@ import {
   satelliteWaitsForHuman,
   smallerFieldApplies,
 } from './humanDemandHorseSupply.js';
-import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentHumanEntered } from './tournamentHumanEntry.js';
+import { HUMAN_ENTRY_ABSENT_TTL_MS, tournamentEntryState } from './tournamentHumanEntry.js';
 import { engineRuntimeSettings } from '../engine/runtimeSettings/index.js';
 import {
   isFixedSngSatellite,
@@ -7811,18 +7811,22 @@ export class TournamentRecurringService {
       /* HORSE SUPPLY FOLLOWS HUMAN DEMAND (2026-12-06, humanDemandHorseSupply.ts).
          Every automated horse entry into an MTT passes here, so this is where
          the fleet decides whether to send anyone: no horse enters a scheduled
-         satellite until a person is entered, and an ordinary paid MTT with
+         satellite nobody has entered (one that holds entrants is always filled), and an ordinary paid MTT with
          nobody in it builds a smaller opening field (below). The roster is
          read only where the answer can change the decision, and "could not
          tell" (null) supplies the normal field. */
       const demand = humanDemandSupplySettingsFrom(engineRuntimeSettings().current());
-      const humanEntered =
+      const entryState =
         isMtt && humanDemandMatters(demand, entryEvent)
-          ? await tournamentHumanEntered(tournamentId)
+          ? await tournamentEntryState(tournamentId)
           : null;
+      const humanEntered = entryState ? entryState.humanEntered : null;
+      const rosterEmpty = entryState
+        ? entryState.humanEntered === false && entryState.rosterEmpty
+        : null;
       if (this.lifecycleGeneration !== generation || this.stopOperation || isMaintenanceFrozen())
         return 0;
-      if (satelliteWaitsForHuman(demand, entryEvent, humanEntered)) {
+      if (satelliteWaitsForHuman(demand, entryEvent, humanEntered, rosterEmpty)) {
         this.noteDemandWait(tournamentId, 'satellite waits for a person to enter');
         return 0;
       }
