@@ -27,7 +27,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { tabTransition, instant } from '../components/stats/statsMotion';
 import { statsGameMode, type StatsGameMode } from '../services/statsGameMode';
 import StatsWorkspaceHeader from './stats/StatsWorkspaceHeader';
-import { useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { findClubByParam, readClubContextParam } from '../utils/clubScopedPath';
 import { supabase } from '../lib/supabase';
 // The two caches sign-out has to be able to reach. They live in a leaf module
@@ -1949,6 +1949,12 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
         <Suspense fallback={null}>
           <LeaksSection format={gameMode === 'tournament' ? 'tournament' : 'cash'} />
         </Suspense>
+      )}
+      {/* What Is The Smarter HUD (2026-12-06): every number in one plain sentence. */}
+      {isOwnProfile && !privacyPresentationMode && (
+        <div className="arena-switch stats-hud-help">
+          <Link to="/smarter-hud">What Is The Smarter HUD</Link>
+        </div>
       )}
       {hasData && gameMode === 'cash' && (
         <section className="stats-intelligence-brief" aria-labelledby="stats-brief-title">
