@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   detectLeaks,
   evaluateLeakRule,
+  sampleGate,
   LEAK_MAX_ROWS,
   LEAK_MIN_CONFIDENCE,
   LEAK_MIN_HANDS,
@@ -112,8 +113,17 @@ describe.each(LEAK_RULES.map((rule) => [rule.id, rule] as const))('leak rule %s'
   });
 
   it('does not fire one opportunity short of its sample', () => {
-    const thin = firing(rule, 5, rule.minOpportunities - 1);
+    // A gate above the engine's sample band (200, wave 3) is read at the band: the engine never sends more.
+    const thin = firing(rule, 5, sampleGate(rule.minOpportunities) - 1);
     expect(evaluateLeakRule(rule, packet({ format }, thin))).toBeNull();
+  });
+
+  it('still fires when the engine sends its sample at the band', () => {
+    const banded = firing(rule, 5, Math.max(rule.minOpportunities, 200)).map((s) => ({
+      ...s,
+      n: Math.min(s.n, 200),
+    }));
+    expect(evaluateLeakRule(rule, packet({ format }, banded))).not.toBeNull();
   });
 
   it('does not fire when the rate is unknown', () => {

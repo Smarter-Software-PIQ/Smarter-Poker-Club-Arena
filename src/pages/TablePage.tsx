@@ -35517,6 +35517,7 @@ function LiveTablePage({
           viewerId={tableState.heroSeat > 0 ? userId : null}
           handNumber={tableState.handNumber}
           active={isActive}
+          connected={engineWsStatus === 'connected'}
         >
           {tablePage}
         </PlayerHudProvider>

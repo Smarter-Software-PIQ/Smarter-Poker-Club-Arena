@@ -115,8 +115,9 @@ describe('LeaksSection: states', () => {
     expect(first.getByText('Your PFR')).toBeTruthy();
     expect(first.getByText('9.0%')).toBeTruthy();
     expect(first.getByText('18.0%')).toBeTruthy();
-    expect(first.getByText('1,240')).toBeTruthy();
-    expect(screen.getByText('1,240 Hands')).toBeTruthy();
+    // Counts past the engine's bands print "200+" / "500+" (wave 3).
+    expect(first.getByText('200+')).toBeTruthy();
+    expect(screen.getByText('500+ Hands')).toBeTruthy();
   });
 
   it('lights exactly one key, the first', async () => {
