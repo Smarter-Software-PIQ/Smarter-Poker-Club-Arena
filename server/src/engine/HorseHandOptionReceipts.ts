@@ -82,6 +82,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
   omaha_river_opening_recency_changed: 'omahaRiverOpeningIsRecencyAndRaisePriced',
+  // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
+  horse_estimates_seeded_decided: 'horseEstimatesAreSeededPerNode',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -122,6 +124,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
+  'horseEstimatesAreSeededPerNode',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

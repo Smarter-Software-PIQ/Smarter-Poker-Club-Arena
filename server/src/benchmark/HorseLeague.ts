@@ -4159,6 +4159,18 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { v17PosIsPriced: true },
     b: {},
   },
+  // 2026-12-04 PLO-OWNER lead-14 lane MCSEED (horseEstimatesAreSeededPerNode, default OFF): every postflop Monte Carlo
+  // estimate seeded by the node (HorseEval ESTIMATE_SITE), PLO4 / PLO5 / NLH, six-max mirror.
+  ...(['plo4', 'plo5', 'nlh'] as const).map((variant) => ({
+    name: `${variant}_horse_estimates_are_seeded_per_node`,
+    variant,
+    seats: 6,
+    stackBB: 100,
+    pairs: 6000,
+    productionStyles: true,
+    a: { horseEstimatesAreSeededPerNode: true },
+    b: {},
+  })),
   {
     name: 'nlh_mtt_v17_pos_is_priced',
     variant: 'nlh',

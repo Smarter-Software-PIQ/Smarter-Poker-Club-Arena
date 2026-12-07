@@ -757,6 +757,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the public action-line Bayesian range narrowing, polar vs capped read and turn/river raise sizing recognition consumed by reference postflop',
     'src/engine/HorseCardRemovalScorer.ts':
       'the combinatorial nut-blocker fold-equity bonus and missed-draw fold-blocker penalty consumed by reference postflop EV pricing',
+    'src/engine/HorseEstimateNodeSeed.ts':
+      "the default-off seeded estimates node seed (horseEstimatesAreSeededPerNode, PLO-OWNER lead-14 lane MCSEED): the seed of a postflop decision's estimate frame from its own cards and the public state, which fixes which Monte Carlo sample every equity and range estimate of that decision reads",
   });
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(

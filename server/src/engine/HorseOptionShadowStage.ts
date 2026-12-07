@@ -434,6 +434,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn']),
   }),
+  // PLO-OWNER lead-14 lane MCSEED 2026-12-04: every postflop Monte Carlo estimate seeded by the node (HorseEval
+  // ESTIMATE_SITE); staged in every game and street it acts in so the slow-tail laws time it node by node
+  horseEstimatesAreSeededPerNode: Object.freeze({
+    games: Object.freeze([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   // PLO-OWNER lead-12 VALUE2 2026-12-01: the V7 thin-value roll (nothing to call, heads-up flop/turn)
   omahaThinValueBetIsPricedOnContinuingRange: Object.freeze({
     games: Object.freeze([4, 5] as const),

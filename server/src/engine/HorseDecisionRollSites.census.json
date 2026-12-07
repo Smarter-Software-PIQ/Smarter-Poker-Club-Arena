@@ -1,7 +1,93 @@
 {
-  "_": "Every random or pseudo-random draw in the Horse decision code of EVERY game (PLO4/5/6, NLH, tournaments, sit and go, spins, heads-up, bomb pots, Lightning; every street incl. preflop), read by everyHorseDecisionRollIsDeclared.law.test.ts. Generated 2026-12-03 from origin/main 652cdc5f755b by PLO-OWNER lead-14 worker ROLLCENSUS (owner 5:49 PM CST Dec 3: 'there are never supposed to be random coin flips'). Classes: A-action = the draw decides a Horse action (fold/check/call/bet/raise) = a coin flip; A-size = the draw decides a bet/raise size; B = Monte Carlo / range sampling that only estimates a number which is then priced (noise, not a coin flip); C = no decision effect (timing, the deal, seating, retries). Class A is a FROZEN SHRINK-ONLY list: frozenClassA may only go down; a new A draw fails; a removed draw must leave the list; each A entry names its owner and its planned priced replacement (or none) and that option's state. Key = file | enclosing named functions | draw or handoff | the squashed source line.",
+  "_": "Every random or pseudo-random draw in the Horse decision code of EVERY game (PLO4/5/6, NLH, tournaments, sit and go, spins, heads-up, bomb pots, Lightning; every street incl. preflop), read by everyHorseDecisionRollIsDeclared.law.test.ts. Generated 2026-12-03 from origin/main 652cdc5f755b by PLO-OWNER lead-14 worker ROLLCENSUS (owner 5:49 PM CST Dec 3: 'there are never supposed to be random coin flips'). Classes: A-action = the draw decides a Horse action (fold/check/call/bet/raise) = a coin flip; A-size = the draw decides a bet/raise size; B = Monte Carlo / range sampling that only estimates a number which is then priced (noise, not a coin flip); C = no decision effect (timing, the deal, seating, retries). Class A is a FROZEN SHRINK-ONLY list: frozenClassA may only go down; a new A draw fails; a removed draw must leave the list; each A entry names its owner and its planned priced replacement (or none) and that option's state. Key = file | enclosing named functions | draw or handoff | the squashed source line. | 2026-12-04 lane MCSEED: covered class-B sites marked SEEDED PER NODE (horseEstimatesAreSeededPerNode, default OFF). Remaining run-to-run variation: the equity load governor (sample shrinks under load; replay: action differs from the full sample on 2.1-5.2% of postflop nodes at scales .6-.2; the live decision worker runs with the governor off by construction since #7164, so 0% of live decisions in the 7 days to 2026-12-05 ran on a reduced sample). | 2026-12-05 lead-15 MCSEED2: the scanner now also finds POSITION READS (a call returning the live stream state without drawing - saveFastRandom(), estimateStreamStart(), estimateNodeUnitState() - used for anything but an isolation save/restore pair). The 8 it found all EXISTED before this change (none is new): they are listed in discoveredPreExisting, a SEPARATE counted list (frozenDiscoveredPreExisting 8, of which class A frozenDiscoveredClassA 3: P1 value-size band A-size LIVE, P2 slowplay mix, P3 priced mix), pinned SHRINK-ONLY by the law like class A. The class-A baseline of 156 counted what the draw-only scanner saw and is NOT raised: true class-A coin flips known today = 156 + 3.",
   "frozenClassA": 156,
   "classAIds": 111,
+  "frozenDiscoveredPreExisting": 8,
+  "frozenDiscoveredClassA": 3,
+  "discoveredPreExisting": [
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "omahaValueSizeIsUnreadableRule",
+      "kind": "position",
+      "text": "const stream = estimateNodeUnitState(OMAHA_VALUE_SIZE_KEEP_SALT);",
+      "cls": "A-size",
+      "id": "POS-P1-valueSizeBand",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaValueSizeIsUnreadable: keep/band units of a value raise size hash the live stream POSITION (was saveFastRandom(); found by MCSEED v1 grade S3b: 50 PLO raise sizes change by seed)",
+      "owner": "PLO-OWNER lead-15 (sizing lane: omahaValueSizeIsUnreadable)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "LIVE ON (omahaValueSizeIsUnreadable); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "omahaStrongHandSlowplayMixRule",
+      "kind": "position",
+      "text": "const stream = estimateNodeUnitState(OMAHA_SLOWPLAY_CHECK_SALT);",
+      "cls": "A-action",
+      "id": "POS-P2-slowplayMix",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaStrongHandSlowplayMix: bet->check / raise->call slowplay units hash the live stream POSITION (was saveFastRandom())",
+      "owner": "PLO-OWNER lead-15 (slowplay lane: omahaStrongHandSlowplayMix)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "OFF live (omahaStrongHandSlowplayMix); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseOmahaPricedWiring.ts",
+      "fn": "mixTakesLower",
+      "kind": "position",
+      "text": "estimateNodeUnitState(OMAHA_PRICED_MIX_SALT),",
+      "cls": "A-action",
+      "id": "POS-P3-pricedMix",
+      "games": "PLO4/PLO5/PLO6",
+      "street": "flop/turn/river",
+      "what": "omahaPricedMix: unit < p takes the lower action; the unit hashes the live stream POSITION (was saveFastRandom())",
+      "owner": "PLO-OWNER lead-15 (Omaha priced-mix lane: omahaPricedMix)",
+      "replacement": "horseEstimatesAreSeededPerNode v2 (default OFF, PR stacked on #12699): inside a node frame the unit hashes the node seed + site salt, never the live position, so the same spot always gets the same unit (reproducible, NOT priced: the priced replacement is still owed by the owner lane)",
+      "state": "not in the live set (omahaPricedMix); v2 replacement default OFF"
+    },
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "decidePostflop",
+      "kind": "position",
+      "text": "const v31Rng = opts.onV31ReplayState ? saveFastRandom() : 0;",
+      "cls": "C",
+      "why": "records the stream state for the V31 replay hook (opts.onV31ReplayState, replay tooling only); read only when the hook is set, never by a decision"
+    },
+    {
+      "file": "engine/HorseOopReraiseRangeHoldsWiring.ts",
+      "fn": "saveStreams",
+      "kind": "position",
+      "text": "return [saveFastRandom(), saveHorseBetSizeRandom(), saveHorseTimingRandom()];",
+      "cls": "C",
+      "why": "isolation helper: the tuple is only handed back to restoreStreams (save/restore pair through a helper), never read by a decision"
+    },
+    {
+      "file": "engine/multiway/JointRangeSampler.ts",
+      "fn": "sampleJointRanges",
+      "kind": "position",
+      "text": "let stream = ((options.seed ?? estimateStreamStart(ESTIMATE_SITE.JOINT)) ^ 0x51a7e13) >>> 0;",
+      "cls": "B",
+      "why": "start of the joint range sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-JOINT)"
+    },
+    {
+      "file": "engine/omaha/OmahaVariantSampler.ts",
+      "fn": "sampleOmahaVariantEquity",
+      "kind": "position",
+      "text": "let stream = estimateStreamStart(ESTIMATE_SITE.OVAR) ^ 0x51a7e11;",
+      "cls": "B",
+      "why": "start of the Omaha variant equity sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-OVAR)"
+    },
+    {
+      "file": "engine/remainingVariants/RemainingVariantSampler.ts",
+      "fn": "sampleRemainingVariantEquity",
+      "kind": "position",
+      "text": "let stream = estimateStreamStart(ESTIMATE_SITE.RVAR) ^ 0x51a7e12;",
+      "cls": "B",
+      "why": "start of the remaining-variant sampler's own Monte Carlo stream (estimate only); SEEDED PER NODE under horseEstimatesAreSeededPerNode (site EST-RVAR)"
+    }
+  ],
   "draws": [
     {
       "file": "engine/BombPotScheduler.ts",
@@ -65,7 +151,7 @@
       "kind": "handoff",
       "text": "rand: () => number = Math.random,",
       "cls": "B",
-      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only"
+      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/GtoFacingDefenseV32.ts",
@@ -73,7 +159,7 @@
       "kind": "draw",
       "text": "const target = rand() * acc;",
       "cls": "B",
-      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only"
+      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/GtoFacingDefenseV32.ts",
@@ -81,7 +167,7 @@
       "kind": "draw",
       "text": "const r = RANKS[Math.floor(rand() * 13)];",
       "cls": "B",
-      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only"
+      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/GtoFacingDefenseV32.ts",
@@ -89,7 +175,7 @@
       "kind": "draw",
       "text": "const su = SUITS[Math.floor(rand() * 4)];",
       "cls": "B",
-      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only"
+      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/GtoFacingDefenseV32.ts",
@@ -97,7 +183,7 @@
       "kind": "handoff",
       "text": "const equity = equityVsWeightedRange(args.heroCards, args.board, range, args.rand ?? Math.random);",
       "cls": "B",
-      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only"
+      "why": "equity vs a weighted range by sampling (fastRandom handed in): estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/GtoPostflop.ts",
@@ -161,7 +247,7 @@
       "kind": "draw",
       "text": "const idx = list[Math.floor(fastRandom() * list.length)];",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -169,7 +255,7 @@
       "kind": "draw",
       "text": "const idx = list[Math.floor(fastRandom() * len)];",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -177,7 +263,7 @@
       "kind": "draw",
       "text": "const idx = lo + Math.floor(fastRandom() * span);",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -185,7 +271,7 @@
       "kind": "draw",
       "text": "const idx = lo + Math.floor(fastRandom() * span);",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -193,7 +279,7 @@
       "kind": "draw",
       "text": "const idx = lo + Math.floor(fastRandom() * span);",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -201,7 +287,7 @@
       "kind": "draw",
       "text": "const index = pool.indices[Math.floor(fastRandom() * pool.indices.length)];",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -209,7 +295,7 @@
       "kind": "draw",
       "text": "if (available(index) && fastRandom() < 1 / ++seen) selected = index;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -217,7 +303,7 @@
       "kind": "draw",
       "text": "const j = i + Math.floor(fastRandom() * (n - i));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -225,7 +311,7 @@
       "kind": "draw",
       "text": "if (fastRandom() >= pConnect) break;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -233,7 +319,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -241,7 +327,7 @@
       "kind": "draw",
       "text": "if (cat >= 4 && fastRandom() < 0.55 + Math.min(0.25, read.checked * 0.12)) {",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -249,7 +335,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -257,7 +343,7 @@
       "kind": "draw",
       "text": "const target62 = v62TargetClass(v62SizeClass(read), fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -265,7 +351,7 @@
       "kind": "draw",
       "text": "const target62 = v62TargetClass(v62SizeClass(read), fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -273,7 +359,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(0, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -281,7 +367,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(0, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -289,7 +375,7 @@
       "kind": "draw",
       "text": ": v66RaiseTargetClass(street66, fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -297,7 +383,7 @@
       "kind": "draw",
       "text": ": v66RaiseTargetClass(street66, fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -305,7 +391,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(1, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -313,7 +399,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(1, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -321,7 +407,7 @@
       "kind": "draw",
       "text": ": v67RiverRaiseTargetClass(fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -329,7 +415,7 @@
       "kind": "draw",
       "text": ": v67RiverRaiseTargetClass(fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -337,7 +423,7 @@
       "kind": "draw",
       "text": "const j = i + Math.floor(fastRandom() * (n - i));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -345,7 +431,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -353,7 +439,7 @@
       "kind": "draw",
       "text": "fastRandom() < req.pStrong &&",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -361,7 +447,7 @@
       "kind": "draw",
       "text": "if (t === 0 && fastRandom() >= req.pStrong) break;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -369,7 +455,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -377,7 +463,7 @@
       "kind": "draw",
       "text": "if (fastRandom() >= pConnect) break;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -385,7 +471,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -393,7 +479,7 @@
       "kind": "draw",
       "text": "const j = slot + Math.floor(fastRandom() * (n - slot));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -401,7 +487,7 @@
       "kind": "draw",
       "text": "if (fastRandom() >= pConnect) break;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -409,7 +495,7 @@
       "kind": "draw",
       "text": "if (cat >= 4 && fastRandom() < 0.55 + Math.min(0.25, read.checked * 0.12)) {",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -417,7 +503,7 @@
       "kind": "draw",
       "text": "const target62 = v62TargetClass(v62SizeClass(read), fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -425,7 +511,7 @@
       "kind": "draw",
       "text": "const target62 = v62TargetClass(v62SizeClass(read), fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -433,7 +519,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(0, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -441,7 +527,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(0, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -449,7 +535,7 @@
       "kind": "draw",
       "text": ": v66RaiseTargetClass(street66, fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -457,7 +543,7 @@
       "kind": "draw",
       "text": ": v66RaiseTargetClass(street66, fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -465,7 +551,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(1, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -473,7 +559,7 @@
       "kind": "draw",
       "text": "? styleValueRaiseTargetClass(1, fastRandom(), fastRandom())",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -481,7 +567,7 @@
       "kind": "draw",
       "text": ": v67RiverRaiseTargetClass(fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -489,7 +575,7 @@
       "kind": "draw",
       "text": ": v67RiverRaiseTargetClass(fastRandom(), fastRandom());",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -497,7 +583,7 @@
       "kind": "draw",
       "text": "const k = j + Math.floor(fastRandom() * (n - j));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | already input-seeded (own FNV seed of its inputs, stream restored)"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -505,7 +591,7 @@
       "kind": "draw",
       "text": "const j = i + Math.floor(fastRandom() * (n - i));",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseEval.ts",
@@ -513,7 +599,7 @@
       "kind": "draw",
       "text": "if (anyStrong || fastRandom() >= 0.72) break;",
       "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs"
+      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/HorseHeadsUpPostflopBalance.ts",
@@ -991,9 +1077,9 @@
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
       "kind": "handoff",
-      "text": "rand: fastRandom,",
+      "text": "]) ?? fastRandom,",
       "cls": "B",
-      "why": "fastRandom handed to gtoFacingDefense -> equityVsWeightedRange sampling: estimate only"
+      "why": "fastRandom handed to gtoFacingDefense -> equityVsWeightedRange sampling: estimate only | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF): HorseLogic hands estimateStreamFor(GTO32) instead"
     },
     {
       "file": "engine/HorseLogic.ts",
@@ -2961,7 +3047,7 @@
       "kind": "draw",
       "text": "const j = Math.floor(random() * (i + 1));",
       "cls": "B",
-      "why": "joint range sampling for an equity estimate"
+      "why": "joint range sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/multiway/JointRangeSampler.ts",
@@ -2969,7 +3055,7 @@
       "kind": "draw",
       "text": "() => trial.splice(Math.floor(random() * trial.length), 1)[0]",
       "cls": "B",
-      "why": "joint range sampling for an equity estimate"
+      "why": "joint range sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/multiway/JointRangeSampler.ts",
@@ -2977,7 +3063,7 @@
       "kind": "draw",
       "text": "random() <= weight ||",
       "cls": "B",
-      "why": "joint range sampling for an equity estimate"
+      "why": "joint range sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/multiway/JointRangeSampler.ts",
@@ -2985,7 +3071,7 @@
       "kind": "draw",
       "text": "while (board.length < 3) board.push(deck.splice(Math.floor(random() * deck.length), 1)[0]);",
       "cls": "B",
-      "why": "joint range sampling for an equity estimate"
+      "why": "joint range sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/multiway/JointRangeSampler.ts",
@@ -2993,7 +3079,7 @@
       "kind": "draw",
       "text": "board.push(deck.splice(Math.floor(random() * deck.length), 1)[0]);",
       "cls": "B",
-      "why": "joint range sampling for an equity estimate"
+      "why": "joint range sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/omaha/OmahaRangeEquity.ts",
@@ -3081,7 +3167,7 @@
       "kind": "draw",
       "text": "cards.push(trial.splice(Math.floor(random() * trial.length), 1)[0]);",
       "cls": "B",
-      "why": "range / board sampling for an equity estimate"
+      "why": "range / board sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/omaha/OmahaVariantSampler.ts",
@@ -3089,7 +3175,7 @@
       "kind": "draw",
       "text": "if (random() <= weight) {",
       "cls": "B",
-      "why": "range / board sampling for an equity estimate"
+      "why": "range / board sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/omaha/OmahaVariantSampler.ts",
@@ -3097,7 +3183,7 @@
       "kind": "draw",
       "text": "board.push(remaining.splice(Math.floor(random() * remaining.length), 1)[0]);",
       "cls": "B",
-      "why": "range / board sampling for an equity estimate"
+      "why": "range / board sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/omahaMathCore/OmahaMathCoreAcceptance.ts",
@@ -3265,7 +3351,7 @@
       "kind": "draw",
       "text": "let position = Math.floor(random() * (deck.length - k));",
       "cls": "B",
-      "why": "remaining-variant sampling for an equity estimate"
+      "why": "remaining-variant sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/remainingVariants/RemainingVariantSampler.ts",
@@ -3273,7 +3359,7 @@
       "kind": "draw",
       "text": "if (attempt === 2 || random() <= weight) {",
       "cls": "B",
-      "why": "remaining-variant sampling for an equity estimate"
+      "why": "remaining-variant sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/remainingVariants/RemainingVariantSampler.ts",
@@ -3281,7 +3367,7 @@
       "kind": "draw",
       "text": "board.push(remaining.splice(Math.floor(random() * remaining.length), 1)[0]);",
       "cls": "B",
-      "why": "remaining-variant sampling for an equity estimate"
+      "why": "remaining-variant sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/remainingVariants/RemainingVariantSampler.ts",
@@ -3289,7 +3375,7 @@
       "kind": "draw",
       "text": "board.push(remaining.splice(Math.floor(random() * remaining.length), 1)[0]);",
       "cls": "B",
-      "why": "remaining-variant sampling for an equity estimate"
+      "why": "remaining-variant sampling for an equity estimate | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
     },
     {
       "file": "engine/sitOutBeat.ts",

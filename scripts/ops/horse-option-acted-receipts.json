@@ -1600,6 +1600,13 @@
       "prefixes": ["omaha_raised_own_bet_record_"],
       "unlessOn": []
     },
+    "horseEstimatesAreSeededPerNode": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["horse_estimates_seeded_decided"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaBarrelPlanRollIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
