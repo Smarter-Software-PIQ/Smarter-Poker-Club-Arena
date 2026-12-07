@@ -941,7 +941,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'holdemTournamentAggressionIsPriced',
-    '2026-11-22 Horse Switch lane (Wave 10.1, dark in OPTION_SWITCH_REFUSED, zero SQL migrations): default OFF (read === true) deterministic EV + ICM priced postflop single-board 2-card NLH tournament replacement for v57TournamentAggression (planBarrel 0.50 coin-flip, v58_low_spr_stack_off blanket jam, initiativeTurn57 / V7 barrel continuation coin-flips, and v58_one_card_low_flush_fold unconditional fold) backed by holdemEmpiricalPriors.ts; preflop tournamentAggression, v58MadeHandCellSkip, cash, Lightning, Omaha, Short Deck, Fixed Limit, Pot Limit, multi-board, bomb pots, and All-In-or-Fold stay untouched',
+    '2026-11-22 Horse Switch lane (Wave 10.1, registered default OFF in 20261206204502_horse_option_register_nlh_tourn_burls_parity at shadow cap after passing league +1.053 +/- 0.374 bb/100): default OFF (read === true) deterministic EV + ICM priced postflop single-board 2-card NLH tournament replacement for v57TournamentAggression (planBarrel 0.50 coin-flip, v58_low_spr_stack_off blanket jam, initiativeTurn57 / V7 barrel continuation coin-flips, and v58_one_card_low_flush_fold unconditional fold) backed by holdemEmpiricalPriors.ts; preflop tournamentAggression, v58MadeHandCellSkip, cash, Lightning, Omaha, Short Deck, Fixed Limit, Pot Limit, multi-board, bomb pots, and All-In-or-Fold stay untouched',
     'Horse Switch'
   ),
   flag(
@@ -3584,6 +3584,21 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentTurnBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people: missed turn bluffs the second tournament leak after the flop). Default off (read === true). The same as holdemTournamentRiverBluffIsPriced on the turn: heads-up in the pot, not facing a wager, the check becomes a blocker or range-advantage bluff only when it prices above the check (equity realization out of position as the cash opening side's), losses weighted by the pay-jump bubble factor; stands down where a live pay jump cannot be priced. Draws no random number. Off: byte-identical.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentPostflopParityIsPriced',
+    '2026-12-06 NLH tournament Burls & Wave-2 postflop parity (default OFF, read === true; HorseHoldemTournamentPostflopParity.ts). Single-board 2-card NLH tournaments (MTT, PKO, mystery, SNG, Spin, heads-up; not All-In-Or-Fold): (1) two-sided turn/river facing-bet & raise EV pricing with ICM bubble factor & PKO bounty chip overlay (folds marginal bluff-catchers vs honest low-bluff bettors & value-heavy raisers AND calls evidenced bluffers); (2) deterministic timestamp-aware recency decay + lifetime HUD fallback (zero 72h amnesia); (3) PKO/bounty style unblock replacing blanket !styleBountyContext stand-downs with knockout-credit / cover-discount adjustments; (4) Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression parity in tournament first-bet & bluff pricing. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentShortStackAndBountyIsPriced',
+    '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentIcmCacheIsTableShared',
+    '2026-12-06 MTT ICM Cache Steps 2 & 3 (default OFF, read === true; IcmModel.ts + HorseTournamentUtility.ts + HorseLogic.ts): Step 2 pins per-hand remote field stacks across streets of the same hand so mid-hand remote table settlements do not trash cache entries between streets; Step 3 shares a single Plackett-Luce clock population across all seats at a table (omitting heroIdx from seed and cache key, O(1) hero binding) and raises HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX from 60 to 200. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
   ),
   flag(
@@ -10615,6 +10630,78 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_first_bet_satellite_seen',
     'HorseLogic.holdemTournamentFirstBetPriced (holdemTournamentFirstBetIsPricedOnPeople)',
     'a satellite: the tournament first-bet option is out of scope there (no person has played one; it cannot be graded); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_postflop_parity_honest_fold_seen',
+    'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
+    'two-sided NLH tournament turn/river facing-bet or raise EV turned a marginal bluff-catcher call into a fold against an honest low-bluff bettor or value-heavy raiser (ICM & PKO adjusted); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_postflop_parity_bluffer_call_seen',
+    'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
+    'two-sided NLH tournament turn/river facing-bet or raise EV turned a fold into a call against an evidenced bluffer (ICM & PKO adjusted); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_postflop_parity_small_bet_upsized_seen',
+    'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
+    'Wave-2 small-bet range protection upsized an exposed weak <0.40-pot NLH tournament flop/turn bet to half-pot on strictly higher EV; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_postflop_parity_small_bet_trapped_seen',
+    'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
+    'Wave-2 small-bet range protection sized a strong non-vulnerable NLH tournament flop/turn hand to 0.33-pot to protect small bets and induce raises on strictly higher EV; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_postflop_parity_first_bet_seen',
+    'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
+    'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_pko_style_unblock_seen',
+    'HorseLogic.decidePostflop (holdemTournamentPostflopParityIsPriced)',
+    'PKO/bounty style unblock let a postflop style consumer (styleBigBetHonesty, styleTightPlayerExploit, or styleFoldBluff) act with bounty adjustment instead of standing down in a bounty tournament; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_short_stack_all_seat_defence_seen',
+    'HorseLogic / HorsePreflop (holdemTournamentShortStackAndBountyIsPriced)',
+    'all-seat <=25bb EV(fold, call, jam) preflop raise defence priced a blind or non-blind tournament decision, retiring the static jamCallThresh blanket bar; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_light_three_bet_vs_tight_seen',
+    'HorseLogic / HorsePreflop (holdemTournamentShortStackAndBountyIsPriced)',
+    'deterministic EV-priced light 3-bet or squeeze fired against an evidenced high-fold-to-3-bet tight opener in an NLH tournament; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_short_stack_bounty_all_in_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentShortStackAndBountyIsPriced)',
+    'all-in call pricing evaluated an NLH tournament spot with exact PKO bounty chip overlay, PKO-weighted bubble factor, and continuous tight-jammer width shrinkage; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_short_stack_bounty_tight_jammer_seen',
+    'HorseLogic.decidePreflopV7Glue (holdemTournamentShortStackAndBountyIsPriced)',
+    'Nash call-vs-jam tightened continuously against an evidenced tight jammer using recency + lifetime open-width reads; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_short_stack_bounty_reversal_refused_seen',
+    'HorseLogic.decideInternal (holdemTournamentShortStackAndBountyIsPriced)',
+    'Phase 7 or Phase 8 reversal of an all-seat <=25bb priced raise defence answer was refused; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tourney_icm_cache_table_shared_seen',
+    'HorseLogic.decideInternal (holdemTournamentIcmCacheIsTableShared)',
+    'MTT ICM cache Step 2 (per-hand remote field snapshot) and Step 3 (table-shared Plackett-Luce clock population) served this tournament decision; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(

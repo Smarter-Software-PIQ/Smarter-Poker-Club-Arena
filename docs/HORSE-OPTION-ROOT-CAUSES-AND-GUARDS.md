@@ -765,6 +765,40 @@ Lead-15 worker MTTCOST15, 2026-12-05 (lane record `plo-lead7-01TLQer8/l15-mttcos
 - Guard: `server/src/engine/IcmEstimatorCacheServesEverySeat.law.test.ts` (key exactly the construction inputs; 64 seats stay warm and the cap is at least 2 entries per seat; 10,000 seats stay inside the ceilings; the fast construction equals the previous one on random and adversarial fields; a live tournament decision counts its builds and hits; mutation-checked), with `server/src/engine/IcmEstimatorReuse.law.test.ts` and `server/src/engine/IcmTournamentUtilityMemoization.law.test.ts`.
 - Gap (open): a seat still builds once per context refresh, about once per decision in a big MTT. Removing that needs either a field captured once per hand (it changes the input of later decisions in a hand) or one population per table (it changes every Monte Carlo value). Each is a graded option, not a cache.
 
+## NLH Tournament Parity, Short-Stack/PKO, Table-Shared ICM Cache And Aggression Registration (2026-12-06)
+
+### holdemTournamentPostflopParityIsPriced
+
+- Symptom: NLH tournament postflop decisions suffered three structural gaps against people: (1) cash facing-bet readers exited on `isTournamentMode(gs)` and only moved fold to call, leaving marginal bluff-catchers calling honest low-bluff turn/river bettors and 100%-value raisers while missing evidenced bluffers; (2) blanket `!styleBountyContext(trustedTournament)` stand-downs disabled `styleTightPlayerExploit` and `styleBigBetHonesty` on 59% of all person-present tournament hands; (3) Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression (`actsAfterPostflop`) existed only in Omaha cash, and tournament reads suffered 72h amnesia without lifetime HUD fallback.
+- Why and how: cash facing-bet readers explicitly excluded tournaments (classes K6, K7); style consumers stood down wholesale in bounty contexts rather than adjusting thresholds by knockout credit or cover discount; tournament first-bet and bluff pricers read only decayed pooled fold counts without small/big elasticity or OOP IP-aggressor realization drop.
+- Fix (`server/src/engine/HorseHoldemTournamentPostflopParity.ts`, wired into `HorseLogic.ts`, default OFF): two-sided turn/river facing-bet & raise EV with ICM bubble factor and covered PKO bounty overlay; deterministic timestamp-aware recency decay + lifetime HUD blending; bounty-adjusted PKO style unblock; and Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative OOP adjustments.
+- Guard: `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts` and `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`.
+- Gaps: ships dark at shadow cap pending live shadow & held-out replay grading.
+
+### holdemTournamentShortStackAndBountyIsPriced
+
+- Symptom: in NLH tournaments at <=25bb facing a non-all-in raise, `HorsePreflop.ts` used a static `jamCallThresh` (`0.72` / `0.85`) blanket bar with no call branch, causing non-blind jam-best and flat-best errors; all-in calls omitted exact PKO bounty chip overlay and continuous tight-jammer range shrinkage; `payJumpBubbleFactor` and `postflopWagerPayoutPrice` returned `null` / `'unknown'` in PKO events; and a hard `!tightOpener` block stopped light 3-bets even against openers folding 96.5% to 3-bets.
+- Why and how: legacy push/fold heuristics pre-dated the precomputed 169x169 equity table and `IcmModel.bountyChipEquivalence` (classes K6, K7), and tight-opener respect blocked all bluff 3-bets unconditionally instead of conditioning on `raiserFoldTo3Bet`.
+- Fix (`server/src/engine/HorseHoldemTournamentShortStackBounty.ts`, wired into `HorsePreflop.ts`, `HorseHoldemTournamentAllInCall.ts`, and `HorseLogic.ts`, default OFF): deterministic all-seat <=25bb EV(fold, call, jam) retiring `jamCallThresh`; exact PKO bounty chip overlay, PKO-weighted bubble factors, and continuous tight-jammer range shrinkage; and deterministic EV-priced light 3-bets/squeezes conditioned on recency + lifetime `raiserFoldTo3Bet` (never firing when unread).
+- Guard: `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts` and `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`.
+- Gaps: ships dark at shadow cap pending live shadow & held-out replay grading.
+
+### holdemTournamentIcmCacheIsTableShared
+
+- Symptom: in 64-table MTTs, `IcmModel.createIcmEquityEstimator` still rebuilt once per seat and once per 20-second remote-table refresh (MTTCOST15 open gap above), forcing `HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX` to stay capped at 60 players.
+- Why and how: each hero seat seeded its own Plackett-Luce clock population (`heroIdx` in seed and cache key), and mid-hand remote-table settlements changed `t.stacks` between preflop, flop, turn, and river of the same hand.
+- Fix (`server/src/engine/IcmModel.ts`, `HorseTournamentUtility.ts`, `HorseLogic.ts`, default OFF): Step 2 pins per-hand remote field snapshots across streets of the same hand by provenance/plan key; Step 3 builds one table-shared Plackett-Luce clock population (omitting `heroIdx` from seed/key) bound per hero in O(1) under the same 64 MB ceiling, raising `HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX` from 60 to 200 when ON.
+- Guard: `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts` and `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`.
+- Gaps: ships dark at shadow cap; Monte Carlo seed parity differs slightly from per-hero seeds (unbiased equivalence verified in law tests).
+
+### holdemTournamentAggressionIsPriced
+
+- Symptom: `v57TournamentAggression` used random postflop coin flips and blanket rules (0.50 barrel-plan roll, low-SPR blanket jam, turn/river barrel continuation rolls, and unconditional one-card low-flush fold). After passing league evaluation at +1.053 +/- 0.374 bb/100, it remained blocked in `OPTION_SWITCH_REFUSED` with no switch-list migration or per-hand receipt.
+- Why and how: built dark during Wave 10.1 without a switch-list migration or `HorseHandOptionReceipts` entry (class K6).
+- Fix (`server/src/engine/HorseHoldemTournamentAggressionPriced.ts`, `HorseOptionSwitch.ts`, `HorseHandOptionReceipts.ts`, `HorseLogic.ts`, migration `20261206204502_horse_option_register_nlh_tourn_burls_parity.sql`, default OFF): removed from `OPTION_SWITCH_REFUSED`, registered default OFF at shadow cap with per-hand receipts (`holdem_tourney_aggro_priced_decided`) and cost proof.
+- Guard: `server/src/engine/AHoldemTournamentAggressionIsPriced.law.test.ts`, `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`, and `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`.
+- Gaps: ships dark at shadow cap pending live shadow trial.
+
 ## Gaps Closed In This Change
 
 1. `anOmahaPeoplePriorCountsHiddenBets.law.test.ts`: the option at the engine decision on real turn nodes (fold to call only; re-raised pots unchanged).

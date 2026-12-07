@@ -177,6 +177,11 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemTournamentTurnBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
   // 2026-12-05 lead-15 FIND15: one size computed instead of a draw (no extra estimate)
   holdemPremiumFourBetIsOneSize: 'engine/aPremiumFourBetIsOneSize.law.test.ts',
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
+  holdemTournamentPostflopParityIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  holdemTournamentShortStackAndBountyIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  holdemTournamentIcmCacheIsTableShared: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & raise defence + cash adaptation parity

@@ -654,6 +654,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-06 registration (passed Look 1 +3.13 +/- 0.81 bb n=20, removes live V2-slowplay coin flip):
   // deterministic EV(check) vs EV(bet) monster slowplay pricing on NLH flop and turn (ships dark)
   'horseSlowplayIsPriced',
+  // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM cache Steps 2&3 + aggression registration (all ship dark)
+  'holdemTournamentPostflopParityIsPriced',
+  'holdemTournamentShortStackAndBountyIsPriced',
+  'holdemTournamentIcmCacheIsTableShared',
+  'holdemTournamentAggressionIsPriced',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1308,6 +1313,26 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em cash, Lightning and tournaments (non-Omaha, non-Fixed-Limit), flop and turn monster spots, 1-2 opponents, not facing a wager",
     'replaces the V2-slowplay random coin flip with deterministic EV(check) vs EV(bet) pricing on measured NLH fold/stab priors and bubble factor',
   ],
+  holdemTournamentPostflopParityIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), single-board postflop",
+    'two-sided turn/river facing-bet & raise EV with ICM/PKO, recency+lifetime reads, PKO style unblock, and Wave-2 elasticity/small-bet/OOP parity',
+  ],
+  holdemTournamentShortStackAndBountyIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
+    'retires jamCallThresh across all seats with EV(fold,call,jam), adds PKO bounty EV & tight-jammer shrinkage, and EV-priced light 3-bets vs tight openers',
+  ],
+  holdemTournamentIcmCacheIsTableShared: [
+    HOLDEM,
+    "Hold'em tournaments with live pay jumps (MTT, SNG, Spin)",
+    'per-hand remote field snapshot (Step 2) and table-shared Plackett-Luce ICM cache (Step 3), raising the tournament bluff ICM field cap from 60 to 200',
+  ],
+  holdemTournamentAggressionIsPriced: [
+    HOLDEM,
+    "Hold'em tournaments (MTT, SNG, Spin, HU; not AoF), single-board postflop",
+    'deterministic EV + ICM priced replacement for v57TournamentAggression barrel planning, low-SPR stack-off, barrel continuation & 1-card flush calls',
+  ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,
     'NLH cash tables, out of position facing one open (no caller)',
@@ -1614,11 +1639,6 @@ export const OPTION_SWITCH_REFUSED: Readonly<Record<string, string>> = Object.fr
   // grading PASS + VERIFIER-10 confirmation; until one lists it the switch may not carry it
   // (league and tests pass it directly). Remove this line in the change that adds the list migration.
   holdemRiverBluffMultiwayIsPriced:
-    'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
-  // 2026-11-22 Horse Switch lane (Wave 10.1): built dark. Registering it needs a switch-list
-  // migration after grading PASS + VERIFIER-10 confirmation; until one lists it the switch may
-  // not carry it (league and tests pass it directly). Remove this line in the migration PR.
-  holdemTournamentAggressionIsPriced:
     'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
   horseRunItTwiceIsPriced:
     'dark zero-migration priced replacement for Run-It-Twice fixed thresholds (HORSE DECISIONS lane, UNOWNED-RULES 2026-11-20; ledger-registered 2026-11-22): default OFF, held out of SQL switch until switch-list registration and authority rename',

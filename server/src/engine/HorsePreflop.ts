@@ -253,7 +253,10 @@ export type PreflopLayerReceipt =
   | 'holdem_persona_scale_held_by_style_seen'
   // 2026-11-18, count only (never read by a decision):
   | 'v70_facing_open_zone_changed_seen'
-  | 'facing_closed_all_in_call_seen';
+  | 'facing_closed_all_in_call_seen'
+  // 2026-12-06 holdemTournamentShortStackAndBountyIsPriced (default OFF):
+  | 'holdem_tourney_short_stack_all_seat_defence_seen'
+  | 'holdem_tourney_light_three_bet_vs_tight_seen';
 
 /**
  * PERSONA RE-RAISE MIX, OFFLINE MEASUREMENT TAP. One event per persona
@@ -460,6 +463,17 @@ export interface PreflopCtx {
    * Undefined = unchanged.
    */
   huTightBigBlindSteal?: { pFoldLower: number; breakEven: number };
+  /**
+   * NLH TOURNAMENT SHORT-STACK ALL-SEAT RAISE DEFENCE + LIGHT 3-BET VS TIGHT OPENERS
+   * (option holdemTournamentShortStackAndBountyIsPriced, default OFF, read === true; 2026-12-06):
+   * - tourneyShortStackPricedDefence: deterministic EV(fold, call, jam) across ALL seats (blind + non-blind)
+   *   at <=25 bb facing a non-all-in raise, retiring the static jamCallThresh blanket bar and adding the call branch.
+   * - tourneyPricedLightThreeBet: deterministic EV-priced light 3-bet/re-steal against an evidenced high-fold
+   *   tight opener conditioned on raiserFoldTo3Bet, replacing the hard !tightOpener block.
+   * Undefined when OFF (100% byte-identical).
+   */
+  tourneyShortStackPricedDefence?: { action: 'fold' | 'call' | 'jam' } | null;
+  tourneyPricedLightThreeBet?: { raiseTo: number; isSqueeze: boolean } | null;
   /**
    * FIXED-LIMIT PRICED PREFLOP (Fixed-Limit lane W5, 2026-11-15, option
    * fixedLimitPricedPreflop, default off; HorseFixedLimitPreflop): present
@@ -2535,6 +2549,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // thresholds move.
       return { a: 'fold' };
     }
+    // holdemTournamentShortStackAndBountyIsPriced (default OFF): retire the static
+    // jamCallThresh blanket bar across ALL seats (blind + non-blind) with exact
+    // deterministic EV(fold, call, jam) + PKO bounty overlay + ICM bubble factor.
+    if (isTourney && !ctx.isOmaha && ctx.tourneyShortStackPricedDefence) {
+      ctx.noteLayer?.('holdem_tourney_short_stack_all_seat_defence_seen');
+      return { a: ctx.tourneyShortStackPricedDefence.action };
+    }
     // Facing action short-stacked: jam on real strength; the threshold eases
     // as the price improves (calling a shove getting 2:1 is not calling a
     // shove getting even money).
@@ -3998,6 +4019,23 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (cashSize) return cashSize;
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + rand() * 0.4;
       return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
+    }
+
+    // holdemTournamentShortStackAndBountyIsPriced (default OFF): replaces the hard !tightOpener
+    // / !noBluff3 block in NLH tournaments with deterministic EV-priced light 3-bets & squeezes
+    // conditioned on raiserFoldTo3Bet (zero random draws; unread tight openers never fire).
+    if (
+      isTourney &&
+      !ctx.isOmaha &&
+      !ctx.isPotLimit &&
+      !heroLimpedEarlier &&
+      ctx.maniacNoBluff !== true &&
+      ctx.tourneyPricedLightThreeBet &&
+      bluffRaiseHasFoldEquity(toCall, stack, ctx)
+    ) {
+      noteAuthority(ctx.tourneyPricedLightThreeBet.isSqueeze ? 'squeeze_bluff' : 'three_bet_bluff');
+      ctx.noteLayer?.('holdem_tourney_light_three_bet_vs_tight_seen');
+      return { a: 'raiseTo', to: ctx.tourneyPricedLightThreeBet.raiseTo };
     }
 
     // ═══ V24 OMAHA PRICE DEFENSE (Dan 2026-08-28) ═══════════════════════

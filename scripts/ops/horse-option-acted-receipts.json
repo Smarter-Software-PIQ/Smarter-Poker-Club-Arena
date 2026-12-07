@@ -717,6 +717,24 @@
       "unlessOn": [],
       "reason": "release default on: in shadow the acted decision runs it, so its receipts fire by design"
     },
+    "holdemTournamentAggressionIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_aggro_priced_barrel_bet_seen",
+        "holdem_tourney_aggro_priced_barrel_check_seen",
+        "holdem_tourney_aggro_priced_low_spr_bet_seen",
+        "holdem_tourney_aggro_priced_low_spr_check_seen",
+        "holdem_tourney_aggro_priced_low_spr_jam_seen",
+        "holdem_tourney_aggro_priced_one_card_flush_call_seen",
+        "holdem_tourney_aggro_priced_one_card_flush_fold_seen",
+        "holdem_tourney_aggro_priced_plan_no_seen",
+        "holdem_tourney_aggro_priced_plan_yes_seen",
+        "holdem_tourney_aggro_priced_turn_cell_skip_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "v61RiverOnePairShade": {
       "releaseDefault": "on",
       "source": "not_applicable",
@@ -3091,6 +3109,40 @@
       ],
       "prefixes": [],
       "unlessOn": ["holdemTournamentRiverBluffIsPriced"]
+    },
+    "holdemTournamentPostflopParityIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_pko_style_unblock_seen",
+        "holdem_tourney_postflop_parity_bluffer_call_seen",
+        "holdem_tourney_postflop_parity_first_bet_seen",
+        "holdem_tourney_postflop_parity_honest_fold_seen",
+        "holdem_tourney_postflop_parity_small_bet_trapped_seen",
+        "holdem_tourney_postflop_parity_small_bet_upsized_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentShortStackAndBountyIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_light_three_bet_vs_tight_seen",
+        "holdem_tourney_short_stack_all_seat_defence_seen",
+        "holdem_tourney_short_stack_bounty_all_in_seen",
+        "holdem_tourney_short_stack_bounty_reversal_refused_seen",
+        "holdem_tourney_short_stack_bounty_tight_jammer_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentIcmCacheIsTableShared": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["holdem_tourney_icm_cache_table_shared_seen"],
+      "prefixes": [],
+      "unlessOn": []
     },
     "fixedLimitReadIgnoresProbes": {
       "releaseDefault": "off",
