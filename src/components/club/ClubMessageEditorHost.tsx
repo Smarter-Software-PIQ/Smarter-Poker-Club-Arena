@@ -115,7 +115,10 @@ export function ClubMessageEditorHost() {
         // next entry does not greet them with the message they just wrote.
         // Best effort: a missed receipt costs one extra greeting, no more.
         try {
-          await supabase.rpc('fn_claim_club_entry_news', { p_club_id: clubId });
+          const { error: claimError } = await supabase.rpc('fn_claim_club_entry_news', {
+            p_club_id: clubId,
+          });
+          if (claimError) throw claimError;
         } catch (e) {
           reportError(e, 'ClubMessageEditorHost.claim');
         }
