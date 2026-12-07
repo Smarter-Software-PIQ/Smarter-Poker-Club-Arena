@@ -119,7 +119,7 @@ COMMENT ON TABLE public.cash_floor_presence_policy IS
   'One row. enabled = the horse-only cash floor follows live human presence (fn_cash_floor_live_cap): the hourly schedule is the ceiling and the floor runs quiet_tables tables (never below 2, the engine alarms'' floor) while nobody is on the cash floor. FALSE or no row = exactly the fixed schedule of fn_cash_hourly_table_range. Installed off. Data-only switch: UPDATE ... SET enabled = true.';
 INSERT INTO public.cash_floor_presence_policy (id, enabled, quiet_tables) VALUES (true, false, 2);
 ALTER TABLE public.cash_floor_presence_policy ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.cash_floor_presence_policy FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.cash_floor_presence_policy FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.cash_floor_presence_policy TO service_role;
 
 CREATE FUNCTION public.fn_cash_floor_live_cap(

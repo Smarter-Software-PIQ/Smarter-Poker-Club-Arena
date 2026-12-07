@@ -116,7 +116,10 @@ describe('the cash floor follows live humans', () => {
       'ALTER TABLE public.cash_floor_presence_policy ENABLE ROW LEVEL SECURITY;'
     );
     expect(MIGRATION).toContain(
-      'REVOKE ALL ON TABLE public.cash_floor_presence_policy FROM PUBLIC, anon, authenticated;'
+      'REVOKE ALL ON TABLE public.cash_floor_presence_policy FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(MIGRATION).toContain(
+      'GRANT SELECT ON TABLE public.cash_floor_presence_policy TO service_role;'
     );
   });
 
