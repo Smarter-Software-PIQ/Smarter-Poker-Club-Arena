@@ -6490,6 +6490,7 @@ export abstract class ServerTableEngineBase {
     // Dormant 0-seat table with no swap holds or announced moves to reconcile:
     // skip the pending_seat_moves DB read entirely.
     if (
+      Array.isArray(this.seatedPlayers) &&
       this.seatedPlayers.length === 0 &&
       (this.heldForSwap?.size ?? 0) === 0 &&
       (this.announcedSeatMoves?.size ?? 0) === 0 &&
@@ -13423,7 +13424,7 @@ export abstract class ServerTableEngineBase {
       );
       return current;
     }
-    if (rosterChanged || this.seatedPlayers.length > 0) {
+    if (rosterChanged || (this.seatedPlayers?.length ?? 0) > 0) {
       this.waitForPlayersPollMs = base;
       return base;
     }

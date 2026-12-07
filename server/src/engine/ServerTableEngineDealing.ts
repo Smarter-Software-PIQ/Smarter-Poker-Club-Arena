@@ -2708,7 +2708,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          AHaltedTableFinishesItsHandAndDealsNoOther.law.test.ts. */
       const leaveSweepCanRace =
         !this.isTournamentTable() &&
-        this.seatedPlayers.length > 0 &&
+        (this.seatedPlayers?.length ?? 0) > 0 &&
         this.preparedLeavePending === null &&
         (this.dealingHaltLock
           ? this.shouldSweepQueuedLeaves()
@@ -2858,7 +2858,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (prepared) return prepared;
     // Dormant 0-seat table: loadSeatedPlayers just returned zero rows with
     // left_at IS NULL, so no leave_pending seat can exist on this table.
-    if (this.seatedPlayers.length === 0) return [];
+    if (Array.isArray(this.seatedPlayers) && this.seatedPlayers.length === 0) return [];
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
