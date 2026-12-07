@@ -53,6 +53,28 @@ import {
   opponentHudSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { harnessStreamSeed } from './harnessStreamSeed.js';
+import {
+  holdemBluffRollGainLowerBound,
+  holdemBluffRollOnPeopleInScope,
+  holdemBluffRollOnPeopleVerdict,
+} from './HorseHoldemBluffRollOnPeople.js';
+import {
+  holdemFlopDrawFloor,
+  holdemFlopFirstBetFold,
+  holdemFlopFirstBetGain,
+  holdemFlopFirstBetInScope,
+  holdemFlopFirstBetRaise,
+  holdemFlopFirstBetVerdict,
+  holdemFlopOuts,
+} from './HorseHoldemFlopFirstBet.js';
+import {
+  holdemBluffRollDecide,
+  loadHoldemBluffRollNodes,
+} from './HorseHoldemBluffRollIsPricedOnPeople.test-support.js';
+import {
+  holdemFlopFirstBetDecide,
+  loadHoldemFlopFirstBetNodes,
+} from './HorseHoldemFlopFirstBetIsPriced.test-support.js';
 
 const SUITS: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
 const cards = (text: string): Card[] => {
@@ -931,5 +953,372 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
     expect(dLoud.action).toBe(dSilent.action);
     expect(dLoud.amount).toBe(dSilent.amount);
     expect(rngLoud).toBe(rngSilent);
+  });
+
+  it('L9: holdemFlopFirstBetIsPriced + holdemBluffRollIsPricedOnPeople co-activation priority, final-check preservation, and 23-option neutrality', () => {
+    const bluffNodes = loadHoldemBluffRollNodes();
+    const flopNodes = loadHoldemFlopFirstBetNodes();
+    const BOTH = {
+      holdemFlopFirstBetIsPriced: true,
+      holdemBluffRollIsPricedOnPeople: true,
+    };
+    const ALL_23_OPTIONS = {
+      ...ALL_21_OPTIONS,
+      ...BOTH,
+      holdemRiverBluffIsPricedOnPeople: true,
+      holdemTurnBluffIsPricedOnPeople: true,
+    };
+    const FLOP_RX = /^holdem_flop_first_bet_/;
+    const BLUFF_RX = /^holdem_bluff_roll_people_/;
+
+    // 1. On the flop, holdemFlopFirstBetIsPriced strictly owns flop c-bet and pure-bluff sites:
+    //    bluffRollOnPeople must never double-fire on any flop node when both options are ON.
+    let flopCoActiveHits = 0;
+    for (const n of bluffNodes.filter((x) => x.street === 'flop' && x.tag.startsWith('site_'))) {
+      const onlyBluff = holdemBluffRollDecide(
+        n,
+        { holdemBluffRollIsPricedOnPeople: true },
+        1,
+        false
+      );
+      const both = holdemBluffRollDecide(n, BOTH, 1, false);
+      if ([...onlyBluff.fired].some((f) => BLUFF_RX.test(f))) {
+        expect(
+          [...both.fired].some((f) => FLOP_RX.test(f)),
+          `${n.k}: flop price owns flop`
+        ).toBe(true);
+        expect(
+          [...both.fired].some((f) => BLUFF_RX.test(f)),
+          `${n.k}: bluff-roll price never double-fires on flop when flop price is ON`
+        ).toBe(false);
+        flopCoActiveHits++;
+      }
+    }
+    expect(flopCoActiveHits).toBeGreaterThanOrEqual(2);
+
+    // 2. On turn/river, holdemFlopFirstBetIsPriced stands aside completely and holdemBluffRollIsPricedOnPeople owns purebluff.
+    let turnBluffHits = 0;
+    for (const n of bluffNodes.filter((x) => x.street === 'turn' && x.tag === 'site_purebluff')) {
+      const both = holdemBluffRollDecide(n, BOTH, 1, false);
+      expect(
+        [...both.fired].some((f) => FLOP_RX.test(f)),
+        `${n.k}: no flop receipt on turn`
+      ).toBe(false);
+      if ([...both.fired].some((f) => BLUFF_RX.test(f))) turnBluffHits++;
+    }
+    expect(turnBluffHits).toBeGreaterThanOrEqual(1);
+
+    // 3. Co-activation with holdemCashAdaptationParityIsPriced + holdemOpeningValueBetIsPriced + ALL_23_OPTIONS:
+    //    a FINAL flop check from holdemFlopFirstBetIsPriced is never overridden into a bet by holdemOpeningPriced.
+    let finalChecksPreserved = 0;
+    for (const n of flopNodes.filter((x) => x.street === 'flop' && x.tag.startsWith('site_'))) {
+      const res = holdemFlopFirstBetDecide(
+        n,
+        {
+          ...ALL_23_OPTIONS,
+          holdemOpeningValueBetIsPriced: true,
+        },
+        1,
+        false
+      );
+      expect(
+        [...res.fired].some((f) => BLUFF_RX.test(f)),
+        `${n.k}: no double-fire under ALL_23`
+      ).toBe(false);
+      if (res.fired.has('holdem_flop_first_bet_priced_check')) {
+        expect(res.decision.action, `${n.k}: final flop check preserved under parity+opening`).toBe(
+          'check'
+        );
+        finalChecksPreserved++;
+      }
+      if (res.decision.action === 'bet') {
+        expect(Number.isFinite(res.decision.amount)).toBe(true);
+        expect(res.decision.amount!).toBeGreaterThan(0);
+      }
+    }
+    expect(finalChecksPreserved).toBeGreaterThan(0);
+
+    // 4. Co-activation with horseEstimatesAreSeededPerNode: flop price decision + size become seed-invariant across seeds.
+    for (const n of flopNodes.filter((x) => x.tag === 'site_cbet').slice(0, 3)) {
+      const baseline = holdemFlopFirstBetDecide(
+        n,
+        { ...BOTH, horseEstimatesAreSeededPerNode: true, horseCoreEvIsDeterministic: true },
+        11,
+        false
+      ).decision;
+      for (const s of [22, 33, 44]) {
+        const alt = holdemFlopFirstBetDecide(
+          n,
+          { ...BOTH, horseEstimatesAreSeededPerNode: true, horseCoreEvIsDeterministic: true },
+          s,
+          false
+        ).decision;
+        expect({ action: alt.action, amount: alt.amount ?? 0 }, `${n.k} seed ${s}`).toEqual({
+          action: baseline.action,
+          amount: baseline.amount ?? 0,
+        });
+      }
+    }
+
+    // 5. Telemetry neutrality under ALL_23_OPTIONS on a real flop node.
+    const sample = flopNodes.find((x) => x.tag === 'site_cbet')!;
+    HorseMind.reset();
+    seedFastRandom(harnessStreamSeed('nlh-flop-23-tele', 0));
+    const dOff = HorseLogic.decide(
+      structuredClone(sample.player),
+      structuredClone(sample.gs),
+      'grinder' as never,
+      UNIT_MODS as never,
+      { ...ALL_23_OPTIONS, mind: false, telemetry: false } as never
+    );
+    const rngOff = saveFastRandom();
+    enableBrainTelemetry();
+    HorseMind.reset();
+    seedFastRandom(harnessStreamSeed('nlh-flop-23-tele', 0));
+    const dOn = HorseLogic.decide(
+      structuredClone(sample.player),
+      structuredClone(sample.gs),
+      'grinder' as never,
+      UNIT_MODS as never,
+      { ...ALL_23_OPTIONS, mind: false, telemetry: true } as never
+    );
+    const rngOn = saveFastRandom();
+    expect(dOn.action).toBe(dOff.action);
+    expect(dOn.amount).toBe(dOff.amount);
+    expect(rngOn).toBe(rngOff);
+  });
+
+  it('L10: NLH flop-roll boundary hardening (minBet floor, 0-pot, 0-stack/short villain, NaN, sizingMultiplier, multi-board, shadow scope)', () => {
+    const emptyRecs = { recent: null, lifetime: null, riverRecent: null };
+    const preRaise = [{ seat: 1, stage: 'preflop', action: 'raise' }];
+
+    // 1. minRatio filters out sub-minBet candidate sizes in limped pots <= 3bb (e.g., pot=2, minBet=1 => minRatio=0.5).
+    const unflooredBluff = holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, 0, emptyRecs, 10);
+    const flooredBluff = holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, 0, emptyRecs, 10, 0.5);
+    expect(unflooredBluff.ratio).toBe(0.33);
+    if (flooredBluff.ratio !== null) expect(flooredBluff.ratio).toBeGreaterThanOrEqual(0.5);
+
+    const flooredFlop = holdemFlopFirstBetVerdict({
+      line: 'agg',
+      record: null,
+      equity: 0.25,
+      iterations: 300,
+      drawFloor: 0.1,
+      maxRatio: 10,
+      minRatio: 0.5,
+    });
+    if (flooredFlop.ratio !== null) expect(flooredFlop.ratio).toBeGreaterThanOrEqual(0.5);
+
+    // 2. NaN / non-finite / 0-pot / 0-stack / duplicate-card guards never produce NaN or throw.
+    expect(holdemBluffRollGainLowerBound(Number.NaN, 0.2, 0.5)).toBe(0);
+    expect(holdemBluffRollGainLowerBound(0.5, Number.NaN, 0.5)).toBe(0);
+    expect(holdemBluffRollGainLowerBound(0.5, 0.2, Number.NaN)).toBe(0);
+    expect(holdemBluffRollGainLowerBound(0.5, 0.2, 0)).toBe(0);
+    expect(
+      holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, Number.NaN, emptyRecs, 10).ratio
+    ).toBeNull();
+    expect(holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, 0.1, emptyRecs, 0).ratio).toBeNull();
+    expect(
+      holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, 0.1, emptyRecs, Number.NaN).ratio
+    ).toBeNull();
+    expect(
+      holdemBluffRollOnPeopleVerdict('flop', preRaise, 1, 0.1, emptyRecs, 10, Infinity).ratio
+    ).toBeNull();
+
+    expect(holdemFlopFirstBetFold('agg', Number.NaN, null).fold).toBe(0.01);
+    expect(holdemFlopFirstBetFold('agg', 0, null).fold).toBe(0.01);
+    expect(holdemFlopFirstBetRaise('agg', Number.NaN)).toBe(0);
+    expect(holdemFlopDrawFloor(Number.NaN)).toBe(0);
+    expect(holdemFlopFirstBetGain(Number.NaN, 0.1, 0.5, 0.1, 0.5)).toBe(0);
+    expect(holdemFlopFirstBetGain(0.4, Number.NaN, 0.5, 0.1, 0.5)).toBe(0);
+    expect(holdemFlopFirstBetGain(0.4, 0.1, Number.NaN, 0.1, 0.5)).toBe(0);
+    expect(holdemFlopFirstBetGain(0.4, 0.1, 0.5, Number.NaN, 0.5)).toBe(0);
+    expect(holdemFlopFirstBetGain(0.4, 0.1, 0.5, 0.1, 0)).toBe(0);
+    expect(holdemFlopOuts(cards('AhAh'), cards('2h7h9c'))).toBe(0);
+    expect(
+      holdemFlopFirstBetVerdict({
+        line: 'agg',
+        record: null,
+        equity: Number.NaN,
+        iterations: 300,
+        drawFloor: 0.1,
+        maxRatio: 10,
+      }).ratio
+    ).toBeNull();
+    expect(
+      holdemFlopFirstBetVerdict({
+        line: 'agg',
+        record: null,
+        equity: 0.7,
+        iterations: 300,
+        drawFloor: 0.1,
+        maxRatio: 0,
+      }).ratio
+    ).toBeNull();
+
+    // 3. Scope excludes 3-board, boardCount > 1, wagersCapped, and gs.tournament != null.
+    const viNlh = { isOmaha: false, isShortDeck: false, isFixedLimit: false, holeCount: 2 };
+    const hSeat = seat({ seat: 1, user_id: 'h', cards: cards('AsKd'), stack: 100 });
+    const baseFlopGs = {
+      stage: 'flop',
+      gameVariant: 'nlh',
+      gameMode: 'cash',
+      communityCards: cards('7c8d2s'),
+    } as unknown as HorseGameStateV2;
+    expect(holdemBluffRollOnPeopleInScope(hSeat, baseFlopGs, viNlh, 1, false)).toBe(true);
+    expect(holdemFlopFirstBetInScope(hSeat, baseFlopGs, viNlh, 1, false, false)).toBe(true);
+    for (const bad of [
+      { boardCount: 2 },
+      { communityCards2: cards('3c4d5s') },
+      { communityCards3: cards('3c4d5s') },
+      { wagersCapped: true },
+      { tournament: { id: 't1' } },
+      { bombPot: true },
+      { allInOrFold: true },
+    ]) {
+      const badGs = { ...baseFlopGs, ...bad } as unknown as HorseGameStateV2;
+      expect(holdemBluffRollOnPeopleInScope(hSeat, badGs, viNlh, 1, false)).toBe(false);
+      expect(holdemFlopFirstBetInScope(hSeat, badGs, viNlh, 1, false, false)).toBe(false);
+    }
+
+    // 4. End-to-end HorseLogic.decide boundary tests: 0-pot, 0-stack villain, legalActions=['check'], sizingMultiplier=0.
+    const sample = loadHoldemFlopFirstBetNodes().find((x) => x.tag === 'site_cbet')!;
+    const runEdge = (
+      mutate: (p: SeatPlayer, g: HorseGameStateV2) => void,
+      mods = UNIT_MODS,
+      opts: Record<string, unknown> = {
+        holdemFlopFirstBetIsPriced: true,
+        holdemBluffRollIsPricedOnPeople: true,
+      }
+    ) => {
+      enableBrainTelemetry();
+      const p = structuredClone(sample.player);
+      const g = structuredClone(sample.gs);
+      mutate(p, g);
+      return withDecisionFireScope(() => {
+        HorseMind.reset();
+        seedFastRandom(7);
+        return HorseLogic.decide(
+          p,
+          g,
+          'grinder' as never,
+          mods as never,
+          {
+            ...opts,
+            mind: false,
+            telemetry: true,
+          } as never
+        );
+      });
+    };
+
+    // Villain has 0 stack (already all-in): must not price a bet.
+    const zeroVillain = runEdge((_p, g) => {
+      for (const pl of g.players) if (pl.seat !== sample.player.seat) pl.stack = 0;
+    });
+    expect(zeroVillain.value.action).toBe('check');
+    expect(zeroVillain.fired.has('holdem_flop_first_bet_priced_bet')).toBe(false);
+    expect(zeroVillain.fired.has('holdem_bluff_roll_people_bet')).toBe(false);
+
+    // Hero has 0 stack: must check cleanly.
+    const zeroHero = runEdge((p, g) => {
+      p.stack = 0;
+      g.maxRaiseTo = 0;
+    });
+    expect(zeroHero.value.action).toBe('check');
+    expect(zeroHero.fired.has('holdem_flop_first_bet_priced_bet')).toBe(false);
+
+    // Pot = 0: must check cleanly, zero NaN.
+    const zeroPot = runEdge((_p, g) => {
+      g.pot = 0;
+    });
+    expect(zeroPot.value.action).toBe('check');
+    expect(zeroPot.fired.has('holdem_flop_first_bet_priced_bet')).toBe(false);
+
+    // legalActions = ['check'] only: must never emit _bet receipt or illegal bet.
+    const checkOnly = runEdge((_p, g) => {
+      g.legalActions = ['check'];
+    });
+    expect(checkOnly.value.action).toBe('check');
+    expect(checkOnly.fired.has('holdem_flop_first_bet_priced_bet')).toBe(false);
+    expect(checkOnly.fired.has('holdem_bluff_roll_people_bet')).toBe(false);
+
+    // Corrupt sizingMultiplier=0 with holdemBluffRollIsPricedOnPeople alone: must never emit illegal bet or 0-amount bet.
+    const zeroMult = runEdge(
+      () => {},
+      { ...UNIT_MODS, sizingMultiplier: 0 },
+      { holdemBluffRollIsPricedOnPeople: true }
+    );
+    if (zeroMult.value.action === 'bet') {
+      expect(Number.isFinite(zeroMult.value.amount)).toBe(true);
+      expect(zeroMult.value.amount!).toBeGreaterThanOrEqual(
+        sample.gs.minRaiseTo ?? sample.gs.bigBlind
+      );
+    }
+
+    // 5. Explicit HorseOptionShadowStage scope checks: never runs on Omaha or tournaments; flopFirstBet is flop-only.
+    expect(OPTION_SHADOW_STAGE.holdemFlopFirstBetIsPriced).toBeDefined();
+    expect(OPTION_SHADOW_STAGE.holdemBluffRollIsPricedOnPeople).toBeDefined();
+    const bothOpts = ['holdemFlopFirstBetIsPriced', 'holdemBluffRollIsPricedOnPeople'] as const;
+    const pNlh = seat({ seat: 1, user_id: 'h', cards: cards('AsKd'), stack: 100 });
+    const pPlo4 = seat({ seat: 1, user_id: 'h', cards: cards('AsKdQhJc'), stack: 100 });
+    const pPlo5 = seat({ seat: 1, user_id: 'h', cards: cards('AsKdQhJc9s'), stack: 100 });
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'cash',
+        stage: 'flop',
+      })
+    ).toEqual(['holdemFlopFirstBetIsPriced', 'holdemBluffRollIsPricedOnPeople']);
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'cash',
+        isLightning: true,
+        stage: 'flop',
+      })
+    ).toEqual(['holdemFlopFirstBetIsPriced', 'holdemBluffRollIsPricedOnPeople']);
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'cash',
+        stage: 'turn',
+      })
+    ).toEqual(['holdemBluffRollIsPricedOnPeople']);
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'cash',
+        stage: 'river',
+      })
+    ).toEqual(['holdemBluffRollIsPricedOnPeople']);
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'cash',
+        stage: 'preflop',
+      })
+    ).toEqual([]);
+    expect(
+      optionShadowStageInScope(bothOpts, pNlh, {
+        gameVariant: 'nlh',
+        gameMode: 'tournament',
+        stage: 'flop',
+      })
+    ).toEqual([]);
+    expect(
+      optionShadowStageInScope(bothOpts, pPlo4, {
+        gameVariant: 'plo4',
+        gameMode: 'cash',
+        stage: 'flop',
+      })
+    ).toEqual([]);
+    expect(
+      optionShadowStageInScope(bothOpts, pPlo5, {
+        gameVariant: 'plo5',
+        gameMode: 'cash',
+        stage: 'flop',
+      })
+    ).toEqual([]);
   });
 });

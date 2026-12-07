@@ -607,6 +607,13 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   ),
   // lead-9 2026-11-27: the NLH cash heads-up turn bluff after a checked flop priced on people's turn fold (turn only)
   holdemTurnBluffIsPricedOnPeople: holdemStage(['nlh_cash', 'nlh_lightning'], ['turn']),
+  // 2026-12-03 lead-14 VALUE-RANDVAL: the flop c-bet roll and the heads-up pure-bluff roll, every street (NLH cash only)
+  holdemBluffRollIsPricedOnPeople: holdemStage(
+    ['nlh_cash', 'nlh_lightning'],
+    ['flop', 'turn', 'river']
+  ),
+  // 2026-12-03 lead-14 NLHFLOP: the NLH cash heads-up flop first bet (five flop coin flips) priced; flop only
+  holdemFlopFirstBetIsPriced: holdemStage(['nlh_cash', 'nlh_lightning'], ['flop']),
   // lead-10 2026-11-28: a fold facing a heads-up NLH cash turn stab after a checked flop priced with a river plan, and
   // the plan's river call facing that bettor's river bet
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: holdemStage(

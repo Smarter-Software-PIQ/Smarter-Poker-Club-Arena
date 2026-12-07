@@ -203,6 +203,19 @@ import {
   registerFourBetFoldPricing,
 } from './HorseOmahaFourBetFoldPricedCall.js';
 import { omahaRiverFirstToActBetRule } from './HorseOmahaRiverFirstToActBet.js';
+import {
+  type HoldemBluffRollOnPeopleSite,
+  holdemBluffRollOnPeopleInScope,
+  holdemBluffRollOnPeopleVerdict,
+} from './HorseHoldemBluffRollOnPeople.js';
+import {
+  type HoldemFlopFirstBetSite,
+  holdemFlopDrawFloor,
+  holdemFlopFirstBetInScope,
+  holdemFlopFirstBetVerdict,
+  holdemFlopLineOf,
+  holdemFlopOuts,
+} from './HorseHoldemFlopFirstBet.js';
 import { omahaRiverCheckedToBetRule } from './HorseOmahaRiverCheckedToBet.js';
 import {
   omahaRiverOpeningBetRule,
@@ -6533,6 +6546,15 @@ export interface HorseDecideOpts {
    *  equity realization (HorseHoldemFlopTurnBluffIsPriced). Independent of flopTurnBluffBaseline;
    *  zero PLO4/5/6 reach; bit-identical when OFF. */
   holdemFlopTurnBluffIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-14 worker NLHFLOP 2026-12-03 (default off, read `=== true`; HorseHoldemFlopFirstBet.ts): NLH cash,
+   * one board, heads-up, the FLOP, nothing to call. The first of the flop coin flips a node reaches (the flop/turn bluff
+   * table, the thin value roll, the generic c-bet roll, the semi-bluff roll, the heads-up pure-bluff roll) does not
+   * roll: the size whose expected gain over the check (his fold: his record -> people's flop table -> equilibrium; the
+   * Horse's own equity and its value share when called) clears its uncertainty is bet, else the Horse checks. Final for
+   * the brain. Turn and river never read it.
+   */
+  holdemFlopFirstBetIsPriced?: boolean;
   /** Out-of-position river leads (2026-11-07, HorseRiverBluffRange.ts): first
    *  to act on the river into the turn bettor, bluff-lead the rivers that
    *  complete the caller's draws (blockers first), rarely the blanks, never
@@ -7135,6 +7157,13 @@ export interface HorseDecideOpts {
    * remove more of his calling part than of his folding part (blockers) or the Horse's line range outscores his
    * (range advantage) (HorseHoldemOpeningIsPriced). Off: byte-identical. */
   holdemOpeningBluffIsPriced?: boolean;
+  /**
+   * PLO-OWNER lead-14 worker VALUE-RANDVAL 2026-12-03 (default off, read `=== true`; v2 of holdemBluffRollIsPriced):
+   * NLH cash, one board, heads-up, nothing to call. At the generic c-bet roll on the flop and the heads-up pure-bluff
+   * roll on every street: no roll. Bet the size whose lower-bound gain over the check on PEOPLE's measured fold (his
+   * record scaling it) clears the fold's error, else check (HorseHoldemBluffRollOnPeople.ts).
+   */
+  holdemBluffRollIsPricedOnPeople?: boolean;
   /** plo-lead7 2026-11-26 (default off, read `=== true`): NLH cash, turn/river, the FIRST bet of the street against
    * two or more opponents. A check becomes a bluff only when it prices above the check against the field's joint
    * fold (the minimum defence shared across the field; each opponent's own record moves it by the geometric mean)
@@ -10620,6 +10649,12 @@ let omahaPricedInPlacePending = 0;
 // per-hand option receipt right after decidePostflop returns (telemetry only). Reset per decide.
 let horseSlowplayPricedPending: 'check' | 'bet' | null = null;
 let holdemTourneyAggroPricedCheckPending = false;
+/**
+ * holdemFlopFirstBetIsPriced (default off): records when the flop first-bet price answered with a FINAL check inside
+ * decidePostflop so downstream opening overrides (e.g. holdemCashAdaptationParityIsPriced / holdemOpeningPriced) never
+ * contradict that priced check on the flop. Reset per decide.
+ */
+let holdemFlopFirstBetPricedCheckPending = false;
 /** FIND15 (omahaCheapCallEquityIsNodeKeyed): the postflop decision priced a node-keyed token-price estimate. */
 let nodeKeyedTokenEquityPending = false;
 // holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the brain's own equity of this postflop
@@ -21627,6 +21662,7 @@ export class HorseLogic {
       omahaPricedInPlacePending = 0;
       horseSlowplayPricedPending = null;
       holdemTourneyAggroPricedCheckPending = false;
+      holdemFlopFirstBetPricedCheckPending = false;
       nodeKeyedTokenEquityPending = false;
       if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       holdemTourneyFirstBetEquityPending = null;
@@ -22073,6 +22109,7 @@ export class HorseLogic {
         classCapFloorHeldPending = false;
         horseSlowplayPricedPending = null;
         holdemTourneyAggroPricedCheckPending = false;
+        holdemFlopFirstBetPricedCheckPending = false;
         nodeKeyedTokenEquityPending = false;
         decision = this.decidePostflop(
           player,
@@ -31363,6 +31400,102 @@ export class HorseLogic {
           ? 'callOnce'
           : 'foldToRaise';
 
+    // holdemFlopFirstBetIsPriced (PLO-OWNER lead-14 NLHFLOP 2026-12-03, default off; HorseHoldemFlopFirstBet.ts): at
+    // the first flop coin-flip site an in-scope node reaches, before any of its draws, the price answers and the answer
+    // is FINAL for the brain (a later branch can never turn the priced check into its own bet). `plans`: the replaced
+    // site called planBarrel on its bet, so the priced bet does too (the turn's stored plan keeps today's law; the
+    // intent draw there decides the turn, never this flop action). Null: out of scope, the site rolls as today.
+    const flopFirstBetPriced = (
+      site: HoldemFlopFirstBetSite,
+      plans: boolean
+    ): HorseDecision | null => {
+      if (opts.holdemFlopFirstBetIsPriced !== true || street !== 'flop' || facingBet) return null;
+      if (
+        oppCount !== 1 ||
+        !holdemFlopFirstBetInScope(
+          player,
+          gs,
+          vi,
+          opponents.length,
+          isTournamentMode(gs),
+          facingBet
+        )
+      )
+        return null;
+      const opp = opponents[0];
+      const counters =
+        opts.mind !== false
+          ? HorseMind.getExploitCounters(
+              opp.user_id,
+              readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+            )
+          : undefined;
+      const betOpps = counters?.foldToBetOpp ?? 0;
+      const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet) : 0;
+      const heroStack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+      const oppStack = Number.isFinite(opp.stack) ? Math.max(0, opp.stack) : 0;
+      const canWager = !Array.isArray(gs.legalActions)
+        ? true
+        : gs.legalActions.some((x) => x === 'bet' || x === 'all_in');
+      const maxBetCap = Number.isFinite(gs.maxRaiseTo)
+        ? Math.min(heroStack, Math.max(0, (gs.maxRaiseTo as number) - heroBet))
+        : heroStack;
+      const effMaxBet = canWager ? Math.min(maxBetCap, oppStack) : 0;
+      const minBetFloor = Math.max(
+        Number.isFinite(gs.minRaiseTo) ? Math.max(0, (gs.minRaiseTo as number) - heroBet) : 0,
+        Number.isFinite(gs.minRaise) ? Math.max(0, gs.minRaise) : 0,
+        Number.isFinite(gs.bigBlind) ? Math.max(0, gs.bigBlind) : 0,
+        0.01
+      );
+      const verdict = holdemFlopFirstBetVerdict({
+        line: holdemFlopLineOf(gs.actionHistory, player.seat),
+        record:
+          betOpps > 0 ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps } : null,
+        equity,
+        iterations: vi.iterations,
+        drawFloor: holdemFlopDrawFloor(holdemFlopOuts(player.cards, gs.communityCards ?? [])),
+        maxRatio: pot > 0 ? effMaxBet / pot : 0,
+        minRatio: pot > 0 ? minBetFloor / pot : Infinity,
+      });
+      if (verdict.ratio === null) {
+        holdemFlopFirstBetPricedCheckPending = true;
+        const check: HorseDecision = { action: 'check', thinkTime: 0 };
+        if (tele15) {
+          noteFire(`holdem_flop_first_bet_${site}_check`);
+          noteDecisionRuleReceipt('holdem_flop_first_bet_priced_check', null, check);
+          noteFire('holdem_flop_first_bet_priced_check');
+        }
+        return check;
+      }
+      if (plans) planBarrel(equity);
+      const bet = this.betSize(
+        planHandKey,
+        pot,
+        verdict.ratio,
+        player,
+        gs,
+        vi,
+        { ...params, sizingMultiplier: 1 },
+        false
+      );
+      if (bet.action !== 'bet' && bet.action !== 'all_in') {
+        holdemFlopFirstBetPricedCheckPending = true;
+        const check: HorseDecision = { action: 'check', thinkTime: 0 };
+        if (tele15) {
+          noteFire(`holdem_flop_first_bet_${site}_check`);
+          noteDecisionRuleReceipt('holdem_flop_first_bet_priced_check', null, check);
+          noteFire('holdem_flop_first_bet_priced_check');
+        }
+        return check;
+      }
+      if (tele15) {
+        noteFire(`holdem_flop_first_bet_${site}_bet`);
+        noteDecisionRuleReceipt('holdem_flop_first_bet_priced_bet', null, bet);
+        noteFire('holdem_flop_first_bet_priced_bet');
+      }
+      return bet;
+    };
+
     const cardRemoval86 = useV86Postflop ? scoreCardRemoval(player.cards, board, vi) : null;
     if (tele15 && cardRemoval86) noteFire('upgrade02_card_removal_scored');
     const isNutted86 = vi.isOmaha ? nutClass15 : cat >= 5 && !dominated21;
@@ -34019,6 +34152,9 @@ export class HorseLogic {
               /* reads are best-effort */
             }
           }
+          // holdemFlopFirstBetIsPriced: the bluff table's size draw and roll are not reached in scope.
+          const pricedFt = flopFirstBetPriced('r1', true);
+          if (pricedFt) return pricedFt;
           const sizeFt = flopTurnBluffSize({
             potLimit: vi.isPotLimit,
             street: street === 'flop' ? 'flop' : 'turn',
@@ -34893,6 +35029,11 @@ export class HorseLogic {
         }
         const v7Priced = valueRollPriced('v7');
         if (v7Priced) return v7Priced;
+        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
+        if (!vulnerable) {
+          const pricedThin = flopFirstBetPriced('thin', false);
+          if (pricedThin) return pricedThin;
+        }
         if (vulnerable || fastRandom() < thinFreq) {
           const rawThinFrac = (sizeBase + fastRandom() * 0.12) * ploDamp * exploitValueSize;
           const thinFrac =
@@ -35872,6 +36013,131 @@ export class HorseLogic {
           /* reads are best-effort */
         }
       }
+      // holdemBluffRollIsPricedOnPeople (PLO-OWNER lead-14 VALUE-RANDVAL 2026-12-03, default off;
+      // HorseHoldemBluffRollOnPeople.ts): NLH cash, one board, heads-up, nothing to call. At the flop c-bet roll and the
+      // heads-up pure-bluff roll below: no roll. The size whose lower-bound gain over the check on people's measured fold
+      // (his record scaling it) clears the fold's error is bet; otherwise the site checks. No draw at the site.
+      // Co-activation priority: on the flop, flopFirstBetPriced runs BEFORE bluffRollOnPeople at cbet and purebluff and
+      // returns a final decision, so holdemFlopFirstBetIsPriced deterministically owns the flop while
+      // holdemBluffRollIsPricedOnPeople cleanly owns turn/river pure-bluff when both are ON.
+      const bluffRollOnPeople = (
+        site: HoldemBluffRollOnPeopleSite,
+        reached: boolean
+      ): HorseDecision | 'check' | null => {
+        if (!reached || opts.holdemBluffRollIsPricedOnPeople !== true) return null;
+        if (street !== 'flop' && street !== 'turn' && street !== 'river') return null;
+        if (!holdemBluffRollOnPeopleInScope(player, gs, vi, opponents.length, isTournamentMode(gs)))
+          return null;
+        const opp = opponents[0];
+        const counters =
+          opts.mind !== false
+            ? HorseMind.getExploitCounters(
+                opp.user_id,
+                readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+              )
+            : undefined;
+        const betOpps = counters?.foldToBetOpp ?? 0;
+        const riverOpps = counters?.riverCallOpp ?? 0;
+        const lifetime =
+          opts.mind === false || street === 'flop'
+            ? null
+            : street === 'turn'
+              ? HorseMind.holdemTurnFirstWagerFoldRecordOf(opp.user_id)
+              : HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id);
+        const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet) : 0;
+        const heroStack = Number.isFinite(player.stack) ? Math.max(0, player.stack) : 0;
+        const oppStack = Number.isFinite(opp.stack) ? Math.max(0, opp.stack) : 0;
+        const canWager = !Array.isArray(gs.legalActions)
+          ? true
+          : gs.legalActions.some((x) => x === 'bet' || x === 'all_in');
+        const maxBetCap = Number.isFinite(gs.maxRaiseTo)
+          ? Math.min(heroStack, Math.max(0, (gs.maxRaiseTo as number) - heroBet))
+          : heroStack;
+        const effMaxBet = canWager ? Math.min(maxBetCap, oppStack) : 0;
+        const minBetFloor = Math.max(
+          Number.isFinite(gs.minRaiseTo) ? Math.max(0, (gs.minRaiseTo as number) - heroBet) : 0,
+          Number.isFinite(gs.minRaise) ? Math.max(0, gs.minRaise) : 0,
+          Number.isFinite(gs.bigBlind) ? Math.max(0, gs.bigBlind) : 0,
+          0.01
+        );
+        const verdict = holdemBluffRollOnPeopleVerdict(
+          street,
+          gs.actionHistory,
+          player.seat,
+          equity,
+          {
+            recent:
+              betOpps > 0 ? { folds: Math.max(0, counters?.foldToBet ?? 0), opps: betOpps } : null,
+            lifetime,
+            riverRecent:
+              riverOpps > 0
+                ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
+                : null,
+          },
+          pot > 0 ? effMaxBet / pot : 0,
+          pot > 0 ? minBetFloor / pot : Infinity
+        );
+        if (verdict.ratio === null) {
+          if (tele15) {
+            if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_check');
+            else noteFire('holdem_bluff_roll_people_purebluff_check');
+            noteFire('holdem_bluff_roll_people_check');
+            noteDecisionRuleReceipt('holdem_bluff_roll_people_check', null, { action: 'check' });
+          }
+          return 'check';
+        }
+        planBarrel(equity);
+        const bet = this.betSize(
+          planHandKey,
+          pot,
+          verdict.ratio,
+          player,
+          gs,
+          vi,
+          { ...params, sizingMultiplier: 1 },
+          false
+        );
+        if (bet.action !== 'bet' && bet.action !== 'all_in') {
+          if (tele15) {
+            if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_check');
+            else noteFire('holdem_bluff_roll_people_purebluff_check');
+            noteFire('holdem_bluff_roll_people_check');
+            noteDecisionRuleReceipt('holdem_bluff_roll_people_check', null, { action: 'check' });
+          }
+          return 'check';
+        }
+        if (tele15) {
+          if (site === 'cbet') noteFire('holdem_bluff_roll_people_cbet_bet');
+          else noteFire('holdem_bluff_roll_people_purebluff_bet');
+          noteFire('holdem_bluff_roll_people_bet');
+          noteDecisionRuleReceipt('holdem_bluff_roll_people_bet', null, bet);
+        }
+        return bet;
+      };
+      // holdemFlopFirstBetIsPriced: where the generic c-bet roll would be reached, neither its size draw nor its roll.
+      if (
+        (initiative === 'hero' || prevChecked) &&
+        oppCount <= 2 &&
+        wetness <= 0.45 &&
+        !scare.any &&
+        equity >= 0.18 &&
+        equity < 0.52 &&
+        !isRiver
+      ) {
+        const pricedCbet = flopFirstBetPriced('cbet', true);
+        if (pricedCbet) return pricedCbet;
+      }
+      const cbetOnPeople = bluffRollOnPeople(
+        'cbet',
+        (initiative === 'hero' || prevChecked) &&
+          oppCount <= 2 &&
+          wetness <= 0.45 &&
+          !scare.any &&
+          equity >= 0.18 &&
+          equity < 0.52 &&
+          street === 'flop'
+      );
+      if (cbetOnPeople && cbetOnPeople !== 'check') return cbetOnPeople;
       const cbetSize = boardFavorsAggressor ? 0.28 + fastRandom() * 0.06 : 0.3 + fastRandom() * 0.1;
       if (
         (initiative === 'hero' || prevChecked) &&
@@ -35881,6 +36147,7 @@ export class HorseLogic {
         equity >= 0.18 &&
         equity < 0.52 &&
         !isRiver &&
+        cbetOnPeople === null &&
         fastRandom() <
           (oppCount === 1 ? 0.6 : 0.35) *
             (prevChecked ? 1.15 : 1.0) *
@@ -35889,6 +36156,11 @@ export class HorseLogic {
       ) {
         planBarrel(equity);
         return this.betSize(planHandKey, pot, cbetSize, player, gs, vi, params, useSizing);
+      }
+      // holdemFlopFirstBetIsPriced: where the semi-bluff roll would be reached, no roll.
+      if (drawsLive && equity >= 0.3 && equity < 0.52 && (cat <= 2 || !useIQ)) {
+        const pricedSemi = flopFirstBetPriced('semibluff', true);
+        if (pricedSemi) return pricedSemi;
       }
       // Semi-bluff with live draws (equity from draws is in the MC number).
       // V4: made hands in this band (two pair on wet boards) prefer showdown
@@ -35951,7 +36223,15 @@ export class HorseLogic {
       // its RELATIVE effect (clamping the product collapsed the V16
       // unblocker distinction — both sides hit the ceiling). The product is
       // still bounded: bluffFreq <= ~0.3 x 1.3 x 1.725 x 0.55 < 0.86.
+      // holdemFlopFirstBetIsPriced: where the heads-up pure-bluff roll would be reached, no roll.
+      if (equity < 0.3 && oppCount === 1) {
+        const pricedPure = flopFirstBetPriced('purebluff', true);
+        if (pricedPure) return pricedPure;
+      }
       const tightCheckedTo = equity < 0.3 && oppCount === 1 ? tightCheckedToMul() : 1;
+      const pureOnPeople = bluffRollOnPeople('purebluff', equity < 0.3 && oppCount === 1);
+      if (pureOnPeople === 'check') return { action: 'check', thinkTime: 0 };
+      if (pureOnPeople) return pureOnPeople;
       if (
         equity < 0.3 &&
         oppCount === 1 &&
@@ -42421,6 +42701,7 @@ export class HorseLogic {
     )
       return decision;
     const a = decision.action;
+    if (a === 'check' && holdemFlopFirstBetPricedCheckPending) return decision;
     const resizeTurn = (valueOn || parityOn) && street === 'turn' && a === 'bet';
     if (a !== 'check' && !resizeTurn) return decision;
     if (a === 'check' && !valueOn && !parityOn && street === 'flop') return decision;
