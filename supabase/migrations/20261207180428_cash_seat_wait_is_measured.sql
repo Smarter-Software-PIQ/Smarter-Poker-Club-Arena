@@ -54,6 +54,8 @@
 -- client calls then answer `no_offer_record` harmlessly. Undo entirely by
 -- dropping the two triggers, the four functions and the table.
 
+-- @live-proof: to_regclass('smarter_private.cash_seat_receipts') IS NOT NULL AND to_regprocedure('public.fn_cash_seat_receipt(uuid,timestamptz,text,text)') IS NOT NULL AND to_regprocedure('public.fn_cash_seat_service_report(timestamptz,timestamptz)') IS NOT NULL AND (SELECT count(*) FROM pg_trigger WHERE tgname IN ('zz_cash_seat_receipts_offer', 'zz_cash_seat_receipts_request') AND tgenabled = 'O') = 2
+
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
