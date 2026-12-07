@@ -16,6 +16,8 @@ ALTER TABLE public.commander_export_jobs
     'players', 'sessions', 'waitlist', 'tournaments', 'analytics', 'promotions',
     'comps', 'audit_logs', 'full_backup',
     'cashier_ledger', 'member_roster', 'waitlist_history', 'tax_w2g'
-  ]::text[]));
+  ]::text[])) NOT VALID;
+ALTER TABLE public.commander_export_jobs
+  VALIDATE CONSTRAINT commander_export_jobs_export_type_check;
 
 COMMIT;

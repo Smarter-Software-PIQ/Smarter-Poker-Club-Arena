@@ -34,12 +34,16 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'commander_self_exclusions_member_id_fkey') THEN
     ALTER TABLE public.commander_self_exclusions
       ADD CONSTRAINT commander_self_exclusions_member_id_fkey
-      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE;
+      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE NOT VALID;
+    ALTER TABLE public.commander_self_exclusions
+      VALIDATE CONSTRAINT commander_self_exclusions_member_id_fkey;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'commander_spending_limits_member_id_fkey') THEN
     ALTER TABLE public.commander_spending_limits
       ADD CONSTRAINT commander_spending_limits_member_id_fkey
-      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE;
+      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE NOT VALID;
+    ALTER TABLE public.commander_spending_limits
+      VALIDATE CONSTRAINT commander_spending_limits_member_id_fkey;
   END IF;
 END $fk$;
 

@@ -25,7 +25,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'commander_player_reputation_member_id_fkey') THEN
     ALTER TABLE public.commander_player_reputation
       ADD CONSTRAINT commander_player_reputation_member_id_fkey
-      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE;
+      FOREIGN KEY (member_id) REFERENCES public.commander_members(id) ON DELETE CASCADE NOT VALID;
+    ALTER TABLE public.commander_player_reputation
+      VALIDATE CONSTRAINT commander_player_reputation_member_id_fkey;
   END IF;
 END $fk$;
 
