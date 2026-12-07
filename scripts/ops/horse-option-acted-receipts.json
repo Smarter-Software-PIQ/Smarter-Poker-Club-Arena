@@ -1441,6 +1441,19 @@
       "prefixes": ["omaha_seat_relative_aggression_"],
       "unlessOn": []
     },
+    "horseCoreEvIsDeterministic": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "horse_core_ev_deterministic_decided",
+        "horse_core_ev_deterministic_mix_resolved",
+        "horse_core_ev_deterministic_omaha_size_applied",
+        "horse_core_ev_deterministic_preflop_band_resolved",
+        "horse_core_ev_deterministic_river_band_resolved"
+      ],
+      "prefixes": ["horse_core_ev_deterministic_"],
+      "unlessOn": []
+    },
     "omahaRiverCheckedTurnBetReadsHisLineFrequency": {
       "releaseDefault": "off",
       "source": "declared",

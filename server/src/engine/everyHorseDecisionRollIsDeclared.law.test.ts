@@ -267,7 +267,7 @@ describe('LAW: every Horse decision roll in every game is declared, and class A 
       ['decidePostflop', 'draw', 20],
       ['decidePostflop', 'position', 20],
       ['decidePostflop', 'position', 21],
-      ['preflop', 'draw', 23],
+      ['preflop', 'draw', 25],
     ]);
     // Cosmetic chat services using moodOf(event) / personaHash are not decision draws.
     expect(

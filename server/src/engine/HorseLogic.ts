@@ -29648,8 +29648,23 @@ export class HorseLogic {
         toCall,
         pot,
       });
-      const streamBeforeTokenEquity = nodeKeyedTokenEquity ? saveFastRandom() : 0;
-      if (nodeKeyedTokenEquity)
+      const runTokenEquitySim = (iters: number, adaptive: boolean) =>
+        simulateEquity(
+          player.cards,
+          gs.communityCards,
+          mcOpps,
+          vi,
+          iters,
+          bands,
+          adaptive,
+          hiLoSplit,
+          oppReads,
+          outcomes7,
+          player.knownDeadCards,
+          rangeCapture?.begin(0, gs.players, opponents, mcOpps, bands, oppReads)
+        );
+      if (nodeKeyedTokenEquity) {
+        const streamBeforeTokenEquity = saveFastRandom();
         seedFastRandom(
           tokenCallNodeSeed({
             variant: String(gs.gameVariant ?? ''),
@@ -29664,25 +29679,16 @@ export class HorseLogic {
             ),
           })
         );
-      try {
-        equity = simulateEquity(
-          player.cards,
-          gs.communityCards,
-          mcOpps,
-          vi,
-          nodeKeyedTokenEquity
-            ? vi.iterations * NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE
-            : vi.iterations,
-          bands,
-          nodeKeyedTokenEquity ? false : useAdaptiveMC,
-          hiLoSplit,
-          oppReads,
-          outcomes7,
-          player.knownDeadCards,
-          rangeCapture?.begin(0, gs.players, opponents, mcOpps, bands, oppReads)
-        );
-      } finally {
-        if (nodeKeyedTokenEquity) restoreFastRandom(streamBeforeTokenEquity);
+        try {
+          equity = runTokenEquitySim(
+            vi.iterations * NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE,
+            false
+          );
+        } finally {
+          restoreFastRandom(streamBeforeTokenEquity);
+        }
+      } else {
+        equity = runTokenEquitySim(vi.iterations, useAdaptiveMC);
       }
       if (nodeKeyedTokenEquity) nodeKeyedTokenEquityPending = true;
       if (nodeKeyedTokenEquity && tele15) noteFire('omaha_token_call_equity_node_keyed');
@@ -35363,12 +35369,12 @@ export class HorseLogic {
           ...(detCoreEv ? { deterministicEv: true } : {}),
           rand: fastRandom,
         };
-        const rngBeforeV38 =
-          tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null)
-            ? saveFastRandom()
-            : null;
-        const verdict38 = evaluateSpot(spot38Base);
-        if (rngBeforeV38 !== null) {
+        const needV38Counterfactual =
+          tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null);
+        let verdict38: ReturnType<typeof evaluateSpot>;
+        if (needV38Counterfactual) {
+          const rngBeforeV38 = saveFastRandom();
+          verdict38 = evaluateSpot(spot38Base);
           const rngAfterV38 = saveFastRandom();
           try {
             if (elasticityFold38 !== undefined) {
@@ -35426,6 +35432,8 @@ export class HorseLogic {
           } finally {
             restoreFastRandom(rngAfterV38);
           }
+        } else {
+          verdict38 = evaluateSpot(spot38Base);
         }
         if (detCoreEv && verdict38.deterministicMixResolved && tele15) {
           noteFire('horse_core_ev_deterministic_mix_resolved');

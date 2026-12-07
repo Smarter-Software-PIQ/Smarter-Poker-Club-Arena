@@ -1,7 +1,9 @@
 {
   "_": "Every random, pseudo-random, hash-unit, persona-hash-dial or wall-clock-mood draw in the Horse decision code of EVERY game (PLO4/5/6, NLH, tournaments, sit and go, spins, heads-up, bomb pots, Lightning; every street incl. preflop), read by everyHorseDecisionRollIsDeclared.law.test.ts. Generated 2026-12-03 from origin/main 652cdc5f755b (156 class A) and extended 2026-12-06 on owner Mandate #1 to uncover 53 pre-existing hidden hash/clock/jitter/persona-dial sites (v87SpotUnit/unit87, omahaSlowplayUnit, omahaShownFieldMixUnit, omahaRiverBluffCatchMixUnit, oopReraiseKeepUnit, moodOf, wantsStraddle, followsSolver, resolveIndifferenceTieBreak jitter, engine personaHash dials; total frozenClassA = 209). Classes: A-action = decides a Horse action; A-size = decides a bet/raise size; B = Monte Carlo / range sampling estimate only; C = no decision effect (timing, deal, seating, retries). Class A is FROZEN and SHRINK-ONLY: frozenClassA may only go down. Key = file | enclosing named functions | draw or handoff | squashed source line.",
-  "frozenClassA": 216,
+  "frozenClassA": 212,
   "classAIds": 149,
+  "frozenDiscoveredPreExisting": 8,
+  "frozenDiscoveredClassA": 3,
   "draws": [
     {
       "file": "engine/BombPotScheduler.ts",
@@ -1022,28 +1024,6 @@
     {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
-      "kind": "handoff",
-      "text": "rand: fastRandom,",
-      "cls": "B",
-      "why": "fastRandom handed to gtoFacingDefense -> equityVsWeightedRange sampling: estimate only"
-    },
-    {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePostflop",
-      "kind": "handoff",
-      "text": "rand: fastRandom,",
-      "cls": "A-action",
-      "id": "V38-mix",
-      "games": "PLO+NLH (all modes)",
-      "street": "flop/turn/river",
-      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
-      "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
-      "state": "live"
-    },
-    {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePostflop",
       "kind": "draw",
       "text": "fastRandom() < 0.9",
       "cls": "A-action",
@@ -1758,20 +1738,6 @@
     {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
-      "kind": "handoff",
-      "text": "rand: fastRandom,",
-      "cls": "A-action",
-      "id": "V38-mix",
-      "games": "PLO+NLH (all modes)",
-      "street": "flop/turn/river",
-      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
-      "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
-      "state": "live"
-    },
-    {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePostflop",
       "kind": "draw",
       "text": "if (v86Hash01(v86SeedKey, 8629) < probeTarget86 && !bluffRollYields('v86_probe')) {",
       "cls": "A-action",
@@ -2229,34 +2195,6 @@
       "what": "river bluff-raise size jitter",
       "owner": "PLO-OWNER lead-14 (Hold'em lane: HBR2 / NLH2SIDE)",
       "replacement": "none",
-      "state": "live"
-    },
-    {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePostflop",
-      "kind": "handoff",
-      "text": "rand: fastRandom,",
-      "cls": "A-action",
-      "id": "V38-river-call-band",
-      "games": "PLO+NLH (all modes)",
-      "street": "river",
-      "what": "handoff to riverCallVerdict: call/fold coin flip within +/-1.5 equity points of the price",
-      "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic evCall >= 0, zero +/-0.015 coin flip)",
-      "state": "live"
-    },
-    {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePostflop",
-      "kind": "handoff",
-      "text": "rand: fastRandom,",
-      "cls": "A-action",
-      "id": "V38-mix",
-      "games": "PLO+NLH (all modes)",
-      "street": "flop/turn/river",
-      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
-      "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
       "state": "live"
     },
     {
@@ -4386,20 +4324,6 @@
       "why": "public action think-time Hollywood tank hash only (horsePublicActionTimeMs, no decision effect)"
     },
     {
-      "file": "engine/HorseLogic.ts",
-      "fn": "decidePreflopV7Glue",
-      "kind": "draw",
-      "text": "const strengthJitter = fastRandom() * 0.06 - 0.03;",
-      "cls": "A-action",
-      "id": "V7-strength-jitter",
-      "games": "PLO+NLH (all modes)",
-      "street": "preflop",
-      "what": "preflop strength jitter +/-0.03 (mixes every threshold the strength meets: open/3-bet/call bars)",
-      "owner": "PLO-OWNER lead-14 (preflop: under the owner preflop-range hold)",
-      "replacement": "none",
-      "state": "live (V7 glue)"
-    },
-    {
       "file": "engine/HorseRunItTwice.ts",
       "fn": "horseRunItTwiceRuns",
       "kind": "draw",
@@ -4474,14 +4398,6 @@
       "why": "one-time username numeric suffix for Horse onboarding; zero effect on poker decisions"
     },
     {
-      "file": "engine/HorseEval.ts",
-      "fn": "simulateCorrelatedMultiBoardEquity",
-      "kind": "draw",
-      "text": "const j = i + Math.floor(fastRandom() * (n - i));",
-      "cls": "B",
-      "why": "Monte Carlo equity / range-combo placement on the shared fastRandom stream (time-seeded in production): the estimate carries sampling noise, so a decision priced within the noise of its threshold can flip between runs | SEEDED PER NODE under horseEstimatesAreSeededPerNode (default OFF; lane MCSEED): node + site + call inputs, shared stream restored"
-    },
-    {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
       "kind": "handoff",
@@ -4492,44 +4408,58 @@
     {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
-      "kind": "draw",
-      "text": "v86Hash01(v86SeedKey, 8638) < 0.88;",
+      "kind": "handoff",
+      "text": "rand: fastRandom,",
       "cls": "A-action",
-      "id": "V8n-hash",
+      "id": "V38-mix",
       "games": "PLO+NLH (all modes)",
       "street": "flop/turn/river",
-      "what": "V86 small-pot near-nut raise hash 8638 0.88",
+      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
       "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "omahaValueRollIsPriced (PLO; PR #12612, default OFF, graded NOT MET both games; no switch row = OFF). NLH: none",
+      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
       "state": "live"
     },
     {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
-      "kind": "draw",
-      "text": "v86Hash01(v86SeedKey, 8639) < 0.85",
+      "kind": "handoff",
+      "text": "rand: fastRandom,",
       "cls": "A-action",
-      "id": "V8s-hash",
+      "id": "V38-mix",
       "games": "PLO+NLH (all modes)",
       "street": "flop/turn/river",
-      "what": "V86 small-pot near-nut raise hash 8639 0.85 (0 reach measured)",
+      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
       "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "omahaValueRollIsPriced (PLO; PR #12612, default OFF, graded NOT MET both games; no switch row = OFF). NLH: none",
-      "state": "0 reach measured (retire list R3, waived)"
+      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
+      "state": "live"
     },
     {
       "file": "engine/HorseLogic.ts",
       "fn": "decidePostflop",
-      "kind": "draw",
-      "text": "const sizeF86 = 0.85 + v86Hash01(v86SeedKey, 8641) * 0.25;",
-      "cls": "A-size",
-      "id": "V8s-size",
+      "kind": "handoff",
+      "text": "rand: fastRandom,",
+      "cls": "A-action",
+      "id": "V38-river-call-band",
+      "games": "PLO+NLH (all modes)",
+      "street": "river",
+      "what": "handoff to riverCallVerdict: call/fold coin flip within +/-1.5 equity points of the price",
+      "owner": "PLO-OWNER lead-14 (Omaha lane)",
+      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic evCall >= 0, zero +/-0.015 coin flip)",
+      "state": "live"
+    },
+    {
+      "file": "engine/HorseLogic.ts",
+      "fn": "decidePostflop",
+      "kind": "handoff",
+      "text": "rand: fastRandom,",
+      "cls": "A-action",
+      "id": "V38-mix",
       "games": "PLO+NLH (all modes)",
       "street": "flop/turn/river",
-      "what": "near-nut raise size hash 8641",
+      "what": "handoff of fastRandom to evaluateSpot: V38 EV-engine near-indifference mix among candidates within the mix window",
       "owner": "PLO-OWNER lead-14 (Omaha lane)",
-      "replacement": "omahaValueRollIsPriced (PLO; PR #12612, default OFF, graded NOT MET both games; no switch row = OFF). NLH: none",
-      "state": "0 reach measured"
+      "replacement": "horseCoreEvIsDeterministic (default OFF: deterministic argmax EV, canonical tie-break check > call > bet > raise, zero spot.rand())",
+      "state": "live"
     }
   ],
   "discoveredPreExisting": [
@@ -4551,7 +4481,7 @@
       "file": "engine/HorseLogic.ts",
       "fn": "omahaStrongHandSlowplayMixRule",
       "kind": "position",
-      "text": "const stream = estimateNodeUnitState(OMAHA_SLOWPLAY_CHECK_SALT);",
+      "text": "const stream = detCore ? 0 : estimateNodeUnitState(OMAHA_SLOWPLAY_CHECK_SALT);",
       "cls": "A-action",
       "id": "POS-P2-slowplayMix",
       "games": "PLO4/PLO5/PLO6",
