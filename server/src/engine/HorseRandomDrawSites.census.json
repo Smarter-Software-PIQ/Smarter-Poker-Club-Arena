@@ -5,33 +5,33 @@
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "adjusted",
-      "text": "if (fastRandom() < nashCall) {",
+      "text": "if (pfDet ? nashCall >= 0.5 : fastRandom() < nashCall) {",
       "cls": "preflop",
-      "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it"
+      "note": "a preflop draw; deterministic under preflopDecisionIsDeterministic in NLH cash, legacy draw when off or in tournaments"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "pushProb",
-      "text": "opts.horseCoreEvIsDeterministic === true ? pushProb >= 0.5 : fastRandom() < pushProb",
+      "text": ": fastRandom() < pushProb",
       "cls": "preflop",
-      "note": "a preflop draw; deterministic under horseCoreEvIsDeterministic, legacy draw when off"
+      "note": "a preflop draw; deterministic under horseCoreEvIsDeterministic or preflopDecisionIsDeterministic (NLH cash), legacy draw when off"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "callProb",
-      "text": "opts.horseCoreEvIsDeterministic === true ? callProb >= 0.5 : fastRandom() < callProb",
+      "text": ": fastRandom() < callProb",
       "cls": "preflop",
-      "note": "a preflop draw; deterministic under horseCoreEvIsDeterministic, legacy draw when off"
+      "note": "a preflop draw; deterministic under horseCoreEvIsDeterministic or preflopDecisionIsDeterministic (NLH cash), legacy draw when off"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
       "anchor": "callIt",
-      "text": "const callIt = Math.abs(gap38) <= 0.015 ? fastRandom() < 0.5 + gap38 / 0.03 : gap38 > 0;",
+      "text": "? fastRandom() < 0.5 + gap38 / 0.03",
       "cls": "preflop",
-      "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it"
+      "note": "a preflop draw; the Omaha postflop bet/raise rule does not cover it. The off arm only: with preflopDecisionIsDeterministic (PLO4/PLO5/NLH cash, default OFF) or horseCoreEvIsDeterministic on, the V38 call band is PRICED (call iff the price is met), no coin"
     },
     {
       "file": "HorseLogic.ts",

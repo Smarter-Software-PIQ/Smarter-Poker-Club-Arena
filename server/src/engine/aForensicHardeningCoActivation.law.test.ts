@@ -53,6 +53,14 @@ import {
   opponentHudSnapshotField,
 } from '../services/OpponentHudStore.js';
 import { harnessStreamSeed } from './harnessStreamSeed.js';
+import {
+  preflopDeterministicInScope,
+  preflopDeterministicRefusedDraws,
+  preflopNodeSeed,
+  resetPreflopDeterministicRefusedDraws,
+} from './HorsePreflopDeterministic.js';
+import { loadPreflopDeterministicNodes } from './HorsePreflopDecisionIsDeterministic.test-support.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
 
 const SUITS: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
 const cards = (text: string): Card[] => {
@@ -931,5 +939,559 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
     expect(dLoud.action).toBe(dSilent.action);
     expect(dLoud.amount).toBe(dSilent.amount);
     expect(rngLoud).toBe(rngSilent);
+  });
+
+  it('L9: 22-option co-activation (ALL_21_OPTIONS + preflopDecisionIsDeterministic) stays deterministic with 0 refused draws, stream preservation, and tournament scope isolation', () => {
+    const ALL_22 = { ...ALL_21_OPTIONS, preflopDecisionIsDeterministic: true } as const;
+    const fixedTime = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const scenarios: Array<{
+      name: string;
+      inScope: boolean;
+      hero: SeatPlayer;
+      gs: HorseGameStateV2;
+    }> = [
+      {
+        name: 'plo5_cash_open',
+        inScope: true,
+        hero: seat({
+          seat: 4,
+          user_id: 'co22-plo5-h',
+          cards: cards('AsKsQhJd9c'),
+          stack: 200,
+          bet: 0,
+        }),
+        gs: {
+          stage: 'preflop',
+          gameVariant: 'plo5',
+          gameMode: 'cash',
+          bettingStructure: 'pot_limit',
+          pot: 3,
+          currentBet: 2,
+          toCall: 2,
+          minRaise: 2,
+          minRaiseTo: 4,
+          maxRaiseTo: 7,
+          bigBlind: 2,
+          smallBlind: 1,
+          dealerSeat: 4,
+          communityCards: [],
+          players: [
+            seat({ seat: 1, user_id: 'sb', stack: 200, bet: 1 }),
+            seat({ seat: 2, user_id: 'bb', stack: 200, bet: 2 }),
+            seat({ seat: 3, user_id: 'utg', stack: 200, bet: 0, is_folded: true }),
+            seat({
+              seat: 4,
+              user_id: 'co22-plo5-h',
+              cards: cards('AsKsQhJd9c'),
+              stack: 200,
+              bet: 0,
+            }),
+          ],
+          actionHistory: [{ stage: 'preflop', seat: 3, userId: 'utg', action: 'fold', amount: 0 }],
+          legalActions: ['fold', 'call', 'raise'],
+          stateSchemaVersion: 1,
+        } as unknown as HorseGameStateV2,
+      },
+      {
+        name: 'nlh_cash_vs_open_parity',
+        inScope: true,
+        hero: seat({
+          seat: 2,
+          user_id: 'co22-nlh-h',
+          cards: cards('Ac5c'),
+          stack: 200,
+          bet: 2,
+        }),
+        gs: {
+          stage: 'preflop',
+          gameVariant: 'nlh',
+          gameMode: 'cash',
+          bettingStructure: 'no_limit',
+          pot: 8,
+          currentBet: 5,
+          toCall: 3,
+          minRaise: 3,
+          minRaiseTo: 8,
+          maxRaiseTo: 202,
+          bigBlind: 2,
+          smallBlind: 1,
+          dealerSeat: 3,
+          communityCards: [],
+          players: [
+            seat({ seat: 1, user_id: 'sb', stack: 199, bet: 1, is_folded: true }),
+            seat({ seat: 2, user_id: 'co22-nlh-h', cards: cards('Ac5c'), stack: 200, bet: 2 }),
+            seat({ seat: 3, user_id: 'btn-open', stack: 195, bet: 5 }),
+          ],
+          actionHistory: [
+            { stage: 'preflop', seat: 3, userId: 'btn-open', action: 'raise', amount: 5 },
+            { stage: 'preflop', seat: 1, userId: 'sb', action: 'fold', amount: 0 },
+          ],
+          legalActions: ['fold', 'call', 'raise'],
+          stateSchemaVersion: 1,
+        } as unknown as HorseGameStateV2,
+      },
+      {
+        name: 'nlh_cash_qq_vs_3bet_fourbet_one_size',
+        inScope: true,
+        hero: seat({
+          seat: 3,
+          user_id: 'co22-qq-h',
+          cards: cards('QsQh'),
+          stack: 194,
+          bet: 6,
+        }),
+        gs: {
+          stage: 'preflop',
+          gameVariant: 'nlh',
+          gameMode: 'cash',
+          bettingStructure: 'no_limit',
+          pot: 27,
+          currentBet: 18,
+          toCall: 12,
+          minRaise: 12,
+          minRaiseTo: 30,
+          maxRaiseTo: 200,
+          bigBlind: 2,
+          smallBlind: 1,
+          dealerSeat: 3,
+          communityCards: [],
+          players: [
+            seat({ seat: 1, user_id: 'sb', stack: 199, bet: 1, is_folded: true }),
+            seat({ seat: 2, user_id: 'bb-3b', stack: 182, bet: 18 }),
+            seat({ seat: 3, user_id: 'co22-qq-h', cards: cards('QsQh'), stack: 194, bet: 6 }),
+          ],
+          actionHistory: [
+            { stage: 'preflop', seat: 3, userId: 'co22-qq-h', action: 'raise', amount: 6 },
+            { stage: 'preflop', seat: 1, userId: 'sb', action: 'fold', amount: 0 },
+            { stage: 'preflop', seat: 2, userId: 'bb-3b', action: 'raise', amount: 18 },
+          ],
+          legalActions: ['fold', 'call', 'raise'],
+          stateSchemaVersion: 1,
+        } as unknown as HorseGameStateV2,
+      },
+      {
+        name: 'nlh_tourney_out_of_scope',
+        inScope: false,
+        hero: seat({
+          seat: 4,
+          user_id: 'co22-mtt-h',
+          cards: cards('AsKs'),
+          stack: 2200,
+          bet: 0,
+        }),
+        gs: {
+          stage: 'preflop',
+          gameVariant: 'nlh',
+          gameMode: 'tournament',
+          format: 'mtt',
+          bettingStructure: 'no_limit',
+          pot: 370,
+          currentBet: 220,
+          toCall: 220,
+          minRaise: 120,
+          minRaiseTo: 340,
+          maxRaiseTo: 2200,
+          bigBlind: 100,
+          smallBlind: 50,
+          dealerSeat: 5,
+          communityCards: [],
+          players: [
+            seat({ seat: 1, user_id: 'sb', stack: 2500, bet: 50 }),
+            seat({ seat: 2, user_id: 'bb', stack: 2500, bet: 100 }),
+            seat({ seat: 3, user_id: 'mtt-op', stack: 2200, bet: 220 }),
+            seat({ seat: 4, user_id: 'co22-mtt-h', cards: cards('AsKs'), stack: 2200, bet: 0 }),
+            seat({ seat: 5, user_id: 'btn', stack: 2500, bet: 0 }),
+          ],
+          actionHistory: [
+            { stage: 'preflop', seat: 3, userId: 'mtt-op', action: 'raise', amount: 220 },
+          ],
+          legalActions: ['fold', 'call', 'raise'],
+          stateSchemaVersion: 1,
+        } as unknown as HorseGameStateV2,
+      },
+    ];
+
+    resetPreflopDeterministicRefusedDraws();
+    for (const sc of scenarios) {
+      const seen = new Set<string>();
+      for (let s = 0; s < 6; s++) {
+        const seed = harnessStreamSeed(`co22-${sc.name}`, s);
+        seedFastRandom(seed);
+        const beforeStream = saveFastRandom();
+        const d = HorseLogic.decide(
+          structuredClone(sc.hero),
+          structuredClone(sc.gs),
+          'tag',
+          UNIT_MODS,
+          { ...ALL_22, mind: false, telemetry: false, decisionTimeMs: fixedTime }
+        );
+        const afterStream = saveFastRandom();
+        if (sc.inScope) {
+          // Outer live stream is saved before preflopNodeSeed and restored byte-for-byte after.
+          expect(afterStream, `${sc.name} stream preserved`).toBe(beforeStream);
+        }
+        seen.add(`${d.action}:${d.amount ?? '-'}`);
+      }
+      if (sc.inScope) {
+        expect(seen.size, `${sc.name} deterministic across 6 seeds`).toBe(1);
+      }
+
+      // Telemetry neutrality & receipt presence/absence by scope
+      enableBrainTelemetry();
+      seedFastRandom(harnessStreamSeed(`co22-tele-${sc.name}`, 0));
+      const dSilent = HorseLogic.decide(
+        structuredClone(sc.hero),
+        structuredClone(sc.gs),
+        'tag',
+        UNIT_MODS,
+        { ...ALL_22, mind: false, telemetry: false, decisionTimeMs: fixedTime }
+      );
+      const rngSilent = saveFastRandom();
+      seedFastRandom(harnessStreamSeed(`co22-tele-${sc.name}`, 0));
+      const rLoud = withDecisionFireScope(() =>
+        HorseLogic.decide(structuredClone(sc.hero), structuredClone(sc.gs), 'tag', UNIT_MODS, {
+          ...ALL_22,
+          mind: false,
+          telemetry: true,
+          decisionTimeMs: fixedTime,
+        })
+      );
+      const rngLoud = saveFastRandom();
+      expect(rLoud.value.action, sc.name).toBe(dSilent.action);
+      expect(rLoud.value.amount, sc.name).toBe(dSilent.amount);
+      expect(rngLoud, sc.name).toBe(rngSilent);
+      const hasPfDetReceipt = [...rLoud.fired].some((k) => k.startsWith('preflop_deterministic_'));
+      expect(hasPfDetReceipt, `${sc.name} inScope=${sc.inScope}`).toBe(sc.inScope);
+    }
+    expect(preflopDeterministicRefusedDraws()).toBe(0);
+  });
+
+  it('L10: horseCoreEvIsDeterministic + preflopDecisionIsDeterministic co-activate on V7-strength-jitter and V38-pf-call-band without starving either option receipts', () => {
+    const bandNodes = loadPreflopDeterministicNodes().filter((n) => n.tag === 'band');
+    expect(bandNodes.length).toBeGreaterThan(0);
+    enableBrainTelemetry();
+    let bothJitterFired = 0;
+    for (const n of bandNodes) {
+      HorseMind.reset();
+      seedFastRandom(17);
+      const r = withDecisionFireScope(() =>
+        HorseLogic.decide(
+          structuredClone(n.player),
+          structuredClone(n.gs),
+          'grinder' as never,
+          UNIT_MODS,
+          {
+            preflopDecisionIsDeterministic: true,
+            horseCoreEvIsDeterministic: true,
+            mind: false,
+            telemetry: true,
+          }
+        )
+      );
+      if (r.fired.has('preflop_deterministic_unjittered_strength')) bothJitterFired++;
+      // Verify per-hand receipt for preflopDecisionIsDeterministic is NOT starved by horseCoreEvIsDeterministic.
+      const receipts = handOptionReceiptsOf(r.ruleReceipts) ?? [];
+      expect(receipts.some((x) => x.option === 'preflopDecisionIsDeterministic')).toBe(true);
+    }
+    expect(bothJitterFired).toBeGreaterThan(0);
+
+    // Exact PLO4 preflop all-in V38 call-band spot (|gap38| <= 0.015): BOTH options must emit their own
+    // fire + per-hand receipts without starving each other, and agree across seeds.
+    const bandHero = seat({
+      seat: 1,
+      user_id: 'b-h',
+      cards: cards('KdQhJc8s'),
+      stack: 80,
+      bet: 2,
+      totalInvested: 2,
+    });
+    const bandJam = seat({
+      seat: 2,
+      user_id: 'b-j',
+      stack: 0,
+      bet: 82,
+      totalInvested: 82,
+      is_all_in: true,
+    });
+    const bandGs = {
+      stage: 'preflop',
+      gameVariant: 'plo4',
+      gameMode: 'cash',
+      bettingStructure: 'pot_limit',
+      pot: 68,
+      currentBet: 82,
+      toCall: 80,
+      minRaise: 80,
+      minRaiseTo: 162,
+      maxRaiseTo: 82,
+      bigBlind: 2,
+      smallBlind: 1,
+      dealerSeat: 2,
+      communityCards: [],
+      players: [bandHero, bandJam],
+      actionHistory: [
+        {
+          stage: 'preflop',
+          seat: 2,
+          userId: 'b-j',
+          action: 'all_in',
+          amount: 82,
+          isFullRaise: true,
+        },
+      ],
+      legalActions: ['fold', 'call'],
+      stateSchemaVersion: 1,
+    } as unknown as HorseGameStateV2;
+
+    const actions = new Set<string>();
+    for (const s of [1, 7, 42, 99, 123]) {
+      HorseMind.reset();
+      seedFastRandom(s);
+      const r = withDecisionFireScope(() =>
+        HorseLogic.decide(
+          structuredClone(bandHero),
+          structuredClone(bandGs),
+          'balanced',
+          UNIT_MODS,
+          {
+            preflopDecisionIsDeterministic: true,
+            horseCoreEvIsDeterministic: true,
+            mind: false,
+            telemetry: true,
+          }
+        )
+      );
+      actions.add(r.value.action);
+      expect(r.fired.has('preflop_deterministic_unjittered_strength')).toBe(true);
+      expect(r.fired.has('preflop_deterministic_priced_call_band')).toBe(true);
+      expect(r.fired.has('horse_core_ev_deterministic_preflop_band_resolved')).toBe(true);
+      const recs = handOptionReceiptsOf(r.ruleReceipts) ?? [];
+      expect(recs.some((x) => x.option === 'preflopDecisionIsDeterministic')).toBe(true);
+      expect(recs.some((x) => x.option === 'horseCoreEvIsDeterministic')).toBe(true);
+    }
+    expect(actions.size).toBe(1);
+  });
+
+  it('L11: nested counterfactuals (omahaHudReadsAreRecencyBlended offHudRec, omahaSeatRelativeAggressionIsPriced seatRelOffIntent) isolate frame state with 0 refused draws and exact telemetry neutrality', () => {
+    enableBrainTelemetry();
+    const fixedTime = Date.UTC(2026, 11, 7, 12, 0, 0);
+    const hero = seat({
+      seat: 3,
+      user_id: 'cf-hero',
+      cards: cards('KsQhJd9c5s'),
+      stack: 200,
+      bet: 0,
+    });
+    const aggIp = seat({
+      seat: 4,
+      user_id: 'cf-agg-ip',
+      stack: 200,
+      bet: 0,
+    });
+    installDecisionHud({
+      v: 1,
+      family: 'plo5',
+      opp: {
+        'cf-agg-ip': {
+          hands: 80,
+          eff: { 'pf.3bet': [40, 12], 'f.stab.hu': [40, 28], 'f.rBet.hu': [40, 14] },
+          lc: { 'pf.3bet': [80, 8], 'f.stab.hu': [80, 24], 'f.rBet.hu': [80, 10] },
+          r7: { 'pf.3bet': [20, 10], 'f.stab.hu': [20, 18], 'f.rBet.hu': [20, 10] },
+        },
+      },
+      pop: {},
+    });
+    const gs = {
+      stage: 'preflop',
+      gameVariant: 'plo5',
+      gameMode: 'cash',
+      bettingStructure: 'pot_limit',
+      pot: 3,
+      currentBet: 2,
+      toCall: 2,
+      minRaise: 2,
+      minRaiseTo: 4,
+      maxRaiseTo: 7,
+      bigBlind: 2,
+      smallBlind: 1,
+      dealerSeat: 4,
+      communityCards: [],
+      players: [
+        seat({ seat: 1, user_id: 'sb', stack: 200, bet: 1 }),
+        seat({ seat: 2, user_id: 'bb', stack: 200, bet: 2 }),
+        hero,
+        aggIp,
+      ],
+      actionHistory: [],
+      legalActions: ['fold', 'call', 'raise'],
+      stateSchemaVersion: 1,
+    } as unknown as HorseGameStateV2;
+
+    resetPreflopDeterministicRefusedDraws();
+    const opts = {
+      preflopDecisionIsDeterministic: true,
+      omahaHudReadsAreRecencyBlended: true,
+      omahaOpponentLifetimeHud: true,
+      omahaSeatRelativeAggressionIsPriced: true,
+      decisionTimeMs: fixedTime,
+    };
+
+    const decisions = new Set<string>();
+    for (let s = 0; s < 6; s++) {
+      seedFastRandom(harnessStreamSeed('l11-cf', s));
+      const before = saveFastRandom();
+      const r = withDecisionFireScope(() =>
+        HorseLogic.decide(structuredClone(hero), structuredClone(gs), 'balanced', UNIT_MODS, {
+          ...opts,
+          telemetry: true,
+        })
+      );
+      expect(saveFastRandom()).toBe(before);
+      decisions.add(`${r.value.action}:${r.value.amount ?? '-'}`);
+    }
+    expect(decisions.size).toBe(1);
+    expect(preflopDeterministicRefusedDraws()).toBe(0);
+
+    // Silent vs loud telemetry neutrality under active counterfactuals
+    seedFastRandom(42);
+    const dSilent = HorseLogic.decide(
+      structuredClone(hero),
+      structuredClone(gs),
+      'balanced',
+      UNIT_MODS,
+      { ...opts, telemetry: false }
+    );
+    seedFastRandom(42);
+    const dLoud = withDecisionFireScope(() =>
+      HorseLogic.decide(structuredClone(hero), structuredClone(gs), 'balanced', UNIT_MODS, {
+        ...opts,
+        telemetry: true,
+      })
+    );
+    expect(dLoud.value.action).toBe(dSilent.action);
+    expect(dLoud.value.amount).toBe(dSilent.amount);
+    expect(dLoud.fired.has('preflop_deterministic_unjittered_strength')).toBe(true);
+  });
+
+  it('L12: short-stack NLH cash Nash call determinism, preflopNodeSeed sensitivity, scope guards, and shadow stage registration', () => {
+    // 1. Short-stack NLH cash facing a lone open-jam (<= 12bb): hits NASH-call in NLH cash.
+    const hero = seat({
+      seat: 2,
+      user_id: 'ss-cash-bb',
+      cards: cards('Kc8d'),
+      stack: 18, // 10bb total with 2bb posted
+      bet: 2,
+    });
+    const jammer = seat({
+      seat: 3,
+      user_id: 'ss-cash-btn',
+      stack: 0,
+      bet: 20,
+      is_all_in: true,
+    });
+    const gsCashJam = {
+      stage: 'preflop',
+      gameVariant: 'nlh',
+      gameMode: 'cash',
+      bettingStructure: 'no_limit',
+      pot: 23,
+      currentBet: 20,
+      toCall: 18,
+      minRaise: 18,
+      minRaiseTo: 38,
+      maxRaiseTo: 20,
+      bigBlind: 2,
+      smallBlind: 1,
+      dealerSeat: 3,
+      communityCards: [],
+      players: [
+        seat({ seat: 1, user_id: 'sb', stack: 199, bet: 1, is_folded: true }),
+        hero,
+        jammer,
+      ],
+      actionHistory: [
+        {
+          stage: 'preflop',
+          seat: 3,
+          userId: 'ss-cash-btn',
+          action: 'all_in',
+          amount: 20,
+          isFullRaise: true,
+        },
+        { stage: 'preflop', seat: 1, userId: 'sb', action: 'fold', amount: 0 },
+      ],
+      legalActions: ['fold', 'call'],
+      stateSchemaVersion: 1,
+    } as unknown as HorseGameStateV2;
+
+    const onResults = new Set<string>();
+    for (let s = 0; s < 15; s++) {
+      seedFastRandom(harnessStreamSeed('l12-cash-jam', s));
+      const d = HorseLogic.decide(
+        structuredClone(hero),
+        structuredClone(gsCashJam),
+        'balanced',
+        UNIT_MODS,
+        { preflopDecisionIsDeterministic: true, mind: false, telemetry: false }
+      );
+      onResults.add(`${d.action}:${d.amount ?? '-'}`);
+    }
+    expect(onResults.size).toBe(1);
+
+    // 2. preflopNodeSeed differentiates is_all_in / is_sitting_out / knownDeadCards
+    const seedA = preflopNodeSeed(hero, gsCashJam);
+    const gsSitOut = structuredClone(gsCashJam);
+    gsSitOut.players[0]!.is_sitting_out = true;
+    expect(preflopNodeSeed(hero, gsSitOut)).not.toBe(seedA);
+    const heroDead = { ...hero, knownDeadCards: cards('2h') };
+    expect(preflopNodeSeed(heroDead, gsCashJam)).not.toBe(seedA);
+
+    // 3. preflopDeterministicInScope excludes fixed_limit, tournaments, PLO6, and 2-board bomb pots
+    expect(
+      preflopDeterministicInScope(hero, { ...gsCashJam, bettingStructure: 'fixed_limit' })
+    ).toBe(false);
+    expect(preflopDeterministicInScope(hero, { ...gsCashJam, gameMode: 'tournament' })).toBe(false);
+    expect(
+      preflopDeterministicInScope(
+        { ...hero, cards: cards('AsKsQhJd9c8s') },
+        { ...gsCashJam, gameVariant: 'plo6', bettingStructure: 'pot_limit' }
+      )
+    ).toBe(false);
+    expect(
+      preflopDeterministicInScope(
+        { ...hero, cards: cards('AsKsQhJd9c') },
+        {
+          ...gsCashJam,
+          gameVariant: 'plo5',
+          bettingStructure: 'pot_limit',
+          bombPot: true,
+          boardCount: 2,
+        }
+      )
+    ).toBe(false);
+
+    // 4. OPTION_SHADOW_STAGE stages preflopDecisionIsDeterministic for PLO4/PLO5/NLH cash preflop only
+    expect(OPTION_SHADOW_STAGE.preflopDecisionIsDeterministic?.games).toEqual([
+      4,
+      5,
+      'nlh_cash',
+      'nlh_lightning',
+    ]);
+    expect(OPTION_SHADOW_STAGE.preflopDecisionIsDeterministic?.streets).toEqual(['preflop']);
+    expect(optionShadowStageInScope(['preflopDecisionIsDeterministic'], hero, gsCashJam)).toEqual([
+      'preflopDecisionIsDeterministic',
+    ]);
+    expect(
+      optionShadowStageInScope(['preflopDecisionIsDeterministic'], hero, {
+        ...gsCashJam,
+        stage: 'flop',
+      })
+    ).toEqual([]);
+    expect(
+      optionShadowStageInScope(['preflopDecisionIsDeterministic'], hero, {
+        ...gsCashJam,
+        gameMode: 'tournament',
+      })
+    ).toEqual([]);
   });
 });

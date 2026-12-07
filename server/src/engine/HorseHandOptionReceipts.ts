@@ -85,6 +85,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // PLO-OWNER lead-14 lane PREFLOPROLL 2026-12-04: the preflop draws decided in place (before: none; the off answer is a draw)
+  preflop_deterministic_decided: 'preflopDecisionIsDeterministic',
   // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
   // read a record through it (before none, like the options that decide in place of a draw)
   omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
@@ -156,6 +158,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'preflopDecisionIsDeterministic',
   'omahaRecordReadsItsOwnCell',
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
