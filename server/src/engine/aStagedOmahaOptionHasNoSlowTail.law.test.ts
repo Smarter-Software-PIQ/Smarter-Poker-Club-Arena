@@ -89,7 +89,12 @@ const HOLDEM_NODES: TailNode[] = gunzipSync(
   .filter((l) => l.trim())
   .map((l) => JSON.parse(l) as TailNode);
 
-/** The hold'em staged options (including game-agnostic options staged in hold'em), with the companions the stage passes. */
+/**
+ * The hold'em staged options, with the companions the stage passes: every entry staged in a game other than PLO4/PLO5.
+ * FOUND 2026-12-05 (lane MCSEED): the filter read 'no game 4/5', so an entry staged in both families
+ * (horseEstimatesAreSeededPerNode: PLO4/PLO5 and NLH cash / Lightning / tournament) was timed on the Omaha nodes only
+ * and its hold'em tail was never measured. A mixed entry is now timed on both node sets.
+ */
 const HOLDEM_STAGED = Object.entries(OPTION_SHADOW_STAGE)
   .filter(([, e]) => e.games.some((g) => g !== 4 && g !== 5))
   .map(([name, e]) => ({ name, companions: [...(e.companions ?? [])] }));
@@ -230,6 +235,16 @@ describe("LAW: every staged hold'em option has no slow tail and no allocation bu
         tag
       ).toBe(true);
     expect(HOLDEM_STAGED.length).toBeGreaterThanOrEqual(10);
+    // every entry staged in a hold'em game is timed on the hold'em nodes, mixed (Omaha + hold'em) entries included
+    const holdemNamed = Object.entries(OPTION_SHADOW_STAGE)
+      .filter(([, e]) => e.games.some((g) => typeof g === 'string' && g.startsWith('nlh')))
+      .map(([name]) => name);
+    expect(holdemNamed).toContain('horseEstimatesAreSeededPerNode');
+    for (const name of holdemNamed)
+      expect(
+        HOLDEM_STAGED.some((s) => s.name === name),
+        name
+      ).toBe(true);
   });
   for (const { name, companions } of HOLDEM_STAGED)
     it(`${name}: tail, max and allocation within the bars`, () => {

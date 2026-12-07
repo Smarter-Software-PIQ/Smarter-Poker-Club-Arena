@@ -347,8 +347,9 @@ describe('the stage table', () => {
         for (const g of entry.games) expect([4, 5], name).toContain(g);
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
       } else if (name.startsWith('horse')) {
-        // GAME-AGNOSTIC (2026-12-06): a 'horse' option acts in every game it is scoped to
-        // (PLO4/PLO5 and hold'em), so it may be staged in both families; still no companion.
+        // GAME-AGNOSTIC (2026-12-05/06, MCSEED + Math-Core): a 'horse' option acts in every game it is scoped to
+        // (PLO4/PLO5 and hold'em), so it may be staged in both families; the stage reads entry.games.includes(game)
+        // per decision. Still no companion.
         for (const g of entry.games)
           expect([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'], name).toContain(g);
         expect(entry.companions, name).toBeUndefined();

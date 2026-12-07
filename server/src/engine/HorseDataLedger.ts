@@ -1804,6 +1804,17 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'horseEstimatesAreSeededPerNode',
+    'PLO-OWNER lead-14 lane MCSEED 2026-12-04 (plo-lead7-01TLQer8/l14-mcseed/BUILD.md). Postflop NLH and PLO4/PLO5/PLO6 high, cash and tournaments (multi-board included; not hi-lo, short deck or fixed limit); default off (read === true). Owner 2026-12-03: the same spot is decided the same way every time. The decision runs in one estimate frame seeded by the node (own cards, boards, public state; no player id, no clock): every class-B Monte Carlo / range-sampling estimate (simulateEquity, the correlated multi-board equity, the V32 defence sampler, the joint and variant range samplers, preflopEquity read postflop) draws from a stream seeded by the node, the site and the call inputs, and the shared stream is put back after each, so the class-A dice are untouched; sample counts unchanged (HorseEval ESTIMATE_SITE, HorseEstimateNodeSeed.ts).',
+    '2026-12-04'
+  ),
+  receipt(
+    'horse_estimates_seeded_decided',
+    'HorseLogic.decide (horseEstimatesAreSeededPerNode frame)',
+    'the decision rested on at least one node-seeded Monte Carlo estimate; it names the action decided (before: none, the option-off answer draws its sample from the shared stream) (horseEstimatesAreSeededPerNode)',
+    '2026-12-04'
+  ),
+  flag(
     'omahaBarrelPlanRollIsPriced',
     'PLO-OWNER lead-12 lane random 2026-12-01 (plo-lead7-01TLQer8/l12-random/BUILD.md). PLO4/PLO5 cash (table and Lightning), high only, one board, no bomb pot, heads-up flop and turn, nothing to call; default off (read === true). The persona and plan rolls alone (the V86 persona probes, the V86 nut combo-draw pump, the V7 turn barrel-plan continuation and give-up rolls) do not roll; the V38 EV engine prices the bet against the check, and its turn scare-card blocker read does not depend on the randomly drawn plan. The flop/turn frequency table is not this option (HorseOmahaBluffRollIsPriced.ts OMAHA_BARREL_PLAN_ROLL_SITES).',
     'V94'

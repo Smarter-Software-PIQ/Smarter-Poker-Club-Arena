@@ -114,6 +114,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
+  // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
+  horse_estimates_seeded_decided: 'horseEstimatesAreSeededPerNode',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -171,6 +173,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
+  'horseEstimatesAreSeededPerNode',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

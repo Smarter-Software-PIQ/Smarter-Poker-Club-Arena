@@ -777,6 +777,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'default-off NLH tournament postflop parity (holdemTournamentPostflopParityIsPriced): two-sided turn/river facing-bet & raise EV pricing with ICM & PKO bounty overlay, recency + lifetime opponent reads, PKO style unblock helpers, and Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression',
     'src/engine/HorseHoldemTournamentShortStackBounty.ts':
       'default-off NLH tournament short-stack & bounty parity (holdemTournamentShortStackAndBountyIsPriced): all-seat <=25bb EV(fold, call, jam) raise defence retiring jamCallThresh, exact PKO bounty chip overlay, continuous tight-jammer range shrinkage, and deterministic EV-priced light 3-bets vs tight high-fold openers',
+    'src/engine/HorseEstimateNodeSeed.ts':
+      "the default-off seeded estimates node seed (horseEstimatesAreSeededPerNode, PLO-OWNER lead-14 lane MCSEED): the seed of a postflop decision's estimate frame from its own cards and the public state, which fixes which Monte Carlo sample every equity and range estimate of that decision reads",
   });
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(
