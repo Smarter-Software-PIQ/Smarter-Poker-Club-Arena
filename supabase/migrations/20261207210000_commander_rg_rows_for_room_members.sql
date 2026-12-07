@@ -1,3 +1,5 @@
+BEGIN;
+
 -- 2026-12-07 Commander: responsible-gaming rows can belong to a room member
 --
 -- QA wave 2, item O-1. commander_self_exclusions.player_id and
@@ -48,3 +50,5 @@ COMMENT ON COLUMN public.commander_self_exclusions.player_id IS
   'Platform profile id, or the commander_members id for a room member (then member_id = player_id).';
 COMMENT ON COLUMN public.commander_spending_limits.player_id IS
   'Platform profile id, or the commander_members id for a room member (then member_id = player_id).';
+
+COMMIT;

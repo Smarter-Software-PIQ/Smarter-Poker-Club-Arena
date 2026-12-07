@@ -1,3 +1,5 @@
+BEGIN;
+
 -- 2026-12-07 Commander: every export the Exports screen offers can be queued
 --
 -- QA wave 2, item O-3. pages/api/exports/index.js offers eleven export types
@@ -15,3 +17,5 @@ ALTER TABLE public.commander_export_jobs
     'comps', 'audit_logs', 'full_backup',
     'cashier_ledger', 'member_roster', 'waitlist_history', 'tax_w2g'
   ]::text[]));
+
+COMMIT;

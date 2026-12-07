@@ -1,3 +1,5 @@
+BEGIN;
+
 -- 2026-12-07 Commander: player reputation reviews can be about a room member
 --
 -- QA wave 2 (agent E). Reputation > New Review answered 500 "Failed To Submit
@@ -29,3 +31,5 @@ END $fk$;
 
 COMMENT ON COLUMN public.commander_player_reputation.player_id IS
   'Platform profile id, or the commander_members id for a room member (then member_id = player_id).';
+
+COMMIT;
