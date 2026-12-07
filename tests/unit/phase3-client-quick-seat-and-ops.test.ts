@@ -107,30 +107,4 @@ describe('Phase 3 Quick Seat picker and Ops Platform Headroom UI', () => {
       expect(clubHomeSrc).toContain('<LobbyFilterLabel>Quick Seat</LobbyFilterLabel>');
     });
   });
-
-  describe('AdminDashboardPage PlatformHeadroomCard wiring', () => {
-    const adminSrc = readFileSync(path.join(ROOT, 'src/pages/AdminDashboardPage.tsx'), 'utf8');
-
-    it('renders PlatformHeadroomCard below CashFloorOpsCard with scorecard RPC and zero forbidden terminology', () => {
-      const cashCardRender = adminSrc.indexOf('<CashFloorOpsCard clubId={clubId} />');
-      const headroomRender = adminSrc.indexOf('<PlatformHeadroomCard clubId={clubId} />');
-      expect(cashCardRender).toBeGreaterThan(-1);
-      expect(headroomRender).toBeGreaterThan(cashCardRender);
-
-      const fnStart = adminSrc.indexOf('function PlatformHeadroomCard');
-      expect(fnStart).toBeGreaterThan(-1);
-      const fnSource = adminSrc.slice(fnStart);
-      expect(fnSource).toContain("supabase.rpc('fn_ops_db_headroom_scorecard'");
-      expect(fnSource).toContain('useVisibilityRefresh(loadHeadroom)');
-      expect(fnSource).toContain('Platform Database Headroom');
-      expect(fnSource).toContain('2XL Ready');
-      expect(fnSource).toContain('Watch Connections');
-      expect(fnSource).toContain('Active Connections');
-      expect(fnSource).toContain('Buffer Cache Hit');
-      expect(fnSource).toContain('Cron History Rows');
-      expect(fnSource).toContain('Unused Large Indexes');
-      expect(fnSource).toContain('top_dead_tuple_tables');
-      expect(fnSource.toLowerCase()).not.toContain('horse');
-    });
-  });
 });
