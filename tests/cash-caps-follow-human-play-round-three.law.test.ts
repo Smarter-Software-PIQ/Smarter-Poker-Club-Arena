@@ -2,18 +2,24 @@
  * LAW - CASH CAPS FOLLOW HUMAN PLAY, ROUND 3 (owner cost order, 2026-12-06).
  *
  * fn_cash_hourly_table_range (20261207045821) runs 2 horse-only cash tables at
- * 04:00-08:59 Chicago, 4 at 17:00-22:59 and 3 in every other hour: 73 weekday
- * table-hours, was 108. Saturday and Sunday run the same numbers, because
- * floor(weekday x 1.2) of 2, 3 and 4 is 2, 3 and 4 (the 2026-12-03 "at most
- * 20% more" rule, still enforced as a ceiling). Humans always get a table on
- * top of the cap.
+ * 04:00-08:59 Chicago and 4 in every other hour: 86 weekday table-hours, was
+ * 108. Saturday and Sunday run the same numbers, because floor(weekday x 1.2)
+ * of 2 and 4 is 2 and 4 (the 2026-12-03 "at most 20% more" rule, still
+ * enforced as a ceiling). Humans always get a table on top of the cap.
+ *
+ * Why 4 and not 3: a companion change reserves one horse-only slot each for
+ * NLH 1/2 Classic and PLO4 1/2 Classic outside 04:00-08:59 (owner ruling
+ * 2026-11-05). At cap 3 that would leave one slot chosen by human play and
+ * PLO5 1/2 Madness, the most played human cash game, would lose its horse
+ * table. Cap 4 keeps two such slots. 03:00-03:59 therefore rises from 3 to 4;
+ * no other hour rises.
  *
  * This law also pins the two things a cap change has broken before:
  *   - the lowest cap stays 2, the number the engine floor alarms are tied to
  *     (incident 942f1432, tests/fleet-floor-honours-designed-cash-cap.law.test.ts);
  *   - the only cap-2 hours are 04:00-08:59, the hours the owner's 2026-11-05
  *     ruling exempts from "a 1/2 No Limit and a 1/2 PLO game are always
- *     running". Every other hour keeps at least 3 slots.
+ *     running". Every other hour keeps 4 slots.
  * And it refuses a later migration that raises any hour back above these
  * numbers without replacing this law.
  */
@@ -42,23 +48,26 @@ const functionBody = (src: string): string => {
 };
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
-const HI = [3, 3, 3, 3, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 3];
+const HI = [4, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4];
+// 03:00-03:59 rises from 3 to 4 so the two ruled games and two popular games fit.
+const RAISED_HOURS = [3];
 // 04:00-08:59 Chicago: the hours the 2026-11-05 ruling exempts.
 const EXEMPT_HOURS = [4, 5, 6, 7, 8];
 
 describe('cash caps follow human play, round 3', () => {
-  it('runs 2 tables at 04:00-08:59, 4 at 17:00-22:59 and 3 otherwise (73 table-hours, was 108)', () => {
+  it('runs 2 tables at 04:00-08:59 and 4 otherwise (86 table-hours, was 108)', () => {
     expect(array(MIGRATION, 'hi')).toEqual(HI);
-    expect(sum(HI)).toBe(73);
+    expect(sum(HI)).toBe(86);
     expect(sum(array(PREDECESSOR, 'hi'))).toBe(108);
   });
 
-  it('raises no hour of any day above what it ran before', () => {
+  it('raises no hour of any day above what it ran before, except 03:00 from 3 to 4', () => {
     for (const name of ['hi', 'lo', 'whi', 'wlo']) {
       const before = array(PREDECESSOR, name);
       const after = array(MIGRATION, name);
       for (let h = 0; h < 24; h++) {
-        expect(after[h], `${name} hour ${h}`).toBeLessThanOrEqual(before[h]);
+        if (RAISED_HOURS.includes(h)) expect(after[h], `${name} hour ${h}`).toBe(before[h] + 1);
+        else expect(after[h], `${name} hour ${h}`).toBeLessThanOrEqual(before[h]);
       }
     }
   });
@@ -79,19 +88,19 @@ describe('cash caps follow human play, round 3', () => {
       expect(wlo[h]).toBe(Math.floor((lo[h] * 12) / 10));
     }
     expect(whi).toEqual(hi);
-    expect(sum(whi)).toBe(73);
+    expect(sum(whi)).toBe(86);
   });
 
   it('keeps the lowest cap at 2, the number the engine floor alarms are tied to', () => {
     expect(Math.min(...array(MIGRATION, 'hi'), ...array(MIGRATION, 'whi'))).toBe(2);
   });
 
-  it('runs 2 tables only in the hours the 2026-11-05 ruling exempts, and at least 3 otherwise', () => {
+  it('runs 2 tables only in the hours the 2026-11-05 ruling exempts, and 4 otherwise', () => {
     for (const name of ['hi', 'whi']) {
       const caps = array(MIGRATION, name);
       for (let h = 0; h < 24; h++) {
         if (EXEMPT_HOURS.includes(h)) expect(caps[h], `${name} hour ${h}`).toBe(2);
-        else expect(caps[h], `${name} hour ${h}`).toBeGreaterThanOrEqual(3);
+        else expect(caps[h], `${name} hour ${h}`).toBe(4);
       }
     }
   });

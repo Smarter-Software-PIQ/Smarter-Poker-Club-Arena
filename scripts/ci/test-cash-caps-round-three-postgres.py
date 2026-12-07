@@ -6,8 +6,10 @@ live body, md5 9c52022e), then proves:
 1. The pinned preimage MD5 equals that installed function.
 2. RED before: a weekday 21:00 ran 7 tables and a Saturday 21:00 ran 8.
 3. GREEN after: every weekday hour settles on the new schedule (04:00-08:59 two,
-   17:00-22:59 four, every other hour three; 73 table-hours, was 108); no quarter
-   hour of any day is above its old value; the lowest cap of the week is still 2
+   every other hour four; 86 table-hours, was 108); no quarter hour of any day is
+   above its old value except 03:00-03:59, which rises from 3 to 4 so the two
+   ruled 1/2 games and two games chosen by human play all fit; the lowest cap of
+   the week is still 2
    (the engine floor constants are tied to it); every minimum is one below its
    settled cap and never above the cap; Saturday and Sunday equal the weekday
    schedule and never exceed floor(weekday x 1.2); downward hours still step at
@@ -42,7 +44,8 @@ sock.mkdir()
 env = {'PATH': str(PG) + ':/usr/bin:/bin', 'LC_ALL': 'C', 'LANG': 'C'}
 passed = []
 OLD_HI = [5, 4, 4, 3, 3, 2, 2, 2, 2, 4, 4, 4, 5, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 6]
-NEW_HI = [3, 3, 3, 3, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 3]
+NEW_HI = [4, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
+RAISED = {3}  # 03:00-03:59 rises from 3 to 4 (see the migration header)
 DAYS = ('2026-12-09', '2026-12-12', '2026-12-13')  # Wednesday, Saturday, Sunday
 
 
@@ -104,28 +107,35 @@ try:
         lo, wd = rng(f'2026-12-09 {t}')
         lowest = min(lowest, wd)
         check(lo <= wd, f'weekday {t} minimum {lo} <= cap {wd}')
-        check(wd <= before[('2026-12-09', t)], f'weekday {t} is not above its old cap ({wd} <= {before[("2026-12-09", t)]})')
+        if h in RAISED:
+            check(wd == 4 and before[('2026-12-09', t)] in (3, 4), f'weekday {t} runs 4 (was 3 after its first quarter)')
+        else:
+            check(wd <= before[('2026-12-09', t)], f'weekday {t} is not above its old cap ({wd} <= {before[("2026-12-09", t)]})')
         for day in ('2026-12-12', '2026-12-13'):
             wlo, we = rng(f'{day} {t}')
             lowest = min(lowest, we)
             check(wlo <= we, f'{day} {t} minimum {wlo} <= cap {we}')
             check(we <= math.floor(wd * 1.2), f'{day} {t} at most 20% over the weekday ({we} <= floor({wd} x 1.2))')
             check(we == wd, f'{day} {t} runs the weekday number ({we})')
-            check(we <= before[(day, t)], f'{day} {t} is not above its old cap ({we} <= {before[(day, t)]})')
+            if h in RAISED:
+                check(we == 4 and before[(day, t)] in (3, 4), f'{day} {t} runs 4 (was 3 after its first quarter)')
+            else:
+                check(we <= before[(day, t)], f'{day} {t} is not above its old cap ({we} <= {before[(day, t)]})')
     check(lowest == 2, 'the lowest cap of the week is still 2 (FLEET_FLOOR_TABLES and NIGHT_MIN_OPEN_TABLES stay 2)')
     for h in range(24):
         for day in DAYS:
             lo, hi = rng(f'{day} {h:02d}:50')
             check(hi == NEW_HI[h], f'{day} {h:02d}:00 settles at {NEW_HI[h]} tables')
             check(lo == NEW_HI[h] - 1, f'{day} {h:02d}:00 minimum is {NEW_HI[h] - 1}')
-    check(sum(NEW_HI) == 73 and sum(OLD_HI) == 108, 'weekday table-hours are 73 (were 108)')
-    check(sum(math.floor(x * 1.2) for x in NEW_HI) == 73, 'weekend table-hours are 73 (were 121): floor(x 1.2) of 2, 3, 4 is 2, 3, 4')
-    check(all(NEW_HI[h] == 2 for h in (4, 5, 6, 7, 8)) and all(NEW_HI[h] >= 3 for h in range(24) if h not in (4, 5, 6, 7, 8)),
-          'only 04:00-08:59 run 2 tables; every other hour runs at least 3')
-    check([cap(f'2026-12-09 04:{m:02d}') for m in (5, 20, 35, 50)] == [3, 2, 2, 2], '04:00 steps 3 -> 2 across its quarters (04:00-04:14 still 3)')
-    check([cap(f'2026-12-09 23:{m:02d}') for m in (5, 20, 35, 50)] == [4, 3, 3, 3], '23:00 steps 4 -> 3 across its quarters (23:00-23:14 still 4)')
-    check(cap('2026-12-09 09:05') == 3 and cap('2026-12-09 17:05') == 4, '09:00 rises straight to 3 and 17:00 straight to 4')
-    check(cap('2026-12-11 23:50') == 3 and cap('2026-12-12 00:05') == 3 and cap('2026-12-14 00:05') == 3,
+    check(sum(NEW_HI) == 86 and sum(OLD_HI) == 108, 'weekday table-hours are 86 (were 108)')
+    check(sum(math.floor(x * 1.2) for x in NEW_HI) == 86, 'weekend table-hours are 86 (were 121): floor(x 1.2) of 2 and 4 is 2 and 4')
+    check(all(NEW_HI[h] == 2 for h in (4, 5, 6, 7, 8)) and all(NEW_HI[h] == 4 for h in range(24) if h not in (4, 5, 6, 7, 8)),
+          'only 04:00-08:59 run 2 tables; every other hour runs 4')
+    for day in DAYS:
+        check([cap(f'{day} 04:{m:02d}') for m in (5, 20, 35, 50)] == [3, 3, 2, 2], f'{day} 04:00 steps 4 -> 3 -> 2 across its quarters (3 until 04:29, 2 from 04:30)')
+        check([rng(f'{day} 04:{m:02d}')[0] for m in (5, 20, 35, 50)] == [2, 2, 1, 1], f'{day} 04:00 minimum steps 3 -> 2 -> 1')
+    check(cap('2026-12-09 09:05') == 4 and cap('2026-12-09 03:50') == 4, '09:00 rises straight to 4 and 03:00 runs 4')
+    check(cap('2026-12-11 23:50') == 4 and cap('2026-12-12 00:05') == 4 and cap('2026-12-14 00:05') == 4,
           'weekday/weekend boundaries hold')
     for day in ('2027-03-14', '2027-11-07'):
         hours = q("SELECT count(DISTINCT local_hour) FROM generate_series("

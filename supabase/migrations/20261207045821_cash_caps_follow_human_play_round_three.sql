@@ -1,4 +1,4 @@
--- @live-proof: (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 06:30' AT TIME ZONE 'America/Chicago')) = 2 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 04:50' AT TIME ZONE 'America/Chicago')) = 2 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 12:05' AT TIME ZONE 'America/Chicago')) = 3 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 21:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-12 21:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-13 00:05' AT TIME ZONE 'America/Chicago')) = 3 AND (SELECT target_min FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 21:05' AT TIME ZONE 'America/Chicago')) = 3 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_table_range(timestamp with time zone)', 'EXECUTE')
+-- @live-proof: (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 06:30' AT TIME ZONE 'America/Chicago')) = 2 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 04:50' AT TIME ZONE 'America/Chicago')) = 2 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 12:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 21:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-12 21:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT table_cap FROM public.fn_cash_hourly_table_range(timestamp '2026-12-13 00:05' AT TIME ZONE 'America/Chicago')) = 4 AND (SELECT target_min FROM public.fn_cash_hourly_table_range(timestamp '2026-12-09 21:05' AT TIME ZONE 'America/Chicago')) = 3 AND NOT has_function_privilege('anon', 'public.fn_cash_hourly_table_range(timestamp with time zone)', 'EXECUTE')
 -- 20261207045821_cash_caps_follow_human_play_round_three.sql
 --
 -- CASH CAPS FOLLOW HUMAN PLAY, ROUND 3 (owner cost order, 2026-12-06).
@@ -23,14 +23,14 @@
 --
 -- WHAT CHANGES (one function; zero table DDL, zero hot-table locks, zero money
 -- moves; tournaments and Spins untouched, as the census excludes them):
---   weekday hi  3 3 3 3 2 2 2 2 2 3 3 3 3 3 3 3 3 4 4 4 4 4 4 3  (73, was 108)
---   weekday lo  2 2 2 2 1 1 1 1 1 2 2 2 2 2 2 2 2 3 3 3 3 3 3 2  (lo = hi - 1)
+--   weekday hi  4 4 4 4 2 2 2 2 2 4 4 4 4 4 4 4 4 4 4 4 4 4 4 4  (86, was 108)
+--   weekday lo  3 3 3 3 1 1 1 1 1 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3  (lo = hi - 1)
 --   weekend     floor(weekday x 1.2), the 2026-12-03 rule kept exactly. At caps
---               of 2, 3 and 4 that is 2, 3 and 4, so Saturday and Sunday run the
---               weekday schedule (73, was 121). "At most 20% more" still holds
+--               of 2 and 4 that is 2 and 4, so Saturday and Sunday run the
+--               weekday schedule (86, was 121). "At most 20% more" still holds
 --               and stays enforced as a ceiling in the function.
--- The quarter-hour step-down (04:00 steps 3 -> 2 and 23:00 steps 4 -> 3 at the
--- quarter past), the 20% weekend ceiling, the output columns, the grants and
+-- The quarter-hour step-down (04:00 steps 4 -> 3 -> 2: 3 until 04:29, 2 from
+-- 04:30), the 20% weekend ceiling, the output columns, the grants and
 -- every statement outside the four arrays and the leading comment are
 -- byte-for-byte the 20261205234624 body.
 --
@@ -46,11 +46,13 @@
 --     least 2, so its floor alarm follows the new lower minimums at once; no
 --     engine release is needed and none is waiting.
 --     tests/fleet-floor-honours-designed-cash-cap.law.test.ts pins this.
---   * Owner ruling 2026-11-05 (a 1/2 No Limit and a 1/2 PLO game run at all
---     hours except 4 AM to 9 AM Chicago): the cap-2 hours are exactly 04:00 to
---     08:59. Outside them the cap is 3 or 4 and the two 1/2 games rank first
---     and third among horse-only tables. Nothing reserves their slots: at cap 3
---     NLH 1/2 Classic holds the last one. See the changelog for the follow-up.
+--   * Owner ruling 2026-11-05 (a Classic 1/2 No Limit and a Classic 1/2 PLO
+--     game run at all hours except 4 AM to 9 AM Chicago): the cap-2 hours are
+--     exactly 04:00 to 08:59. Every other hour runs 4, not 3, on purpose: a
+--     companion change reserves one horse-only slot each for NLH 1/2 Classic
+--     and PLO4 1/2 Classic outside 04:00-08:59, and at cap 3 that would leave
+--     one slot chosen by human play, so PLO5 1/2 Madness (the most played human
+--     cash game) would lose its horse table. Cap 4 keeps two such slots.
 --
 -- Native proof: scripts/ci/test-cash-caps-round-three-postgres.py (chained
 -- from scripts/ci/test-hourly-cash-caps-postgres.py).
@@ -83,18 +85,18 @@ AS $function$
  -- human cash table appeared in under 5% of those hours' 5-minute buckets (Dan
  -- 2026-12-05, 20261205234624).
  -- ROUND 3 (owner cost order 2026-12-06, 20261207045821): 04:00-08:59 run 2,
- -- 17:00-22:59 run 4, every other hour runs 3 (73 weekday table-hours, was 108).
- -- Measured 2026-12-04..06: hours with no human still dealt 250-500 horse-only
- -- cash hands. At these sizes floor(weekday x 1.2) equals the weekday number, so
+ -- every other hour runs 4 (86 weekday table-hours, was 108). Measured
+ -- 2026-12-04..06: hours with no human still dealt 136-702 horse-only cash
+ -- hands. At these sizes floor(weekday x 1.2) equals the weekday number, so
  -- Saturday and Sunday run the weekday schedule; the 20% ceiling stays enforced.
  -- Downward hour transitions step smoothly across four 15-minute quarters so
  -- top-of-hour cliffs never mass-evict newly opened tables (20261202174000).
  WITH cfg AS (
    SELECT
-     ARRAY[2,2,2,2,1,1,1,1,1,2,2,2,2,2,2,2,2,3,3,3,3,3,3,2] AS lo,
-     ARRAY[3,3,3,3,2,2,2,2,2,3,3,3,3,3,3,3,3,4,4,4,4,4,4,3] AS hi,
-     ARRAY[2,2,2,2,1,1,1,1,1,2,2,2,2,2,2,2,2,3,3,3,3,3,3,2] AS wlo,
-     ARRAY[3,3,3,3,2,2,2,2,2,3,3,3,3,3,3,3,3,4,4,4,4,4,4,3] AS whi
+     ARRAY[3,3,3,3,1,1,1,1,1,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3] AS lo,
+     ARRAY[4,4,4,4,2,2,2,2,2,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4] AS hi,
+     ARRAY[3,3,3,3,1,1,1,1,1,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3] AS wlo,
+     ARRAY[4,4,4,4,2,2,2,2,2,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4] AS whi
  ),
  clocks AS (
    SELECT
@@ -156,20 +158,23 @@ DO $probe$
 DECLARE v record;
 BEGIN
   FOR v IN SELECT * FROM (VALUES
-    (timestamp '2026-12-09 00:05', 3),
+    (timestamp '2026-12-09 00:05', 4),
+    (timestamp '2026-12-09 03:50', 4),
     (timestamp '2026-12-09 04:05', 3),
-    (timestamp '2026-12-09 04:20', 2),
+    (timestamp '2026-12-09 04:20', 3),
+    (timestamp '2026-12-09 04:35', 2),
+    (timestamp '2026-12-09 04:50', 2),
     (timestamp '2026-12-09 06:30', 2),
-    (timestamp '2026-12-09 09:05', 3),
-    (timestamp '2026-12-09 16:50', 3),
-    (timestamp '2026-12-09 17:05', 4),
-    (timestamp '2026-12-09 22:50', 4),
-    (timestamp '2026-12-09 23:05', 4),
-    (timestamp '2026-12-09 23:20', 3),
+    (timestamp '2026-12-09 08:50', 2),
+    (timestamp '2026-12-09 09:05', 4),
+    (timestamp '2026-12-09 16:50', 4),
+    (timestamp '2026-12-09 21:05', 4),
+    (timestamp '2026-12-09 23:20', 4),
+    (timestamp '2026-12-12 04:20', 3),
     (timestamp '2026-12-12 06:30', 2),
-    (timestamp '2026-12-12 12:05', 3),
+    (timestamp '2026-12-12 12:05', 4),
     (timestamp '2026-12-12 21:05', 4),
-    (timestamp '2026-12-13 23:20', 3)
+    (timestamp '2026-12-13 23:20', 4)
   ) x(at_local, cap) LOOP
     IF (SELECT table_cap FROM public.fn_cash_hourly_table_range(v.at_local AT TIME ZONE 'America/Chicago'))
        IS DISTINCT FROM v.cap THEN
