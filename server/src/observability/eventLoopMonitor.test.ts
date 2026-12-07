@@ -21,13 +21,13 @@ afterEach(() => {
  * one whose age is 0, which tells it apart from a retained completed window.
  */
 async function sampled(now?: number): Promise<void> {
-  const deadline = Date.now() + 5_000;
-  for (;;) {
+  // 250 polls of 20 ms is a 5 s ceiling, counted so the test reads no clock.
+  for (let poll = 0; poll < 250; poll++) {
     await new Promise((r) => setTimeout(r, 20));
     const snap = snapshotEventLoopDelay(now);
     const live =
       snap.recentWindow.sampleCount > 0 && (now === undefined || snap.recentWindow.ageMs === 0);
-    if ((snap.sampleCount > 0 && live) || Date.now() >= deadline) return;
+    if (snap.sampleCount > 0 && live) return;
   }
 }
 
