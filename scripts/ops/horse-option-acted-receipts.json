@@ -2839,6 +2839,36 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemFacingBetIsTwoSidedAndRecencyPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "holdem_facing_bet_two_sided_call",
+        "holdem_facing_bet_two_sided_fold",
+        "holdem_facing_bet_two_sided_own_record_read",
+        "holdem_facing_bet_two_sided_size_honesty",
+        "holdem_facing_bet_two_sided_stands",
+        "holdem_facing_bet_two_sided_unpriced"
+      ],
+      "prefixes": ["holdem_facing_bet_two_sided_"],
+      "unlessOn": []
+    },
+    "holdemCashAdaptationParityIsPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "holdem_cash_adaptation_parity_opening_changed",
+        "holdem_cash_adaptation_parity_seat_rel_call",
+        "holdem_cash_adaptation_parity_seat_rel_open",
+        "holdem_cash_adaptation_parity_small_bet_changed",
+        "holdem_cash_adaptation_parity_small_bet_trapped",
+        "holdem_cash_adaptation_parity_small_bet_upsized",
+        "holdem_cash_adaptation_parity_three_bet",
+        "holdem_cash_adaptation_parity_turn_bluff_bet"
+      ],
+      "prefixes": ["holdem_cash_adaptation_parity_"],
+      "unlessOn": []
+    },
     "cashDefenceTrimColdCalls": {
       "releaseDefault": "off",
       "source": "ledger",

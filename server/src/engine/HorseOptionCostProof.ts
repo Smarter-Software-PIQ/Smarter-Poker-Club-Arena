@@ -179,6 +179,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemPremiumFourBetIsOneSize: 'engine/aPremiumFourBetIsOneSize.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & raise defence + cash adaptation parity
+  holdemFacingBetIsTwoSidedAndRecencyPriced: 'engine/aHoldemCashBurlsParityIsFast.law.test.ts',
+  holdemCashAdaptationParityIsPriced: 'engine/aHoldemCashBurlsParityIsFast.law.test.ts',
 });
 
 /** Option -> why it cannot add a decision cost worth a law. */

@@ -78,6 +78,9 @@ const COVERED = [
   'holdemPremiumFourBetIsOneSize',
   // 2026-12-05 lead-15 FIND15 (P31)
   'omahaCheapCallEquityIsNodeKeyed',
+  // 2026-12-06 nlh-cash-burls-parity
+  'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  'holdemCashAdaptationParityIsPriced',
 ];
 
 /** Where a bare test file name is looked up. */

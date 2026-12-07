@@ -3397,6 +3397,16 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemFacingBetIsTwoSidedAndRecencyPriced',
+    "2026-12-06 NLH cash Burls / Wave-2 parity (owner explicit order 2026-12-06 14:35 CST: upgrade NLH cash with Wave-2 recency parity and Burls TAG facing-bet/raise strategy). Default off (read === true). No-limit hold'em cash (table and Lightning), one board, heads-up, turn and river, facing a wager or raise: two-sided EV facing-bet and facing-raise consumer (HorseHoldemFacingBetTwoSided) that both calls when EV - err > 0 against loose bluffers and folds marginal bluff-catchers (call -> fold) when EV + err < 0 against honest bettors and value-heavy turn/river raisers. Extends HorseHoldemBetRead with deterministic 12h/72h timestamp-aware recency decay (out-of-order safe), pooled cross-street regime-shift blend, frequency-implied fold-spiral breaker, turn barrel (b/c) tracking and shown turn/river raise tracking; integrates lifetime + 7d recency HUD frequency priors to solve 72h amnesia; lowers continuous big-bet honesty floor from 0.66-pot to 0.40-pot (HorseOpponentStyle). Pure arithmetic, zero unshown opponent cards, zero identity checks, zero random draws. Off: byte-identical.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemCashAdaptationParityIsPriced',
+    "2026-12-06 NLH cash Wave-2 adaptation parity (owner explicit order 2026-12-06 14:35 CST: upgrade NLH cash with Wave-2 adaptation parity and Burls exploitation). Default off (read === true). No-limit hold'em cash (table and Lightning), one board: (1) extends turn bluffing beyond checked-through flops to barrel (agg) and probe (vsAgg) lines using lifetime + 7d recency + live-session turn fold records over people's line priors; (2) replaces the hard !tightOpener preflop veto, f3bScale <= 1.45 cap and coin flips with deterministic EV-priced light 3-bets and squeezes reading raiserFoldTo3Bet (HorsePreflop); (3) adds NLH Wave-2 adaptation parity (HorseHoldemCashAdaptationParity): sizing-elasticity curve (<=0.70 vs >0.70 pot), small-bet range protection (<0.40 pot weak upsize and strong-hand check-trap on deep stacks, guarded by effStack and mind !== false), deep-stack dynamic turn realization, and seat-relative IP/OOP aggression (actsAfterPostflop). Pure arithmetic, zero unshown opponent cards, zero identity checks, zero random draws. Off: byte-identical.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemCommittedNoPairIsPriced',
     "Hold'em Strategy lane 2026-11-20 (priced rebuild of Antigravity 633eec005d5 and 6496e1610f0 'ace-high jamming gate'; owner 2026-11-17: no blanket rules). Default off (read === true), unevaluated. No-limit hold'em cash, one board, heads-up, the committed branch, a no-pair hand with no real hole draw facing a bet: fold, call or jam by EV (HorseHoldemCommittedPricing.holdemCommittedNoPairPrice): EV(call) = E (P + C)(1 - r) - C, EV(jam) = f P (1 - r) + (1 - f)(Ec (P + 2R - C)(1 - r) - R); E the engine's equity, f the MEASURED share of people folding to a Horse postflop raise at the price the jam lays them (HOLDEM_RAISE_FOLD_SHARE_BY_PRICE: under 0.20 0 of 5, 0.20-0.30 24 of 55, 0.30+ 28 of 64; NLH cash 2026-10-20..11-19), Ec hero's exact equity against the strongest (1 - f) of the bettor's range calibrated to E over the unseen combos. Tournaments, Lightning, bomb pots, multi-board and short deck untouched. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -11510,6 +11520,90 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'holdem_facing_bet_two_sided_call',
+    'HorseLogic.holdemFacingBetTwoSided (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'heads-up NLH cash turn or river facing a wager or raise, a fold became a call because EV minus sampling error cleared zero on the recency-blended and HUD-adjusted opponent range',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_bet_two_sided_fold',
+    'HorseLogic.holdemFacingBetTwoSided (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'heads-up NLH cash turn or river facing a wager or raise, a marginal call became a fold because EV plus sampling error fell below zero against an honest bettor or value-heavy raiser',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_bet_two_sided_stands',
+    'HorseLogic.holdemFacingBetTwoSided (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'heads-up NLH cash turn or river facing a wager or raise was priced two-sided and the existing action stood',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_bet_two_sided_own_record_read',
+    'HorseLogic.holdemFacingBetTwoSided (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'the bettor or raiser own shown record (with 12h/72h recency blend and fold-spiral adjustment) moved the prior in the two-sided facing-bet verdict',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_bet_two_sided_unpriced',
+    'HorseLogic.holdemFacingBetTwoSided (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'heads-up NLH cash turn or river facing a wager or raise could not be priced two-sided: the existing action stands',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_facing_bet_two_sided_size_honesty',
+    'HorseLogic.decidePostflop (holdemFacingBetIsTwoSidedAndRecencyPriced)',
+    'continuous big-bet honesty read fired below the legacy 0.66-pot floor (0.40 to 0.66 pot) on an honest opponent bet',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_three_bet',
+    'HorsePreflop.decidePreflopV7 (holdemCashAdaptationParityIsPriced)',
+    'NLH cash preflop light 3-bet or squeeze was taken by deterministic EV against a high-fold-to-3-bet opener (replacing !tightOpener veto and coin flip)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_seat_rel_open',
+    'HorsePreflop.decidePreflopV7 (holdemCashAdaptationParityIsPriced)',
+    'NLH cash preflop open threshold shifted by seat-relative postflop aggression parity',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_seat_rel_call',
+    'HorsePreflop.decidePreflopV7 (holdemCashAdaptationParityIsPriced)',
+    'NLH cash preflop OOP facing-open defend folded under seat-relative aggression parity',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_turn_bluff_bet',
+    'HorseLogic.holdemOpeningPriced (holdemCashAdaptationParityIsPriced)',
+    'heads-up NLH cash turn barrel or probe bluff cleared break-even plus SE on lifetime, 7d recency and session turn fold reads over people line priors',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_opening_changed',
+    'HorseLogic.holdemOpeningPriced (holdemCashAdaptationParityIsPriced)',
+    'NLH cash heads-up opening bet or resize changed due to sizing elasticity, deep-stack turn realization or seat-relative realization parity',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_small_bet_upsized',
+    'HorseLogic.wagerRulesNode (holdemCashAdaptationParityIsPriced)',
+    'NLH cash small-bet range protection upsized a weak <0.40-pot bet to protect against raise exploitation on deep stacks',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_small_bet_trapped',
+    'HorseLogic.wagerRulesNode (holdemCashAdaptationParityIsPriced)',
+    'NLH cash small-bet range protection checked a strong nut/very-strong hand to protect the checking range against aggressive villains',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_cash_adaptation_parity_small_bet_changed',
+    'HorseLogic.wagerRulesNode (holdemCashAdaptationParityIsPriced)',
+    'NLH cash small-bet range protection changed the final wager decision (per-hand receipt)',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_opening_priced_unpriced',
     'HorseLogic.holdemOpeningPriced (holdemOpeningValueBetIsPriced / holdemOpeningBluffIsPriced)',
     'the opening side could not be priced (no range): the decision stands',
@@ -12101,6 +12195,9 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaDeepTurnRealizationIsDynamic: { prefixes: ['omaha_deep_turn_realization_'] },
   omahaBetSizeReadsFoldElasticity: { prefixes: ['omaha_bet_size_elasticity_'] },
   omahaSeatRelativeAggressionIsPriced: { prefixes: ['omaha_seat_relative_aggression_'] },
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: each option names its own receipts by prefix
+  holdemFacingBetIsTwoSidedAndRecencyPriced: { prefixes: ['holdem_facing_bet_two_sided_'] },
+  holdemCashAdaptationParityIsPriced: { prefixes: ['holdem_cash_adaptation_parity_'] },
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },

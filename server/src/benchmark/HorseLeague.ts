@@ -5830,6 +5830,24 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemTurnBluffIsPricedOnPeople: true },
     b: {},
   },
+  // 2026-12-06 NLH cash Burls / Wave-2 parity (default OFF): two-sided facing-bet & facing-raise defence with
+  // 12h/72h recency, pooled shift, fold-spiral breaker, continuous 0.40-pot honesty, and lifetime+7d HUD prior.
+  {
+    name: 'nlh_holdem_facing_bet_is_two_sided_and_recency_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemFacingBetIsTwoSidedAndRecencyPriced: true },
+    b: {},
+  },
+  // 2026-12-06 NLH cash Wave-2 adaptation parity (default OFF): all-lines turn bluffs, deterministic EV light
+  // 3-bets/squeezes replacing !tightOpener, sizing elasticity, small-bet protection, deep turn realization, IP/OOP.
+  {
+    name: 'nlh_holdem_cash_adaptation_parity_is_priced',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemCashAdaptationParityIsPriced: true },
+    b: {},
+  },
   // 2026-12-04 lead-14 MTTBET (default OFF): the Hold'em tournament first bet priced on people's measured fold, in the
   // six-max MTT far from the money (30bb) and on the three-left Sit & Go bubble (bubble factor priced from the stacks);
   // a switches it on, b is today's brain.

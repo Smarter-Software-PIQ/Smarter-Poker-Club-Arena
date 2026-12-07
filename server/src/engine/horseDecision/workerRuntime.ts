@@ -858,6 +858,11 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
   // holdemRiverFacingBetPriorIsPeopleMeasured's learner (HorseHoldemBetRead): NLH cash one-board hands only, what a
   // heads-up river first bet was shown to be; memory only, idempotent per hand; it never throws and changes no
   // decision while the option is off.
+  let holdemHandAtMs = 0;
+  for (const a of request.actions ?? []) {
+    const t = (a as { timestamp?: unknown })?.timestamp;
+    if (typeof t === 'number' && Number.isFinite(t) && t > holdemHandAtMs) holdemHandAtMs = t;
+  }
   holdemBetReadLearn(
     {
       handKey: request.handKey,
@@ -868,6 +873,7 @@ function observeCompletedHandInMind(request: ObserveCompletedHandRequest): void 
       shown: new Map(Object.entries(request.betReadShown ?? {})),
       showdown: request.showdown ?? null,
       boardCount: request.riverCallContext?.boardCount ?? 1,
+      handTimestampMs: holdemHandAtMs > 0 ? holdemHandAtMs : null,
     },
     capture
       ? (incs) => {

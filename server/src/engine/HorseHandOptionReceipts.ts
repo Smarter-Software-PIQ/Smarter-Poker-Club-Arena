@@ -96,6 +96,13 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
   // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
   holdem_premium_four_bet_one_size: 'holdemPremiumFourBetIsOneSize',
+  // 2026-12-06 NLH cash Burls / Wave-2 parity: per-hand receipts for two-sided facing-bet/raise defence & adaptation parity
+  holdem_facing_bet_two_sided_fold: 'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  holdem_facing_bet_two_sided_call: 'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
+  holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -145,6 +152,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   'holdemPremiumFourBetIsOneSize',
+  'holdemFacingBetIsTwoSidedAndRecencyPriced',
+  'holdemCashAdaptationParityIsPriced',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
