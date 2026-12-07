@@ -4,9 +4,12 @@
  *
  * A DRAW is any call that produces a random or pseudo-random number in the Horse decision code:
  *   fastRandom(), Math.random(), crypto randomInt / randomBytes / getRandomValues, an injected generator called as
- *   rand() / rng() / random() / nextRandom() (also as x.rand() / this.random()), and every hash-to-unit draw
- *   (any function whose name ends in Hash01 / hash01, unitHash). A HANDOFF is the generator itself passed on as a
- *   value (fastRandom or Math.random used without being called), which lets another function draw from it.
+ *   rand() / rng() / random() / nextRandom() (also as x.rand() / this.random()), every hash-to-unit draw
+ *   (any function whose name ends in Hash01 / hash01 / SpotUnit / SlowplayUnit / MixUnit / KeepUnit, unitHash, unit87),
+ *   hourly clock-drift mood (moodOf in engine/), per-hand hash-gate helpers (wantsStraddle, followsSolver), and
+ *   personaHash(...) decision/dial calls in engine/, lightning/ or tournament/.
+ * A HANDOFF is the generator itself passed on as a value (fastRandom or Math.random used without being called),
+ * which lets another function draw from it.
  * The key of a draw is: file | enclosing named functions (outer > inner) | the squashed source line. Moving code
  * keeps the key; changing the drawing line or moving it into another function changes it.
  */
@@ -37,12 +40,18 @@ const DRAW_NAMES = new Set([
   'randomBytes',
   'getRandomValues',
   'unitHash',
+  'unit87',
+  'wantsStraddle',
+  'followsSolver',
 ]);
-/** Any other generator by name: ...Random() / ...Hash01() (not the seed / save / restore helpers of a stream). */
+/** Any other generator by name: ...Random() / ...Hash01() / hash-unit helpers (not the seed / save / restore helpers of a stream). */
 const isDrawName = (nm: string): boolean =>
   DRAW_NAMES.has(nm) ||
-  /(?:Hash01|hash01)$/.test(nm) ||
+  /(?:Hash01|hash01|SpotUnit|SlowplayUnit|MixUnit|KeepUnit)$/.test(nm) ||
   (/[a-z0-9]Random$/.test(nm) && !/^(?:seed|save|restore)/.test(nm));
+const DECISION_ROOT_HASH_OR_CLOCK_NAMES = new Set(['personaHash', 'moodOf']);
+const isDecisionRootFile = (file: string): boolean =>
+  file.startsWith('engine/') || file.startsWith('lightning/') || file.startsWith('tournament/');
 const HANDOFF_NAMES = new Set(['fastRandom']);
 
 const FNV_OFFSET_RE = /\b(?:0x811c9dc5|2166136261)\b/i;
@@ -142,14 +151,18 @@ function enclosing(n: ts.Node): string {
   return names.length ? names.join(' > ') : '(top)';
 }
 
-function isDrawCall(c: ts.CallExpression): boolean {
+function isDrawCall(c: ts.CallExpression, file: string): boolean {
   const e = c.expression;
-  if (ts.isIdentifier(e)) return isDrawName(e.text);
+  if (ts.isIdentifier(e)) {
+    if (isDrawName(e.text)) return true;
+    return isDecisionRootFile(file) && DECISION_ROOT_HASH_OR_CLOCK_NAMES.has(e.text);
+  }
   if (ts.isPropertyAccessExpression(e)) {
     const nm = e.name.text;
     if (nm === 'random' && ts.isIdentifier(e.expression) && e.expression.text === 'Math')
       return true;
-    return isDrawName(nm);
+    if (isDrawName(nm)) return true;
+    return isDecisionRootFile(file) && DECISION_ROOT_HASH_OR_CLOCK_NAMES.has(nm);
   }
   return false;
 }
@@ -180,7 +193,7 @@ export function drawsIn(file: string, source: string): FoundDraw[] {
   };
   const visit = (n: ts.Node) => {
     if (
-      (ts.isCallExpression(n) && (isDrawCall(n) || isLocalFnvBucketDraw(n, localFnv))) ||
+      (ts.isCallExpression(n) && (isDrawCall(n, file) || isLocalFnvBucketDraw(n, localFnv))) ||
       (ts.isNewExpression(n) &&
         ts.isIdentifier(n.expression) &&
         n.expression.text === 'SeededRandom')

@@ -1482,6 +1482,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'horseCoreEvIsDeterministic',
+    '2026-12-06 owner Mandate #1 math-core determinism (HorseEvEngine.ts, HorsePersona.ts, HorseLogic.ts, HorseOmahaPricedWiring.ts). All games (PLO4/PLO5/PLO6, NLH cash, Lightning, tournaments); default off (read === true); byte-identical when off. Eliminates core EV indifference coin flips (V38-mix deterministic argmax EV with canonical tie-break check > call > bet > raise; V38-river-call-band evCall >= 0; V38-pf-call-band gap38 >= 0), resolveIndifferenceTieBreak +/-0.02 BB hash jitter, V9 hourly wall-clock mood drift (neutral 0.5), V9-snap +/-4% pot size jitter, V7-strength-jitter +/-3% preflop jitter, V87 NLH v87SpotUnit/unit87 17 hash rolls (neutral 0.5), followsSolver hash deviation (true), and omahaValueSizeIsUnreadable / omahaSlowplayUnit / omahaPricedMix FNV hash rolls. Public actions and own cards only; zero random draws, zero clock drift, zero identity keys.',
+    'V94'
+  ),
+  flag(
     'omahaRiverCheckedTurnBetReadsHisLineFrequency',
     "PLO-OWNER lead-11 lane LINEREC 2026-11-29 (plo-lead7-01TLQer8/l11-linerec/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. inside omahaFacingBetPriorIsPeopleMeasured's heads-up river price, a river bet (never a raise) in a single-raised or limped pot whose turn checked through: the bettor's own public record on that line (OPPONENT-HUD r.probe: his first river wagers after a checked turn per opportunity), shrunk to people's measured rate, where its two-standard-error lower bound is above people's, mapped to the heads-up line by odds ratio, read as value first up to every value hand he can hold (people-measured), sets the prior mean of his shown-bet record (HorseOmahaRiverLineFrequencyPrior); only a fold becomes a call. Public actions of the bettor and people-only measurements; no identity input.",
     'V94'
@@ -7035,6 +7040,36 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'horse_core_ev_deterministic_decided',
+    'HorseLogic (horseCoreEvIsDeterministic)',
+    'deterministic math-core EV resolved an indifference mix, call band, or Omaha value size without a coin flip or hash draw (horseCoreEvIsDeterministic)',
+    'V94'
+  ),
+  receipt(
+    'horse_core_ev_deterministic_mix_resolved',
+    'HorseLogic decidePostflop (HorseEvEngine, horseCoreEvIsDeterministic)',
+    'evaluateSpot picked deterministic argmax EV (canonical tie-break) in place of the V38-mix near-indifference coin flip (horseCoreEvIsDeterministic)',
+    'V94'
+  ),
+  receipt(
+    'horse_core_ev_deterministic_river_band_resolved',
+    'HorseLogic decidePostflop (HorseEvEngine, horseCoreEvIsDeterministic)',
+    'riverCallVerdict resolved the +/-0.015 river call band deterministically by evCall >= 0 (horseCoreEvIsDeterministic)',
+    'V94'
+  ),
+  receipt(
+    'horse_core_ev_deterministic_preflop_band_resolved',
+    'HorseLogic decidePreflopV7Glue (horseCoreEvIsDeterministic)',
+    'V38 preflop call band resolved deterministically by gap38 >= 0 without a coin flip (horseCoreEvIsDeterministic)',
+    'V94'
+  ),
+  receipt(
+    'horse_core_ev_deterministic_omaha_size_applied',
+    'HorseLogic omahaValueSizeIsUnreadableRule (horseCoreEvIsDeterministic)',
+    'omahaValueSizeBand applied deterministic midpoint sizing without reading saveFastRandom() or omahaSlowplayUnit (horseCoreEvIsDeterministic)',
+    'V94'
+  ),
+  receipt(
     'omaha_river_line_frequency_read',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetEv)',
     "the heads-up river bettor's own record on the checked-turn line was read for the price: a river bet after a checked-through turn in a single-raised or limped pot (omahaRiverCheckedTurnBetReadsHisLineFrequency)",
@@ -12285,6 +12320,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   // 2026-12-06 NLH cash Burls / Wave-2 parity: each option names its own receipts by prefix
   holdemFacingBetIsTwoSidedAndRecencyPriced: { prefixes: ['holdem_facing_bet_two_sided_'] },
   holdemCashAdaptationParityIsPriced: { prefixes: ['holdem_cash_adaptation_parity_'] },
+  // 2026-12-06 Mandate #1 math-core determinism: per-decision and per-hand receipts declared by prefix
+  horseCoreEvIsDeterministic: { prefixes: ['horse_core_ev_deterministic_'] },
   // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
   omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
   omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },

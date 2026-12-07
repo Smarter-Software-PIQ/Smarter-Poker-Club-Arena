@@ -74,6 +74,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaDeepTurnRealizationIsDynamic: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaBetSizeReadsFoldElasticity: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaSeatRelativeAggressionIsPriced: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // 2026-12-06 Mandate #1: removes random/hash/clock mixing draws (strictly cheaper or equal work)
+  horseCoreEvIsDeterministic: 'engine/aHorseCoreEvIsDeterministicIsFast.law.test.ts',
   // the checked-turn river line prior (2026-11-29): one lifetime-record lookup, one history scan and a second people-prior price where the people prior prices a heads-up river bet after a checked turn
   omahaRiverCheckedTurnBetReadsHisLineFrequency:
     'engine/anOmahaRiverLineFrequencyPriorIsFast.law.test.ts',

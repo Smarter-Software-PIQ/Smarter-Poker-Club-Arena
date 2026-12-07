@@ -324,6 +324,7 @@ import {
   optionTrialOnStates,
   optionTrialReceiptOf,
   optionTrialScreen,
+  optionTrialSideOf,
   type OptionTrialDecision,
   type OptionTrialReceipt,
 } from '../HorseOptionTrial.js';
@@ -3584,7 +3585,8 @@ export class HorseDecisionWorkerRuntime {
           trialDecision.trial,
           before,
           after,
-          Number(request.player.stack)
+          Number(request.player.stack),
+          optionTrialSideOf(request.player, request.gameState)
         );
         if (why) this.deps.optionTrial?.trip(trialDecision.trial, why);
         else trialApplied = true;

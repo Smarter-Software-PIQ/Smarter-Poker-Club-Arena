@@ -86,6 +86,8 @@ const COVERED = [
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
+  // 2026-12-06 Mandate #1 math-core determinism
+  'horseCoreEvIsDeterministic',
 ];
 
 /** Where a bare test file name is looked up. */
@@ -138,7 +140,7 @@ describe('LAW: the Horse option root-cause record keeps its method and names onl
     const headings = [...text.matchAll(/^### (.+)$/gm)].map((m) => m[1]!);
     const inHeadings = new Set(
       headings.flatMap((h) =>
-        [...h.matchAll(/\b((?:omaha|holdem|vpip)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
+        [...h.matchAll(/\b((?:omaha|holdem|vpip|horse)[A-Z][A-Za-z]+)\b/g)].map((m) => m[1]!)
       )
     );
     expect(COVERED.filter((o) => !inHeadings.has(o))).toEqual([]);

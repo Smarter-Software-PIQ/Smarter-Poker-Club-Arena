@@ -5469,6 +5469,18 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { omahaOpponentLifetimeHudDecides: true, omahaSeatRelativeAggressionIsPriced: true },
     b: { omahaOpponentLifetimeHudDecides: true },
   })),
+  // 2026-12-06 horseCoreEvIsDeterministic (default OFF): deterministic argmax EV (V38-mix, river/preflop call
+  // bands), neutral mood/jitter/tie-break, deterministic v87SpotUnit and Omaha value-size/slowplay/priced-mix units.
+  ...(['plo4', 'plo5', 'nlh'] as const).map((variant) => ({
+    name: `${variant}_horse_core_ev_is_deterministic`,
+    variant,
+    seats: 6,
+    stackBB: 100,
+    pairs: 6000,
+    productionStyles: true,
+    a: { horseCoreEvIsDeterministic: true },
+    b: {},
+  })),
   // 2026-11-29 PLO-OWNER lead-11 lane LINEREC (default OFF, PLO4/PLO5 cash): the heads-up river bettor's own record on
   // the checked-turn line as the prior of his shown record, on top of the people-measured facing-bet prior.
   ...(['plo4', 'plo5'] as const).map((variant) => ({
