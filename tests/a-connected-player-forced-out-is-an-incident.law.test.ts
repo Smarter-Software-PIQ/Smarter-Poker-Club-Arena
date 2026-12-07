@@ -46,6 +46,14 @@ describe('a connected player forced out is an incident', () => {
     expect(block).toMatch(/kind: 'forced_sit_out',\s*failing: false/);
   });
 
+  it('the engine signals a refused late tap the moment it is refused', () => {
+    const turns = read('server/src/engine/ServerTableEngineTurns.ts');
+    expect(turns).toMatch(/from '\.\.\/services\/playerTimeoutSignal\.js'/);
+    const block = sliceEnclosingBlock(turns, 'protected noteLateActionFromSeat(');
+    expect(block).toMatch(/kind: 'late_action_refused',\s*failing: true/);
+    expect(block).toMatch(/lateByMs: late\.lateByMs/);
+  });
+
   it('the signal module never reads horse identity and never schedules', () => {
     const code = signal.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     expect(code).not.toMatch(/is_horse|isHorse/);

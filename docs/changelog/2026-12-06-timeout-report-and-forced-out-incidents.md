@@ -65,3 +65,10 @@ the "Timeout Back-Audit Nov 22 to Dec 6" artifact. No money was moved.
 
 - `tests/a-connected-player-forced-out-is-an-incident.law.test.ts`
 - `server/src/services/AConnectedPlayerForcedOutIsSignalled.test.ts`
+
+## Late taps (added after the engine timeout-ladder fix merged, #12824)
+
+`noteLateActionFromSeat` in `ServerTableEngineTurns.ts`, the point where the
+engine refuses a seated player's tap that arrived after it had already acted
+for them, now raises the same incident class as `late_action_refused` with
+`lateByMs`. Pinned by `tests/a-connected-player-forced-out-is-an-incident.law.test.ts`.
