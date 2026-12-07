@@ -497,6 +497,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold
   holdemTournamentFirstBetIsPricedOnPeople: holdemStage(['nlh_tournament'], ['flop', 'turn']),
+  // 2026-12-06 registration: deterministic EV monster slowplay pricing replacing V2-slowplay coin flip (NLH flop/turn)
+  horseSlowplayIsPriced: holdemStage(
+    ['nlh_cash', 'nlh_lightning', 'nlh_tournament'],
+    ['flop', 'turn']
+  ),
   holdemTournamentTurnBluffIsPriced: holdemStage(['nlh_tournament'], ['turn']),
   // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
   cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),

@@ -2657,6 +2657,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "horseSlowplayIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["horse_slowplay_priced_bet", "horse_slowplay_priced_checked"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemValueAndCallsArePriced": {
       "releaseDefault": "off",
       "source": "ledger",

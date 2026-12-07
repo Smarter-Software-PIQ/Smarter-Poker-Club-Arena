@@ -9668,8 +9668,8 @@ function multiBoardBluffTrimPriced(
 }
 
 /**
- * horseSlowplayIsPriced (2026-11-22, HORSE DECISIONS lane; default OFF, OPTION_SWITCH_REFUSED):
- * deterministic EV replacement for the unowned H4 monster slowplay mix in non-Omaha / non-FLH
+ * horseSlowplayIsPriced (2026-11-22, HORSE DECISIONS lane; default OFF, registered 2026-12-06):
+ * deterministic EV replacement for the unowned H4 (V2-slowplay) monster slowplay mix in non-Omaha / non-FLH
  * flop and turn spots. Reads only public state, hero equity, heroBubbleFactor, and each live
  * opponent's HorseMind ExploitCounters shrunk onto the measured NLH priors. Draws no random number.
  * r2c: each opponent's `canStab` = it acts after the Horse on this street and is live and not all-in,
@@ -9776,6 +9776,7 @@ function horseSlowplayPricedDecision(
       opponents: oppInputs,
     });
 
+    horseSlowplayPricedPending = verdict.action;
     if (tele) {
       if (verdict.action === 'check') noteFire('horse_slowplay_priced_checked');
       else noteFire('horse_slowplay_priced_bet');
@@ -10301,6 +10302,9 @@ let barrelOutlookAppliedPending = false;
 // decision in place of a random draw (OMAHA_PRICED_IN_PLACE_* bits: the line price of omahaFlopTurnBluffIsLinePriced,
 // a yielded bluff roll of the three roll options); named with the action decidePostflop returns. Reset per decide.
 let omahaPricedInPlacePending = 0;
+// horseSlowplayIsPriced (default off): the priced action decided in place of the V2-slowplay draw; flushed as a
+// per-hand option receipt right after decidePostflop returns (telemetry only). Reset per decide.
+let horseSlowplayPricedPending: 'check' | 'bet' | null = null;
 // holdemTournamentFirstBetIsPricedOnPeople (lead-14 MTTBET, default off): the brain's own equity of this postflop
 // decision, handed from decidePostflop to the option's hook in the reference (set only while the option is on, read
 // once by the same decision: keyed by the state object and seat, cleared per decide and on read).
@@ -20269,6 +20273,7 @@ export class HorseLogic {
       nearNutFlatExceptionUsed = false;
       barrelOutlookAppliedPending = false;
       omahaPricedInPlacePending = 0;
+      horseSlowplayPricedPending = null;
       holdemTourneyFirstBetEquityPending = null;
       phase7EquityEvidence = null;
       phase10EquityEvidence = null;
@@ -20309,6 +20314,7 @@ export class HorseLogic {
     nearNutFlatExceptionUsed = false;
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
+    horseSlowplayPricedPending = null;
     holdemTourneyFirstBetEquityPending = null;
     // Authored JSON and older direct callers can supply arbitrary strings.
     // Inherited object keys are not styles; keep every downstream style
@@ -20697,6 +20703,7 @@ export class HorseLogic {
         // The opportunity count for the postflop upgrade counters (01, 02, 06).
         if (tele) noteFire('decide_postflop');
         classCapFloorHeldPending = false;
+        horseSlowplayPricedPending = null;
         decision = this.decidePostflop(
           player,
           gs,
@@ -20710,6 +20717,18 @@ export class HorseLogic {
           rangeCapture,
           planReadCapture
         );
+        if (horseSlowplayPricedPending !== null) {
+          const spAction = horseSlowplayPricedPending;
+          horseSlowplayPricedPending = null;
+          // PER-HAND OPTION RECEIPT (telemetry only): the option-off answer is the V2-slowplay random draw, so the
+          // receipt names the action decided by priceMonsterSlowplay in its place (before: none).
+          if (tele)
+            noteDecisionRuleReceipt(
+              spAction === 'check' ? 'horse_slowplay_priced_checked' : 'horse_slowplay_priced_bet',
+              null,
+              decision
+            );
+        }
         if (omahaPricedInPlacePending !== 0) {
           const pricedInPlace = omahaPricedInPlacePending;
           omahaPricedInPlacePending = 0;
