@@ -27,6 +27,7 @@ BEGIN
     (1, 1, 'training', 'Two', 'Two', 'The Turn', ARRAY['The River', 'The Turn']),
     (2, 1, NULL, 'Three', 'Three', NULL, ARRAY[]::text[])
   ON CONFLICT DO NOTHING;
+  INSERT INTO public.ca_emergency_stops (path, stopped) VALUES ('positive_issuance', false) ON CONFLICT (path) DO NOTHING;
   SET LOCAL session_replication_role = origin;
 
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', u1, 'role', 'authenticated')::text, true);
