@@ -18,6 +18,12 @@ import glob, json, os, re, sys
 
 VOLUMES = {"work": "SmarterWork", "archives": "SmarterArchives"}
 
+# SSD2 is mounted inside the SSD1 tree, at paths that do not get a remount suffix.
+# It is the drive agents are told to use first (2026-11-09) and was never measured:
+# it reached 0.9% free by 2026-12-07 with no HostDiskNearlyFull for it.
+NESTED = {"ssd2_work": "SmarterWork/agent-work/extreme-capacity",
+          "ssd2_archives": "SmarterArchives/agent-evidence/extreme-archive"}
+
 
 def measure(path):
     try:
@@ -55,6 +61,9 @@ def report(volumes_root="/Volumes"):
     out = {"root": measure("/")}
     for key, name in VOLUMES.items():
         out[key] = volume(volumes_root, name)
+    for key, rel in NESTED.items():
+        p = os.path.join(volumes_root, rel)
+        out[key] = measure(p) if os.path.ismount(p) else {"mounted": False, "error": "not mounted: " + rel}
     return out
 
 
