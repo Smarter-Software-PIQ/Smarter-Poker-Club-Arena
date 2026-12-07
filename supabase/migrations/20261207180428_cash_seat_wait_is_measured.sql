@@ -57,7 +57,7 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
 DO $guard$
 BEGIN
@@ -434,6 +434,21 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION public.fn_cash_seat_receipt(uuid,timestamptz,text,text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_cash_seat_receipt(uuid,timestamptz,text,text) TO authenticated, service_role;
+
+-- @probe-for: public.fn_cash_seat_receipt
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  -- A signed-in caller naming an offer that is not theirs reaches the owner check.
+  PERFORM set_config('request.jwt.claim.sub', gen_random_uuid()::text, true);
+  v := public.fn_cash_seat_receipt(gen_random_uuid(), now(), 'displayed', NULL);
+  IF v ->> 'reason' IS DISTINCT FROM 'not_your_offer' THEN
+    RAISE EXCEPTION 'fn_cash_seat_receipt probe answered %', v USING ERRCODE = 'P0001';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- The owner's report. Read-only; a window of at most 31 days.
 CREATE FUNCTION public.fn_cash_seat_service_report(p_from timestamptz, p_to timestamptz)
