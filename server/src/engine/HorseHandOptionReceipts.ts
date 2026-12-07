@@ -122,6 +122,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
   horse_estimates_seeded_decided: 'horseEstimatesAreSeededPerNode',
+  // PLO-OWNER lead-9 lane RV (ported & hardened 2026-12-07): counting called-and-mucked river bets changed the river verdict
+  omaha_river_mucked_bets_record_changed: 'omahaRiverRecordCountsMuckedBets',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -183,6 +185,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
+  'omahaRiverRecordCountsMuckedBets',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
