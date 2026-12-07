@@ -37,8 +37,9 @@
  *   404  /hud/player only: the named player is not seated at that table
  *
  * WHAT IS SENT
- * - SAMPLE BANDS (contract rule 6): every packet is passed through PlayerHudSampleBands.ts just before it is sent,
- *   so no `hands` above 500 and no statistic `n` above 200 ever leaves, for any seat or for the viewer himself.
+ * - SAMPLE BANDS (contract rule 6): every /hud/table and /hud/player packet is passed through PlayerHudSampleBands.ts
+ *   just before it is sent, so no opponent `hands` above 500 and no statistic `n` above 200 ever leaves, for any
+ *   seat. /hud/me (the caller's own profile) is sent with its true counts.
  * - A viewer with no entitlement (services/playerHud/PlayerHudEntitlement.ts) gets access 'locked' and an EMPTY
  *   seats map (the popup: no groups). The decision is made here, never by the client. A viewer platform staff
  *   revoked (services/playerHud/PlayerHudRevokedList.ts) is that same viewer, byte for byte.
@@ -669,13 +670,11 @@ export async function handlePlayerHudMe(
         )
           await sleep(PLAYER_HUD_ME_WAIT_STEP_MS);
     }
-    // contract rule 6: the viewer's own counts are banded by the same formula as everybody's
+    // contract rule 6 bands OPPONENT counts only: the caller's own true counts cannot tell him which seat is which
     return sendJSON(
       res,
       200,
-      playerHudShownPlayerPacket(
-        playerPacket(deps, admitted.viewer, family, label, format, decision.access, true, { size })
-      )
+      playerPacket(deps, admitted.viewer, family, label, format, decision.access, true, { size })
     );
   } catch (err: unknown) {
     fail(res, err, 'HTTP.player_hud_me_error');

@@ -1,8 +1,10 @@
 /**
- * LAW (Smarter HUD wave 3, 2026-12-06; contract rule 6, PlayerHudContract.ts): no count a client receives from a HUD
- * route passes its band. Every `hands` is at most PLAYER_HUD_HANDS_SHOWN_CAP (500) and every statistic `n` at most
- * PLAYER_HUD_SAMPLE_SHOWN_CAP (200), for ANY profile size, on every route, for every seat and for the viewer
- * himself, by one formula with no per-seat branch. Rates and the confidence meter still come from the full sample.
+ * LAW (Smarter HUD wave 3, 2026-12-06; contract rule 6, PlayerHudContract.ts): no OPPONENT count a client receives
+ * passes its band. On every opponent-facing route (/hud/table, /hud/player) every `hands` is at most
+ * PLAYER_HUD_HANDS_SHOWN_CAP (500) and every statistic `n` at most PLAYER_HUD_SAMPLE_SHOWN_CAP (200), for ANY profile
+ * size and every seat, by one formula with no per-seat branch. Rates and the confidence meter still come from the full
+ * sample. /hud/me, the viewer's OWN profile, carries his true counts (lead ruling 2026-12-06: his own numbers cannot
+ * tell him which seat is which, and his own leak rules need samples past 200).
  *
  * Why: measured in production on 2026-12-06, the house-operated accounts' median lifetime hand count was 7,902 and
  * people's 66. An exact count would tell a sharp player which seats are which (CLAUDE.md 10.5 and the owner's HUD
@@ -105,7 +107,8 @@ function counts(
   return out;
 }
 
-async function serveEverything(size: number): Promise<unknown[]> {
+type Served = { opponent: unknown[]; me: unknown[] };
+async function serveEverything(size: number): Promise<Served> {
   const { handlePlayerHudTable, handlePlayerHudPlayer, handlePlayerHudMe } =
     await import('../../handlers/playerHud.js');
   const { readBody } = await import('../../http/body.js');
@@ -163,15 +166,17 @@ async function serveEverything(size: number): Promise<unknown[]> {
     );
   for (const format of ['cash', 'tournament', 'sng', 'spin', 'satellite'])
     asked.push([handlePlayerHudMe, { format }]);
-  const packets: unknown[] = [];
+  const served: Served = { opponent: [], me: [] };
   for (const [handler, body] of asked) {
     vi.mocked(readBody).mockResolvedValue(JSON.stringify(body));
     const { res, captured } = mockRes();
     await handler(mockReq(), res, deps);
     expect(captured.statusCode, JSON.stringify(body)).toBe(200);
-    packets.push(JSON.parse(captured.body ?? 'null'));
+    (handler === handlePlayerHudMe ? served.me : served.opponent).push(
+      JSON.parse(captured.body ?? 'null')
+    );
   }
-  return packets;
+  return served;
 }
 
 describe('LAW: a HUD count a client receives never passes its band', () => {
@@ -186,9 +191,9 @@ describe('LAW: a HUD count a client receives never passes its band', () => {
     expect(client).toMatch(/export const PLAYER_HUD_SAMPLE_SHOWN_CAP = 200;/);
   });
 
-  it('on every route and format, for every profile size, no hands passes 500 and no n passes 200', async () => {
+  it('on every opponent route and format, for every profile size, no hands passes 500 and no n passes 200', async () => {
     for (const size of SIZES) {
-      const packets = await serveEverything(size);
+      const packets = (await serveEverything(size)).opponent;
       const all = packets.flatMap((p) => counts(p));
       expect(all.length, `size ${size}`).toBeGreaterThan(50);
       for (const [path, key, value] of all) {
@@ -207,9 +212,13 @@ describe('LAW: a HUD count a client receives never passes its band', () => {
   });
 
   it('below the band a count is sent exactly; rates and confidence still use the full sample', async () => {
-    const small = (await serveEverything(66))[0] as { seats: Record<string, PlayerHudSeat> };
+    const small = (await serveEverything(66)).opponent[0] as {
+      seats: Record<string, PlayerHudSeat>;
+    };
     expect(small.seats.p1.hands).toBe(66);
-    const big = (await serveEverything(7_902))[0] as { seats: Record<string, PlayerHudSeat> };
+    const big = (await serveEverything(7_902)).opponent[0] as {
+      seats: Record<string, PlayerHudSeat>;
+    };
     expect(big.seats.p1.hands).toBe(500);
     // confidence 3 (solid) is earned at 500 hands and kept: it is computed before the band
     expect(big.seats.p1.confidence).toBe(3);
@@ -272,12 +281,33 @@ describe('LAW: a HUD count a client receives never passes its band', () => {
       expect(ids, forbidden).not.toContain(forbidden);
   });
 
-  it('every 200 answer of the HUD handler passes through a band', () => {
+  it('/hud/me returns the viewer his own TRUE counts, past both bands', async () => {
+    for (const size of [0, 66, 7_902, 250_000]) {
+      const me = (await serveEverything(size)).me;
+      const all = me.flatMap((p) => counts(p));
+      expect(all.length, `size ${size}`).toBeGreaterThan(20);
+      // every own packet says his real lifetime (or format) hand count, never the band
+      for (const p of me) expect((p as { hands: number }).hands, `size ${size}`).toBe(size);
+      if (size >= 7_902) {
+        expect(all.some(([, k, v]) => k === 'hands' && v > PLAYER_HUD_HANDS_SHOWN_CAP)).toBe(true);
+        expect(all.some(([, k, v]) => k === 'n' && v > PLAYER_HUD_SAMPLE_SHOWN_CAP)).toBe(true);
+      }
+    }
+  });
+
+  it('the opponent routes answer through a band and only /hud/me answers unbanded', () => {
     const file = join(SERVER_SRC, 'handlers', 'playerHud.ts');
     const source = readFileSync(file, 'utf8');
-    const sends = [...source.matchAll(/sendJSON\(\s*res,\s*200,\s*([A-Za-z]+)/g)].map((m) => m[1]);
-    expect(sends.length).toBe(3);
-    for (const fn of sends)
-      expect(['playerHudShownTablePacket', 'playerHudShownPlayerPacket']).toContain(fn);
+    const body = (fn: string) => {
+      const start = source.indexOf(`export async function ${fn}(`);
+      return source.slice(start, source.indexOf('\n}\n', start));
+    };
+    const sendsOf = (fn: string) =>
+      [...body(fn).matchAll(/sendJSON\(\s*res,\s*200,\s*([A-Za-z]+)/g)].map((m) => m[1]);
+    expect(sendsOf('handlePlayerHudTable')).toEqual(['playerHudShownTablePacket']);
+    expect(sendsOf('handlePlayerHudPlayer')).toEqual(['playerHudShownPlayerPacket']);
+    expect(sendsOf('handlePlayerHudMe')).toEqual(['playerPacket']);
+    // no other 200 answer exists in the file
+    expect([...source.matchAll(/sendJSON\(\s*res,\s*200,/g)].length).toBe(3);
   });
 });

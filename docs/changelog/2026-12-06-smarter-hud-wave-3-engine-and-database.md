@@ -3,10 +3,11 @@
 ## Sample bands
 
 An exact lifetime hand count told a sharp player which seats are house-operated (median 7,902 lifetime hands
-against 66 for people, measured in production today). Every HUD packet now passes through
+against 66 for people, measured in production today). Every /hud/table and /hud/player packet now passes through
 `server/src/services/playerHud/PlayerHudSampleBands.ts` just before it is sent: `hands` stops at 500 and every
-statistic `n` at 200, for every seat and for the viewer's own profile, by one formula. Rates, tones, trends and the
-confidence meter are still made from the full sample (they are computed before the band). The constants are
+statistic `n` at 200, for every seat, by one formula. Rates, tones, trends and the confidence meter are still made
+from the full sample. /hud/me (the viewer's own profile) is sent with its true counts (lead ruling: his own numbers
+cannot tell him which seat is which, and two own-leak rules need 300 chances). The constants are
 `PLAYER_HUD_HANDS_SHOWN_CAP` and `PLAYER_HUD_SAMPLE_SHOWN_CAP` in the server contract and mirrored in
 `src/services/playerHud/playerHudTypes.ts`; the client prints a value at the cap as "500+" / "200+".
 Pinned by `aPlayerHudCountNeverPassesItsBand.law.test.ts`.

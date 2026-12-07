@@ -1066,8 +1066,8 @@ describe('POST /hud/me', () => {
     const w = world({ trialAllowance: 0 });
     const r = await call(handlePlayerHudMe, w.deps, { tableId: 't1' });
     expect(r.status).toBe(200);
-    // 700 hands, sent banded at 500 (contract rule 6); the confidence is still from all 700
-    expect(r.json).toMatchObject({ userId: ME, access: 'locked', hands: 500, confidence: 3 });
+    // his own true count: /hud/me is not banded (contract rule 6 bands opponents only)
+    expect(r.json).toMatchObject({ userId: ME, access: 'locked', hands: 700, confidence: 3 });
     expect(r.json.groups.length).toBeGreaterThan(0);
   });
 
@@ -1081,7 +1081,7 @@ describe('POST /hud/me', () => {
     });
     expect((await call(handlePlayerHudMe, w.deps, {})).json).toMatchObject({
       family: 'nlh',
-      hands: 500,
+      hands: 700,
     });
     expect((await call(handlePlayerHudMe, w.deps, { family: 'nonsense' })).json.family).toBe('nlh');
     // a table he is not seated at does not lend its game
@@ -1108,14 +1108,14 @@ describe('POST /hud/me', () => {
       family: 'nlh',
       format: 'tournament',
       access: 'locked',
-      hands: 500,
+      hands: 700,
       confidence: 3,
     });
     const ids = r.json.groups.map((g: { id: string }) => g.id);
     expect(ids.slice(0, 2)).toEqual(['preflop', 'shortStack']);
     expect(ids).not.toContain('versusYou');
     // toward his own lifetime 0.2917: (100 + 5.83) / 420 = 25.2
-    expect(r.json.groups[0].stats[0]).toMatchObject({ id: 'vpip', pct: 25.2, n: 200, mid: 25 });
+    expect(r.json.groups[0].stats[0]).toMatchObject({ id: 'vpip', pct: 25.2, n: 400, mid: 25 });
     expect(r.json.groups[1].stats[0]).toMatchObject({ id: 'shove', pct: 40, n: 30 });
     // his own format profile is asked for; he is not noted as a viewer by asking about himself
     expect(w.warmFormats).toHaveBeenCalledWith([ME], 'nlh', 'tournament', []);

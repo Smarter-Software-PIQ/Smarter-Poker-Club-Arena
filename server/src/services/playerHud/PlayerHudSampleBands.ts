@@ -1,12 +1,14 @@
 /**
  * THE SMARTER HUD: SAMPLE BANDS (2026-12-06, wave 3 lane A). Contract rule 6 (PlayerHudContract.ts).
  *
- * The one place a count leaves the engine. Every packet a HUD route sends passes through playerHudShownTablePacket or
- * playerHudShownPlayerPacket just before it is written (handlers/playerHud.ts), and they clamp:
+ * The one place an opponent's count leaves the engine. Every packet /hud/table and /hud/player send passes through
+ * playerHudShownTablePacket or playerHudShownPlayerPacket just before it is written (handlers/playerHud.ts), and they
+ * clamp:
  *   - every `hands` to PLAYER_HUD_HANDS_SHOWN_CAP (500);
  *   - every statistic's `n` to PLAYER_HUD_SAMPLE_SHOWN_CAP (200).
- * The same formula for every seat and for the viewer's own profile: nothing here can tell one account from another,
- * and there is no input that could. Everything else is copied unchanged, so a rate, a tone, a trend and the
+ * The same formula for every seat: nothing here can tell one account from another, and there is no input that could.
+ * /hud/me (the viewer's own profile) is not banded: his own counts tell him nothing about another seat, and his own
+ * leak rules need the true numbers. Everything else is copied unchanged, so a rate, a tone, a trend and the
  * confidence meter (all made from the full sample by the builders, before this runs) say exactly what they said.
  *
  * Why at the edge and not in the builders: the builders read their own counts back (a format figure taking over
