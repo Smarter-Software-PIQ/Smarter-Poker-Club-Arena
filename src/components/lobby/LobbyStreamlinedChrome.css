@@ -688,13 +688,15 @@
     padding: 0;
   }
 
-  /* Safari gives a button a 2px margin of its own. */
+  /* Safari gives a button a 2px margin and the device's own font, so the row's
+     width changed from phone to phone. Both are set here. */
   .club-home
     .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
     .lobby-sortline
     > .quickprefs__chip {
     margin: 0;
     padding: 0 5px;
+    font-family: Roboto, 'Helvetica Neue', Arial, sans-serif;
   }
 
   .club-home
