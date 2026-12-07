@@ -3021,6 +3021,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemPremiumFourBetIsOneSize": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["holdem_premium_four_bet_one_size"],
+      "unlessOn": []
+    },
     "holdemTournamentTurnBluffIsPriced": {
       "releaseDefault": "off",
       "source": "ledger",

@@ -88,6 +88,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_deep_turn_realization_changed: 'omahaDeepTurnRealizationIsDynamic',
   omaha_bet_size_elasticity_changed: 'omahaBetSizeReadsFoldElasticity',
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
+  // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
+  holdem_premium_four_bet_one_size: 'holdemPremiumFourBetIsOneSize',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -133,6 +135,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaDeepTurnRealizationIsDynamic',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
+  'holdemPremiumFourBetIsOneSize',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 

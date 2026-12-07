@@ -74,6 +74,8 @@ const COVERED = [
   'omahaDeepTurnRealizationIsDynamic',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
+  // 2026-12-05 lead-15 FIND15 (P30)
+  'holdemPremiumFourBetIsOneSize',
 ];
 
 /** Where a bare test file name is looked up. */

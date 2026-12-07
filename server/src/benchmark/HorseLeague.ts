@@ -3607,6 +3607,19 @@ const PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] 
     }))
 );
 export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze([
+  // 2026-12-05 lead-15 FIND15 (holdemPremiumFourBetIsOneSize, default OFF, dark): a premium facing exactly a 3-bet
+  // 4-bets at the one rule-2 size or flats; a switches it on, b is today's brain. Graded by the lane's real-node
+  // replay and the audited replay (docs/horse-option-authority.d/holdemPremiumFourBetIsOneSize.md).
+  {
+    name: 'cash6_holdem_premium_four_bet_is_one_size',
+    seats: 6,
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemPremiumFourBetIsOneSize: true },
+    b: {},
+  },
   ...PLO_RIVER_OPENING_GRADE_CARDS,
   ...PLO_OPENING_BLUFF_GRADE_CARDS,
   ...PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS,
