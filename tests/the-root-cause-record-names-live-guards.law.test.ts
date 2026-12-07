@@ -76,6 +76,8 @@ const COVERED = [
   'omahaSeatRelativeAggressionIsPriced',
   // 2026-12-05 lead-15 FIND15 (P30)
   'holdemPremiumFourBetIsOneSize',
+  // 2026-12-05 lead-15 FIND15 (P31)
+  'omahaCheapCallEquityIsNodeKeyed',
 ];
 
 /** Where a bare test file name is looked up. */

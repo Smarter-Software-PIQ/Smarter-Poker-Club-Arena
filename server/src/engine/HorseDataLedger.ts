@@ -1392,6 +1392,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaCheapCallEquityIsNodeKeyed',
+    "PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the derived token-price call spots of PLO6-AUDIT-010 folded on the node-mixed stream of #12701). PLO4/PLO5 cash (one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. A postflop bet faced at an effective price under 0.15: the equity estimate the decision prices is drawn from a stream keyed by the node (public state and own cards; save/restore of the shared stream) at 3x the variant's budget without the early exit, so the same node never calls in one stream and folds in another. HorseTokenCallNodeKeyedEquity.ts",
+    'V94'
+  ),
+  flag(
     'omahaFlopPressureCapIsPriced',
     "PLO-OWNER lead-7 2026-11-26 (plo4-audit FINDINGS.md: heads-up flop fold to bets over 0.8 pot 72.9% vs people 49.4%; flop-pp/BUILD.md: 75 of 76 replayed folds are v38_ev_fold, the V40 class cap on 53). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. heads-up on the flop facing a single bet, where the V40 pressure cap prices a weak made class, the reference call-or-fold check reads the equity against the bettor's range (flop value region plus the PEOPLE-ONLY measured flop non-value share, balanced share weighting a thin cell, moved by his own shown flop bets) instead of the class ceiling; every other consumer reads the cap as before (call vs fold only); turn, river, multiway and raises keep today's price. HorseOmahaFlopPressureCapPriced.ts, HorseOmahaFacingBetPeoplePrior.ts, HorseOmahaFacingBetPeoplePrior.data.ts",
     'V94'
@@ -9030,6 +9035,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Hold em premium aggression'
   ),
   receipt(
+    'omaha_token_call_equity_node_keyed',
+    'HorseLogic.decidePostflop (HorseTokenCallNodeKeyedEquity, omahaCheapCallEquityIsNodeKeyed)',
+    'default-off omahaCheapCallEquityIsNodeKeyed: a PLO4/PLO5 cash token-price facing-bet decision priced an equity estimate drawn from a node-keyed stream at 3x the budget without the early exit',
+    'V89'
+  ),
+  receipt(
     'holdem_premium_flat_deep_three_bet',
     'HorseLogic.decide (HorseHoldemPremiumAggression)',
     'NLH QQ/AK 4-bet too deep to call the 5-bet jam it invites turned into a flat call of the 3-bet',
@@ -12063,6 +12074,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // FIND15: the one-size premium 4-bet names its own receipt; declared by prefix
   holdemPremiumFourBetIsOneSize: { prefixes: ['holdem_premium_four_bet_one_size'] },
+  // FIND15: the node-keyed token-price estimate names its own receipt; declared by prefix
+  omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix

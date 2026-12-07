@@ -1290,6 +1290,13 @@
       "prefixes": ["omaha_flop_people_priced_equity"],
       "unlessOn": []
     },
+    "omahaCheapCallEquityIsNodeKeyed": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["omaha_token_call_equity_node_keyed"],
+      "prefixes": ["omaha_token_call_equity_node_keyed"],
+      "unlessOn": []
+    },
     "omahaFlopPressureCapIsPriced": {
       "releaseDefault": "off",
       "source": "declared",

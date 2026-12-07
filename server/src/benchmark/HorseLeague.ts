@@ -3620,6 +3620,18 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemPremiumFourBetIsOneSize: true },
     b: {},
   },
+  // 2026-12-05 lead-15 FIND15 (omahaCheapCallEquityIsNodeKeyed, default OFF, dark, PLO4/PLO5 only): the token-price
+  // call priced on a node-keyed equity estimate; a adds the option to the live Omaha set, b is the live set. Graded by
+  // the lane's real-node replay and the audited replay (docs/horse-option-authority.d/omahaCheapCallEquityIsNodeKeyed.md).
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_cheap_call_equity_is_node_keyed_6max`,
+    variant,
+    seats: 6,
+    pairs: 6000,
+    productionStyles: true,
+    a: { ...OMAHA_LIVE_OPTIONS_20261126, omahaCheapCallEquityIsNodeKeyed: true },
+    b: { ...OMAHA_LIVE_OPTIONS_20261126 },
+  })),
   ...PLO_RIVER_OPENING_GRADE_CARDS,
   ...PLO_OPENING_BLUFF_GRADE_CARDS,
   ...PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS,
