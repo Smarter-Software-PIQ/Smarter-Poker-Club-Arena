@@ -8,7 +8,8 @@
  * Showdown, and a group this client has not met as a titled section under the last stat tab, so nothing
  * is dropped and no fifth tab appears. Rates only: nothing here suggests an action.
  *
- * WAVE 3 (2026-12-06). A count at the engine's band prints "500+" / "200+" (hudSampleBands.ts). Tapping a
+ * WAVE 3 (2026-12-06). An OPPONENT's count at the engine's band prints "500+" / "200+" (hudSampleBands.ts);
+ * the viewer's own numbers (My Stats, `own`) are never banded by the engine and print their true counts. Tapping a
  * statistic's name opens its one-line meaning under the number (hudStatExplanations.ts), one at a time,
  * through a button that says whether it is open (aria-expanded). The tabs are proper tabs: one tab stop,
  * the arrow keys, Home and End move between them, and the panel is named by the tab that is open.
@@ -20,6 +21,7 @@ import {
   HUD_HELP_INTRO,
   HUD_HELP_PLATE,
   HUD_HELP_TONES,
+  hudCount,
   hudExplain,
   hudGroupLabel,
   hudIsCount,
@@ -70,13 +72,26 @@ function TileExplanation({ stat, explain }: { stat: PlayerHudStat; explain: Tile
   );
 }
 
-function StatTile({ stat, explain }: { stat: PlayerHudStat; explain: TileExplain }) {
+/** A sample as printed: banded for an opponent, the true count for the viewer's own numbers. */
+function sampleText(n: number, own: boolean): string {
+  return own ? hudCount(n) : hudSampleShown(n);
+}
+
+function StatTile({
+  stat,
+  explain,
+  own,
+}: {
+  stat: PlayerHudStat;
+  explain: TileExplain;
+  own: boolean;
+}) {
   // A count (hands played together) is not a rate: it prints as a whole number with no tone.
   if (hudIsCount(stat)) {
     return (
       <li className="hud-tile hud-tile--count" data-tone="none" data-explained={explain.open}>
         <TileLabel stat={stat} explain={explain} />
-        <span className="hud-tile__value">{hudSampleShown(stat.n)}</span>
+        <span className="hud-tile__value">{sampleText(stat.n, own)}</span>
         <TileExplanation stat={stat} explain={explain} />
       </li>
     );
@@ -106,14 +121,23 @@ function StatTile({ stat, explain }: { stat: PlayerHudStat; explain: TileExplain
           {typical && !typicalInTone && <span className="hud-tile__typical">{typical}</span>}
         </span>
       )}
-      <span className="hud-tile__chances">{hudSampleShown(stat.n)} Chances</span>
+      <span className="hud-tile__chances">{sampleText(stat.n, own)} Chances</span>
       {trend && <span className="hud-tile__trend">{trend}</span>}
       <TileExplanation stat={stat} explain={explain} />
     </li>
   );
 }
 
-export function HudSampleLine({ hands, confidence }: { hands: number; confidence: number }) {
+export function HudSampleLine({
+  hands,
+  confidence,
+  own = false,
+}: {
+  hands: number;
+  confidence: number;
+  /** The viewer's own numbers: the true hand count, never the opponent band. */
+  own?: boolean;
+}) {
   return (
     <p className="hud-sample">
       <span className="hud-meter hud-meter--large" data-confidence={confidence} aria-hidden="true">
@@ -123,7 +147,9 @@ export function HudSampleLine({ hands, confidence }: { hands: number; confidence
       </span>
       <span className="hud-sample__words">
         {hudSampleWord(confidence)}
-        <span className="hud-sample__hands">{hudHandsShown(hands)} Hands</span>
+        <span className="hud-sample__hands">
+          {own ? hudCount(hands) : hudHandsShown(hands)} Hands
+        </span>
       </span>
     </p>
   );
@@ -140,6 +166,8 @@ export interface HudStatBoardProps {
   /** Optional swatch colour for the saved-note dot (falls back to --hud-tag). */
   noteDotColor?: string | null;
   initialTab?: HudTabId;
+  /** The viewer's own numbers (My Stats): true counts, never the opponent band. */
+  own?: boolean;
 }
 
 export function HudStatBoard({
@@ -149,6 +177,7 @@ export function HudStatBoard({
   hasNote = false,
   noteDotColor = null,
   initialTab = 'preflop',
+  own = false,
 }: HudStatBoardProps) {
   const baseId = useId();
   const tabs = useMemo<HudTabId[]>(
@@ -263,6 +292,7 @@ export function HudStatBoard({
                     <StatTile
                       key={stat.id}
                       stat={stat}
+                      own={own}
                       explain={{
                         open: explained === key,
                         onToggle: () => setExplained((open) => (open === key ? null : key)),

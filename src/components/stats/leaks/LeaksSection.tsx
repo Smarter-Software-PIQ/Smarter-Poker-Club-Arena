@@ -31,7 +31,6 @@ import {
 } from '../../../services/playerHud/leaks/leaksService';
 import type { PlayerHudFormat } from '../../../services/playerHud/playerHudTypes';
 import { weeklyLeakSummary } from '../../../services/playerHud/leaks/weeklyLeaks';
-import { hudHandsShown, hudSampleShown } from '../../../services/playerHud/hudSampleBands';
 import { WeeklyLeaksCard } from './WeeklyLeaksCard';
 import './LeaksSection.css';
 
@@ -55,7 +54,7 @@ export function LeaksSectionView({ report, onTrain }: LeaksSectionViewProps) {
     >
       <h2 className="arena-section-title" id={titleId}>
         <span className="stats-leaks__name">Leaks</span>
-        <small>{`${hudHandsShown(report.hands)} Hands`}</small>
+        <small>{`${report.hands.toLocaleString()} Hands`}</small>
         <button
           type="button"
           className="stats-leaks__help"
@@ -120,7 +119,7 @@ export function LeaksSectionView({ report, onTrain }: LeaksSectionViewProps) {
                 </div>
                 <div className="arena-meter">
                   <dt>Sample</dt>
-                  <dd>{hudSampleShown(leak.sample)}</dd>
+                  <dd>{leak.sample.toLocaleString()}</dd>
                 </div>
               </dl>
               <div className="arena-switch stats-leaks__actions">

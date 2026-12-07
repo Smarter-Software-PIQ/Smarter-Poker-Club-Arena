@@ -2,11 +2,11 @@
 
 Client only. What a player sees and can do:
 
-1. **Sample bands.** The engine now stops counting at 500 lifetime hands and 200 chances per statistic, for
-   every seat (an exact count of thousands of hands would let a sharp player tell who plays around the clock).
-   The plate, the sheet, My Stats and the Leaks section print a value at the band as "500+" / "200+"
-   (`src/services/playerHud/hudSampleBands.ts`). The leak rules that asked for 300 chances read that gate at
-   the band (`sampleGate` in `detectLeaks.ts`), or they would never have fired again.
+1. **Sample bands.** The engine stops counting an OPPONENT at 500 lifetime hands and 200 chances per
+   statistic (an exact count of thousands of hands would let a sharp player tell who plays around the clock).
+   The opponent plate and the opponent sheet print a value at the band as "500+" / "200+"
+   (`src/services/playerHud/hudSampleBands.ts`). The player's own numbers are not banded (lead ruling,
+   2026-12-06): My Stats (`own` on the stat board), the Leaks section and the weekly card print true counts.
 2. **Tap a statistic for its meaning.** In the player sheet and My Stats, a statistic's name is a button: it
    opens its one-line meaning under the number (`hudStatExplanations.ts`, shared with lane B), one at a time,
    with `aria-expanded`.

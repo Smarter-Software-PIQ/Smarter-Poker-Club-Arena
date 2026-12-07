@@ -23,7 +23,9 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HudSeatPlate } from '../../src/components/hud/HudSeatPlate';
-import { HudStatBoard } from '../../src/components/hud/HudStatBoard';
+import { HudSampleLine, HudStatBoard } from '../../src/components/hud/HudStatBoard';
+import { LeaksSectionView } from '../../src/components/stats/leaks/LeaksSection';
+import { detectLeaks } from '../../src/services/playerHud/leaks/detectLeaks';
 import { HudMyNotes, type HudMyNotesReader } from '../../src/components/hud/HudMyNotes';
 import { PlayerHudProvider } from '../../src/components/hud/PlayerHudContext';
 import {
@@ -86,6 +88,70 @@ describe('1. sample bands', () => {
     expect(hudSampleShown(200)).toBe('200+');
     expect(hudSampleShown(199.6)).toBe('200+');
     expect(hudSampleShown(150)).toBe('150');
+  });
+});
+
+describe('1b. bands are for opponents only: the viewer sees their own true counts', () => {
+  const big = (): PlayerHudPlayerPacket => {
+    const packet = playerPacket();
+    packet.hands = 7902;
+    packet.groups[0].stats[0] = { ...packet.groups[0].stats[0], n: 1284 };
+    return packet;
+  };
+
+  it('the opponent sheet prints the band', () => {
+    const view = render(
+      <>
+        <HudSampleLine hands={7902} confidence={3} />
+        <HudStatBoard packet={big()} helpOpen={false} />
+      </>
+    );
+    expect(view.container.querySelector('.hud-sample__hands')?.textContent).toBe('500+ Hands');
+    expect(view.container.querySelector('.hud-tile__chances')?.textContent).toBe('200+ Chances');
+  });
+
+  it('My Stats prints the true counts', () => {
+    const view = render(
+      <>
+        <HudSampleLine hands={7902} confidence={3} own />
+        <HudStatBoard packet={big()} helpOpen={false} own />
+      </>
+    );
+    expect(view.container.querySelector('.hud-sample__hands')?.textContent).toBe('7,902 Hands');
+    expect(view.container.querySelector('.hud-tile__chances')?.textContent).toBe('1,284 Chances');
+    expect(view.container.textContent).not.toMatch(/\d\+/);
+    expect(read('src/components/hud/HudMyStats.tsx')).toMatch(/<HudStatBoard[^>]*\sown\s*\/>/);
+  });
+
+  it('the Leaks section and the weekly card print the true counts', () => {
+    const packet = big();
+    packet.groups[0].stats[0] = {
+      id: 'vpip',
+      label: 'VPIP',
+      pct: 48,
+      n: 1284,
+      tone: 'high',
+      trend: 'down',
+      mid: 24,
+    };
+    const report = detectLeaks(packet);
+    expect(report.status).toBe('leaks');
+    const view = render(
+      <>
+        <WeeklyLeaksCard summary={weeklyLeakSummary(packet)} onTrain={() => undefined} />
+        <LeaksSectionView report={report} onTrain={() => undefined} />
+      </>
+    );
+    expect(screen.getByText('7,902 Hands')).toBeTruthy();
+    expect(screen.getByText('1,284')).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\d\+/);
+    for (const file of [
+      'src/components/stats/leaks/LeaksSection.tsx',
+      'src/components/stats/leaks/WeeklyLeaksCard.tsx',
+      'src/components/hud/HudMyStats.tsx',
+    ]) {
+      expect(read(file)).not.toMatch(/hudSampleBands|hudHandsShown|hudSampleShown/);
+    }
   });
 });
 
@@ -481,15 +547,15 @@ describe('7. your leaks this week', () => {
     family: 'nlh',
     format: 'cash',
     access: 'vip',
-    hands: 500,
+    hands: 1200,
     confidence: 3,
     groups: [
       {
         id: 'preflop',
         label: 'Preflop',
         stats: [
-          { id: 'vpip', label: 'VPIP', pct: 48, n: 200, tone: 'high', trend, mid: 24 },
-          { id: 'pfr', label: 'PFR', pct: 20, n: 200, tone: 'mid', trend: null, mid: 18 },
+          { id: 'vpip', label: 'VPIP', pct: 48, n: 1200, tone: 'high', trend, mid: 24 },
+          { id: 'pfr', label: 'PFR', pct: 20, n: 1200, tone: 'mid', trend: null, mid: 18 },
         ],
       },
     ],

@@ -26,12 +26,7 @@
  * THE RULES ARE A TABLE. One row per leak in LEAK_RULES; add a row to add a leak. The unit test
  * (tests/unit/playerHudLeaks.test.ts) walks the table, so a new row is exercised without a new test body.
  */
-import {
-  PLAYER_HUD_SAMPLE_SHOWN_CAP,
-  type PlayerHudFormat,
-  type PlayerHudPlayerPacket,
-  type PlayerHudStat,
-} from '../playerHudTypes';
+import type { PlayerHudFormat, PlayerHudPlayerPacket, PlayerHudStat } from '../playerHudTypes';
 
 /** Nothing is analysed below this many lifetime hands in the game family. */
 export const LEAK_MIN_HANDS = 300;
@@ -281,16 +276,6 @@ function leakFamily(family: string): LeakFamily | null {
   return family === 'nlh' || family === 'plo4' || family === 'plo5' ? family : null;
 }
 
-/**
- * SAMPLE BANDS (wave 3, 2026-12-06). The engine sends no statistic sample above
- * PLAYER_HUD_SAMPLE_SHOWN_CAP (200), the player's own packet included: a value at the band means "this many
- * or more". A rule asking for more opportunities than the band can ever show would never fire again, so a
- * gate above the band is read as "at the band".
- */
-export function sampleGate(minOpportunities: number): number {
-  return Math.min(minOpportunities, PLAYER_HUD_SAMPLE_SHOWN_CAP);
-}
-
 function usable(
   stat: PlayerHudStat | undefined,
   minOpportunities: number
@@ -303,7 +288,7 @@ function usable(
     Number.isFinite(stat.pct) &&
     typeof stat.n === 'number' &&
     Number.isFinite(stat.n) &&
-    stat.n >= sampleGate(minOpportunities)
+    stat.n >= minOpportunities
   );
 }
 
