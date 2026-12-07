@@ -15,6 +15,7 @@ import type {
   PlayerHudRate,
 } from '../../services/playerHud/playerHudTypes';
 import { hudCount, hudRate } from '../../services/playerHud/playerHudText';
+import './PlayerHud.css';
 import './HudPositionToday.css';
 
 /** the shared sample bands: a count at the cap means "at least this many" */
