@@ -18,6 +18,10 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 - Own record: not an opponent-read rule; every seat on the table reads the exact same payout structure and pinned hand field snapshot with O(1) hero-index binding.
 - No unshown cards: reads only public stack sizes, public payout tables, and public hand provenance identifiers.
 
+## Replay
+
+- Replay: NOT RUN (default OFF dark registration; real-card audited-decision replay waits for offline league grade)
+
 ## Guards
 
 - `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`

@@ -19,6 +19,10 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 - Own record: each opponent's recency-blended + lifetime public RFI / VPIP / fold-to-3-bet counts scale opener width, jammer width, and fold equity continuously; unread opponents default strictly to the conservative anchor (zero speculative light 3-bets when unread).
 - No unshown cards: only public preflop actions, public stack/bounty/payout context, and the deciding Horse's own two hole cards are read.
 
+## Replay
+
+- Replay: NOT RUN (default OFF dark registration; real-card audited-decision replay waits for offline league grade)
+
 ## Guards
 
 - `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`

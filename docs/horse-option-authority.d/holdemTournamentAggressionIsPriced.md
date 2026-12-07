@@ -15,6 +15,10 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 - Own record: each opponent's decayed postflop exploit counters (`foldToBet`, `riverCall`), sized shown-strength bucket (`shownBySize`), and river fold rate shift the calling/folding response continuously.
 - No unshown cards: reads only public action history, public tournament/stack state, unmucked showdown strength, and the deciding Horse's own hole cards.
 
+## Replay
+
+- Replay: NOT RUN (offline league grade passed at +1.053 +/- 0.374 bb/100; real-card audited-decision replay pending switch-on qualification)
+
 ## Guards
 
 - `server/src/engine/AHoldemTournamentAggressionIsPriced.law.test.ts`

@@ -20,6 +20,10 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 - Own record: each opponent's recency-blended + lifetime public shown-bet honesty, river 6-region record, small/big fold counts, and seat-relative IP aggression stats shift the prior continuously without sample cliffs; unread opponents resolve cleanly to the anchored baseline.
 - No unshown cards: every opponent statistic is derived exclusively from public actions and unmucked showdown reveals; only the deciding Horse's own hole cards are read.
 
+## Replay
+
+- Replay: NOT RUN (default OFF dark registration; real-card audited-decision replay waits for offline league grade)
+
 ## Guards
 
 - `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`
