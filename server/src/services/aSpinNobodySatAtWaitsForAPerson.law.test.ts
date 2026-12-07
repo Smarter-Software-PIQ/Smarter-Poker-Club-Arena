@@ -46,6 +46,13 @@ import {
 const SERVER_SRC = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string) => readFileSync(join(SERVER_SRC, rel), 'utf8');
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+/** One class method, from its signature to its closing brace at the method's own indent (Prettier-formatted). */
+const method = (src: string, signature: string) => {
+  const start = src.indexOf(signature);
+  if (start < 0) throw new Error(`${signature} not found`);
+  const end = src.indexOf('\n  }\n', start);
+  return end < 0 ? src.slice(start) : src.slice(start, end + 4);
+};
 
 const ON = { ...HUMAN_DEMAND_SUPPLY_OFF, spinWaitsForHuman: true };
 const spin = { variant: 'spin' };
@@ -125,10 +132,7 @@ describe('where it is read, and what it does not add', () => {
   const service = code(read('services/TournamentRecurringService.ts'));
 
   it('the Spin seeding budget passes through rule D', () => {
-    const spins = service.slice(
-      service.indexOf('private async checkAndLaunchSpins('),
-      service.indexOf('private async checkAndLaunchSpins(') + 3_000
-    );
+    const spins = method(service, 'private async checkAndLaunchSpins(');
     expect(spins).toMatch(
       /seedBudget\.left = spinOpeningSeedBudget\(\s*humanDemandSupplySettingsFrom\(engineRuntimeSettings\(\)\.current\(\)\),\s*seedBudget\.left\s*\);/
     );
@@ -139,19 +143,22 @@ describe('where it is read, and what it does not add', () => {
   });
 
   it('the Heads-Up board does not read it', () => {
-    const start = service.indexOf("this.seatFirstBoardRoom('sng')");
-    expect(start).toBeGreaterThan(0);
-    expect(service.slice(start - 2_000, start + 1_500)).not.toContain('spinOpeningSeedBudget');
+    const sngs = method(service, 'private async checkAndLaunchSNGs(');
+    expect(sngs).toContain("this.seatFirstBoardRoom('sng')");
+    expect(sngs).not.toContain('spinOpeningSeedBudget');
   });
 
   it('the shared top-up asks rule D with the complete seat read, before the held-empty gate', () => {
-    const top = service.slice(service.indexOf('async topUpWithHorses('));
+    const top = method(service, 'async topUpWithHorses(');
     const gate = top.indexOf('spinWaitsForHuman(');
     const held = top.indexOf('seatFirstHeldEmpty(');
     expect(gate).toBeGreaterThan(0);
     expect(held).toBeGreaterThan(gate);
-    expect(top.slice(gate, gate + 300)).toContain('seatFirstSeatsRead ? liveCount : null');
-    expect(top.slice(gate - 200, gate)).toContain('seatFirst &&');
+    // the call's own arguments, up to the brace that opens the if body
+    expect(top.slice(gate, top.indexOf(') {', gate))).toContain(
+      'seatFirstSeatsRead ? liveCount : null'
+    );
+    expect(top).toMatch(/if \(\s*seatFirst &&\s*spinWaitsForHuman\(/);
     // the flag is set only right after the seat rows were read without error
     expect(top).toMatch(/liveCount = liveSeatRows\.length;\s*seatFirstSeatsRead = true;/);
   });
