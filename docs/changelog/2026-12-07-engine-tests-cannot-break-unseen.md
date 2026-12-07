@@ -61,3 +61,15 @@ recorded in the closed baseline and may only shrink.
 The 165 grandfathered files have not been proved independent of the time of
 day. A run of the whole engine suite with the clock moved 13 hours is in
 progress; anything it finds is repaired separately.
+
+## The push gate counts a setup file as read by every test
+
+`scripts/ci/prepush-engine-related-count.mjs` decides whether the push gate
+runs the engine tests related to a change locally or leaves them to the
+required hosted engine check (above 300 tests). It followed imports only, so
+a change to a server setup file (listed in `server/vitest.config.ts`
+`setupFiles`, which `vitest related` treats as read by every test) counted 0
+related tests and the gate then ran the whole engine suite locally. It now
+counts every server test for a change to the config, a setup file, or
+anything a setup file imports, which hands that run to the hosted check that
+already runs the whole engine suite on the same commit.
