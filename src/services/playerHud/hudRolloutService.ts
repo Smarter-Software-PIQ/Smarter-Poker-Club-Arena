@@ -252,3 +252,9 @@ export function hudReportContextLine(context: Record<string, unknown>): string {
   if (typeof context.game === 'string' && context.game) parts.push(context.game);
   return parts.join(' · ');
 }
+
+/** "1 Player", "3 Players", "-- Players" while unknown: a count and its noun, singular for exactly one. */
+export function hudCountLabel(n: number | null, singular: string, plural: string): string {
+  if (n === null || !Number.isFinite(n)) return `-- ${plural}`;
+  return `${n.toLocaleString('en-US')} ${n === 1 ? singular : plural}`;
+}

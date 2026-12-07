@@ -20,6 +20,7 @@ import { HUD_STAT_EXPLANATIONS } from '../../src/services/playerHud/hudStatExpla
 import { hudExplain } from '../../src/services/playerHud/playerHudText';
 import {
   findHudStaffPlayers,
+  hudCountLabel,
   hudReportContextLine,
   sendHudProblemReport,
   setHudStaffRevoked,
@@ -310,6 +311,22 @@ describe('the Staff HUD Desk', () => {
     render(<HudStaffDeskPage />);
     expect(await screen.findByText('Could Not Read The Beta List')).toBeTruthy();
     expect(screen.getAllByText('Staff Only').length).toBeGreaterThan(0);
+  });
+
+  it('says Player for one and Players otherwise', async () => {
+    expect(hudCountLabel(1, 'Player', 'Players')).toBe('1 Player');
+    expect(hudCountLabel(0, 'Player', 'Players')).toBe('0 Players');
+    expect(hudCountLabel(2, 'Player', 'Players')).toBe('2 Players');
+    expect(hudCountLabel(1200, 'Number', 'Numbers')).toBe('1,200 Numbers');
+    expect(hudCountLabel(null, 'Player', 'Players')).toBe('-- Players');
+    staffDatabase();
+    render(<HudStaffDeskPage />);
+    await screen.findByRole('list', { name: 'Beta List' });
+    const beta = screen.getByRole('heading', { name: /Beta List/ });
+    const removed = screen.getByRole('heading', { name: /HUD Removed/ });
+    expect(within(beta).getByText('1 Player')).toBeTruthy();
+    expect(within(removed).getByText('1 Player')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\b1 Players\b/);
   });
 
   it('prints a report context as one short line', () => {

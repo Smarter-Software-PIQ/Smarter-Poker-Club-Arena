@@ -15,6 +15,7 @@ import { ArenaRow } from '../components/ops/ArenaOps';
 import '../components/lobby/ArenaWorkspace.css';
 import '../components/ops/ArenaOps.css';
 import { HUD_HELP_SECTIONS, hudHelpStats } from '../services/playerHud/hudHelpContent';
+import { hudCountLabel } from '../services/playerHud/hudRolloutService';
 
 export default function SmarterHudHelpPage() {
   const stats = hudHelpStats();
@@ -69,7 +70,7 @@ export default function SmarterHudHelpPage() {
       <section className="arena-case arena-ops-case" aria-labelledby="smarter-hud-stats">
         <h2 id="smarter-hud-stats" className="arena-section-title">
           What Each Number Means
-          <small>{`${stats.length.toLocaleString('en-US')} Numbers`}</small>
+          <small>{hudCountLabel(stats.length, 'Number', 'Numbers')}</small>
         </h2>
         <ul className="arena-ops-rows" data-testid="smarter-hud-stats">
           {stats.map((stat) => (
