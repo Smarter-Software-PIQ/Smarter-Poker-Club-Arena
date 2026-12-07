@@ -6487,17 +6487,6 @@ export abstract class ServerTableEngineBase {
     refusedMoveIds?: Set<string>
   ): Promise<string[]> {
     if (this.isTournamentTable() || !this.tableInfo?.cluster_id) return [];
-    // Dormant 0-seat table with no swap holds or announced moves to reconcile:
-    // skip the pending_seat_moves DB read entirely.
-    if (
-      Array.isArray(this.seatedPlayers) &&
-      this.seatedPlayers.length === 0 &&
-      (this.heldForSwap?.size ?? 0) === 0 &&
-      (this.announcedSeatMoves?.size ?? 0) === 0 &&
-      prefetched === undefined
-    ) {
-      return [];
-    }
     // 2026-11-18: a Horse's feeder-start move onto an EMPTY extra table waits
     // while a plan game has no table at all (HorseVarietyFirst). It is simply
     // not due at this boundary: it stays pending and expires by its own clock.

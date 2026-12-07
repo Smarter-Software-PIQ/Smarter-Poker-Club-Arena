@@ -144,21 +144,6 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       expect(engine.nextWaitForPlayersPollMs(true)).toBe(5_000);
     });
 
-    it('guards executePendingSeatMoves when 0 players are seated and no swap holds exist', async () => {
-      const engine = Object.create(ServerTableEngine.prototype) as any;
-      engine.tableId = 'table-empty';
-      engine.tableInfo = { club_id: 'club-1', cluster_id: 'cluster-1' };
-      engine.isTournamentTable = () => false;
-      engine.lifecycleCanMutate = () => true;
-      engine.seatedPlayers = [];
-      engine.heldForSwap = new Set();
-      engine.announcedSeatMoves = new Set();
-
-      const result = await engine.executePendingSeatMoves();
-      expect(result).toEqual([]);
-      expect(mockPendingSeatMoves).not.toHaveBeenCalled();
-    });
-
     it('guards takePreparedLeavePending when 0 players are seated and no prepared sweep exists', async () => {
       const engine = Object.create(ServerTableEngine.prototype) as any;
       engine.tableId = 'table-empty';
@@ -448,13 +433,20 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       engine.tournamentMovePauseOwners = new Set();
       engine.waitForPlayersWake = null;
       engine.waitForPlayersPollMs = 30_000;
-      engine.sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+      vi.useFakeTimers();
+      let sleepDone = false;
+      engine.sleep = (ms: number) =>
+        new Promise<void>((r) =>
+          setTimeout(() => {
+            sleepDone = true;
+            r();
+          }, ms)
+        );
 
-      const start = Date.now();
       const pause = engine.waitForPlayersPause(3_000);
       engine.wakeWaitingForPlayers();
       await pause;
-      expect(Date.now() - start).toBeLessThan(500);
+      expect(sleepDone).toBe(false);
       expect(engine.waitForPlayersPollMs).toBe(5_000);
     });
 

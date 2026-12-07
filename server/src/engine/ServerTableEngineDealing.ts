@@ -2708,7 +2708,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
          AHaltedTableFinishesItsHandAndDealsNoOther.law.test.ts. */
       const leaveSweepCanRace =
         !this.isTournamentTable() &&
-        (this.seatedPlayers?.length ?? 0) > 0 &&
         this.preparedLeavePending === null &&
         (this.dealingHaltLock
           ? this.shouldSweepQueuedLeaves()
