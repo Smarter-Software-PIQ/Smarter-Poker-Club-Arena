@@ -89,12 +89,21 @@ exists to read back). `cron.job_run_details`, 18:00-23:00 Chicago:
 | `horse-dealt-hole-cards-prune`     |            30 runs, 31 s |           30 runs, 135 s |
 
 The hand-history prune was busy 2.8 times as long and the snapshot prune 27
-times as long. Today's sample puts the hand-history prune at 64 GB a day
-against a 60-day mean of 40 GB a day, and the journal prune at 64 GB a day
-against a mean of 19 GB a day: together about 69 GB a day (2.9 GB an hour)
-above their means, which is the size of the rise. Whether the prunes are
-working through a finite backlog or have a new steady rate: could not tell
-from one sample.
+times as long. Hour by hour (UTC), the hand-history prune was busy about 55
+seconds an hour until 2026-12-05 15:00, 470 to 880 seconds an hour from 16:00
+that day, and 1,100 to 2,040 seconds an hour from 2026-12-06 08:00 to now.
+The first step follows `20261205145751_a_pool_certified_lightning_hand_ages_out`,
+which made about 3.5 million horse-only Lightning hands since 2026-10-15
+prunable for the first time. So the hypothesis holds: the prune is working
+through a backlog, and the backlog is finite. The cause of the second step
+(2026-12-06 08:00 UTC) and the date the backlog ends: could not tell.
+
+A longer sample (16:36:10 to 17:00:41 UTC, 4.69 GB of WAL, 11.5 GB an hour)
+gives the same picture: hand-history prune 1.09 GB (23%), journal prune 1.02
+GB (22%), `fn_project_hand_side_effects` 156 MB over 787 calls,
+`fn_ca_commit_hand_submission` 102 MB over 716 calls. Against 60-day means
+of 40 GB a day and 19 GB a day, the two prunes are running at about 64 and 60
+GB a day.
 
 ### The heaviest per-hand statements
 
@@ -155,7 +164,9 @@ trigger change on a table the hand path writes.
 - Native, PostgreSQL 16, by hand: the migration refused with a live
   subscription row, refused with the trigger disabled, installed and left
   the other members, accepted an insert afterwards, re-ran as a no-op, and
-  ran clean with no publication at all.
+  ran clean on a database with no publication and no `realtime.subscription`
+  (the shape of the schema-only rehearsal copy, which refused the first
+  version of this file for reading that table statically).
 
 ## Not built: per-hand write weight
 

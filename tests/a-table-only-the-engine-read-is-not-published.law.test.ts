@@ -51,6 +51,10 @@ describe('a table only the engine read is not published', () => {
     expect(sql).toMatch(
       /FROM realtime\.subscription\s+WHERE entity = 'public\.cash_cluster_events'::regclass/
     );
+    // The schema-only rehearsal copy has no realtime schema: the read is dynamic and guarded.
+    expect(sql).toMatch(
+      /IF to_regclass\('realtime\.subscription'\) IS NOT NULL THEN\s+EXECUTE \$q\$SELECT EXISTS/
+    );
     expect(sql.indexOf('$precheck$')).toBeLessThan(sql.indexOf('DROP TABLE'));
   });
 

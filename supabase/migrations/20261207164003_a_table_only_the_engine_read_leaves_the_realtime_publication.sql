@@ -69,6 +69,7 @@ SET LOCAL statement_timeout = '10s';
 DO $precheck$
 DECLARE
   v_fn oid;
+  v_subscribed boolean := false;
 BEGIN
   IF (SELECT count(*) FROM pg_trigger
        WHERE tgname = 'z9_notify_engine_change_feed' AND NOT tgisinternal) <> 1 THEN
@@ -90,10 +91,15 @@ BEGIN
     RAISE EXCEPTION 'refused: the engine change feed trigger function no longer broadcasts to engine:change-feed';
   END IF;
 
-  IF to_regclass('realtime.subscription') IS NOT NULL AND EXISTS (
-    SELECT 1 FROM realtime.subscription
-     WHERE entity = 'public.cash_cluster_events'::regclass
-  ) THEN
+  -- Dynamic, so a database with no realtime schema (the schema-only rehearsal
+  -- copy) can still plan this block.
+  IF to_regclass('realtime.subscription') IS NOT NULL THEN
+    EXECUTE $q$SELECT EXISTS (
+      SELECT 1 FROM realtime.subscription
+       WHERE entity = 'public.cash_cluster_events'::regclass)$q$
+      INTO v_subscribed;
+  END IF;
+  IF v_subscribed THEN
     RAISE EXCEPTION 'refused: a live Realtime subscription names public.cash_cluster_events (an engine is on its database fallback, so the broadcast feed is down); apply once after the feed is back';
   END IF;
 END
