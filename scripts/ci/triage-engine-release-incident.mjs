@@ -79,6 +79,81 @@ export function classifyEngineReleaseTriage({ targetSha, liveHealth, isAncestor 
   };
 }
 
+export function classifyFleetFloorTriage({
+  dealingTables,
+  targetMin,
+  tableCap,
+  localHour = null,
+  alertname = null,
+  seatedHorses = null,
+}) {
+  const dealing =
+    typeof dealingTables === 'number' && Number.isFinite(dealingTables) && dealingTables >= 0
+      ? dealingTables
+      : null;
+  const minTables =
+    typeof targetMin === 'number' && Number.isInteger(targetMin) && targetMin >= 1
+      ? targetMin
+      : null;
+  const capTables =
+    typeof tableCap === 'number' && Number.isInteger(tableCap) && tableCap >= 1 ? tableCap : null;
+  const hour =
+    typeof localHour === 'number' &&
+    Number.isInteger(localHour) &&
+    localHour >= 0 &&
+    localHour <= 23
+      ? localHour
+      : null;
+  const seated =
+    typeof seatedHorses === 'number' && Number.isFinite(seatedHorses) && seatedHorses >= 0
+      ? seatedHorses
+      : null;
+  const checkSeated = alertname === 'HorseFleetNotSeated' && seated !== null;
+  const targetMinSeatedHorses = checkSeated && minTables !== null ? minTables * 4 : null;
+
+  if (dealing === null || minTables === null) {
+    return {
+      verdict: 'unknown',
+      dealingTables: dealing,
+      targetMin: minTables,
+      tableCap: capTables,
+      localHour: hour,
+      ...(checkSeated ? { seatedHorses: seated, targetMinSeatedHorses } : {}),
+      summary:
+        'Live dealing table count or active fn_cash_hourly_table_range target was unreadable.',
+    };
+  }
+
+  const tablesOk = dealing >= minTables;
+  const seatedOk = !checkSeated || seated >= targetMinSeatedHorses;
+
+  if (tablesOk && seatedOk) {
+    return {
+      verdict: 'at_or_above_designed_floor',
+      dealingTables: dealing,
+      targetMin: minTables,
+      tableCap: capTables,
+      localHour: hour,
+      ...(checkSeated ? { seatedHorses: seated, targetMinSeatedHorses } : {}),
+      summary: checkSeated
+        ? `Live dealing tables (${dealing}) and seated horses (${seated}) meet or exceed active America/Chicago hour ${hour ?? '?'} floor (target_min=${minTables}, min_horses=${targetMinSeatedHorses}, cap=${capTables ?? '?'}).`
+        : `Live dealing tables (${dealing}) meet or exceed active America/Chicago hour ${hour ?? '?'} target_min (${minTables}, cap=${capTables ?? '?'}).`,
+    };
+  }
+
+  return {
+    verdict: 'below_designed_floor',
+    dealingTables: dealing,
+    targetMin: minTables,
+    tableCap: capTables,
+    localHour: hour,
+    ...(checkSeated ? { seatedHorses: seated, targetMinSeatedHorses } : {}),
+    summary: checkSeated
+      ? `Live floor is below active America/Chicago hour ${hour ?? '?'} floor (dealingTables=${dealing} vs target_min=${minTables}; seatedHorses=${seated} vs target_min*4=${targetMinSeatedHorses}, cap=${capTables ?? '?'}).`
+      : `Live dealing tables (${dealing}) are below active America/Chicago hour ${hour ?? '?'} target_min (${minTables}, cap=${capTables ?? '?'}).`,
+  };
+}
+
 export function validateIncidentInspectInputs({ incidentId }) {
   const id = String(incidentId ?? '').trim();
   if (!UUID_RE.test(id)) {
@@ -352,6 +427,58 @@ async function runInspect() {
                    JOIN pg_catalog.pg_proc q ON strpos(q.prosrc, m.h) > 0) AS all_pinners
            FROM fns f`
       );
+    }
+    if (
+      inc.alertname === 'ClubArenaFleetFloorLost' ||
+      inc.alertname === 'HorseFleetNotSeated' ||
+      inc.alertname === 'HorseFleetCollapsed'
+    ) {
+      const hourlyRange = await safeSelect(
+        `SELECT local_hour, target_min, table_cap
+           FROM public.fn_cash_hourly_table_range()`
+      );
+      let liveDealingTables = null;
+      let liveSeatedHorses = null;
+      let healthFetchError = null;
+      try {
+        const healthUrl = (
+          process.env.ENGINE_HEALTH_URL || 'https://engine.smarter.poker/health'
+        ).trim();
+        const res = await fetch(`${healthUrl}?cb=${Date.now()}`, {
+          headers: { 'cache-control': 'no-store' },
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (res.ok) {
+          const h = await res.json();
+          const n = h?.dealRate?.tablesExpectedDealing ?? h?.dealableTables;
+          if (typeof n === 'number' && Number.isFinite(n) && n >= 0) {
+            liveDealingTables = n;
+          }
+          const sh = h?.horsesSeated ?? h?.horseFleet?.horsesSeated ?? h?.seatedHorses;
+          if (typeof sh === 'number' && Number.isFinite(sh) && sh >= 0) {
+            liveSeatedHorses = sh;
+          }
+        } else {
+          healthFetchError = `HTTP ${res.status}`;
+        }
+      } catch (err) {
+        healthFetchError = String(err?.message || err).slice(0, 240);
+      }
+      const rangeRow = Array.isArray(hourlyRange) ? hourlyRange[0] : null;
+      context.fleetFloorTarget = {
+        hourlyRange,
+        liveDealingTables,
+        ...(inc.alertname === 'HorseFleetNotSeated' ? { liveSeatedHorses } : {}),
+        healthFetchError,
+        classification: classifyFleetFloorTriage({
+          dealingTables: liveDealingTables,
+          targetMin: rangeRow ? Number(rangeRow.target_min) : null,
+          tableCap: rangeRow ? Number(rangeRow.table_cap) : null,
+          localHour: rangeRow ? Number(rangeRow.local_hour) : null,
+          alertname: inc.alertname,
+          seatedHorses: liveSeatedHorses,
+        }),
+      };
     }
     if (inc.incident_class === 'engine_crash' || inc.source === 'engine-crash-alarm') {
       context.engineCrashIncidentOutcome = await safeSelect(

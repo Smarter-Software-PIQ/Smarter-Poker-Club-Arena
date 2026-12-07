@@ -862,9 +862,10 @@ describe('POST /hud/player: Short Stack and Versus You (lane ENGINE-INTEGRATE)',
     const pre = group(r.json, 'preflop')!;
     const byId = new Map(pre.stats.map((s) => [s.id, s]));
     // toward his own lifetime 0.2917: (90 + 5.83) / 320 = 29.9; the 3-Bet has no format evidence and stays lifetime
-    expect(byId.get('vpip')).toMatchObject({ pct: 29.9, n: 300, label: 'VPIP', mid: 25 });
+    // the sample is 300; it is sent banded at 200 (contract rule 6), the rate still from all 300
+    expect(byId.get('vpip')).toMatchObject({ pct: 29.9, n: 200, label: 'VPIP', mid: 25 });
     // his lifetime PFR is the raw 0.20 (no population prior): (60 + 20 x 0.20) / 320 = 20.0
-    expect(byId.get('pfr')).toMatchObject({ pct: 20, n: 300, tone: null });
+    expect(byId.get('pfr')).toMatchObject({ pct: 20, n: 200, tone: null });
     expect(byId.get('threeBet')).toMatchObject({ pct: 10, n: 40 });
     // no lifetime rate at all for it (no prior, no lifetime opportunity): the format's raw rate, at its floor of 20
     expect(byId.get('foldTo3Bet')).toMatchObject({ pct: 60, n: 20, label: 'Fold To 3-Bet' });
@@ -1065,6 +1066,7 @@ describe('POST /hud/me', () => {
     const w = world({ trialAllowance: 0 });
     const r = await call(handlePlayerHudMe, w.deps, { tableId: 't1' });
     expect(r.status).toBe(200);
+    // his own true count: /hud/me is not banded (contract rule 6 bands opponents only)
     expect(r.json).toMatchObject({ userId: ME, access: 'locked', hands: 700, confidence: 3 });
     expect(r.json.groups.length).toBeGreaterThan(0);
   });
@@ -1460,6 +1462,35 @@ describe('lane ENGINE-GAMES: every game, the club switch and the plate choice', 
     expect((await call(handlePlayerHudTable, w.deps, { tableId: 't1' })).status).toBe(200);
   });
 
+  it('anonymous cash and Lightning tables: 403 "HUD Is Off At This Table" with zero stats and zero trial spend', async () => {
+    for (const kind of ['cash', 'lightning'] as const) {
+      const w = world({ trialAllowance: 5 });
+      w.table.anonymous = true;
+      if (kind === 'lightning') {
+        w.table.handCount = 0;
+        w.table.handId = 'lightning-hand-1';
+      }
+      // Even if the club/table switch says ON (or is absent), anonymous tables never serve opponent stats
+      w.deps.tableSwitch = { hudOff: async () => false };
+      const refusal = { status: 403, json: { success: false, error: 'HUD Is Off At This Table' } };
+      expect(await call(handlePlayerHudTable, w.deps, { tableId: 't1' }), kind).toEqual(refusal);
+      expect(
+        await call(handlePlayerHudPlayer, w.deps, { tableId: 't1', userId: P1 }),
+        kind
+      ).toEqual(refusal);
+      expect(w.membershipReads.n, kind).toBe(0);
+      expect(w.warm, kind).not.toHaveBeenCalled();
+      expect(w.entitled, kind).not.toHaveBeenCalled();
+      expect(dealt(w), kind).toBe(0);
+      expect(w.entitlement.trialHandsUsed(ME), kind).toBe(0);
+      expect(w.meter.stats().noted, kind).toBe(0);
+      // Caller's own stats (/hud/me) never name another player and remain available
+      const me = await call(handlePlayerHudMe, w.deps, { tableId: 't1' });
+      expect(me.status, kind).toBe(200);
+      expect(me.json.userId, kind).toBe(ME);
+    }
+  });
+
   it('the plate choice: allowed ids in order, at most four; anything else is a 400; nothing is stored', async () => {
     const w = world();
     w.membership.is_vip = true;
@@ -1477,5 +1508,80 @@ describe('lane ENGINE-GAMES: every game, the club switch and the plate choice', 
     w.table.tournament = true;
     const t = await call(handlePlayerHudTable, w.deps, { tableId: 't1', plate: ['shove', 'af'] });
     expect(t.json.seats[P1].plate.map((s: { id: string }) => s.id)).toEqual(['shove', 'af']);
+  });
+});
+
+describe('POST /hud/player and /hud/me: By Position and Today (wave 3 lane D)', () => {
+  const withExtras = (w: World) => {
+    const asked: string[] = [];
+    w.deps.formats.positionStats = (u, f) => {
+      asked.push(`position|${f}|${u}`);
+      return [row('vpip@BTN', 600, 300), row('pfr@BTN', 600, 120)];
+    };
+    w.deps.formats.todayStats = (u, f) => {
+      asked.push(`today|${f}|${u}`);
+      return { hands: 2_000, rows: [row('vpip', 40, 10), row('wtsd', 5, 2)] };
+    };
+    return asked;
+  };
+
+  it('an entitled viewer gets both blocks for a seated opponent, capped at the shared sample bands', async () => {
+    const w = world();
+    w.membership.is_vip = true;
+    const asked = withExtras(w);
+    const r = await call(handlePlayerHudPlayer, w.deps, { tableId: 't1', userId: P1 });
+    expect(r.status).toBe(200);
+    expect(asked).toEqual([`position|nlh|${P1}`, `today|nlh|${P1}`]);
+    expect(r.json.byPosition.map((p: { id: string }) => p.id)).toEqual([
+      'EP',
+      'MP',
+      'CO',
+      'BTN',
+      'SB',
+      'BB',
+    ]);
+    expect(r.json.byPosition[3]).toEqual({
+      id: 'BTN',
+      vpip: { pct: 50, n: 200 },
+      pfr: { pct: 20, n: 200 },
+      threeBet: { pct: null, n: 0 },
+    });
+    expect(r.json.today).toEqual({
+      day: '2027-01-15',
+      hands: 500,
+      vpip: { pct: 25, n: 40 },
+      pfr: { pct: null, n: 0 },
+      threeBet: { pct: null, n: 0 },
+      wtsd: { pct: null, n: 5 },
+    });
+  });
+
+  it('a locked viewer gets neither, and neither is asked for', async () => {
+    const w = world({ trialAllowance: 0 });
+    const asked = withExtras(w);
+    const r = await call(handlePlayerHudPlayer, w.deps, { tableId: 't1', userId: P1 });
+    expect(r.json.byPosition).toBeUndefined();
+    expect(r.json.today).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
+  it('not loaded yet: the blocks are left out and the rest of the popup stands', async () => {
+    const w = world();
+    w.membership.is_vip = true;
+    w.deps.formats.positionStats = () => null;
+    w.deps.formats.todayStats = () => null;
+    const r = await call(handlePlayerHudPlayer, w.deps, { tableId: 't1', userId: P1 });
+    expect(r.json.groups.length).toBeGreaterThan(0);
+    expect('byPosition' in r.json).toBe(false);
+    expect('today' in r.json).toBe(false);
+  });
+
+  it('a player sees his own By Position and Today on /hud/me', async () => {
+    const w = world({ trialAllowance: 0 });
+    const asked = withExtras(w);
+    const r = await call(handlePlayerHudMe, w.deps, { format: 'cash', family: 'nlh' });
+    expect(r.status).toBe(200);
+    expect(asked).toEqual([`position|nlh|${ME}`, `today|nlh|${ME}`]);
+    expect(r.json.today.hands).toBe(500);
   });
 });

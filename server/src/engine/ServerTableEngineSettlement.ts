@@ -2048,7 +2048,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         players.map((p) => [
           p.user_id,
           {
-            time_bank_uses_remaining: this.timeBankEngine.getUsesRemaining(this.tableId, p.user_id),
+            time_bank_uses_remaining: this.timeBankEngine.getPaidUsesRemaining(
+              this.tableId,
+              p.user_id
+            ),
             time_bank_remaining: this.timeBankEngine.getRemainingSeconds(this.tableId, p.user_id),
             persisted_time_bank: p.persisted_time_bank ? { ...p.persisted_time_bank } : undefined,
           },
@@ -3271,6 +3274,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             const feedRow: HandHistoryRow = {
               id: v_handHistoryId,
               table_id: this.tableId,
+              club_id: this.tableInfo.club_id || null,
               hand_number: snap.handNumber,
               game_variant: this.tableInfo.game_variant || 'nlh',
               small_blind: this.tableInfo.small_blind,

@@ -19,7 +19,13 @@ const builder = {
   gt: vi.fn(),
 };
 const from = vi.fn((_table: string) => builder);
-vi.mock('./supabase.js', () => ({ supabase: { from: (table: string) => from(table) } }));
+const rpc = vi.fn();
+vi.mock('./supabase.js', () => ({
+  supabase: {
+    from: (table: string) => from(table),
+    rpc: (...args: unknown[]) => rpc(...args),
+  },
+}));
 
 /** Every alert the verifier raises or resolves, in order. */
 const raised: Array<{ alertname: string; severity: string; page?: boolean }> = [];
@@ -55,6 +61,8 @@ beforeEach(() => {
   raised.length = 0;
   resolved.length = 0;
   from.mockClear();
+  rpc.mockReset();
+  rpc.mockResolvedValue({ data: null, error: { message: 'rpc_not_stubbed' } });
   builder.select.mockReset();
   builder.in.mockReset();
   builder.eq.mockReset();
@@ -252,5 +260,62 @@ describe('DealRateVerifier - the horse fleet seeding loop', () => {
     quiet();
     for (let i = 0; i < 5; i++) await v.check();
     expect(raised.map((r) => r.alertname)).not.toContain('ClubArenaHorseFleetLoopStopped');
+  });
+
+  it('tracks active fn_cash_hourly_table_range target_min and falls back to 2 on RPC failure or invalid row', async () => {
+    const v = new DealRateVerifier(() => tables(40));
+    quiet();
+    rpc.mockResolvedValueOnce({
+      data: [{ local_hour: 21, target_min: 6, table_cap: 7 }],
+      error: null,
+    });
+    await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(6);
+
+    rpc.mockRejectedValueOnce(new Error('network error'));
+    await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+
+    rpc.mockResolvedValueOnce({
+      data: [{ local_hour: 6, target_min: 0, table_cap: 2 }],
+      error: null,
+    });
+    await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+  });
+
+  it('clamps target_min=1 to FLEET_FLOOR_TABLES (2) so 1 table raises ClubArenaFleetFloorLost and never enters silence restart', async () => {
+    const v = new DealRateVerifier(() => tables(1));
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue({
+      data: [{ local_hour: 6, target_min: 1, table_cap: 2 }],
+      error: null,
+    });
+    for (let i = 0; i < 4; i++) await v.check();
+    const s = v.snapshot();
+    expect(s.fleetFloorTargetTables).toBe(2);
+    expect(s.belowFloorChecks).toBe(4);
+    expect(s.silentChecks).toBe(0);
+    expect(s.dbConfirmedDead).toBe(false);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(true);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetSilent')).toBe(false);
+  });
+
+  it('guards a 2-table early-morning fleet against false dbConfirmedDead restarts via MIN_TABLES_TO_JUDGE', async () => {
+    const v = new DealRateVerifier(() => tables(2));
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue({
+      data: [{ local_hour: 6, target_min: 1, table_cap: 2 }],
+      error: null,
+    });
+    for (let i = 0; i < 5; i++) await v.check();
+    const s = v.snapshot();
+    expect(s.fleetFloorTargetTables).toBe(2);
+    expect(s.belowFloorChecks).toBe(0);
+    expect(s.handsInWindow).toBe(0);
+    expect(s.silentChecks).toBe(0);
+    expect(s.dbConfirmedDead).toBe(false);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetSilent')).toBe(false);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(false);
   });
 });

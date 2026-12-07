@@ -484,10 +484,23 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'the two rewound counterfactuals (v53 ICM off, tight read off): the RNG is restored in a finally and the deep-dive collector is detached',
       ],
       icmOff53: [1, 'the v53 counterfactual closure (decidePreflopV7, rewound)'],
-      saveFastRandom: [2, 'saves the RNG position a counterfactual restores'],
-      restoreFastRandom: [2, 'restores the RNG position after a counterfactual'],
+      saveFastRandom: [
+        3,
+        'saves the RNG position a counterfactual restores (+1 omahaHudReadsAreRecencyBlended rewound receipt)',
+      ],
+      restoreFastRandom: [
+        4,
+        'restores the RNG position after a counterfactual (+2 omahaHudReadsAreRecencyBlended rewound receipt: before and after counterfactual)',
+      ],
       withHorseDeepDiveCapture: [2, 'detaches the deep-dive collector for a counterfactual'],
-      withBrainTelemetrySuspended: [1, 'pauses the counters for the tight-read counterfactual'],
+      withBrainTelemetrySuspended: [
+        2,
+        'pauses the counters for the tight-read and omahaHudReadsAreRecencyBlended counterfactuals',
+      ],
+      withStyleRecordsKept: [
+        1,
+        'preserves style records during the omahaHudReadsAreRecencyBlended rewound counterfactual receipt',
+      ],
       inSecondLookCapture: [1, 'the live test itself'],
       verdictOf: [
         1,
@@ -518,6 +531,10 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
       'liveHorsePhase8Safety.observe': [
         1,
         'feeds the Phase 8 sentinel: only behind phase8Live, which is false inside a second look (checked below)',
+      ],
+      'HorseLogic.decide': [
+        1,
+        'omahaHudReadsAreRecencyBlended rewound counterfactual receipt (observeMind: false, telemetry: false, RNG restored in finally, style records kept); never alters the returned decision',
       ],
     },
     assigns: {
@@ -598,10 +615,17 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'a counting callback (one noteFire) handed to withIcmBustPaysPlace, called once after the decision returns; the decision is the same either way',
       ],
       'telemetry: telemetryOn(opts),': [
-        11,
-        'passes the gate to a module that counts with it (2026-11-24: also omahaMultiwayValueBetRule and omahaFlopCallTreeRule, which only noteFire with it; and the re-raised pot price rule; 2026-12-01: omahaReraisedFlopFoldRule and omahaRaisedOwnBetRule, which only noteFire with it; 2026-12-03: omahaReraisedFlopRealisedRule, which only noteFire with it)',
+        12,
+        'passes the gate to a module that counts with it (2026-11-24: also omahaMultiwayValueBetRule and omahaFlopCallTreeRule, which only noteFire with it; and the re-raised pot price rule; 2026-12-01: omahaReraisedFlopFoldRule and omahaRaisedOwnBetRule, which only noteFire with it; 2026-12-03: omahaReraisedFlopRealisedRule, which only noteFire with it; omahaBombPotFacingBetRule, which only noteFire with it)',
       ],
-      'telemetryOn(opts) &&': [1, 'the head of a gated counting expression'],
+      'telemetryOn(opts) &&': [
+        2,
+        'the head of a gated counting expression (+1 omahaSeatRelativeAggressionIsPriced preflop rewound counterfactual receipt)',
+      ],
+      'tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null);': [
+        1,
+        'omahaBetSizeReadsFoldElasticity / omahaSeatRelativeAggressionIsPriced: decides whether to save/restore RNG for the pure-arithmetic v38 counterfactual receipt; the decision is the same either way',
+      ],
       'const icmCacheBefore = tele && isTournamentMode(gs) ? icmEstimatorCacheStats() : null;': [
         1,
         'MTTCOST15 2026-12-05: reads the ICM cache counters before the tournament nodes, only so noteIcmEstimatorCacheUse can count the builds, hits and evictions they cause; a read of counters, the decision is the same either way',

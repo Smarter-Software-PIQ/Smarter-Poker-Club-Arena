@@ -14,8 +14,14 @@ MYSELF."
 the same day: "ONLY ACTIVATE FOR ME AT THE MOMENT, I'LL BETA TEST EVERYTHING ... THEN WE WILL LAUNCH IT TO A FEW
 MORE PLAYERS, BEFORE OPENING IT UP TO EVERYONE." Rollout 1 now serves an explicit **beta list**, the table
 `public.player_hud_beta_users`, created by the HUD's migration with exactly one row: the owner's playing account
-(KingFish, `47965354-0e56-43ef-931c-ddaab82af765`). No `profiles.role` is read anywhere in the HUD. Adding a
-player later is one reviewed migration (section 4, "Adding a player to the beta list").
+(KingFish, `47965354-0e56-43ef-931c-ddaab82af765`). No `profiles.role` is read anywhere in the engine's HUD
+path. Adding a player later is a staff action (section 4, "Adding a player to the beta list").
+
+**Updated 2026-12-06 by wave 3 lane A:** platform staff (`fn_is_platform_admin()`: profiles.role admin,
+superadmin or god) add and remove beta players, and revoke or restore one account's HUD, through the staff
+functions of `supabase/migrations/20261207014051_player_hud_staff_tools_revocation_reports_and_preferences.sql`;
+every change is written to `public.player_hud_staff_audit`. A revoked account is answered exactly like an account
+with no HUD access (`server/src/services/playerHud/PlayerHudRevokedList.ts`).
 
 ## 1. The answer
 
@@ -28,7 +34,7 @@ fewer:
 2. **Then, on his go:** merge dark, and switch **rollout 1, the beta list** on (section 4): the HUD answers
    only the accounts on the beta list (today the owner alone) and is the same 404 as "off" for every other
    account, platform staff included. The owner uses it on his phone at real tables. A few more players are
-   added to the list later, one reviewed migration each; opening it to everyone is a later, separate switch.
+   added to the list later by platform staff (section 4); opening it to everyone is a later, separate switch.
 
 The switch is one number, the engine runtime setting `playerHud.rollout`: 0 off (the compiled default),
 1 beta list only, 2 every entitled seated player (`server/src/services/playerHud/PlayerHudRollout.ts`;
@@ -302,28 +308,27 @@ it first with `bash scripts/dev/rehearse-migration.sh --wait`.
    `[EngineRuntimeSettings] version N accepted`; the owner's account at a table then gets plates and every
    other account (staff included) gets none.
 
-### Adding a player to the beta list (lane BETA-LIST)
+### Adding a player to the beta list (lane BETA-LIST; staff route since wave 3, 2026-12-06)
 
-The list is the table `public.player_hud_beta_users` (`user_id uuid` primary key, `added_at`, `note`). Nothing in
-a browser can reach it and the engine only reads it, so a player is added the reviewed way: one migration on
-main. Create the file with `node scripts/new-migration.mjs "the smarter hud beta adds <who>"` (never a
-hand-typed version) and give it this body, one `VALUES` row per player:
+The list is the table `public.player_hud_beta_users` (`user_id uuid` primary key, `added_at`, `note`). No
+browser role can read or write the table itself. Since migration
+`20261207014051_player_hud_staff_tools_revocation_reports_and_preferences.sql` platform staff change it through
+two functions, each callable only by a signed-in account that `public.fn_is_platform_admin()` accepts (the same
+role list the client's `src/utils/platformRoles.ts` mirrors), each writing one row to
+`public.player_hud_staff_audit` (who, what, whom, when):
 
-```sql
-BEGIN;
+- `fn_player_hud_staff_find_player(p_query)`: up to 20 players by username, arena name or pasted id;
+- `fn_player_hud_staff_set_beta(p_user_id, p_on)`: `true` adds the player, `false` takes him off;
+- `fn_player_hud_staff_overview()`: the beta list and the revoked list as they stand.
 
-INSERT INTO public.player_hud_beta_users (user_id, note)
-VALUES ('<the player''s profiles.id>', '<who and why>, <date>')
-ON CONFLICT (user_id) DO NOTHING;
+No setting changes and no engine cutover: every engine reads the list again within a minute. The id is the
+player's `profiles.id` (the same id the engine sees in his token). Rollout 1 must be the published rollout for the
+list to matter: at 0 nobody is served, at 2 every entitled seated player is. A reviewed migration that inserts or
+deletes a row still works and is the route when no staff session is at hand.
 
-COMMIT;
-```
-
-No setting changes and no engine cutover: every engine reads the list again within a minute of the install.
-To take a player off, the same file with `DELETE FROM public.player_hud_beta_users WHERE user_id = '<id>';` in
-place of the `INSERT`. The id is the player's `profiles.id` (the same id the engine sees in his token), not his
-name; read it through the read-only workflow route, never with a copied key. Rollout 1 must be the published
-rollout for the list to matter: at 0 nobody is served, at 2 every entitled seated player is.
+Revoking one account's HUD is the same route: `fn_player_hud_staff_set_revoked(p_user_id, true, p_reason)` and
+`false` to restore. The engine reads `fn_player_hud_revoked_users()` (service role) at most once a minute and
+answers a revoked account exactly like one with no HUD access, on every rollout (no trial either).
 
 **The direct publisher is NOT the route for this key as it stands.**
 `npx tsx scripts/runtime-settings-publish.ts --publish <file>` sends exactly the keys in the file
@@ -445,18 +450,34 @@ alert and the gap knowingly). Not run: no database was touched by this lane.
    table) from that game's own counts, a rate shows only from 20 opportunities, and the sheet has Preflop
    (and Short Stack at a tournament) only. These games start counting when recording starts; nothing is
    read back from before.
-   8b. A club can turn the HUD off for one cash game (every table it opens) or one table: the switch
-   "Allow Smarter HUD At This Table" when the cash game is created (Table Config, Regular tab), and the same
-   switch in Edit Table on the club's Game Management page for a running table. Seated players there are
-   answered `HUD Is Off At This Table` within a minute; hands are still counted. Only someone who may run that
-   club's games can set it (lane CLUB-SWITCH changelog).
+   8b. A club can turn the HUD off for the whole club, one tournament, one cash game (every table it opens) or one
+   table: "Allow Smarter HUD In This Club" on Club Settings (owner, co-owner and admin), "Allow Smarter HUD In This
+   Tournament" when a tournament is created or edited on Game Management, "Allow Smarter HUD At This Table" when a
+   cash game is created (Table Config, Regular tab), and the same switch in Edit Table on the club's Game Management
+   page for a running table. A whole-club or whole-tournament Off switch overrides every table inside it. Seated
+   players there are answered `HUD Is Off At This Table` within a minute; hands are still counted. Only someone who
+   may run that club's games can set it (lanes CLUB-SWITCH and HUD-OPS).
 9. Read every screen for anything that marks a seat as a Horse (`docs/player-hud/BRIEF.md:37-41`).
 10. Sign in as any account not on the list (a VIP one, or a staff account, if he has one), or have someone do
     it beside him, at the same table: no plates, no HUD key, nothing new. That account is being told the HUD
     does not exist.
 11. Name the next few beta players (the beta-list migration above, no switch), then say "launch" (rollout 2),
     or list the changes. Until he does, no player but those on the list has it. To stop at any point say
-    "off" (rollout 0).
+    "off" (rollout 0; full step-by-step rollback and pre-rollback key-withdrawal runbook:
+    [`docs/player-hud/ROLLBACK.md`](./ROLLBACK.md)).
+
+### Live spectator gate verification receipt (2026-12-05) and mandatory pre-rollout-2 check
+
+- **2026-12-05 live verification receipt (`2026-12-06T00:36:57.504Z` UTC):** ran read-only
+  `node scripts/ops/verify-hud-spectator-gate.mjs` against `https://engine.smarter.poker`. All 6 probes
+  (`unauthenticated` and `invalid_bearer` across `POST /hud/table`, `POST /hud/player`, and `POST /hud/me`)
+  returned HTTP `404` with `seats=0, groups=0`, exiting `0` (`verdict=PASS`).
+- **Mandatory pre-rollout-2 seated-player gate check:** after rollout `1` is enabled and BEFORE advancing
+  `playerHud.rollout` to `2`, an operator MUST run:
+  `HUD_SPECTATOR_TOKEN=<non-seated-session-jwt> node scripts/ops/verify-hud-spectator-gate.mjs --table-id <live-table-uuid>`
+  (never passing or logging raw tokens into transcripts) and confirm exit `0`: `POST /hud/table` and
+  `POST /hud/player` refuse the watching-only caller with `403` (`You Must Be Seated At This Table`) or `404`
+  and `seats=0, groups=0`.
 
 ## 5. Where documents and code disagree
 

@@ -1301,7 +1301,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           ) {
             this.markProgress();
           }
-          await this.sleep(3000);
+          await this.waitForPlayersPause(3000);
           continue;
         }
 
@@ -2855,6 +2855,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const prepared = this.preparedLeavePending;
     this.preparedLeavePending = null;
     if (prepared) return prepared;
+    // Dormant 0-seat table: loadSeatedPlayers just returned zero rows with
+    // left_at IS NULL, so no leave_pending seat can exist on this table.
+    if (Array.isArray(this.seatedPlayers) && this.seatedPlayers.length === 0) return [];
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -4972,6 +4975,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         );
       }
 
+      this.applyTournamentLevelTimeBank(hcPlayers.map((p) => p.user_id));
       this.wireOriginalDisconnectAction();
 
       const attempt = { started: false, cause: null as string | null };
@@ -5149,6 +5153,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       // action (the countdown captures `canCheck` up to 30s earlier, so it goes
       // stale), and the old try/catch never saw that: no action, no clock, no
       // retry. Permanent freeze.
+      // WHY THE ENGINE ACTED (2026-12-06): a sat-out seat's beat, or a
+      // disconnected seat whose allowance ran out.
+      const autoReason = disconnectAction.reason === 'sitting_out' ? 'sat_out' : 'disconnected';
       const { accepted: disconnectApplied } = this.runTimedPerformAction({
         userId: dcPlayer.user_id,
         action: disconnectAction.action,
@@ -5157,14 +5164,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             dcPlayer.seat,
             disconnectAction.action as any,
             undefined,
-            'forced'
+            'forced',
+            undefined,
+            autoReason
           ),
         onError: (err) => {
           reportError(err, 'ServerTableEngine.' + this.tableId + '.disconnect_autoaction_threw');
         },
       });
       let applied = disconnectApplied;
-      if (!applied) applied = this.forceResolveSeat(dcPlayer.seat, true, 'disconnect_auto_action');
+      if (applied) this.noteServerResolvedTurn(dcPlayer.user_id, autoReason);
+      else
+        applied = this.forceResolveSeat(dcPlayer.seat, true, 'disconnect_auto_action', autoReason);
       if (applied) {
         this.markProgress();
         console.log(
@@ -5350,6 +5361,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         players.find((s) => s.user_id === p.user_id)?.reconnect_membership
       );
     }
+    this.applyTournamentLevelTimeBank(baselines.map((p) => p.user_id));
     this.wireOriginalDisconnectAction();
     await this.runOriginalController(
       players,
