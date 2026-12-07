@@ -1,5 +1,6 @@
 import { useClubMessageStore, clubMessageAccessKey } from '../../stores/useClubMessageStore';
 import { titleCase } from '../../utils/titleCase';
+import './LobbyClubMessageRow.css';
 
 /**
  * THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06).
