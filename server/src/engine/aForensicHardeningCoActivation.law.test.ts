@@ -28,11 +28,17 @@ import {
   omahaBetReadLearn,
   omahaBetReadReset,
   omahaBetReadWithRecency,
+  omahaOwnRecordIncludedHidden,
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
 } from './HorseOmahaBetRead.js';
 import { OMAHA_RECENCY_SPIRAL_MAX_PSEUDO } from './HorseOmahaOwnRecordRecency.js';
-import { potFraction } from './HorseRecordKey.js';
+import {
+  ownReferenceOf,
+  potFraction,
+  recordKeyDifferences,
+  withRecordCensus,
+} from './HorseRecordKey.js';
 import { omahaSeatRelativeAdjustment } from './HorseOmahaSeatRelativeAggression.js';
 import {
   OPTION_SHADOW_STAGE,
@@ -931,5 +937,360 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
     expect(dLoud.action).toBe(dSilent.action);
     expect(dLoud.amount).toBe(dSilent.amount);
     expect(rngLoud).toBe(rngSilent);
+  });
+
+  it('L9 (RV-MUCKED CO-ACT): omahaRiverRecordCountsMuckedBets co-activates cleanly with all 21 hardened options, recency, own-cell, shadow stage, and telemetry neutrality', () => {
+    expect(OPTION_SHADOW_STAGE.omahaRiverRecordCountsMuckedBets).toEqual({
+      games: [4, 5],
+      streets: ['river'],
+      companions: ['omahaFacingBetEv', 'omahaFacingBetPriorIsPeopleMeasured'],
+    });
+    const plo5Hero = { cards: cards('AsKh9d6c2s') };
+    expect(
+      optionShadowStageInScope(['omahaRiverRecordCountsMuckedBets'], plo5Hero, {
+        gameVariant: 'plo5',
+        stage: 'river',
+        gameMode: 'cash',
+        boardCount: 1,
+        bombPot: false,
+      })
+    ).toEqual(['omahaRiverRecordCountsMuckedBets']);
+    expect(
+      optionShadowStageInScope(['omahaRiverRecordCountsMuckedBets'], plo5Hero, {
+        gameVariant: 'plo5',
+        stage: 'turn',
+        gameMode: 'cash',
+        boardCount: 1,
+        bombPot: false,
+      })
+    ).toEqual([]);
+
+    const t0 = Date.UTC(2026, 11, 5, 12, 0, 0);
+    const board = cards('KhQs8d7c3h');
+    // Seed 14 population river bets (other persons) so omahaRecordReadsItsOwnCell is non-thin (>= 12)
+    for (let i = 0; i < 14; i++) {
+      const uid = `rv-pop-${i % 5}`;
+      const isVal = i < 8;
+      omahaBetReadLearn({
+        handKey: `rv-coact-pop-${i}`,
+        variant: 'plo5',
+        mode: 'cash',
+        boardCount: 1,
+        bombPot: false,
+        handTimestampMs: t0 + i * 60_000,
+        board,
+        shown: new Map([[uid, isVal ? cards('KdKcAs4d2h') : cards('Js9c6h5d2s')]]),
+        showdown: [
+          { user_id: 'rv-caller', mucked: false },
+          { user_id: uid, mucked: false },
+        ],
+        actions: [
+          {
+            stage: 'preflop',
+            userId: uid,
+            action: 'raise',
+            amount: 6,
+            origin: 'player',
+            timestamp: t0 + i * 60_000,
+          },
+          {
+            stage: 'preflop',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 6,
+            origin: 'player',
+            timestamp: t0 + i * 60_000,
+          },
+          {
+            stage: 'river',
+            userId: uid,
+            action: 'bet',
+            amount: 12,
+            origin: 'player',
+            timestamp: t0 + i * 60_000,
+            publicNode: { pot: 12, toCall: 0 },
+          },
+          {
+            stage: 'river',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 12,
+            origin: 'player',
+            timestamp: t0 + i * 60_000,
+            publicNode: { pot: 24, toCall: 12 },
+          },
+        ],
+      });
+    }
+    // Seed villain with 4 old shown river value bets + 10 recent called-and-mucked river bets
+    for (let i = 0; i < 4; i++) {
+      omahaBetReadLearn({
+        handKey: `rv-coact-v-old-${i}`,
+        variant: 'plo5',
+        mode: 'cash',
+        boardCount: 1,
+        bombPot: false,
+        handTimestampMs: t0 + (20 + i) * 60_000,
+        board,
+        shown: new Map([['rv-villain', cards('KdKcAs4d2h')]]),
+        showdown: [
+          { user_id: 'rv-caller', mucked: false },
+          { user_id: 'rv-villain', mucked: false },
+        ],
+        actions: [
+          {
+            stage: 'preflop',
+            userId: 'rv-villain',
+            action: 'raise',
+            amount: 6,
+            origin: 'player',
+            timestamp: t0 + (20 + i) * 60_000,
+          },
+          {
+            stage: 'preflop',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 6,
+            origin: 'player',
+            timestamp: t0 + (20 + i) * 60_000,
+          },
+          {
+            stage: 'river',
+            userId: 'rv-villain',
+            action: 'bet',
+            amount: 12,
+            origin: 'player',
+            timestamp: t0 + (20 + i) * 60_000,
+            publicNode: { pot: 12, toCall: 0 },
+          },
+          {
+            stage: 'river',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 12,
+            origin: 'player',
+            timestamp: t0 + (20 + i) * 60_000,
+            publicNode: { pot: 24, toCall: 12 },
+          },
+        ],
+      });
+    }
+    const t1 = t0 + 30 * 3_600_000;
+    for (let i = 0; i < 10; i++) {
+      omahaBetReadLearn({
+        handKey: `rv-coact-v-muck-${i}`,
+        variant: 'plo5',
+        mode: 'cash',
+        boardCount: 1,
+        bombPot: false,
+        handTimestampMs: t1 + i * 60_000,
+        board,
+        shown: new Map(),
+        showdown: [
+          { user_id: 'rv-caller', mucked: false },
+          { user_id: 'rv-villain', mucked: true },
+        ],
+        actions: [
+          {
+            stage: 'preflop',
+            userId: 'rv-villain',
+            action: 'raise',
+            amount: 6,
+            origin: 'player',
+            timestamp: t1 + i * 60_000,
+          },
+          {
+            stage: 'preflop',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 6,
+            origin: 'player',
+            timestamp: t1 + i * 60_000,
+          },
+          {
+            stage: 'river',
+            userId: 'rv-villain',
+            action: 'bet',
+            amount: 12,
+            origin: 'player',
+            timestamp: t1 + i * 60_000,
+            publicNode: { pot: 12, toCall: 0 },
+          },
+          {
+            stage: 'river',
+            userId: 'rv-caller',
+            action: 'call',
+            amount: 12,
+            origin: 'player',
+            timestamp: t1 + i * 60_000,
+            publicNode: { pot: 24, toCall: 12 },
+          },
+        ],
+      });
+    }
+
+    // Verify own-cell + recency key agreement directly
+    const keyOn = omahaOwnRecordKeyOf({
+      game: 'plo5',
+      street: 'river',
+      size: potFraction(1),
+      line: 'any',
+      countsHidden: true,
+    })!;
+    const rec = omahaBetReadWithRecency(
+      true,
+      () => omahaOwnRecordOf('rv-villain', keyOn, true),
+      t1 + 20 * 60_000
+    )!;
+    expect(omahaOwnRecordIncludedHidden(rec)).toBe(true);
+    const ownRef = ownReferenceOf(rec)!;
+    expect(ownRef.value).not.toBeNull();
+    expect(recordKeyDifferences(rec.key, ownRef.key)).toEqual([]);
+
+    // End-to-end through HorseLogic.decide with ALL_21_OPTIONS + omahaFacingBetEv + omahaFacingBetPriorIsPeopleMeasured + omahaRiverRecordCountsMuckedBets
+    const hero = seat({
+      seat: 1,
+      user_id: 'rv-hero',
+      cards: cards('AsKh9d6c2s'),
+      stack: 160,
+      bet: 0,
+      totalInvested: 12,
+    });
+    const villain = seat({
+      seat: 2,
+      user_id: 'rv-villain',
+      stack: 140,
+      bet: 24,
+      totalInvested: 36,
+    });
+    const gs = {
+      stage: 'river',
+      gameVariant: 'plo5',
+      gameMode: 'cash',
+      bettingStructure: 'pot_limit',
+      bombPot: false,
+      boardCount: 1,
+      pot: 48,
+      currentBet: 24,
+      toCall: 24,
+      minRaise: 24,
+      minRaiseTo: 48,
+      maxRaiseTo: 96,
+      bigBlind: 2,
+      smallBlind: 1,
+      dealerSeat: 2,
+      communityCards: board,
+      players: [hero, villain],
+      actionHistory: [
+        {
+          stage: 'preflop',
+          seat: 2,
+          userId: 'rv-villain',
+          action: 'raise',
+          amount: 6,
+          timestamp: t1 + 15 * 60_000,
+        },
+        {
+          stage: 'preflop',
+          seat: 1,
+          userId: 'rv-hero',
+          action: 'call',
+          amount: 6,
+          timestamp: t1 + 15 * 60_000 + 1,
+        },
+        {
+          stage: 'flop',
+          seat: 1,
+          userId: 'rv-hero',
+          action: 'check',
+          amount: 0,
+          timestamp: t1 + 15 * 60_000 + 2,
+        },
+        {
+          stage: 'flop',
+          seat: 2,
+          userId: 'rv-villain',
+          action: 'check',
+          amount: 0,
+          timestamp: t1 + 15 * 60_000 + 3,
+        },
+        {
+          stage: 'turn',
+          seat: 1,
+          userId: 'rv-hero',
+          action: 'check',
+          amount: 0,
+          timestamp: t1 + 15 * 60_000 + 4,
+        },
+        {
+          stage: 'turn',
+          seat: 2,
+          userId: 'rv-villain',
+          action: 'check',
+          amount: 0,
+          timestamp: t1 + 15 * 60_000 + 5,
+        },
+        {
+          stage: 'river',
+          seat: 1,
+          userId: 'rv-hero',
+          action: 'check',
+          amount: 0,
+          timestamp: t1 + 15 * 60_000 + 6,
+        },
+        {
+          stage: 'river',
+          seat: 2,
+          userId: 'rv-villain',
+          action: 'bet',
+          amount: 24,
+          timestamp: t1 + 15 * 60_000 + 7,
+        },
+      ],
+      legalActions: ['fold', 'call', 'raise'],
+      stateSchemaVersion: 1,
+    } as unknown as HorseGameStateV2;
+
+    const fullOpts = {
+      ...ALL_21_OPTIONS,
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaRiverRecordCountsMuckedBets: true,
+      mind: true,
+      decisionTimeMs: t1 + 20 * 60_000,
+    };
+    seedFastRandom(42);
+    const silent = HorseLogic.decide(
+      structuredClone(hero),
+      structuredClone(gs),
+      'balanced',
+      UNIT_MODS,
+      {
+        ...fullOpts,
+        telemetry: false,
+      }
+    );
+    const rngSilent = saveFastRandom();
+    enableBrainTelemetry();
+    seedFastRandom(42);
+    const { result: loud, census } = withRecordCensus(() =>
+      withDecisionFireScope(() =>
+        HorseLogic.decide(structuredClone(hero), structuredClone(gs), 'balanced', UNIT_MODS, {
+          ...fullOpts,
+          telemetry: true,
+        })
+      )
+    );
+    const rngLoud = saveFastRandom();
+    expect(loud.value.action).toBe(silent.action);
+    expect(loud.value.amount).toBe(silent.amount);
+    expect(rngLoud).toBe(rngSilent);
+    expect(loud.fired.has('omaha_river_mucked_bets_record_read')).toBe(true);
+    // Telemetry counterfactual must NEVER pollute RecordCensus with mismatched or off-arm comparisons
+    expect(
+      census.comparisons.filter(
+        (c) => !c.record || recordKeyDifferences(c.record, c.reference).length > 0
+      )
+    ).toEqual([]);
   });
 });

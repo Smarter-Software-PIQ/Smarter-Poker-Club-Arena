@@ -56,6 +56,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaMultiwayFieldIsPeopleMeasured: 'engine/anOmahaMultiwayPeopleFieldIsFast.law.test.ts',
   // the hidden-bet people cells (2026-11-27): one keyed lookup and one preflop / flop history scan where it prices
   omahaPeoplePriorCountsHiddenBets: 'engine/anOmahaPeoplePriorHiddenIsFast.law.test.ts',
+  // the river record's mucked bets (2026-11-27): one preflop history scan on the river (no extra record read)
+  omahaRiverRecordCountsMuckedBets: 'engine/anOmahaRiverRecordMuckedBetsIsFast.law.test.ts',
   // the give-up pricing inside the turn facing-bet price (2026-11-27): one more threshold and three more exact
   // counts per river card (the weakest pool), only where the hidden-bets prior prices a heads-up turn bet
   omahaHiddenBetsArePricedAsGiveUps: 'engine/anOmahaHiddenGiveUpPriceIsFast.law.test.ts',

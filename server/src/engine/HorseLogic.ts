@@ -1,5 +1,5 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
-import { potFraction } from './HorseRecordKey.js';
+import { potFraction, withRecordCensusSuspended } from './HorseRecordKey.js';
 import { omahaTurnPotKeyOf, omahaTurnPotPairedRealization } from './HorseOmahaTurnPotPrior.js';
 import { omahaRiverFrequencySpotOf } from './HorseOmahaRiverFrequencyPrior.js';
 import { omahaRiverLineSpotOf } from './HorseOmahaRiverLineFrequencyPrior.js';
@@ -385,6 +385,7 @@ import {
   omahaBetReadSpeedOf,
   omahaBetReadOf,
   omahaBetReadWithRecency,
+  omahaOwnRecordIncludedHidden,
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
   OMAHA_BET_READ_TURN_REALIZATION,
@@ -1422,6 +1423,7 @@ import {
   omahaPeoplePriorFlopPotOf,
   omahaPeoplePriorHiddenKeyOf,
   omahaPeoplePriorRecordCountsHidden,
+  omahaRiverRecordCountsMuckedBets,
 } from './HorseOmahaPeoplePriorHidden.js';
 import { computeActionLinePosterior } from './HorseActionLinePosterior.js';
 import { scoreCardRemoval } from './HorseCardRemovalScorer.js';
@@ -4240,6 +4242,14 @@ export interface HorseDecideOpts {
    * own record counts his hidden bets the same way. River untouched (every called river bettor is shown).
    */
   omahaPeoplePriorCountsHiddenBets?: boolean;
+  /**
+   * PLO-OWNER lead-9 lane RV 2026-11-27 (HorseOmahaPeoplePriorHidden.ts omahaRiverRecordCountsMuckedBets). Default
+   * OFF, read `=== true`. PLO4/PLO5 cash, heads-up, a RIVER bet (not a raise, not in a re-raised pot), inside
+   * omahaFacingBetPriorIsPeopleMeasured's record step: the bettor's own river record also counts the river bets of
+   * his that were called and mucked at the showdown (public: the showdown list) as bets that were not value. The
+   * people cell, the turn, the flop, raises, multiway, PLO6 and tournaments are untouched; calls and folds only.
+   */
+  omahaRiverRecordCountsMuckedBets?: boolean;
   /**
    * lead-9 lane HUOOP 2026-11-27 (default OFF, read === true). PLO4/PLO5 cash, heads-up, a turn BET (never a raise,
    * never a re-raised pot), only where omahaPeoplePriorCountsHiddenBets prices it: the hidden part of the bettor's
@@ -16502,6 +16512,8 @@ function omahaFacingBetEvRule(
         noteFire('omaha_river_freq_recency_changed');
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteFire('omaha_deep_turn_realization_changed');
+      if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
+        noteFire('omaha_river_mucked_bets_record_changed');
     }
     if (evCall === legacyCall) {
       // PER-HAND OPTION RECEIPT (telemetry only): omahaTurnBetPriorIsPotTypeSplit kept a call the verdict without its
@@ -16524,6 +16536,12 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt(
           'omaha_deep_turn_realization_changed',
           ev.deepTurnRealization.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
+      if (tele && ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_river_mucked_bets_record_changed',
+          ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
       return decision;
@@ -16553,6 +16571,8 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', decision, changedTo);
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteDecisionRuleReceipt('omaha_deep_turn_realization_changed', decision, changedTo);
+      if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
+        noteDecisionRuleReceipt('omaha_river_mucked_bets_record_changed', decision, changedTo);
       const by =
         ev.turnPot?.called && evCall
           ? 'omaha_turn_pot_prior_call'
@@ -16611,6 +16631,8 @@ type OmahaFacingBetEvAnswer = {
   riverFreqRecency?: { changed: boolean; offCall: boolean };
   /** omahaDeepTurnRealizationIsDynamic: SPR + nut-redraw + river-aggression turn realization changed the verdict */
   deepTurnRealization?: { changed: boolean; offCall: boolean };
+  /** omahaRiverRecordCountsMuckedBets: counting mucked called river bets in his river record changed the verdict */
+  riverMuckedRecord?: { changed: boolean; offCall: boolean };
 };
 
 /** Deterministic decision timestamp extracted from actionHistory or opts.decisionTimeMs (never Date.now()). */
@@ -16704,6 +16726,8 @@ let omahaFacingBetEvCountMemo: {
   hudRecencyBlend: boolean;
   /** omahaRecordReadsItsOwnCell */
   recordOwnCell: boolean;
+  /** omahaRiverRecordCountsMuckedBets */
+  riverMuckedBets: boolean;
   answer: OmahaFacingBetEvAnswer | null;
 } | null = null;
 
@@ -16875,6 +16899,12 @@ function omahaLateFlattenedCallIsPricedRule(
             { action: 'fold' },
             afterBoat
           );
+        if (ev.riverMuckedRecord?.changed)
+          noteDecisionRuleReceipt(
+            'omaha_river_mucked_bets_record_changed',
+            { action: 'fold' },
+            afterBoat
+          );
       }
       return afterBoat;
     }
@@ -16887,6 +16917,8 @@ function omahaLateFlattenedCallIsPricedRule(
         noteDecisionRuleReceipt('omaha_own_record_recency_changed', afterBoat, folded);
       if (ev.riverFreqRecency?.changed)
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', afterBoat, folded);
+      if (ev.riverMuckedRecord?.changed)
+        noteDecisionRuleReceipt('omaha_river_mucked_bets_record_changed', afterBoat, folded);
     }
     return folded;
   } catch {
@@ -17024,6 +17056,7 @@ function omahaFacingBetEvCount(
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   const hudRecencyBlend = hudRecencyBlendActive();
+  const riverMuckedBets = opts.omahaRiverRecordCountsMuckedBets === true && equilibriumAnchor;
   const pricedOn =
     omahaPricedFacingAnyOn(pricedOpts) &&
     !isTournamentMode(gs) &&
@@ -17060,6 +17093,7 @@ function omahaFacingBetEvCount(
     memo.checkedFlopRecord === checkedFlopRecord &&
     memo.turnPotSplit === turnPotSplit &&
     memo.recordOwnCell === (opts.omahaRecordReadsItsOwnCell === true) &&
+    memo.riverMuckedBets === riverMuckedBets &&
     memo.hiddenGiveUps === hiddenGiveUps &&
     memo.riverPotSplit === riverPotSplit &&
     memo.riverFreq === riverFreq &&
@@ -17073,10 +17107,12 @@ function omahaFacingBetEvCount(
     return memo.answer;
   const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
   const blendedBox = { hit: false };
+  const riverMuckedBox = { hit: false };
   const computeInner = (
     innerOpts: HorseDecideOpts,
     useRecency: boolean,
-    trackBlended: boolean
+    trackBlended: boolean,
+    trackMucked = false
   ): OmahaFacingBetEvAnswer | null => {
     const recencyMark0 = trackBlended ? omahaBetReadRecencyBlendedMark() : 0;
     const inner = omahaBetReadWithRecency(
@@ -17322,6 +17358,16 @@ function omahaFacingBetEvCount(
                 checkedFlopRecordRead = true;
                 if (telemetryOn(opts)) noteFire('omaha_turn_checked_flop_record_read');
               }
+              // omahaRiverRecordCountsMuckedBets (default off): his own river record also counts the river bets he had
+              // called and then mucked at the showdown as not value (a bet, outside re-raised pots; the people cell stands)
+              const riverMucked =
+                opts.omahaRiverRecordCountsMuckedBets === true &&
+                omahaRiverRecordCountsMuckedBets(
+                  variant,
+                  spot.street,
+                  spot.isRaise === true,
+                  gs.actionHistory
+                );
               const priorInput = {
                 hidden: hiddenKey,
                 riverPot: riverPotKey,
@@ -17371,7 +17417,8 @@ function omahaFacingBetEvCount(
                             )
                               ? 'barrel'
                               : 'any',
-                            countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKey),
+                            countsHidden:
+                              omahaPeoplePriorRecordCountsHidden(hiddenKey) || riverMucked,
                           }),
                           opts.omahaRecordReadsItsOwnCell === true
                         )
@@ -17379,6 +17426,17 @@ function omahaFacingBetEvCount(
                 telemetry: telemetryOn(opts),
               };
               const anchored = omahaPeoplePriorShare(priorInput);
+              // receipt: his river record held mucked called bets and the price read them (no second record read, so
+              // zero extra census/recency mutation and exact agreement with omahaRecordReadsItsOwnCell & recency)
+              if (
+                riverMucked &&
+                anchored !== null &&
+                anchored.shown > 0 &&
+                omahaOwnRecordIncludedHidden(priorInput.record)
+              ) {
+                if (trackMucked) riverMuckedBox.hit = true;
+                if (telemetryOn(opts)) noteFire('omaha_river_mucked_bets_record_read');
+              }
               if (anchored) {
                 readBeforeAnchor = read;
                 read = {
@@ -18056,19 +18114,47 @@ function omahaFacingBetEvCount(
     if (trackBlended && omahaBetReadRecencyBlendedMark() !== recencyMark0) blendedBox.hit = true;
     return inner;
   };
-  let answer = computeInner(opts, recencyOwnRecord, recencyOwnRecord);
+  let answer = computeInner(opts, recencyOwnRecord, recencyOwnRecord, riverMuckedBets);
   if (telemetryOn(opts) && recencyOwnRecord && blendedBox.hit && answer) {
-    const offAnswer = withBrainTelemetrySuspended(() =>
-      computeInner(
-        { ...opts, telemetry: false, omahaOwnRecordIsRecencyWeighted: false },
-        false,
-        false
+    const offAnswer = withRecordCensusSuspended(() =>
+      withBrainTelemetrySuspended(() =>
+        computeInner(
+          { ...opts, telemetry: false, omahaOwnRecordIsRecencyWeighted: false },
+          false,
+          false,
+          false
+        )
       )
     );
     if (offAnswer !== null && offAnswer.verdict.call !== answer.verdict.call) {
       answer = {
         ...answer,
         recencyOwnRecord: { changed: true, offCall: offAnswer.verdict.call },
+      };
+    }
+  }
+  if (telemetryOn(opts) && riverMuckedBets && riverMuckedBox.hit && answer) {
+    const rng = saveFastRandom();
+    const offAnswer = (() => {
+      try {
+        return withRecordCensusSuspended(() =>
+          withBrainTelemetrySuspended(() =>
+            computeInner(
+              { ...opts, telemetry: false, omahaRiverRecordCountsMuckedBets: false },
+              recencyOwnRecord,
+              false,
+              false
+            )
+          )
+        );
+      } finally {
+        restoreFastRandom(rng);
+      }
+    })();
+    if (offAnswer !== null && offAnswer.verdict.call !== answer.verdict.call) {
+      answer = {
+        ...answer,
+        riverMuckedRecord: { changed: true, offCall: offAnswer.verdict.call },
       };
     }
   }
@@ -18099,6 +18185,7 @@ function omahaFacingBetEvCount(
     checkedFlopRecord,
     turnPotSplit,
     recordOwnCell: opts.omahaRecordReadsItsOwnCell === true,
+    riverMuckedBets,
     hiddenGiveUps,
     riverPotSplit,
     riverFreq,
