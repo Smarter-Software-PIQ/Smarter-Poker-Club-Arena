@@ -34,7 +34,11 @@ import {
 import { OMAHA_RECENCY_SPIRAL_MAX_PSEUDO } from './HorseOmahaOwnRecordRecency.js';
 import { potFraction } from './HorseRecordKey.js';
 import { omahaSeatRelativeAdjustment } from './HorseOmahaSeatRelativeAggression.js';
-import { OPTION_SHADOW_STAGE, optionShadowStageGameOf } from './HorseOptionShadowStage.js';
+import {
+  OPTION_SHADOW_STAGE,
+  optionShadowStageGameOf,
+  optionShadowStageInScope,
+} from './HorseOptionShadowStage.js';
 import {
   bountyChipEquivalence,
   icmEstimatorCacheStats,
@@ -517,9 +521,10 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
     expect(extraFeatures).toEqual([]);
   });
 
-  it('L4 (M-C2 + X-C1): optionShadowStageGameOf maps PLO5 2-board bomb pot to plo5_bomb_pot matching OPTION_SHADOW_STAGE', () => {
+  it('L4 (M-C2 + X-C1 + X-M1 + W1-M8): optionShadowStageGameOf maps PLO5 2-board bomb pot to plo5_bomb_pot and wires required companions', () => {
     const hero = seat({ seat: 1, user_id: 'bp-stage-h', cards: cards('AsKsQhJd9c') });
     const gs = {
+      stage: 'flop',
       gameVariant: 'plo5',
       gameMode: 'cash',
       bettingStructure: 'pot_limit',
@@ -530,7 +535,40 @@ describe('LAW: 2026-12-07 Forensic Hardening & Co-Activation Invariants', () => 
       players: [hero, seat({ seat: 2, user_id: 'bp-stage-v' })],
     } as unknown as HorseGameStateV2;
     expect(optionShadowStageGameOf(hero, gs)).toBe('plo5_bomb_pot');
-    expect(OPTION_SHADOW_STAGE.omahaBombPotFacingBetIsPriced.games).toContain('plo5_bomb_pot');
+    expect(OPTION_SHADOW_STAGE.omahaBombPotFacingBetIsPriced?.games).toEqual(['plo5_bomb_pot']);
+    expect(optionShadowStageInScope(['omahaBombPotFacingBetIsPriced'], hero, gs)).toEqual([
+      'omahaBombPotFacingBetIsPriced',
+    ]);
+    // Regular PLO5 cash (not bomb pot) and 3-board bomb pots drop omahaBombPotFacingBetIsPriced
+    expect(
+      optionShadowStageInScope(['omahaBombPotFacingBetIsPriced'], hero, {
+        ...gs,
+        bombPot: false,
+        boardCount: 1,
+      } as unknown as HorseGameStateV2)
+    ).toEqual([]);
+    expect(
+      optionShadowStageInScope(['omahaBombPotFacingBetIsPriced'], hero, {
+        ...gs,
+        boardCount: 3,
+      } as unknown as HorseGameStateV2)
+    ).toEqual([]);
+    // Required companion contracts (X-M1, W1-M8)
+    expect(OPTION_SHADOW_STAGE.omahaRiverFreqIsRecencyBlended?.companions).toEqual([
+      'omahaFacingBetEv',
+      'omahaFacingBetPriorIsPeopleMeasured',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaRiverOpeningIsRecencyAndRaisePriced?.companions).toEqual([
+      'omahaRiverValueBetInPositionIsPriced',
+      'omahaRiverBluffIsPricedOnBlockers',
+      'omahaRiverBluffIsPricedOnPeopleFolds',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaHudReadsAreRecencyBlended?.companions).toEqual([
+      'omahaOpponentLifetimeHud',
+    ]);
+    expect(OPTION_SHADOW_STAGE.omahaHudReadsAreRecencyBlended?.companions).not.toContain(
+      'omahaOpponentLifetimeHudDecides'
+    );
   });
 
   it('L5 (N-C1 + X-C4): OpponentHudStore delivers packets to NLH cash preflop, NLH multiway, NLH tournaments, and via armOpponentHudFromTrial', () => {
