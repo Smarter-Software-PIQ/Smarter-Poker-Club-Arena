@@ -102,6 +102,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
   // the re-raised flop fold price (2026-12-01): one flop verdict, only on a re-raised-pot flop fold
   omahaReraisedFlopFoldIsPriced: 'engine/anOmahaReraisedFlopFoldPriceIsFast.law.test.ts',
+  // the bomb-pot facing-bet price (2026-12-03; v2 2026-12-04): ONE joint two-board equity read per node (cached), only on a PLO5 two-board
+  // bomb-pot decision facing a wager
+  omahaBombPotFacingBetIsPriced: 'engine/anOmahaBombPotFacingBetPriceIsFast.law.test.ts',
   // the re-raised flop fold at its realised price (2026-12-03): one class key and one table lookup, only on a
   // re-raised-pot flop fold
   omahaReraisedFlopFoldIsRealisedPrice: 'engine/anOmahaReraisedFlopRealisedPriceIsFast.law.test.ts',
