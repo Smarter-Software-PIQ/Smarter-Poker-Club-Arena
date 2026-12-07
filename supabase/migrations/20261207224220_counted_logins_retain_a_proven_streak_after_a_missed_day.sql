@@ -105,6 +105,8 @@ BEGIN
 END
 $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_achievement_record_login() FROM PUBLIC, anon;
+
 -- @probe-for: public.fn_achievement_record_login
 DO $probe$
 DECLARE
