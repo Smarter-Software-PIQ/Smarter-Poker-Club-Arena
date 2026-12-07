@@ -121,6 +121,10 @@ const BRAIN_SOURCE = BRAIN_FILES.map(read).join('\n');
 // their own receipt where they act. These files are read for telemetry keys
 // only; they read no HorseDecideOpts control and no game-state field.
 const RECEIPT_ONLY_FILES = [
+  // omahaRecordReadsItsOwnCell (2026-12-03): the one ratio and the measured range count an own-cell record read where
+  // it is made (they read the reference the record carries, never an option)
+  'engine/HorseOmahaFacingBetPeoplePrior.ts',
+  'engine/HorseOmahaMeasuredBettorRange.ts',
   'engine/ServerTableEngineBase.ts',
   'engine/horseDecision/ownPublicHistory.ts',
   'services/HorseExactOpponentMemory.ts',

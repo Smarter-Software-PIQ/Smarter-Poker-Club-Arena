@@ -81,6 +81,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_barrel_plan_roll_priced_decided: 'omahaBarrelPlanRollIsPriced',
   // lead-14 RECEIPTS 2026-12-03: #12514 merged ON-capable without one (refused by the registry law on the merge result)
   omaha_raised_own_bet_record_call: 'omahaRaisedOwnBetReadsRaiserRecord',
+  // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
+  // read a record through it (before none, like the options that decide in place of a draw)
+  omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
   // 2026-12-06 horse-recency: per-hand receipts for the three recency & regime-shift adaptation options
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
@@ -132,6 +135,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFlopTurnBluffRollIsPriced',
   'omahaBarrelPlanRollIsPriced',
   'omahaRaisedOwnBetReadsRaiserRecord',
+  'omahaRecordReadsItsOwnCell',
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',

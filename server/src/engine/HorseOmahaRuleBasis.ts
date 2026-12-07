@@ -319,6 +319,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'the call where that node-keyed estimate meets the required equity at the effective price < 0.15 (omahaCheapCallEquityIsNodeKeyed, PLO4/PLO5)',
   },
+  omahaRecordReadsItsOwnCell: FACING_BET_EV,
   omahaFlopFacingBetEquityIsPeoplePriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsPriced: FACING_BET_EV,
   omahaReraisedFlopFoldIsRealisedPrice: REALISED_CALL,
@@ -1215,6 +1216,7 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_checked_flop_record_read: FACING_BET_EV,
   omaha_turn_checked_flop_record_call: FACING_BET_EV,
   omaha_turn_pot_prior_read: FACING_BET_EV,
+  omaha_record_own_cell_read: FACING_BET_EV,
   omaha_turn_pot_prior_priced: FACING_BET_EV,
   omaha_turn_pot_prior_multiway: FACING_BET_EV,
   omaha_turn_pot_prior_record_read: FACING_BET_EV,

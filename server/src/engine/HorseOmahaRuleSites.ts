@@ -585,6 +585,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaCheapCallEquityIsNodeKeyed: priced(
     "a postflop PLO4/PLO5 cash bet faced at an effective price under 0.15 draws the equity estimate the token-price call bar compares from a stream keyed by the node (public state and own cards; save/restore of the shared stream) at 3x the variant's budget without the early exit, removing Monte Carlo stream noise from the call-or-fold comparison (an input to the price, not a rule site; default OFF; PLO-OWNER lead-15 FIND15 2026-12-05)"
   ),
+  omahaRecordReadsItsOwnCell: priced(
+    "inside every facing-bet price that reads the bettor's own record (the people-measured turn and river price, the flop-line turn price, the multiway river price, the flop pressure cap, the re-raised flop fold, the measured range), his record is read against people's share in the record's own cell (the same game, street, line, size band, field and hidden counting, measured by the same learner on every other person) instead of a people cell of another key; the barrel cell is chosen by the learner's own rule; expected value is still computed per hand and the price decides, so it can turn a fold into a call or a call into a fold (default OFF; PLO-OWNER lead-13 2026-12-03)"
+  ),
   omahaGiveUpPricedTurnCallIsAtIndifference: priced(
     "inside the give-up price's heads-up turn bet (never a raise, never a re-raised pot), the call is made when the expected value of the call, counted exactly against the people-measured range with the give-up share priced, is zero or more, instead of more than 2% of the final pot; expected value is still computed per hand and it only turns a fold into a call"
   ),
