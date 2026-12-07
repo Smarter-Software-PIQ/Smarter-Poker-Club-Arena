@@ -74,6 +74,9 @@ import {
   onWakeCashTable,
 } from '../cluster/cashSeatCommittedSignal.js';
 import { EMPTY_REJOIN_CONSTRAINTS } from '../services/HorseRejoinConstraints.js';
+import { onDuty } from '../services/HorseWorkSchedule.js';
+import { chicagoNow } from '../services/StableHandController.js';
+import { chicagoCounterDay } from '../services/StableHandTags.js';
 
 const readServerFile = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
 
@@ -452,6 +455,19 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
 
     it('noteLoneHumanSeated triggers debounced targeted rescue and calls wakeCashTable right after seating', async () => {
       vi.useFakeTimers();
+      /* The rescue seats only an on-duty Horse, and a Horse's work hours depend on the Chicago clock
+         (HorseWorkSchedule). Left on the wall clock this test passed in the day and failed at night
+         (CI, 2026-12-06 23:00 CST). Pin the clock to the first hour of a fixed week when horse-1 works. */
+      const weekStart = Date.UTC(2026, 10, 30, 12, 0, 0);
+      let onDutyAt = -1;
+      for (let hour = 0; hour < 24 * 7 && onDutyAt < 0; hour++) {
+        const at = weekStart + hour * 3_600_000;
+        vi.setSystemTime(at);
+        if (onDuty('horse-1', undefined, at, chicagoNow().weekday, chicagoCounterDay(at)))
+          onDutyAt = at;
+      }
+      expect(onDutyAt, 'horse-1 works at some hour of the week').toBeGreaterThan(0);
+      vi.setSystemTime(onDutyAt);
 
       const wokenTables: string[] = [];
       const fleet = new HorseFleetManager({
