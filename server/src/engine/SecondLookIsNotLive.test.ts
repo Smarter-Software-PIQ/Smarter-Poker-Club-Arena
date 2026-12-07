@@ -615,7 +615,7 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         2,
         'the head of a gated counting expression (+1 omahaSeatRelativeAggressionIsPriced preflop rewound counterfactual receipt)',
       ],
-      'tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null)': [
+      'tele15 && (elasticityFold38 !== undefined || seatRelFlop38 !== null);': [
         1,
         'omahaBetSizeReadsFoldElasticity / omahaSeatRelativeAggressionIsPriced: decides whether to save/restore RNG for the pure-arithmetic v38 counterfactual receipt; the decision is the same either way',
       ],

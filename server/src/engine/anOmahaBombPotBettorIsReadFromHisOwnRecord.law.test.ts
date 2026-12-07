@@ -14,7 +14,7 @@
  * memory off (no own record) the people's share stands; the shares feed the sampled range (the price moves).
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { harnessStreamSeedFor } from './harnessStreamSeed.js';
+import { harnessStreamSeed } from './harnessStreamSeed.js';
 import { HorseMind } from './HorseMind.js';
 import { stateAt, type ComplaintFixture } from './HorseComplaintReplay.js';
 import {
@@ -153,7 +153,7 @@ describe('LAW: a bomb-pot bettor is a weighted range read from his own record, t
     const boards = [st.gs.communityCards, st.gs.communityCards2 ?? []] as Card[][];
     const vi = variantInfo('plo5');
     const eq = (gate: { fraction: number; below?: number }) => {
-      seedFastRandom(harnessStreamSeedFor('bomb-pot-bettor-record', 9));
+      seedFastRandom(harnessStreamSeed('bomb-pot-bettor-record', 9));
       return simulateCorrelatedMultiBoardEquity(
         st.hero.cards,
         boards,

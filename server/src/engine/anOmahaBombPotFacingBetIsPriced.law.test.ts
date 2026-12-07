@@ -18,7 +18,7 @@
  * equity against the raising range; the sampler without its extras is the read it always was.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { harnessStreamSeedFor } from './harnessStreamSeed.js';
+import { harnessStreamSeed } from './harnessStreamSeed.js';
 import { HorseMind } from './HorseMind.js';
 import {
   replayAt,
@@ -136,10 +136,10 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       telemetry: false,
     };
     clearBombPotPriceCache();
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-facing-bet', 5));
+    seedFastRandom(harnessStreamSeed('bomb-pot-facing-bet', 5));
     const a = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
     clearBombPotPriceCache();
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-facing-bet', 77_001));
+    seedFastRandom(harnessStreamSeed('bomb-pot-facing-bet', 77_001));
     const b = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
     const c = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
     expect(b).toEqual(a);
@@ -211,10 +211,10 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     for (const ord of [12, 20]) {
       const st = stateAt(FX, node(ord));
       clearBombPotPriceCache();
-      seedFastRandom(harnessStreamSeedFor('bomb-pot-fixed-raise', 3));
+      seedFastRandom(harnessStreamSeed('bomb-pot-fixed-raise', 3));
       const a = bombPotFixedRaiseHolds(st.hero, st.gs as never, inp);
       clearBombPotPriceCache();
-      seedFastRandom(harnessStreamSeedFor('bomb-pot-fixed-raise', 90_001));
+      seedFastRandom(harnessStreamSeed('bomb-pot-fixed-raise', 90_001));
       const b = bombPotFixedRaiseHolds(st.hero, st.gs as never, inp);
       expect(b).toEqual(a);
       expect(a.eqBettor).not.toBeNull();
@@ -235,7 +235,7 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     const S = ['hearts', 'diamonds', 'clubs', 'spades'];
     const deck: Card[] = [];
     for (const r of R) for (const su of S) deck.push({ rank: r, suit: su } as Card);
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-deck', 11));
+    seedFastRandom(harnessStreamSeed('bomb-pot-deck', 11));
     for (let t = 0; t < 3000; t++) {
       for (let i = 0; i < 10; i++) {
         const j = i + Math.floor(fastRandom() * (deck.length - i));
@@ -248,10 +248,10 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     const st = stateAt(FX, node(12));
     const boards = [st.gs.communityCards, st.gs.communityCards2 ?? []] as Card[][];
     const vi = variantInfo('plo5');
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-correl', 3));
+    seedFastRandom(harnessStreamSeed('bomb-pot-correl', 3));
     const plain = simulateCorrelatedMultiBoardEquity(st.hero.cards, boards, 4, vi, 200);
     const after = fastRandom();
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-correl', 3));
+    seedFastRandom(harnessStreamSeed('bomb-pot-correl', 3));
     const empty = simulateCorrelatedMultiBoardEquity(
       st.hero.cards,
       boards,
@@ -265,7 +265,7 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
     );
     expect(empty).toEqual(plain);
     expect(fastRandom()).toBe(after);
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-correl', 3));
+    seedFastRandom(harnessStreamSeed('bomb-pot-correl', 3));
     const pre = simulateCorrelatedMultiBoardEquity(
       st.hero.cards,
       boards,
@@ -293,14 +293,14 @@ describe('LAW: a PLO5 two-board bomb-pot wager is priced against its contenders,
       deduction: 0.05,
       telemetry: false,
     };
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-determinism', 5));
+    seedFastRandom(harnessStreamSeed('bomb-pot-determinism', 5));
     const a = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
     const next = fastRandom();
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-determinism', 5));
+    seedFastRandom(harnessStreamSeed('bomb-pot-determinism', 5));
     const b = bombPotFacingBetPrice(st.hero, st.gs as never, inp);
     expect(b).toEqual(a);
     expect(fastRandom()).toBe(next);
-    seedFastRandom(harnessStreamSeedFor('bomb-pot-determinism', 5));
+    seedFastRandom(harnessStreamSeed('bomb-pot-determinism', 5));
     expect(fastRandom()).toBe(next);
     expect(a!.contenders).toBe(1);
     expect(a!.stillToAct).toBe(3);
