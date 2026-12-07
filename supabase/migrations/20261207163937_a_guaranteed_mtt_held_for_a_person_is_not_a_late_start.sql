@@ -104,7 +104,7 @@ CREATE TABLE public.tournament_demand_holds (
 COMMENT ON TABLE public.tournament_demand_holds IS
   'One row per guaranteed MTT the engine held undealt past its advertised start because no person had entered (engine setting tournamentSupply.guaranteedMttWaitsForHuman = 2). Read by fn_ca_tournament_demand_start so the launch monitors measure a held event from the end of its hold. Written only through fn_ca_tournament_demand_hold_record and fn_ca_tournament_demand_hold_release.';
 ALTER TABLE public.tournament_demand_holds ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.tournament_demand_holds FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tournament_demand_holds FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.tournament_demand_holds TO service_role;
 
 -- 2. When the event is due to start.
