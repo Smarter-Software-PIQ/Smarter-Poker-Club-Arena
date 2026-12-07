@@ -77,15 +77,14 @@ export function signalPlayerTimeout(signal: PlayerTimeoutSignal): void {
     if (isRepeatedPlayerTimeoutSignal(signal)) return;
     void Promise.resolve(
       supabase.rpc('fn_ca_player_timeout_signal', playerTimeoutSignalArgs(signal))
-    ).then(
-      (res: { error?: { message?: string } | null } | null | undefined) => {
+    )
+      .then((res: { error?: { message?: string } | null } | null | undefined) => {
         const error = res?.error;
         if (error) console.warn('[playerTimeoutSignal] rpc failed:', error.message ?? error);
-      },
-      (err: unknown) => {
+      })
+      .catch((err: unknown) => {
         console.warn('[playerTimeoutSignal] rpc threw:', err);
-      }
-    );
+      });
   } catch (err) {
     try {
       console.warn('[playerTimeoutSignal] could not send:', err);
