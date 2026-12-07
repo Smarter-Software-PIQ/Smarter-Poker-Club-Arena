@@ -4143,9 +4143,9 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemDangerBoardEquityIsPriced: true },
     b: {},
   },
-  // 2026-11-22 HORSE DECISIONS lane (horseSlowplayIsPriced, default OFF, Evidence NOT MET on HVH48 D+E n=13 < 20):
-  // replaces the H4 monster slowplay coin flip with deterministic EV pricing against empirical fold/stab priors,
-  // continuous free-card erosion, and heroBubbleFactor. Declared dark card; OPTION_SWITCH_REFUSED (0 migrations).
+  // 2026-11-22 HORSE DECISIONS lane (horseSlowplayIsPriced, default OFF; registered 2026-12-06 after Look 1 +3.13 +/- 0.81 bb n=20):
+  // replaces the H4 (V2-slowplay) monster slowplay coin flip with deterministic EV pricing against measured NLH fold/stab priors,
+  // conditioned called equity, and heroBubbleFactor. Declared in DEVELOPMENT_LEAGUE_CARDS.
   {
     name: 'nlh_horse_slowplay_is_priced',
     variant: 'nlh',

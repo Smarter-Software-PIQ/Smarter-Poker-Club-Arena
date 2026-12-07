@@ -168,6 +168,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-04 lead-14 MTTBET: a few table lookups per heads-up tournament check (the brain's equity is reused)
   holdemTournamentFirstBetIsPricedOnPeople:
     'engine/aHoldemTournamentFirstBetIsPricedOnPeopleIsFast.law.test.ts',
+  // 2026-12-06 registration: closed-form EV(check) vs EV(bet) comparison on flop/turn monsters (reuses brain equity)
+  horseSlowplayIsPriced: 'engine/AHorseSlowplayIsPriced.law.test.ts',
   holdemTournamentTurnBluffIsPriced: 'engine/aHoldemTournamentBluffPriceIsFast.law.test.ts',
   // 2026-12-05 lead-15 FIND15: one size computed instead of a draw (no extra estimate)
   holdemPremiumFourBetIsOneSize: 'engine/aPremiumFourBetIsOneSize.law.test.ts',

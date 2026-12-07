@@ -540,7 +540,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
     'src/engine/HorseHoldemRiverLeadRangeIsPriced.ts':
       'the dark default-off priced replacement for riverLeadRange (holdemRiverLeadRangeIsPriced, Horse Switch lane 2026-11-22): deterministically prices OOP river lead sizes (0.33x, 0.55x, 0.75x, 1.0x pot, stack-capped) vs EV(check) using measured NLH empirical betWhenCheckedTo, river fold-to-lead, exact call-range equity conditioning, and villain raise risk from holdemEmpiricalPriors; off is never entered',
     'src/engine/HorseSlowplayPriced.ts':
-      'the default-off priced monster slowplay replacement for unowned H4 (HORSE DECISIONS lane 2026-11-22, horseSlowplayIsPriced, OPTION_SWITCH_REFUSED): deterministic EV(check) vs EV(bet) comparison on flop/turn monsters using holdemEmpiricalPriors fold/stab shrinkage, continuous free-card equity erosion, and heroBubbleFactor; off/Omaha/FLH never enter',
+      'the default-off priced monster slowplay replacement for unowned H4 (HORSE DECISIONS lane 2026-11-22, horseSlowplayIsPriced; registered 2026-12-06): deterministic EV(check) vs EV(bet) comparison on flop/turn monsters using holdemEmpiricalPriors fold/stab shrinkage, measured stab size, conditioned called equity, and heroBubbleFactor; off/Omaha/FLH never enter',
     'src/engine/HorseShortDeckMultiwayPriced.ts':
       'dark default-off priced replacement for the unowned V17 Short Deck multiway overlay (HORSE DECISIONS lane 2026-11-22, v17ShortDeckIsPriced, OPTION_SWITCH_REFUSED): deterministic zero-RNG shift delta = e - e^rho of the multiway bars from measured 36-card vs 52-card continuation sharpness and each opponent shrunk fold-to-bet record',
     'src/engine/HorsePlayersBehindBluffPriced.ts':

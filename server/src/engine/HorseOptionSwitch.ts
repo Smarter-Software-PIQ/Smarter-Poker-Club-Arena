@@ -638,6 +638,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-05 PLO-OWNER lead-15 FIND15: a premium 4-bet over a 3-bet is priced (rule 4a) and made at the one rule-2
   // size, so whether it 4-bets or flats no longer rides the strength jitter and the 4-bet size draw (ships dark)
   'holdemPremiumFourBetIsOneSize',
+  // 2026-12-06 registration (passed Look 1 +3.13 +/- 0.81 bb n=20, removes live V2-slowplay coin flip):
+  // deterministic EV(check) vs EV(bet) monster slowplay pricing on NLH flop and turn (ships dark)
+  'horseSlowplayIsPriced',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1287,6 +1290,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em (NLH), preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold",
     'the 4-bet is priced by rule 4a and made at one size (2.3x the 3-bet + one per caller): the same node always 4-bets or always flats',
   ],
+  horseSlowplayIsPriced: [
+    HOLDEM,
+    "Hold'em cash, Lightning and tournaments (non-Omaha, non-Fixed-Limit), flop and turn monster spots, 1-2 opponents, not facing a wager",
+    'replaces the V2-slowplay random coin flip with deterministic EV(check) vs EV(bet) pricing on measured NLH fold/stab priors and bubble factor',
+  ],
   holdemOopReraiseRangeHoldsVsReraise: [
     HOLDEM,
     'NLH cash tables, out of position facing one open (no caller)',
@@ -1589,8 +1597,6 @@ export const OPTION_SWITCH_REFUSED: Readonly<Record<string, string>> = Object.fr
   // not carry it (league and tests pass it directly). Remove this line in the migration PR.
   holdemTournamentAggressionIsPriced:
     'pending registration: no switch-list migration lists it yet (built dark 2026-11-22, Horse Switch lane)',
-  horseSlowplayIsPriced:
-    "dark zero-migration priced replacement for unowned H4 monster slowplay mix (Hold'em Strategy, 2026-11-22): default OFF, held out of SQL switch until activation evidence and switch-list registration",
   horseRunItTwiceIsPriced:
     'dark zero-migration priced replacement for Run-It-Twice fixed thresholds (HORSE DECISIONS lane, UNOWNED-RULES 2026-11-20; ledger-registered 2026-11-22): default OFF, held out of SQL switch until switch-list registration and authority rename',
   v17ShortDeckIsPriced:
