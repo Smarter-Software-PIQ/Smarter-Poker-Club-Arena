@@ -310,13 +310,13 @@ export const RUNTIME_SETTINGS_REGISTRY: readonly RuntimeSettingSpec[] = Object.f
       key: 'tournamentSupply.guaranteedMttWaitsForHuman',
       kind: 'integer',
       min: 0,
-      max: 1,
+      max: 2,
       compiledDefault: 0,
       consumer: 'tournament_horse_supply',
       source:
         'humanDemandHorseSupply.ts GUARANTEED_MTT_WAITS_FOR_HUMAN_COMPILED (0 is off: a guaranteed MTT starts with its horse field whether or not a person is entered)',
       description:
-        'Ordinary Guaranteed MTTs: With No Person Entered At The Start The Event Is Cancelled And Every Entry Refunded Instead Of Dealt (0 = Off, 1 = On)',
+        'Ordinary Guaranteed MTTs With No Person Entered Are Not Dealt (0 = Off, 1 = Cancelled And Refunded At The Start, 2 = Held Open Through Late Registration, Started When A Person Enters, Cancelled And Refunded When It Closes)',
     },
     // ---- The game scope of the omaha* options (HorseOmahaOptionGameScope.ts): one key per listed option ----
     ...OMAHA_OPTION_GAME_SCOPE_OPTIONS.map((option) => ({
