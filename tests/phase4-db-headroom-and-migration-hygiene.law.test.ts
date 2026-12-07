@@ -47,18 +47,6 @@ const WRITTEN_BEFORE_THE_LAW: Record<string, Array<'live-proof' | 'lock_timeout'
 };
 const MIGRATION_NAME = '20261207164125_phase4_db_headroom_bloat_idle_txn_and_unused_indexes.sql';
 const MIGRATION_PATH = resolve(MIGRATIONS_DIR, MIGRATION_NAME);
-/**
- * Migrations above the cutoff that were written and merged before this law
- * reached main (#12867, 2026-12-07 13:11 Chicago) and are already installed.
- * Their bytes are what production ran, so a proof line is not added after the
- * fact; every other file above the cutoff carries one. Never add a file here
- * that was written after the law.
- */
-const LIVE_PROOF_PREDATES_LAW = new Set([
-  '20261207170249_the_daily_digest_carries_a_cost_watch.sql',
-  '20261207175402_horse_option_trial_admission_accepts_side_scoped_declared_ch.sql',
-  '20261207180824_every_club_join_reads_the_recorded_referral_first.sql',
-]);
 const sql = readFileSync(MIGRATION_PATH, 'utf8');
 
 function stripSqlComments(text: string): string {
@@ -187,8 +175,7 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
       expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
       const lacks = WRITTEN_BEFORE_THE_LAW[file] ?? [];
       if (!lacks.includes('live-proof'))
-        if (!LIVE_PROOF_PREDATES_LAW.has(file))
-          expect(content, `${file}: -- @live-proof:`).toMatch(/^-- @live-proof: .+/m);
+        expect(content, `${file}: -- @live-proof:`).toMatch(/^-- @live-proof: .+/m);
 
       const txnBody = extractTransactionBody(content);
       const cleanedBody = stripSqlComments(txnBody);
