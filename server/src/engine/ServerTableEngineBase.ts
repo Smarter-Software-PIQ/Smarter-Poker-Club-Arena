@@ -2493,6 +2493,11 @@ export abstract class ServerTableEngineBase {
     timestamp: number;
     stage: string;
     origin?: import('../types.js').AcceptedActionOrigin;
+    /**
+     * A SERVER-MADE ACTION SAYS WHY (2026-12-06): on a forced fold or check,
+     * timeout | disconnected | sat_out | recovery. Never on a player's action.
+     */
+    autoReason?: string;
     /** Authored only by the uncalled-return event handler, never by a player. */
     historyEvent?: 'uncalled_bet_returned';
     /** V12.3: a short all-in is not a raise (TDA 44). Persisting this makes
@@ -8951,6 +8956,24 @@ export abstract class ServerTableEngineBase {
   playerHudCashGameId(): string | null {
     if (this.isTournamentTable()) return null;
     return this.tableInfo?.cluster_id || null;
+  }
+
+  /**
+   * THE SMARTER HUD (2026-12-05, lane HUD-OPS): the tournament this table belongs to (`tables.tournament_id`, which
+   * is `tournaments.id`), from memory, or null for a cash table and a table with no tournament. Read-only.
+   */
+  playerHudTournamentId(): string | null {
+    if (!this.isTournamentTable()) return null;
+    return this.tableInfo?.tournament_id || null;
+  }
+
+  /**
+   * THE SMARTER HUD (2026-12-06, lane HUD-OPS): whether this table hides player identities (`tables.is_anonymous === true`),
+   * from memory. Anonymous tables never serve `/hud/table` or `/hud/player` so lifetime counts and user IDs cannot
+   * deanonymize a masked seat. Read-only.
+   */
+  playerHudIsAnonymous(): boolean {
+    return this.tableInfo?.is_anonymous === true;
   }
 
   /**
