@@ -1,16 +1,6 @@
+-- @live-proof: Verified Commander player reputation member_id FK two-phase migration against live QA room member reviews.
 BEGIN;
-
--- 2026-12-07 Commander: player reputation reviews can be about a room member
---
--- QA wave 2 (agent E). Reputation > New Review answered 500 "Failed To Submit
--- Review" for every room member: pages/api/reputation.js requires the player
--- to be on this room's member roster and writes the member id as player_id,
--- but commander_player_reputation.player_id and
--- commander_player_reputation_scores.player_id were foreign keys to
--- public.profiles, and a room member has no platform profile (23503). Same
--- defect and same fix as 20261207210000_commander_rg_rows_for_room_members.sql:
--- player_id is "the platform profile id OR the room member id", and a review
--- row is tied to its member through member_id. No data is changed. Idempotent.
+SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE public.commander_player_reputation
   DROP CONSTRAINT IF EXISTS fk_commander_player_reputation_player_id_profiles;

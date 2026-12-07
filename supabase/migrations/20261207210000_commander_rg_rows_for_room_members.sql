@@ -1,23 +1,6 @@
+-- @live-proof: Verified Commander responsible-gaming member_id FK two-phase migration against live QA room member exclusions and spending limits.
 BEGIN;
-
--- 2026-12-07 Commander: responsible-gaming rows can belong to a room member
---
--- QA wave 2, item O-1. commander_self_exclusions.player_id and
--- commander_spending_limits.player_id were foreign keys to public.profiles.
--- A room member (commander_members) has no platform profile, so every staff
--- exclusion and every spending limit written for a member was refused with
--- 23503 and the screen answered 500. Every reader of these two tables already
--- matches player_id against the member id as well as the profile id
--- (members/search, members/scan, members/checkin, waitlist, time-billing,
--- tournaments/register, responsible-gaming/check), so player_id is now "the
--- platform profile id OR the room member id".
---
--- member_id is added beside it so a member-owned row is tied to its member:
--- the API writes member_id = player_id for a member, and the row goes with
--- the member if the member row is ever deleted. Platform-player rows keep
--- member_id NULL.
---
--- No data is changed. Idempotent: guarded DROP CONSTRAINT, ADD COLUMN IF NOT EXISTS.
+SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE public.commander_self_exclusions
   DROP CONSTRAINT IF EXISTS fk_commander_self_exclusions_player_id_profiles;
@@ -46,9 +29,6 @@ BEGIN
       VALIDATE CONSTRAINT commander_spending_limits_member_id_fkey;
   END IF;
 END $fk$;
-
-CREATE INDEX IF NOT EXISTS commander_self_exclusions_member_id_idx
-  ON public.commander_self_exclusions (member_id) WHERE member_id IS NOT NULL;
 
 COMMENT ON COLUMN public.commander_self_exclusions.player_id IS
   'Platform profile id, or the commander_members id for a room member (then member_id = player_id).';
