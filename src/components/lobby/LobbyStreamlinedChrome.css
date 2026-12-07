@@ -688,6 +688,15 @@
     padding: 0;
   }
 
+  /* Safari gives a button a 2px margin of its own. */
+  .club-home
+    .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
+    .lobby-sortline
+    > .quickprefs__chip {
+    margin: 0;
+    padding: 0 5px;
+  }
+
   .club-home
     .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
     .lobby-sortline:has(> .quickprefs__chip)
@@ -712,6 +721,13 @@
 
 /* Smallest phones: Sort keeps its spoken name and shows only the choice. */
 @media (max-width: 359px) {
+  .club-home
+    .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
+    .lobby-sortline
+    > .quickprefs__chip {
+    padding: 0 4px;
+  }
+
   .club-home
     .lobby-controls[data-layout='streamlined']:not(#sc1):not(#sc2)
     .lobby-sortline:has(> .quickprefs__chip)
