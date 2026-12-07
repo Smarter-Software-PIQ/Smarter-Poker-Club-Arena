@@ -78,7 +78,11 @@ DECLARE
   v_tbl text;
 BEGIN
   FOREACH v_tbl IN ARRAY v_tables LOOP
-    IF to_regclass(v_tbl) IS NOT NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM pg_catalog.pg_class c
+       WHERE c.oid = to_regclass(v_tbl)
+         AND c.relkind = 'r'
+    ) THEN
       EXECUTE format(
         'ALTER TABLE %s SET (autovacuum_vacuum_insert_threshold = 5000, autovacuum_vacuum_insert_scale_factor = 0.0, autovacuum_vacuum_scale_factor = 0.02, autovacuum_analyze_scale_factor = 0.02)',
         v_tbl

@@ -93,4 +93,18 @@ describe('Phase 3 DB cron staggering, dormant rest, reloptions, and headroom RPC
     ) as { functions?: string[] };
     expect(manifest.functions).toEqual(['fn_ops_db_headroom_scorecard']);
   });
+
+  it('wires PlatformHeadroomCard in AdminDashboardPage below CashFloorOpsCard without forbidden terms', () => {
+    const adminSrc = readFileSync(resolve(ROOT, 'src/pages/AdminDashboardPage.tsx'), 'utf8');
+    const cashCardRender = adminSrc.indexOf('<CashFloorOpsCard clubId={clubId} />');
+    const headroomRender = adminSrc.indexOf('<PlatformHeadroomCard clubId={clubId} />');
+    expect(cashCardRender).toBeGreaterThan(-1);
+    expect(headroomRender).toBeGreaterThan(cashCardRender);
+    const fnStart = adminSrc.indexOf('function PlatformHeadroomCard');
+    expect(fnStart).toBeGreaterThan(-1);
+    const fnSource = adminSrc.slice(fnStart);
+    expect(fnSource).toContain("supabase.rpc('fn_ops_db_headroom_scorecard'");
+    expect(fnSource).toContain('Platform Database Headroom');
+    expect(fnSource.toLowerCase()).not.toContain('horse');
+  });
 });
