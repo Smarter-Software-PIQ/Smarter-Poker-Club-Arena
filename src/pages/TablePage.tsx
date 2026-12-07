@@ -267,9 +267,8 @@ import {
   shouldRecoverMissedHandStartPresentation,
 } from '../services/EngineStateClient';
 import { SeatSlot } from '../components/table/SeatSlot';
-import { PlayerHudProvider } from '../components/hud/PlayerHudContext';
+import { TableHud, followTableHud } from '../components/hud/TableHud';
 import { PlayerHudDock } from '../components/hud/PlayerHudDock';
-import { moveHudSessionRecap } from '../services/playerHud/hudSessionRecap';
 import { PotDisplay } from '../components/table/PotDisplay';
 import { tableHudControl } from '../components/table/tableHudControl';
 import { ClusterWaitlistCallToAction } from '../components/table/ClusterWaitlistCallToAction';
@@ -298,8 +297,11 @@ import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
   ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
   ACADEMY_GRADUATION_HANDOFF_KEY,
+  ACADEMY_TARGET_HANDS,
   hasActiveAcademyGraduationHandoff,
+  readAcademyHandoff,
   recordAcademyFirstTwentyHand,
+  recordAcademyLeakSignal,
 } from '../lib/academyGraduationHandoff';
 
 const LazyAcademyFirstTwentyTableStrip = lazyWithRetry(() =>
@@ -2782,7 +2784,7 @@ function LiveTablePage({
     follow: (destination) => {
       if (tableId) {
         sessionStatsService.moveSession(tableId, destination, userId);
-        moveHudSessionRecap(userId, tableId, destination);
+        followTableHud(userId, tableId, destination);
       }
       if (embeddedTableId) {
         onTableInfoUpdate?.({ movedToTableId: destination });
@@ -28369,6 +28371,61 @@ function LiveTablePage({
         if (action === 'raise') heroPfrThisHandRef.current = true;
       }
 
+      // Read-only Academy beginner leak signal telemetry (zero impact on engine or betting)
+      try {
+        if (hasActiveAcademyGraduationHandoff()) {
+          const academyHandoff = readAcademyHandoff();
+          if (
+            academyHandoff &&
+            academyHandoff.active &&
+            !academyHandoff.dismissedAt &&
+            !academyHandoff.completedAt &&
+            academyHandoff.handsPlayed < ACADEMY_TARGET_HANDS
+          ) {
+            const bb = safeBB(live.blinds, 0);
+            const currentBet = Number(live.currentBet) || 0;
+            const handNum = Number(live.handNumber) || 0;
+            const handKey = tableId && handNum > 0 ? `${tableId}:${handNum}` : undefined;
+            if (bb > 0) {
+              if (
+                live.boardStage === 'preflop' &&
+                action === 'call' &&
+                currentBet > 0 &&
+                currentBet <= bb &&
+                heroBet < bb
+              ) {
+                recordAcademyLeakSignal('limped', handKey);
+              } else if (
+                live.boardStage === 'preflop' &&
+                action === 'fold' &&
+                heroBet >= bb &&
+                currentBet > bb &&
+                currentBet <= bb * 2.5
+              ) {
+                recordAcademyLeakSignal('folded_bb', handKey);
+              } else if (
+                action === 'call' &&
+                heroStack > 0 &&
+                heroStack <= bb * 15 &&
+                currentBet > heroBet &&
+                currentBet - heroBet >= heroStack * 0.25
+              ) {
+                recordAcademyLeakSignal('short_stack_call', handKey);
+              } else if (
+                live.boardStage === 'river' &&
+                action === 'check' &&
+                currentBet === 0 &&
+                (Number(live.pot) || 0) >= bb * 10
+              ) {
+                recordAcademyLeakSignal('missed_value', handKey);
+              }
+            }
+          }
+        }
+      } catch {
+        /* non-intrusive Academy leak telemetry — never interfere with poker actions */
+      }
+
       //All local engine calls removed — server is authoritative
       // BUG 026: each branch now applies an optimistic UI update BEFORE awaiting
       // the server round-trip so the action tag / bet amount paint instantly.
@@ -35512,15 +35569,16 @@ function LiveTablePage({
   return (
     <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
       <TableScalerContext.Provider value={sharedScalerSize}>
-        <PlayerHudProvider
+        <TableHud
           tableId={tableId}
-          viewerId={tableState.heroSeat > 0 ? userId : null}
+          userId={userId}
+          heroSeat={tableState.heroSeat}
           handNumber={tableState.handNumber}
           active={isActive}
           connected={engineWsStatus === 'connected'}
         >
           {tablePage}
-        </PlayerHudProvider>
+        </TableHud>
       </TableScalerContext.Provider>
     </FaceDeckContext.Provider>
   );
