@@ -400,19 +400,17 @@
   --hud-tile: var(--sp-tabbar-control, 52px);
   position: fixed;
   left: var(--table-chat-edge, 8px);
-  top: var(--table-chat-top, calc(env(safe-area-inset-top, 0px) + 54px));
+  top: var(--table-corner-top, 54px);
   z-index: 104;
   width: var(--hud-tile);
   height: var(--hud-tile);
 }
 .table-page:has(.hud-seat-change-dock .cch-seat-change--control) .hud-dock {
-  top: calc(
-    var(--table-chat-top, calc(env(safe-area-inset-top, 0px) + 54px)) + var(--hud-tile) + 8px
-  );
+  top: calc(var(--table-corner-top, 54px) + var(--hud-tile) + 8px);
 }
 @media (max-width: 768px) {
   .table-page:has(.table-hud .lightning-leave-control) .hud-dock {
-    top: calc(var(--table-chat-top) + var(--hud-tile) + 8px);
+    top: calc(var(--table-corner-top, 54px) + var(--hud-tile) + 8px);
   }
 }
 .hud-key {
