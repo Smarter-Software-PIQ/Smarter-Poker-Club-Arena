@@ -799,6 +799,16 @@ if (process.env.HUD_BOX === '1') {
     if (only && !only.includes(view.key)) continue;
     const page = await open({ ...view, hud: 'vip', box: true });
     await page.waitForTimeout(800);
+    // The fixture deals its bets before the boxes come up, and a landed bet keeps its place for the street.
+    // Clear them and deal again, as the next street of a real hand would, before the measure and the picture.
+    for (const actions of ['none', 'some']) {
+      await page.evaluate((a) => {
+        document.documentElement.dataset.actions = a;
+        document.documentElement.dataset.dealer = '0';
+        window.dispatchEvent(new Event('hud-scene'));
+      }, actions);
+      await page.waitForTimeout(900);
+    }
     await boxAudit(page, `${view.key}`);
     await shot(page, `${view.key}-box`);
     if (!noSweep) {
