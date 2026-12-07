@@ -10,9 +10,11 @@ BEGIN
   INSERT INTO auth.users (id, email) VALUES (u1, 'verify-one@players.example'), (u2, 'verify-two@players.example');
   INSERT INTO public.profiles (id, username, diamonds, diamond_balance, role)
   VALUES (u1, 'verifyone', 0, 0, NULL), (u2, 'verifytwo', 0, 0, 'admin');
+  INSERT INTO public.ad_rate_card (slot, diamonds_per_day, creative_width, creative_height, label)
+  VALUES ('lobby_strip', 50, 100, 100, 'Verify') ON CONFLICT (slot) DO NOTHING;
   INSERT INTO public.ad_advertiser (id, kind, name, owner_user_id, self_serve) VALUES (adv, 'sponsor', 'Verify', u1, true);
   INSERT INTO public.ad_campaign (id, advertiser_id, name, slot, starts_at, ends_at, days, image_url, target_url, headline, diamonds_charged, submitted_by)
-  SELECT c, adv, 'Verify', 'verify', now(), now() + interval '1 day', 1, '/a.png', '/a', 'Verify', d, u1
+  SELECT c, adv, 'Verify', 'lobby_strip', now(), now() + interval '1 day', 1, '/a.png', '/a', 'Verify', d, u1
     FROM (VALUES (c1, 50), (c2, 70)) v(c, d);
   INSERT INTO public.diamond_transactions (user_id, amount, transaction_type, type, balance_after, reference_id, issuance_class, counterparty)
   VALUES (u1, -50, 'ad_purchase', 'ad_purchase', 70, 'adcamp:' || c1, 'spend', 'revenue:ad_purchase'),
