@@ -67,8 +67,9 @@ about 30 days of them retained (well under 100 MB). No Realtime change.
 
 ## Tests
 
-- `scripts/ci/test-cash-seat-receipts-postgres.mjs` (workflow
-  `cash-seat-receipts-native-proof.yml`): installs the migration byte for byte
+- `scripts/ci/test-cash-seat-receipts-postgres.mjs` (run in hosted CI by
+  `scripts/ci/test-hourly-cash-caps-postgres.py`, Server Engine shard 2, the
+  same chain as the other cash-floor proofs; no workflow of its own): installs the migration byte for byte
   on a throwaway PostgreSQL cluster; one request id end to end, every end
   reason exactly once, duplicate device receipts, spoofing refused, stale
   generation refused, grants and RLS, a recorder failure never refuses the

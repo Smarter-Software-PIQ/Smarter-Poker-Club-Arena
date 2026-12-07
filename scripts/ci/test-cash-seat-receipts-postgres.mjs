@@ -11,22 +11,50 @@
  * player's offer, RLS and grants, and "every request ends exactly once".
  *
  * Run: PG_BIN=/usr/lib/postgresql/17/bin node --test scripts/ci/test-cash-seat-receipts-postgres.mjs
+ *
+ * Hosted CI runs it on every pull request that admits the server lane (any
+ * migration does): scripts/ci/test-hourly-cash-caps-postgres.py chains it, in
+ * Server Engine shard 2, like the other cash-floor proofs. That job installs
+ * only server/ dependencies, so `pg` is read from server/node_modules when the
+ * root tree has none, and the PostgreSQL binaries are discovered the same way
+ * the chain discovers them (PG17 first, else the newest installed major).
  */
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import pg from 'pg';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+function loadPg() {
+  for (const owner of ['package.json', 'server/package.json']) {
+    try {
+      return createRequire(join(ROOT, owner))('pg');
+    } catch {
+      // Try the next installed tree.
+    }
+  }
+  throw new Error('the pg client is not installed in node_modules or server/node_modules');
+}
+const pg = loadPg();
+function installedMajors() {
+  try {
+    return readdirSync('/usr/lib/postgresql')
+      .filter((d) => /^\d+$/.test(d))
+      .sort((a, b) => Number(b) - Number(a))
+      .map((d) => `/usr/lib/postgresql/${d}/bin`);
+  } catch {
+    return [];
+  }
+}
 const MIGRATION = join(ROOT, 'supabase/migrations/20261207180428_cash_seat_wait_is_measured.sql');
 const BIN =
   process.env.PG_BIN ||
-  ['/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/16/bin'].find((d) => existsSync(`${d}/initdb`));
-assert.ok(BIN, 'PostgreSQL 16 or 17 binaries required (set PG_BIN)');
+  ['/usr/lib/postgresql/17/bin', ...installedMajors()].find((d) => existsSync(`${d}/initdb`));
+assert.ok(BIN, 'PostgreSQL server binaries unavailable; provide PG_BIN');
 
 const dir = mkdtempSync(join(tmpdir(), 'cash-seat-receipts-'));
 const data = join(dir, 'data');

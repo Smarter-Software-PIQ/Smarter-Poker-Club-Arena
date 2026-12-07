@@ -92,12 +92,13 @@ describe('a cash seat request ends exactly once', () => {
     expect(SQL).toMatch(/'horses', coalesce\(\(SELECT body FROM section WHERE is_horse\)/);
   });
 
-  it('the native proof exists and has a workflow', () => {
+  it('the native proof exists and hosted CI runs it through the cash proof chain', () => {
     expect(existsSync(join(ROOT, 'scripts/ci/test-cash-seat-receipts-postgres.mjs'))).toBe(true);
-    const wf = readFileSync(
-      join(ROOT, '.github/workflows/cash-seat-receipts-native-proof.yml'),
-      'utf8'
+    const chain = readFileSync(join(ROOT, 'scripts/ci/test-hourly-cash-caps-postgres.py'), 'utf8');
+    expect(chain).toContain(
+      "'node','--test',str(ROOT/'scripts/ci/test-cash-seat-receipts-postgres.mjs')"
     );
-    expect(wf).toContain('node --test scripts/ci/test-cash-seat-receipts-postgres.mjs');
+    const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    expect(ci).toContain('run: python3 -B scripts/ci/test-hourly-cash-caps-postgres.py');
   });
 });
