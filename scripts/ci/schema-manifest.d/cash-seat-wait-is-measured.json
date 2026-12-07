@@ -1,0 +1,4 @@
+{
+  "_owner": "20261207180428_cash_seat_wait_is_measured.sql: the device receipt door and the owner's seat-service report.",
+  "functions": ["fn_cash_seat_receipt", "fn_cash_seat_service_report"]
+}
