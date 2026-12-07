@@ -984,8 +984,10 @@ describe('Versus You growth (wave 3): one upserted row per (family, viewer, oppo
     const table = sql.slice(
       sql.indexOf('CREATE TABLE IF NOT EXISTS public.player_hud_versus_profiles')
     );
-    expect(table.slice(0, 700)).toMatch(/k text PRIMARY KEY/);
-    expect(table.slice(0, 700)).toMatch(
+    // the CREATE TABLE statement itself: up to its closing parenthesis
+    const tableDef = table.slice(0, table.indexOf('\n);'));
+    expect(tableDef).toMatch(/k text PRIMARY KEY/);
+    expect(tableDef).toMatch(
       /CHECK \(k = family \|\| '\|' \|\| viewer_id \|\| '\|' \|\| opponent_id\)/
     );
     const fnStart = sql.indexOf(
