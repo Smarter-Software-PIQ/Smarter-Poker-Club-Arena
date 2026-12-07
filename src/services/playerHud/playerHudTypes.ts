@@ -18,6 +18,13 @@
 export const PLAYER_HUD_PACKET_VERSION = 1 as const;
 /** engine option switch; default OFF until the owner has verified the build */
 export const PLAYER_HUD_OPTION = 'playerVipHud' as const;
+/**
+ * Sample bands (server contract rule 6): the engine never sends a lifetime hand count above this, for any seat;
+ * a value at the cap prints as "500+".
+ */
+export const PLAYER_HUD_HANDS_SHOWN_CAP = 500;
+/** Sample bands: the engine never sends a statistic's sample (n) above this; a value at the cap prints as "200+". */
+export const PLAYER_HUD_SAMPLE_SHOWN_CAP = 200;
 
 export type PlayerHudFormat = 'cash' | 'tournament' | 'sng' | 'spin' | 'satellite';
 export type PlayerHudAccess = 'vip' | 'trial' | 'locked';
@@ -72,6 +79,31 @@ export interface PlayerHudGroup {
 }
 
 /** the popup: one opponent in depth */
+/** A compact rate (wave 3: by position and today): the raw rate from the full sample, n capped at 200. */
+export interface PlayerHudRate {
+  pct: number | null;
+  n: number;
+}
+
+/** By position (wave 3): Early, Middle, Cutoff, Button, Small Blind, Big Blind, in that order. */
+export type PlayerHudPositionId = 'EP' | 'MP' | 'CO' | 'BTN' | 'SB' | 'BB';
+export interface PlayerHudPositionRow {
+  id: PlayerHudPositionId;
+  vpip: PlayerHudRate;
+  pfr: PlayerHudRate;
+  threeBet: PlayerHudRate;
+}
+
+/** Today (wave 3): the headline numbers since 00:00 America/Chicago; hands capped at 500. */
+export interface PlayerHudToday {
+  day: string;
+  hands: number;
+  vpip: PlayerHudRate;
+  pfr: PlayerHudRate;
+  threeBet: PlayerHudRate;
+  wtsd: PlayerHudRate;
+}
+
 export interface PlayerHudPlayerPacket {
   v: typeof PLAYER_HUD_PACKET_VERSION;
   userId: string;
@@ -81,4 +113,8 @@ export interface PlayerHudPlayerPacket {
   hands: number;
   confidence: 0 | 1 | 2 | 3;
   groups: PlayerHudGroup[];
+  /** by position (wave 3); absent while the engine has not loaded it */
+  byPosition?: PlayerHudPositionRow[];
+  /** today (wave 3); absent while the engine has not loaded it */
+  today?: PlayerHudToday;
 }

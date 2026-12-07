@@ -27,7 +27,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { tabTransition, instant } from '../components/stats/statsMotion';
 import { statsGameMode, type StatsGameMode } from '../services/statsGameMode';
 import StatsWorkspaceHeader from './stats/StatsWorkspaceHeader';
-import { Link, useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { findClubByParam, readClubContextParam } from '../utils/clubScopedPath';
 import { supabase } from '../lib/supabase';
 // The two caches sign-out has to be able to reach. They live in a leaf module
@@ -72,6 +72,8 @@ const WorkspaceTab = lazy(() => import('./stats/WorkspaceTab'));
 /* The Smarter HUD study section (2026-12-03). It renders nothing unless the engine
    answers the player's own packet, which it does only while its option is on. */
 const LeaksSection = lazy(() => import('../components/stats/leaks/LeaksSection'));
+// My Notes (Smarter HUD wave 3): the player's own notes and tags, searchable; own profile only.
+const MyNotesCard = lazy(() => import('../components/stats/MyNotesCard'));
 import { ratioOrUnmeasured } from './stats/format';
 import { RANGES, num, str, type FullStats, type HandMode, type HandRow } from './stats/types';
 import PageSkeleton from '../components/common/PageSkeleton';
@@ -1950,11 +1952,10 @@ function SeparatedPlayerStatsPage({ gameMode }: { gameMode: StatsGameMode }) {
           <LeaksSection format={gameMode === 'tournament' ? 'tournament' : 'cash'} />
         </Suspense>
       )}
-      {/* What Is The Smarter HUD (2026-12-06): every number in one plain sentence. */}
-      {isOwnProfile && !privacyPresentationMode && (
-        <div className="arena-switch stats-hud-help">
-          <Link to="/smarter-hud">What Is The Smarter HUD</Link>
-        </div>
+      {isOwnProfile && !privacyPresentationMode && user?.id && (
+        <Suspense fallback={null}>
+          <MyNotesCard viewerId={user.id} />
+        </Suspense>
       )}
       {hasData && gameMode === 'cash' && (
         <section className="stats-intelligence-brief" aria-labelledby="stats-brief-title">

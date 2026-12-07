@@ -37,8 +37,12 @@
  *   404  /hud/player only: the named player is not seated at that table
  *
  * WHAT IS SENT
+ * - SAMPLE BANDS (contract rule 6): every /hud/table and /hud/player packet is passed through PlayerHudSampleBands.ts
+ *   just before it is sent, so no opponent `hands` above 500 and no statistic `n` above 200 ever leaves, for any
+ *   seat. /hud/me (the caller's own profile) is sent with its true counts.
  * - A viewer with no entitlement (services/playerHud/PlayerHudEntitlement.ts) gets access 'locked' and an EMPTY
- *   seats map (the popup: no groups). The decision is made here, never by the client.
+ *   seats map (the popup: no groups). The decision is made here, never by the client. A viewer platform staff
+ *   revoked (services/playerHud/PlayerHudRevokedList.ts) is that same viewer, byte for byte.
  * - The caller's own seat is never in `seats`; /hud/player refuses the caller's own id (that is /hud/me).
  * - A seat whose profile is not ready in the store is LEFT OUT and asked for (the lifetime store's own `warm`,
  *   under the HUD's own event name, never a Horse readiness event), so it is there on a later request. It is never
@@ -102,7 +106,15 @@ import {
   PlayerHudBetaList,
   playerHudBetaListRead,
 } from '../services/playerHud/PlayerHudBetaList.js';
+import {
+  PlayerHudRevokedList,
+  playerHudRevokedListRead,
+} from '../services/playerHud/PlayerHudRevokedList.js';
 import { playerHudConfidence } from '../services/playerHud/PlayerHudBuilder.js';
+import {
+  playerHudShownPlayerPacket,
+  playerHudShownTablePacket,
+} from '../services/playerHud/PlayerHudSampleBands.js';
 import {
   buildPlayerHudFormatGroups,
   buildPlayerHudFormatOnlyGroups,
@@ -128,6 +140,14 @@ import {
   playerHudTableSwitchReads,
 } from '../services/playerHud/PlayerHudTableSwitch.js';
 import type { PlayerHudCountRow } from '../services/playerHud/PlayerHudFormatCounters.js';
+import {
+  playerHudChicagoDay,
+  type PlayerHudTodayRows,
+} from '../services/playerHud/PlayerHudPositionToday.js';
+import {
+  buildPlayerHudPositionRows,
+  buildPlayerHudToday,
+} from '../services/playerHud/PlayerHudPositionTodayBuilder.js';
 import {
   playerHudSpinSize,
   type PlayerHudSpinSize,
@@ -206,6 +226,10 @@ export interface PlayerHudDeps {
       opponentId: string,
       family: HudFamily
     ): PlayerHudCountRow[] | null;
+    /** by position (wave 3): the seat's VPIP, PFR and 3-Bet counts per position group; null while not loaded */
+    positionStats?(userId: string, family: PlayerHudFamily): PlayerHudCountRow[] | null;
+    /** today (wave 3): the seat's counts of the current Chicago day; null while not loaded */
+    todayStats?(userId: string, family: PlayerHudFamily): PlayerHudTodayRows | null;
   };
   /**
    * the club's table switch (services/playerHud/PlayerHudTableSwitch.ts): true off, false on, null could not tell.
@@ -494,10 +518,30 @@ export async function handlePlayerHudTable(
         deps.entitlement.noteServed(admitted.viewer, decision.access);
     }
     if (decision.access === 'trial') packet.trialHandsLeft = decision.trialHandsLeft;
-    return sendJSON(res, 200, packet);
+    // contract rule 6: every count banded, every seat alike (PlayerHudSampleBands.ts)
+    return sendJSON(res, 200, playerHudShownTablePacket(packet));
   } catch (err: unknown) {
     fail(res, err, 'HTTP.player_hud_table_error');
   }
+}
+
+/**
+ * By position and today (wave 3): added to a packet that already carries its groups, for the same player and family,
+ * by the same rule for every seat. Each is left out while its profile is not loaded.
+ */
+function addPositionAndToday(
+  deps: PlayerHudDeps,
+  packet: PlayerHudPlayerPacket,
+  userId: string,
+  family: PlayerHudFamily
+): void {
+  const byPosition = buildPlayerHudPositionRows(deps.formats.positionStats?.(userId, family));
+  if (byPosition) packet.byPosition = byPosition;
+  const today = buildPlayerHudToday(
+    deps.formats.todayStats?.(userId, family),
+    playerHudChicagoDay(deps.now())
+  );
+  if (today) packet.today = today;
 }
 
 function playerPacket(
@@ -529,6 +573,7 @@ function playerPacket(
     packet.hands = Math.max(0, Math.round(deps.formats.formatHands?.(userId, family, format) ?? 0));
     packet.confidence = playerHudConfidence(packet.hands);
     packet.groups = buildPlayerHudFormatOnlyGroups(format, rows);
+    addPositionAndToday(deps, packet, userId, family);
     return packet;
   }
   const profile = deps.store.profile(userId, family);
@@ -546,6 +591,7 @@ function playerPacket(
     format === 'cash' ? null : deps.formats.formatSeatStats(userId, family, format, extra.size),
     extra.versusViewer ? deps.formats.versusStats(extra.versusViewer, userId, family) : null
   );
+  addPositionAndToday(deps, packet, userId, family);
   return packet;
 }
 
@@ -584,7 +630,8 @@ export async function handlePlayerHudPlayer(
     // the popup is the HUD too (review H1): a packet with groups means it is being served to him
     if (decision.access !== 'locked' && packet.groups.length > 0)
       deps.entitlement.noteServed(admitted.viewer, decision.access);
-    return sendJSON(res, 200, packet);
+    // contract rule 6: every count banded (PlayerHudSampleBands.ts)
+    return sendJSON(res, 200, playerHudShownPlayerPacket(packet));
   } catch (err: unknown) {
     fail(res, err, 'HTTP.player_hud_player_error');
   }
@@ -656,6 +703,7 @@ export async function handlePlayerHudMe(
         )
           await sleep(PLAYER_HUD_ME_WAIT_STEP_MS);
     }
+    // contract rule 6 bands OPPONENT counts only: the caller's own true counts cannot tell him which seat is which
     return sendJSON(
       res,
       200,
@@ -702,6 +750,14 @@ export async function playerHudProductionDeps(
       },
       // the trial count's durable home: batched, summed across months, read once per viewer per process
       trialPersistence: meter.trialPersistence(),
+      // staff revocations: fn_player_hud_revoked_users() (service role), at most once a minute; a revoked viewer
+      // is answered exactly like a viewer with no access
+      revoked: new PlayerHudRevokedList({
+        now,
+        read: playerHudRevokedListRead(
+          supabase as unknown as Parameters<typeof playerHudRevokedListRead>[0]
+        ),
+      }),
       meterUsage: (userId) => meter.add(userId, usageMeter.PLAYER_HUD_USAGE_FEATURE, 1),
     });
     // every accepted hand, with the players dealt in: where a trial hand and a hand of usage are metered
@@ -717,6 +773,8 @@ export async function playerHudProductionDeps(
         formatSeatStats: formatStore.formatSeatStats,
         formatHands: formatStore.formatHands,
         versusStats: formatStore.versusStats,
+        positionStats: formatStore.positionStats,
+        todayStats: formatStore.todayStats,
       },
       // the club's table switch: its own two reads (PlayerHudTableSwitch.ts), only when a seated caller asks
       tableSwitch: new PlayerHudTableSwitches(

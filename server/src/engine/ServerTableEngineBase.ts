@@ -7,6 +7,7 @@ import {
 } from '../services/engineAlerts.js';
 import { orbitHandsOwed } from '../services/HorseBankTheWin.js';
 import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';
+import { signalPlayerTimeout } from '../services/playerTimeoutSignal.js';
 import { cashRakeScope } from '../config/cashRakePolicy.js';
 import { noteFire } from './BrainTelemetry.js';
 import { isPreExecutionDbUnavailable } from './committedSeatStackRead.js';
@@ -14,6 +15,7 @@ import { SeatSitOutPersistence } from './SeatSitOutPersistence.js';
 import { randomUUID } from 'node:crypto';
 import { positionLabelsFor } from './presentation/projectHandState.js';
 import { custodyJSON } from '../tournament/mixedF06Custody.js';
+import { tournamentLevelFor } from '../tournament/tournamentLevelRegistry.js';
 import type { RetirementCustody } from '../services/TournamentRetirementCustody.js';
 import { AllocatorIssuerMeasurement } from '../services/AllocatorIssuerMeasurement.js';
 import { FinancialPublicationBoundary } from '../services/FinancialPublicationBoundary.js';
@@ -84,6 +86,12 @@ import {
   type RakeOverride,
   type ServerRakeConfigResult,
 } from '../config/RakeConfig.js';
+import {
+  getClubDefaults,
+  getClusterLightningEnabled,
+  setClubDefaults,
+  setClusterLightningEnabled,
+} from './tableMetadataCache.js';
 
 /**
  * How long a table's resolved rake settings are trusted before re-reading.
@@ -4278,6 +4286,32 @@ export abstract class ServerTableEngineBase {
             /* metrics must never affect gameplay */
           }
         }
+        /* A CONNECTED PLAYER FORCE-SAT-OUT IS AN INCIDENT THE MOMENT IT
+           HAPPENS (Dan 2026-12-06, Coachtim68's satellite): their app was
+           still there and the ladder took the seat anyway. Sitting back in
+           resolves it. Fire-and-forget; reads no horse flag (10.5). */
+        if (sittingOut && event.reason === 'forced') {
+          if (this.disconnectEngine.isConnected(this.tableId, event.playerId)) {
+            signalPlayerTimeout({
+              kind: 'forced_sit_out',
+              failing: true,
+              userId: event.playerId,
+              tableId: this.tableId,
+              tournamentId: this.tableInfo?.tournament_id ?? null,
+              handNumber: this.handCount,
+              detail: { consecutiveTimeouts: event.consecutiveTimeouts ?? null },
+            });
+          }
+        } else if (!sittingOut) {
+          signalPlayerTimeout({
+            kind: 'forced_sit_out',
+            failing: false,
+            userId: event.playerId,
+            tableId: this.tableId,
+            tournamentId: this.tableInfo?.tournament_id ?? null,
+            handNumber: this.handCount,
+          });
+        }
         if (sittingOut && event.reason === 'forced' && satPlayer?.is_horse) {
           try {
             EngineMetrics.horseForcedSitOutsTotal.inc(1, { format: this.tableFormat() });
@@ -7275,6 +7309,11 @@ export abstract class ServerTableEngineBase {
        that learns `lightning_enabled`. With every Cluster must_move and
        Lightning off, that is one small select per table per minute instead of
        twelve. */
+    const clusterId = this.tableInfo.cluster_id;
+    const cachedLightning = getClusterLightningEnabled(clusterId, now);
+    if (cachedLightning !== null) {
+      this.clusterLightningEnabled = cachedLightning;
+    }
     const fast = this.dealingHaltLock || this.clusterLightningEnabled === true;
     if (fast) {
       if (now - this.lastDealingHaltReadAtMs < DEALING_HALT_TTL_MS) return;
@@ -7286,7 +7325,7 @@ export abstract class ServerTableEngineBase {
     try {
       const readSeq = this.beginDealingHaltRead();
       let row: Record<string, unknown> | null = null;
-      if (!this.dealingHaltEmbedUnavailable) {
+      if (!this.dealingHaltEmbedUnavailable && cachedLightning === null) {
         // One select: the two halt columns and the Cluster's Lightning switch,
         // embedded through tables.cluster_id (hinted by column, so the
         // constraint's name does not matter).
@@ -7313,10 +7352,15 @@ export abstract class ServerTableEngineBase {
           const cluster = Array.isArray(row?.cluster) ? row?.cluster[0] : row?.cluster;
           const enabled = (cluster as { lightning_enabled?: unknown } | null | undefined)
             ?.lightning_enabled;
-          this.clusterLightningEnabled = typeof enabled === 'boolean' ? enabled : null;
+          if (typeof enabled === 'boolean') {
+            this.clusterLightningEnabled = enabled;
+            setClusterLightningEnabled(clusterId, enabled, now);
+          } else {
+            this.clusterLightningEnabled = null;
+          }
         }
       }
-      if (this.dealingHaltEmbedUnavailable) {
+      if (this.dealingHaltEmbedUnavailable || cachedLightning !== null) {
         const { data, error } = await supabase
           .from('tables')
           .select('dealing_halted_at, dealing_halted_reason')
@@ -11862,6 +11906,9 @@ export abstract class ServerTableEngineBase {
         event.unlimitedActivations === true ||
         meta?.unlimitedActivations === true ||
         this.timeBankEngine.isUnlimited(this.tableId, event.playerId);
+      // The free bank for the tournament level costs the player nothing
+      // (Dan 2026-12-06), Lifetime VIP or not.
+      if (event.fromLevelBank === true) return;
       if (unlimited) {
         const secondsUsed = Math.max(0, Number(event.secondsUsed) || 0);
         if (secondsUsed > 0) this.submitTimeBankDebit(event.playerId, secondsUsed, debitId);
@@ -11882,6 +11929,22 @@ export abstract class ServerTableEngineBase {
       this.timeBankAccountingUnconfirmed = true;
       console.warn('[TimeBank] consume could not start:', (err as Error)?.message ?? err);
     }
+  }
+
+  /**
+   * ONE FREE TIME BANK PER TOURNAMENT LEVEL (Dan 2026-12-06). Called as each
+   * hand is dealt, after the dealt players' banks exist, so a player who has
+   * just sat down, been moved here or re-entered gets the level's bank too,
+   * and a level that changed since the last hand replaces an unused one. Cash
+   * tables have no level and get nothing. Every seat is treated the same,
+   * horse or human (CLAUDE.md 10.5).
+   */
+  protected applyTournamentLevelTimeBank(userIds: Iterable<string>): void {
+    const tournamentId = this.tableInfo?.tournament_id;
+    if (!tournamentId || this.tableInfo?.time_bank_enabled === false) return;
+    const level = tournamentLevelFor(tournamentId);
+    if (level === null) return;
+    this.timeBankEngine.applyLevelBank(this.tableId, tournamentId, level, userIds);
   }
 
   /** Best-effort ledger/audit write. Gameplay never waits for this call. */
@@ -13279,25 +13342,61 @@ export abstract class ServerTableEngineBase {
         union_id?: string | null;
       } | null;
       if (embeddedClub && typeof embeddedClub === 'object') {
+        const rakePercent = embeddedClub.default_rake_percent ?? null;
+        const rakeCapBB = embeddedClub.rake_cap ?? null;
+        const unionId = embeddedClub.union_id ?? null;
         this.clubRakeDefaults = {
-          rakePercent: embeddedClub.default_rake_percent ?? null,
-          rakeCapBB: embeddedClub.rake_cap ?? null,
-          unionId: embeddedClub.union_id ?? null,
+          rakePercent,
+          rakeCapBB,
+          unionId,
         };
+        const clubId = this.tableInfo?.club_id;
+        if (clubId) {
+          setClubDefaults(
+            clubId,
+            {
+              default_rake_percent: rakePercent,
+              rake_cap: rakeCapBB,
+              union_id: unionId,
+            },
+            now
+          );
+        }
       } else {
         const clubId = this.tableInfo?.club_id;
         if (clubId) {
-          const { data: clubRow } = await supabase
-            .from('clubs')
-            .select('default_rake_percent, rake_cap, union_id')
-            .eq('id', clubId)
-            .maybeSingle();
-          if (clubRow) {
+          const cachedClub = !force ? getClubDefaults(clubId, now) : null;
+          if (cachedClub) {
             this.clubRakeDefaults = {
-              rakePercent: clubRow.default_rake_percent ?? null,
-              rakeCapBB: clubRow.rake_cap ?? null,
-              unionId: clubRow.union_id,
+              rakePercent: cachedClub.default_rake_percent ?? null,
+              rakeCapBB: cachedClub.rake_cap ?? null,
+              unionId: cachedClub.union_id ?? null,
             };
+          } else {
+            const { data: clubRow } = await supabase
+              .from('clubs')
+              .select('default_rake_percent, rake_cap, union_id')
+              .eq('id', clubId)
+              .maybeSingle();
+            if (clubRow) {
+              const rakePercent = clubRow.default_rake_percent ?? null;
+              const rakeCapBB = clubRow.rake_cap ?? null;
+              const unionId = clubRow.union_id ?? null;
+              this.clubRakeDefaults = {
+                rakePercent,
+                rakeCapBB,
+                unionId: clubRow.union_id,
+              };
+              setClubDefaults(
+                clubId,
+                {
+                  default_rake_percent: rakePercent,
+                  rake_cap: rakeCapBB,
+                  union_id: unionId,
+                },
+                now
+              );
+            }
           }
         }
       }

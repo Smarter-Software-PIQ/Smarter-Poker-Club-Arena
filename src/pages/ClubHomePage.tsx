@@ -187,6 +187,7 @@ import ConfirmModal from '../components/common/ConfirmModal';
 import { retryFetch } from '../utils/retryFetch';
 import StickyLobbyFilters from '../components/lobby/StickyLobbyFilters';
 import { useNotedPlayersLobbyFilter } from '../components/lobby/useNotedPlayersLobbyFilter';
+import { useTaggedPlayersLobbyMarks } from '../components/lobby/useTaggedPlayersLobbyMarks';
 import type { NoteFilterValue } from '../hooks/useNoteFilter';
 import './ClubHomePage.css';
 import '../components/lobby/ClubLobbyCommandTop.css';
@@ -255,6 +256,7 @@ import {
 } from '../components/lobby/advancedFilterSpec';
 import { cashBoardComparator } from '../components/lobby/cashBoardOrder';
 import { cashBoardVisible, cashVariantVisible } from '../components/lobby/cashBoardVisibility';
+import { pickQuickSeatTable } from '../components/lobby/quickSeatPicker';
 import { orderForHeading } from '../components/lobby/lobbySortBridge';
 import { IconShareLink } from '../components/icons/LobbyIcons';
 import { CLUB_HOME_CACHE_PREFIX } from '../utils/clearUserCaches';
@@ -1158,6 +1160,8 @@ function ClubHomePageContent({
      not saved: it is for this visit to this club. */
   const [boardReadSeq, setBoardReadSeq] = useState(0);
   const notedFilter = useNotedPlayersLobbyFilter(boardReadSeq);
+  // Smarter HUD wave 3: a small tag mark on a cash game where a player the viewer tagged is seated.
+  const taggedSeatHere = useTaggedPlayersLobbyMarks(boardReadSeq);
   const setNotedFilterValue = notedFilter.setValue;
   useEffect(() => {
     setNotedFilterValue('all');
@@ -4368,6 +4372,13 @@ function ClubHomePageContent({
      ceiling of 42 live tables in any club, nobody is asking. */
   const [countsCapped, setCountsCapped] = useState(false);
   const [seatedTableIds, setSeatedTableIds] = useState<Set<string>>(new Set());
+  const quickSeatTarget = useMemo(
+    () =>
+      showsCash
+        ? pickQuickSeatTable(filteredTables as unknown as LobbyTableRow[], seatedTableIds)
+        : null,
+    [showsCash, filteredTables, seatedTableIds]
+  );
   const [registeredTournamentIds, setRegisteredTournamentIds] = useState<Set<string>>(new Set());
   /* FAVORITES FOLLOW THE GAME, NOT THE ROW (Dan 2026-11-05). A star is kept
      server-side against the schedule / named game (player_lobby_favorites),
@@ -5385,6 +5396,7 @@ function ClubHomePageContent({
       registeredIds: registeredTournamentIds,
       favoriteIds: favoriteGameIds,
       notedSeatColours: notedSeatColours,
+      taggedSeatHere,
       inviteCode: clubInviteCode,
       onToggleFavorite: currentUserId ? handleToggleFavorite : undefined,
       /* The card's buttons run the SAME flows the game-lobby panel
@@ -5477,6 +5489,7 @@ function ClubHomePageContent({
       registeredTournamentIds,
       favoriteGameIds,
       notedSeatColours,
+      taggedSeatHere,
       clubInviteCode,
       currentUserId,
       handleToggleFavorite,
@@ -6445,6 +6458,19 @@ function ClubHomePageContent({
                           >
                             <LobbyFilterLabel>All Games</LobbyFilterLabel>
                           </button>
+                          {!arenaSeatsClosedLabel && quickSeatTarget && (
+                            <button
+                              type="button"
+                              className="quickprefs__chip is-on"
+                              disabled={preparingCashScope === gameEntryScope}
+                              onClick={() => {
+                                haptic.selection();
+                                void handleJoinTable(quickSeatTarget.id);
+                              }}
+                            >
+                              <LobbyFilterLabel>Quick Seat</LobbyFilterLabel>
+                            </button>
+                          )}
                         </>
                       )}
                       <span className="lobby-sortline__rule" aria-hidden="true" />

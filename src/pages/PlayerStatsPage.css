@@ -3096,10 +3096,3 @@
     }
   }
 }
-
-/* What Is The Smarter HUD (2026-12-06): one chrome key under Leaks, opening the help page. */
-.arena-workspace .stats-hud-help > a {
-  display: grid;
-  place-content: center;
-  text-decoration: none;
-}

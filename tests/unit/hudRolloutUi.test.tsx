@@ -385,7 +385,8 @@ describe('What Is The Smarter HUD', () => {
   });
 
   it('is linked from Player Stats and routed in the shell', () => {
-    expect(read('src/pages/PlayerStatsPage.tsx')).toContain('<Link to="/smarter-hud">');
+    expect(read('src/components/stats/MyNotesCard.tsx')).toContain('<Link to="/smarter-hud">');
+    expect(read('src/pages/PlayerStatsPage.tsx')).toContain('<MyNotesCard');
     expect(read('src/App.tsx')).toContain('path="smarter-hud"');
   });
 });

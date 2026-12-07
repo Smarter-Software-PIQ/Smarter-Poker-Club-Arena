@@ -30,6 +30,7 @@ import { HudSampleLine, HudStatBoard } from './HudStatBoard';
 import { HudNotesTab } from './HudNotesTab';
 import { HudMyStats } from './HudMyStats';
 import { HudHandReplayLayer, HudHandsVsYou } from './HudHandsVsYou';
+import { HudPositionToday } from './HudPositionToday';
 import { HudReportProblem } from './HudReportProblem';
 import './PlayerHud.css';
 
@@ -60,6 +61,8 @@ export function HudPlayerSheet() {
   /** Hands Vs You (2026-12-05): the list in place of the numbers, and the hand being replayed. */
   const [showHands, setShowHands] = useState(false);
   const [replayHandId, setReplayHandId] = useState<string | null>(null);
+  /** Today And Position (wave 3): Today beside Lifetime and By Position, in place of the numbers. */
+  const [showMore, setShowMore] = useState(false);
   const [showReport, setShowReport] = useState(false);
   const [noteState, setNoteState] = useState<{ hasNote: boolean; dotColor: string | null }>({
     hasNote: false,
@@ -72,6 +75,7 @@ export function HudPlayerSheet() {
     setShowMine(false);
     setShowHands(false);
     setReplayHandId(null);
+    setShowMore(false);
     setShowReport(false);
   }, [targetId]);
 
@@ -224,7 +228,8 @@ export function HudPlayerSheet() {
               </div>
             </div>
           )}
-          {loaded.phase === 'ready' && (
+          {loaded.phase === 'ready' && showMore && <HudPositionToday packet={loaded.packet} />}
+          {loaded.phase === 'ready' && !showMore && (
             <HudStatBoard
               key={target.userId}
               packet={loaded.packet}
@@ -245,6 +250,14 @@ export function HudPlayerSheet() {
           <div className="hud-keys hud-sheet__more">
             <button type="button" className="hud-key-button" onClick={() => setShowHands(true)}>
               Hands Vs You
+            </button>
+            <button
+              type="button"
+              className="hud-key-button"
+              aria-pressed={showMore}
+              onClick={() => setShowMore((on) => !on)}
+            >
+              {showMore ? 'Back To Numbers' : 'Today And Position'}
             </button>
             <button type="button" className="hud-key-button" onClick={() => setShowReport(true)}>
               Report A HUD Problem
