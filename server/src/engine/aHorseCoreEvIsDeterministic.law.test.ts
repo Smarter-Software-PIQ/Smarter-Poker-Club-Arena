@@ -1050,7 +1050,9 @@ describe('LAW: horseCoreEvIsDeterministic eliminates stochastic EV mixing, hash 
     // and NASH-call behind opts.horseCoreEvIsDeterministic === true.
     const logic = readFileSync(join(__dirname, 'HorseLogic.ts'), 'utf8');
     const requiredSnippets = [
-      'opts.horseCoreEvIsDeterministic === true ? nashCall >= 0.5 : fastRandom() < nashCall',
+      'opts.horseCoreEvIsDeterministic === true || pfDet',
+      '? nashCall >= 0.5',
+      ': fastRandom() < nashCall',
       '0.5 + (detCoreEv ? 0.1 : fastRandom() * 0.2),',
       '0.4 + (detCoreEv ? 0.1 : fastRandom() * 0.2),',
       '? 0.32 + (detCoreEv ? 0.02 : fastRandom() * 0.04)',
