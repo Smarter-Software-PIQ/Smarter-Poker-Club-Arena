@@ -78,6 +78,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_commander_league_event_results_once
   ON public.commander_league_event_results (league_id, tournament_id, player_key);
 CREATE INDEX IF NOT EXISTS idx_commander_league_event_results_league
   ON public.commander_league_event_results (league_id);
+CREATE INDEX IF NOT EXISTS idx_commander_league_event_results_tournament
+  ON public.commander_league_event_results (tournament_id);
 
 COMMENT ON TABLE public.commander_league_event_results IS
   'What one finished tournament gave one player in one league. Unique per (league, tournament, player_key) so re-applying an event is a no-op; league standings are the sum of these rows.';
