@@ -52,8 +52,8 @@ BEGIN
   v_src := pg_get_functiondef('public.fn_ca_midway_weekly_catalog()'::regprocedure);
   v_base_src := replace(
     v_src,
-    'CREATE OR REPLACE FUNCTION public.fn_ca_midway_weekly_catalog()',
-    'CREATE OR REPLACE FUNCTION smarter_private.fn_ca_midway_weekly_catalog_base_20261107()'
+    'public.' || 'fn_ca_midway_weekly_catalog()',
+    'smarter_private.' || 'fn_ca_midway_weekly_catalog_base_20261107()'
   );
   IF v_base_src = v_src THEN
     RAISE EXCEPTION 'MIDWAY_CATALOG_BASE_RENAME_FAILED';
