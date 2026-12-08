@@ -5928,6 +5928,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemFlopFirstBetIsPriced: true },
     b: {},
   },
+  // 2026-12-05 lead-15 SEATJOIN (default OFF): one lifetime opponent record per player across contexts/games;
+  // a switches it on, b is today's brain.
+  ...(['plo4', 'plo5', 'nlh'] as const).map((variant) => ({
+    name: `${variant}_opponent_record_is_one_per_player`,
+    variant,
+    pairs: 6000,
+    a: { opponentRecordIsOnePerPlayer: true },
+    b: {},
+  })),
   // 2026-12-04 lead-14 AGGREAD (default OFF): the facing-wager call priced two-sided on his lifetime wager frequency;
   // a switches it on, b is today's brain. Graded by the lane's own synthetic-newcomer probes and replay.
   {

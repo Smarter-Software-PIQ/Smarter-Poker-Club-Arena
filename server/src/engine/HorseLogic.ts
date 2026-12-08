@@ -21884,7 +21884,17 @@ export class HorseLogic {
                     // HorseHoldemBetRead so packet.bet never leaks into non-one-record decisions while packet.wag
                     // remains readable for opponentWagerFrequencyPricesTheCall.
                     opts.opponentRecordIsOnePerPlayer === true && opts.mind !== false
-                      ? runCaptured()
+                      ? (() => {
+                          const decided = runCaptured();
+                          if (telemetryOn(opts) && decisionRecordIdentity() !== null) {
+                            noteDecisionRuleReceipt(
+                              'opponent_record_one_per_player_decided',
+                              null,
+                              decided
+                            );
+                          }
+                          return decided;
+                        })()
                       : omahaBetReadWithoutRecordRows(() =>
                           holdemBetReadWithoutRecordRows(runCaptured)
                         )
