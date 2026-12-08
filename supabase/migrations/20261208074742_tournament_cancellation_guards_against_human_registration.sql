@@ -50,6 +50,7 @@ BEGIN
   SELECT * INTO v_t
     FROM public.tournaments t
    WHERE t.id = p_tournament_id
+   -- @lifecycle-exclusive-lock: terminal cancellation guard serializes with registration and atomic_cancel_tournament
    FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Tournament not found' USING ERRCODE = 'P0002';
