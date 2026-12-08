@@ -146,7 +146,9 @@ BEGIN
       RETURN v_row.logins;
     END IF;
     IF v_try >= 2 THEN
-      RAISE EXCEPTION 'player_login_count_contended' USING ERRCODE = '40001';
+      -- ON CONFLICT waited for the other inserter, so its row is visible now;
+      -- reaching here twice means it rolled back twice. The trigger records it.
+      RAISE EXCEPTION 'player_login_count_contended';
     END IF;
   END LOOP;
 END
