@@ -370,6 +370,7 @@ BEGIN
     RAISE EXCEPTION 'ACCESS_RULES_ANCHOR_MISSING: fn_guard_profile_privileged_columns';
   END IF;
   EXECUTE replace(v_def, v_anchor, v_rule);
+  PERFORM public.fn_ca_declare_guard_redefinition('fn_guard_profile_privileged_columns', 'migration club_reports_leaderboards_and_vault_readers_check_the_caller');
 END
 $edit$;
 
