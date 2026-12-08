@@ -13802,6 +13802,25 @@ function LiveTablePage({
     void handleLeaveTable();
   });
 
+  // Persist preferred buy-in BB per stake and complete any pending table-to-table
+  // waitlist transfer once hero is seated on this table.
+  useMasterBusSubscription('TABLE_SEATED', (payload) => {
+    if (!tableId || payload?.tableId !== tableId) return;
+    if (payload?.userId && payload.userId !== userId) return;
+    const bb = safeBB(tableStateRef.current.blinds);
+    const amount = pendingSeatStackRef.current;
+    if (bb > 0 && amount > 0) {
+      setPreferredBuyInBb(tableStateRef.current.blinds, amount / bb);
+    }
+    const transferSource = consumeWaitlistTransferSource(tableId, tableStateRef.current.clusterId);
+    if (transferSource) {
+      masterBus.emit('WAITLIST_TRANSFER_LEAVE_TABLE', {
+        sourceTableId: transferSource,
+        destinationTableId: tableId,
+      });
+    }
+  });
+
   // Once the requested final deal is visible, wait for the hero to finish it.
   const lightningHeroInLiveHand =
     !!lightningRoom &&
@@ -35178,17 +35197,6 @@ function LiveTablePage({
             buyInCommitted = true;
             const paid = attempt.payload;
             if (seatOffer) cashSeatReceipts.record(seatOffer, 'seated');
-            const bb = safeBB(tableState.blinds);
-            if (bb > 0 && paid.p_amount > 0) {
-              setPreferredBuyInBb(tableState.blinds, paid.p_amount / bb);
-            }
-            const transferSource = consumeWaitlistTransferSource(tableId, tableState.clusterId);
-            if (transferSource) {
-              masterBus.emit('WAITLIST_TRANSFER_LEAVE_TABLE', {
-                sourceTableId: transferSource,
-                destinationTableId: tableId,
-              });
-            }
             // Every viewer's felt shows the committed chair now, not when the
             // hand in the air ends (Dan 2026-11-17, engine SeatArrivalDisplay).
             void sendSeatArrival(paid.p_table_id, 'seated');
