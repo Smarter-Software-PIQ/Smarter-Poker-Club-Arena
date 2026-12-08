@@ -21267,32 +21267,13 @@ export class HorseLogic {
       // Nested decide isolation: a nested OFF ask (e.g. a counterfactual with preflopDecisionIsDeterministic: false)
       // must never inherit the outer ON frame; a nested silent/counterfactual ask (telemetry: false inside a live
       // telemetry frame, e.g. offHudRec, lightning fold-through, or OOP 4-bet frame) keeps deterministic evaluation
-      // without mutating the outer decision's preflopDeterministicDecided counter or firing telemetry.
-      if (opts.preflopDecisionIsDeterministic !== true) {
+      // Nested HorseLogic.decide() with a distinct opts object (e.g. offHudRec, silent counterfactuals,
+      // or an inner OFF/modified-option call) must never inherit the outer frame or mutate the outer
+      // preflopDeterministicDecided counter. Isolate the inner frame unconditionally and restore in finally.
+      if (preflopDeterministicFrame !== opts) {
         const outerFrame = preflopDeterministicFrame;
         const outerDecided = preflopDeterministicDecided;
-        preflopDeterministicFrame = null;
-        preflopDeterministicDecided = 0;
-        try {
-          return HorseLogic.decide(
-            player,
-            gameState,
-            style,
-            mods,
-            opts,
-            rangeCapture,
-            planReadCapture,
-            deepDiveCapture
-          );
-        } finally {
-          preflopDeterministicFrame = outerFrame;
-          preflopDeterministicDecided = outerDecided;
-        }
-      }
-      if (!telemetryOn(opts) && telemetryOn(preflopDeterministicFrame)) {
-        const outerFrame = preflopDeterministicFrame;
-        const outerDecided = preflopDeterministicDecided;
-        preflopDeterministicFrame = opts;
+        preflopDeterministicFrame = opts.preflopDecisionIsDeterministic === true ? opts : null;
         preflopDeterministicDecided = 0;
         try {
           return HorseLogic.decide(
