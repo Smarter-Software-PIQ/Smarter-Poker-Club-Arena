@@ -2,7 +2,7 @@
 group: Process Defects Found On The Way
 options: []
 kind: process
-guards: [OpponentHudBootFamilies.test.ts]
+guards: [server/src/services/OpponentHudBootFamilies.test.ts]
 ---
 
 ### The Opponent HUD Boot Loaded Its Families One After Another (PR #12873 added NLH as a third step, unmeasured)
