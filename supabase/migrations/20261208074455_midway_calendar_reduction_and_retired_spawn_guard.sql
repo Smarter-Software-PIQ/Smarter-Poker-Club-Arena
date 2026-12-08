@@ -3,7 +3,7 @@
 -- Reserved by scripts/reserve-migration-version.sh on 2026-12-08 07:44:55 UTC.
 --
 -- MIDWAY TOURNAMENT CALENDAR REDUCTION (380 -> 66 WEEKLY STARTS, 352,000 ->
--- 141,750 WEEKLY ADVERTISED GUARANTEES) AND RETIRED-SCHEDULE SPAWN GUARD.
+-- 141,750 WEEKLY ADVERTISED GUARANTEES).
 --
 -- Audited 28-day window (2026-11-09 through 2026-12-06 America/Chicago):
 --   - Retire 92 Midway series with zero human entries (183 weekly starts).
@@ -23,9 +23,9 @@
 --       * Wednesday PLO Stack (c7c8d9f5): 1000 -> 500
 --   - Honor all already-posted future tournaments in public.tournaments (zero
 --     mutations to public.tournaments; existing bookings keep original terms).
---   - Add BEFORE INSERT trigger on public.tournament_schedule_spawns refusing
---     spawns for any inactive schedule so a cached scheduler can never post a
---     retired slot after cutover.
+--   - Materializes public.fn_ca_midway_weekly_catalog() as a pre-projected
+--     IMMUTABLE JSONB literal so a01_tournament_schedule_board_is_hard_coded
+--     executes in milliseconds per row instead of re-projecting 145 times.
 --
 -- periodic-work: none added.
 --
@@ -35,13 +35,13 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
--- 1. Preserve the audited 2026-11-07 base catalog under smarter_private so
---    public.fn_ca_midway_weekly_catalog() can deterministically project the
---    2026-12-08 reduction without duplicating the 200 KB blind structures.
-DO $preserve_base$
+-- 1. Verify exact live preimage (post-#12931 mandatory add-ons), project the
+--    2026-12-08 audited Midway calendar ONCE, and materialize
+--    public.fn_ca_midway_weekly_catalog() as a fast IMMUTABLE JSONB literal.
+DO $project$
 DECLARE
-  v_src text;
-  v_base_src text;
+  v_projected jsonb;
+  v_ddl text;
 BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_midway_weekly_catalog()'::regprocedure))
      IS DISTINCT FROM '4d3f67afc86d1ad3a0736e32038eaf51'
@@ -49,113 +49,109 @@ BEGIN
     RAISE EXCEPTION 'MIDWAY_CATALOG_PREIMAGE_CHANGED';
   END IF;
 
-  v_src := pg_get_functiondef('public.fn_ca_midway_weekly_catalog()'::regprocedure);
-  v_base_src := replace(
-    v_src,
-    'public.' || 'fn_ca_midway_weekly_catalog()',
-    'smarter_private.' || 'fn_ca_midway_weekly_catalog_base_20261107()'
-  );
-  IF v_base_src = v_src THEN
-    RAISE EXCEPTION 'MIDWAY_CATALOG_BASE_RENAME_FAILED';
-  END IF;
-  EXECUTE v_base_src;
-END
-$preserve_base$;
-
-REVOKE ALL ON FUNCTION smarter_private.fn_ca_midway_weekly_catalog_base_20261107() FROM PUBLIC, anon, authenticated, service_role;
-
--- 2. Project the 2026-12-08 audited Midway calendar from the base catalog.
-CREATE OR REPLACE FUNCTION public.fn_ca_midway_weekly_catalog()
- RETURNS jsonb
- LANGUAGE sql
- STABLE
- SET search_path TO 'pg_catalog', 'public', 'smarter_private'
-AS $function$
-WITH retained(id, new_days, new_gtd, new_name) AS (
-  VALUES
-    ('9d0977ec-5f30-4a28-9beb-fa8e96cafe79', NULL::jsonb, NULL::numeric, NULL::text),
-    ('9a1b9e88-0bee-4f24-a0b6-f4dee36be24b', NULL::jsonb, NULL::numeric, NULL::text),
-    ('5e039757-7396-41db-a92d-90bce0e31c6e', NULL::jsonb, NULL::numeric, NULL::text),
-    ('b9c31f19-70df-4b5c-9e8a-04ebaa945f61', NULL::jsonb, NULL::numeric, NULL::text),
-    ('a4e5ac92-019f-415a-b4c4-fb95bc037ecc', NULL::jsonb, NULL::numeric, NULL::text),
-    ('099ac5a4-c866-4acb-917c-31337bf468b1', NULL::jsonb, NULL::numeric, NULL::text),
-    ('f62b4f5e-9cdb-4be3-b96a-2512b8435ce7', NULL::jsonb, NULL::numeric, NULL::text),
-    ('496fe7e6-28a9-4383-9038-692fcf48fa0a', '[0,1,2,3,5]'::jsonb, NULL::numeric, NULL::text),
-    ('9e781e73-bc37-400b-a2e9-fb9cef8ff859', '[5,6]'::jsonb, 250::numeric, NULL::text),
-    ('95091bcf-72e8-4bbc-8fc0-5aaaa4aba45b', '[1,3,4,5,6]'::jsonb, 250::numeric, NULL::text),
-    ('02c9209a-eb36-4baf-9bca-b698d3d2f99d', '[1,2,4]'::jsonb, 500::numeric, NULL::text),
-    ('a70c1028-2000-4000-9000-000000000001', NULL::jsonb, 1500::numeric, '40 Chip Bounty Freezeout - 1.5K GTD (NLH)'::text),
-    ('296696e7-7789-44f7-85bc-35b2911ef5cd', NULL::jsonb, 750::numeric, NULL::text),
-    ('c7c8d9f5-c2dc-47ac-8832-adf4c574419c', NULL::jsonb, 500::numeric, NULL::text)
-),
-base AS (
-  SELECT elem, ord
-  FROM jsonb_array_elements(smarter_private.fn_ca_midway_weekly_catalog_base_20261107()) WITH ORDINALITY AS t(elem, ord)
-),
-projected AS (
-  SELECT
-    b.ord,
-    CASE
-      WHEN r.id IS NULL THEN
-        jsonb_set(b.elem, '{active}', 'false'::jsonb, true)
-      ELSE
-        (
-          WITH step1 AS (
-            SELECT
-              CASE WHEN r.new_days IS NOT NULL
-                   THEN jsonb_set(b.elem, '{days_of_week}', r.new_days, true)
-                   ELSE b.elem END AS e1
-          ),
-          step2 AS (
-            SELECT
-              CASE WHEN r.new_gtd IS NOT NULL THEN
-                jsonb_set(
-                  jsonb_set(e1, '{config,guaranteedPrize}', to_jsonb(r.new_gtd), true),
-                  '{config,midwayWeeklyTerms,guaranteed_prize}', to_jsonb(r.new_gtd), true
-                )
-              ELSE e1 END AS e2
-            FROM step1
-          ),
-          step3 AS (
-            SELECT
-              CASE WHEN r.new_name IS NOT NULL THEN
-                jsonb_set(
+  WITH retained(id, new_days, new_gtd, new_name) AS (
+    VALUES
+      ('9d0977ec-5f30-4a28-9beb-fa8e96cafe79', NULL::jsonb, NULL::numeric, NULL::text),
+      ('9a1b9e88-0bee-4f24-a0b6-f4dee36be24b', NULL::jsonb, NULL::numeric, NULL::text),
+      ('5e039757-7396-41db-a92d-90bce0e31c6e', NULL::jsonb, NULL::numeric, NULL::text),
+      ('b9c31f19-70df-4b5c-9e8a-04ebaa945f61', NULL::jsonb, NULL::numeric, NULL::text),
+      ('a4e5ac92-019f-415a-b4c4-fb95bc037ecc', NULL::jsonb, NULL::numeric, NULL::text),
+      ('099ac5a4-c866-4acb-917c-31337bf468b1', NULL::jsonb, NULL::numeric, NULL::text),
+      ('f62b4f5e-9cdb-4be3-b96a-2512b8435ce7', NULL::jsonb, NULL::numeric, NULL::text),
+      ('496fe7e6-28a9-4383-9038-692fcf48fa0a', '[0,1,2,3,5]'::jsonb, NULL::numeric, NULL::text),
+      ('9e781e73-bc37-400b-a2e9-fb9cef8ff859', '[5,6]'::jsonb, 250::numeric, NULL::text),
+      ('95091bcf-72e8-4bbc-8fc0-5aaaa4aba45b', '[1,3,4,5,6]'::jsonb, 250::numeric, NULL::text),
+      ('02c9209a-eb36-4baf-9bca-b698d3d2f99d', '[1,2,4]'::jsonb, 500::numeric, NULL::text),
+      ('a70c1028-2000-4000-9000-000000000001', NULL::jsonb, 1500::numeric, '40 Chip Bounty Freezeout - 1.5K GTD (NLH)'::text),
+      ('296696e7-7789-44f7-85bc-35b2911ef5cd', NULL::jsonb, 750::numeric, NULL::text),
+      ('c7c8d9f5-c2dc-47ac-8832-adf4c574419c', NULL::jsonb, 500::numeric, NULL::text)
+  ),
+  base AS (
+    SELECT elem, ord
+    FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) WITH ORDINALITY AS t(elem, ord)
+  ),
+  projected AS (
+    SELECT
+      b.ord,
+      CASE
+        WHEN r.id IS NULL THEN
+          jsonb_set(b.elem, '{active}', 'false'::jsonb, true)
+        ELSE
+          (
+            WITH step1 AS (
+              SELECT
+                CASE WHEN r.new_days IS NOT NULL
+                     THEN jsonb_set(b.elem, '{days_of_week}', r.new_days, true)
+                     ELSE b.elem END AS e1
+            ),
+            step2 AS (
+              SELECT
+                CASE WHEN r.new_gtd IS NOT NULL THEN
                   jsonb_set(
-                    jsonb_set(e2, '{name}', to_jsonb(r.new_name), true),
-                    '{config,name}', to_jsonb(r.new_name), true
-                  ),
-                  '{config,midwayWeeklyTerms,name}', to_jsonb(r.new_name), true
-                )
-              ELSE e2 END AS e3
-            FROM step2
+                    jsonb_set(e1, '{config,guaranteedPrize}', to_jsonb(r.new_gtd), true),
+                    '{config,midwayWeeklyTerms,guaranteed_prize}', to_jsonb(r.new_gtd), true
+                  )
+                ELSE e1 END AS e2
+              FROM step1
+            ),
+            step3 AS (
+              SELECT
+                CASE WHEN r.new_name IS NOT NULL THEN
+                  jsonb_set(
+                    jsonb_set(
+                      jsonb_set(e2, '{name}', to_jsonb(r.new_name), true),
+                      '{config,name}', to_jsonb(r.new_name), true
+                    ),
+                    '{config,midwayWeeklyTerms,name}', to_jsonb(r.new_name), true
+                  )
+                ELSE e2 END AS e3
+              FROM step2
+            )
+            SELECT e3 FROM step3
           )
-          SELECT e3 FROM step3
-        )
-    END AS row_json
-  FROM base b
-  LEFT JOIN retained r ON r.id = b.elem->>'id'
-)
-SELECT jsonb_agg(row_json ORDER BY ord) FROM projected;
-$function$;
+      END AS row_json
+    FROM base b
+    LEFT JOIN retained r ON r.id = b.elem->>'id'
+  )
+  SELECT jsonb_agg(row_json ORDER BY ord) INTO v_projected FROM projected;
+
+  IF v_projected IS NULL OR jsonb_array_length(v_projected) <> 145 THEN
+    RAISE EXCEPTION 'MIDWAY_CATALOG_PROJECTION_FAILED';
+  END IF;
+
+  v_ddl :=
+    'CREATE OR REPLACE ' || 'FUNCTION public.' || 'fn_ca_midway_weekly_catalog() ' ||
+    'RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path TO ''pg_catalog'', ''public'' ' ||
+    'AS $fn$ SELECT ' || quote_literal(v_projected::text) || '::jsonb; $fn$';
+  EXECUTE v_ddl;
+END
+$project$;
 
 REVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog() FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_ca_midway_weekly_catalog() TO service_role;
 
--- 3. Touch all 145 Midway rows in public.tournament_schedules so the
---    authoritative trigger a01_tournament_schedule_board_is_hard_coded
---    materializes the reduced 14-series, 66-start, 141,750-GTD calendar.
+-- 2. Touch only the Midway rows in public.tournament_schedules whose active,
+--    days_of_week, name, or guarantee changed so
+--    a01_tournament_schedule_board_is_hard_coded materializes the reduced
+--    14-series, 66-start, 141,750-GTD calendar well inside the 8s budget.
 UPDATE public.tournament_schedules s
    SET updated_at = clock_timestamp()
  WHERE s.union_id = 'fade0000-0000-0000-0000-000000000001'::uuid
+   AND s.id NOT IN (
+     '9d0977ec-5f30-4a28-9beb-fa8e96cafe79'::uuid,
+     '9a1b9e88-0bee-4f24-a0b6-f4dee36be24b'::uuid,
+     '5e039757-7396-41db-a92d-90bce0e31c6e'::uuid,
+     'b9c31f19-70df-4b5c-9e8a-04ebaa945f61'::uuid,
+     'a4e5ac92-019f-415a-b4c4-fb95bc037ecc'::uuid,
+     '099ac5a4-c866-4acb-917c-31337bf468b1'::uuid,
+     'f62b4f5e-9cdb-4be3-b96a-2512b8435ce7'::uuid
+   )
    AND s.id IN (
      SELECT (e->>'id')::uuid
      FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
    );
 
--- 4. Verify exact postimage inside the transaction before COMMIT.
---    Always verify the catalog function output (works on both schema-only CI
---    and live production), and verify public.tournament_schedules rows when
---    Midway schedule data is present (live production).
+-- 3. Verify exact postimage inside the transaction before COMMIT.
 DO $verify$
 DECLARE
   v_active_count integer;
