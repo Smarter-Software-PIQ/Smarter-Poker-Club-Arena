@@ -21,6 +21,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Card, SeatPlayer } from '../types.js';
 import { holdemPremiumAggression, type HorseGameStateV2 } from './HorseLogic.js';
+import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HorseMind } from './HorseMind.js';
 import { HORSE_OPTION_MODE_EVIDENCE } from './HorseOptionModeEvidence.js';
 import {
@@ -199,6 +200,29 @@ describe('LAW: holdemPremiumFourBetIsOneSize acts only inside its graded scope',
           }
     expect(nonPremium).toBeGreaterThan(0);
     expect(allIn).toBeGreaterThan(0);
+  });
+
+  it('what the jam option changes is counted under its own receipt, never under the legacy rule or the one-size option', () => {
+    enableBrainTelemetry();
+    drainFires();
+    const fires = (opts: Record<string, unknown>, hole: string, decision: HorseDecision) => {
+      const s = spot('tournament', hole, 'three_bet', [150, 150, 12]);
+      holdemPremiumAggression({ ...decision }, s.hero, s.gs, { telemetry: true, ...opts } as never);
+      return Object.fromEntries(drainFires().map((f) => [f.feature, f.fires]));
+    };
+    const JAM = { holdemJamOverThreeBetIsPricedOneSize: true };
+    const raise = { action: 'raise', amount: 45 } as HorseDecision;
+    // a non-premium re-raise over a short 3-bet with a deep opener live: flatted by the jam option only
+    const jam = fires(JAM, 'JsJh', raise);
+    expect(jam.holdem_jam_over_three_bet_priced_one_size).toBe(1);
+    expect(jam.holdem_no_four_bet_bluff).toBeUndefined();
+    expect(jam.holdem_premium_four_bet_one_size).toBeUndefined();
+    for (const other of [{}, ON]) {
+      const f = fires(other, 'JsJh', raise);
+      expect(f.holdem_jam_over_three_bet_priced_one_size).toBeUndefined();
+      expect(f.holdem_no_four_bet_bluff).toBeUndefined();
+      expect(f.holdem_premium_four_bet_one_size).toBeUndefined();
+    }
   });
 
   it("HorseLogic.decide at the real QQ complaint node: the option acts in the node's mode only when that mode is MET", () => {
