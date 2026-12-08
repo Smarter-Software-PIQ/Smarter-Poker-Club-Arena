@@ -542,7 +542,3 @@ body:has(.table-page[data-lightning-hud='true']) .toast-container {
   white-space: nowrap;
   flex-shrink: 0;
 }
-
-.toast__action:hover {
-  background: rgba(0, 212, 255, 0.28);
-}
