@@ -87,8 +87,11 @@ END $$;
 REVOKE ALL ON FUNCTION public.fn_crash_point_cents_v7(numeric,numeric,numeric,numeric) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_crash_point_cents_v7(numeric,numeric,numeric,numeric) TO service_role;
 
+-- Two-phase: added NOT VALID (no full-table lock), then validated under SHARE
+-- UPDATE EXCLUSIVE. No row is version 7 before this migration.
 ALTER TABLE public.crash_rounds ADD CONSTRAINT crash_flight_v7_terms
- CHECK (payout_version IS DISTINCT FROM 7 OR (crash_cents BETWEEN 100 AND 2000 AND cap_cents=2000));
+ CHECK (payout_version IS DISTINCT FROM 7 OR (crash_cents BETWEEN 100 AND 2000 AND cap_cents=2000)) NOT VALID;
+ALTER TABLE public.crash_rounds VALIDATE CONSTRAINT crash_flight_v7_terms;
 
 DO $crash$
 DECLARE item record; body text;
@@ -364,7 +367,8 @@ CREATE CONSTRAINT TRIGGER plinko_activation_never_overpays
  EXECUTE FUNCTION public.fn_diamond_spins_refuse_overpaying_release();
 
 ALTER TABLE public.diamond_wheel_release DROP CONSTRAINT diamond_wheel_release_contract_version_check,
- ADD CONSTRAINT diamond_wheel_release_contract_version_check CHECK (contract_version IN (4,5,6));
+ ADD CONSTRAINT diamond_wheel_release_contract_version_check CHECK (contract_version IN (4,5,6)) NOT VALID;
+ALTER TABLE public.diamond_wheel_release VALIDATE CONSTRAINT diamond_wheel_release_contract_version_check;
 UPDATE public.diamond_wheel_release SET contract_version=6 WHERE singleton;
 
 -- Execute every new and redefined body once before COMMIT; only the sentinel is swallowed.
