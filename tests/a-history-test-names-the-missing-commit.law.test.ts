@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { gitFixtureEnvironment } from './helpers/gitFixtureEnvironment';
@@ -41,7 +42,7 @@ function run(cwd: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}): str
 
 function shallowClone(name: string): string {
   const dir = join(base, name);
-  run(base, ['clone', '-q', '--depth', '1', '--branch', 'main', `file://${upstream}`, dir]);
+  run(base, ['clone', '-q', '--depth', '1', '--branch', 'main', pathToFileURL(upstream).href, dir]);
   expect(run(dir, ['rev-parse', '--is-shallow-repository'])).toBe('true');
   return dir;
 }
@@ -80,7 +81,7 @@ afterAll(() => {
 describe('a history test names the missing commit', () => {
   it('is a no-op in a full clone', () => {
     const full = join(base, 'full');
-    run(base, ['clone', '-q', `file://${upstream}`, full]);
+    run(base, ['clone', '-q', pathToFileURL(upstream).href, full]);
     expect(() =>
       requireGitHistory(full, [
         { commit: commits[0], why: 'fixture' },
