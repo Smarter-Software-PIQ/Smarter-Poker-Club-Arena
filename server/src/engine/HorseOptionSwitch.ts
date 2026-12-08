@@ -1581,7 +1581,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   plo6RiverBluffIsPricedOnPeopleFolds: [
     'PLO6',
     'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
-    'a final check becomes the best-priced bluff size: six-card exact card removal, people folds by line and size (dominated PLO6 cells read the PLO5 prior), his own river fold record',
+    'a final check becomes the best-priced bluff: six-card card removal, people folds by line and size (dominated cells read the PLO5 prior), his river fold record',
   ],
 };
 
