@@ -221,3 +221,25 @@ describe('the client reads stored hands through the aliasing view', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('the browser opens voice and club presence privately and keys presence on a random token', () => {
+  const src = (p: string) => readFileSync(resolve(process.cwd(), p), 'utf8');
+  it('the browser opens both as private channels', () => {
+    expect(src('src/services/VoiceSignalService.ts')).toMatch(
+      /channel\(VOICE_CHANNEL_PREFIX \+ this\.tableId, \{\s*config: \{[\s\S]{0,400}?private: true,/
+    );
+    expect(src('src/services/PresenceService.ts')).toContain(
+      "...(channelName.startsWith('club:') ? { private: true } : {}),"
+    );
+  });
+  it('public table channels key presence on a random token, never an account id', () => {
+    expect(src('src/services/TableWebSocket.ts')).toContain('presence: { key: this.presenceKey }');
+    expect(src('src/services/TableWebSocket.ts')).toContain("randomPresenceKey('viewer')");
+    expect(src('src/components/table/RealTimeResultPanel.tsx')).toContain(
+      "const key = randomPresenceKey('observer');"
+    );
+    expect(src('src/components/table/RealTimeResultPanel.tsx')).not.toMatch(
+      /presence: \{ key: uid \}/
+    );
+  });
+});
