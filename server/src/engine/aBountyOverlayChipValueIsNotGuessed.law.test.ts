@@ -4,8 +4,9 @@
  * #12873 (276ce82972c5, live 2026-12-07 22:05 UTC) changed IcmModel.bountyChipEquivalence with no option: for a
  * PKO event it priced a chip on the prize pool plus a bounty pool, and because the one live caller
  * (HorseLogic, the V86 preflop overlay `bountyOverlayBB`) passed no bounty pool it GUESSED that the bounty pool
- * equals the prize pool. Every PKO overlay was halved. The flag-off check reported 0 differences because its
- * state set held no bounty event. Root cause: docs/horse-root-causes.d/
+ * equals the prize pool. Every PKO overlay was halved. The flag-off check reported 0 differences: its state set
+ * held no bounty event, and the halved overlay flipped no decision on 98,082 real ones either, so only a test of
+ * the value itself can hold it. Root cause: docs/horse-root-causes.d/
  * an-ungated-pko-bounty-change-passed-the-flag-off-check.md
  *
  *   1. With no `allRemainingEquity` the function is the pre-#12873 arithmetic, bit for bit (reference copy below,
