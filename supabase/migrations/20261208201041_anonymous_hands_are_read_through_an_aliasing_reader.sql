@@ -472,6 +472,30 @@ $post$;
 
 -- 8. Each replaced reader runs once before COMMIT, as the server job this
 --    transaction is, for a table and a club that do not exist.
+-- @probe-for: public.fn_ca_hand_json_for_viewer
+DO $probe$
+DECLARE
+  v_players jsonb := '[{"userId":"11111111-1111-1111-1111-111111111111","seat":1,"name":"Someone","anonymous":true}]'::jsonb;
+BEGIN
+  -- An engine-stamped anonymous hand with no caller reaches the aliasing path.
+  PERFORM public.fn_ca_hand_json_for_viewer(gen_random_uuid(), v_players, NULL, v_players);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_hand_for_viewer
+DO $probe$
+DECLARE
+  v_players jsonb := '[{"userId":"11111111-1111-1111-1111-111111111111","seat":1,"name":"Someone","anonymous":true}]'::jsonb;
+BEGIN
+  PERFORM public.fn_ca_hand_for_viewer(jsonb_populate_record(NULL::public.hand_history,
+    jsonb_build_object('id', gen_random_uuid(), 'players', v_players, 'actions', '[]'::jsonb)));
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- @probe-for: public.ca_table_review_hands
 DO $probe$
 BEGIN

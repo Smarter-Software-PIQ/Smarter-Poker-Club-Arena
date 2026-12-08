@@ -106,6 +106,19 @@ COMMENT ON FUNCTION public.fn_ca_realtime_club_member(text) IS
 REVOKE ALL ON FUNCTION public.fn_ca_realtime_club_member(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_realtime_club_member(text) TO authenticated, service_role;
 
+-- @probe-for: public.fn_ca_realtime_voice_member
+DO $probe$
+BEGIN
+  -- A signed-in caller with no seat at a table that does not exist reaches the seat query.
+  PERFORM set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
+  IF public.fn_ca_realtime_voice_member('table-voice:00000000-0000-0000-0000-000000000000') THEN
+    RAISE EXCEPTION 'VOICE_POSTCONDITION: a caller with no seat was admitted to table voice';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 DROP POLICY IF EXISTS "seated players use table voice" ON realtime.messages;
 CREATE POLICY "seated players use table voice" ON realtime.messages
   FOR SELECT TO authenticated
