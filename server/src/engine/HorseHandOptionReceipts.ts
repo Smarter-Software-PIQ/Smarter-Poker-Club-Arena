@@ -116,6 +116,11 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
   horse_estimates_seeded_decided: 'horseEstimatesAreSeededPerNode',
+  // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price (call -> fold and fold -> call)
+  owf_omaha_call: 'opponentWagerFrequencyPricesTheCall',
+  owf_omaha_fold: 'opponentWagerFrequencyPricesTheCall',
+  owf_holdem_call: 'opponentWagerFrequencyPricesTheCall',
+  owf_holdem_fold: 'opponentWagerFrequencyPricesTheCall',
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -174,6 +179,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
+  // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price
+  'opponentWagerFrequencyPricesTheCall',
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
 
