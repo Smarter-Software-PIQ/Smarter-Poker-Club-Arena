@@ -201,7 +201,10 @@ import {
 import { riverNutsRaise, fullPotNearPotWager, hasRiverNuts } from './HorseRiverNuts.js';
 import { hiLoCappedRiverShare, hiLoRiverLowHalfFloor } from './HorseHiLoLowHalf.js';
 import { omahaCurrentNutsRaise } from './HorseOmahaCurrentNuts.js';
-import { omahaRiverCurrentNutsCallFloorRule, omahaRiverCurrentNutsCallSpot } from './HorseOmahaRiverCurrentNutsCallFloor.js';
+import {
+  omahaRiverCurrentNutsCallFloorRule,
+  omahaRiverCurrentNutsCallSpot,
+} from './HorseOmahaRiverCurrentNutsCallFloor.js';
 import {
   omahaFourBetFoldPricedCallRule,
   registerFourBetFoldPricing,
@@ -1481,10 +1484,7 @@ import {
   withOmahaStrategyGameScope,
 } from './HorseOmahaStrategyGame.js';
 import { omahaBigDrawBetOnHisResponseRule } from './HorseOmahaBigDrawBetPriced.js';
-import {
-  omahaOwnRecordBand,
-  omahaOwnRecordBothWaysAnswer,
-} from './HorseOmahaOwnRecordBothWays.js';
+import { omahaOwnRecordBand, omahaOwnRecordBothWaysAnswer } from './HorseOmahaOwnRecordBothWays.js';
 
 /** Omaha flush blockers use two hole cards, including on four-suited boards.
  * A high-only blocker cannot establish scoop pressure when a low can qualify.
@@ -16713,7 +16713,9 @@ function omahaFacingBetEvRule(
       if (ev.recencyOwnRecord?.changed && evCall !== ev.recencyOwnRecord.offCall)
         noteFire('omaha_own_record_recency_changed');
       if (ev.ownRecordBothWays && evCall !== ev.ownRecordBothWays.offCall)
-        noteFire(evCall ? 'omaha_own_record_both_ways_called' : 'omaha_own_record_both_ways_folded');
+        noteFire(
+          evCall ? 'omaha_own_record_both_ways_called' : 'omaha_own_record_both_ways_folded'
+        );
       if (ev.riverFreqRecency?.changed && evCall !== ev.riverFreqRecency.offCall)
         noteFire('omaha_river_freq_recency_changed');
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)

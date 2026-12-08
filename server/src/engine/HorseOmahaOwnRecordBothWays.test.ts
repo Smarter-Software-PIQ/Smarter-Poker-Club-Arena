@@ -107,8 +107,7 @@ describe('LAW: omahaFacingBetOwnRecordPricesBothWays acts both ways on real stat
     const cells = recordCells(200, 0.62, 40, 0.62);
     const off = run(false, cells);
     const on = run(true, cells);
-    for (let i = 0; i < states.length; i++)
-      expect(on[i]!.value.action).toBe(off[i]!.value.action);
+    for (let i = 0; i < states.length; i++) expect(on[i]!.value.action).toBe(off[i]!.value.action);
   }, 600_000);
   it('option off: never read', () => {
     for (const r of run(false, TURNED_VALUE)) expect(r.fired.has(OWN_BOTH_READ)).toBe(false);

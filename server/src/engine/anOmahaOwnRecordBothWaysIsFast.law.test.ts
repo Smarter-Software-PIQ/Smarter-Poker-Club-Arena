@@ -58,7 +58,9 @@ describe('LAW: the recent own record both ways is cheap where it applies', () =>
 
   it('WORST CASE (source): the option re-runs the served price at most once per decision', () => {
     const src = readFileSync(new URL('./HorseLogic.ts', import.meta.url), 'utf8');
-    const a = src.indexOf('// omahaFacingBetOwnRecordPricesBothWays (default off; HorseOmahaOwnRecordBothWays)');
+    const a = src.indexOf(
+      '// omahaFacingBetOwnRecordPricesBothWays (default off; HorseOmahaOwnRecordBothWays)'
+    );
     const b = src.indexOf('omahaFacingBetEvCountMemo = {', a);
     expect(a).toBeGreaterThan(0);
     expect(b).toBeGreaterThan(a);
