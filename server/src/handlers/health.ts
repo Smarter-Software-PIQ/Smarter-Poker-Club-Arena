@@ -185,7 +185,7 @@ export function handleHealth(
   const horseDiamondSpins = (deps.horseDiamondSpins ?? horseDiamondSpinsStatus)();
   const horseDecisionLatency = (deps.horseDecisionLatency ?? horseDecisionLatencyHealth)();
   const longUptimeMemory = (deps.longUptimeMemory ?? longUptimeMemoryHealth)();
-  const status = {
+  const fullStatus = {
     ...snapshot,
     ...(horseJournal ? { horseJournal } : {}),
     ...(horseDiamondSpins ? { horseDiamondSpins } : {}),
@@ -203,11 +203,10 @@ export function handleHealth(
     // Read-only diagnostic; never moves dealer routing readiness.
     ...(longUptimeMemory ? { longUptimeMemory } : {}),
   };
-  sendJSON(
-    res,
-    dealerReady ? 200 : 503,
-    opts.withoutSeatMix ? healthWithoutSeatMix(status) : status
-  );
+  // One body for 200 and 503 (tests/a-degraded-engine-can-still-be-replaced):
+  // the reduction depends only on who asked, never on the routing verdict.
+  const status = opts.withoutSeatMix ? healthWithoutSeatMix(fullStatus) : fullStatus;
+  sendJSON(res, dealerReady ? 200 : 503, status);
 }
 
 /**
