@@ -100,7 +100,9 @@ $function$;
 COMMENT ON FUNCTION public.fn_ca_can_read_tournament_roster(uuid) IS
   'True when the CALLER may read this tournament under the rules public.tournaments states: no club and no union is public; otherwise a signed-in account fn_poker_can_read_games admits, and for a private tournament an active member or the owner of its club. Asked by the tournament_players and tournament_registrations read policies and by tournament_players_public.';
 
-REVOKE ALL ON FUNCTION public.fn_ca_can_read_tournament_roster(uuid) FROM PUBLIC;
+-- anon is revoked and granted back on purpose: public tournament rosters
+-- are read by signed-out visitors through policies that call this helper.
+REVOKE ALL ON FUNCTION public.fn_ca_can_read_tournament_roster(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_can_read_tournament_roster(uuid) TO anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_can_read_table_chat(p_table_id uuid)

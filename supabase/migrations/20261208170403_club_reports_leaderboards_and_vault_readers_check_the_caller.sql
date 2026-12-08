@@ -330,6 +330,10 @@ GRANT EXECUTE ON FUNCTION public.fn_club_leaderboard_period_v2(uuid,text,text,in
 -- The Promo Vault readers are read by signed-in club pages only
 -- (src/pages/PromoVaultPage.tsx). A visitor with no account has no club to
 -- read, so the two readers are not executable without one.
+REVOKE ALL ON FUNCTION public.fn_club_member_daily_profit_exact(uuid, date) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_club_tournament_leaderboard_folded(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_club_member_daily_profit_exact(uuid, date) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_club_tournament_leaderboard_folded(uuid) TO authenticated, service_role;
 REVOKE ALL ON FUNCTION public.ca_promo_vault_records(uuid, integer) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.ca_promo_vault_catalog(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.ca_promo_vault_records(uuid, integer) TO authenticated, service_role;
