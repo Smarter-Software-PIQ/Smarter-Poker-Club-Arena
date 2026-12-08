@@ -7,7 +7,7 @@
 vi.mock('../services/PlayerSessionAccess.js', () => ({
   playerSessionVerdict: vi.fn(async () => 'alive'),
 }));
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/supabase.js', () => ({
   supabase: {
     rpc: vi.fn(),
@@ -18,6 +18,15 @@ vi.mock('../services/supabase.js', () => ({
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
 
 import { EngineWebSocketServer, REAUTH_INTERVAL_MS } from './EngineWebSocketServer.js';
+
+// The clock is pinned: this file reads no wall time (server test determinism law).
+const NOW = Date.UTC(2026, 11, 8, 18, 0, 0);
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 type Handler = (...args: unknown[]) => void;
 const T1 = '11111111-1111-4111-8111-111111111111';
@@ -73,7 +82,7 @@ const flush = async () => {
 };
 /** Run the sweep one whole period from now, when every socket is due. */
 async function sweep() {
-  internals().reauthSweep(Date.now() + REAUTH_INTERVAL_MS + 1);
+  internals().reauthSweep(NOW + REAUTH_INTERVAL_MS + 1);
   await flush();
 }
 
@@ -166,7 +175,7 @@ describe('an open table subscription is re-checked when access is withdrawn (rev
     await sweep();
     expect(ws.close).not.toHaveBeenCalled();
     access[T1] = refused('membership_required');
-    internals().reauthSweep(Date.now() + 3 * REAUTH_INTERVAL_MS);
+    internals().reauthSweep(NOW + 3 * REAUTH_INTERVAL_MS);
     await flush();
     expect(ws.close).toHaveBeenCalledWith(1008, 'access:membership_required');
     expect(hub.unsubscribe).toHaveBeenCalled();

@@ -8,7 +8,7 @@
  * what a socket is handed. The roster holds a person and a horse; the engine's
  * projection carries no field that tells them apart and neither may the wire.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/handFacts.js', () => ({
   captureAllInEquity: vi.fn(),
@@ -22,6 +22,15 @@ import {
 } from '../engine/presentation/projectHandState.js';
 import { anonymousSeatName } from '../engine/presentation/anonymousSeat.js';
 import type { GameState, SeatPlayer } from '../types.js';
+
+// The clock is pinned: this file reads no wall time (server test determinism law).
+const NOW = Date.UTC(2026, 11, 8, 18, 0, 0);
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const TABLE = '11111111-1111-4111-8111-111111111111';
 const HERO = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'; // a person
@@ -144,7 +153,7 @@ function playTable() {
   hub.emitEvent(TABLE, {
     type: 'pot_awarded',
     winners: [{ userId: THIRD, amount: 30 }],
-    replay_until: Date.now() + 5_000,
+    replay_until: NOW + 5_000,
   });
   hub.sendToUser(TABLE, HERO, { type: 'insurance_offer', opponent_user_ids: [HORSE, THIRD] });
   for (const s of [hero, horseSeat, railbird, stranger]) hub.resync(TABLE, s);
@@ -233,7 +242,7 @@ describe('an anonymous seat is not named on the wire (review F4.3)', () => {
     hub.publish(TABLE, liveState());
     const equity = {
       type: 'all_in_equity',
-      replay_until: Date.now() + 5_000,
+      replay_until: NOW + 5_000,
       equities: [
         { userId: HERO, username: 'DanTheMan', seat: 1, equity: 60 },
         { userId: HORSE, username: 'LuckyHorse', seat: 2, equity: 40 },
