@@ -265,8 +265,11 @@ export function TournamentRankingHost() {
    * prize. Driven by the tournament's own committed events
    * (subscribeTournamentStandings), never a timer.
    */
+  const reportIsSatellite = payload?.tournament?.isSatellite === true;
   useEffect(() => {
-    if (!tournamentId || satelliteQualification) return;
+    // Only a satellite settles after its busts; every other card is already
+    // its recorded result and costs no read here.
+    if (!tournamentId || !reportIsSatellite || satelliteQualification) return;
     if (!reportUserId || reportUserId !== readLocalSession()?.userId) return;
     let cancelled = false;
     let inFlight = false;
@@ -362,7 +365,7 @@ export function TournamentRankingHost() {
       controller.abort();
       unsubscribe();
     };
-  }, [tournamentId, reportUserId, satelliteQualification]);
+  }, [tournamentId, reportIsSatellite, reportUserId, satelliteQualification]);
 
   /* ═══════════════════════════════════════════════════════════════════════
      HEADS UP REMATCH (Dan 2026-11-08). See src/services/headsUpRematch.ts.
