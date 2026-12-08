@@ -74,6 +74,12 @@ const calledNameStep = {
   'working-directory': '.',
   run: 'python3 -B scripts/ci/test-a-called-name-keeps-its-place-postgres.py',
 };
+const demandHoldStep = {
+  name: 'A held guaranteed MTT is not a late start and a stuck one still pages',
+  if: 'matrix.shard == 2',
+  'working-directory': '.',
+  run: 'python3 -B scripts/ci/test-demand-hold-launch-health-postgres.py',
+};
 const owedMainStep = {
   name: 'An owed Main starts before an extra table',
   if: 'matrix.shard == 2',
@@ -127,18 +133,22 @@ const normalizeHourlyCashAddition = (job: { steps: Array<Record<string, unknown>
   // exactly, then removed with it so every original field stays fingerprinted.
   expect(job.steps[index + 1]).toStrictEqual(calledNameStep);
   expect(job.steps.filter((step) => step.name === calledNameStep.name)).toHaveLength(1);
-  // The owed-Main proof rides directly behind the seat-call proof (20261124072701): pinned
-  // exactly, then removed with the other two so every original field stays fingerprinted.
-  expect(job.steps[index + 2]).toStrictEqual(owedMainStep);
+  // The demand-hold launch-health proof rides directly behind the seat-call proof
+  // (20261207163937): pinned exactly, then removed with the others.
+  expect(job.steps[index + 2]).toStrictEqual(demandHoldStep);
+  expect(job.steps.filter((step) => step.name === demandHoldStep.name)).toHaveLength(1);
+  // The owed-Main proof rides directly behind the demand-hold proof (20261124072701): pinned
+  // exactly, then removed with the others so every original field stays fingerprinted.
+  expect(job.steps[index + 3]).toStrictEqual(owedMainStep);
   expect(job.steps.filter((step) => step.name === owedMainStep.name)).toHaveLength(1);
   // The promo Lightning settlement proof rides directly behind the owed-Main proof
-  // (20261124162105): pinned exactly, then removed with the other three.
-  expect(job.steps[index + 3]).toStrictEqual(promoLightningStep);
+  // (20261124162105): pinned exactly, then removed with the other four.
+  expect(job.steps[index + 4]).toStrictEqual(promoLightningStep);
   expect(job.steps.filter((step) => step.name === promoLightningStep.name)).toHaveLength(1);
-  expect(job.steps[index + 4]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
-  // Pin these exact added proofs; remove hourly/called/owed/promo and exactServerBuildStep while
-  // preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
-  job.steps.splice(index, 4);
+  expect(job.steps[index + 5]?.name).toBe('Freeze + watchdog + restart-gate regression suite');
+  // Pin these exact added proofs; remove hourly/called/demand-hold/owed/promo and exactServerBuildStep
+  // while preserving TypeScript Check (server scripts) for normalizeShard2Rebalance.
+  job.steps.splice(index, 5);
   job.steps.splice(index - 2, 1);
 };
 
@@ -1600,7 +1610,9 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       // 2026-11-28: the invariant guards add scripts/ci/check-table-skin-ink.mjs.
       // 2026-12-02 (Wave G + Wave H): split Chip journal and Fleet throughput into parallel
       // typecheck_chip_journal and typecheck_fleet_throughput jobs.
-      typecheck_compile: 'a34cc8e06e0bc7d4ccbe3a2bdd5ed3953cbe487da68386b6356e474bd07c3f35',
+      // 2026-12-07: the invariant guards add scripts/ci/server-tests-client-inputs.mjs (the list of
+      // client files the server suite reads has no stale line).
+      typecheck_compile: '0116f06b29219ee7d168f4b48f070301edd087a143196e650cec98477976adba',
       typecheck_chip_journal: '5c9c2346d18ddf51759353b6149ebc06f832af1345387f6aff61732583516533',
       typecheck_fleet_throughput:
         '04c5e104cab2b745bef8fc970cf2cfc1df9fd9cea20feb2443b85b1907c4b405',

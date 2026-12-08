@@ -49,6 +49,7 @@ const all = {
   mttNoHumanFieldFraction: 0.5,
   guaranteedMttWaitsForHuman: false,
   spinWaitsForHuman: false,
+  guaranteedMttHoldsThroughLateRegistration: false,
 };
 const satellite = {
   format_contract: 'mtt-v2',
@@ -85,6 +86,7 @@ describe('horse supply follows human demand in tournaments', () => {
       guaranteedMttWaitsForHuman: false,
       // rule D (2026-12-07) is built and compiled OFF; aSpinNobodySatAtWaitsForAPerson.law.test.ts pins it
       spinWaitsForHuman: false,
+      guaranteedMttHoldsThroughLateRegistration: false,
     });
   });
 
