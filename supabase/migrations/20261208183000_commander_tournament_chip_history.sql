@@ -28,7 +28,9 @@ CREATE INDEX IF NOT EXISTS commander_tournament_chip_history_event_time
 -- Read only through the service-role API, which applies the same public
 -- aliasing as the entries list.
 ALTER TABLE public.commander_tournament_chip_history ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.commander_tournament_chip_history FROM anon, authenticated;
+REVOKE ALL ON public.commander_tournament_chip_history FROM PUBLIC, anon, authenticated, service_role;
+-- The API reads; only the SECURITY DEFINER trigger below writes.
+GRANT SELECT ON public.commander_tournament_chip_history TO service_role;
 
 CREATE OR REPLACE FUNCTION public.commander_tournament_entries_record_chips()
  RETURNS trigger
