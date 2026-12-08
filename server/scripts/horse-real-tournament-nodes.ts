@@ -92,6 +92,13 @@ interface TournamentRecord {
   }>;
   kos: Array<{ at: string; victim: string; collector: string; head: number; added: number }>;
   players: Array<{ user: string; registered_at: string | null; eliminated_at: string | null }>;
+  /** Mystery bounty chests: a chest is in the box from its creation until it is reserved for a knockout. */
+  chests?: Array<{
+    amount_cents: number;
+    void: boolean;
+    created_at: string | null;
+    reserved_at: string | null;
+  }>;
 }
 
 /** The money and the field of one tournament, advanced in time order. */
@@ -108,8 +115,19 @@ class TournamentTimeline {
   readonly eliminatedAt = new Map<string, number>();
   headMismatch = 0;
   knockouts = 0;
+  private readonly chestRows: NonNullable<TournamentRecord['chests']>;
+  /** The chest inventory as the context read it at `at` (TournamentBrainContext.deriveBountyLandscape). */
+  chestsAt(at: number) {
+    return this.chestRows
+      .filter((c) => !(ms(c.created_at) > at))
+      .map((c) => ({
+        amount_cents: num(c.amount_cents),
+        status: c.void ? 'void' : c.reserved_at && ms(c.reserved_at) <= at ? 'paid' : 'available',
+      }));
+  }
   constructor(rec: TournamentRecord) {
     this.t = rec.t;
+    this.chestRows = rec.chests ?? [];
     const base = num(rec.t.bounty_amount);
     const startChips = num(rec.t.starting_chips);
     const rebuyChips = num(rec.t.rebuy_chips) || startChips;
@@ -180,6 +198,9 @@ function syntheticCards(key: string, count: number): Card[] {
   }
   return deck.slice(0, count);
 }
+
+/** Hole cards per variant, for the seeded hand a committed fixture deals the hero. */
+const HOLE_COUNT: Record<string, number> = { nlh: 2, plo4: 4, plo5: 5, plo6: 6 };
 
 const PER_USER_KEYS = [
   'reloadsByUser',
@@ -263,7 +284,12 @@ async function main() {
       const at = num((node as any).timestamp);
       tl.advance(at);
       const realCards = hand.horseHoleCards[(node as any).userId];
-      if (!realCards || !pn.tournamentStage || pn.tournamentStage.status !== 'captured') {
+      const holeCount = HOLE_COUNT[String(pn.variant ?? raw.variant)] ?? realCards?.length ?? 0;
+      if (
+        (args.cards === 'real' ? !realCards : holeCount === 0) ||
+        !pn.tournamentStage ||
+        pn.tournamentStage.status !== 'captured'
+      ) {
         unbuildable++;
         continue;
       }
@@ -271,7 +297,7 @@ async function main() {
         .update(`${raw.handId}:${node.ord}`)
         .digest('hex')
         .slice(0, 16);
-      const hole = args.cards === 'real' ? realCards : syntheticCards(key, realCards.length);
+      const hole = args.cards === 'real' ? realCards : syntheticCards(key, holeCount);
       let st: ReturnType<typeof stateAt>;
       try {
         st = stateAt({ ...hand, horseHoleCards: { [(node as any).userId]: hole } }, node);
@@ -316,6 +342,7 @@ async function main() {
         bounty_pool: tl.bountyPool,
         prize_pool_finalized: tl.t.prize_pool_finalized === true && at >= tl.lastPurchaseAt,
         current_level: ts.currentLevel,
+        mystery_bounty_stage: ts.mysteryBountyStage,
         level_started_at: null,
         on_break: ts.onBreak === true,
       };
@@ -325,7 +352,7 @@ async function main() {
         ts.entrants,
         liveStacks.reduce((x, y) => x + y, 0),
         liveStacks,
-        [],
+        tl.chestsAt(at),
         liveHeads,
         0,
         {},
