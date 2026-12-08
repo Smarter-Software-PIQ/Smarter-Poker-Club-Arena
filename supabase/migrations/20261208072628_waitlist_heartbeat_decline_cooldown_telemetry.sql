@@ -18,8 +18,7 @@
 --        release active notified/waiting holds for auth.uid() on p_table_id
 --        (table_waitlist + matching cash_game_waitlist), record stage =
 --        'declined' in smarter_private.cash_seat_receipts, and immediately
---        promote waiter #2 via fn_offer_open_seat(p_table_id) (and
---        fn_auto_promote_waitlist(uuid) if present).
+--        promote waiter #2 via fn_offer_open_seat(p_table_id).
 --   3. Auto-cancel other waitlists on seat-in ("First Seat Wins"):
 --      - Add cash_game_waitlist.keep_other_waitlists (NOT NULL DEFAULT false).
 --      - Extend fn_seat_insert_cancel_waitlist() so when a human sits at a
@@ -74,7 +73,10 @@ ALTER TABLE smarter_private.cash_seat_receipts
       'offer_ended'::text,
       'ended'::text
     ])
-  );
+  ) NOT VALID;
+
+ALTER TABLE smarter_private.cash_seat_receipts
+  VALIDATE CONSTRAINT cash_seat_receipts_stage_check;
 
 ALTER TABLE smarter_private.cash_seat_receipts
   DROP CONSTRAINT IF EXISTS cash_seat_receipts_reason_check;
@@ -95,7 +97,10 @@ ALTER TABLE smarter_private.cash_seat_receipts
       'table_closed'::text,
       'other'::text
     ])
-  );
+  ) NOT VALID;
+
+ALTER TABLE smarter_private.cash_seat_receipts
+  VALIDATE CONSTRAINT cash_seat_receipts_reason_check;
 
 ALTER TABLE smarter_private.cash_seat_receipts
   DROP CONSTRAINT IF EXISTS cash_seat_receipts_check;
@@ -104,7 +109,10 @@ ALTER TABLE smarter_private.cash_seat_receipts
   ADD CONSTRAINT cash_seat_receipts_check CHECK (
     ((stage = ANY (ARRAY['offer_ended'::text, 'ended'::text])) = (reason IS NOT NULL))
     OR (stage = ANY (ARRAY['buy_in_refused'::text, 'declined'::text, 'insufficient_chips'::text]))
-  );
+  ) NOT VALID;
+
+ALTER TABLE smarter_private.cash_seat_receipts
+  VALIDATE CONSTRAINT cash_seat_receipts_check;
 
 -- ---------------------------------------------------------------------------
 -- 1a. public.fn_cash_waitlist_heartbeat()
@@ -235,14 +243,6 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     v_promoted := jsonb_build_object('ok', false, 'reason', 'promote_error');
   END;
-
-  IF to_regprocedure('public.fn_auto_promote_waitlist(uuid)') IS NOT NULL THEN
-    BEGIN
-      EXECUTE 'SELECT public.fn_auto_promote_waitlist($1)' USING p_table_id;
-    EXCEPTION WHEN OTHERS THEN
-      NULL;
-    END;
-  END IF;
 
   RETURN jsonb_build_object(
     'ok', true,

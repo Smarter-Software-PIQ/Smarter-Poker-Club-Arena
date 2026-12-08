@@ -58,7 +58,7 @@ describe('cash game waitlist lifecycle hardening (2026-12-08)', () => {
     expect(MIG).toContain("SET status = 'cancelled'");
     expect(MIG).toContain("'declined', v_reason, 'client'");
     expect(MIG).toContain('public.fn_offer_open_seat(p_table_id)');
-    expect(MIG).toContain("to_regprocedure('public.fn_auto_promote_waitlist(uuid)')");
+    expect(MIG).not.toContain('fn_auto_promote_waitlist');
   });
 
   it('3. implements First Seat Wins in fn_seat_insert_cancel_waitlist with keep_other_waitlists opt-out', () => {
@@ -87,6 +87,8 @@ describe('cash game waitlist lifecycle hardening (2026-12-08)', () => {
     }
     expect(MIG).toContain('DROP CONSTRAINT IF EXISTS cash_seat_receipts_stage_check');
     expect(MIG).toContain('ADD CONSTRAINT cash_seat_receipts_stage_check CHECK');
+    expect(MIG).toContain(') NOT VALID;');
+    expect(MIG).toContain('VALIDATE CONSTRAINT cash_seat_receipts_stage_check;');
     expect(MIG).toContain(
       "pg_get_functiondef('public.fn_cash_seat_receipt(uuid,timestamptz,text,text)'::regprocedure)"
     );
