@@ -97,4 +97,21 @@ COMMENT ON FUNCTION public.fn_ca_satellite_award_plan(uuid) IS
 REVOKE ALL ON FUNCTION public.fn_ca_satellite_award_plan(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_ca_satellite_award_plan(uuid) TO anon, authenticated, service_role;
 
+-- Runs the new body once over an unknown event (the visibility refusal) and,
+-- when one exists, over a frozen plan (the plan read), then always unwinds.
+-- @probe-for: public.fn_ca_satellite_award_plan
+DO $probe$
+DECLARE
+  v_id uuid;
+BEGIN
+  PERFORM public.fn_ca_satellite_award_plan(gen_random_uuid());
+  SELECT e.tournament_id INTO v_id FROM public.tournament_satellite_entitlements e LIMIT 1;
+  IF v_id IS NOT NULL THEN
+    PERFORM public.fn_ca_satellite_award_plan(v_id);
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
