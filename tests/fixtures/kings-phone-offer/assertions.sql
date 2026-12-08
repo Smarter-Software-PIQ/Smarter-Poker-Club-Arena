@@ -116,7 +116,7 @@ BEGIN
       ('00000000-0000-4000-8000-000000000002', 'skipped', 'phone_already_verified'),
       ('00000000-0000-4000-8000-000000000003', 'skipped', 'not_a_kings_member'),
       ('00000000-0000-4000-8000-000000000004', 'skipped', 'not_eligible_for_signup_chips'),
-      ('00000000-0000-4000-8000-000000000005', 'skipped', 'not_eligible_for_signup_chips'),
+      ('00000000-0000-4000-8000-000000000005', 'sent', NULL),
       ('00000000-0000-4000-8000-000000000025', 'sent', NULL),
       ('00000000-0000-4000-8000-000000000006', 'skipped', 'bonus_already_received'),
       ('00000000-0000-4000-8000-000000000007', 'skipped', 'existing_player'),
@@ -189,8 +189,8 @@ BEGIN
     RAISE EXCEPTION 'a send fault blocked the sign-in';
   END IF;
 
-  IF (SELECT count(*) FROM public.push_outbox) <> 5 OR (SELECT count(*) FROM public.social_messages) <> 7 THEN
-    RAISE EXCEPTION 'expected 5 offers in total, got % pushes and % messages',
+  IF (SELECT count(*) FROM public.push_outbox) <> 6 OR (SELECT count(*) FROM public.social_messages) <> 8 THEN
+    RAISE EXCEPTION 'expected 6 offers in total, got % pushes and % messages',
       (SELECT count(*) FROM public.push_outbox), (SELECT count(*) FROM public.social_messages) - 2;
   END IF;
 END $second$;
@@ -214,7 +214,7 @@ BEGIN
        WHERE user_id = '00000000-0000-4000-8000-000000000016') IS DISTINCT FROM 'sent' THEN
     RAISE EXCEPTION 'an older account was not offered on its own second login';
   END IF;
-  IF (SELECT count(*) FROM public.push_outbox) <> 6 OR (SELECT count(*) FROM public.social_messages) <> 8
+  IF (SELECT count(*) FROM public.push_outbox) <> 7 OR (SELECT count(*) FROM public.social_messages) <> 9
      OR (SELECT count(*) FROM public.push_outbox GROUP BY recipient_user_id ORDER BY 1 DESC LIMIT 1) <> 1 THEN
     RAISE EXCEPTION 'a later login sent the offer again';
   END IF;

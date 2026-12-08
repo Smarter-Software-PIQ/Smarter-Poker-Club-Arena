@@ -26,8 +26,8 @@
 --   * an active, non-owner Kings Club member, a real person (not a Horse,
 --     not anonymous) whose phone is not verified;
 --   * the signup bonus not already awarded, and the same signup-bonus rules
---     fn_ca_signup_bonus applies (open signup window, or a KingFish referral
---     with a verified email; no denied review; no older account on the same
+--     fn_ca_signup_bonus applies (open signup window, or a KingFish referral;
+--     the phone earns it, the email is not a condition; no denied review; no older account on the same
 --     device unless the owner approved; no chip dumping);
 --   * the welcome package not already paid (src/lib/welcomePackage.js in
 --     World Hub: born before the Mint register, or a signup:/seed: register
@@ -179,7 +179,7 @@ SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public'
 AS $fn$
 DECLARE
-  -- The same constants as public.fn_ca_signup_bonus (2026-12-06), pinned to
+  -- The same constants as public.fn_ca_signup_bonus (2026-12-08), pinned to
   -- it by tests/kings-club-phone-offer-on-the-second-login.law.test.ts.
   v_kings     constant uuid := 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4';
   v_kf_from   constant timestamptz := '2026-12-03 00:55:00+00';
@@ -206,15 +206,14 @@ BEGIN
     RETURN 'not_a_player';
   END IF;
 
-  SELECT p.created_at, p.phone_verified, p.email_verified, p.referred_by, p.is_horse,
+  SELECT p.created_at, p.phone_verified, p.referred_by, p.is_horse,
          p.is_vip, p.vip_tier, p.vip_expires_at
     INTO v_profile
     FROM public.profiles p WHERE p.id = p_user_id;
   IF NOT FOUND OR COALESCE(v_profile.is_horse, false) THEN
     RETURN 'not_a_player';
   END IF;
-  SELECT u.created_at, u.email_confirmed_at, COALESCE(u.is_anonymous, false) AS is_anonymous,
-         u.raw_app_meta_data ->> 'provider' AS provider
+  SELECT u.created_at, COALESCE(u.is_anonymous, false) AS is_anonymous
     INTO v_auth
     FROM auth.users u WHERE u.id = p_user_id;
   IF NOT FOUND OR v_auth.is_anonymous
@@ -244,9 +243,7 @@ BEGIN
   v_born := LEAST(v_profile.created_at, v_auth.created_at);
   v_open := v_born >= v_open_from
     AND GREATEST(v_profile.created_at, v_auth.created_at) < v_open_to;
-  v_kf := v_profile.referred_by = v_kingfish AND v_born >= v_kf_from
-    AND (v_profile.email_verified IS TRUE
-         OR (v_auth.email_confirmed_at IS NOT NULL AND v_auth.provider IN ('google', 'apple')));
+  v_kf := v_profile.referred_by = v_kingfish AND v_born >= v_kf_from;
   IF NOT COALESCE(v_open, false) AND NOT COALESCE(v_kf, false) THEN
     RETURN 'not_eligible_for_signup_chips';
   END IF;

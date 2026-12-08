@@ -9,7 +9,8 @@ Policy reader 2026-12-08T20:52:45Z, version 2.9; canonical AGENTS.md, AGENT-OPER
 ## Scope and acceptance
 
 - Database only: login count on the auth sign-in stamp, second-login decision, KingFish direct message and Messenger push, one receipt per account.
-- Excludes client, engine and World Hub changes, reward amounts, and any backfill to players past their second login.
+- 16:31 owner ruling: the phone, not the email, earns the chips, Diamonds and VIP. Added: signup bonus door and owner board without the email gate (migration 20261208223000), one door ask for KingFish signups held only by the email, Club Arena rules copy, docs, owner review screen; World Hub verification email copy in a World Hub PR.
+- Excludes engine changes, reward amounts, and any backfill of the offer to players past their second login.
 - Acceptance: native PostgreSQL proof and law test pass; protected merge; migration installed by the merged-migration dispatcher and read back; production triggers enabled; eligible-count readback.
 
 ## States

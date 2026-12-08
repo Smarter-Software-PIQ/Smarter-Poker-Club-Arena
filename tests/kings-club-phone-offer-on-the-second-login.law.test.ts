@@ -98,7 +98,9 @@ describe('Kings Club phone offer on the second login', () => {
   });
 
   it('mirrors the live signup-bonus law, so the 25 chips it promises are paid', () => {
-    const bonus = newestBody('FUNCTION public.fn_ca_signup_bonus(p_user_id uuid)');
+    const bonus = newestBody(
+      'CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus(p_user_id uuid)'
+    );
     const refusal = newestBody(
       'FUNCTION smarter_private.kings_phone_offer_refusal(p_user_id uuid)'
     );
@@ -121,6 +123,35 @@ describe('Kings Club phone offer on the second login', () => {
     ]) {
       expect(refusal.body).toContain(`'${rule}'`);
     }
+  });
+
+  it('the phone earns the rewards, not the email (Dan, 2026-12-08)', () => {
+    // "they get the chips and diamonds and vip for verifying there phone, not the email."
+    const bonus = newestBody(
+      'CREATE OR REPLACE FUNCTION public.fn_ca_signup_bonus(p_user_id uuid)'
+    );
+    const board = newestBody('CREATE OR REPLACE FUNCTION public.fn_bankroll_challenge_board()');
+    const refusal = newestBody(
+      'CREATE OR REPLACE FUNCTION smarter_private.kings_phone_offer_refusal(p_user_id uuid)'
+    );
+    expect(bonus.file).toMatch(/_the_signup_bonus_is_earned_by_the_phone_not_the_email\.sql$/);
+    for (const body of [bonus.body, refusal.body]) {
+      expect(body).not.toContain('email_not_verified');
+      expect(body).not.toMatch(/email_verified IS TRUE|email_ok|email_confirmed_at/);
+    }
+    // The board still shows the email as information, never as a blocker.
+    expect(board.body).not.toContain('email_not_verified');
+    expect(board.body).not.toContain("(x ->> 'email_verified')::boolean");
+    // The phone is still required, before any payment.
+    expect(bonus.body.indexOf("'phone_not_verified'")).toBeGreaterThan(-1);
+    expect(bonus.body.indexOf("'phone_not_verified'")).toBeLessThan(
+      bonus.body.indexOf('fn_promo_disburse(')
+    );
+    expect(refusal.body).toContain("RETURN 'phone_already_verified'");
+    // Applied over production's exact bodies, never over a drifted one.
+    const retire = code(read(`supabase/migrations/${bonus.file}`));
+    expect(retire).toContain("NOT IN ('840fc3c13eb5412c0bfe92145f41a5b0'");
+    expect(retire).toContain("NOT IN ('47473a03b499ac84f7febf894ebffee8'");
   });
 
   it('is reachable by no client role', () => {
