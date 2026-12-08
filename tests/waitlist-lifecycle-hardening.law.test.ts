@@ -67,7 +67,6 @@ describe('cash game waitlist lifecycle hardening (2026-12-08)', () => {
     );
     expect(MIG).toContain('CREATE OR REPLACE FUNCTION public.fn_seat_insert_cancel_waitlist()');
     expect(MIG).toContain('IF v_tournament_id IS NULL THEN');
-    expect(MIG).toContain('IF NOT coalesce(v_is_horse, false) THEN');
     expect(MIG).toContain('AND coalesce(keep_other_waitlists, false) = false');
   });
 

@@ -270,7 +270,6 @@ AS $function$
 DECLARE
   v_game_id       uuid;
   v_tournament_id uuid;
-  v_is_horse      boolean := false;
 BEGIN
   UPDATE public.table_waitlist
      SET status = 'seated'
@@ -285,11 +284,6 @@ BEGIN
      WHERE t.id = NEW.table_id;
 
     IF v_tournament_id IS NULL THEN
-      SELECT coalesce(p.is_horse, false)
-        INTO v_is_horse
-        FROM public.profiles p
-       WHERE p.id = NEW.user_id;
-
       IF v_game_id IS NOT NULL THEN
         UPDATE public.cash_game_waitlist
            SET status = 'seated',
@@ -299,18 +293,16 @@ BEGIN
            AND status IN ('waiting', 'notified');
       END IF;
 
-      -- First Seat Wins: when a human sits at a cash table, cancel any other
+      -- First Seat Wins: when a player sits at a cash table, cancel any other
       -- waiting rows in cash_game_waitlist unless opted into
       -- keep_other_waitlists = true.
-      IF NOT coalesce(v_is_horse, false) THEN
-        UPDATE public.cash_game_waitlist
-           SET status = 'cancelled',
-               updated_at = now()
-         WHERE user_id = NEW.user_id
-           AND status = 'waiting'
-           AND (v_game_id IS NULL OR game_id <> v_game_id)
-           AND coalesce(keep_other_waitlists, false) = false;
-      END IF;
+      UPDATE public.cash_game_waitlist
+         SET status = 'cancelled',
+             updated_at = now()
+       WHERE user_id = NEW.user_id
+         AND status = 'waiting'
+         AND (v_game_id IS NULL OR game_id <> v_game_id)
+         AND coalesce(keep_other_waitlists, false) = false;
     END IF;
   END IF;
 
