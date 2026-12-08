@@ -34,6 +34,7 @@ python3 -I "$HERE/tools/extract_fn.py" "$DUMP" fn_caller_is_engine fn_ca_is_club
 
 "${P[@]}" -o /dev/null -v phase=before -f "$HERE/cases.sql"
 for m in 20261208201041_anonymous_hands_are_read_through_an_aliasing_reader.sql \
+         20261208201147_anonymous_seats_and_hands_close_their_direct_reads.sql \
          20261208201517_a_signed_out_session_is_not_alive.sql \
          20261208201521_club_tournament_stats_need_a_sign_in.sql \
          20261208204131_table_voice_and_club_presence_are_private_channels.sql; do
