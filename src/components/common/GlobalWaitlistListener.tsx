@@ -19,11 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { reportError } from '../../utils/errorReporter';
-import {
-  isRealtimeLive,
-  startRealtimeAwarePoll,
-  type RealtimeAwarePoll,
-} from '../../lib/realtimeAwarePoll';
+import type { RealtimeAwarePoll } from '../../lib/realtimeAwarePoll';
 import {
   cashSeatOfferKey,
   decideSeatOffer,
@@ -461,25 +457,32 @@ export default function GlobalWaitlistListener() {
     if (cleanedUpRef.current || !activeUserIdRef.current) return;
     fallbackUntilRef.current = Date.now() + WAITLIST_FALLBACK_WINDOW_MS;
     if (fallbackPollRef.current) return;
-    fallbackPollRef.current = startRealtimeAwarePoll(
-      () => {
-        if (cleanedUpRef.current || !activeUserIdRef.current) {
-          stopFallbackPoll();
-          return;
-        }
-        if (Date.now() > fallbackUntilRef.current) {
-          stopFallbackPoll();
-          return;
-        }
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-        void refreshWatchedTables();
-      },
-      {
-        fastMs: WAITLIST_FALLBACK_POLL_MS,
-        slowMs: 15_000,
-        live: watchChannelLiveRef.current,
-      }
-    );
+    void import('../../lib/realtimeAwarePoll')
+      .then(({ startRealtimeAwarePoll }) => {
+        if (cleanedUpRef.current || !activeUserIdRef.current || fallbackPollRef.current) return;
+        fallbackPollRef.current = startRealtimeAwarePoll(
+          () => {
+            if (cleanedUpRef.current || !activeUserIdRef.current) {
+              stopFallbackPoll();
+              return;
+            }
+            if (Date.now() > fallbackUntilRef.current) {
+              stopFallbackPoll();
+              return;
+            }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+            void refreshWatchedTables();
+          },
+          {
+            fastMs: WAITLIST_FALLBACK_POLL_MS,
+            slowMs: 15_000,
+            live: watchChannelLiveRef.current,
+          }
+        );
+      })
+      .catch(() => {
+        /* Fallback poll is optional; realtime channels remain active. */
+      });
   }, [refreshWatchedTables, stopFallbackPoll]);
 
   const setupWatchChannel = useCallback(() => {
@@ -560,7 +563,7 @@ export default function GlobalWaitlistListener() {
         )
         .subscribe((status) => {
           if (cleanedUpRef.current || activeUserIdRef.current !== user.id) return;
-          const live = isRealtimeLive(status);
+          const live = status === 'SUBSCRIBED';
           watchChannelLiveRef.current = live;
           fallbackPollRef.current?.setLive(live);
           if (status === 'SUBSCRIBED') {
