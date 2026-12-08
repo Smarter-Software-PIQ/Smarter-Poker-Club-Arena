@@ -1502,6 +1502,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaFacingBetOwnRecordPricesBothWays',
+    "PLO2SIDE15 lead-15 2026-12-06 design (plo-lead7-01TLQer8/l15-plo2side), built on the recent layer by lead-16 worker regime-read 2026-12-08 (plo-lead16-01BNteGa/regime-read). PLO4/PLO5 cash, heads-up, a bettor's first turn or river wager: his recent shown turn/river bets beside his older ones (the bet-read store's own recent layer; Gamma k 8 at people's O/E 1.092; a change / no-change mixture) give a band around the ratio his whole record gives; the served call becomes a fold only where the whole price still folds at the band's top, the served fold a call only where it calls at the band's bottom; otherwise unchanged; never a raise; default OFF",
+    'V94'
+  ),
+  flag(
     'omahaFacingBetFieldIsJoint',
     "PLO-OWNER lead-6 2026-11-24 (plo-overfold/PLO-OVERFOLD-ROOT-CAUSE.md section 4; multiway/MULTIWAY-AUDIT-AND-PLAN.md section 5). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. a multiway turn or river call is priced with the bettor, the callers, the earlier all-ins and the players behind (at their measured continue rate) dealt on the same cards from measured ranges (default OFF; PLO-OWNER lead-6 2026-11-24). HorseOmahaFacingBetPriced, HorseOmahaPricedJointSample.ts",
     'V94'
@@ -3743,6 +3748,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemPremiumFourBetIsOneSize',
     'PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the QQ complaint law and the Phase 3 4-bet-then-fold law failed on the node-mixed stream of #12701). Default off (read === true); the owner preflop range hold is lifted for it by name (lead-15, 2026-12-05, OPTION_SWITCH_PREFLOP_HOLD_LIFTED). NLH preflop, a premium (QQ+, AK) facing exactly a 3-bet, deeper than push/fold: the 4-bet is priced by rule 4a and made at the one rule-2 size (2.3x the 3-bet plus one per caller), whichever layer proposed it, so the strength jitter and the 4-bet size draw no longer decide whether the same node 4-bets or flats. HorseHoldemPremiumAggression.ts',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemJamOverThreeBetIsPricedOneSize',
+    'PLO lead-16 worker holdem-regrade 2026-12-08 (plo-lead16-01BNteGa/holdem-regrade/LOG.md). Default off (read === true), OFF ONLY under the owner preflop range hold, ungraded (Evidence NOT MET). The two behaviours #12873 (276ce82972c5, 2026-12-07) added under holdemPremiumFourBetIsOneSize after that option was graded, moved to their own name: (1) NLH preflop, facing a 3-bet or more, rule 4a is entered when ANY live opponent is deeper than push/fold instead of the last raiser only, so a sized re-raise over a short 3-bet with a deeper player live is flatted by every hand below QQ+/AK (a blanket flat: no price is read) and a premium is priced there; (2) a premium all-in over exactly a 3-bet becomes the one rule-2 size (2.3x the 3-bet plus one per caller) when that is a legal raise short of all in, or a flat when that size does not commit against every jammer. Calls it makes carry their amount. Reads only public state and the Horse own cards; no draw. HorseHoldemPremiumAggression.ts',
     "Hold'em Strategy"
   ),
   flag(
@@ -7277,6 +7287,24 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_own_record_both_ways_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaOwnRecordBothWays)',
+    "a bettor's recent shown record gave a band for the heads-up turn/river facing-bet price (omahaFacingBetOwnRecordPricesBothWays)",
+    'V94'
+  ),
+  receipt(
+    'omaha_own_record_both_ways_folded',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaOwnRecordBothWays)',
+    "his recent shown record's band turned the served call into a fold (omahaFacingBetOwnRecordPricesBothWays)",
+    'V94'
+  ),
+  receipt(
+    'omaha_own_record_both_ways_called',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaOwnRecordBothWays)',
+    "his recent shown record's band turned the served fold into a call (omahaFacingBetOwnRecordPricesBothWays)",
+    'V94'
+  ),
+  receipt(
     'omaha_mw_people_field_priced',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaMultiwayPeopleField)',
     'the facing-bet verdict priced a multiway turn or river call on the people-measured caller width and multiway continue rate (omahaMultiwayFieldIsPeopleMeasured)',
@@ -9298,6 +9326,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_premium_four_bet_one_size',
     'HorseLogic.decide (HorseHoldemPremiumAggression, holdemPremiumFourBetIsOneSize)',
     'default-off holdemPremiumFourBetIsOneSize: an NLH premium facing exactly a 3-bet was priced by rule 4a at the one rule-2 4-bet size and 4-bet at that size or flatted, whatever the strength jitter and the 4-bet size draw said',
+    'Hold em premium aggression'
+  ),
+  receipt(
+    'holdem_jam_over_three_bet_priced_one_size',
+    'HorseLogic.decide (HorseHoldemPremiumAggression, holdemJamOverThreeBetIsPricedOneSize)',
+    'default-off, off-only holdemJamOverThreeBetIsPricedOneSize: an NLH preflop verdict that exists only because that option is on (a re-raise over a short 3-bet flatted or priced because a deeper opponent is live, or a premium all-in over a 3-bet made the one rule-2 size or a flat); counted here and never under holdem_no_four_bet_bluff or holdem_premium_four_bet_one_size',
     'Hold em premium aggression'
   ),
   receipt(
@@ -12747,6 +12781,7 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaRiverBetPriorReadsHisFrequency: { prefixes: ['omaha_river_frequency_prior_'] },
   // the checked-turn river line prior names its own receipts in its description; declared by prefix
   omahaRiverCheckedTurnBetReadsHisLineFrequency: { prefixes: ['omaha_river_line_frequency_'] },
+  omahaFacingBetOwnRecordPricesBothWays: { prefixes: ['omaha_own_record_both_ways_'] },
   omahaFlopPressureCapIsPriced: { prefixes: ['omaha_flop_pressure_cap_priced'] },
   // the people-priced bare-overpair continuation names its own receipts in their descriptions; declared by prefix
   omahaBareOverpairContinuationIsPeoplePriced: { prefixes: ['omaha_bare_overpair_people_priced'] },
