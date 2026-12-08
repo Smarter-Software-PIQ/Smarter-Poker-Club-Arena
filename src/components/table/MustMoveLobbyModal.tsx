@@ -36,7 +36,6 @@
  */
 
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
-import { masterBus } from '../../core/MasterBus';
 import { useEffect, useRef } from 'react';
 import { cashQueueFeedback } from './cashQueueFeedback';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -227,7 +226,6 @@ export function MustMoveLobbyModal({
       const r = await joinCashGame(gameId);
       if (!action.isCurrent()) return;
       if (r.action === 'waitlisted') {
-        masterBus.emit('WAITLIST_CHANGED', undefined);
         toast.info(waitlistedText(r));
         await load();
       } else if (r.table_id) {
