@@ -38,7 +38,7 @@ SET LOCAL statement_timeout = '12s';
 -- 1. Preserve the audited base catalog (post-20261208055653 mandatory rebuy
 --    add-ons, PR #12931) under smarter_private, then compute the 2026-12-08
 --    projected calendar ONCE and install public.fn_ca_midway_weekly_catalog()
---    as a static $catalog$ JSONB literal (matching 20261107175806 / 20261208055653).
+--    as a static JSONB literal (matching 20261107175806 / 20261208055653).
 --    Materializing the literal avoids recomputing 145 jsonb_set projections on
 --    every row trigger invocation during the bulk tournament_schedules sync,
 --    which previously exceeded statement_timeout on production.
@@ -145,9 +145,9 @@ BEGIN
      STABLE
      SET search_path TO 'pg_catalog', 'public'
     AS $function$
-      SELECT $catalog$
+      SELECT $midway_cat$
   $create_fn$ || v_projected::text || $create_fn_end$
-      $catalog$::jsonb;
+      $midway_cat$::jsonb;
     $function$;
   $create_fn_end$;
 END
