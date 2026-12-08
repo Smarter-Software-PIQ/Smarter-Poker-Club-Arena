@@ -153,6 +153,9 @@ UPDATE public.tournament_schedules s
    );
 
 -- 4. Verify exact postimage inside the transaction before COMMIT.
+--    Always verify the catalog function output (works on both schema-only CI
+--    and live production), and verify public.tournament_schedules rows when
+--    Midway schedule data is present (live production).
 DO $verify$
 DECLARE
   v_active_count integer;
@@ -163,27 +166,45 @@ DECLARE
 BEGIN
   SELECT
     count(*),
-    coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc)), 0),
-    coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0)), 0)
+    coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')), 0),
+    coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e->'config'->>'guaranteedPrize')::numeric, 0)), 0)
   INTO v_active_count, v_weekly_starts, v_weekly_gtd
-  FROM public.tournament_schedules
-  WHERE active = true
-    AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid;
+  FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+  WHERE (e->>'active')::boolean = true;
 
   IF v_active_count <> 14 OR v_weekly_starts <> 66 OR v_weekly_gtd <> 141750 THEN
-    RAISE EXCEPTION 'MIDWAY_CALENDAR_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
+    RAISE EXCEPTION 'MIDWAY_CATALOG_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
       v_active_count, v_weekly_starts, v_weekly_gtd;
   END IF;
 
-  SELECT name, (config->>'guaranteedPrize')::numeric
-    INTO v_freezeout_name, v_freezeout_gtd
+  IF EXISTS (
+    SELECT 1 FROM public.tournament_schedules
+    WHERE union_id = 'fade0000-0000-0000-0000-000000000001'::uuid
+  ) THEN
+    SELECT
+      count(*),
+      coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc)), 0),
+      coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0)), 0)
+    INTO v_active_count, v_weekly_starts, v_weekly_gtd
     FROM public.tournament_schedules
-   WHERE id = 'a70c1028-2000-4000-9000-000000000001'::uuid;
+    WHERE active = true
+      AND union_id = 'fade0000-0000-0000-0000-000000000001'::uuid;
 
-  IF v_freezeout_name IS DISTINCT FROM '40 Chip Bounty Freezeout - 1.5K GTD (NLH)'
-     OR v_freezeout_gtd IS DISTINCT FROM 1500 THEN
-    RAISE EXCEPTION 'MIDWAY_FREEZEOUT_POSTIMAGE_MISMATCH: name=%, gtd=%',
-      v_freezeout_name, v_freezeout_gtd;
+    IF v_active_count <> 14 OR v_weekly_starts <> 66 OR v_weekly_gtd <> 141750 THEN
+      RAISE EXCEPTION 'MIDWAY_CALENDAR_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
+        v_active_count, v_weekly_starts, v_weekly_gtd;
+    END IF;
+
+    SELECT name, (config->>'guaranteedPrize')::numeric
+      INTO v_freezeout_name, v_freezeout_gtd
+      FROM public.tournament_schedules
+     WHERE id = 'a70c1028-2000-4000-9000-000000000001'::uuid;
+
+    IF v_freezeout_name IS DISTINCT FROM '40 Chip Bounty Freezeout - 1.5K GTD (NLH)'
+       OR v_freezeout_gtd IS DISTINCT FROM 1500 THEN
+      RAISE EXCEPTION 'MIDWAY_FREEZEOUT_POSTIMAGE_MISMATCH: name=%, gtd=%',
+        v_freezeout_name, v_freezeout_gtd;
+    END IF;
   END IF;
 END
 $verify$;
