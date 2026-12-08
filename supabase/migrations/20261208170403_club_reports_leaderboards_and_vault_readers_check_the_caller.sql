@@ -77,7 +77,7 @@
 -- @replaces-md5: public.fn_union_leaderboard_period(uuid,text,text,integer)=12067527e3a26b8652914a0ce1c8877e
 -- @replaces-md5: public.fn_guard_profile_privileged_columns()=82d4a9878b70e9ff8c80599de6819c7e
 -- @probe-exempt: public.fn_guard_profile_privileged_columns trigger function, reached only by an UPDATE of public.profiles; plpgsql_check covers it
--- @live-proof: position('fn_can_read_club_leaderboard' IN pg_get_functiondef('public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer)'::regprocedure)) > 0 AND position('ca_can_read_club_production' IN pg_get_functiondef('public.fn_club_member_daily_profit_exact(uuid,date)'::regprocedure)) > 0 AND position('fn_promo_vault_visible' IN pg_get_functiondef('public.ca_promo_vault_records(uuid,integer)'::regprocedure)) > 0 AND position('NEW.phone_verified := false' IN pg_get_functiondef('public.fn_guard_profile_privileged_columns()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer)', 'EXECUTE')
+-- @live-proof: position('fn_can_read_club_leaderboard' IN pg_get_functiondef('public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer)'::regprocedure)) > 0 AND position('ca_can_read_club_production' IN pg_get_functiondef('public.fn_club_member_daily_profit_exact(uuid,date)'::regprocedure)) > 0 AND position('fn_promo_vault_visible' IN pg_get_functiondef('public.ca_promo_vault_records(uuid,integer)'::regprocedure)) > 0 AND position('NEW.phone_verified := false' IN pg_get_functiondef('public.fn_guard_profile_privileged_columns()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.ca_promo_vault_records(uuid,integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.ca_promo_vault_catalog(uuid)', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -326,6 +326,14 @@ $edit$;
 -- 6. Nobody without a session calls the club leaderboard directly.
 REVOKE EXECUTE ON FUNCTION public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_club_leaderboard_period_v2(uuid,text,text,integer,integer) TO authenticated, service_role;
+
+-- The Promo Vault readers are read by signed-in club pages only
+-- (src/pages/PromoVaultPage.tsx). A visitor with no account has no club to
+-- read, so the two readers are not executable without one.
+REVOKE ALL ON FUNCTION public.ca_promo_vault_records(uuid, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ca_promo_vault_catalog(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ca_promo_vault_records(uuid, integer) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.ca_promo_vault_catalog(uuid) TO authenticated, service_role;
 
 -- 7. F2.3: a browser edit of a verified phone is saved but no longer trusted.
 --    Anchored on the guard's own first statement so that the money-door list
