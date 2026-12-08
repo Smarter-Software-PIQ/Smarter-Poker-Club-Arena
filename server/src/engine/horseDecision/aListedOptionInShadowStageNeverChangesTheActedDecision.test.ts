@@ -333,8 +333,6 @@ const presence = (s: FastHorseDecisionRequest) =>
   optionShadowPersonPresence(s.gameState as never, s.player.user_id);
 
 describe('the stage table', () => {
-  /** the options priced in both PLO4/PLO5 and hold'em (each listed by name, with the lane that added it) */
-  const CROSS_GAME_STAGED_OPTIONS: readonly string[] = ['opponentWagerFrequencyPricesTheCall'];
   it('lists PLO4/PLO5 and hold-em options, never the opponent lifetime HUD, and its names take shadow where registered', () => {
     const names = Object.keys(OPTION_SHADOW_STAGE);
     expect(names.length).toBeGreaterThan(0);
@@ -350,17 +348,13 @@ describe('the stage table', () => {
           name === 'omahaBombPotFacingBetIsPriced' ? ['plo5_bomb_pot'] : [4, 5];
         for (const g of entry.games) expect(allowedGames, name).toContain(g);
         for (const c of entry.companions ?? []) expect(c.startsWith('omaha'), c).toBe(true);
-      } else if (CROSS_GAME_STAGED_OPTIONS.includes(name)) {
-        // CROSS-GAME (2026-12-05, lead-15 AGGREAD): an option priced in BOTH PLO4/PLO5 and hold'em cash (one read for
-        // every game) is staged in exactly those cash games, with no companion; it is named here, never inferred
-        for (const g of entry.games) expect([4, 5, 'nlh_cash', 'nlh_lightning'], name).toContain(g);
-        expect(entry.companions, name).toBeUndefined();
-      } else if (name.startsWith('horse')) {
-        // GAME-AGNOSTIC (2026-12-05/06, MCSEED + Math-Core): a 'horse' option acts in every game it is scoped to
-        // (PLO4/PLO5 and hold'em), so it may be staged in both families; the stage reads entry.games.includes(game)
-        // per decision. Still no companion.
-        for (const g of entry.games)
-          expect([4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'], name).toContain(g);
+      } else if (name.startsWith('horse') || name === 'opponentWagerFrequencyPricesTheCall') {
+        // GAME-AGNOSTIC / CROSS-GAME (MCSEED, Math-Core, lead-15 AGGREAD): staged in its scoped games, no companion.
+        const allowed =
+          name === 'opponentWagerFrequencyPricesTheCall'
+            ? [4, 5, 'nlh_cash', 'nlh_lightning']
+            : [4, 5, 'nlh_cash', 'nlh_lightning', 'nlh_tournament'];
+        for (const g of entry.games) expect(allowed, name).toContain(g);
         expect(entry.companions, name).toBeUndefined();
       } else {
         // HOLD'EM SHADOW (2026-11-24): any other option is staged in hold'em games only, with no companion
