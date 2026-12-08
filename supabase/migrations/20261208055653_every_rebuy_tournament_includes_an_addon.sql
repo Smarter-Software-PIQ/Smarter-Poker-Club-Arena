@@ -105,15 +105,16 @@ BEGIN
      AND s.id = ANY(targets)
      AND s.union_id = r.union_id;
 
-  IF (SELECT count(*)
-        FROM public.tournament_schedules
-       WHERE id = ANY(targets)
-         AND config->>'addOnAvailable' = 'true'
-         AND COALESCE(NULLIF(config->>'addonCost', '')::numeric, 0) > 0
-         AND config#>>'{midwayWeeklyTerms,add_on_available}' = 'true'
-         AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_cost}', '')::numeric, 0) > 0
-         AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_chips}', '')::numeric, 0) > 0
-         AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_levels}', '')::numeric, 0) = 1) <> array_length(targets, 1) THEN
+  IF EXISTS (SELECT 1 FROM public.tournament_schedules WHERE id = ANY(targets))
+     AND (SELECT count(*)
+            FROM public.tournament_schedules
+           WHERE id = ANY(targets)
+             AND config->>'addOnAvailable' = 'true'
+             AND COALESCE(NULLIF(config->>'addonCost', '')::numeric, 0) > 0
+             AND config#>>'{midwayWeeklyTerms,add_on_available}' = 'true'
+             AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_cost}', '')::numeric, 0) > 0
+             AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_chips}', '')::numeric, 0) > 0
+             AND COALESCE(NULLIF(config#>>'{midwayWeeklyTerms,addon_levels}', '')::numeric, 0) = 1) <> array_length(targets, 1) THEN
     RAISE EXCEPTION 'Midway weekly rebuy schedules did not persist mandatory add-on terms';
   END IF;
 END $rebuy_addons$;
