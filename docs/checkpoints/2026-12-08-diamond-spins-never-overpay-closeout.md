@@ -39,6 +39,8 @@ Owner direction, Dan, December 8, 2026: audit every Diamond Spins game and the w
 
 - Horse accounts left 11 earned-game rounds open and 9 earned awards unplayed during a burst on 2026-11-02 (plus one award each for two other accounts), holding about 17,000 chips of round reservations and 12,000 of award reservations. Nothing was overpaid. Settling them pays house chips to horse wallets, which is the horse lane's decision.
 
+- The nightly schema snapshot (`scripts/ci/supabase-schema-manifest.json`) does not list `fn_wheel_spin_v5` or `fn_wheel_spin_v5_core`, both live in production since 2026-11-10. This branch's fragment declares them so the migration gate reads the truth; the snapshot generator's omission is outside this change.
+
 ## Release Order
 
 Client first (it reads contracts 5 and 6 and Crash 6 and 7, and follows the server quote), then the migration. A tab still on contract 5 is refused before any diamonds move and told to refresh.

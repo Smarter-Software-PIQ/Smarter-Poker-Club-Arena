@@ -30,7 +30,7 @@
 -- @live-proof: EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.crash_rounds'::regclass AND conname='crash_flight_v7_terms' AND convalidated)
 BEGIN;
 SET LOCAL lock_timeout='2s';
-SET LOCAL statement_timeout='15s';
+SET LOCAL statement_timeout='10s';
 
 -- Every function patched below is checked against its exact production preimage.
 DO $preimage$
@@ -366,6 +366,97 @@ CREATE CONSTRAINT TRIGGER plinko_activation_never_overpays
 ALTER TABLE public.diamond_wheel_release DROP CONSTRAINT diamond_wheel_release_contract_version_check,
  ADD CONSTRAINT diamond_wheel_release_contract_version_check CHECK (contract_version IN (4,5,6));
 UPDATE public.diamond_wheel_release SET contract_version=6 WHERE singleton;
+
+-- Execute every new and redefined body once before COMMIT; only the sentinel is swallowed.
+-- @probe-for: public.fn_wheel_spin_v6
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_spin_v6(gen_random_uuid(),gen_random_uuid(),'probe',100,'paid',NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_spin_v6_core
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_spin_v6_core(gen_random_uuid(),gen_random_uuid(),'probe',100,'paid',NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_spin_v5
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_spin_v5(gen_random_uuid(),gen_random_uuid(),'probe',100,'paid',NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_spin_v5_core
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_spin_v5_core(gen_random_uuid(),gen_random_uuid(),'probe',100,'welcome',NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_state_v2
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_state_v2(gen_random_uuid(),100);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-exempt: public.fn_horse_diamond_spins only the engine's role may call it (it raises for any other caller); the change is one endpoint name, checked against its md5 preimage above, and the isolated harness spins horses through it
+-- @probe-for: public.fn_wheel_diamond_cards_pick
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_diamond_cards_pick(gen_random_uuid(),1::smallint);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_bonus_guarantee
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_bonus_guarantee(a) FROM public.wheel_bonus_awards a ORDER BY a.created_at DESC LIMIT 5;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_crash_start
+DO $probe$
+BEGIN
+  PERFORM public.fn_crash_start(gen_random_uuid(),gen_random_uuid(),'probe',100,NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_crash_round_result
+DO $probe$
+BEGIN
+  PERFORM public.fn_crash_round_result(c) FROM public.crash_rounds c ORDER BY c.created_at DESC LIMIT 5;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_wheel_bonus_state
+DO $probe$
+BEGIN
+  PERFORM public.fn_wheel_bonus_state(gen_random_uuid(),'crash',false,NULL,NULL);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.fn_diamond_game_state
+DO $probe$
+BEGIN
+  PERFORM public.fn_diamond_game_state(gen_random_uuid(),'crash');
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 DO $proof$
 BEGIN
