@@ -12,7 +12,6 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { masterBus } from '../../core/MasterBus';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
-import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 
 interface WaitlistInfo {
   tableId: string;
@@ -233,9 +232,11 @@ export default function WaitlistBanner() {
 
       {entries.map((entry, index) => {
         const spawnCallout =
-          typeof entry.waitingCount === 'number'
-            ? formatWaitlistTableSpawnCallout(entry.waitingCount)
-            : null;
+          entry.waitingCount === 1
+            ? '1/3 Waiting - 2 More Start Table 2'
+            : entry.waitingCount === 2
+              ? '2/3 Waiting - 1 More Starts Table 2'
+              : null;
         return (
           <div
             key={entry.tableId}
