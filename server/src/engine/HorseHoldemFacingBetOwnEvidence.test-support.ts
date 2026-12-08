@@ -5,8 +5,6 @@
  */
 import type { Card, CardRank, CardSuit, SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
-import { HUD_PACKET_VERSION } from './opponentHud/OpponentHud.js';
-import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 
 export const T0 = Date.UTC(2026, 11, 8, 18, 0, 0);
 const SUITS: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
@@ -19,11 +17,15 @@ export const cards = (text: string): Card[] => {
 export const HONEST = '10000000-0000-4000-8000-00000honest01';
 export const LOOSE = '10000000-0000-4000-8000-000000loose01';
 
-/** Lifetime HUD of an honest bettor (bets rarely, wins at showdown, shows strong) and of a loose one. */
-export function ownEvidenceHudPacket() {
+/**
+ * Lifetime HUD of an honest bettor (bets rarely, wins at showdown, shows strong) and of a loose one. The packet and
+ * profile versions are passed in by the law (only the HUD's consumer and the worker install import the HUD modules:
+ * TheLifetimeHudConsumerIsTheOnlyDecisionReader.law.test.ts).
+ */
+export function ownEvidenceHudPacket<V extends number, P extends number>(v: V, pv: P) {
   return {
-    v: HUD_PACKET_VERSION,
-    pv: HUD_PROFILE_VERSION,
+    v,
+    pv,
     family: 'nlh' as const,
     pri: {},
     opp: {

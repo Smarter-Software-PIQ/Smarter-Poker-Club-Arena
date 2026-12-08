@@ -32,7 +32,12 @@ import { seedFastRandom } from './HorseEval.js';
 import { holdemBetReadReset } from './HorseHoldemBetRead.js';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
-import { clearDecisionHud, installDecisionHud } from './opponentHud/OpponentHud.js';
+import {
+  HUD_PACKET_VERSION,
+  clearDecisionHud,
+  installDecisionHud,
+} from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 import {
   HONEST,
   LOOSE,
@@ -69,7 +74,7 @@ const FACING = NODES.filter((n) => {
 });
 /** every such opponent a HUD of his own: the honest and the loose profile, alternately */
 function installEvidence(): void {
-  const pk = ownEvidenceHudPacket();
+  const pk = ownEvidenceHudPacket(HUD_PACKET_VERSION, HUD_PROFILE_VERSION);
   const opp: Record<string, unknown> = {};
   FACING.forEach((n, i) => {
     opp[opponentOf(n)[0]!.user_id] = i % 2 === 0 ? pk.opp[HONEST] : pk.opp[LOOSE];

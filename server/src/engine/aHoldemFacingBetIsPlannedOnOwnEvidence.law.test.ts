@@ -49,7 +49,12 @@ import { holdemTurnRiverPlanTurnPrice } from './HorseHoldemTurnRiverPlan.js';
 import { HAND_OPTION_RULE_RECEIPTS } from './HorseHandOptionReceipts.js';
 import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
-import { clearDecisionHud, installDecisionHud } from './opponentHud/OpponentHud.js';
+import {
+  HUD_PACKET_VERSION,
+  clearDecisionHud,
+  installDecisionHud,
+} from './opponentHud/OpponentHud.js';
+import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 
 const OPTION = 'holdemFacingBetIsPlannedOnOwnEvidence';
 const decide = (s: Spot, on: boolean | undefined, extra: Record<string, unknown> = {}) => {
@@ -143,7 +148,7 @@ describe('LAW: holdemFacingBetIsPlannedOnOwnEvidence', () => {
   });
 
   it('G-b: against an honest bettor the turn bluff-catcher a showdown price calls is folded: the plan prices his river barrel', () => {
-    installDecisionHud(ownEvidenceHudPacket());
+    installDecisionHud(ownEvidenceHudPacket(HUD_PACKET_VERSION, HUD_PROFILE_VERSION));
     const s = ownEvidenceSpot({
       villainId: HONEST,
       hole: 'Kc8c',
@@ -203,7 +208,7 @@ describe('LAW: holdemFacingBetIsPlannedOnOwnEvidence', () => {
   });
 
   it('G-d: against the honest bettor no fold becomes a call; against the loose one no call becomes a fold', () => {
-    installDecisionHud(ownEvidenceHudPacket());
+    installDecisionHud(ownEvidenceHudPacket(HUD_PACKET_VERSION, HUD_PROFILE_VERSION));
     const count = (villain: string) => {
       const c = { callToFold: 0, foldToCall: 0 };
       for (const s of spotsAgainst(villain)) {
@@ -263,7 +268,7 @@ describe('LAW: holdemFacingBetIsPlannedOnOwnEvidence', () => {
   });
 
   it('tournaments, the switch off and a raise decision are untouched; it never raises', () => {
-    installDecisionHud(ownEvidenceHudPacket());
+    installDecisionHud(ownEvidenceHudPacket(HUD_PACKET_VERSION, HUD_PROFILE_VERSION));
     for (const s of spotsAgainst(HONEST).slice(0, 120)) {
       const t = structuredClone(s);
       (t.gs as { gameMode?: string; format?: string; tournamentId?: string }).gameMode =
