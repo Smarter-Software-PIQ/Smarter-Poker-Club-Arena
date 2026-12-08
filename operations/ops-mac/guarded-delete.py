@@ -20,7 +20,8 @@ folder, and refuses to delete it when any answer says yes or cannot be read:
      points into it;
   2. a LaunchAgent or LaunchDaemon names it in Program, ProgramArguments,
      WorkingDirectory, StandardOutPath or StandardErrorPath;
-  3. a running process has its working directory, or any open file, inside it;
+  3. a running process has its working directory or any open file inside it,
+     or names it in its arguments (matched, never printed);
   4. a git worktree registration (<repo>/.git/worktrees/*/gitdir) points into it
      (a registered worktree is removed with `git worktree remove`, never rm).
 
@@ -133,6 +134,7 @@ class Scan:
         self._links = None
         self._plists = None
         self._procs = None
+        self._argv = None
         self._worktrees = None
         self.notes = []
 
@@ -184,11 +186,29 @@ class Scan:
                 if not n.endswith(".plist"):
                     continue
                 f = os.path.join(d, n)
+                pl = None
                 try:
                     with open(f, "rb") as fh:
                         pl = plistlib.load(fh)
-                except Exception as ex:  # unreadable plist: say so, do not block on it
-                    self.notes.append(f"unreadable plist {f}: {type(ex).__name__}")
+                except Exception:
+                    # plutil reads some plists plistlib refuses (measured on the
+                    # janitor's own plist, 2026-12-08); failing that, the raw text
+                    # is still searched, so an unparsed job is never ignored.
+                    try:
+                        j = subprocess.run(["plutil", "-convert", "json", "-o", "-", f],
+                                           capture_output=True, text=True, timeout=20)
+                        if j.returncode == 0:
+                            import json
+                            pl = json.loads(j.stdout)
+                    except Exception:
+                        pl = None
+                if not isinstance(pl, dict):
+                    try:
+                        raw = open(f, "rb").read().decode("utf-8", "replace")
+                    except OSError:
+                        raw = ""
+                    self.notes.append(f"plist {f} searched as text")
+                    out.append((f, n, [("its text", raw)]))
                     continue
                 strings = []
                 for k in ("Program", "WorkingDirectory", "StandardOutPath", "StandardErrorPath"):
@@ -233,16 +253,18 @@ class Scan:
         else:
             lsof = shutil.which("lsof") or "/usr/sbin/lsof"
             try:
-                r = subprocess.run([lsof, "-nP", "-w", "-Fpcfn"], capture_output=True, text=True,
-                                   timeout=180, errors="replace")
+                proc = subprocess.Popen([lsof, "-nP", "-w", "-Fpcfn"], stdout=subprocess.PIPE,
+                                        stderr=subprocess.DEVNULL, text=True, errors="replace")
+                stdout, _ = proc.communicate(timeout=180)
             except Exception as ex:
                 self._procs = f"lsof failed ({type(ex).__name__})"
                 return self._procs
-            if r.returncode not in (0, 1) or not r.stdout:
-                self._procs = f"lsof answered nothing (exit {r.returncode})"
+            if proc.returncode not in (0, 1) or not stdout:
+                self._procs = f"lsof answered nothing (exit {proc.returncode})"
                 return self._procs
+            skip = {me, proc.pid}
             pid, comm, fdk = None, "", ""
-            for line in r.stdout.splitlines():
+            for line in stdout.splitlines():
                 if not line:
                     continue
                 tag, val = line[0], line[1:]
@@ -252,10 +274,60 @@ class Scan:
                     comm = val
                 elif tag == "f":
                     fdk = "cwd" if val == "cwd" else ("txt" if val == "txt" else "fd")
-                elif tag == "n" and pid is not None and pid != me and val.startswith("/"):
+                elif tag == "n" and pid is not None and pid not in skip and val.startswith("/"):
                     rows.append((pid, comm, fdk, val.split(" (", 1)[0]))
         self._procs = rows
         return rows
+
+    # 3b. a process that names the folder in its arguments (node ~/x/index.mjs
+    # reads its script and closes it, so no open file shows). The arguments are
+    # matched here and never printed: only pid and executable name leave.
+    def argv(self):
+        if self._argv is not None:
+            return self._argv
+        out = []
+        me = os.getpid()
+        parent = {}
+        if os.path.isdir("/proc/self"):
+            for pid in os.listdir("/proc"):
+                if not pid.isdigit() or int(pid) == me:
+                    continue
+                try:
+                    parent[int(pid)] = int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
+                    args = open(f"/proc/{pid}/cmdline", "rb").read().replace(b"\0", b" ").decode(
+                        "utf-8", "replace")
+                    comm = open(f"/proc/{pid}/comm").read().strip()
+                except OSError:
+                    continue
+                out.append((int(pid), comm, args))
+        else:
+            try:
+                proc = subprocess.Popen(["/bin/ps", "-axww", "-o", "pid=", "-o", "ppid=", "-o", "args="],
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                        errors="replace")
+                stdout, _ = proc.communicate(timeout=60)
+            except Exception as ex:
+                self._argv = f"ps failed ({type(ex).__name__})"
+                return self._argv
+            names = {}
+            procs = self.procs()
+            if not isinstance(procs, str):
+                names = {p: c for p, c, _, _ in procs}
+            for line in stdout.splitlines():
+                parts = line.strip().split(None, 2)
+                if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit() and int(parts[0]) not in (me, proc.pid):
+                    pid = int(parts[0])
+                    parent[pid] = int(parts[1])
+                    out.append((pid, names.get(pid, ""), parts[2]))
+        # The shells that started this call name the folder only because they
+        # asked about it.
+        mine, p = set(), os.getppid()
+        while p and p not in mine and p != 1:
+            mine.add(p)
+            p = parent.get(p, 0)
+        out = [row for row in out if row[0] not in mine]
+        self._argv = out
+        return out
 
     # 4. git worktree registrations, read from the files git itself reads
     def worktrees(self):
@@ -307,6 +379,13 @@ class Scan:
             for (pid, comm), kinds in sorted(hits.items()):
                 why.append(f"process {pid} ({os.path.basename(comm) or '?'}) has its "
                            f"{'/'.join(sorted(kinds))} inside it")
+        argv = self.argv()
+        if isinstance(argv, str):
+            why.append(f"could not tell which processes name it: {argv}")
+        else:
+            for pid, comm, args in argv:
+                if any(mentions(args, t) for t in targets):
+                    why.append(f"process {pid} ({os.path.basename(comm) or '?'}) names it in its arguments")
         for repo, name, wt in self.worktrees():
             if any(inside(wt, t) for t in targets):
                 if allow_worktree and any(os.path.normpath(wt) == t for t in targets):

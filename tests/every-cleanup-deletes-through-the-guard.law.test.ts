@@ -72,6 +72,8 @@ function world() {
   const cwd = mk('process-cwd');
   const open = mk('open-file');
   const worktree = mk('registered-worktree');
+  const named = mk('named-in-arguments');
+  const unparsed = mk('unparsed-plist');
   fs.symlinkSync(path.join(linked, 'source', 'index.mjs'), path.join(config, 'index.mjs'));
   fs.writeFileSync(
     path.join(agents, 'com.example.server.plist'),
@@ -82,9 +84,21 @@ function world() {
 <string>exec node '${launchd}/source/index.mjs'</string></array></dict></plist>
 `
   );
+  // A plist no parser accepts is still searched as text.
+  fs.writeFileSync(
+    path.join(agents, 'com.example.broken.plist'),
+    `<plist><dict><key>Program</key><string>${unparsed}/run.sh</string> & </dict>`
+  );
   fs.writeFileSync(path.join(repo, '.git', 'worktrees', 'wt', 'gitdir'), `${worktree}/.git\n`);
   fs.writeFileSync(path.join(worktree, '.git'), `gitdir: ${repo}/.git/worktrees/wt\n`);
   holdOpen(cwd);
+  // A server that read its script and closed it: only its arguments name the folder.
+  children.push(
+    spawn('python3', ['-c', 'import time;time.sleep(60)', `${named}/source/index.mjs`], {
+      cwd: os.tmpdir(),
+      stdio: 'ignore',
+    })
+  );
   holdOpen(root, path.join(open, 'source', 'index.mjs'));
   const env = {
     ...process.env,
@@ -93,7 +107,7 @@ function world() {
     GUARDED_DELETE_REPOS: repo,
     GUARDED_DELETE_LOG: path.join(root, 'guard.log'),
   };
-  return { root, plain, linked, launchd, cwd, open, worktree, env };
+  return { root, plain, linked, launchd, cwd, open, worktree, named, unparsed, env };
 }
 
 function guard(env: NodeJS.ProcessEnv, args: string[]) {
@@ -103,13 +117,13 @@ function guard(env: NodeJS.ProcessEnv, args: string[]) {
 
 describe('guarded-delete.py deletes only a folder nothing depends on', () => {
   const w = world();
-  const all = [w.plain, w.linked, w.launchd, w.cwd, w.open, w.worktree];
+  const all = [w.plain, w.linked, w.launchd, w.cwd, w.open, w.worktree, w.named, w.unparsed];
   const r = guard(w.env, all);
 
   it('deletes the plain folder and nothing else', () => {
     expect(r.out).toContain(`DELETED ${w.plain}`);
     expect(fs.existsSync(w.plain)).toBe(false);
-    for (const d of [w.linked, w.launchd, w.cwd, w.open, w.worktree]) {
+    for (const d of [w.linked, w.launchd, w.cwd, w.open, w.worktree, w.named, w.unparsed]) {
       expect(fs.existsSync(d), d).toBe(true);
       expect(r.out).toContain(`REFUSED ${d}: `);
     }
@@ -131,6 +145,12 @@ describe('guarded-delete.py deletes only a folder nothing depends on', () => {
     );
     expect(r.out).toMatch(
       new RegExp(`REFUSED ${w.worktree}: git worktree wt of .* is registered at`)
+    );
+    expect(r.out).toMatch(
+      new RegExp(`REFUSED ${w.named}: process \\d+ \\(python3?[^)]*\\) names it in its arguments`)
+    );
+    expect(r.out).toMatch(
+      new RegExp(`REFUSED ${w.unparsed}: launchd .*broken.* names it in its text`)
     );
     const log = fs.readFileSync(w.env.GUARDED_DELETE_LOG!, 'utf8');
     expect(log).toContain(`DELETED ${w.plain}`);
