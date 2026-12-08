@@ -29,8 +29,9 @@ import {
 import { OPTION_SHADOW_STAGE, optionShadowStageEligibleOf } from './HorseOptionShadowStage.js';
 import type { Card, SeatPlayer } from '../types.js';
 
-function c(rank: Card['rank'], suit: Card['suit']): Card {
-  return { rank, suit };
+const SUITS = { s: 'spades', h: 'hearts', d: 'diamonds', c: 'clubs' } as const;
+function c(rank: Card['rank'], suit: keyof typeof SUITS): Card {
+  return { rank, suit: SUITS[suit] };
 }
 
 function makePreflopState(opts: {
