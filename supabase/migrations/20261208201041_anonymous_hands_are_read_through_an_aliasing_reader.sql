@@ -102,7 +102,7 @@ CREATE TABLE IF NOT EXISTS public.ca_hand_alias_secret (
 COMMENT ON TABLE public.ca_hand_alias_secret IS
   'The value that turns an account id in an anonymous hand into a per-hand alias (fn_ca_hand_json_for_viewer). Readable only by the definer functions; never by a browser role. Replacing it changes every alias, which is harmless: aliases are only ever compared within one hand.';
 ALTER TABLE public.ca_hand_alias_secret ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON TABLE public.ca_hand_alias_secret FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.ca_hand_alias_secret FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.ca_hand_alias_secret TO service_role;
 INSERT INTO public.ca_hand_alias_secret (id) VALUES (true) ON CONFLICT (id) DO NOTHING;
 
@@ -313,7 +313,7 @@ WHERE auth.uid() IS NOT NULL
 
 COMMENT ON VIEW public.hand_history_for_viewer IS
   'The signed-in participant''s view of hand_history: the same rows "hand_history_authenticated_select" admits, every column, and for an anonymous hand every other player''s id aliased per hand and every player name set to the seat name (fn_ca_hand_json_for_viewer). Browsers read stored hands here, not from hand_history.';
-REVOKE ALL ON TABLE public.hand_history_for_viewer FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.hand_history_for_viewer FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON TABLE public.hand_history_for_viewer TO authenticated, service_role;
 
 -- 6a. The table review reader returns rows through fn_ca_hand_for_viewer.

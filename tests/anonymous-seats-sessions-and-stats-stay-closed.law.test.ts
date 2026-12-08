@@ -106,13 +106,13 @@ describe('hand_history: the aliasing reader', () => {
         `public.fn_ca_hand_json_for_viewer(h.id, h.players, h.table_id, h.${col}) AS ${col}`
       );
     expect(sql).toMatch(
-      /REVOKE ALL ON TABLE public\.hand_history_for_viewer FROM PUBLIC, anon, authenticated;/
+      /REVOKE ALL ON TABLE public\.hand_history_for_viewer FROM PUBLIC, anon, authenticated, service_role;/
     );
   });
   it('the alias needs a secret no browser role can read, and refuses without it', () => {
     const sql = squash(code(read(READER)));
     expect(sql).toMatch(
-      /REVOKE ALL ON TABLE public\.ca_hand_alias_secret FROM PUBLIC, anon, authenticated;/
+      /REVOKE ALL ON TABLE public\.ca_hand_alias_secret FROM PUBLIC, anon, authenticated, service_role;/
     );
     const body = squash(functionBodies(read(READER), 'fn_ca_hand_json_for_viewer')[0]);
     expect(body).toContain("RAISE EXCEPTION 'ANONYMOUS_HAND_ALIAS_UNAVAILABLE'");
