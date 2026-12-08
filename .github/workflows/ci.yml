@@ -810,6 +810,7 @@ jobs:
           node scripts/ci/check-cron-deletes-are-bounded.mjs
           node scripts/ci/check-migration-preimage-collisions.mjs
           node scripts/ci/check-server-test-determinism.mjs
+          node scripts/ci/server-tests-client-inputs.mjs
           node scripts/ci/check-cutover-ci-budgets.mjs
           GUARDS
 
@@ -4275,6 +4276,14 @@ jobs:
         if: matrix.shard == 2
         working-directory: .
         run: python3 -B scripts/ci/test-a-called-name-keeps-its-place-postgres.py
+
+      # A guaranteed MTT held for a person is not a late start, and a stuck
+      # one still is (20261207163937): the three launch readings installed as
+      # production holds them, then the candidate file itself, on this runner.
+      - name: A held guaranteed MTT is not a late start and a stuck one still pages
+        if: matrix.shard == 2
+        working-directory: .
+        run: python3 -B scripts/ci/test-demand-hold-launch-health-postgres.py
 
       # The extra-table opener under a full cap: an owed Main 1 of a game with
       # no table takes the freed slot before another game's waiting-list
