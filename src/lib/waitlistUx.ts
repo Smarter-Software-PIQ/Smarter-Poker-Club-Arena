@@ -217,3 +217,26 @@ export function consumeWaitlistTransferSource(
   }
   return null;
 }
+
+/**
+ * Starts a lightweight 2-minute waitlist liveness heartbeat (`fn_cash_waitlist_heartbeat`)
+ * while `shouldSend()` returns true. Returns a stop function.
+ */
+export function startWaitlistHeartbeat(
+  shouldSend: () => boolean,
+  send: () => unknown,
+  intervalMs = 120_000
+): () => void {
+  if (typeof setInterval === 'undefined') return () => {};
+  const id = setInterval(() => {
+    if (!shouldSend()) return;
+    try {
+      void Promise.resolve(send()).catch(() => {
+        /* Fail-soft when heartbeat RPC is unavailable. */
+      });
+    } catch {
+      /* Fail-soft when heartbeat RPC throws synchronously. */
+    }
+  }, intervalMs);
+  return () => clearInterval(id);
+}

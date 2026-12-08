@@ -762,18 +762,25 @@ export default function GlobalWaitlistListener() {
     });
 
     // Lightweight 2-minute waitlist heartbeat while the player has any active
-    // `waiting` entry. Fail-soft if the RPC is not yet deployed.
-    const heartbeatTimer =
-      typeof setInterval !== 'undefined'
-        ? setInterval(() => {
-            if (cleanedUpRef.current || !activeUserIdRef.current || !hasActiveWaitingRef.current)
-              return;
-            if (typeof (supabase as { rpc?: unknown }).rpc !== 'function') return;
-            void Promise.resolve(supabase.rpc('fn_cash_waitlist_heartbeat')).catch(() => {
-              /* Fail-soft when heartbeat RPC is unavailable or not yet deployed. */
-            });
-          }, WAITLIST_HEARTBEAT_MS)
-        : null;
+    // `waiting` entry. Loaded lazily so it adds zero static imports to the entry
+    // chunk and keeps raw intervals out of channel-owning listeners.
+    let stopHeartbeat: (() => void) | null = null;
+    void import('../../lib/waitlistUx')
+      .then(({ startWaitlistHeartbeat }) => {
+        if (cleanedUpRef.current) return;
+        stopHeartbeat = startWaitlistHeartbeat(
+          () =>
+            !cleanedUpRef.current &&
+            Boolean(activeUserIdRef.current) &&
+            hasActiveWaitingRef.current &&
+            typeof (supabase as { rpc?: unknown }).rpc === 'function',
+          () => supabase.rpc('fn_cash_waitlist_heartbeat'),
+          WAITLIST_HEARTBEAT_MS
+        );
+      })
+      .catch(() => {
+        /* Fail-soft when heartbeat helper cannot load. */
+      });
 
     const handleWakeOrOnline = () => {
       if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
@@ -807,7 +814,7 @@ export default function GlobalWaitlistListener() {
       unsubNotif();
       unsubWaitlistChanged();
       unsubHandCompleted();
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      stopHeartbeat?.();
       if (bc) {
         try {
           bc.close();
