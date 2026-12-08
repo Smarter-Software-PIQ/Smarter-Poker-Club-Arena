@@ -236,41 +236,25 @@ REVOKE ALL ON FUNCTION public.fn_sp_midway_free_buy_watch(timestamptz) FROM PUBL
 GRANT EXECUTE ON FUNCTION public.fn_sp_midway_free_buy_watch(timestamptz) TO service_role;
 
 -- @probe-for: public.fn_sp_midway_free_buy_watch
+-- The probe runs the new body at an instant with no events and no ledger
+-- rows (1970), so it executes every branch's SQL without reading a live
+-- production window inside the install transaction (migration-cost-shape,
+-- PR #12217). Every slot of an empty board is "not on the board"; nothing can
+-- be a settings or runway item. The live answer is the @live-proof above.
 DO $probe_midway_watch$
 DECLARE
   v jsonb;
 BEGIN
-  v := public.fn_sp_midway_free_buy_watch(now());
+  v := public.fn_sp_midway_free_buy_watch('1970-01-01 00:00:00+00'::timestamptz);
   IF jsonb_typeof(v) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'MIDWAY_WATCH_PROBE not an array: %', jsonb_typeof(v);
   END IF;
-  -- An event whose only difference from its slot was "add-ons on" is no
-  -- longer reported.
-  IF EXISTS (
+  IF jsonb_array_length(v) = 0 OR EXISTS (
     SELECT 1 FROM jsonb_array_elements(v) AS w(x)
-     WHERE w.x->>'rule' = 'midway_free_buy_wrong_settings'
-       AND COALESCE((w.x->'detail'->>'add_ons')::boolean, false)
-       AND (w.x->'detail'->>'guarantee')::numeric = (w.x->'detail'->>'expected_guarantee')::numeric
-       AND COALESCE((w.x->'detail'->>'rebuy')::boolean, false)
-       AND (w.x->'detail'->>'rebuy_cost')::numeric = 1
-       AND COALESCE((w.x->'detail'->>'fee')::numeric, 0) = 0
+     WHERE w.x->>'rule' IS DISTINCT FROM 'midway_free_buy_missing'
   ) THEN
-    RAISE EXCEPTION 'MIDWAY_WATCH_PROBE a correct add-on event is still reported';
+    RAISE EXCEPTION 'MIDWAY_WATCH_PROBE an empty board must report only missing slots: %', v;
   END IF;
-  -- An event that already has entries is never reported for its add-on alone.
-  IF EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v) AS w(x)
-     WHERE w.x->>'rule' = 'midway_free_buy_wrong_settings'
-       AND (w.x->'detail'->>'players')::bigint > 0
-       AND (w.x->'detail'->>'guarantee')::numeric = (w.x->'detail'->>'expected_guarantee')::numeric
-       AND COALESCE((w.x->'detail'->>'rebuy')::boolean, false)
-       AND (w.x->'detail'->>'rebuy_cost')::numeric = 1
-       AND COALESCE((w.x->'detail'->>'fee')::numeric, 0) = 0
-  ) THEN
-    RAISE EXCEPTION 'MIDWAY_WATCH_PROBE a registered event is reported for its add-on terms';
-  END IF;
-  -- A past instant still answers (the function is a pure read of p_now).
-  PERFORM public.fn_sp_midway_free_buy_watch(now() - interval '2 days');
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
