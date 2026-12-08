@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
   "asOfUtc": "2026-12-08T04:42:53.405Z",
-  "auditMax": null,
+  "auditMax": 277,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
