@@ -4801,15 +4801,20 @@ function ClubHomePageContent({
         return;
       }
       if (row?.cluster_id && row.cluster_must_move !== false) {
-        const balanceCheck = checkWaitlistChipBalance({
-          balance: clubMemberBalance,
-          minBuyIn: Number((row as { min_buy_in?: unknown }).min_buy_in),
-          gameId: row.cluster_id,
-          tableId,
-        });
-        if (!balanceCheck.ok) {
-          toast.warning(balanceCheck.message);
-          return;
+        if (
+          typeof checkWaitlistChipBalance === 'function' &&
+          typeof clubMemberBalance === 'number'
+        ) {
+          const balanceCheck = checkWaitlistChipBalance({
+            balance: clubMemberBalance,
+            minBuyIn: Number(row.min_buy_in),
+            gameId: row.cluster_id,
+            tableId,
+          });
+          if (!balanceCheck.ok) {
+            toast.warning(balanceCheck.message);
+            return;
+          }
         }
         gameEntryScope.busy = true;
         setPreparingCashScope(gameEntryScope);
@@ -4876,10 +4881,15 @@ function ClubHomePageContent({
   const handleLobbyWaitlistToggle = useCallback(
     (tableId: string, joining: boolean) => {
       const row = tablesRef.current.find((table) => table.id === tableId);
-      if (joining && row) {
+      if (
+        joining &&
+        row &&
+        typeof checkWaitlistChipBalance === 'function' &&
+        typeof clubMemberBalance === 'number'
+      ) {
         const balanceCheck = checkWaitlistChipBalance({
           balance: clubMemberBalance,
-          minBuyIn: Number((row as { min_buy_in?: unknown }).min_buy_in),
+          minBuyIn: Number(row.min_buy_in),
           gameId: row.cluster_id,
           tableId,
         });

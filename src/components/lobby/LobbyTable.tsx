@@ -79,6 +79,7 @@ import { lobbyLedAttributes } from './lobbyLedSchema';
 import { headingForOrder } from './lobbySortBridge';
 import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
+import './LobbyTable.css';
 import './LobbySortBar.css';
 import './CompactLobbyRows.css';
 import './PremiumMttRows.css';
