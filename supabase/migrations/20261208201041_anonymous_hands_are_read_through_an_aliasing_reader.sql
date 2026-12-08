@@ -449,6 +449,12 @@ END
 $function$;
 
 -- 7. Postconditions.
+-- The grants production already holds on the two readers, stated explicitly.
+REVOKE ALL ON FUNCTION public.ca_table_review_hands(uuid, uuid[], bigint, integer, text, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.ca_own_hand_history_by_club(uuid, uuid, integer, integer) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ca_table_review_hands(uuid, uuid[], bigint, integer, text, integer) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.ca_own_hand_history_by_club(uuid, uuid, integer, integer) TO authenticated, service_role;
+
 DO $post$
 BEGIN
   IF has_table_privilege('authenticated', 'public.ca_hand_alias_secret', 'SELECT')

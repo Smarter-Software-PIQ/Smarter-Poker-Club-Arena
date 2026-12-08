@@ -81,6 +81,10 @@ BEGIN
 END
 $post$;
 
+-- The grants production already holds, stated so no role can inherit more.
+REVOKE ALL ON FUNCTION public.fn_ca_player_session_live(uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_player_session_live(uuid, uuid) TO service_role;
+
 -- @probe-for: public.fn_ca_player_session_live
 DO $probe$
 BEGIN
