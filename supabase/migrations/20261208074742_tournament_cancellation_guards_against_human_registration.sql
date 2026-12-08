@@ -6,7 +6,7 @@
 --
 -- Fixes the TOCTOU race where the engine reads zero human entrants and then
 -- invokes atomic_cancel_tournament() while a real player registers in between.
--- public.fn_cancel_tournament_if_no_human(p_tournament_id, p_admin_id) takes
+-- public.fn_ca_tournament_demand_gate_resolve(p_tournament_id, p_admin_id) takes
 -- smarter_private.cancellation_lane(p_tournament_id) and locks the tournament
 -- row FOR UPDATE before checking both public.tournament_players (for any
 -- non-horse entrant in 'registered'/'playing') and
@@ -18,13 +18,13 @@
 --
 -- periodic-work: none added.
 --
--- @live-proof: COALESCE((SELECT p.prosecdef AND p.proacl::text = '{postgres=X/postgres,service_role=X/postgres}' AND position('cancellation_lane' IN pg_get_functiondef(p.oid)) > 0 AND position('human_entered' IN pg_get_functiondef(p.oid)) > 0 FROM pg_proc p WHERE p.oid = to_regprocedure('public.fn_cancel_tournament_if_no_human(uuid,uuid)')), false)
+-- @live-proof: COALESCE((SELECT p.prosecdef AND p.proacl::text = '{postgres=X/postgres,service_role=X/postgres}' AND position('cancellation_lane' IN pg_get_functiondef(p.oid)) > 0 AND position('human_entered' IN pg_get_functiondef(p.oid)) > 0 FROM pg_proc p WHERE p.oid = to_regprocedure('public.fn_ca_tournament_demand_gate_resolve(uuid,uuid)')), false)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
-CREATE OR REPLACE FUNCTION public.fn_cancel_tournament_if_no_human(
+CREATE OR REPLACE FUNCTION public.fn_ca_tournament_demand_gate_resolve(
   p_tournament_id uuid,
   p_admin_id uuid DEFAULT NULL
 )
@@ -91,16 +91,16 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.fn_cancel_tournament_if_no_human(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fn_cancel_tournament_if_no_human(uuid, uuid) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_tournament_demand_gate_resolve(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_tournament_demand_gate_resolve(uuid, uuid) TO service_role;
 
--- @probe-for: public.fn_cancel_tournament_if_no_human
+-- @probe-for: public.fn_ca_tournament_demand_gate_resolve
 DO $probe$
 BEGIN
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   BEGIN
-    PERFORM public.fn_cancel_tournament_if_no_human('00000000-0000-4000-8000-000000000099'::uuid, NULL);
+    PERFORM public.fn_ca_tournament_demand_gate_resolve('00000000-0000-4000-8000-000000000099'::uuid, NULL);
   EXCEPTION WHEN no_data_found THEN
     -- Expected P0002 for nonexistent probe fixture id after auth + cancellation_lane succeeded.
     NULL;
