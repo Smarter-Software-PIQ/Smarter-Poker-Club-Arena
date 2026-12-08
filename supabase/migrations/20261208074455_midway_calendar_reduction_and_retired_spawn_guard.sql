@@ -35,9 +35,11 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
 
--- 1. Verify exact live preimage (post-#12931 mandatory add-ons), project the
---    2026-12-08 audited Midway calendar ONCE, and materialize
---    public.fn_ca_midway_weekly_catalog() as a fast IMMUTABLE JSONB literal.
+-- 1. Verify exact live preimage (post-20261208055653 mandatory rebuy add-ons,
+--    PR #12931, MD5 4d3f67afc86d1ad3a0736e32038eaf51), project the 2026-12-08
+--    audited Midway calendar ONCE without losing any mandatory add-on fields,
+--    and materialize public.fn_ca_midway_weekly_catalog() as a fast IMMUTABLE
+--    JSONB literal.
 DO $project$
 DECLARE
   v_projected jsonb;
@@ -171,6 +173,25 @@ BEGIN
   IF v_active_count <> 14 OR v_weekly_starts <> 66 OR v_weekly_gtd <> 141750 THEN
     RAISE EXCEPTION 'MIDWAY_CATALOG_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
       v_active_count, v_weekly_starts, v_weekly_gtd;
+  END IF;
+
+  -- Preserve 20261208055653 invariant: every rebuy catalog entry retains
+  -- mandatory add-on terms after the calendar projection.
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
+    WHERE (
+      coalesce(e->'config'->>'isRebuy', 'false') = 'true'
+      OR coalesce(e->'config'->'midwayWeeklyTerms'->>'is_rebuy', 'false') = 'true'
+    )
+      AND (
+        coalesce(e->'config'->>'addOnAvailable', 'false') <> 'true'
+        OR coalesce(e->'config'->'midwayWeeklyTerms'->>'add_on_available', 'false') <> 'true'
+        OR coalesce(nullif(e->'config'->>'addonCost', '')::numeric, 0) <= 0
+        OR coalesce(nullif(e->'config'->'midwayWeeklyTerms'->>'addon_cost', '')::numeric, 0) <= 0
+      )
+  ) THEN
+    RAISE EXCEPTION 'MIDWAY_CATALOG_REBUY_ADDON_REGRESSION';
   END IF;
 
   IF EXISTS (
