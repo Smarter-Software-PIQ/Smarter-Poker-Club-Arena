@@ -29,6 +29,7 @@
  * replacement exact.
  */
 import { randomUUID } from 'node:crypto';
+import { anonymousSeatName } from '../engine/presentation/anonymousSeat.js';
 
 const UUID_SOURCE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const UUID_ANYWHERE = new RegExp(UUID_SOURCE, 'gi');
@@ -111,4 +112,35 @@ export class SeatAliasBook {
     if (!own || !shared.includes(own)) return shared;
     return shared.split(own).join(viewerId);
   }
+}
+
+const NAME_KEY =
+  /^(username|user_name|display_name|displayName|player_name|playerName|winner_name|winnerName|nickname)$/;
+const FACE_KEY = /^(avatar_url|avatarUrl|avatar|equipped_frame|equipped_aura)$/;
+
+/**
+ * An event at an anonymous table names nobody (review F4.3). The state payload
+ * is scrubbed where it is built (`seatIdentity`); events are built in dozens of
+ * places and several carried the real username (`all_in_equity`, the insurance
+ * preview). This returns a copy in which every name field reads
+ * `Player <seat>` (from the same object's seat, when it has one) and every
+ * picture or cosmetic field is empty. The caller's object is never changed.
+ */
+export function withoutSeatNames<T>(value: T, depth = 0): T {
+  if (value === null || typeof value !== 'object' || depth > 8) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => withoutSeatNames(item, depth + 1)) as unknown as T;
+  }
+  const source = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(source)) {
+    if (NAME_KEY.test(key) && (typeof child === 'string' || child === null)) {
+      out[key] = anonymousSeatName((source.seat ?? source.seat_number) as number | undefined);
+    } else if (FACE_KEY.test(key) && typeof child === 'string') {
+      out[key] = '';
+    } else {
+      out[key] = withoutSeatNames(child, depth + 1);
+    }
+  }
+  return out as T;
 }

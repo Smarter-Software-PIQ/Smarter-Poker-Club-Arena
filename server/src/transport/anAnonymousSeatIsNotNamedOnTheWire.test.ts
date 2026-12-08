@@ -224,6 +224,50 @@ describe('an anonymous seat is not named on the wire (review F4.3)', () => {
     expect(JSON.parse(own).players[0].user_id).toBe(HERO);
   });
 
+  it('sends no real name or picture in an event, a replay or a private frame', () => {
+    const hub = new TableStateHub();
+    const viewer = socket(RAILBIRD);
+    const hero = socket(HERO);
+    hub.subscribe(TABLE, viewer);
+    hub.subscribe(TABLE, hero);
+    hub.publish(TABLE, liveState());
+    const equity = {
+      type: 'all_in_equity',
+      replay_until: Date.now() + 5_000,
+      equities: [
+        { userId: HERO, username: 'DanTheMan', seat: 1, equity: 60 },
+        { userId: HORSE, username: 'LuckyHorse', seat: 2, equity: 40 },
+      ],
+    };
+    hub.emitEvent(TABLE, equity);
+    hub.emitEvent(TABLE, {
+      type: 'jackpot_hit',
+      winner_name: 'DanTheMan',
+      avatar_url: 'https://cdn.example/dan.png',
+      equipped_frame: 'frame-hellfire',
+    });
+    hub.sendToUser(TABLE, HERO, {
+      type: 'insurance_preview',
+      opponents: [{ playerId: HORSE, username: 'LuckyHorse', seat: 2 }],
+    });
+    const late = socket(THIRD);
+    hub.subscribe(TABLE, late); // receives the retained event as a replay
+    for (const s of [viewer, hero, late]) {
+      const wire = s.frames.join('\n');
+      for (const leak of ['DanTheMan', 'LuckyHorse', 'dan.png', 'hellfire']) {
+        expect(wire).not.toContain(leak);
+      }
+    }
+    const sent = viewer.frames.map((f) => JSON.parse(f)).find((m) => m.payload?.equities);
+    expect(sent.payload.equities.map((e: { username: string }) => e.username)).toEqual([
+      'Player 1',
+      'Player 2',
+    ]);
+    expect(late.frames.some((f) => f.includes('"replayed":true'))).toBe(true);
+    // The engine's own object is untouched: stats capture still reads real data.
+    expect(equity.equities[0].username).toBe('DanTheMan');
+  });
+
   it('leaves an ordinary table exactly as it was', () => {
     const hub = new TableStateHub();
     const viewer = socket(RAILBIRD);

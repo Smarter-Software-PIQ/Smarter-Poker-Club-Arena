@@ -38,7 +38,7 @@
 // default import, so destructure `compare` from the default export.
 import jsonPatch from 'fast-json-patch';
 import { ObservedHands } from './ObservedHands.js';
-import { SeatAliasBook } from './SeatAliasBook.js';
+import { SeatAliasBook, withoutSeatNames } from './SeatAliasBook.js';
 import type { ObservedHandReceipt } from './ObservedHands.js';
 import { WEBSOCKET_HARD_BACKPRESSURE_BYTES as HUB_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
 import type { Operation as JsonPatchOperation } from 'fast-json-patch';
@@ -760,8 +760,12 @@ export class TableStateHub {
     // between reconnects), and that is precisely the case this exists for. An
     // event nobody could receive still happened, and for the reveal window it
     // is still worth receiving.
-    const retention = this.retainIfReplayable(tableId, payload);
+    // Anonymous table (review F4.3): learn who the event names, then drop every
+    // name and picture from the copy that is retained and sent. The captures
+    // above read the engine's own object and are unaffected.
     this.learnAliases(tableId, payload, false);
+    if (this.aliasBooks.has(tableId)) payload = withoutSeatNames(payload);
+    const retention = this.retainIfReplayable(tableId, payload);
 
     if (payload.type === 'hand_started') {
       playerExperienceTelemetry.recordHandDealt();
@@ -823,7 +827,12 @@ export class TableStateHub {
         const book = this.aliasBooks.get(tableId);
         if (book) {
           book.learn(payload);
-          data = book.viewerText(data, userId);
+          const scrubbed: UserEventMessage = {
+            type: 'USER_EVENT',
+            tableId,
+            payload: withoutSeatNames(payload),
+          };
+          data = book.viewerText(JSON.stringify(scrubbed), userId);
         }
       }
       // Private cards are recovery data, like snapshots: exempt from SOFT,

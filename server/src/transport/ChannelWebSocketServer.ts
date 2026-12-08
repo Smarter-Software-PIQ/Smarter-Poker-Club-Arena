@@ -1,3 +1,5 @@
+import { SeatAliasBook } from './SeatAliasBook.js';
+import { storedHandIsAnonymous } from '../engine/presentation/anonymousSeat.js';
 import {
   tournamentViewerVerdict,
   type TournamentViewerVerdict,
@@ -1143,10 +1145,23 @@ export class ChannelWebSocketServer {
         return;
       }
 
+      // AN ANONYMOUS HAND REPLAYS ANONYMOUS (review F4.3, 2026-12-08). The stored
+      // roster of a hand dealt at an anonymous table carries `Player <seat>`
+      // for every name and still every account id, and this replay sent the
+      // roster, the winners and each action's `userId` as stored. The replay
+      // now names every other seat by an alias minted for this one replay;
+      // the requester keeps their own id.
+      const replayAliases = storedHandIsAnonymous(rows) ? new SeatAliasBook() : null;
+      if (replayAliases) for (const id of participantIds) replayAliases.register(id);
+      const forViewer = <T>(value: T): T =>
+        replayAliases
+          ? (JSON.parse(replayAliases.viewerText(JSON.stringify(value), userId)) as T)
+          : value;
+
       // Build a sequence of replay events from the hand's action log.
       // Each action in the `actions` array becomes one HAND_REPLAY_EVENT frame.
-      const actions: unknown[] = Array.isArray(rows.actions) ? rows.actions : [];
-      const meta = {
+      const actions: unknown[] = forViewer(Array.isArray(rows.actions) ? rows.actions : []);
+      const meta = forViewer({
         handId,
         handNumber: rows.hand_number,
         gameVariant: rows.game_variant,
@@ -1157,7 +1172,7 @@ export class ChannelWebSocketServer {
         winners: rows.winners,
         startedAt: rows.started_at,
         endedAt: rows.ended_at,
-      };
+      });
 
       // First frame: hand meta
       channelHub.sendWs(conn.ws, {
