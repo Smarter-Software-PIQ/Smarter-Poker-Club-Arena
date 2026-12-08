@@ -45,7 +45,6 @@ import {
   offersResultReplay,
   dismissSessionSummary,
   peekSessionSummary,
-  publishSessionSummary,
   subscribeSessionSummary,
   type SessionSummaryPayload,
 } from '../../services/pendingSessionSummary';
@@ -54,11 +53,6 @@ import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { readLocalSession } from '../../lib/authUtils';
 import { tableService } from '../../services/TableService';
 import { reportError } from '../../utils/errorReporter';
-import {
-  readSatelliteBustResult,
-  SATELLITE_RERANK_MARGIN,
-} from '../../services/satelliteBustResult';
-import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
 /* THE CARD IS LOADED WHEN IT IS NEEDED (2026-10-05). This host mounts at the
    app root, so anything it imports statically is in the chunk every player
    downloads before first paint - and the card is only ever shown after a
@@ -255,115 +249,27 @@ export function TournamentRankingHost() {
   }, [tournamentId, reportUserId, finishSequence, finishPlace, satelliteQualification]);
 
   /**
-   * A SATELLITE BUST WAITS FOR THE SATELLITE (Dan 2026-12-08).
-   *
-   * Satellite 414b178c: the card read "19th, Total Payout 0" for a finish the
-   * settlement recorded 40 seconds later as "20th, 2" (the left over). The
-   * bust commit's place is provisional in a satellite and the left over is
-   * paid only at the settlement, so the card marks the result provisional
-   * (Pending) until the satellite completes, then shows the recorded place and
-   * prize. Driven by the tournament's own committed events
-   * (subscribeTournamentStandings), never a timer.
+   * A SATELLITE BUST WAITS FOR THE SATELLITE (Dan 2026-12-08). Satellite
+   * 414b178c showed "19th, Total Payout 0" for a finish settled 40 seconds
+   * later as "20th, 2" (the left over). The watch lives in
+   * services/satelliteBustWatch, loaded on demand: this host is in the chunk
+   * every player downloads before first paint.
    */
   const reportIsSatellite = payload?.tournament?.isSatellite === true;
   useEffect(() => {
-    // Only a satellite settles after its busts; every other card is already
-    // its recorded result and costs no read here.
     if (!tournamentId || !reportIsSatellite || satelliteQualification) return;
     if (!reportUserId || reportUserId !== readLocalSession()?.userId) return;
+    let stop: (() => void) | null = null;
     let cancelled = false;
-    let inFlight = false;
-    let again = false;
-    let done = false;
-    const controller = new AbortController();
-    let unsubscribe: () => void = () => {};
-    const finish = () => {
-      done = true;
-      unsubscribe();
-    };
-    const check = async () => {
-      if (cancelled || done) return;
-      if (inFlight) {
-        again = true;
-        return;
-      }
-      inFlight = true;
-      try {
-        const answer = await readSatelliteBustResult(tournamentId, reportUserId, controller.signal);
-        if (cancelled) return;
-        const current = peekSessionSummary();
-        const t = current?.tournament;
-        if (!current || !t || t.tournamentId !== tournamentId || t.satelliteQualification) {
-          finish();
-          return;
-        }
-        if (answer.state === 'not_satellite') {
-          if (t.resultProvisional === true)
-            publishSessionSummary(
-              { ...current, tournament: { ...t, resultProvisional: false } },
-              false
-            );
-          finish();
-          return;
-        }
-        if (answer.state === 'open') {
-          /* Only a finish that can still be paid waits. A bust far below the
-             paid places, or one before the plan exists, cannot be paid by the
-             settlement, so its card is the recorded bust. */
-          const recorded = answer.recordedPlace ?? Number(t.finishPlace);
-          const canStillBePaid =
-            answer.awardDepth !== null &&
-            Number.isSafeInteger(recorded) &&
-            recorded > 0 &&
-            recorded <= answer.awardDepth + SATELLITE_RERANK_MARGIN;
-          if (!canStillBePaid) {
-            if (t.resultProvisional === true)
-              publishSessionSummary(
-                { ...current, tournament: { ...t, resultProvisional: false } },
-                false
-              );
-            if (answer.recordedPlace !== null) finish();
-            return;
-          }
-          if (t.resultProvisional !== true)
-            publishSessionSummary(
-              { ...current, tournament: { ...t, resultProvisional: true } },
-              false
-            );
-          return;
-        }
-        publishSessionSummary(
-          {
-            ...current,
-            tournament: {
-              ...t,
-              finishPlace: answer.place,
-              prize: answer.prize,
-              resultProvisional: false,
-            },
-          },
-          false
-        );
-        finish();
-      } catch (err) {
-        if (!cancelled)
-          reportError(err, 'TournamentRankingHost.satellite_bust_result_read_failed', {
-            tournamentId,
-          });
-      } finally {
-        inFlight = false;
-        if (again && !cancelled && !done) {
-          again = false;
-          void check();
-        }
-      }
-    };
-    unsubscribe = subscribeTournamentStandings(tournamentId, () => void check());
-    void check();
+    import('../../services/satelliteBustWatch').then(
+      (m) => {
+        if (!cancelled) stop = m.watchSatelliteBust(tournamentId, reportUserId);
+      },
+      (err) => reportError(err, 'TournamentRankingHost.satellite_bust_watch_load_failed')
+    );
     return () => {
       cancelled = true;
-      controller.abort();
-      unsubscribe();
+      stop?.();
     };
   }, [tournamentId, reportIsSatellite, reportUserId, satelliteQualification]);
 

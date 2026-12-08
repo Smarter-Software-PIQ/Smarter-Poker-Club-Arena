@@ -3,7 +3,7 @@
  * settled ones on the tournament's own committed event (Dan 2026-12-08,
  * satellite 414b178c: "19th, 0" on screen, "20th, 2" recorded).
  */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -122,14 +122,15 @@ it('holds a bust inside the paid places as Pending, then prints the settled plac
   mount();
   await act(async () => publish(19));
   await flush();
-  expect(screen.getByTestId('rank')).toHaveTextContent('pending');
-  expect(io.listeners).toHaveLength(1);
+  await waitFor(() => expect(screen.getByTestId('rank')).toHaveTextContent('pending'));
+  // The feed is loaded on demand (the host is in the entry chunk).
+  await waitFor(() => expect(io.listeners).toHaveLength(1));
 
   io.event = { ...SATELLITE, status: 'COMPLETED' };
   io.entry = { position: 20, prize: '2.00' };
   await act(async () => io.listeners[0]());
   await flush();
-  expect(screen.getByTestId('rank')).toHaveTextContent('20:2');
+  await waitFor(() => expect(screen.getByTestId('rank')).toHaveTextContent('20:2'));
   expect(io.listeners).toHaveLength(0);
 });
 
@@ -139,7 +140,9 @@ it('leaves a bust far below the paid places as recorded and stops listening', as
   mount();
   await act(async () => publish(35));
   await flush();
-  expect(screen.getByTestId('rank')).toHaveTextContent('35:0');
+  await waitFor(() => expect(screen.getByTestId('rank')).toHaveTextContent('35:0'));
+  // Give the on-demand feed import time to land, then prove nothing listens.
+  await new Promise((r) => setTimeout(r, 50));
   expect(io.listeners).toHaveLength(0);
 });
 
