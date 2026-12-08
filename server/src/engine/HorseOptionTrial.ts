@@ -112,6 +112,7 @@ export const OPTION_TRIAL_REFUSED: readonly string[] = Object.freeze([
   'omahaTurnRiverRaiseIsPriced',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
+  'plo6FacingBetIsLinePriced',
   'styleLongShownMemory',
 ]);
 
