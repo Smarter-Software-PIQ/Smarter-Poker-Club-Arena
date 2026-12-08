@@ -1,14 +1,14 @@
 /**
  * THE BETTOR'S RECENT SHOWN RECORD PRICES THE CALL BOTH WAYS (omahaFacingBetOwnRecordPricesBothWays, default OFF).
  * Designed by PLO-OWNER lead-15 (PLO2SIDE15, 2026-12-06, never graded); rebuilt on main's recent layer and one record
- * by lead-16 worker regime-read (2026-12-08). PLO4/PLO5 cash, HEADS-UP, a Horse facing a PERSON's first wager on the
- * turn or river. Multiway and raises are out of scope (the multiway price reads a field cell, not the one bettor; the
+ * by lead-16 worker regime-read (2026-12-08). PLO4/PLO5 cash, HEADS-UP, a Horse facing the bettor's first wager on
+ * the turn or river (one rule for every bettor: nothing is keyed on person against Horse). Multiway and raises are out of scope (the multiway price reads a field cell, not the one bettor; the
  * people prior reads no record for a raise).
  *
  * WHY. Every per-opponent read added to the Omaha facing-bet price after the Nov 27 over-fold order can only turn a
  * fold into a call (the register below), and the base read (omahaPeoplePriorRecordRatio) weighs every shown bet of the
  * row alike: 72 hours at weight 1 (OMAHA_BET_READ_DECAY = 1), or his lifetime when the one record is installed. A
- * person whose recent bets turned value-heavy is priced on his older, bluffier bets and nothing can turn the call
+ * bettor whose recent bets turned value-heavy is priced on his older, bluffier bets and nothing can turn the call
  * into a fold (2026-12-04 23:56Z on; docs/horse-root-causes.d).
  *
  * WHAT. His first-bet cells on the turn and river read twice through ONE accessor

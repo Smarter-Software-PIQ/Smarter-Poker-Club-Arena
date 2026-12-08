@@ -49,7 +49,7 @@ export function recordCells(
   return out;
 }
 
-/** The engine's own decide with every opponent a person whose record is `cells` (an empty store otherwise). */
+/** The engine's own decide with every opponent's record set to `cells` (an empty store otherwise). */
 export function decideOwnBoth(
   s: PricedState,
   opts: Record<string, boolean>,
@@ -62,14 +62,7 @@ export function decideOwnBoth(
       for (const p of s.gs.players ?? [])
         if (p.seat !== s.player.seat && p.user_id)
           omahaOwnRecentRecordSeed(p.user_id, String(s.gs.gameVariant ?? ''), cells);
-    // the opponents are people (the committed states carry no seat kind; the option reads people only)
-    const gs = {
-      ...s.gs,
-      humanUserIds: (s.gs.players ?? [])
-        .filter((p) => p.seat !== s.player.seat && p.user_id)
-        .map((p) => p.user_id as string),
-    };
-    return decideTurnLine(s.player, gs as typeof s.gs, false, telemetry, opts);
+    return decideTurnLine(s.player, s.gs, false, telemetry, opts);
   } finally {
     omahaBetReadUseStore(before);
   }

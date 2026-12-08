@@ -1503,7 +1503,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   flag(
     'omahaFacingBetOwnRecordPricesBothWays',
-    "PLO2SIDE15 lead-15 2026-12-06 design (plo-lead7-01TLQer8/l15-plo2side), built on the recent layer by lead-16 worker regime-read 2026-12-08 (plo-lead16-01BNteGa/regime-read). PLO4/PLO5 cash, heads-up, a person's first turn or river wager: his recent shown turn/river bets beside his older ones (the bet-read store's own recent layer; Gamma k 8 at people's O/E 1.092; a change / no-change mixture) give a band around the ratio his whole record gives; the served call becomes a fold only where the whole price still folds at the band's top, the served fold a call only where it calls at the band's bottom; otherwise unchanged; never a raise; default OFF",
+    "PLO2SIDE15 lead-15 2026-12-06 design (plo-lead7-01TLQer8/l15-plo2side), built on the recent layer by lead-16 worker regime-read 2026-12-08 (plo-lead16-01BNteGa/regime-read). PLO4/PLO5 cash, heads-up, a bettor's first turn or river wager: his recent shown turn/river bets beside his older ones (the bet-read store's own recent layer; Gamma k 8 at people's O/E 1.092; a change / no-change mixture) give a band around the ratio his whole record gives; the served call becomes a fold only where the whole price still folds at the band's top, the served fold a call only where it calls at the band's bottom; otherwise unchanged; never a raise; default OFF",
     'V94'
   ),
   flag(
@@ -7279,7 +7279,7 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'omaha_own_record_both_ways_read',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaOwnRecordBothWays)',
-    "a person's recent shown record gave a band for the heads-up turn/river facing-bet price (omahaFacingBetOwnRecordPricesBothWays)",
+    "a bettor's recent shown record gave a band for the heads-up turn/river facing-bet price (omahaFacingBetOwnRecordPricesBothWays)",
     'V94'
   ),
   receipt(

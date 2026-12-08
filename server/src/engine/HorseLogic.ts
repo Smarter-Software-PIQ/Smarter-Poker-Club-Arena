@@ -4619,8 +4619,8 @@ export interface HorseDecideOpts {
   omahaOwnRecordIsRecencyWeighted?: boolean;
   /**
    * THE BETTOR'S RECENT SHOWN RECORD PRICES THE CALL BOTH WAYS (default OFF, read === true; lead-15 PLO2SIDE design
-   * 2026-12-06, built on main's recent layer by lead-16 2026-12-08): PLO4/PLO5 cash, heads-up, a PERSON's first wager
-   * on the turn or river. His recent shown bets against his older ones give a ratio band with its uncertainty
+   * 2026-12-06, built on main's recent layer by lead-16 2026-12-08): PLO4/PLO5 cash, heads-up, the bettor's first
+   * wager on the turn or river. His recent shown bets against his older ones give a ratio band with its uncertainty
    * (HorseOmahaOwnRecordBothWays); the served call folds only where the whole price loses at the band's top, the
    * served fold calls only where it wins at the band's bottom. Never a raise, no draw. Off: byte-identical.
    */
@@ -17484,7 +17484,7 @@ function omahaFacingBetEvCount(
   const decisionAtMs = omahaDecisionAtMs(gs, opts.decisionTimeMs);
   const blendedBox = { hit: false };
   const riverMuckedBox = { hit: false };
-  // omahaFacingBetOwnRecordPricesBothWays: the served run's heads-up people-prior input against a person's bet
+  // omahaFacingBetOwnRecordPricesBothWays: the served run's heads-up people-prior input against the bettor's bet
   const ownRecordBox: {
     input: Parameters<typeof omahaPeoplePriorShare>[0] | null;
     share: number;
@@ -17815,13 +17815,7 @@ function omahaFacingBetEvCount(
                 telemetry: telemetryOn(opts),
               };
               const anchored = omahaPeoplePriorShare(priorInput);
-              if (
-                trackOwn &&
-                anchored &&
-                bettor &&
-                spot.isRaise !== true &&
-                omahaOpponentKindOf(gs, bettor.user_id) === 'person'
-              ) {
+              if (trackOwn && anchored && bettor && spot.isRaise !== true) {
                 ownRecordBox.input = priorInput;
                 ownRecordBox.share = anchored.share;
                 ownRecordBox.bettorId = bettor.user_id;
@@ -18563,7 +18557,6 @@ function omahaFacingBetEvCount(
     if (trackBlended && omahaBetReadRecencyBlendedMark() !== recencyMark0) blendedBox.hit = true;
     return inner;
   };
-  const ownRng0 = ownRecordBothWays ? saveFastRandom() : 0;
   let answer = computeInner(
     opts,
     recencyOwnRecord,
@@ -18615,13 +18608,13 @@ function omahaFacingBetEvCount(
       };
     }
   }
-  // omahaFacingBetOwnRecordPricesBothWays (default off; HorseOmahaOwnRecordBothWays): heads-up, a PERSON's first wager
-  // on the turn or river, cash. His recent shown bets beside his older ones give his CURRENT ratio with its
+  // omahaFacingBetOwnRecordPricesBothWays (default off; HorseOmahaOwnRecordBothWays): heads-up, the bettor's first
+  // wager on the turn or river, cash (one rule for every bettor). His recent shown bets beside his older ones give his CURRENT ratio with its
   // uncertainty, as a band around the ratio his whole record gives (1 = no change). The served call becomes a fold
   // only where the WHOLE price above, re-run with his record's ratio scaled to the band's top (the most bluffs his
   // recent record allows), still folds; the served fold becomes a call only where it calls at the band's bottom. A
   // band that holds 1 changes nothing (the price is monotone in his share), so a bettor who did not change is never
-  // re-run. Never a raise; the strategy stream is restored (both runs read the same draws).
+  // re-run. Never a raise; the strategy stream is put back after the re-run (it draws nothing a decision keeps).
   if (
     ownRecordBothWays &&
     answer &&
@@ -18653,7 +18646,6 @@ function omahaFacingBetEvCount(
           const rngAfter = saveFastRandom();
           let bound: OmahaFacingBetEvAnswer | null = null;
           try {
-            restoreFastRandom(ownRng0);
             bound = withRecordCensusSuspended(() =>
               withBrainTelemetrySuspended(() =>
                 computeInner({ ...opts, telemetry: false }, recencyOwnRecord, false, false, edge)

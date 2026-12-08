@@ -1,6 +1,6 @@
 /**
  * LAW: THE RECENT OWN RECORD BOTH WAYS IS CHEAP WHERE IT APPLIES (omahaFacingBetOwnRecordPricesBothWays; lead-15
- * PLO2SIDE design, lead-16 build 2026-12-08). Inside omahaFacingBetEv (PLO4/PLO5 cash, a person's heads-up first turn
+ * PLO2SIDE design, lead-16 build 2026-12-08). Inside omahaFacingBetEv (PLO4/PLO5 cash, a bettor's heads-up first turn
  * or river wager) the option adds one read of his six turn/river cells, one band, one people-prior share at the band
  * edge and, only where that edge lies beyond the served share, ONE re-run of the served price (worst case: one extra
  * price per covered decision, source-checked below). Measured on the committed real states where the option read the
