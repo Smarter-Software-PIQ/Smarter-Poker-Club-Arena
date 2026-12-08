@@ -47,20 +47,24 @@ function makePreflopState(opts: {
     username: 'Horse1',
     stack: 1000,
     bet: opts.raises === 0 ? 10 : opts.raises === 1 ? 10 : opts.heroAlready4Bet ? 220 : 30,
+    totalInvested: 0,
     cards: opts.cards,
     is_folded: false,
     is_all_in: false,
-  } as SeatPlayer;
+    is_sitting_out: false,
+  };
   const villain: SeatPlayer = {
     seat: 2,
     user_id: 'person-2',
     username: 'Villain',
     stack: 900,
     bet: opts.raises === 0 ? 10 : opts.raises === 1 ? 30 : opts.raises === 2 ? 90 : 300,
+    totalInvested: 0,
     cards: [],
     is_folded: false,
     is_all_in: false,
-  } as SeatPlayer;
+    is_sitting_out: false,
+  };
   const actionHistory: Array<{ seat: number; action: string; amount: number; stage: string }> = [];
   if (opts.raises >= 1) {
     actionHistory.push({ seat: 1, action: 'raise', amount: 30, stage: 'preflop' });
