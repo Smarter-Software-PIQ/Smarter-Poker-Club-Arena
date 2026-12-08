@@ -21289,7 +21289,7 @@ export class HorseLogic {
           preflopDeterministicDecided = outerDecided;
         }
       }
-      if (opts.telemetry === false && preflopDeterministicFrame.telemetry !== false) {
+      if (!telemetryOn(opts) && telemetryOn(preflopDeterministicFrame)) {
         const outerFrame = preflopDeterministicFrame;
         const outerDecided = preflopDeterministicDecided;
         preflopDeterministicFrame = opts;
