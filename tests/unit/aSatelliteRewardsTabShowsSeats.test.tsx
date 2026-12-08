@@ -33,6 +33,11 @@ const h = vi.hoisted(() => ({
   from: vi.fn(),
   rpc: vi.fn(),
   plan: { data: null, error: null } as { data: unknown; error: { message: string } | null },
+  session: { userId: 'viewer' } as { userId: string } | null,
+}));
+vi.mock('../../src/lib/authUtils', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/lib/authUtils')>()),
+  readLocalSession: () => h.session,
 }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: { from: h.from, rpc: h.rpc } }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
@@ -145,6 +150,7 @@ beforeEach(() => {
   h.pending = null;
   h.pages = null;
   h.plan = { data: null, error: null };
+  h.session = { userId: 'viewer' };
   h.rpc.mockReset();
   h.rpc.mockImplementation(() => ({ abortSignal: () => Promise.resolve(h.plan) }));
   h.from.mockReset();
@@ -457,6 +463,15 @@ describe('Rewards on a satellite after entry closes', () => {
     expect(h.rpc).not.toHaveBeenCalled();
     expect(tiles(container)).toMatchObject({ 'Seats Advertised': '1' });
     expect(container.textContent).toContain('When Late Registration And Rebuys Close');
+  });
+
+  it('keeps the advertised count for a guest, who is not granted the plan', () => {
+    h.session = null;
+    h.plan = { data: PLAN_414B178C, error: null };
+    const { container } = render(<RewardsTab {...live()} />);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(tiles(container)).toMatchObject({ 'Seats Advertised': '1' });
+    expect(container.textContent).not.toContain('Could Not Be Read');
   });
 
   it('says the seat count could not be read instead of guessing one', async () => {

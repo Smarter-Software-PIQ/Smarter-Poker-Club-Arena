@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { reportError } from '../../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
+import { readLocalSession } from '../../../lib/authUtils';
 
 /**
  * THE PLAN A SATELLITE IS ACTUALLY PAYING (Dan 2026-12-08).
@@ -76,7 +77,10 @@ export function useSatelliteAwardPlan(
     key: null,
     view: EMPTY,
   });
-  const key = tournamentId && enabled ? tournamentId : null;
+  // The plan is read by signed-in players only (fn_ca_satellite_award_plan is
+  // not granted to guests); a guest keeps the advertised count.
+  const signedIn = Boolean(readLocalSession()?.userId);
+  const key = tournamentId && enabled && signedIn ? tournamentId : null;
   useEffect(() => {
     if (!key) return;
     let retired = false;

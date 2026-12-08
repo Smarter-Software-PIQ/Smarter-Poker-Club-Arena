@@ -14,8 +14,9 @@
 -- so the Rewards tab could print only the advertised seat count, never the
 -- plan the event is actually paying.
 --
--- WHAT THIS CHANGES: one read-only function returns the frozen plan for a
--- tournament the CALLER may read (the public.tournaments rule: no club and no
+-- WHAT THIS CHANGES: one read-only function returns the frozen plan to a
+-- signed-in caller, for a tournament the caller may read (the
+-- public.tournaments rule: no club and no
 -- union is public; otherwise a signed-in account fn_poker_can_read_games
 -- admits, and for a private tournament an active member or the owner of its
 -- club; a server job reads everything). It never materializes, locks or writes
@@ -94,8 +95,9 @@ $function$;
 COMMENT ON FUNCTION public.fn_ca_satellite_award_plan(uuid) IS
   'Read-only: the frozen satellite award plan (seats, ticket value, final pool, leftover and the place it pays) for a tournament the caller may read. ready=false until entry closes. Read by the Club Arena Rewards tab.';
 
-REVOKE ALL ON FUNCTION public.fn_ca_satellite_award_plan(uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.fn_ca_satellite_award_plan(uuid) TO anon, authenticated, service_role;
+-- Signed-in players and the engine only (a guest cannot play a satellite).
+REVOKE ALL ON FUNCTION public.fn_ca_satellite_award_plan(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_ca_satellite_award_plan(uuid) TO authenticated, service_role;
 
 -- Runs the new body once over an unknown event (the visibility refusal) and,
 -- when one exists, over a frozen plan (the plan read), then always unwinds.
