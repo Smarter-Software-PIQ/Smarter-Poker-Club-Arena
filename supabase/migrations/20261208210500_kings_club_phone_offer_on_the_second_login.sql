@@ -45,7 +45,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '60s';
+SET LOCAL statement_timeout = '8s';
 
 DO $pre$
 BEGIN
@@ -152,6 +152,20 @@ BEGIN
 END
 $fn$;
 REVOKE ALL ON FUNCTION smarter_private.record_player_login(uuid, timestamptz, timestamptz) FROM PUBLIC, anon, authenticated;
+
+-- @probe-for: smarter_private.record_player_login
+DO $probe$
+DECLARE v_id uuid := gen_random_uuid();
+BEGIN
+  IF smarter_private.record_player_login(v_id, clock_timestamp(), NULL) IS DISTINCT FROM 1
+     OR smarter_private.record_player_login(v_id, clock_timestamp() + interval '5 minutes', NULL) IS NOT NULL
+     OR smarter_private.record_player_login(v_id, clock_timestamp() + interval '2 hours', NULL) IS DISTINCT FROM 2 THEN
+    RAISE EXCEPTION 'record_player_login probe miscounted';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- 4. Who may be offered the phone bonus. NULL means eligible; otherwise the
 -- reason, as the receipt prints it. Read only.
@@ -267,6 +281,21 @@ END
 $fn$;
 REVOKE ALL ON FUNCTION smarter_private.kings_phone_offer_refusal(uuid) FROM PUBLIC, anon, authenticated;
 
+-- @probe-for: smarter_private.kings_phone_offer_refusal
+-- Runs over a real Kings Club member when there is one, so the membership,
+-- signup-bonus, welcome-package and VIP reads all execute. Read only.
+DO $probe$
+DECLARE v_user uuid;
+BEGIN
+  SELECT cm.user_id INTO v_user FROM public.club_members cm
+   WHERE cm.club_id = 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4' AND cm.role <> 'owner'
+   ORDER BY cm.user_id LIMIT 1;
+  PERFORM smarter_private.kings_phone_offer_refusal(COALESCE(v_user, gen_random_uuid()));
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- 5. Decide and send, once per account. Raises on a fault so the caller can
 -- roll the whole send back and record it.
 CREATE OR REPLACE FUNCTION smarter_private.send_kings_phone_offer(p_user_id uuid, p_login_number integer)
@@ -354,6 +383,21 @@ BEGIN
 END
 $fn$;
 REVOKE ALL ON FUNCTION smarter_private.send_kings_phone_offer(uuid, integer) FROM PUBLIC, anon, authenticated;
+
+-- @probe-for: smarter_private.send_kings_phone_offer
+-- An account that does not exist: the refusal path writes its receipt, which
+-- the probe then undoes. No player is messaged by installation.
+DO $probe$
+DECLARE v_result jsonb;
+BEGIN
+  v_result := smarter_private.send_kings_phone_offer(gen_random_uuid(), 2);
+  IF v_result ->> 'status' IS DISTINCT FROM 'skipped' THEN
+    RAISE EXCEPTION 'send_kings_phone_offer probe did not refuse an unknown account: %', v_result;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- 6. The sign-in itself drives both. A fault never blocks a login.
 CREATE OR REPLACE FUNCTION smarter_private.on_auth_sign_in()
