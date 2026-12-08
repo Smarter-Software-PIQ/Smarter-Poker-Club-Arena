@@ -1,0 +1,14 @@
+{
+  "_owner": "claude/diamond-spin-payout-audit",
+  "functions": [
+    "fn_crash_v7_terms",
+    "fn_crash_point_cents_v7",
+    "fn_wheel_v6_weights",
+    "fn_wheel_v6_segments",
+    "fn_diamond_spins_game_value",
+    "fn_diamond_spins_worst_played_return",
+    "fn_wheel_spin_v6_core",
+    "fn_wheel_spin_v6",
+    "fn_diamond_spins_refuse_overpaying_release"
+  ]
+}
