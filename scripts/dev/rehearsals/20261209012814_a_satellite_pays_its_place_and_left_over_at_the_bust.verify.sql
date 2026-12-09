@@ -22,7 +22,11 @@ DECLARE
   refused boolean;
   v_bust_at timestamptz;
   v_hand uuid := gen_random_uuid();
+  v_step text := 'fixtures';
+  v_msg text;
+  v_ctx text;
 BEGIN
+ BEGIN
   -- Fixtures only, in this throwaway copy: the replica-write refusal (which
   -- names this cluster 'main') is lifted for the fixture rows and put back,
   -- ALWAYS, before anything real runs. All of it rolls back.
@@ -50,6 +54,17 @@ BEGIN
   VALUES (s, 'Verify Satellite Into Bankroll Builder', 12, 0, 1000, now() - interval '1 hour', 'RUNNING', now() - interval '1 hour',
       3, NULL, 3, 3, c, 60, true, 0, 0, true, false, false, 0, 0, 0,
       'SATELLITE', 'satellite', 'mtt-v2', t, t, 2, false, false, false, false, false);
+  INSERT INTO public.tournament_satellite_economic_snapshots (tournament_id, target_tournament_id, configured_seats,
+      ticket_value, promised_seat_value, funded_source_pool, source_contract_hash, target_contract_hash,
+      source_started_at, captured_at, capture_source)
+  SELECT s, t, 2, 25, 50, 60,
+         public.fn_managed_game_contract_hash(public.fn_managed_game_contract_document('tournament', to_jsonb(src))),
+         public.fn_managed_game_contract_hash(public.fn_managed_game_contract_document('tournament', to_jsonb(tgt))),
+         src.started_at, now() - interval '1 hour', 'start_trigger'
+    FROM public.tournaments src, public.tournaments tgt WHERE src.id = s AND tgt.id = t;
+  INSERT INTO public.tournament_entry_close_receipts (tournament_id, close_mode, entry_closed_at, final_prize_pool,
+      payout_structure_snapshot)
+  VALUES (s, 'immediate', now() - interval '30 minutes', 60, '{}'::jsonb);
   INSERT INTO public.tournament_escrow (tournament_id, enforced, gross_in, fee_entries_in, satellite_fee_in, bounty_in,
       overlay_in, satellite_in, prize_out, bounty_out, fee_out, refund_prize, refund_bounty, refund_fee,
       prize_balance, bounty_balance, fee_balance, opened_at, opened_from, reserve_out, reserve_in)
@@ -91,6 +106,7 @@ BEGIN
   ALTER TABLE public.tournament_escrow ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
   ALTER TABLE public.table_seats ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
 
+  v_step := 'bust';
   -- 1. THE BUST. The engine records u3 with its provisional place 2 and no
   --    prize (Dan's 19th and 0); the commit's deferred payer runs now.
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
@@ -134,6 +150,7 @@ BEGIN
       (SELECT jsonb_agg(jsonb_build_object('title', nt.title, 'data', nt.data)) FROM public.notifications nt WHERE nt.user_id = u[3]);
   END IF;
 
+  v_step := 'exactly once';
   -- 2. EXACTLY ONCE. The bust payer again, and the door twice.
   r := public.fn_ca_pay_tournament_finishers_now(s);
   r := public.fn_ca_satellite_pay_left_over_locked(s, u[3], 3, 10);
@@ -149,6 +166,7 @@ BEGIN
   END;
   IF NOT refused THEN RAISE EXCEPTION 'VERIFY FAILED the left over door paid a second finisher'; END IF;
 
+  v_step := 'late hand fixture';
   -- 3. A HAND STARTED AFTER THE SEATS (u3's bust took the field to 2).
   v_bust_at := (SELECT eliminated_at FROM public.tournament_players WHERE tournament_id = s AND user_id = u[3]);
   SET LOCAL session_replication_role = replica;
@@ -157,13 +175,11 @@ BEGIN
           v_bust_at + interval '21 seconds', '[]', '[]');
   SET LOCAL session_replication_role = origin;
 
+  v_step := 'settlement';
   -- 4. THE SETTLEMENT, the engine's own door.
   SELECT array_agg(x ORDER BY x) INTO q FROM unnest(ARRAY[u[1], u[2]]) x;
-  BEGIN
-    r := public.fn_settle_satellite_qualifiers(s, q);
-  EXCEPTION WHEN OTHERS THEN
-    RAISE EXCEPTION 'VERIFY COULD NOT RUN the settlement in this copy: % (%)', SQLERRM, SQLSTATE;
-  END;
+  r := public.fn_settle_satellite_qualifiers(s, q);
+  v_step := 'after settlement';
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 
@@ -200,4 +216,9 @@ BEGIN
   END IF;
 
   RAISE EXCEPTION 'VERIFY PASSED the bust recorded place 3 and paid 10 once, the settlement kept it, two seats were told, one critical alert named the late hand';
+ EXCEPTION WHEN OTHERS THEN
+  GET STACKED DIAGNOSTICS v_msg = MESSAGE_TEXT, v_ctx = PG_EXCEPTION_CONTEXT;
+  IF v_msg LIKE 'VERIFY %' THEN RAISE; END IF;
+  RAISE EXCEPTION 'VERIFY ERROR at step %: % | %', v_step, v_msg, left(v_ctx, 1500);
+ END;
 END $verify$;
