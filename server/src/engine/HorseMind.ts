@@ -3282,7 +3282,9 @@ export class HorseMind {
     let hits = 0;
     let opps = 0;
     for (const size of ['hu', 'short', 'full'] as const) {
-      const c = this.exploitCounters.get(opponentMemoryKey(userId, variant, this.decisionMode, size));
+      const c = this.exploitCounters.get(
+        opponentMemoryKey(userId, variant, this.decisionMode, size)
+      );
       if (!c) continue;
       opps += Math.max(0, Number(c.hands) || 0);
       hits += Math.max(0, Number(c.pfr) || 0);

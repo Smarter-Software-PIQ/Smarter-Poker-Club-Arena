@@ -22,7 +22,11 @@ import {
   maniacRaiseWidth,
   type ExploitCounters,
 } from './HorseOpponentExploit.js';
-import { clearDecisionHud, HUD_PACKET_VERSION, installDecisionHud } from './opponentHud/OpponentHud.js';
+import {
+  clearDecisionHud,
+  HUD_PACKET_VERSION,
+  installDecisionHud,
+} from './opponentHud/OpponentHud.js';
 import { HUD_PROFILE_VERSION } from './opponentHud/OpponentHudProfile.js';
 import {
   omahaPresumptionEvidenceOf,
@@ -37,14 +41,22 @@ function packet(family: 'plo4' | 'plo5', opps: number, raises: number) {
     pv: HUD_PROFILE_VERSION,
     family,
     pri: {},
-    opp: { [OPP]: { hands: opps, eff: { 'pf.pfr': [opps, raises], 'pf.vpip': [opps, Math.round(opps * 0.7)] }, rc: {} } },
+    opp: {
+      [OPP]: {
+        hands: opps,
+        eff: { 'pf.pfr': [opps, raises], 'pf.vpip': [opps, Math.round(opps * 0.7)] },
+        rc: {},
+      },
+    },
   };
 }
 
 /** a worker row of `hands` hands, raising preflop on `raiseEvery`-th hand (decayed exactly as live) */
 function workerRow(hands: number, raiseShare: number): ExploitCounters {
   const c = freshExploitCounters();
-  const raise = exploitHandIncrements([{ userId: OPP, action: 'raise', stage: 'preflop' }]).get(OPP)!;
+  const raise = exploitHandIncrements([{ userId: OPP, action: 'raise', stage: 'preflop' }]).get(
+    OPP
+  )!;
   const call = exploitHandIncrements([{ userId: OPP, action: 'call', stage: 'preflop' }]).get(OPP)!;
   let acc = 0;
   for (let n = 0; n < hands; n++) {
@@ -81,14 +93,24 @@ describe('the verdict (pure)', () => {
     expect(none.evidence.source).toBe('none');
     expect(none.maniacProbability).toBeGreaterThan(0.2);
     // WooWoo-like PLO5 record (0.62 over 334 hands)
-    expect(omahaPresumptionVerdict('plo5', omahaPresumptionEvidenceOf([334, 207], null))!.keep).toBe(true);
+    expect(
+      omahaPresumptionVerdict('plo5', omahaPresumptionEvidenceOf([334, 207], null))!.keep
+    ).toBe(true);
     // other games: no verdict (the caller keeps the presumption)
     expect(omahaPresumptionVerdict('plo6', omahaPresumptionEvidenceOf([189, 37], null))).toBeNull();
   });
 
   it('the two sources are never added: the larger one answers', () => {
-    expect(omahaPresumptionEvidenceOf([200, 40], { hits: 30, opps: 40 })).toEqual({ hits: 40, opps: 200, source: 'lifetime' });
-    expect(omahaPresumptionEvidenceOf([10, 1], { hits: 30, opps: 40 })).toEqual({ hits: 30, opps: 40, source: 'worker' });
+    expect(omahaPresumptionEvidenceOf([200, 40], { hits: 30, opps: 40 })).toEqual({
+      hits: 40,
+      opps: 200,
+      source: 'lifetime',
+    });
+    expect(omahaPresumptionEvidenceOf([10, 1], { hits: 30, opps: 40 })).toEqual({
+      hits: 30,
+      opps: 40,
+      source: 'worker',
+    });
   });
 });
 
@@ -131,13 +153,29 @@ describe('through HorseMind.opponentRead', () => {
 
   it("on, no packet: the worker's counters over every table size answer (short-handed maniac read at a heads-up table)", () => {
     HorseMind.importDurableOpponentProfiles([
-      { user_id: OPP, variant: 'plo4', mode: 'cash', size: 'short', observed_hands: 60, initialized: true, counters: workerRow(60, 0.65) },
+      {
+        user_id: OPP,
+        variant: 'plo4',
+        mode: 'cash',
+        size: 'short',
+        observed_hands: 60,
+        initialized: true,
+        counters: workerRow(60, 0.65),
+      },
     ]);
     const on = readWith(true);
     expect(aggressiveBettorPressure(on)).not.toBeNull();
     HorseMind.reset();
     HorseMind.importDurableOpponentProfiles([
-      { user_id: OPP, variant: 'plo4', mode: 'cash', size: 'short', observed_hands: 60, initialized: true, counters: workerRow(60, 0.15) },
+      {
+        user_id: OPP,
+        variant: 'plo4',
+        mode: 'cash',
+        size: 'short',
+        observed_hands: 60,
+        initialized: true,
+        counters: workerRow(60, 0.15),
+      },
     ]);
     const tight = readWith(true);
     expect(aggressiveBettorPressure(tight)).toBeNull();

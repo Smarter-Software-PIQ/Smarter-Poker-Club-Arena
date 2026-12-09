@@ -123,9 +123,11 @@ const PRESUMPTION_MEASURED: OmahaPricedBasis = {
   kind: 'priced',
   range:
     "his preflop raise rate: his lifetime pf.pfr in this game (decision HUD packet) or the worker's counters over every table size, on people's per-player Beta prior (opponent_hud_profiles 2026-12-08, each player once)",
-  equity: 'the presumption decides no equity; it keeps or withholds the maniac raise read the downstream prices consume',
+  equity:
+    'the presumption decides no equity; it keeps or withholds the maniac raise read the downstream prices consume',
   realization: 'unchanged (the downstream rules price their own realization)',
-  price: 'the presumed maniac read stands only when P(pfr >= MANIAC_MIN_RAISE_WIDTH) >= 0.5 under his posterior',
+  price:
+    'the presumed maniac read stands only when P(pfr >= MANIAC_MIN_RAISE_WIDTH) >= 0.5 under his posterior',
 };
 /** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
 const REALISED_CALL: OmahaPricedBasis = {

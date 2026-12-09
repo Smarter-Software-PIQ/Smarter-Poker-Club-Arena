@@ -1802,10 +1802,7 @@
     "omahaPresumptionReadsHisRecord": {
       "releaseDefault": "off",
       "source": "ledger",
-      "keys": [
-        "omaha_presumption_measured_kept",
-        "omaha_presumption_measured_withheld"
-      ],
+      "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
       "unlessOn": []
     },
