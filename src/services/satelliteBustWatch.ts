@@ -1,3 +1,4 @@
+import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
 import { peekSessionSummary, publishSessionSummary } from './pendingSessionSummary';
 import { readSatelliteBustResult, SATELLITE_RERANK_MARGIN } from './satelliteBustResult';
@@ -7,24 +8,27 @@ import { subscribeTournamentStandings } from './tournamentStandingsUpdates';
  * A SATELLITE BUST WAITS FOR THE SATELLITE (Dan 2026-12-08).
  *
  * Satellite 414b178c: the card read "19th, Total Payout 0" for a finish the
- * settlement recorded 40 seconds later as "20th, 2" (the left over). The bust
- * commit's place is provisional in a satellite and the left over is paid only
- * at the settlement, so a bust that can still be paid is marked provisional
- * (the card says Pending) until the satellite completes, then the card shows
- * the recorded place and prize. A bust that cannot be paid stays as recorded.
+ * settlement recorded 40 seconds later as "20th, 2" (the left over). A player
+ * who can still receive an award sees Pending until their exact cash-only
+ * remainder receipt exists or the completed satellite confirms the result.
  * Driven by the tournament's own committed events
  * (subscribeTournamentStandings), never a timer. Loaded on demand by
  * TournamentRankingHost, which is in the entry chunk.
  *
  * Returns the stop function.
  */
-export function watchSatelliteBust(tournamentId: string, userId: string): () => void {
+export function watchSatelliteBust(
+  tournamentId: string,
+  userId: string,
+  finishSequence?: string
+): () => void {
   let stopped = false;
   let inFlight = false;
   let again = false;
   const controller = new AbortController();
   let unsubscribe: () => void = () => {};
   const stop = () => {
+    if (stopped) return;
     stopped = true;
     controller.abort();
     unsubscribe();
@@ -37,11 +41,25 @@ export function watchSatelliteBust(tournamentId: string, userId: string): () => 
     }
     inFlight = true;
     try {
-      const answer = await readSatelliteBustResult(tournamentId, userId, controller.signal);
+      const answer = await readSatelliteBustResult(
+        tournamentId,
+        userId,
+        controller.signal,
+        finishSequence
+      );
       if (stopped) return;
       const current = peekSessionSummary();
       const t = current?.tournament;
-      if (!current || !t || t.tournamentId !== tournamentId || t.satelliteQualification) {
+      // The next entry can already be on screen before React cleans up this watch.
+      if (
+        !current ||
+        !t?.isSatellite ||
+        t.tournamentId !== tournamentId ||
+        readLocalSession()?.userId !== userId ||
+        (t.userId !== undefined && t.userId !== userId) ||
+        t.finishSequence !== finishSequence ||
+        t.satelliteQualification
+      ) {
         stop();
         return;
       }
@@ -50,6 +68,10 @@ export function watchSatelliteBust(tournamentId: string, userId: string): () => 
       if (answer.state === 'not_satellite') {
         if (t.resultProvisional === true) settle({ resultProvisional: false });
         stop();
+        return;
+      }
+      if (answer.state === 'awaiting_result') {
+        if (t.resultProvisional !== true) settle({ resultProvisional: true });
         return;
       }
       if (answer.state === 'open') {
