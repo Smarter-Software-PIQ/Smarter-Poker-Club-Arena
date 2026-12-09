@@ -44,7 +44,9 @@ For a next build (not done): a composition must describe the bettors the Horse a
 
 ## Replay
 
-- Replay: fixed 18; newlyWrong 9; changed 30; unchanged 10087; unjudged 3; set HVH48 auditor C PLO6 cash (placed from decisions.csv, meta rebuilt from the Horse's own cards); source placed verdict-only; arm on vs off (both with plo6EquityBudgetIsMeasured); replayed 10117 of 10117
+Scorer-written row (both arms with plo6EquityBudgetIsMeasured; `gradeB/hvhC/score.txt`):
+
+- Replay: fixed 18; newlyWrong 9; changed 30; unchanged 10087; unjudged 3; set HVH48 auditor C PLO6 cash (placed from decisions.csv, meta rebuilt from the Horse's own cards); scorer a65e649867c; source placed verdict-only; arm on vs off; replayed 10117 of 10117
 
 ## Tests
 
