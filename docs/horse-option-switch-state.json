@@ -1,7 +1,7 @@
 {
   "schema": "horse-option-switch-state/v1",
-  "asOfUtc": "2026-12-08T23:07:21.796Z",
-  "auditMax": 287,
+  "asOfUtc": "2026-12-09T01:34:55.115Z",
+  "auditMax": 288,
   "rows": {
     "cashDefenceTrimColdCalls": {
       "state": "on",
@@ -189,9 +189,9 @@
       "changedAt": "2026-11-20T05:10:04.344Z"
     },
     "omahaFacingBetPriorIsPeopleMeasured": {
-      "state": "on",
-      "auditId": 202,
-      "changedAt": "2026-11-27T08:39:43.136Z"
+      "state": "off",
+      "auditId": 288,
+      "changedAt": "2026-12-09T01:34:53.573Z"
     },
     "omahaFlopFacingBetEquityIsPeoplePriced": {
       "state": "on",
