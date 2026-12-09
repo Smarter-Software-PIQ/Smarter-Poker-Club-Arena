@@ -704,6 +704,9 @@
 .has-premium-chassis tr[data-tournament-heading] .premium-lobby-title-fit {
   width: max-content;
   flex: none;
+  /* WebKit rounds the compact line box; retain the descenders inside its
+     clipping box using the 4px already reserved by the heading height. */
+  padding-block: 2px;
   font-size: calc(var(--tournament-title-size) * var(--fit, 1));
   line-height: 1.05;
   letter-spacing: -0.025em;

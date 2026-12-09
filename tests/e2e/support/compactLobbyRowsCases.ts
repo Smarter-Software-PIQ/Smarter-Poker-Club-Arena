@@ -559,8 +559,9 @@ export function registerCompactLobbyRowsCases() {
               expect(field.chip.width, label).toBeCloseTo(field.chip.height, 1);
               expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.ringHeight, 1);
               expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.width, 1);
-              // The rotor is 256x252: automatic height preserves its native aspect.
-              expect(field.chip.symbolSize[1], label).toBe('auto');
+              // A one-value computed size has an implicit auto height. Chromium
+              // may omit that token; either form preserves the 256x252 rotor.
+              expect(field.chip.symbolSize[1] ?? 'auto', label).toBe('auto');
               expect(parseFloat(field.chip.symbolSize[0]), label).toBeGreaterThan(0);
               expect(parseFloat(field.chip.symbolSize[0]), label).toBeLessThan(field.chip.width);
               expect(field.chip.symbolPosition, label).toBe('50% 50%');
