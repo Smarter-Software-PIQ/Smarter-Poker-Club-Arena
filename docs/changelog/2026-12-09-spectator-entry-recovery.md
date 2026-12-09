@@ -29,6 +29,12 @@ sign-out or account replacement cancels immediately while a previous lobby
 read is still pending. Both boundaries failed before this correction and are
 covered alongside club change, unmount and card dismissal.
 
+The existing Must-Move entry law also reads this shared request owner. Its
+two-identity source assertion rejected the stronger account scope in hosted CI.
+That law now requires the club, fetched account and live account dependencies
+together, while retaining its retirement and callback checks. It cannot pass
+if the immediate sign-out/account-switch dependency is removed.
+
 State can arrive before the roster. Its prepared-slot pin now belongs to the
 request that is still waiting: cancellation or roster failure releases that
 owner without releasing another owner's selection. This prevents a failed
