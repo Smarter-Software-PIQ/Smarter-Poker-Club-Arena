@@ -105,6 +105,59 @@ export class OpponentHudAsOf {
     return out;
   }
 
+  /**
+   * Profiles as they stood at the clock time `atMs`: every hand that ENDED before it (the engine applies a hand when it
+   * is accepted, at its end), so a decision made inside a hand sees no hand that finished after the decision, at this
+   * or any other table. The hand `excludeHandId` (the hand being decided) is never counted. Same live-object caveat as
+   * profilesBefore. Rebuilds from the start when asked about an earlier time than the last query.
+   */
+  profilesAt(
+    atMs: number,
+    family: HudFamily,
+    users?: readonly string[],
+    excludeHandId?: string
+  ): OpponentHudProfile[] {
+    // first position whose hand ended at or after atMs (hands are in (at, id) order)
+    let lo = 0;
+    let hi = this.hands.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.hands[mid].at < atMs) lo = mid + 1;
+      else hi = mid;
+    }
+    const ex = excludeHandId === undefined ? undefined : this.index.get(excludeHandId);
+    if (ex !== undefined && ex < lo) {
+      // the decided hand ended before the decision time: a malformed time; never count the hand itself
+      throw new Error(
+        `OpponentHudAsOf.profilesAt: hand ${excludeHandId} ended before its own decision time`
+      );
+    }
+    this.advanceTo(lo);
+    const want = users ? new Set(users) : null;
+    const out: OpponentHudProfile[] = [];
+    for (const p of this.profiles.values())
+      if (p.family === family && (!want || want.has(p.user))) out.push(p);
+    return out.sort((a, b) => (a.user < b.user ? -1 : 1));
+  }
+
+  /** The packet production would attach to a decision at clock time `atMs` (profilesAt), facing `opponents`. */
+  packetAt(
+    atMs: number,
+    family: HudFamily,
+    opponents: readonly string[],
+    priors: HudPriors,
+    street: HudStreet,
+    excludeHandId?: string
+  ): OpponentHudPacket {
+    return buildHudPacket(
+      family,
+      this.profilesAt(atMs, family, opponents, excludeHandId),
+      priors,
+      atMs,
+      street
+    );
+  }
+
   /** The packet production would attach to a decision in hand `handId` facing `opponents` at `street`. */
   packetBefore(
     handId: string,
