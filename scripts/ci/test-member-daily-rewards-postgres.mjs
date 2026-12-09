@@ -49,6 +49,12 @@ try {
  await first.query(migration);
  const popupMigration=await slurp('../../supabase/migrations/20261206064019_suppress_arena_check_in_entry_prompt.sql');
  await first.query(popupMigration);
+ // The fixture must reconstruct the captured native issuer, not a success-only substitute.
+ for(const [signature,hash] of [
+  ['public.award_diamonds_v2(uuid,text,text,text,jsonb)','cf1e0cb9ce77e2f354ca2445b184453b'],
+  ['public.fn_ca_daily_bonus_caps(uuid,boolean)','a66987fab793c188ff6adeaa914e923b'],
+  ['smarter_private.daily_v1_wallet_has_room(uuid,date)','20ebe9a5ce5e37fdc5c0b59ed9f88404']
+ ]) assert.equal((await one('SELECT md5(pg_get_functiondef($1::regprocedure)) h',[signature])).h,hash,signature);
  const recoveryMigration=await slurp('../../supabase/migrations/20261207235143_preserve_verified_daily_mission_progress.sql');
  await first.query(recoveryMigration);
  for(const [,expression] of recoveryMigration.matchAll(/^-- @live-proof: (.+)$/gm)) {
@@ -78,7 +84,7 @@ try {
  for (const role of ['anon','authenticated','service_role']) {
   const {rows:relations}=await first.query("SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='smarter_private' AND c.relkind IN ('r','v') AND starts_with(c.relname,'daily_v1_')");
   const {rows:helpers}=await first.query("SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='smarter_private' AND starts_with(p.proname,'daily_v1_')");
-  assert.equal(relations.length,12); assert.equal(helpers.length,16);
+  assert.equal(relations.length,12); assert.equal(helpers.length,17);
   for (const {oid} of relations) assert.equal((await one("SELECT has_table_privilege($1::name,$2::oid,'SELECT,INSERT,UPDATE,DELETE') AS allowed",[role,oid])).allowed,false);
   for (const {oid} of helpers) assert.equal((await one("SELECT has_function_privilege($1::name,$2::oid,'EXECUTE') AS allowed",[role,oid])).allowed,false);
  }
@@ -213,11 +219,11 @@ try {
  const staff=await member(approver);
  await first.query('INSERT INTO public.test_live_staff VALUES ($1,true),($2,true)',[proposer,approver]);
  await first.query('INSERT INTO public.profiles(id) VALUES($1),($2)',[proposer,approver]);
- async function proposeFixture({uid=recoverUser,date=historyDay,caseId=case_id,amount=4,approvedBy=approver}={}) {
+ async function proposeFixture({uid=recoverUser,date=historyDay,caseId=case_id,amount=4,approvedBy=approver,reason}={}) {
   const adjustment=randomUUID();
   await first.query(`INSERT INTO public.ca_manual_adjustments(id,asset,target_kind,target_id,amount,status,reason,actor,approver,approved_at)
    VALUES($1,'diamonds','diamond_wallet',$2,$3,'approved',$4,$5,$6,now())`,
-   [adjustment,uid,amount,'Daily Missions recovery '+date+' case '+caseId,proposer,approvedBy]);
+   [adjustment,uid,amount,reason ?? 'Daily Missions recovery '+date+' case '+caseId,proposer,approvedBy]);
   return adjustment;
  }
  const settle=async(c,adjustment)=>(await c.query('SELECT public.fn_ca_diamond_adjustment_settle($1) r',[adjustment])).rows[0].r;
@@ -317,6 +323,133 @@ try {
  assert.equal((await one('SELECT count(*)::int n FROM public.ca_diamond_adjustment_receipts WHERE target_id=$1',[staffFirst.uid])).n,1);
  assert.deepEqual(await one(`SELECT count(*)::int n,coalesce(sum(amount),0)::int amount
   FROM public.diamond_transactions WHERE user_id=$1 AND amount>0`,[staffFirst.uid]),{n:1,amount:4});
+ // Real native issuer cap accounting must see receipt-backed corrections on their earned dates.
+ // This synthetic catalog action exercises the ordinary catalog branch without a family exception.
+ await first.query(`INSERT INTO public.diamond_reward_catalog
+  VALUES('fixture_cap_reward',4,NULL,true,false,'training',true)`);
+ const caps=async uid=>(await one('SELECT public.fn_ca_daily_bonus_caps($1,false) c',[uid])).c;
+ const usage=async(uid,date)=>one(`SELECT daily::int,monthly::int
+  FROM smarter_private.daily_v1_cap_usage($1,$2::date)`,[uid,date]);
+ async function earned(uid,amount,date=day) {
+  await first.query(`INSERT INTO public.diamond_transactions(user_id,transaction_type,amount,created_at)
+   VALUES($1,'fixture_cap_reward',$2,($3::date::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago');`,[uid,amount,date]);
+  await first.query('UPDATE public.profiles SET diamonds=diamonds+$2,diamond_balance=diamond_balance+$2 WHERE id=$1',[uid,amount]);
+ }
+ async function capMember() {
+  const uid=randomUUID();
+  await first.query('INSERT INTO profiles(id) VALUES($1)',[uid]);
+  await first.query('INSERT INTO auth.users(id) VALUES($1)',[uid]);
+  const client=await member(uid);
+  await client.query('SET ROLE authenticated');
+  await rpc(client,'missions','sync');
+  return {uid,client};
+ }
+ async function registerHistorical(uid,date,offset) {
+  await first.query('UPDATE smarter_private.daily_v1_members SET starts_on=least(starts_on,$2::date) WHERE user_id=$1',[uid,date]);
+  await first.query("INSERT INTO smarter_private.daily_v1_answers VALUES($1,$2::date,0,'daily_v1',$2::date::text||':0',NULL)",[uid,date]);
+  const evidence=await one(`INSERT INTO smarter_private.daily_v1_recovery_cases
+   (user_id,reward_date,first_request_at,first_failure_at,evidence_sha256,failed_attempts)
+   VALUES ($1,$2::date,($2::date::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago',
+    (($2::date::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago')+$3::int*interval '1 second',repeat('c',64),1)
+   RETURNING case_id`,[uid,date,offset]);
+  return proposeFixture({uid,date,caseId:evidence.case_id});
+ }
+ async function issuerConnection(uid) {
+  const client=await member(uid);
+  await client.query('SET ROLE service_role');
+  return client;
+ }
+ const nativeAward=async(client,uid,reference)=>(await client.query(
+  "SELECT public.award_diamonds_v2($1,'fixture_cap_reward',$2,NULL,'{}') a",[uid,reference])).rows[0].a;
+ async function waitForRowLock(pid) {
+  const deadline=Date.now()+3000;
+  while(Date.now()<deadline) {
+   if((await one("SELECT wait_event_type='Lock' blocked FROM pg_stat_activity WHERE pid=$1",[pid])).blocked) return;
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.fail('The competing native issuer did not wait for the Staff Desk wallet row lock');
+ }
+ const capRace=await currentCase(30);
+ await earned(capRace.uid,106);
+ assert.equal((await caps(capRace.uid)).daily_used,106,'Registration and approval consume no allowance');
+ const nativeCompetitor=await issuerConnection(capRace.uid);
+ const nativePid=(await nativeCompetitor.query('SELECT pg_backend_pid() pid')).rows[0].pid;
+ let competingAward;
+ try {
+  await staff.query('BEGIN');
+  assert.equal((await settle(staff,capRace.adjustment)).ok,true);
+  competingAward=nativeAward(nativeCompetitor,capRace.uid,'cap-race-after-correction');
+  await waitForRowLock(nativePid);
+  await staff.query('COMMIT');
+ } finally {
+  await staff.query('ROLLBACK');
+ }
+ const raceResult=await competingAward;
+ const raceCaps=await caps(capRace.uid);
+ const raceWallet=await one('SELECT diamonds::int balance FROM profiles WHERE id=$1',[capRace.uid]);
+ // A fully spent later part of the same month must also block a historical correction.
+ const monthStart=(await one("SELECT (date_trunc('year',$1::date::timestamp)-interval '1 month')::date::text d",[day])).d;
+ const laterMonth=await capMember();
+ const monthAdjustment=await registerHistorical(laterMonth.uid,monthStart,40);
+ await first.query(`INSERT INTO public.diamond_transactions(user_id,transaction_type,amount,created_at)
+  SELECT $1,'fixture_cap_reward',110,(($2::date+i)::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago'
+   FROM generate_series(1,30)i`,[laterMonth.uid,monthStart]);
+ await first.query('UPDATE profiles SET diamonds=3300,diamond_balance=3300 WHERE id=$1',[laterMonth.uid]);
+ let laterMonthRefused=false;
+ try { await settle(staff,monthAdjustment); }
+ catch(error) { if(!/Funding limits/.test(error.message)) throw error; laterMonthRefused=true; }
+ // Both regressions run before these assertions so a pre-fix proof reports the independent failures.
+ console.log('Cap boundary observations',JSON.stringify({
+  concurrentNative:{success:raceResult.success,reason:raceResult.reason,dailyUsed:raceCaps.daily_used,balance:raceWallet.balance},
+  fullHistoricalMonth:{refused:laterMonthRefused}
+ }));
+ assert.deepEqual({success:raceResult.success,reason:raceResult.reason,dailyUsed:raceCaps.daily_used,balance:raceWallet.balance},
+  {success:false,reason:'daily_cap',dailyUsed:110,balance:110});
+ assert.equal(laterMonthRefused,true,'The full original Chicago calendar month is already spent');
+ assert.deepEqual(await one(`SELECT count(*)::int n,coalesce(sum(amount),0)::int amount
+  FROM public.diamond_transactions WHERE user_id=$1 AND transaction_type='mint'`,[laterMonth.uid]),{n:0,amount:0});
+ assert.equal((await one('SELECT adjustment_id FROM smarter_private.daily_v1_recovery_cases WHERE user_id=$1',[laterMonth.uid])).adjustment_id,null);
+ assert.equal((await settle(staff,capRace.adjustment)).replayed,true);
+ assert.deepEqual(await usage(capRace.uid,day),{daily:110,monthly:110});
+ assert.deepEqual(await one(`SELECT count(*)::int n,coalesce(sum(amount),0)::int amount
+  FROM public.diamond_transactions WHERE user_id=$1 AND amount>0`,[capRace.uid]),{n:2,amount:110});
+ // Native payment plus a registered recovery case is counted once, and a replay changes nothing.
+ assert.deepEqual(await usage(nativeFirst.uid,day),{daily:4,monthly:4});
+ assert.deepEqual(await usage(staffFirst.uid,day),{daily:4,monthly:4});
+ // Unrelated approved administrative mints retain their existing cap exemption.
+ const adminUser=await capMember();
+ const unpaidCase=await registerHistorical(adminUser.uid,day,50);
+ assert.deepEqual(await usage(adminUser.uid,day),{daily:0,monthly:0});
+ await earned(adminUser.uid,106);
+ const ordinaryAdmin=await proposeFixture({uid:adminUser.uid,amount:2500,reason:'Isolated ordinary administrative correction'});
+ assert.equal((await settle(staff,ordinaryAdmin)).ok,true);
+ assert.deepEqual(await usage(adminUser.uid,day),{daily:106,monthly:106});
+ const ordinaryIssuer=await issuerConnection(adminUser.uid);
+ assert.equal((await nativeAward(ordinaryIssuer,adminUser.uid,'admin-exclusion-native')).awarded,4);
+ assert.equal((await nativeAward(ordinaryIssuer,adminUser.uid,'admin-exclusion-native')).reason,'duplicate');
+ assert.deepEqual(await usage(adminUser.uid,day),{daily:110,monthly:110});
+ await assert.rejects(()=>settle(staff,unpaidCase),/Funding limits/);
+ // Separate dated corrections share the original month's remaining allowance.
+ const sharedMonth=await capMember();
+ const secondDate=(await one('SELECT ($1::date+7)::text d',[monthStart])).d;
+ const firstHistorical=await registerHistorical(sharedMonth.uid,monthStart,60);
+ const secondHistorical=await registerHistorical(sharedMonth.uid,secondDate,61);
+ await earned(sharedMonth.uid,106,monthStart);
+ await first.query(`INSERT INTO public.diamond_transactions(user_id,transaction_type,amount,created_at)
+  SELECT $1,'fixture_cap_reward',110,(($2::date+i)::timestamp+interval '12 hours') AT TIME ZONE 'America/Chicago'
+  FROM generate_series(1,30)i WHERE i<>7`,[sharedMonth.uid,monthStart]);
+ await first.query('UPDATE profiles SET diamonds=3296,diamond_balance=3296 WHERE id=$1',[sharedMonth.uid]);
+ assert.deepEqual(await usage(sharedMonth.uid,monthStart),{daily:106,monthly:3296});
+ assert.equal((await settle(staff,firstHistorical)).ok,true);
+ assert.deepEqual(await usage(sharedMonth.uid,monthStart),{daily:110,monthly:3300});
+ assert.deepEqual(await usage(sharedMonth.uid,secondDate),{daily:0,monthly:3300});
+ await assert.rejects(()=>settle(staff,secondHistorical),/Funding limits/);
+ assert.equal((await settle(staff,firstHistorical)).replayed,true);
+ assert.deepEqual(await usage(sharedMonth.uid,secondDate),{daily:0,monthly:3300});
+ const currentCaps=await caps(sharedMonth.uid);
+ assert.equal(currentCaps.daily_used,0,'A historical correction consumes its earned date, not the settlement date');
+ assert.equal(currentCaps.monthly_used,0);
+ assert.equal((await one('SELECT diamonds::int balance FROM profiles WHERE id=$1',[sharedMonth.uid])).balance,3300);
  if(process.env.REWARD_CONTRACT_OUTPUT) {
   await writeFile(process.env.REWARD_CONTRACT_OUTPUT,JSON.stringify({
    provenance:'Isolated PostgreSQL Synthetic Members Only',hubVisit:visits[0],hubSelection:chosen[0],
@@ -326,7 +459,7 @@ try {
  await first.query("UPDATE smarter_private.daily_v1_rollout SET mode='paused'");
  assert.equal((await rpc(first,'arena','claim',{day,item:'arena-bank'})).error,'program_paused');
  assert.equal((await rpc(first,'missions','collection')).receipt.diamonds,4);
- console.log('PASS PostgreSQL: Staged Defaults, Universal Human Eligibility, Legacy Baselines, Privileges, Two-Connection Races, Retained Answers During Wallet Refusal, Verified Historical Progress, Grant Replay, Actual Consumables, Exact VIP Payout, Legacy Issuer Guards, Paused Receipt Recovery');
+ console.log('PASS PostgreSQL: Staged Defaults, Universal Human Eligibility, Legacy Baselines, Privileges, Two-Connection Races, Retained Answers During Wallet Refusal, Verified Historical Progress, Grant Replay, Actual Consumables, Exact VIP Payout, Native Issuer Caps, Original Calendar Month, Administrative Exemption, Serialized Correction Allowance, Legacy Issuer Guards, Paused Receipt Recovery');
 } finally {
  for(const c of connections) await c.end();
  await admin.query('DROP DATABASE IF EXISTS '+db);await admin.end();

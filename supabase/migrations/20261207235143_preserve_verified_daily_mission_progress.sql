@@ -1,8 +1,14 @@
 -- Two accepted objectives earn the dated seal even when the wallet is temporarily unavailable.
 -- Only an independently adjudicated Staff Desk correction can fund a closed date.
 -- @replaces-md5: smarter_private.daily_v1_settle_missions(uuid,date,integer)=d4a288b4436db56543384287a33442a4
+-- @replaces-md5: public.award_diamonds_v2(uuid,text,text,text,jsonb)=cf1e0cb9ce77e2f354ca2445b184453b
+-- @replaces-md5: public.fn_ca_daily_bonus_caps(uuid,boolean)=a66987fab793c188ff6adeaa914e923b
+-- @replaces-md5: smarter_private.daily_v1_wallet_has_room(uuid,date)=20ebe9a5ce5e37fdc5c0b59ed9f88404
 -- @live-proof: position('Daily Missions issuer unavailable' in pg_get_functiondef('smarter_private.daily_v1_settle_missions(uuid,date,integer)'::regprocedure)) > 0
 -- @live-proof: EXISTS (SELECT FROM pg_trigger WHERE tgrelid='public.ca_diamond_adjustment_receipts'::regclass AND tgname='daily_missions_record_staff_correction' AND tgenabled='O')
+-- @live-proof: position('smarter_private.daily_v1_cap_usage' in pg_get_functiondef('public.award_diamonds_v2(uuid,text,text,text,jsonb)'::regprocedure)) > 0
+-- @live-proof: position('smarter_private.daily_v1_cap_usage' in pg_get_functiondef('public.fn_ca_daily_bonus_caps(uuid,boolean)'::regprocedure)) > 0
+-- @live-proof: position('smarter_private.daily_v1_cap_usage' in pg_get_functiondef('smarter_private.daily_v1_wallet_has_room(uuid,date)'::regprocedure)) > 0
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '10s';
@@ -92,6 +98,120 @@ CREATE TABLE smarter_private.daily_v1_recovery_cases (
 ALTER TABLE smarter_private.daily_v1_recovery_cases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON smarter_private.daily_v1_recovery_cases FROM PUBLIC,anon,authenticated,service_role;
 
+-- A settled recovery consumes the original Chicago reward day's allowance. Its wallet
+-- row remains an immutable admin mint; unrelated admin mints keep their existing policy.
+-- Include the entire earned calendar month, including credits after a historical day.
+CREATE FUNCTION smarter_private.daily_v1_cap_usage(u uuid,d date)
+RETURNS TABLE(daily bigint,monthly bigint) LANGUAGE sql STABLE SET search_path='' AS $usage$
+ WITH bounds AS (
+  SELECT date_trunc('month',d::timestamp)::date AS first_day,
+         (date_trunc('month',d::timestamp)+interval '1 month')::date AS next_month
+ ), corrections AS (
+  SELECT c.reward_date AS earned_date,t.id AS wallet_id,t.amount
+  FROM smarter_private.daily_v1_recovery_cases c
+  JOIN public.ca_diamond_adjustment_receipts r ON r.adjustment_id=c.adjustment_id
+  JOIN public.ca_mint_ledger m ON m.op_id='diamond-adjustment:'||c.adjustment_id||':mint:player'
+  JOIN public.diamond_transactions t ON t.id=m.diamond_tx_id
+  JOIN public.diamond_reward_catalog catalog ON catalog.action_key='daily_v1_mission' AND catalog.counts_toward_daily_cap
+  CROSS JOIN bounds b
+  WHERE c.user_id=u AND c.reward_date>=b.first_day AND c.reward_date<b.next_month
+   AND r.target_kind='diamond_wallet' AND r.target_id=u AND r.amount=4 AND r.settled_at IS NOT NULL
+   AND r.receipt @> jsonb_build_object('ok',true,'status','settled','asset','diamonds',
+       'target_kind','diamond_wallet','target_id',u,'adjustment_id',c.adjustment_id,
+       'amount',4,'direction','credit','source',r.source,
+       'reason','Daily Missions recovery '||c.reward_date||' case '||c.case_id)
+   AND nullif(r.receipt->>'proposed_by','') IS NOT NULL
+   AND nullif(r.receipt->>'approved_by','') IS NOT NULL
+   AND r.receipt->>'proposed_by'<>r.receipt->>'approved_by'
+   AND m.asset='diamonds' AND m.action='mint' AND m.holder_type='player' AND m.holder_id=u AND m.amount=4
+   AND t.user_id=u AND t.amount=4 AND t.type='earn' AND t.transaction_type='mint'
+   AND t.source='the_mint' AND t.counterparty='issuance' AND t.issuance_class='admin'
+   AND t.metadata->>'op_id'=m.op_id AND t.reference_id=m.op_id
+ ), earned AS (
+  SELECT (t.created_at AT TIME ZONE 'America/Chicago')::date AS earned_date,t.amount
+  FROM public.diamond_transactions t
+  JOIN public.diamond_reward_catalog c ON c.action_key=t.transaction_type
+  CROSS JOIN bounds b
+  WHERE t.user_id=u AND t.amount>0 AND c.counts_toward_daily_cap
+   AND t.created_at>=b.first_day::timestamp AT TIME ZONE 'America/Chicago'
+   AND t.created_at<b.next_month::timestamp AT TIME ZONE 'America/Chicago'
+   AND NOT EXISTS (SELECT FROM corrections paid WHERE paid.wallet_id=t.id)
+  UNION ALL SELECT earned_date,amount FROM corrections
+ )
+ SELECT coalesce(sum(amount) FILTER(WHERE earned_date=d),0)::bigint,
+        coalesce(sum(amount),0)::bigint FROM earned;
+$usage$;
+REVOKE ALL ON FUNCTION smarter_private.daily_v1_cap_usage(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Change only the three reviewed allowance aggregates in the installed definitions.
+-- Reverse the edit afterward and compare the whole source, identity, grants and config.
+DO $share_cap_usage$
+DECLARE
+ r record; definition text; after_definition text; prior_oid oid;
+ prior_acl aclitem[]; prior_config text[]; prior_definer boolean;
+BEGIN
+ FOR r IN SELECT * FROM (VALUES
+  ('public.award_diamonds_v2(uuid,text,text,text,jsonb)', 'cf1e0cb9ce77e2f354ca2445b184453b', $before$        SELECT COALESCE(SUM(t.amount), 0)::int
+          INTO v_daily_used
+          FROM public.diamond_transactions t
+          JOIN public.diamond_reward_catalog c ON c.action_key = t.transaction_type
+         WHERE t.user_id = p_user_id
+           AND t.amount > 0
+           AND c.counts_toward_daily_cap = true
+           AND t.created_at >= v_day_start
+           AND t.created_at < v_day_end;
+
+        SELECT COALESCE(SUM(t.amount), 0)::int
+          INTO v_monthly_used
+          FROM public.diamond_transactions t
+          JOIN public.diamond_reward_catalog c ON c.action_key = t.transaction_type
+         WHERE t.user_id = p_user_id
+           AND t.amount > 0
+           AND c.counts_toward_daily_cap = true
+           AND t.created_at >= v_month_start
+           AND t.created_at < v_month_end;$before$, $after$        SELECT cap_usage.daily::int, cap_usage.monthly::int
+          INTO v_daily_used, v_monthly_used
+          FROM smarter_private.daily_v1_cap_usage(p_user_id, v_today) cap_usage;$after$),
+  ('public.fn_ca_daily_bonus_caps(uuid,boolean)', 'a66987fab793c188ff6adeaa914e923b', $before$  SELECT COALESCE(SUM(t.amount), 0)::int INTO v_daily_used
+    FROM public.diamond_transactions t
+    JOIN public.diamond_reward_catalog c ON c.action_key = t.transaction_type
+   WHERE t.user_id = p_user_id AND t.amount > 0 AND c.counts_toward_daily_cap
+     AND t.created_at >= v_day_start AND t.created_at < v_day_end;
+  SELECT COALESCE(SUM(t.amount), 0)::int INTO v_month_used
+    FROM public.diamond_transactions t
+    JOIN public.diamond_reward_catalog c ON c.action_key = t.transaction_type
+   WHERE t.user_id = p_user_id AND t.amount > 0 AND c.counts_toward_daily_cap
+     AND t.created_at >= v_month_start AND t.created_at < v_month_end;$before$, $after$  SELECT cap_usage.daily::int, cap_usage.monthly::int
+    INTO v_daily_used, v_month_used
+    FROM smarter_private.daily_v1_cap_usage(p_user_id, v_today) cap_usage;$after$),
+  ('smarter_private.daily_v1_wallet_has_room(uuid,date)', '20ebe9a5ce5e37fdc5c0b59ed9f88404', $before$  SELECT coalesce(sum(t.amount) FILTER (WHERE t.created_at>=d::timestamp AT TIME ZONE 'America/Chicago'),0) daily,
+         coalesce(sum(t.amount),0) monthly
+  FROM public.diamond_transactions t JOIN public.diamond_reward_catalog c ON c.action_key=t.transaction_type
+  WHERE t.user_id=u AND t.amount>0 AND c.counts_toward_daily_cap
+    AND t.created_at>=date_trunc('month',d::timestamp) AT TIME ZONE 'America/Chicago'
+    AND t.created_at<(d+1)::timestamp AT TIME ZONE 'America/Chicago'$before$, $after$  SELECT * FROM smarter_private.daily_v1_cap_usage(u,d)$after$)
+ ) AS reviewed(signature,pin,before_text,after_text)
+ LOOP
+  prior_oid:=r.signature::regprocedure;
+  definition:=pg_get_functiondef(prior_oid);
+  IF md5(definition)<>r.pin OR
+     length(definition)-length(replace(definition,r.before_text,''))<>length(r.before_text) THEN
+   RAISE EXCEPTION 'Review the installed allowance source before changing %',r.signature;
+  END IF;
+  SELECT p.proacl,p.proconfig,p.prosecdef INTO prior_acl,prior_config,prior_definer
+   FROM pg_proc p WHERE p.oid=prior_oid;
+  EXECUTE replace(definition,r.before_text,r.after_text);
+  after_definition:=pg_get_functiondef(r.signature::regprocedure);
+  IF r.signature::regprocedure::oid<>prior_oid OR
+     replace(after_definition,r.after_text,r.before_text)<>definition OR
+     NOT EXISTS(SELECT FROM pg_proc p WHERE p.oid=prior_oid
+       AND p.proacl IS NOT DISTINCT FROM prior_acl
+       AND p.proconfig IS NOT DISTINCT FROM prior_config AND p.prosecdef=prior_definer) THEN
+   RAISE EXCEPTION 'Unrelated source, identity, grants or configuration changed for %',r.signature;
+  END IF;
+ END LOOP;
+END $share_cap_usage$;
+
 CREATE FUNCTION smarter_private.daily_v1_record_staff_correction() RETURNS trigger
 LANGUAGE plpgsql SET search_path='' AS $correction$
 DECLARE
@@ -162,9 +282,15 @@ CREATE TRIGGER daily_missions_record_staff_correction AFTER INSERT ON public.ca_
  EXECUTE FUNCTION smarter_private.daily_v1_record_staff_correction();
 
 -- @probe-for: smarter_private.daily_v1_settle_missions
+-- @probe-for: public.award_diamonds_v2
+-- @probe-for: public.fn_ca_daily_bonus_caps
+-- @probe-for: smarter_private.daily_v1_wallet_has_room
 DO $probe$
 BEGIN
  PERFORM smarter_private.daily_v1_settle_missions(NULL,NULL,1);
+ PERFORM public.award_diamonds_v2(NULL,NULL,NULL,NULL,NULL);
+ PERFORM public.fn_ca_daily_bonus_caps(NULL,false);
+ PERFORM smarter_private.daily_v1_wallet_has_room(NULL,NULL);
  RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
