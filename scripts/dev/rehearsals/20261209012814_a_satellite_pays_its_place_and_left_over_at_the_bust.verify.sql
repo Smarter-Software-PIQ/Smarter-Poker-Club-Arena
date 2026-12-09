@@ -131,10 +131,13 @@ BEGIN
        OR (user_id = u[4] AND position = 4 AND prize = 0)
        OR (user_id = u[5] AND position = 5 AND prize = 0));
   IF n <> 3 THEN
-    RAISE EXCEPTION 'VERIFY FAILED the bust did not record the true places and left over: %',
+    RAISE EXCEPTION 'VERIFY FAILED the bust did not record the true places and left over: % | commit alert % | payer now %',
       (SELECT jsonb_agg(jsonb_build_object('player', array_position(u, tp.user_id), 'position', tp.position, 'prize', tp.prize)
                         ORDER BY array_position(u, tp.user_id))
-         FROM public.tournament_players tp WHERE tp.tournament_id = s);
+         FROM public.tournament_players tp WHERE tp.tournament_id = s),
+      (SELECT jsonb_agg(fa.context) FROM public.financial_alerts fa
+        WHERE fa.context->>'tournament_id' = s::text),
+      public.fn_ca_pay_tournament_finishers_now(s);
   END IF;
   SELECT chip_balance INTO b FROM public.club_members WHERE club_id = c AND user_id = u[3];
   SELECT count(*) INTO n FROM public.tournament_obligations o
