@@ -654,6 +654,7 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): the PLO6
   // heads-up river check priced as a bluff on people's folds, six-card blockers and his own record (ships dark)
   'plo6RiverBluffIsPricedOnPeopleFolds',
+  'plo6FacingBetIsLinePriced',
   'v62RiverBettorPolarity',
   'readPostflopFoldRate',
   'readShrinkResponse',
@@ -1590,6 +1591,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'PLO6',
     'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
     'a final check becomes the best-priced bluff: six-card card removal, people folds by line and size (dominated cells read the PLO5 prior), his river fold record',
+  ],
+  plo6FacingBetIsLinePriced: [
+    'PLO6',
+    'PLO6 cash turn and river facing a bet or a raise (table and Lightning), heads-up and multiway',
+    'fold, call or keep-raise priced by equity against the bettor line range versus the price; V58/V59 and the paired-board fold stand aside (owner order 2026-12-08)',
   ],
 };
 
