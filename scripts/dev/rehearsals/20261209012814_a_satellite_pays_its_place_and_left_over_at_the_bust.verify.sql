@@ -153,6 +153,9 @@ BEGIN
   UPDATE public.table_seats
      SET status = 'left', left_at = now(), stack = 0, active_game_scope = NULL, active_parent_key = NULL
    WHERE table_id = tb AND user_id = u[3];
+  -- As at COMMIT: the bust payer fires first, while every other deferred check
+  -- stays deferred (they re-read the row when they fire), then all of them.
+  SET CONSTRAINTS public.zzz_pay_finisher_at_bust IMMEDIATE;
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 
