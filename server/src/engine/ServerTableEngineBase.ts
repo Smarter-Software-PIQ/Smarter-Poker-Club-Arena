@@ -274,6 +274,7 @@ import {
   type KillSettings,
 } from './KillPot.js';
 import { HEADS_UP_SEATS } from '../config/headsUpSpec.js';
+import { anonymousSeatName } from './presentation/anonymousSeat.js';
 import type { StateMachine } from './StateMachine.js';
 import type { TableStatus } from '../types.js';
 import {
@@ -818,6 +819,21 @@ export abstract class ServerTableEngineBase {
     this.hub?.emitEvent(room, { ...event });
   });
   protected tableInfo: TableInfo | null = null;
+  /**
+   * THE NAME A TABLE EVENT CARRIES (2026-12-03). Every event this engine
+   * sends to a table's viewers that names a seated player (seat_taken,
+   * insurance offers and decisions, all-in equity) passes the name through
+   * here. At an ordinary table it returns `name` exactly as given, so those
+   * payloads are byte-identical to before. At an anonymous table
+   * (`tables.is_anonymous`) it returns the seat name the felt shows
+   * (`anonymousSeatName`), the same name `seatIdentity` publishes and the
+   * stored hand keeps. Callers never put an avatar beside it. The user id is
+   * never touched. Uniform for every seat; nothing reads whether a seat is a
+   * horse (CLAUDE.md 10.5).
+   */
+  protected eventDisplayName<T>(seat: number | null | undefined, name: T): T | string {
+    return this.tableInfo?.is_anonymous === true ? anonymousSeatName(seat) : name;
+  }
   protected seatedPlayers: SeatedPlayer[] = [];
 
   /**
@@ -4500,8 +4516,8 @@ export abstract class ServerTableEngineBase {
       ) {
         try {
           const playerId = String((event as Record<string, unknown>).playerId ?? '');
-          const username =
-            this.seatedPlayers.find((p) => p.user_id === playerId)?.username || 'Player';
+          const seated = this.seatedPlayers.find((p) => p.user_id === playerId);
+          const username = this.eventDisplayName(seated?.seat_number, seated?.username || 'Player');
           this.hub?.emitEvent(this.tableId, {
             ...(event as unknown as Record<string, unknown>),
             type: event.type.toLowerCase(), // insurance_accepted / _declined / _settled / _cashed_out

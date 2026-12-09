@@ -39,6 +39,7 @@ import { toDeckCards } from '../../utils/deckCards';
 import type { Card as DeckCard } from '../table/CardImage';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { titleCase } from '../../utils/handReplay';
+import { isAnonymousSeatName } from '../../lib/anonymousHand';
 import { reportError } from '../../utils/errorReporter';
 import './BBJRecentHits.css';
 import { jackpotChips, jackpotSplit, jackpotTotalAtPercent } from '../../utils/jackpotExact';
@@ -614,7 +615,14 @@ export function BBJRecentHits({
               className="bbj-hits__avatar"
               src={getAvatarWithFallback(
                 hit.bad_beat_avatar_url,
-                hit.bad_beat_user_id || hit.payout_id,
+                /* An anonymous-table hit comes back named by seat with no
+                   avatar. The generated monogram's colour is seeded by its
+                   seed, so seeding it with the user id would give that
+                   player the same signature on every hit and at every
+                   ordinary table: seed it with the payout instead. */
+                !hit.bad_beat_avatar_url && isAnonymousSeatName(hit.bad_beat_name)
+                  ? hit.payout_id
+                  : hit.bad_beat_user_id || hit.payout_id,
                 hit.bad_beat_name,
                 BBJ_AVATAR_PX
               )}

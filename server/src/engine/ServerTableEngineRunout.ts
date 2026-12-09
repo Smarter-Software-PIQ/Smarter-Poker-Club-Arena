@@ -3183,7 +3183,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       pot,
       equities: players.map((player, index) => ({
         userId: player.user_id,
-        username: player.username || 'Unknown',
+        username: this.eventDisplayName(player.seat, player.username || 'Unknown'),
         equity: legacyAllInPercent(percentages[index]),
         equityRaw: percentages[index],
         seat: player.seat,
@@ -3361,7 +3361,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       for (let i = 0; i < valid.length; i++) {
         equities.push({
           userId: valid[i].user_id,
-          username: valid[i].username || 'Unknown',
+          username: this.eventDisplayName(valid[i].seat, valid[i].username || 'Unknown'),
           equity: fractions[i] * 100, // retain rare positive probabilities
           seat: valid[i].seat,
         });
@@ -3902,10 +3902,14 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
       potBreakdown?: InsurablePotBreakdown | null;
     }
   ): void {
-    const nameOf = (playerId: string): string =>
-      context?.allInPlayers.find((p) => p.user_id === playerId)?.username ||
-      this.seatedPlayers.find((p) => p.user_id === playerId)?.username ||
-      'Player';
+    const nameOf = (playerId: string): string => {
+      const inHand = context?.allInPlayers.find((p) => p.user_id === playerId);
+      const seated = this.seatedPlayers.find((p) => p.user_id === playerId);
+      return this.eventDisplayName(
+        inHand?.seat ?? seated?.seat_number,
+        inHand?.username || seated?.username || 'Player'
+      );
+    };
     // PREFLOP OFFER 2026-08-28: the empty board is a street of its own now.
     const street = !context
       ? ''
@@ -3956,7 +3960,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
             .filter((p) => p.user_id !== o.playerId)
             .map((p) => ({
               playerId: p.user_id,
-              username: p.username || 'Player',
+              username: this.eventDisplayName(p.seat, p.username || 'Player'),
               holeCards: p.cards || [],
             })) ?? [],
         equity: o.equity,

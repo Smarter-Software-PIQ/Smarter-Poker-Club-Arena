@@ -72,6 +72,13 @@ interface HandDetail {
    * the pool at the moment it hit, and every player who was paid.
    */
   handAvailable?: boolean;
+  /**
+   * The hand was dealt at an anonymous table (2026-12-03). The RPC has already
+   * named every seat `Player <seat>` and withheld avatars and player numbers;
+   * the flag keeps the viewer's note markers, which are keyed by user id, off
+   * the seats as well.
+   */
+  anonymousTable?: boolean;
   handNumber: number;
   playedAt: string;
   /** Summary-only fields, present when handAvailable is false. */
@@ -174,7 +181,7 @@ export function BBJHandDetail({
 
   const model = useMemo(() => {
     if (!detail || detail.handAvailable === false) return null;
-    return buildReplay({
+    const replay = buildReplay({
       handNumber: detail.handNumber,
       playedAt: detail.playedAt,
       gameVariant: detail.gameVariant,
@@ -199,6 +206,8 @@ export function BBJHandDetail({
       showdown: detail.showdown ?? null,
       pots: detail.pots ?? null,
     });
+    if (detail.anonymousTable === true) replay.anonymousTable = true;
+    return replay;
   }, [detail]);
 
   /** Player numbers, so the payout box can print (ID:xxxxxx) like the reference. */

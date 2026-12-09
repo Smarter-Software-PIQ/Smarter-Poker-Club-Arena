@@ -176,6 +176,29 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     return false;
   }
 
+  /**
+   * Bible V8 section 1.16 seat_taken, for a player who appeared in the roster
+   * since the previous hand. The name passes through `eventDisplayName`, so at
+   * an anonymous table every viewer reads the seat name, never the player's;
+   * the user id stays. At an ordinary table the payload is unchanged.
+   */
+  protected emitSeatTaken(p: {
+    seat_number: number;
+    user_id: string;
+    username?: string | null;
+    stack?: number | null;
+  }): void {
+    this.hub?.emitEvent(this.tableId, {
+      type: 'seat_taken',
+      table_id: this.tableId,
+      seat: p.seat_number,
+      user_id: p.user_id,
+      username: this.eventDisplayName(p.seat_number, p.username ?? null),
+      starting_stack: p.stack ?? 0,
+      timestamp: Date.now(),
+    });
+  }
+
   protected override timeCashNitBranch<T>(name: string, work: Promise<T>): Promise<T> {
     return this.timeCashPrepareBranch(name, work);
   }
@@ -559,15 +582,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // here we only need to announce arrivals after the seat reload.)
         for (const p of this.seatedPlayers) {
           if (!previousSeatedIds.has(p.user_id)) {
-            this.hub?.emitEvent(this.tableId, {
-              type: 'seat_taken',
-              table_id: this.tableId,
-              seat: p.seat_number,
-              user_id: p.user_id,
-              username: p.username ?? null,
-              starting_stack: p.stack ?? 0,
-              timestamp: Date.now(),
-            });
+            this.emitSeatTaken(p);
             // TABLE TALK (Phase 10, 2026-10-06): a horse seated ten hands or
             // more may greet the arrival, human or horse alike. The module
             // decides who and whether (gate, cadence, claim); the loop never
