@@ -193,7 +193,8 @@ describe('through HorseMind.opponentRead', () => {
     const src = readFileSync(resolve(__dirname, 'HorseLogic.ts'), 'utf8');
     const i = src.indexOf('...(opts.omahaPresumptionReadsHisRecord === true &&');
     expect(i).toBeGreaterThan(0);
-    const block = src.slice(i, i + 600);
+    // the spread ends at its own empty-object fallback
+    const block = src.slice(i, src.indexOf(': {}),', i));
     expect(block).toContain("!== 'preflop'");
     expect(block).toContain("=== 'plo4'");
     expect(block).toContain("=== 'plo5'");
