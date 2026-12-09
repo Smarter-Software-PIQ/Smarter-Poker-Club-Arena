@@ -3689,6 +3689,18 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { ...OMAHA_LIVE_OPTIONS_20261126, omahaCheapCallEquityIsNodeKeyed: true },
     b: { ...OMAHA_LIVE_OPTIONS_20261126 },
   })),
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (plo6RiverFacingBetIsCompositionPriced, default OFF, dark, PLO6 only): the
+  // heads-up PLO6 river answer to a wager priced on the measured composition; a adds the option, b the same field,
+  // both at the measured PLO6 equity budget (docs/horse-option-authority.d/plo6RiverFacingBetIsCompositionPriced.md).
+  {
+    name: 'plo6_river_facing_bet_is_composition_priced_hu',
+    variant: 'plo6',
+    seats: 2,
+    pairs: 3000,
+    productionStyles: true,
+    a: { plo6EquityBudgetIsMeasured: true, plo6RiverFacingBetIsCompositionPriced: true },
+    b: { plo6EquityBudgetIsMeasured: true },
+  },
   // 2026-12-08 PLO lead-16 plo6-bluff (plo6EquityBudgetIsMeasured, default OFF, dark, PLO6 only): PLO6 postflop
   // Monte Carlo at the measured depth 2.5x; a adds the option, b is the same field without it. Graded on real PLO6
   // nodes against a 20x reference (docs/horse-option-authority.d/plo6EquityBudgetIsMeasured.md).

@@ -347,6 +347,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
     'src/engine/HorseHoldemPeopleTurnFoldTables.json':
       'the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)',
+    'src/engine/HorsePlo6RiverFacingComposition.ts':
+      "the default-off PLO6 heads-up river facing-bet price (PLO lead-16 plo6-river-v2 2026-12-08, plo6RiverFacingBetIsCompositionPriced): fold <-> call on the measured composition of people's shown river wagers (players counted once), only when P(better) >= 0.75; off never runs",
+    'src/engine/HorsePlo6RiverFacingCompositionTables.json':
+      'the people-only composition table behind HorsePlo6RiverFacingComposition.ts (shown river wagers, each player counted once, dominated cells refused; scripts/ops/plo6-river-facing-composition-fit.mjs)',
     'src/engine/HorsePlo6EquityBudget.ts':
       'the default-off PLO6 postflop equity budget (PLO lead-16 plo6-bluff 2026-12-08, plo6EquityBudgetIsMeasured): PLO6 high cash postflop decisions run every Monte Carlo estimate at the measured depth 2.5x; off never runs',
     'src/engine/HorsePlo6RiverBluff.ts':
