@@ -65,7 +65,9 @@ $guard$;
 ALTER TABLE smarter_private.reliability_notifications
   DROP CONSTRAINT reliability_notifications_state_check,
   ADD CONSTRAINT reliability_notifications_state_check
-    CHECK (state IN ('queued', 'suppressed_observe', 'rate_limited', 'persisted_in_messenger', 'failed', 'superseded'));
+    CHECK (state IN ('queued', 'suppressed_observe', 'rate_limited', 'persisted_in_messenger', 'failed', 'superseded')) NOT VALID;
+ALTER TABLE smarter_private.reliability_notifications
+  VALIDATE CONSTRAINT reliability_notifications_state_check;
 
 CREATE OR REPLACE FUNCTION smarter_private.reliability_deliver_notifications(p_limit integer DEFAULT 10, p_only_id bigint DEFAULT NULL)
 RETURNS jsonb
