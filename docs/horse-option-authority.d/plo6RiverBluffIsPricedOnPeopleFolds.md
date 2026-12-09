@@ -45,7 +45,7 @@ Reported: on recorded traffic the added bluffs are about 227 per 30 days (6,811 
 
 ## Replay
 
-- Replay: NOT RUN (the audited PLO hand sets hold no PLO6 nodes; the option is graded on the 851 real PLO6 river nodes and the harness cards above)
+- Replay: NOT RUN (not run on the placed HVH48 auditor C PLO6 cash set; the option is graded on the 851 real PLO6 river nodes and the harness cards above. Corrected 2026-12-09 by ci-fix: the earlier reason said the audited sets hold no PLO6 nodes, which was wrong)
 
 ## Tests
 

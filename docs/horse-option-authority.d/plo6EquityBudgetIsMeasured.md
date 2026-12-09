@@ -1,6 +1,6 @@
 # plo6EquityBudgetIsMeasured: Authority For The Live Switch
 
-**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261208220734_horse_option_register_plo6_equity_budget_is_measured`; switchable `off / shadow / on_shadow / on`. **Evidence MET for PLO6 cash on the lane's real-node grade (every pre-written bar passed; see "What Was Measured").** This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
+**State: OFF.** Source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`, read `=== true`), registered by migration `20261208220734_horse_option_register_plo6_equity_budget_is_measured`; switchable `off / shadow / on_shadow / on`. **Evidence NOT MET.** Every pre-written bar of the lane's real-node PLO6 cash grade passed (see "What Was Measured"), but its replay on the audited PLO6 decisions made more decisions newly wrong (98) than it fixed (10) (see "Replay"), so the option is not eligible for switch-on. This file does not authorize switching the option on: switches are made only by the lead through the delivery path.
 
 Owner order 2026-12-08 2:44 PM CST: PLO6 Horse play is audited and improved fully. This supersedes the 2026-11-19 "PLO6 never" notes (HorseOmahaOptionGameScope.ts header, HorsePlo45High.ts, omahaCheapCallEquityIsNodeKeyed.md) for PLO6 work done under that order.
 
@@ -38,7 +38,13 @@ Limits: memory off (no opponent reads); the reference is the same model at 20x, 
 
 ## Replay
 
-- Replay: NOT RUN (the option changes no strategy, only how many samples each estimate draws; the audited PLO hand sets hold no PLO6 nodes, and its bars grade it on real PLO6 nodes against the same model at 20x)
+Machine-read (README.md, "The Replay row"); the run row is the scorer's output, copied unedited.
+
+- Replay: fixed 10; newlyWrong 98; changed 300; unchanged 9817; unjudged 192; set HVH48 auditor C PLO6 cash (placed from decisions.csv, meta rebuilt from the Horse's own cards); scorer a65e649867c; source placed verdict-only; arm on vs off; replayed 10117 of 10117
+
+Run 2026-12-09 by PLO lead-16 worker ci-fix, once, against a bar written and hashed before the run (`plo-lead16-01BNteGa/ci-fix/replay12990/BARS-REPLAY.md`, sha256 51f193a934cdfd75b7857dc5b89bc402db81cac7e436f0e6f0e2c7519ba98207: newlyWrong <= fixed; 0 illegal / refused / errors; the arm not inert). The earlier "NOT RUN" reason said the audited sets hold no PLO6 nodes, which was wrong. Set: the placed HVH48 auditor C PLO6 cash decisions that `plo6FacingBetIsLinePriced` also used (10,117 placed of 11,558). Harness `server/scripts/audited-node-option-replay.ts --arms on=plo6EquityBudgetIsMeasured`, seeds 1, 7, 42 (modal action), memory off, base arm the production switch rows read 2026-12-08 22:52 UTC; code: this branch after merging origin/main `2775e5f121` (decision code as graded). Arm on differs from base on 5,061 of 10,117 rows (receipt or size); 300 action changes (145 more aggressive, 155 more passive), 711 resized, 0 illegal, 0 refused, 0 errors. Bars: R1 FAIL (98 newly wrong against 10 fixed), R2 PASS, R3 PASS.
+
+What it says: the audit's verdicts judge the recorded action of the 120-sample draw; at 2.5x the samples, 300 of 10,117 decisions move, and the auditor had marked the recorded action fine at 98 of them. The verdicts are verdict-only (no bb), so this does not say the deeper estimate is worse in chips; it says the replay bar cannot be read as no-harm for this option, and the doc does not claim eligibility.
 
 ## Tests
 

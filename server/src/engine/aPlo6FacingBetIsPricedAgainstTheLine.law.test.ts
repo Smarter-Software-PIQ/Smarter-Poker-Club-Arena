@@ -20,6 +20,7 @@ import { HorseLogic, plo6FacingBetLinePricedVerdictOf } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { withoutMeasurements } from './HorseDeclaredWork.test-support.js';
 import { withFrozenDecisionClock } from './testing/frozenDecisionClock.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import { seedFastRandom } from './HorseEval.js';
 import {
   replayProfiles,
@@ -163,4 +164,22 @@ describe('LAW: a PLO6 turn/river answer to a wager is priced against the bettor 
   it('is PLO6-only by its own scope: not a game-scopable Omaha option', () => {
     expect(omahaOptionGameScopable('plo6FacingBetIsLinePriced')).toBe(false);
   });
+
+  // Cost (HorseOptionCostProof, aPricedOptionProvesItsDecisionCost.law.test.ts): plo6FacingBetIsLinePriced on against
+  // off over the five changed real nodes. Its grade's cost bar H (tail mean <= 2, max <= 3) FAILED (tail mean 8.38,
+  // max 11.41; authority doc): this bound does not claim that bar. It is a regression guard fixed before it was
+  // measured (2026-12-09, ci-fix): the option's cost may not grow past 20x the off decision until it is rebuilt.
+  it('on costs less than 20x off on the changed nodes (measureRelativeCost; bar H failed, see the doc)', () => {
+    const states = CHANGED.map((c) => stateOf(c.hi, c.ord));
+    const cost = measureRelativeCost(
+      () => {
+        for (const st of states) decide(st, ON);
+      },
+      () => {
+        for (const st of states) decide(st, {});
+      }
+    );
+    console.info(`[plo6 facing line priced] ratio ${cost.ratio.toFixed(2)} (guard 20)`);
+    expect(cost.ratio).toBeLessThan(20);
+  }, 300_000);
 });

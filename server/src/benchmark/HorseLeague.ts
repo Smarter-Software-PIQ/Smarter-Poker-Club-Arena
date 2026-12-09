@@ -3701,6 +3701,9 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { plo6EquityBudgetIsMeasured: true },
     b: {},
   },
+  ...PLO_RIVER_OPENING_GRADE_CARDS,
+  ...PLO_OPENING_BLUFF_GRADE_CARDS,
+  ...PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS,
   // 2026-12-08 PLO lead-16 plo6-bluff (plo6RiverBluffIsPricedOnPeopleFolds, default OFF, dark, PLO6 only): the
   // heads-up PLO6 river check priced as a bluff; a adds the option, b is the same field without it. Graded on real
   // PLO6 river nodes and people's answers (docs/horse-option-authority.d/plo6RiverBluffIsPricedOnPeopleFolds.md).
@@ -3725,9 +3728,6 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { plo6RiverBluffIsPricedOnPeopleFolds: true },
     b: {},
   },
-  ...PLO_RIVER_OPENING_GRADE_CARDS,
-  ...PLO_OPENING_BLUFF_GRADE_CARDS,
-  ...PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS,
   ...VALUE_LEADER_FIELD_CARDS,
   ...HOLDEM_BLANKET_OFF_CANDIDATE_CARDS,
   ...PLO_FACING_BET_PRICED_GRADE_CARDS,
@@ -5543,6 +5543,21 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     },
     b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
   })),
+  // 2026-12-08 PLO lead-16 worker regime-v2 (omahaFacingBetOwnRecordPosteriorPrices, default OFF, PLO4/PLO5 cash;
+  // version 2 of the card above): his last 40 shown turn/river bets give a posterior of his current ratio; the served
+  // heads-up call folds, or the served fold calls, only at 2:1 posterior odds. a switches it on, b is the price it sits in.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_own_record_posterior_prices`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaFacingBetOwnRecordPosteriorPrices: true,
+    },
+    b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_river_freq_is_recency_blended`,
     variant,
@@ -5704,6 +5719,29 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaFacingBetPriorIsPeopleMeasured: true,
       omahaPeoplePriorCountsHiddenBets: true,
       omahaHiddenBetsArePricedAsGiveUps: true,
+    },
+  })),
+  // 2026-12-08 PLO lead-16 worker people-tables (default OFF, PLO4/PLO5 cash): every live Omaha people table read from
+  // its fit per player, against the same live people-priced set reading the pooled tables.
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_people_tables_are_per_player`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaPeopleTablesArePerPlayer: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
     },
   })),
   // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN (default OFF, PLO4/PLO5 cash): a re-raised pot's turn bet priced on
@@ -6088,6 +6126,15 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     variant: 'nlh',
     pairs: 6000,
     a: { holdemFacingBetIsTwoSidedAndRecencyPriced: true },
+    b: {},
+  },
+  // 2026-12-08 PLO lead-16 holdem-honest-v2 (default OFF): the facing bet or raise priced on the bettor own evidence,
+  // two-way at P >= 0.75, the turn call with the river played to a plan
+  {
+    name: 'nlh_holdem_facing_bet_is_planned_on_own_evidence',
+    variant: 'nlh',
+    pairs: 6000,
+    a: { holdemFacingBetIsPlannedOnOwnEvidence: true },
     b: {},
   },
   // 2026-12-06 NLH cash Wave-2 adaptation parity (default OFF): all-lines turn bluffs, deterministic EV light
