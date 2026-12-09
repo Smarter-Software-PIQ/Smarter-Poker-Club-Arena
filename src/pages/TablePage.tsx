@@ -20053,14 +20053,23 @@ function LiveTablePage({
     const evtTableId = payload.tableId ?? payload.table_id;
     const evtPlayerId = payload.playerId ?? payload.player_id;
     if (evtTableId !== tableId) return;
+    /* An anonymous table's public broadcast carries the seat's alias, never an
+       account id (review E2, 2026-12-09), so the player's own activation is
+       recognised by its seat there. Elsewhere the id decides, as before. */
+    const evtIsHero =
+      evtPlayerId === userId ||
+      (payload.anonymous === true &&
+        typeof payload.seat === 'number' &&
+        payload.seat > 0 &&
+        payload.seat === resolveHeroSeat());
     const eventUnlimitedValue =
       typeof payload.unlimitedActivations === 'boolean'
         ? payload.unlimitedActivations
         : typeof payload.unlimited_activations === 'boolean'
           ? payload.unlimited_activations
           : undefined;
-    if (evtPlayerId === userId && typeof eventUnlimitedValue === 'boolean') {
-      setTimeBankUnlimitedForUser(eventUnlimitedValue, evtPlayerId);
+    if (evtIsHero && typeof eventUnlimitedValue === 'boolean') {
+      setTimeBankUnlimitedForUser(eventUnlimitedValue, userId);
     }
 
     // Bible V8 §6.2: one bank is 20 seconds (TimeBankEngine secondsPerUse).
@@ -20105,7 +20114,7 @@ function LiveTablePage({
     }));
 
     // Update the Hero's specific localized UI if they are the one activating it
-    if (evtPlayerId === userId) {
+    if (evtIsHero) {
       /* The arm has just been REDEEMED — the engine spent the bank and
          re-stamped the turn, so the ring is restarting for real and the
          "pending" indicator on the seat must go with it. */
