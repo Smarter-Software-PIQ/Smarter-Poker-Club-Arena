@@ -65,6 +65,9 @@ BEGIN
     ('credit_facility', 'uncounted', NULL, 'production registry row'),
     ('credit_receivable', 'uncounted', NULL, 'production registry row')
   ON CONFLICT (store) DO NOTHING;
+  -- The journal's fixed system actor (chip_ledger.performed_by).
+  INSERT INTO auth.users (id, email) VALUES ('2d1cd6c3-5700-4af9-a271-d4863fdab20d', 'system-actor@players.example')
+  ON CONFLICT (id) DO NOTHING;
   DELETE FROM public.ca_mtt_admission_contract;
   INSERT INTO public.ca_mtt_admission_contract (singleton, abi) VALUES (true, 'unlimited-mtt-v2');
   INSERT INTO public.clubs (id, club_id, name) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Satellite Club');
