@@ -369,26 +369,28 @@ export function registerCompactLobbyRowsCases() {
       }
     }
   });
-  test('tournament titles share one size and centered chips without pills or clipping', async ({
-    page,
-  }, testInfo) => {
-    const bundle = await lobbyRowsBundle();
-    const fontStylesheet = readFileSync('index.html', 'utf8').match(
-      /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
-    )?.[1];
-    expect(fontStylesheet).toBeTruthy();
-    const sheets = [
-      'src/components/common/PlayerNoteMarker.css',
-      'src/components/lobby/LobbyTable.css',
-      'src/components/lobby/CompactLobbyRows.css',
-      'src/components/lobby/PremiumMttRows.css',
-    ]
-      .map((file) => readFileSync(file, 'utf8'))
-      .join('\n');
-    await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
-    for (const width of [320, 393, 616, 1024]) {
-      await page.setViewportSize({ width, height: 1600 });
-      for (const dense of [false, true]) {
+  // Each profile mounts a fresh real-font fixture and captures its own proof.
+  // Eight such renders cannot share one browser test's 30-second deadline.
+  for (const width of [320, 393, 616, 1024]) {
+    for (const dense of [false, true]) {
+      test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
+        page,
+      }, testInfo) => {
+        const bundle = await lobbyRowsBundle();
+        const fontStylesheet = readFileSync('index.html', 'utf8').match(
+          /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
+        )?.[1];
+        expect(fontStylesheet).toBeTruthy();
+        const sheets = [
+          'src/components/common/PlayerNoteMarker.css',
+          'src/components/lobby/LobbyTable.css',
+          'src/components/lobby/CompactLobbyRows.css',
+          'src/components/lobby/PremiumMttRows.css',
+        ]
+          .map((file) => readFileSync(file, 'utf8'))
+          .join('\n');
+        await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+        await page.setViewportSize({ width, height: 1600 });
         await page.setContent(
           `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
         );
@@ -589,7 +591,7 @@ export function registerCompactLobbyRowsCases() {
           body: await table.screenshot(),
           contentType: 'image/png',
         });
-      }
+      });
     }
-  });
+  }
 }
