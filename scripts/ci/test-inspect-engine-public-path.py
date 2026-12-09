@@ -163,6 +163,16 @@ class PublicPath(unittest.TestCase):
 
 
 class Wiring(unittest.TestCase):
+    def test_backup_comparison_runs_after_failure_without_ignoring_cancellation(self):
+        workflow = (ROOT / '.github/workflows/inspect-engine-restart-evidence.yml').read_text()
+        steps = re.split(r'^      - ', workflow, flags=re.M)
+        backup_steps = [step for step in steps[1:]
+                        if step.splitlines()[0] == 'name: Read current public path from Backup with pinned SSH']
+        self.assertEqual(len(backup_steps), 1, 'one independent Backup comparison step')
+        conditions = re.findall(r'^        if: ([^\n]+)$', backup_steps[0], flags=re.M)
+        self.assertEqual(conditions, ['${{ !cancelled() }}'],
+                         'Backup must run after a primary diagnostic failure, but not after cancellation')
+
     def test_backup_host_pins_match_the_maintained_certifier(self):
         workflow = (ROOT / '.github/workflows/inspect-engine-restart-evidence.yml').read_text()
         backup = (ROOT / '.github/workflows/backup-engine.yml').read_text()

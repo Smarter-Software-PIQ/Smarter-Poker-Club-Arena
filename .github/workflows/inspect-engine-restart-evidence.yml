@@ -68,6 +68,7 @@ jobs:
             < scripts/ci/inspect-engine-restart-evidence.py > "$RUNNER_TEMP/engine-restart-evidence.json"
           cat "$RUNNER_TEMP/engine-restart-evidence.json"
       - name: Read current public path from Backup with pinned SSH
+        if: ${{ !cancelled() }}
         env:
           SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
           # These public host pins must match the existing Backup workflow.
