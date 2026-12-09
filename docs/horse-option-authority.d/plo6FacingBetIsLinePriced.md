@@ -56,6 +56,13 @@ Per receipt: `plo6_facing_bet_line_priced_folded` 130 changed / 1 fixed / 93 new
 2. The turn estimate is not precise enough (seed SD up to 0.08 on the turn, 7.5% of changed verdicts move with the seed): its SE understates the error (the region thresholds and multiway rejection), and it is 6.8x the off decision in cost. A turn price needs either a much cheaper exact evaluation or to stay out of scope.
 3. The river is where the order points (people's small-bet over-fold) and where the sample is thinnest (34 + 34 person-bettor nodes since Nov 20).
 
+## Prior anchor
+
+- Baseline: the no-record bettor range is `plo6V2Spot`'s line value share and bluff prior (the numbers of `plo6FacingBetIsPricedV2`, reused unchanged; hand-set, not an equilibrium rate, and named as the defect in "What the failure says"); the action is compared with the break-even price call / (winnable pot + call).
+- Population weight: zero. No measured population rate is read: every PLO6 people turn/river wager cell of 30 days fails the concentration rule (top1 0.49-0.62 > 1/3, top3 0.86-1.00 > 2/3), so no people cell carries weight, and no Horse-population rate is fitted.
+- Own record: none read. The option prices from the public line and the board only; an opponent's own record does not enter it (a rebuild that reads one must let his record dominate once it has a real sample).
+- No unshown cards: the deciding Horse's own cards, the board and the public actions only; the concentration measurement read public wagers, never an unshown hole card.
+
 ## Activation
 
 Default OFF in source (`opts.plo6FacingBetIsLinePriced === true`). The whitelist migration registers the name only. No switch row may be written: Evidence NOT MET.
