@@ -38,3 +38,7 @@ Graded once, 2026-12-08, on head 13caf3cef9b6 against the pre-registered bars (s
 | P1 receipt on every change                     | PASS 320 / 320                                                | PASS 440 / 440                                                       |
 
 What failed in PLO5: river opening bets removed (bet to check). Against the top player 150 audited, 8 fixed and 113 newly wrong (audit -5.32 bb each, realised -20.14 bb, n 51); against everyone else 60 audited, audit -9.32 bb, realised -10.84 bb, n 9. The per-player fold table is lower than the pooled one (river 0.7-1.1 pot, all lines: .636 against .748), so the bluff prices give up river bets both the audit and the results say were profitable. PLO4 fails on sample alone (28 valued changes against everyone else, 30 needed).
+
+## Replay
+
+- Replay: NOT RUN (the audited-decision scorer was not run for this option; its grade replayed every postflop PLO4/PLO5 cash Horse decision with a person live and judged the changes with the repository PLO hand audit, in the table above)
