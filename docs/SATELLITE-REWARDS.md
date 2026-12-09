@@ -76,3 +76,83 @@ database function or the shared hook, never a per-screen guess), then for each
 defect record why it broke and add the guard that fails the build if it
 returns (here: the Postgres equality proof that runs on any migration change,
 the install-time probe, and the source pins). No cron, watcher or repair loop.
+
+## Satellite identity and the result at elimination
+
+The bubble is the final ticket. A separate cash remainder can pay the next
+finisher. For example, a 477-chip pool with 25-chip tickets awards 19 seats
+and pays exactly 2 chips to 20th. At 20 remaining, a player still has to
+survive one elimination to win a seat.
+
+The game manager, recovery worker and results screens previously recognized
+different subsets of the persisted satellite markers. A legacy target could
+select the generic cash ladder in one path while the finish path used the
+satellite receipt. These paths now call the same dependency-free
+`isSatelliteEvent` predicate. The discovery filter retains its title fallback
+for incomplete search results. The Horse evaluator can use an advertised seat
+count to request entitlement data for a legacy snapshot. Neither fallback
+decides which transaction pays a player.
+
+For a running satellite, the result card shows a cash remainder when the frozen
+plan, the player's standing and their payout receipt agree on the sole cash
+place and amount. The query also matches the receipt's tournament, recipient,
+source and idempotency key. When the receipt is missing, the result stays
+pending. After settlement, an unread prize stays pending and a recorded zero
+displays as zero. This client read cannot credit a wallet.
+
+The finish report belongs to one player and one entry. When a re-entry report
+moves to the front of the queue, the ranking host starts a new standings read.
+A delayed response can update the card only while its owner, tournament and
+finish sequence still match. A report carrying a finish sequence waits for the
+same `elimination_sequence` on the player's standing. Historical reports that
+predate finish sequences keep their existing lookup by tournament and player.
+Deferred-response tests in
+`tests/unit/aSatelliteBustCardSettlesFromItsEvent.test.tsx` exercise the real
+host and report queue. Tests for current and historical standings live in
+`tests/components/aSatelliteBustCardWaitsForTheSettlement.test.tsx`.
+
+Completed results use the payout receipt to distinguish a registered seat, a
+reusable ticket and the left over. Amounts use the event currency. For the
+Diamond satellite with one 2,000-Diamond seat and a 160-Diamond remainder,
+the receipts display as `Registered Seat (2,000 Diamonds)` and
+`Left Over 160 Diamonds`. The receipt and rendering regressions run in
+`tests/unit/satelliteAwardEvidence.test.ts` and
+`tests/unit/aSatelliteRewardsTabShowsSeats.test.tsx`.
+
+When entries cap the seat count, the same place can earn both awards.
+Tournament `7704ae4f-81d7-4e5e-ba38-f80f06f967ef` froze a 737-chip pool
+with 33 seats worth 10 chips each. The last seat absorbed the 407 chips left
+over. The 33rd-place standing therefore recorded 417. Its two payout receipts
+identify a registered seat worth 10 and a separate 407-chip remainder. All
+33 seats together account for 330 chips, and the remainder accounts for the
+other 407.
+
+On a completed event, `recordedSatelliteAward` reconciles the whole prize to
+the player's receipts in the event currency. Two components require distinct
+receipts at the standing's exact finishing position, one proven seat, reusable
+ticket or cash substitute, and one remainder. The completed result displays
+each component once. A missing, conflicting or partially readable pair leaves
+the standing's recorded value visible with award details unavailable. A
+single remainder also covers a pool that buys zero seats. The live plan puts
+both components on the same place. Only a frozen plan prices the player's
+current bust. On Session Results, the qualification receipt supplies the
+primary award. A bounded lookup of that owner's payout receipts and standing
+adds the remainder only after event, entry, place and total agree. This also
+works on a previously saved card or an exit notification carrying the primary
+amount alone. `tests/components/aRankedSatelliteCardShowsItsFoldedAward.test.tsx`
+exercises both card views and the receipt checks.
+
+`tests/unit/satelliteAwardEvidence.test.ts` checks the components, cents,
+owner, event and place. The real Rewards, Ranking and archive regressions run
+in `tests/unit/aSatelliteRewardsTabShowsSeats.test.tsx`,
+`tests/unit/finishedTournamentSaysWhatHappened.test.tsx` and
+`tests/components/tournamentArchiveReadIdentity.test.tsx`.
+
+The identity cases and routing checks run in
+`tests/unit/satelliteEventIdentity.test.ts`. Client and engine tests cover
+restart at the seat line, simultaneous eliminations, cash-deal exclusion and
+completed or still-running result cards. Production verification should match
+the frozen entitlements, payout receipts and target registrations before
+counting awards. Compare actual hand start times with the elimination that
+left only seat winners. In-app records and push device delivery are separate
+observations.

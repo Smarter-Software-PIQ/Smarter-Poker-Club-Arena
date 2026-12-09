@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { reportError } from '../../../utils/errorReporter';
@@ -186,6 +187,7 @@ export function useSatelliteAwardPlan(
 
 /** The tournament row fields the plan's phase is read from. */
 export interface SatellitePlanSubject {
+  format_contract?: unknown;
   id?: string | null;
   status?: string | null;
   prize_pool_finalized?: boolean | null;
@@ -195,14 +197,7 @@ export interface SatellitePlanSubject {
   satellite_target?: string | null;
 }
 
-export function isSatelliteSubject(t: SatellitePlanSubject | null | undefined): boolean {
-  return (
-    !!t &&
-    (String(t.variant ?? '').toLowerCase() === 'satellite' ||
-      String(t.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-      Boolean(t.satellite_target_id || t.satellite_target))
-  );
-}
+export { isSatelliteEvent as isSatelliteSubject };
 
 /**
  * The same plan for a screen that holds only the tournament row (lobby panel,
@@ -217,7 +212,7 @@ export function useSatellitePlanFor(
   const finalized = t?.prize_pool_finalized === true;
   const complete = status === 'COMPLETED';
   const enabled =
-    isSatelliteSubject(t) &&
+    isSatelliteEvent(t) &&
     status !== 'CANCELLED' &&
     (status === 'RUNNING' || finalized || complete);
   return useSatelliteAwardPlan(t?.id, enabled, !finalized && !complete);
@@ -264,7 +259,7 @@ export function satelliteSeatsLine(plan: SatelliteAwardPlan): string {
   }`;
 }
 
-/** The left-over place when it is a place of its own, below the last seat. */
+/** The remainder may pay a seat winner or a separate finishing place. */
 export function satelliteLeftOverPlace(plan: SatelliteAwardPlan): number | null {
   return plan.remainderValue > 0 && plan.remainderPosition !== null ? plan.remainderPosition : null;
 }
@@ -272,9 +267,15 @@ export function satelliteLeftOverPlace(plan: SatelliteAwardPlan): number | null 
 /** "Left Over 10.50 To 18th Place", or null when nothing is left over. */
 export function satelliteLeftOverLine(plan: SatelliteAwardPlan, fmt: UnitFormatter): string | null {
   const place = satelliteLeftOverPlace(plan);
-  return place === null
-    ? null
-    : `Left Over ${fmt(plan.remainderValue)} To ${ordinalOf(place)} Place`;
+  if (place === null) return null;
+  const leftOver = `Left Over ${fmt(plan.remainderValue)}`;
+  return place <= plan.seats
+    ? `${leftOver} Added To The ${ordinalOf(place)} Place Seat`
+    : `${leftOver} To ${ordinalOf(place)} Place`;
+}
+
+export function satelliteSeatAndRemainder(plan: SatelliteAwardPlan, fmt: UnitFormatter): string {
+  return `Seat (${fmt(plan.ticketValue)}) + Left Over ${fmt(plan.remainderValue)}`;
 }
 
 /** "14.50 More In The Pool Adds Another Seat" while entry is open. */
@@ -305,7 +306,11 @@ export function satelliteBustNowLabel(
   if (!plan || plan.provisional) return null;
   const place = Math.floor(playersRemaining);
   if (!(place >= 1)) return null;
-  if (place <= plan.seats) return 'Seat';
-  if (satelliteLeftOverPlace(plan) === place) return `Left Over ${fmt(plan.remainderValue)}`;
-  return 'Nothing';
+  if (satelliteLeftOverPlace(plan) === place) {
+    if (place <= plan.seats) {
+      return `${satelliteSeatAndRemainder(plan, fmt)} (${fmt(plan.ticketValue + plan.remainderValue)} Total)`;
+    }
+    return `Left Over ${fmt(plan.remainderValue)}`;
+  }
+  return place <= plan.seats ? 'Seat' : 'Nothing';
 }
