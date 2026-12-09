@@ -23,6 +23,15 @@ DECLARE
   v_bust_at timestamptz;
   v_hand uuid := gen_random_uuid();
 BEGIN
+  -- Fixtures only, in this throwaway copy: the replica-write refusal (which
+  -- names this cluster 'main') is lifted for the fixture rows and put back,
+  -- ALWAYS, before anything real runs. All of it rolls back.
+  ALTER TABLE public.clubs DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.club_members DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournaments DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournament_players DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournament_escrow DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.table_seats DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
   SET LOCAL session_replication_role = replica; -- fixtures only
   DELETE FROM public.ca_mtt_admission_contract;
   INSERT INTO public.ca_mtt_admission_contract (singleton, abi) VALUES (true, 'unlimited-mtt-v2');
@@ -73,6 +82,12 @@ BEGIN
         CASE WHEN i <= 3 THEN NULL ELSE now() - interval '1 minute' END, c);
   END LOOP;
   SET LOCAL session_replication_role = origin;
+  ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.club_members ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournaments ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournament_players ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.tournament_escrow ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
+  ALTER TABLE public.table_seats ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
 
   -- 1. THE BUST. The engine records u3 with its provisional place 2 and no
   --    prize (Dan's 19th and 0); the commit's deferred payer runs now.
