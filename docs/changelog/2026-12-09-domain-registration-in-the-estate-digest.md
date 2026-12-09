@@ -55,3 +55,20 @@ References:
 - [RDAP event structure](https://www.rfc-editor.org/rfc/rfc9083.html#section-4.5)
 - [Google DNS JSON response contract](https://developers.google.com/speed/public-dns/docs/doh/json)
 - [Cloudflare DNS JSON response contract](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/)
+
+## Connected CI readers
+
+Formatting the added CI step also wrapped two existing `needs` lists. Two
+source readers incorrectly treated a single-line list as the prerequisite:
+the server aggregate and the required TypeScript aggregate now read the YAML
+dependency value. They continue to require the hosted server prerequisites
+and the compile job respectively; workflow execution and admission are unchanged.
+
+The historical runner-recovery fingerprint also treated the new domain check
+as an unexplained step. Its normalizer now requires exactly one domain check,
+its exact command and its exact position between the native-fixture and owner
+booking checks before removing only that validated addition for comparison.
+The existing historical hashes, commands, permissions and budgets are preserved.
+Mutation cases reject deletion, duplication, movement, conditional skipping,
+continued failures and altered commands. The three parent readers fail on the
+actual domain workflow before this correction.

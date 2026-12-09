@@ -17,6 +17,20 @@ const jobs = [
   ['native-smoke', native.jobs['native-smoke'], 'ubuntu-24.04'],
 ] as const;
 
+const domainRegistrationStep = {
+  name: 'Domain registration digest preserves expiry and DNS uncertainty',
+  run: 'node --test tests/operations/domain-registration-readiness.test.mjs',
+};
+const normalizeDomainRegistrationAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === domainRegistrationStep.name);
+  expect(job.steps.filter((step) => step.name === domainRegistrationStep.name)).toHaveLength(1);
+  expect(job.steps[index]).toStrictEqual(domainRegistrationStep);
+  expect(job.steps[index - 1]?.name).toBe('Native fixture gate rejects missing and skipped proof');
+  expect(job.steps[index + 1]?.name).toBe('Owner maintenance bookings are valid before they merge');
+  // Validate the exact added check before retaining every historical workflow fingerprint.
+  job.steps.splice(index, 1);
+};
+
 const retainedWrapper = 'src/engine/RetainedHistoricalCheckpointQualification.test.ts';
 const retainedStep = {
   name: 'Exact retained historical owners qualify before competing workloads',
@@ -853,6 +867,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
     const normalized = structuredClone(ci);
+    normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(
         (step: { name?: string }) => step.name === 'TypeScript Check'
@@ -2207,6 +2222,12 @@ it('refuses missing, skipped, weakened or off-shard single-run server gates', ()
 });
 
 it.each([
+  [
+    'domain registration',
+    ci.jobs.typecheck_compile,
+    domainRegistrationStep,
+    normalizeDomainRegistrationAddition,
+  ],
   [
     'cash queue',
     ci.jobs.accounting_postgres,
