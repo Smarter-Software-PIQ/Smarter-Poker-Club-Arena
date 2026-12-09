@@ -403,7 +403,15 @@ jobs:
   # prerequisite to masquerade as successful verification of affected source.
   typecheck:
     name: TypeScript Check
-    needs: [typecheck_compile, typecheck_chip_journal, typecheck_fleet_throughput, changes, fixture_native, credential_gate]
+    needs:
+      [
+        typecheck_compile,
+        typecheck_chip_journal,
+        typecheck_fleet_throughput,
+        changes,
+        fixture_native,
+        credential_gate,
+      ]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -489,6 +497,9 @@ jobs:
 
       - name: Native fixture gate rejects missing and skipped proof
         run: node --test tests/operations/fixture-required-ci.test.mjs
+
+      - name: Domain registration digest preserves expiry and DNS uncertainty
+        run: node --test tests/operations/domain-registration-readiness.test.mjs
 
       # A bad booking cannot merge (2026-11-10): 0440z passed its PR checks
       # while its 04:20Z notice was still ahead, merged at 04:43:28Z, and the
@@ -4427,7 +4438,14 @@ jobs:
         run: bash scripts/ci/server-dockerfile-smoke.sh "${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) || github.sha }}" "${{ runner.temp }}/server-docker-buildx-cache"
 
   server:
-    needs: [changes, server_shards, accounting_postgres, native_qualification_image, server_dockerfile_smoke]
+    needs:
+      [
+        changes,
+        server_shards,
+        accounting_postgres,
+        native_qualification_image,
+        server_dockerfile_smoke,
+      ]
     if: always()
     name: Server Engine (typecheck + tests)
     runs-on: ubuntu-latest
