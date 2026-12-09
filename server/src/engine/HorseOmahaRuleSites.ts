@@ -579,6 +579,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaFacingBetOwnRecordPricesBothWays: priced(
     "inside the people-measured heads-up turn and river price, a bettor's first wager (never a raise): his recent shown turn/river bets beside his older ones (a Gamma posterior at people's measured O/E, change against no change) give a band around his whole-record ratio; the served call becomes a fold only where the whole price still folds at the band's top, the served fold a call only where it calls at the band's bottom; otherwise the decision stands; never a raise (default OFF)"
   ),
+  omahaFacingBetOwnRecordPosteriorPrices: priced(
+    "inside the people-measured heads-up turn and river price, a bettor's first wager (never a raise): his last 40 shown turn/river first bets update a Gamma posterior of his current ratio whose prior is his older ratio; the served call becomes a fold only where the posterior probability that it loses is at least 2/3 (the whole price still folds at the scale's 2/3-quantile), the served fold a call only where it wins with probability 2/3; otherwise the decision stands; never a raise (default OFF; version 2 of omahaFacingBetOwnRecordPricesBothWays)"
+  ),
   omahaFacingBetFieldIsJoint: priced(
     'a multiway turn or river call is priced with the bettor, the callers, the earlier all-ins and the players behind (at their measured continue rate) dealt on the same cards from measured ranges (default OFF; PLO-OWNER lead-6 2026-11-24)'
   ),
@@ -892,11 +895,18 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaTournamentFirstIn: outside('tournaments'),
   omahaHiLoTournamentFirstIn: outside('hi-lo tournaments'),
   plo6ManiacPriceRefusalToRangePlay: outside('PLO6'),
+  plo6RiverBluffIsPricedOnPeopleFolds: outside(
+    'PLO6 (the heads-up river bluff priced on people folds and six-card blockers; default off)'
+  ),
   plo6TopSetNutRealization: outside('PLO6'),
   plo6NoMultiwayBetWithWeakMadeHand: outside('PLO6'),
   plo6FacingBetIsPriced: outside('PLO6 (priced facing a bet; owner-held off, audit-fix batch 1)'),
+  plo6EquityBudgetIsMeasured: outside('PLO6 (the postflop Monte Carlo budget at the measured depth; default off)'),
   plo6FacingBetIsPricedV2: outside(
     'PLO6 (six-card native facing-bet pricing model V2; default off)'
+  ),
+  plo6FacingBetIsLinePriced: outside(
+    'PLO6 (turn/river facing-bet price against the bettor line range; default off; owner order 2026-12-08)'
   ),
   omahaMultiwayIsPricedInTournaments: outside(
     'tournaments, a format outside PLO4/PLO5 cash (prices multiway calls; audit-fix batch 1)'
