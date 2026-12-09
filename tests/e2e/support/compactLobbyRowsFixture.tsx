@@ -151,6 +151,7 @@ createRoot(document.getElementById('root')!).render(
                 : []
             ),
             favoriteIds: new Set(),
+            onToggleFavorite: () => {},
           }}
         />
       </div>

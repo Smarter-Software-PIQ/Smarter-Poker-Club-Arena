@@ -559,7 +559,7 @@ export function registerCompactLobbyRowsCases() {
               expect(field.chip.width, label).toBeCloseTo(field.chip.height, 1);
               expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.ringHeight, 1);
               expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.width, 1);
-              // The rotor is256x252: automatic height preserves its native aspect.
+              // The rotor is 256x252: automatic height preserves its native aspect.
               expect(field.chip.symbolSize[1], label).toBe('auto');
               expect(parseFloat(field.chip.symbolSize[0]), label).toBeGreaterThan(0);
               expect(parseFloat(field.chip.symbolSize[0]), label).toBeLessThan(field.chip.width);
