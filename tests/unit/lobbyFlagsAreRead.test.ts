@@ -85,11 +85,13 @@ describe('the lobby flags reach the card', () => {
     }
   });
 
-  it('renders a chip for each and pins featured to the top', () => {
+  it('keeps featured and VIP chips, removes green NEW pills, and pins featured to the top', () => {
     const tsx = src('src/components/lobby/LobbyTable.tsx');
     expect(tsx).toContain('lt-flag--featured');
     expect(tsx).toContain('lt-flag--vip');
-    expect(tsx).toContain('lt-flag--new');
+    // Owner correction 2026-12-09: the stored flag remains available, but no
+    // green NEW pill belongs inside a premium card display.
+    expect(tsx).not.toContain('lt-flag--new');
     // The sink partitions into pinned / open / gone.
     expect(tsx).toContain('const pinned: LobbyEntry[] = [];');
     /* Dan 2026-09-03: empty cash tables sink below the tables with a game on

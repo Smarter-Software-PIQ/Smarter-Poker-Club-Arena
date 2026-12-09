@@ -2,9 +2,14 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import LobbyTable from '../../../src/components/lobby/LobbyTable';
-import { cashEntry } from '../../../src/components/lobby/lobbyEntries';
+import {
+  cashEntry,
+  tournamentEntry,
+  type LobbyTournamentRow,
+} from '../../../src/components/lobby/lobbyEntries';
 
 const floorRules = { big_blind_ante_enabled: true, nit_game: true, maintain_percent_min: 50 };
+const denseTournaments = document.body.dataset.lobbyFixtureDense === 'true';
 const games = [
   { id: 'classic', template: 'classic', variant: 'plo6', rules: floorRules },
   { id: 'plain-classic', template: 'classic', variant: 'plo4' },
@@ -18,7 +23,7 @@ const games = [
     rules: { ...floorRules, maintain_percent_min: 40, bomb_pot_enabled: true },
   },
 ];
-const entries = games.map((game, index) =>
+const cashEntries = games.map((game, index) =>
   cashEntry({
     id: `fixture-${game.id}`,
     name: game.template,
@@ -30,6 +35,7 @@ const entries = games.map((game, index) =>
     current_players: 6 - index,
     max_players: 6,
     status: 'active',
+    label_as_new: index === 0,
     cluster_id: `cluster-${game.id}`,
     cluster_template: game.template,
     cluster_players: 12 - index,
@@ -37,13 +43,91 @@ const entries = games.map((game, index) =>
     ...game.rules,
   })
 );
+const tournamentSpecs = [
+  { id: 'daily-main', name: 'Daily Main Event', guaranteed_prize: 20000 },
+  {
+    id: 'long-pko',
+    name: 'Sunday Progressive Knockout Championship',
+    guaranteed_prize: 100000,
+    is_bounty: true,
+    is_pko: true,
+  },
+  {
+    id: 'free-buy',
+    name: 'Midday Free Buy (NLH)',
+    label_as_new: true,
+    buy_in_amount: 0,
+    is_bounty: true,
+    is_pko: true,
+  },
+  {
+    id: 'long-free-buy',
+    name: 'Sunday Mystery Bounty Free Buy Championship',
+    buy_in_amount: 0,
+    is_bounty: true,
+    is_mystery_bounty: true,
+  },
+  {
+    id: 'sng',
+    name: '9-Max Sit & Go',
+    kind: 'sng',
+    max_players: 9,
+    tournament_type: 'SNG',
+    format_contract: 'sng-v1',
+    start_time: null,
+  },
+  {
+    id: 'spin',
+    name: '3-Max Spins',
+    kind: 'spin',
+    max_players: 3,
+    tournament_type: 'SPIN',
+    format_contract: 'spin-v1',
+    start_time: null,
+  },
+  {
+    id: 'heads-up',
+    name: 'Heads Up Turbo',
+    kind: 'sng',
+    max_players: 2,
+    tournament_type: 'SNG',
+    format_contract: 'sng-v1',
+    start_time: null,
+  },
+];
+const tournamentEntries = tournamentSpecs.map((spec) =>
+  tournamentEntry(
+    {
+      game_type: 'NLH',
+      status: 'REGISTERING',
+      buy_in_amount: 20,
+      buy_in_fee: 0,
+      guaranteed_prize: 0,
+      current_players: 1,
+      max_players: 200,
+      format_contract: 'mtt-v1',
+      tournament_type: 'MTT',
+      starting_chips: 10000,
+      start_time: new Date(Date.now() + 3_600_000).toISOString(),
+      blind_structure: [{ level: 1, small_blind: 25, big_blind: 50, duration_minutes: 10 }],
+      ...spec,
+      // Longer seat-first titles exercise chip geometry when the heading grows.
+      name:
+        denseTournaments && (spec.id === 'sng' || spec.id === 'spin')
+          ? `${spec.name} Championship`
+          : spec.name,
+    } as LobbyTournamentRow,
+    (spec.kind ?? 'mtt') as 'mtt' | 'sng' | 'spin'
+  )
+);
+const tournaments = document.body.dataset.lobbyFixture === 'tournaments';
 createRoot(document.getElementById('root')!).render(
   <MemoryRouter>
     <main className="club-home">
       <div className="club-lobby-machine">
         <LobbyTable
-          entries={entries}
-          category="OMAHA"
+          entries={tournaments ? tournamentEntries : cashEntries}
+          category={tournaments ? 'TOURNAMENTS' : 'OMAHA'}
           selectedId={null}
           onSelect={() => {
             document.body.dataset.selected = 'true';
@@ -52,9 +136,20 @@ createRoot(document.getElementById('root')!).render(
           ctx={{
             waitlistedIds: new Set(['fixture-classic']),
             seatedIds: new Set(['fixture-straight-madness']),
-            notedSeatColours: (entry) => (entry.id === 'fixture-classic' ? ['green', 'blue'] : []),
-            taggedSeatHere: (entry) => entry.id === 'fixture-classic',
-            registeredIds: new Set(),
+            notedSeatColours: (entry) =>
+              denseTournaments
+                ? ['green', 'blue', 'red', 'orange', 'yellow']
+                : entry.id === 'fixture-classic'
+                  ? ['green', 'blue']
+                  : [],
+            taggedSeatHere: (entry) => denseTournaments || entry.id === 'fixture-classic',
+            registeredIds: new Set(
+              tournaments
+                ? denseTournaments
+                  ? tournamentSpecs.map((spec) => spec.id)
+                  : ['free-buy']
+                : []
+            ),
             favoriteIds: new Set(),
           }}
         />
