@@ -103,7 +103,16 @@ eliminated_at) DESC NULLS LAST, elimination_sequence DESC`, place = players
   finisher; the real `fn_settle_satellite_qualifiers` keeps place 3, pays
   nothing twice, writes the receipt, tells both seat winners and raises one
   critical alert for a hand started after the seats; a settlement replay moves
-  nothing. It fails on main without the migration and passes with it.
+  nothing. Fail before: run 48223648614 on main without the migration
+  (`payer now {"ok": true, "skipped": "satellite"}`, the bust left at place 2
+  with prize 0, Dan's 19th and 0). Pass after: run 48222851365 ("VERIFY
+  PASSED"). The fixture lifts the replica-write refusal only for its own rows
+  and fires the bust payer before the other deferred checks, as COMMIT does;
+  the settlement's commit-time fee capture check is not fired because the
+  fixture's entries were written directly rather than bought in.
+- `scripts/ci/run-rehearsal-verify.sh` refused any verify query longer than
+  one pipe write (`grep -v | grep -q` under pipefail); fixed in #13007 with a
+  2000-line law case that fails before and passes after.
 - Production replay (read-only, 2026-12-09): the settlement's ranking applied
   at each bust of 414b178c (24 busts) and 8c42f15e (21 busts) gives the settled
   place for all 45.
