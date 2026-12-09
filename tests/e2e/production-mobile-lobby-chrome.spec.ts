@@ -692,20 +692,76 @@ test.describe('the mobile lobby chrome on production', () => {
     await page.evaluate(() => document.fonts.ready);
     const labels = page.locator('#lobby-game-section-controls .lobby-filter-label__text');
     expect(await labels.count()).toBeGreaterThanOrEqual(4);
-    for (const label of await labels.all()) {
-      const fits = await label.evaluate((el) => {
+    const labelMeasurements = await labels.evaluateAll((elements) => {
+      type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+      const bounds = (element: Element, paddingBox = false): Bounds => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          left: rect.left + (paddingBox ? parseFloat(style.borderLeftWidth) || 0 : 0),
+          right: rect.right - (paddingBox ? parseFloat(style.borderRightWidth) || 0 : 0),
+          top: rect.top + (paddingBox ? parseFloat(style.borderTopWidth) || 0 : 0),
+          bottom: rect.bottom - (paddingBox ? parseFloat(style.borderBottomWidth) || 0 : 0),
+        };
+      };
+      const contains = (ink: Bounds, face: Bounds, x = true, y = true) =>
+        (!x || (ink.left >= face.left - 1 && ink.right <= face.right + 1)) &&
+        (!y || (ink.top >= face.top - 1 && ink.bottom <= face.bottom + 1));
+      return elements.map((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
-        const ink = range.getBoundingClientRect();
-        const face = el.parentElement!.getBoundingClientRect();
-        return (
-          ink.left >= face.left - 1 &&
-          ink.right <= face.right + 1 &&
-          ink.top >= face.top - 1 &&
-          ink.bottom <= face.bottom + 1
-        );
+        const rect = range.getBoundingClientRect();
+        const ink = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        const controls = el.closest('.lobby-controls');
+        const streamlined = controls?.getAttribute('data-layout') === 'streamlined';
+        // Streamlined labels flow in a 44px painted button. The parent span is
+        // its line box; the legacy art layout still uses that parent's fixed face.
+        const painted = streamlined ? el.closest('button') : el.parentElement;
+        if (!painted) throw new Error('Lobby filter label has no painted face');
+        const face = bounds(painted, streamlined);
+        const clippedBy: string[] = [];
+        for (
+          let ancestor: Element | null = el;
+          ancestor && ancestor !== controls?.parentElement;
+          ancestor = ancestor.parentElement
+        ) {
+          const style = getComputedStyle(ancestor);
+          const clips = (value: string) => /^(hidden|clip|auto|scroll)$/.test(value);
+          if (
+            !contains(ink, bounds(ancestor, true), clips(style.overflowX), clips(style.overflowY))
+          )
+            clippedBy.push(ancestor.className || ancestor.tagName);
+        }
+        const overlappingIcons = streamlined
+          ? [...painted.querySelectorAll('svg')].filter((icon) => {
+              const box = bounds(icon);
+              return (
+                Math.min(ink.right, box.right) - Math.max(ink.left, box.left) > 1 &&
+                Math.min(ink.bottom, box.bottom) - Math.max(ink.top, box.top) > 1
+              );
+            }).length
+          : 0;
+        return {
+          label: el.textContent,
+          ink,
+          face,
+          streamlined,
+          fits: contains(ink, face),
+          clippedBy,
+          overlappingIcons,
+        };
       });
-      expect(fits, `${await label.textContent()} must fit its painted face`).toBe(true);
+    });
+    await testInfo.attach('live-filter-text-bounds.json', {
+      body: Buffer.from(JSON.stringify(labelMeasurements, null, 2)),
+      contentType: 'application/json',
+    });
+    for (const measurement of labelMeasurements) {
+      expect(measurement.fits, `${measurement.label} must fit its painted face`).toBe(true);
+      expect(measurement.clippedBy, `${measurement.label} must not be clipped`).toEqual([]);
+      expect(measurement.overlappingIcons, `${measurement.label} must not overlap its icon`).toBe(
+        0
+      );
     }
     await testInfo.attach('live-tournament-filters.png', {
       body: await page.locator('.lobby-controls').screenshot(),
@@ -859,6 +915,14 @@ test.describe('the mobile lobby chrome on production', () => {
     if (authError || !auth.user)
       throw new Error('Reserved admission witness could not authenticate');
     const forbidden: string[] = [];
+    const browserAdmissions: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith('/rpc/fn_cash_game_join')
+      )
+        browserAdmissions.push(request.postData() || '');
+    });
     await page.route(
       /\/(?:action|leave|buyin|addchips|rebuy|cashout|rest\/v1\/(?:table_seats|wallet_transactions|rpc\/(?:fn_table_waitlist_join|atomic_table_buyin|fn_take_seat_and_buy_in|fn_lightning_join|fn_lightning_buy_in)))(?:[/?#]|$)/,
       async (route) => {
@@ -879,6 +943,10 @@ test.describe('the mobile lobby chrome on production', () => {
       expect(wallets.data?.length).toBeGreaterThan(0);
       expect(wallets.data?.every((row) => Number(row.chip_balance) === 0)).toBe(true);
       await openLobby(page);
+      // The UI must know this club's zero balance, not its still-loading placeholder.
+      await expect(
+        page.getByRole('link', { name: 'Player Wallet Balance 0.00', exact: true })
+      ).toBeVisible();
       const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
       await allGames.click();
       await expect(allGames).toHaveAttribute('aria-selected', 'true');
@@ -889,7 +957,9 @@ test.describe('the mobile lobby chrome on production', () => {
       );
       const catalogue = await client
         .from('tables')
-        .select('id,cluster_id,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)')
+        .select(
+          'id,cluster_id,min_buy_in,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)'
+        )
         .in('id', ids);
       expect(catalogue.error).toBeNull();
       const table = catalogue.data?.find((row) => {
@@ -903,41 +973,58 @@ test.describe('the mobile lobby chrome on production', () => {
       });
       expect(table, 'A live clustered cash game must be available').toBeTruthy();
       gameId = table!.cluster_id!;
+      const minBuyIn = Number(table!.min_buy_in);
+      expect(Number.isFinite(minBuyIn)).toBe(true);
+      expect(minBuyIn).toBeGreaterThan(0);
       const openDetails = async () => {
         const row = page.locator(`tr[data-id="${table!.id}"]:visible`);
-        await row.getByRole('button', { name: /^Details:/ }).click();
         const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
+        if (!(await panel.isVisible()))
+          await row.getByRole('button', { name: /^Details:/ }).click();
         await expect(panel).toBeVisible();
+        expect(new URL(page.url()).searchParams.get('game')).toBe(table!.id);
         return panel;
+      };
+      const expectUnadmitted = async () => {
+        const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
+        expect(state.error).toBeNull();
+        expect(state.data?.game?.id).toBe(gameId);
+        expect(state.data?.me?.user_id).toBe(auth.user.id);
+        expect(state.data?.me?.seated).toBe(false);
+        expect(state.data?.me?.waitlist?.on_list).toBe(false);
+        expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
       };
       const panel = await openDetails();
       await expect(panel.getByRole('button', { name: /^(Join|Leave) Waitlist$/i })).toHaveCount(0);
-      const admission = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          new URL(response.url()).pathname.endsWith('/rpc/fn_cash_game_join')
-      );
-      await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
-      const response = await admission;
-      expect(response.request().postDataJSON()).toEqual({ p_game_id: gameId });
-      const refusal = await response.json();
-      expect(refusal.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
-      await expect(
-        page.getByText(/Not Enough Chips In Your Active Club Wallet/).first()
-      ).toBeVisible();
-      const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
-      expect(state.error).toBeNull();
-      expect(state.data?.game?.id).toBe(gameId);
-      expect(state.data?.me?.user_id).toBe(auth.user.id);
-      expect(state.data?.me?.seated).toBe(false);
-      expect(state.data?.me?.waitlist?.on_list).toBe(false);
-      expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
+      await expectUnadmitted();
+      await test.step('Known zero balance is refused locally without asking for admission', async () => {
+        await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
+        const minimum = minBuyIn.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        await expect(
+          page
+            .getByText(
+              `Not Enough Chips To Join Waitlist. Need At Least ${minimum} Chips - Reload Chips First.`,
+              { exact: true }
+            )
+            .first()
+        ).toBeVisible();
+        expect(browserAdmissions).toEqual([]);
+        await expectUnadmitted();
+      });
+      await test.step('The authoritative game door independently refuses the unfunded witness', async () => {
+        // Use the same reserved, proven-zero account; never fund it or bypass admission.
+        const refusal = await client.rpc('fn_cash_game_join', { p_game_id: gameId });
+        expect(refusal.data).toBeNull();
+        expect(refusal.error?.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
+        await expectUnadmitted();
+      });
       const view = await openDetails();
       await view.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
       await expect(
         page.locator(`.table-tab-bar:visible [data-tabid="${table!.id}"]`)
       ).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
       await expect(page.getByTestId('spectator-footer-bar')).toBeVisible({ timeout: 20_000 });
+      expect(browserAdmissions).toEqual([]);
       expect(forbidden).toEqual([]);
       await testInfo.attach('clustered-admission-and-observation', {
         body: await page.screenshot(),
@@ -1913,6 +2000,7 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       const settingKeys: Record<string, string> = {
         'Sound Effects': 'soundEnabled',
         'Four-Color Deck': 'fourColorDeck',
+        'Color-Blind Safe Deck': 'colorBlindDeck',
         'Announcement Ticker': 'showTicker',
         'Show Pot Odds': 'showPotOdds',
         'Tournament Reminders': 'tournamentReminders',
@@ -1925,7 +2013,13 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       for (const checkbox of await page.getByRole('checkbox').all()) {
         if (!(await checkbox.isVisible())) continue;
         const label = await checkbox.getAttribute('aria-label');
-        if (!label || !settingKeys[label]) throw new Error('Unmapped visible Settings checkbox');
+        if (!label || !settingKeys[label])
+          throw new Error(`Unmapped visible Settings checkbox: ${label ?? '<missing aria-label>'}`);
+        const replacingColorBlindDeck =
+          label === 'Four-Color Deck' &&
+          (await page
+            .getByRole('checkbox', { name: 'Color-Blind Safe Deck', exact: true })
+            .isChecked());
         const target = !(await checkbox.isChecked());
         const saved = page.waitForResponse(
           (response) =>
@@ -1937,6 +2031,9 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await checkbox.locator('..').click();
         await expect(checkbox).toBeChecked({ checked: target });
         await saved;
+        // Selecting Four-Color while Color-Blind is active clears the latter in
+        // the same saved patch. Keep raw persisted values apart from presentation.
+        if (replacingColorBlindDeck) controls['Color-Blind Safe Deck'] = false;
         controls[label] = target;
         await expect(
           page.getByText('All Visible Controls Are Saved.', { exact: true })
@@ -2004,14 +2101,19 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await fresh.page.goto('settings', { waitUntil: 'domcontentloaded' });
         await acknowledgePreferenceWelcome(fresh.page);
         for (const [label, value] of Object.entries(controls)) {
-          if (typeof value === 'boolean')
+          if (typeof value === 'boolean') {
+            // Both raw preferences persist; Color-Blind takes visual precedence.
+            const checked =
+              label === 'Four-Color Deck'
+                ? value && controls['Color-Blind Safe Deck'] !== true
+                : value;
             await expect(
               fresh.page.getByRole('checkbox', { name: label, exact: true })
             ).toBeChecked({
-              checked: value,
+              checked,
               timeout: 30_000,
             });
-          else
+          } else
             await expect(
               fresh.page.getByRole('combobox', { name: label, exact: true })
             ).toHaveValue(value, { timeout: 30_000 });

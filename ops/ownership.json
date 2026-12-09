@@ -278,7 +278,10 @@
         "tests/components/memberTimeoutReport.test.tsx",
         "tests/components/dailyChallengesCycleFocus.test.tsx",
         "tests/unit/promoRetryTouchTarget.test.tsx",
-        "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md"
+        "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md",
+        "tests/table-entry-retains-recovery.law.test.ts",
+        "docs/laws.d/table-entry-retains-recovery.md",
+        "docs/changelog/2026-12-09-spectator-entry-recovery.md"
       ],
       "functions": []
     }
