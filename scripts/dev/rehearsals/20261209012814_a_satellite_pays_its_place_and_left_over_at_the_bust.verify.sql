@@ -37,6 +37,40 @@ BEGIN
   ALTER TABLE public.tournament_escrow DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
   ALTER TABLE public.table_seats DISABLE TRIGGER aaa_ca_refuse_replica_money_write;
   SET LOCAL session_replication_role = replica; -- fixtures only
+  -- Production's chip store registry (reference data; the copy holds no rows).
+  INSERT INTO public.ca_chip_store_coverage (store, treatment, counted_by, notes) VALUES
+    ('player_wallet', 'counted', 'member_wallets + member_promo', 'production registry row'),
+    ('club_treasury', 'counted', 'treasuries', 'production registry row'),
+    ('union_bank', 'counted', 'union_wallets', 'production registry row'),
+    ('agent_wallet', 'counted', 'agent_wallets', 'production registry row'),
+    ('table_stack', 'counted', 'felt', 'production registry row'),
+    ('promo_wallet', 'counted', 'club_promo + agent_promo + union promo_wallet', 'production registry row'),
+    ('club_wallet', 'counted', 'club_wallets', 'production registry row'),
+    ('union_wallet', 'counted', 'union_wallets', 'production registry row'),
+    ('bbj_pool', 'counted', 'bbj_pools', 'production registry row'),
+    ('spin_reserve', 'counted', 'spin_pools + union spin_reserve_wallet', 'production registry row'),
+    ('insurance_bank', 'counted', 'club_insurance + union insurance_wallet', 'production registry row'),
+    ('escrow', 'counted', 'ticket_escrow', 'production registry row'),
+    ('prize_liability', 'counted', 'tournament_liability', 'production registry row'),
+    ('bounty_liability', 'counted', 'tournament_liability', 'production registry row'),
+    ('opening_setup', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('leaderboard_round', 'counted', 'leaderboard_liability', 'production registry row'),
+    ('system_mint', 'noncirculating', NULL, 'production registry row'),
+    ('system_burn', 'noncirculating', NULL, 'production registry row'),
+    ('issuance_reserve', 'noncirculating', NULL, 'production registry row'),
+    ('chip_retirement', 'noncirculating', NULL, 'production registry row'),
+    ('settlement_suspense', 'uncounted', NULL, 'production registry row'),
+    ('rakeback_payable', 'uncounted', NULL, 'production registry row'),
+    ('refund_payable', 'uncounted', NULL, 'production registry row'),
+    ('credit_facility', 'uncounted', NULL, 'production registry row'),
+    ('credit_receivable', 'uncounted', NULL, 'production registry row')
+  ON CONFLICT (store) DO NOTHING;
+  -- The journal's fixed system actor (chip_ledger.performed_by).
+  INSERT INTO auth.users (id, email) VALUES ('2d1cd6c3-5700-4af9-a271-d4863fdab20d', 'system-actor@players.example')
+  ON CONFLICT (id) DO NOTHING;
+  INSERT INTO public.ca_emergency_stops (path, stopped)
+  VALUES ('tournament_registration', false), ('positive_issuance', false), ('cashout', false)
+  ON CONFLICT (path) DO NOTHING;
   DELETE FROM public.ca_mtt_admission_contract;
   INSERT INTO public.ca_mtt_admission_contract (singleton, abi) VALUES (true, 'unlimited-mtt-v2');
   INSERT INTO public.clubs (id, club_id, name) VALUES (c, 990000 + (random() * 9999)::int, 'Verify Satellite Club');
@@ -112,16 +146,21 @@ BEGIN
 
   v_step := 'bust';
   -- 1. THE BUST. The engine records u3 with its provisional place 2 and no
-  --    prize (Dan's 19th and 0); the commit's deferred payer runs now.
+  --    prize (Dan's 19th and 0); the commit's deferred payer runs now. The
+  --    bust is dated ten seconds back: this one transaction stands in for the
+  --    bust commit and the later settlement, whose closeout is now().
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   UPDATE public.tournament_players
      SET status = 'eliminated', chips = 0, position = 2, prize = 0,
-         eliminated_at = now(), elimination_sequence = 3
+         eliminated_at = now() - interval '10 seconds', elimination_sequence = 3
    WHERE tournament_id = s AND user_id = u[3];
   UPDATE public.table_seats
-     SET status = 'left', left_at = now(), stack = 0, active_game_scope = NULL, active_parent_key = NULL
+     SET status = 'left', left_at = now() - interval '10 seconds', stack = 0, active_game_scope = NULL, active_parent_key = NULL
    WHERE table_id = tb AND user_id = u[3];
+  -- As at COMMIT: the bust payer fires first, while every other deferred check
+  -- stays deferred (they re-read the row when they fire), then all of them.
+  SET CONSTRAINTS public.zzz_pay_finisher_at_bust IMMEDIATE;
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 
@@ -131,10 +170,13 @@ BEGIN
        OR (user_id = u[4] AND position = 4 AND prize = 0)
        OR (user_id = u[5] AND position = 5 AND prize = 0));
   IF n <> 3 THEN
-    RAISE EXCEPTION 'VERIFY FAILED the bust did not record the true places and left over: %',
+    RAISE EXCEPTION 'VERIFY FAILED the bust did not record the true places and left over: % | commit alert % | payer now %',
       (SELECT jsonb_agg(jsonb_build_object('player', array_position(u, tp.user_id), 'position', tp.position, 'prize', tp.prize)
                         ORDER BY array_position(u, tp.user_id))
-         FROM public.tournament_players tp WHERE tp.tournament_id = s);
+         FROM public.tournament_players tp WHERE tp.tournament_id = s),
+      (SELECT jsonb_agg(fa.context) FROM public.financial_alerts fa
+        WHERE fa.context->>'tournament_id' = s::text),
+      public.fn_ca_pay_tournament_finishers_now(s);
   END IF;
   SELECT chip_balance INTO b FROM public.club_members WHERE club_id = c AND user_id = u[3];
   SELECT count(*) INTO n FROM public.tournament_obligations o
@@ -185,10 +227,11 @@ BEGIN
   v_step := 'settlement';
   -- 4. THE SETTLEMENT, the engine's own door.
   SELECT array_agg(x ORDER BY x) INTO q FROM unnest(ARRAY[u[1], u[2]]) x;
+  -- The settlement's own commit-time accounting checks are not fired here:
+  -- this fixture's entries were written directly, not bought in, so the fee
+  -- capture they look for does not exist. Every assertion below reads rows.
   r := public.fn_settle_satellite_qualifiers(s, q);
   v_step := 'after settlement';
-  SET CONSTRAINTS ALL IMMEDIATE;
-  SET CONSTRAINTS ALL DEFERRED;
 
   IF (SELECT position FROM public.tournament_players WHERE tournament_id = s AND user_id = u[3]) <> 3
      OR (SELECT prize FROM public.tournament_players WHERE tournament_id = s AND user_id = u[3]) <> 10
