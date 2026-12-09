@@ -98,8 +98,6 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the re-raised pot's turn cell (2026-12-01): one preflop scan, one cell and one record read, and one more verdict
   // count only where the served verdict folds a re-raised pot's turn bet
   omahaTurnBetPriorIsPotTypeSplit: 'engine/anOmahaTurnPotPriorIsFast.law.test.ts',
-  // 2026-12-08 plo6-bluff: the PLO6 heads-up river bluff price (six-card bins on the board scorer), on against off
-  plo6RiverBluffIsPricedOnPeopleFolds: 'engine/aPlo6RiverBluffIsPricedOnPeopleFolds.law.test.ts',
   // 2026-12-05 lead-15 FIND15: the token-price equity at 3x budget on a node-keyed stream
   omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
   // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read
@@ -107,6 +105,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the people-priced flop facing-bet equity (2026-11-28): one scope check and a scan of the flop actions on the
   // number the priced flop pressure cap has already computed
   omahaFlopFacingBetEquityIsPeoplePriced: 'engine/anOmahaFlopPeoplePricedEquityIsFast.law.test.ts',
+  // 2026-12-08 plo6-bluff: the PLO6 heads-up river bluff price (six-card bins on the board scorer), on against off
+  plo6RiverBluffIsPricedOnPeopleFolds: 'engine/aPlo6RiverBluffIsPricedOnPeopleFolds.law.test.ts',
   // the re-raised flop fold price (2026-12-01): one flop verdict, only on a re-raised-pot flop fold
   omahaReraisedFlopFoldIsPriced: 'engine/anOmahaReraisedFlopFoldPriceIsFast.law.test.ts',
   // the bomb-pot facing-bet price (2026-12-03; v2 2026-12-04): ONE joint two-board equity read per node (cached), only on a PLO5 two-board

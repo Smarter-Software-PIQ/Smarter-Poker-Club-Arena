@@ -345,12 +345,12 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "people's measured fold and raise to a heads-up NLH cash flop first wager by preflop line and size band (a copy of the table fitted for holdemBluffRollIsPricedOnPeople, Oct 1 - Nov 22), read by holdemFlopFirstBetIsPriced",
     'src/engine/HorseHoldemPeopleTurnFold.ts':
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
-    'src/engine/HorseHoldemPeopleTurnFoldTables.json':
-      'the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)',
     'src/engine/HorsePlo6RiverBluff.ts':
       "the default-off PLO6 heads-up river bluff price (PLO lead-16 plo6-bluff 2026-12-08, plo6RiverBluffIsPricedOnPeopleFolds): a final check priced on six-card card removal, people's folds by line and size (dominated cells read the PLO5 prior) and his own river fold record; off never runs",
     'src/engine/HorsePlo6RiverBluffTables.json':
       "the people-only PLO6 river fold and range table behind HorsePlo6RiverBluff.ts (people answering Horse bets, people's shown hands; dominated cells refused; scripts/ops/plo6-river-bluff-fit.mjs)",
+    'src/engine/HorseHoldemPeopleTurnFoldTables.json':
+      'the people-only turn fold table behind HorseHoldemPeopleTurnFold.ts (answers by people only; scripts/ops/holdem-people-turn-fold-fit.mjs)',
     'src/engine/HorseTokenCallNodeKeyedEquity.ts':
       'the default-off token-price Omaha equity on a node-keyed stream (PLO-OWNER lead-15 FIND15 2026-12-05, omahaCheapCallEquityIsNodeKeyed): PLO4/PLO5 cash token-price facing-bet nodes draw the priced equity estimate from a stream keyed by the node at 3x budget; off never runs',
     'src/engine/HorseHoldemTournamentFirstBet.ts':

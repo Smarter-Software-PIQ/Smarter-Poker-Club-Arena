@@ -648,11 +648,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'plo6ManiacPriceRefusalToRangePlay',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
+  'v62RiverBettorPolarity',
+  'readPostflopFoldRate',
   // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): the PLO6
   // heads-up river check priced as a bluff on people's folds, six-card blockers and his own record (ships dark)
   'plo6RiverBluffIsPricedOnPeopleFolds',
-  'v62RiverBettorPolarity',
-  'readPostflopFoldRate',
   'readShrinkResponse',
   'readBreakEvenBluff',
   'omahaNeutralUnknown',
@@ -1573,15 +1573,15 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'Every variant, opponent exploit learning (live memory and the durable profile) and the gear-shift gate, every Horse process',
     'the style-shift release fires only beyond sampling noise and ages only the statistic that moved (process switch)',
   ],
-  plo6FacingBetIsPricedV2: [
-    'PLO6',
-    'PLO6 cash facing a bet (table and Lightning)',
-    'six-card native facing-bet pricing model fixing V1 valueShare blowup, low-SPR jams, six-card bluff priors, paired-board guard, and river call->fold',
-  ],
   plo6RiverBluffIsPricedOnPeopleFolds: [
     'PLO6',
     'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
     'a final check becomes the best-priced bluff: six-card card removal, people folds by line and size (dominated cells read the PLO5 prior), his river fold record',
+  ],
+  plo6FacingBetIsPricedV2: [
+    'PLO6',
+    'PLO6 cash facing a bet (table and Lightning)',
+    'six-card native facing-bet pricing model fixing V1 valueShare blowup, low-SPR jams, six-card bluff priors, paired-board guard, and river call->fold',
   ],
 };
 
