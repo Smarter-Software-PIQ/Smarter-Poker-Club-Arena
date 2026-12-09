@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DailyChallengeDashboard } from '../../src/services/DailyChallengeService';
 
 const mock = vi.hoisted(() => ({
@@ -128,6 +128,13 @@ async function nextPaint() {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   });
 }
+
+beforeAll(async () => {
+  // Resolve the actual lazy page before the initial DOM query starts. The
+  // transitions below control dashboard/reward promises; a cold CI module
+  // transform must finish as fixture setup before those interactions begin.
+  await import('../../src/pages/DailyChallengesPage');
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

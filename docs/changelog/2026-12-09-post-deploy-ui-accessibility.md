@@ -52,6 +52,23 @@ checks Arrow, End and Home through the settled destination and back through
 the Daily gateway. Separate cases cover account replacement, a direct
 bookmark, and a player choosing another control during loading.
 
+### Hosted fixture readiness
+
+[The first hosted PR run](https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs/48413383888/job/148695044759)
+failed the initial Daily-tab lookup after 1,082 ms, before any keyboard
+transition. The DOM still showed the route's Suspense loading surface; the
+other three cases passed after the module loaded. Fixture setup now awaits
+the actual page import before starting the initial DOM query. The route's
+lazy loader, real page, legacy gateway and all four focus cases remain
+in use. No production source or timeout is changed by this followup.
+
+All four cases pass with the updated fixture. As a negative control,
+restoring the four original challenge-focus implementation files still
+fails the Weekly focus assertion, with the other three cases passing.
+The corrected implementation was restored before the candidate run. This
+confirms that preparing the page module preserves the regression's ability
+to detect the original remount defect.
+
 ## Delivery boundary
 
 These are client changes using existing APIs. No engine replacement,
