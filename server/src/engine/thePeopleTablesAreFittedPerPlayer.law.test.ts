@@ -214,7 +214,7 @@ describe('LAW thePeopleTablesAreFittedPerPlayer', () => {
           .map((l) => JSON.parse(l) as { gs: { gameVariant?: string }; player: unknown })
       )
       .filter((n) => ['plo4', 'plo5'].includes(String(n.gs.gameVariant ?? '').toLowerCase()))
-      .slice(0, 150);
+      .filter((_, i) => i < 150);
     expect(nodes.length).toBeGreaterThanOrEqual(100);
     let onReads = 0;
     let offReads = 0;

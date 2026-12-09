@@ -73,7 +73,7 @@ describe('LAW theOmahaPeopleTablesPerPlayerChangeRealDecisions', () => {
   }, 600_000);
 
   it('absent decides exactly as off', () => {
-    for (const n of NODES.slice(0, 150)) {
+    for (const n of NODES.filter((_, i) => i < 150)) {
       const off = turnPotDecide(n, { ...BASE, [OPTION]: false });
       const absent = turnPotDecide(n, BASE);
       expect([absent.decision.action, absent.decision.amount ?? null]).toEqual([
