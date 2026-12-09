@@ -43,17 +43,21 @@ BEGIN
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status,
       current_players, max_players, min_players, current_level, club_id, prize_pool, total_rake, bounty_pool,
       entry_contract_locked, is_rebuy, is_reentry, rebuy_levels, late_reg_levels, late_reg_mins,
-      tournament_type, variant, format_contract, is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat)
+      tournament_type, variant, format_contract, is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat,
+      payout_structure, blind_structure)
   VALUES (t, 'Verify Bankroll Builder', 23, 2, 1000, now() + interval '1 day', 'REGISTERING',
-      0, NULL, 3, 0, c, 0, 0, 0, false, false, false, 0, 0, 0, 'MTT', 'freezeout', 'mtt-v2', false, false, false, false, false);
+      0, NULL, 3, 0, c, 0, 0, 0, false, false, false, 0, 0, 0, 'MTT', 'freezeout', 'mtt-v2', false, false, false, false, false,
+      '[{"place": 1, "percentage": 100}]', '[{"ante": 0, "level": 1, "bigBlind": 100, "smallBlind": 50, "durationMinutes": 8}]');
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status, started_at,
       current_players, max_players, min_players, current_level, club_id, prize_pool, prize_pool_finalized, total_rake, bounty_pool,
       entry_contract_locked, is_rebuy, is_reentry, rebuy_levels, late_reg_levels, late_reg_mins,
       tournament_type, variant, format_contract, satellite_target_id, satellite_target, satellite_seats,
-      is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat)
+      is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat,
+      payout_structure, blind_structure)
   VALUES (s, 'Verify Satellite Into Bankroll Builder', 12, 0, 1000, now() - interval '1 hour', 'RUNNING', now() - interval '1 hour',
       3, NULL, 3, 3, c, 60, true, 0, 0, true, false, false, 0, 0, 0,
-      'SATELLITE', 'satellite', 'mtt-v2', t, t, 2, false, false, false, false, false);
+      'SATELLITE', 'satellite', 'mtt-v2', t, t, 2, false, false, false, false, false,
+      '[{"place": 1, "percentage": 100}]', '[{"ante": 0, "level": 1, "bigBlind": 100, "smallBlind": 50, "durationMinutes": 8}]');
   INSERT INTO public.tournament_satellite_economic_snapshots (tournament_id, target_tournament_id, configured_seats,
       ticket_value, promised_seat_value, funded_source_pool, source_contract_hash, target_contract_hash,
       source_started_at, captured_at, capture_source)
