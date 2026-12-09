@@ -39,17 +39,17 @@ BEGIN
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status,
       current_players, max_players, min_players, current_level, club_id, prize_pool, total_rake, bounty_pool,
       entry_contract_locked, is_rebuy, is_reentry, rebuy_levels, late_reg_levels, late_reg_mins,
-      tournament_type, variant, format_contract, is_bounty, is_pko, is_mystery_bounty, is_premium_spin)
-  VALUES (t, 'Verify Bankroll Builder', 20, 5, 1000, now() + interval '1 day', 'REGISTERING',
-      0, NULL, 2, 0, c, 0, 0, 0, false, false, false, 0, 0, 0, 'MTT', 'freezeout', 'mtt-v2', false, false, false, false);
+      tournament_type, variant, format_contract, is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat)
+  VALUES (t, 'Verify Bankroll Builder', 23, 2, 1000, now() + interval '1 day', 'REGISTERING',
+      0, NULL, 3, 0, c, 0, 0, 0, false, false, false, 0, 0, 0, 'MTT', 'freezeout', 'mtt-v2', false, false, false, false, false);
   INSERT INTO public.tournaments (id, name, buy_in_amount, buy_in_fee, starting_chips, start_time, status, started_at,
       current_players, max_players, min_players, current_level, club_id, prize_pool, prize_pool_finalized, total_rake, bounty_pool,
       entry_contract_locked, is_rebuy, is_reentry, rebuy_levels, late_reg_levels, late_reg_mins,
       tournament_type, variant, format_contract, satellite_target_id, satellite_target, satellite_seats,
-      is_bounty, is_pko, is_mystery_bounty, is_premium_spin)
+      is_bounty, is_pko, is_mystery_bounty, is_premium_spin, ban_chat)
   VALUES (s, 'Verify Satellite Into Bankroll Builder', 12, 0, 1000, now() - interval '1 hour', 'RUNNING', now() - interval '1 hour',
-      3, NULL, 2, 3, c, 60, true, 0, 0, true, false, false, 0, 0, 0,
-      'SATELLITE', 'satellite', 'mtt-v2', t, t, 2, false, false, false, false);
+      3, NULL, 3, 3, c, 60, true, 0, 0, true, false, false, 0, 0, 0,
+      'SATELLITE', 'satellite', 'mtt-v2', t, t, 2, false, false, false, false, false);
   INSERT INTO public.tournament_escrow (tournament_id, enforced, gross_in, fee_entries_in, satellite_fee_in, bounty_in,
       overlay_in, satellite_in, prize_out, bounty_out, fee_out, refund_prize, refund_bounty, refund_fee,
       prize_balance, bounty_balance, fee_balance, opened_at, opened_from, reserve_out, reserve_in)
@@ -59,8 +59,8 @@ BEGIN
   VALUES (s, 1, t, 'seat_or_cash', 25, 0, 60, now() - interval '30 minutes'),
          (s, 2, t, 'seat_or_cash', 25, 0, 60, now() - interval '30 minutes'),
          (s, 3, NULL, 'cash', 0, 10, 60, now() - interval '30 minutes');
-  INSERT INTO public.tables (id, name, tournament_id, status, current_players, game_type, club_id)
-  VALUES (tb, 'Verify Satellite Table', s, 'running', 3, 'tournament', c);
+  INSERT INTO public.tables (id, name, tournament_id, status, lifecycle, current_players, game_type, club_id, seat_game_scope)
+  VALUES (tb, 'Verify Satellite Table', s, 'running', 'live', 3, 'tournament', c, 'table:' || tb);
   FOR i IN 1..5 LOOP
     INSERT INTO auth.users (id, email) VALUES (u[i], 'verify-sat-' || i || '-' || left(s::text, 8) || '@players.example');
     INSERT INTO public.profiles (id, username, display_name) VALUES (u[i], 'verifysat' || i || left(s::text, 8), 'Verify ' || i);
@@ -76,10 +76,12 @@ BEGIN
         CASE i WHEN 5 THEN now() - interval '3 minutes' WHEN 4 THEN now() - interval '2 minutes' ELSE NULL END,
         CASE i WHEN 5 THEN 1 WHEN 4 THEN 2 ELSE NULL END,
         c, tb, i);
-    INSERT INTO public.table_seats (id, table_id, seat_number, user_id, stack, status, left_at, club_id)
+    INSERT INTO public.table_seats (id, table_id, seat_number, user_id, stack, status, left_at, club_id,
+        active_game_scope, active_parent_key)
     VALUES (gen_random_uuid(), tb, i, u[i], CASE WHEN i <= 3 THEN 1500 + i ELSE 0 END,
         CASE WHEN i <= 3 THEN 'active' ELSE 'left' END,
-        CASE WHEN i <= 3 THEN NULL ELSE now() - interval '1 minute' END, c);
+        CASE WHEN i <= 3 THEN NULL ELSE now() - interval '1 minute' END, c,
+        CASE WHEN i <= 3 THEN 'table:' || tb END, CASE WHEN i <= 3 THEN 'tournament:' || s END);
   END LOOP;
   SET LOCAL session_replication_role = origin;
   ALTER TABLE public.clubs ENABLE ALWAYS TRIGGER aaa_ca_refuse_replica_money_write;
