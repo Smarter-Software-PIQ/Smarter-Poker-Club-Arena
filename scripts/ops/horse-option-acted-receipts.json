@@ -1327,6 +1327,13 @@
       "prefixes": ["plo6_equity_budget_measured"],
       "unlessOn": []
     },
+    "plo6RiverBluffIsPricedOnPeopleFolds": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_on_people_folds"],
+      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
+      "unlessOn": []
+    },
     "omahaCheapCallEquityIsNodeKeyed": {
       "releaseDefault": "off",
       "source": "declared",
