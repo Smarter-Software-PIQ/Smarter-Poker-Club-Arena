@@ -146,15 +146,17 @@ BEGIN
 
   v_step := 'bust';
   -- 1. THE BUST. The engine records u3 with its provisional place 2 and no
-  --    prize (Dan's 19th and 0); the commit's deferred payer runs now.
+  --    prize (Dan's 19th and 0); the commit's deferred payer runs now. The
+  --    bust is dated ten seconds back: this one transaction stands in for the
+  --    bust commit and the later settlement, whose closeout is now().
   PERFORM set_config('request.jwt.claims', '{"role":"service_role"}', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
   UPDATE public.tournament_players
      SET status = 'eliminated', chips = 0, position = 2, prize = 0,
-         eliminated_at = now(), elimination_sequence = 3
+         eliminated_at = now() - interval '10 seconds', elimination_sequence = 3
    WHERE tournament_id = s AND user_id = u[3];
   UPDATE public.table_seats
-     SET status = 'left', left_at = now(), stack = 0, active_game_scope = NULL, active_parent_key = NULL
+     SET status = 'left', left_at = now() - interval '10 seconds', stack = 0, active_game_scope = NULL, active_parent_key = NULL
    WHERE table_id = tb AND user_id = u[3];
   -- As at COMMIT: the bust payer fires first, while every other deferred check
   -- stays deferred (they re-read the row when they fire), then all of them.
