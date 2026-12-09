@@ -22,7 +22,11 @@ DECLARE item record; body text; taken constant text:='(pool.intake_diamonds+COAL
 BEGIN
  -- Exact production preimages.
  IF md5(pg_get_functiondef('public.fn_diamond_game_metrics(uuid,text)'::regprocedure))<>'5ec4ca01b885f3040f73a7bd87ec5186'
-  OR md5(pg_get_functiondef('public.fn_diamond_game_state(uuid,text)'::regprocedure))<>'0dc3dfc4dc57550691947d9b113004c4' THEN
+  -- 0dc3dfc4 is the live state body. 9f913030 is the last post-image any
+  -- migration declared for it (20261012140447); later patches, including
+  -- 20261208213000, did not declare theirs, so the static collision checker
+  -- still believes it. The exact-text counts below remain the real gate.
+  OR md5(pg_get_functiondef('public.fn_diamond_game_state(uuid,text)'::regprocedure)) NOT IN ('0dc3dfc4dc57550691947d9b113004c4','9f9130305c7df2a922e32d280883b11b') THEN
   RAISE EXCEPTION 'Diamond game book preimage differs'; END IF;
 
  -- The metrics read the pool's taken-in figure in nine places, every one of
@@ -54,6 +58,32 @@ BEGIN
   OR pg_get_functiondef('public.fn_diamond_game_state(uuid,text)'::regprocedure) ~ 'round\(COALESCE\(pool\.intake_diamonds, 0\)' THEN
   RAISE EXCEPTION 'A Diamond game book still reads direct intake as taken in'; END IF;
 END $patch$;
+
+-- Declare the post-images, so a later migration that pins these bodies is
+-- checked against what is really installed. This includes the seven functions
+-- 20261208213000 patched without declaring their post-images (the gap that
+-- left the collision checker stale); this migration does not change them.
+DO $post_images$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_diamond_game_metrics(uuid,text)'::regprocedure)) IS DISTINCT FROM '774e37c55c1f5cad056ce2a7dba424d6' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_diamond_game_metrics(uuid,text)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_diamond_game_state(uuid,text)'::regprocedure)) IS DISTINCT FROM 'f94dccbf6d9ab44d86d67f8d41d12e05' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_diamond_game_state(uuid,text)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_crash_start(uuid,uuid,text,bigint,integer)'::regprocedure)) IS DISTINCT FROM '6dc16f07a541312851244ad4163596d0' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_crash_start(uuid,uuid,text,bigint,integer)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_crash_round_result(crash_rounds)'::regprocedure)) IS DISTINCT FROM '2759596465c9bcc4330455917f3807a0' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_crash_round_result(crash_rounds)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)'::regprocedure)) IS DISTINCT FROM 'f95a10618920481e1cef1e21c4cbc6bf' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_wheel_bonus_state(uuid,text,boolean,text,uuid)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_wheel_state_v2(uuid,bigint)'::regprocedure)) IS DISTINCT FROM '30b6a1b6cc44ecf239be24554885e7b6' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_wheel_state_v2(uuid,bigint)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_horse_diamond_spins(uuid,text,jsonb)'::regprocedure)) IS DISTINCT FROM '8f12c14072e848f1069b33e10ae5f072' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_horse_diamond_spins(uuid,text,jsonb)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_wheel_diamond_cards_pick(uuid,smallint)'::regprocedure)) IS DISTINCT FROM '86536cca07da0f987d7c1ac00927057f' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_wheel_diamond_cards_pick(uuid,smallint)'; END IF;
+ IF md5(pg_get_functiondef('public.fn_wheel_bonus_guarantee(wheel_bonus_awards)'::regprocedure)) IS DISTINCT FROM '6b7b6825018be6c6f9051706d8121754' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_wheel_bonus_guarantee(wheel_bonus_awards)'; END IF;
+END $post_images$;
 
 -- @probe-for: public.fn_diamond_game_metrics
 DO $probe$
