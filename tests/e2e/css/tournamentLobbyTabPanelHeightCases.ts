@@ -45,6 +45,62 @@ const TABS = [
 const HEADER_PX = 312;
 
 export function registerTournamentLobbyTabPanelHeightCases() {
+  test('the five tournament rules fit below the stats in one readable row', async ({ page }) => {
+    const styles = [
+      'src/styles/tournament-lobby-3d.css',
+      'src/components/tournament/details/DetailOverviewTab.css',
+    ]
+      .map((file) => readFileSync(file, 'utf8'))
+      .join('\n');
+    const badges = (labels: string[]) =>
+      labels.map((label) => `<span class="tl-badge">${label}</span>`).join('');
+    const html = `<meta name="viewport" content="width=device-width, initial-scale=1"><style>body { margin: 5px; max-width: 590px; } ${styles}</style>
+      <div class="dov"><div class="dov-tags" role="group" aria-label="Tournament Rules" tabindex="0">
+        ${badges(['Rebuy', 'Add-On', 'XMTT', 'BB Ante', 'No Chat'])}
+      </div></div>`;
+    await page.goto(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    const rules = page.getByRole('group', { name: 'Tournament Rules' });
+    for (const width of [320, 375, 390, 430, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      const layout = await rules.evaluate((row) => {
+        const badges = Array.from(row.children);
+        return {
+          rows: new Set(badges.map((badge) => badge.getBoundingClientRect().top)).size,
+          width: row.clientWidth,
+          scrollWidth: row.scrollWidth,
+          font: parseFloat(getComputedStyle(badges[0]).fontSize),
+        };
+      });
+      expect(layout.rows, `${width}px`).toBe(1);
+      expect(layout.scrollWidth, `${width}px`).toBeLessThanOrEqual(layout.width + 1);
+      expect(layout.font, `${width}px`).toBeGreaterThanOrEqual(width === 320 ? 14 : 16);
+      expect(layout.font, `${width}px`).toBeLessThanOrEqual(18);
+    }
+
+    await page.setViewportSize({ width: 320, height: 800 });
+    await rules.evaluate(
+      (row, more) => row.insertAdjacentHTML('beforeend', more),
+      badges(['Mystery Bounty', 'Bubble Protection', 'Final Table Deal'])
+    );
+    await rules.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => rules.evaluate((row) => row.scrollLeft)).toBeGreaterThan(0);
+    const last = rules.getByText('Final Table Deal');
+    await last.scrollIntoViewIfNeeded();
+    expect(
+      await last.evaluate((badge) => {
+        const rect = badge.getBoundingClientRect();
+        const row = badge.parentElement!.getBoundingClientRect();
+        return (
+          rect.left >= row.left - 1 &&
+          rect.right <= row.right + 1 &&
+          rect.top === badge.parentElement!.firstElementChild!.getBoundingClientRect().top &&
+          document.documentElement.scrollWidth === window.innerWidth
+        );
+      })
+    ).toBe(true);
+  });
+
   for (const [width, height] of [
     [375, 667],
     [393, 852],
