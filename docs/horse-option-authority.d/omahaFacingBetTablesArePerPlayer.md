@@ -4,6 +4,8 @@
 
 Built 2026-12-08 by PLO lead-16 worker people-calls (Claude session 01BNteGaom7BMrGxsikVsRt3; lane record: worker folder people-calls, LOG.md and GRADE.md), on the head of omahaPeopleTablesArePerPlayer (#12996, 7db73953ab8f): its estimator, its fitted `*.perPlayer.data.ts` tables and its one door are reused unchanged. Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game.
 
+- Replay: NOT RUN (server/scripts/audited-decision-replay.ts was not run for this option; its one grade audited every changed decision of a memory-ON replay with the repository PLO hand audit instead (fixed 34 / newly wrong 22 PLO4, 106 / 63 PLO5), see What Was Measured)
+
 ## The Defect It Answers
 
 The facing-bet people table and its hidden, river pot type, turn pot type and turn line splits set the bettor's non-value share in every priced call verdict, and in PLO5 they were 60-89% one person's bets: river heads-up big bet bluff share .261 pooled against .203 without him. #12996 switched every people table to its per-player fit and failed in PLO5 on the other side (the per-player fold tables gave up profitable Horse river bets). This option takes only the call side. Root cause: docs/horse-root-causes.d/the-horses-priced-every-persons-bet-with-the-top-players-bluff-share.md.
