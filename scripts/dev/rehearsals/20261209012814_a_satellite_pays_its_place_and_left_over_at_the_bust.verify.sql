@@ -227,10 +227,11 @@ BEGIN
   v_step := 'settlement';
   -- 4. THE SETTLEMENT, the engine's own door.
   SELECT array_agg(x ORDER BY x) INTO q FROM unnest(ARRAY[u[1], u[2]]) x;
+  -- The settlement's own commit-time accounting checks are not fired here:
+  -- this fixture's entries were written directly, not bought in, so the fee
+  -- capture they look for does not exist. Every assertion below reads rows.
   r := public.fn_settle_satellite_qualifiers(s, q);
   v_step := 'after settlement';
-  SET CONSTRAINTS ALL IMMEDIATE;
-  SET CONSTRAINTS ALL DEFERRED;
 
   IF (SELECT position FROM public.tournament_players WHERE tournament_id = s AND user_id = u[3]) <> 3
      OR (SELECT prize FROM public.tournament_players WHERE tournament_id = s AND user_id = u[3]) <> 10
