@@ -1,6 +1,6 @@
 -- @install-window: daily-maintenance
 -- @locks: public.table_seats, public.hand_history
--- @live-proof: EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'table_seats' AND policyname = 'seat_identity_stays_anonymous' AND permissive = 'RESTRICTIVE' AND qual ~ 'fn_ca_seat_identity_visible') AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'hand_history' AND policyname = 'anonymous_hands_are_read_through_the_viewer' AND permissive = 'RESTRICTIVE' AND qual ~ 'fn_ca_hand_is_anonymous')
+-- @live-proof: array_to_string((SELECT reloptions FROM pg_class WHERE oid = 'public.hand_history_for_viewer'::regclass), ',') ~ 'security_invoker=false' AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'table_seats' AND policyname = 'seat_identity_stays_anonymous' AND permissive = 'RESTRICTIVE' AND qual ~ 'fn_ca_seat_identity_visible') AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'hand_history' AND policyname = 'anonymous_hands_are_read_through_the_viewer' AND permissive = 'RESTRICTIVE' AND qual ~ 'fn_ca_hand_is_anonymous')
 --
 -- 20261208201147_anonymous_seats_and_hands_close_their_direct_reads.sql
 --
@@ -109,6 +109,15 @@ CREATE POLICY seat_identity_stays_anonymous ON public.table_seats
   USING (public.fn_ca_seat_identity_visible(table_id, user_id));
 
 -- 3. hand_history.
+-- The participant's reader runs with its owner's rights. Production's event
+-- trigger trg_new_view_respects_the_caller made hand_history_for_viewer
+-- security_invoker when 20261208201041 created it, so under the restriction
+-- below it would read the raw table as the participant and lose every
+-- anonymous hand. The view keeps its own participant rule (players contains
+-- the caller) and aliases every other seat, so owner's rights add no reach.
+-- Same pattern as 20261208170417 (tournament_players_public).
+ALTER VIEW public.hand_history_for_viewer SET (security_invoker = false);
+
 DROP POLICY IF EXISTS anonymous_hands_are_read_through_the_viewer ON public.hand_history;
 CREATE POLICY anonymous_hands_are_read_through_the_viewer ON public.hand_history
   AS RESTRICTIVE
@@ -122,6 +131,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'table_seats'
                   AND policyname = 'seat_identity_stays_anonymous' AND permissive = 'RESTRICTIVE') THEN
     RAISE EXCEPTION 'ANONYMOUS_READS_POSTCONDITION: table_seats restriction missing';
+  END IF;
+  IF COALESCE(array_to_string((SELECT reloptions FROM pg_class WHERE oid = 'public.hand_history_for_viewer'::regclass), ','), '') !~ 'security_invoker=false' THEN
+    RAISE EXCEPTION 'ANONYMOUS_READS_POSTCONDITION: the participant reader would read anonymous hands with the caller''s rights';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'hand_history'
                   AND policyname = 'anonymous_hands_are_read_through_the_viewer' AND permissive = 'RESTRICTIVE') THEN

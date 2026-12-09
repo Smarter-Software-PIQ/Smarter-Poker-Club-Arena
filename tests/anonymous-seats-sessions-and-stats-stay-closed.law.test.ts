@@ -290,4 +290,17 @@ describe('hand_history: an anonymous hand is not readable directly', () => {
       /CREATE POLICY anonymous_hands_are_read_through_the_viewer ON public\.hand_history AS RESTRICTIVE FOR SELECT TO authenticated USING \(NOT public\.fn_ca_hand_is_anonymous\(players, table_id\)\);/
     );
   });
+  it('the participant reader keeps its anonymous hands: it reads with its owner rights', () => {
+    /* Production makes every new view security_invoker (trg_new_view_respects_the_caller),
+       so without this the restriction above would empty the view of anonymous hands. */
+    const sql = squash(code(read(WINDOW)));
+    const alter = sql.indexOf('ALTER VIEW public.hand_history_for_viewer SET (security_invoker = false);');
+    const policy = sql.indexOf('CREATE POLICY anonymous_hands_are_read_through_the_viewer');
+    expect(alter).toBeGreaterThan(-1);
+    expect(alter).toBeLessThan(policy);
+    for (const f of laterThan(WINDOW))
+      expect(squash(code(read(f))), f).not.toMatch(
+        /ALTER VIEW public\.hand_history_for_viewer SET \(security_invoker = true\)/
+      );
+  });
 });

@@ -40,6 +40,12 @@ for m in 20261208201041_anonymous_hands_are_read_through_an_aliasing_reader.sql 
          20261208204131_table_voice_and_club_presence_are_private_channels.sql; do
   echo "applying $m"
   "${P[@]}" -f "$MIG/$m"
+  # Production's event trigger trg_new_view_respects_the_caller makes every new
+  # public view security_invoker unless it says otherwise; do the same here so
+  # the copy reads the view with the caller's rights, as production does.
+  if [ "$m" = 20261208201041_anonymous_hands_are_read_through_an_aliasing_reader.sql ]; then
+    "${P[@]}" -c "ALTER VIEW public.hand_history_for_viewer SET (security_invoker = true)"
+  fi
 done
 "${P[@]}" -o /dev/null -v phase=after -f "$HERE/cases.sql"
 
