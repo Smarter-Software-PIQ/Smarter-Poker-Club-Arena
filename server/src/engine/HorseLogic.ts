@@ -21965,7 +21965,7 @@ export class HorseLogic {
       omahaDecisionFacesABet(player, gameState) &&
       omahaOptionGameOf(player, gameState) !== null
     ) {
-      const rng0 = saveFastRandom();
+      const facingRng0 = saveFastRandom();
       const on = withOmahaFacingBetTablesPerPlayer(true, () =>
         HorseLogic.decide(
           player,
@@ -21979,10 +21979,10 @@ export class HorseLogic {
         )
       );
       if (telemetryOn(opts)) {
-        const rng1 = saveFastRandom();
+        const facingRng1 = saveFastRandom();
         let off: HorseDecision | null = null;
         try {
-          restoreFastRandom(rng0);
+          restoreFastRandom(facingRng0);
           off = withHorseDeepDiveCapture(undefined, false, () =>
             withBrainTelemetrySuspended(() =>
               HorseLogic.decide(player, gameState, style, mods, {
@@ -21994,7 +21994,7 @@ export class HorseLogic {
         } catch {
           off = null;
         } finally {
-          restoreFastRandom(rng1);
+          restoreFastRandom(facingRng1);
         }
         if (off && off.action !== on.action) {
           noteFire('omaha_facing_bet_tables_per_player_changed');
