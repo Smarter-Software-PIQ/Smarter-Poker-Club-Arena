@@ -11347,11 +11347,21 @@ function LiveTablePage({
      is a second subscriber, not a second session, and unmounting the felt does
      not hang up the chat header's mic. The session refuses a tournament table
      internally as well; the client does not start it in the first place. */
-  const { speakingPlayerIds } = useTableVoice({
+  const { speakingSeats } = useTableVoice({
     tableId,
     userId,
     enabled: Boolean(socialFeaturesAllowed && tableId && userId && userId !== 'guest'),
   });
+  /* The voice room names seats, never accounts (review E2, 2026-12-09): each
+     speaking seat becomes the id this felt already shows in that chair (an
+     alias at an anonymous table), so the bubble lands on the right seat. */
+  const speakingPlayerIds = useMemo(
+    () =>
+      speakingSeats
+        .map((seat) => seatOwnerIds[seat - 1])
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    [speakingSeats, seatOwnerIds]
+  );
 
   const seatChatBubbles = useSeatChatBubbles(chatMessages, seatOwnerIds, {
     enabled: socialFeaturesAllowed && !isChatMuted,
