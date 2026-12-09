@@ -42,7 +42,12 @@ function lifetime(user: string, family: 'plo4' | 'plo5'): OpponentHudProfile {
   return p;
 }
 
-function inDecision<T>(variant: string, on: boolean, fn: () => T, scope = 'omaha:hu'): T {
+function inDecision<T>(
+  variant: string,
+  on: boolean,
+  fn: () => T,
+  scope: 'omaha:hu' | 'omaha:full' = 'omaha:hu'
+): T {
   HorseMind.setDecisionScope(scope, variant, 'cash');
   HorseMind.setDecisionReadOptions({
     omahaEvFoldModel: true,
