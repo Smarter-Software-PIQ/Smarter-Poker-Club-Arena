@@ -11,6 +11,8 @@
 import { describe, expect, it } from 'vitest';
 import { deriveContext } from './TournamentBrainContext.js';
 
+const NOW_MS = Date.UTC(2026, 11, 8, 20, 0, 0);
+
 const row = (pool: number) => ({
   format_contract: 'mtt-v2',
   effective_max_players: 200,
@@ -59,7 +61,7 @@ function context(playersLeft: number, seats: number, ticket: number, leftOver: n
     [],
     0,
     {},
-    Date.now(),
+    NOW_MS,
     fidelity(seats, ticket, leftOver)
   );
 }
