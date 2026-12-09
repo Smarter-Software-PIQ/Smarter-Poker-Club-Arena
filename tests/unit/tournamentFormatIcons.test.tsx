@@ -79,6 +79,9 @@ describe('one tournament identity icon beside each headline', () => {
       event('Reentry Only', ['reentry']),
       event('Spin', [], 'spin'),
       event('Deep Stack Spin', ['deepstack'], 'spin'),
+      event('Turbo Spin', ['turbo'], 'spin'),
+      event('PKO Spin', ['pko'], 'spin'),
+      event('Mystery Spin', ['mystery'], 'spin'),
       event('SNG', [], 'sng'),
     ];
     render(
@@ -121,6 +124,7 @@ describe('one tournament identity icon beside each headline', () => {
           expect(icons[0].querySelector('[data-lobby-art]')).toBeNull();
         }
         if (entry.kind === 'spin') {
+          expect(icons[0].querySelector('.lt-format-badge')).toBeNull();
           expect(icons[0]).toHaveAccessibleName('Spin Tournament');
           expect(icons[0]).toHaveAttribute('title', 'Spin Tournament');
         } else {
