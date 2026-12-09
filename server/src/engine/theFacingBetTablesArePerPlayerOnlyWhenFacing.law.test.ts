@@ -102,8 +102,12 @@ describe('LAW theFacingBetTablesArePerPlayerOnlyWhenFacing', () => {
       ...load('HorseOmahaTurnPotPrior'),
       ...load('HorseOmahaPeopleRaiseFold'),
     ];
-    const facing = nodes.filter((n) => omahaDecisionFacesABet(n.player, n.gs)).slice(0, 120);
-    const open = nodes.filter((n) => !omahaDecisionFacesABet(n.player, n.gs)).slice(0, 120);
+    const facing = nodes
+      .filter((n) => omahaDecisionFacesABet(n.player, n.gs))
+      .filter((_, i) => i < 120);
+    const open = nodes
+      .filter((n) => !omahaDecisionFacesABet(n.player, n.gs))
+      .filter((_, i) => i < 120);
     expect(facing.length).toBeGreaterThanOrEqual(60);
     expect(open.length).toBeGreaterThanOrEqual(60);
     let openFrames = 0;
