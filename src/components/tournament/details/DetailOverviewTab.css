@@ -186,10 +186,12 @@
 
 .dov-tags .tl-badge {
   box-sizing: border-box;
-  flex: 0 0 auto;
+  flex: 1 0 auto;
   justify-content: center;
+  min-width: max-content;
+  max-width: 7em;
   min-height: 1.8em;
-  padding: 0.2em 0.38em;
+  padding: 0.2em 0.1em;
   font-family: 'Roboto Condensed', 'Arial Narrow', Arial, sans-serif;
   font-size: clamp(0.875rem, 4.4cqi, 1.125rem);
   line-height: 1.15;
