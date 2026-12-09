@@ -272,7 +272,14 @@
     },
     {
       "lane": "club-arena-client",
-      "paths": ["src/**", "public/**"],
+      "paths": [
+        "src/**",
+        "public/**",
+        "tests/components/memberTimeoutReport.test.tsx",
+        "tests/components/dailyChallengesCycleFocus.test.tsx",
+        "tests/unit/promoRetryTouchTarget.test.tsx",
+        "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md"
+      ],
       "functions": []
     }
   ]
