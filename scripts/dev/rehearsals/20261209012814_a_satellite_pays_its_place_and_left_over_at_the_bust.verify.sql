@@ -119,6 +119,9 @@ BEGIN
      SET status = 'eliminated', chips = 0, position = 2, prize = 0,
          eliminated_at = now(), elimination_sequence = 3
    WHERE tournament_id = s AND user_id = u[3];
+  UPDATE public.table_seats
+     SET status = 'left', left_at = now(), stack = 0, active_game_scope = NULL, active_parent_key = NULL
+   WHERE table_id = tb AND user_id = u[3];
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 
