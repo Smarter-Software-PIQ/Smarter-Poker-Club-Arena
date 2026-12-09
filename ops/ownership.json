@@ -152,7 +152,12 @@
     },
     {
       "lane": "daily-digest",
-      "paths": [".github/workflows/estate-digest*.yml", ".github/workflows/digest-*.yml"],
+      "paths": [
+        ".github/workflows/estate-digest*.yml",
+        ".github/workflows/digest-*.yml",
+        ".github/scripts/domain-registration-readiness.mjs",
+        "tests/operations/domain-registration-readiness.test.mjs"
+      ],
       "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
     },
     {
