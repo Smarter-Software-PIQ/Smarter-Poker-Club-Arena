@@ -1799,6 +1799,16 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaPresumptionReadsHisRecord": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "omaha_presumption_measured_kept",
+        "omaha_presumption_measured_withheld"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaOpponentLifetimeHudDecides": {
       "releaseDefault": "off",
       "source": "none_declared",
