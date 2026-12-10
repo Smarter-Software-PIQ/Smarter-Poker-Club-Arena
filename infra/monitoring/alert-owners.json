@@ -906,6 +906,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "WorldHubUnreachableFromMonitoring": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/operational-alert-intake.md"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "monitoring_pipeline"
+    },
     "VercelDeploymentFailed": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-World-Hub",
       "sourcePaths": [
@@ -1723,6 +1733,36 @@
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "reliability_controller"
+    },
+    "DomainRegistrationExpiresWithin30Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "DomainRegistrationExpiresWithin7Days": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
+    },
+    "DomainRegistrationExpiryUnreadable": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "infra/monitoring/alertmanager.yml"
+      ],
+      "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
+      "incidentClass": "monitoring_pipeline"
     }
   }
 }

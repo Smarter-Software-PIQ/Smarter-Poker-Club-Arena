@@ -1,6 +1,6 @@
 # holdemTournamentBlindDefenceIsPriced: authority for the live switch
 
-**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`), switchable once its switch-list follow-up migration lands (pending: PR #11825's migration merges first). Evidence NOT MET. Nothing is switched on by the change that adds it.
+**State: SHADOW since audit #289, 2026-12-10T06:08:03Z.** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`), switchable once its switch-list follow-up migration lands (pending: PR #11825's migration merges first). Evidence NOT MET. Nothing is switched on by the change that adds it.
 
 Built 2026-11-24 (plo-lead6-01BNteGX) from the read-only sweep NLH-TOURNAMENT-SWEEP under the owner's order of 2026-11-17 11:49 America/Chicago (no blanket rules; every decision by math, ranges, equity and EV) and the 2026-11-24 order relayed by the coordinator (no random plays: the best play by math every time; any draw must be requested by the model with an explicit frequency, seeded and receipted; v2 draws only the solved equilibrium's own mixed frequencies, seeded from the public spot and the Horse's cards, receipted).
 
@@ -75,7 +75,9 @@ The options win chips back against the min-raiser and do not bleed to the correc
 
 ## Replay
 
-- Replay: NOT RUN (the audited-decision scorer was not run for this option; its grades are the raise-defence grid replay, the duplicate league and the exploit probe above)
+- Replay: NOT RUN (the committed audited-decision scorer was not run for this option: it has no tournament adapter; the lane real-hand replay of 2026-12-09 is the paragraph below)
+
+Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed before, sha256 ab0f21b7149f0a102ab548682970bed2f322fb11a7e03c77bb3959715feb7982; origin/main 1cc72a366f; 43,879 recorded Horse decisions of has_human NLH tournament hands 2026-11-20..12-09, own cards known, opponent memory as of each decision; chips from the changed decision on with both real hands, 70% realisation for a call with play left, measured call frequency of the raiser's real hand tier against a jam; chip EV only, the replayed node carries no stacks or payouts). This option alone: 2,545 changed decisions, 0 postflop, 0 errors; big blind fold to one small raise at 12bb or less 82.9% -> 16.0%, at 12-22bb 73.8% -> 38.6%; +0.380 +/- 0.050 bb per graded change (n 2,281), fixed 586 / newly wrong 287; raiser a person +0.435 +/- 0.211 (n 172, 26 people, top person 17%), +0.174 +/- 0.218 if a person always calls a jam; jams +1.141 +/- 0.145 (n 622); every lane bar passed. Known weak part: the shared all-in call hook (a re-jam priced on the solved jam range) adds calls against re-jams that lose on real cards, -0.57 +/- 0.26 bb (n 239).
 
 ## Receipts
 

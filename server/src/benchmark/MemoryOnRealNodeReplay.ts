@@ -17,15 +17,29 @@
  * refuses to run without both memories unless memory-off is asked for by name, and every output names what it ran
  * with (meta.memory, meta.betRead). Public actions, people's shown cards and the deciding Horse's own cards only.
  * CLI: server/scripts/horse-memory-replay.ts.
+ *
+ * THE AS-OF LIFETIME HUD PACKET (2026-12-08, PLO lead-16 worker hud-decides): production attaches to every PLO decision
+ * a packet of each live opponent's lifetime public profile (OpponentHudStore.packetFor; `opponent_hud_packet_attached`
+ * about 44,000 on 2026-12-08), and the options that read a player's own record decide from it. This replay installed
+ * no packet, so a grade of such an option replayed it with no data about the player (the option read nothing, or the
+ * population prior). With `memory.hud` (an OpponentHudAsOf over hand_history rows) every arm of every node decides with
+ * the packet production would have attached: the profiles of the live opponents (every seat not folded, the decider
+ * excluded) from every hand that ended before the decision, the population priors of the hand's stake when given, the
+ * same buildHudPacket. It is installed only around each arm's decisions and cleared after. meta.hud names the mode.
  */
+import { performance } from 'node:perf_hooks';
 import {
   actionKind,
+  recordedBountyEvent,
   replayAt,
   replayProfiles,
   stateAt,
   type ComplaintAction,
   type ExtractedHand,
+  type ReplayBountyFigures,
+  type ReplayBountyState,
 } from '../engine/HorseComplaintReplay.js';
+import type { ReplayBountyAsOf } from './ReplayBountyAsOf.js';
 import {
   OPTION_SWITCH_PLAIN_NAMES,
   optionSwitchDecisionOpts,
@@ -48,6 +62,15 @@ import {
   replayAtWithMemory,
   withSeatIds,
 } from './ReplayOpponentMemory.js';
+import { OpponentHudAsOf } from '../engine/opponentHud/OpponentHudAsOf.js';
+import {
+  clearDecisionHud,
+  installDecisionHud,
+  priorsForStake,
+  type HudPopulation,
+  type OpponentHudPacket,
+} from '../engine/opponentHud/OpponentHud.js';
+import { familyForVariant, type HudStreet } from '../engine/opponentHud/OpponentHudProfile.js';
 import {
   decisionTrafficBand,
   type NodeTrafficBand,
@@ -158,10 +181,77 @@ export interface MemoryInputs {
   betRead: AsOfBetRead | null;
   /** Only by name: a memory-off run is never the default and is stamped as such in every output. */
   allowMemoryOff?: boolean;
+  /**
+   * The as-of lifetime HUD (horse-memory-replay.ts --hud-asof): when given, every decision is made with the packet
+   * production would have attached (hudPacketAsOf). Absent: no packet is installed (meta.hud 'none').
+   */
+  hud?: ReplayHudAsOf | null;
+  /**
+   * The bounty figures of bounty-event nodes recorded without them (horse-memory-replay.ts --bounty-asof;
+   * ReplayBountyAsOf). A node in a bounty event that neither recorded its figures nor gets them here is REFUSED
+   * (line.refused 'bounty_figures_missing'), never replayed as a regular event.
+   */
+  bounty?: ReplayBountyAsOf | null;
 }
 export interface MemoryMode {
   memory: 'on' | 'off';
   betRead: 'production' | 'none';
+  /** 'asof' = the as-of lifetime HUD packet was installed for every decision; 'none' = no packet */
+  hud: 'asof' | 'none';
+  /** the population priors of the packets: 'file' = the stored population rows given, 'none' = empty priors */
+  hudPriors: 'file' | 'none';
+  /** 'asof' = bounty-event nodes without recorded figures were rebuilt as of the decision; 'none' = only recorded figures */
+  bounty: 'asof' | 'none';
+}
+
+/** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
+export interface ReplayHudAsOf {
+  asOf: OpponentHudAsOf;
+  /** the stored '*' population row of each family (parseHudPopulation); absent family = empty priors */
+  population?: Partial<Record<string, HudPopulation>> | null;
+}
+
+/**
+ * The packet production would have attached to this decision: the live opponents' (every seat not folded with a user
+ * id, the decider excluded; OpponentHudStore's opponentIds) lifetime profiles from every hand that ended before
+ * `atMs`, the hand's own hand never counted, priors of the hand's stake. Null outside a HUD family.
+ */
+export function hudPacketAsOf(
+  hud: ReplayHudAsOf,
+  input: {
+    handId: string;
+    variant: string;
+    street: string;
+    atMs: number;
+    heroId: string;
+    players: ReadonlyArray<{ user_id?: unknown; is_folded?: unknown }>;
+    bigBlind: number | null;
+  }
+): OpponentHudPacket | null {
+  const family = familyForVariant(input.variant);
+  if (!family) return null;
+  const opponents = [
+    ...new Set(
+      input.players
+        .filter((p) => p && p.is_folded !== true && typeof p.user_id === 'string')
+        .map((p) => p.user_id as string)
+    ),
+  ]
+    .filter((u) => u !== input.heroId)
+    .sort();
+  const pop = hud.population?.[family];
+  const street: HudStreet =
+    input.street === 'flop' || input.street === 'turn' || input.street === 'river'
+      ? input.street
+      : 'preflop';
+  return hud.asOf.packetAt(
+    input.atMs,
+    family,
+    opponents,
+    pop ? priorsForStake(pop, input.bigBlind) : {},
+    street,
+    input.handId
+  );
 }
 
 /** What the replay runs with; refuses a run without both memories unless memory-off is asked for by name. */
@@ -169,6 +259,9 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
   const mode: MemoryMode = {
     memory: inputs.history ? 'on' : 'off',
     betRead: inputs.betRead ? 'production' : 'none',
+    hud: inputs.hud ? 'asof' : 'none',
+    hudPriors: inputs.hud?.population ? 'file' : 'none',
+    bounty: inputs.bounty ? 'asof' : 'none',
   };
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
@@ -206,6 +299,12 @@ export interface ReplayLine {
   opponentBand?: NodeTrafficBand;
   /** people still in the hand at the decision (the decider excluded) */
   opponentPeople?: number;
+  /** with the as-of HUD: how many live opponents had a lifetime profile in the installed packet */
+  hudOpponents?: number;
+  /** what the replayed state knew about bounties (HorseComplaintReplay.stateAt): never absent on a found node */
+  bounty?: ReplayBountyState;
+  /** the node was not replayed, and why ('bounty_figures_missing': a bounty event replayed without its figures) */
+  refused?: string;
   /**
    * Per arm: the kind counts, the receipts, and per seed (in seed order) the kind and the amount of every wager in big
    * blinds. The amounts are required: a grade that compares arms by kind only is blind to a size change
@@ -217,6 +316,8 @@ export interface ReplayLine {
       kinds: Record<string, number>;
       receipts: string[];
       seeds: Array<{ k: string; bb: number | null }>;
+      /** wall milliseconds per decision (mean over the seeds) of this arm at this node: the cost figure */
+      ms?: number;
     }
   >;
   error?: string;
@@ -309,6 +410,7 @@ export function replayJob(
       work.push({ hand: item.hand, n, node, t: node ? decisionTimeMs(node) : null });
     }
   if (mode.memory === 'on') work.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+  let nodeIndex = 0;
   for (const { hand, n, node, t } of work) {
     const line: ReplayLine = {
       hand: hand.handId,
@@ -329,7 +431,13 @@ export function replayJob(
       );
       line.opponentBand = ob.band;
       line.opponentPeople = ob.people;
-      const st0 = stateAt(hand, node);
+      const st0 = stateAt(hand, node, bountyOptsAt(opts.memory.bounty ?? null, hand, node, t));
+      line.bounty = st0.bounty;
+      if (st0.bounty === 'missing') {
+        line.refused = 'bounty_figures_missing';
+        opts.onLine(line);
+        continue;
+      }
       const history = opts.memory.history;
       if (history) {
         if (t === null)
@@ -339,22 +447,55 @@ export function replayJob(
       }
       if (opts.memory.betRead && t !== null)
         line.betReadLearned = opts.memory.betRead.learnThrough(t);
-      const st = history ? withSeatIds(st0, hand) : st0;
+      const hud = opts.memory.hud ?? null;
+      const st = history || hud ? withSeatIds(st0, hand) : st0;
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
+      let packet: OpponentHudPacket | null = null;
+      if (hud) {
+        if (t === null) throw new Error('no action time: the as-of HUD needs the decision time');
+        packet = hudPacketAsOf(hud, {
+          handId: hand.handId,
+          variant: hand.variant,
+          street: n.street,
+          atMs: t,
+          heroId: node.userId ?? '',
+          players: (
+            st.gs as unknown as { players: Array<{ user_id?: unknown; is_folded?: unknown }> }
+          ).players,
+          bigBlind: Number.isFinite(st.pn.bigBlind) ? st.pn.bigBlind : null,
+        });
+        line.hudOpponents = packet ? Object.keys(packet.opp).length : 0;
+      }
       line.recorded = actionKind(node.action, node.amount, node.publicNode as never);
       line.potBb = Math.round((st.pn.pot / st.pn.bigBlind) * 100) / 100;
       line.arms = {};
-      for (const [arm, set] of Object.entries(arms)) {
+      // the arms decide in turn; the first arm of every other node is the last of the one before, so a warm cache
+      // favours no arm in the cost figures (ms). Each decision is seeded per node and arm, so the order changes no
+      // decision (aReplayArmOrderChangesNoDecision in ReplayInstallsTheAsOfHud.law.test.ts).
+      const order = Object.entries(arms);
+      if (nodeIndex++ % 2 === 1) order.reverse();
+      const done: NonNullable<ReplayLine['arms']> = {};
+      for (const [arm, set] of order) {
         const o = brainOpts(set, node.userId ?? '');
-        const r = history
-          ? replayAtWithMemory(history, st, prof, opts.seeds, o)
-          : replayAt(st, prof, opts.seeds, o);
-        line.arms[arm] = {
+        if (packet) installDecisionHud(packet);
+        let r: ReturnType<typeof replayAt>;
+        const t0 = performance.now();
+        try {
+          r = history
+            ? replayAtWithMemory(history, st, prof, opts.seeds, o)
+            : replayAt(st, prof, opts.seeds, o);
+        } finally {
+          clearDecisionHud();
+        }
+        const ms = (performance.now() - t0) / Math.max(1, opts.seeds.length);
+        done[arm] = {
           kinds: r.kinds,
           receipts: Object.keys(r.receipts),
           seeds: r.decisions.map((x) => ({ k: x.kind, bb: x.amountBb })),
+          ms: Math.round(ms * 1000) / 1000,
         };
       }
+      for (const arm of Object.keys(arms)) line.arms[arm] = done[arm]!;
     } catch (e) {
       line.error = String((e as Error).message ?? e).slice(0, 300);
     }
@@ -369,6 +510,23 @@ export function replayJob(
       bands: opts.bands ? 'file' : 'none',
     },
   };
+}
+
+/**
+ * The stateAt bounty option of one node: for a node in a bounty event (by its recorded flags or by the event source),
+ * the figures rebuilt as of the decision time, or null when they cannot be (the node is then refused). Nothing for a
+ * node outside a bounty event. Recorded figures always win inside stateAt.
+ */
+export function bountyOptsAt(
+  source: ReplayBountyAsOf | null,
+  hand: ExtractedHand,
+  node: ComplaintAction,
+  t: number | null
+): { bountyAsOf?: ReplayBountyFigures | null } {
+  const inEvent =
+    recordedBountyEvent(node.publicNode) || !!source?.isBountyEvent(hand.tournamentId);
+  if (!inEvent) return {};
+  return { bountyAsOf: source ? source.figuresAt(hand.tournamentId, t) : null };
 }
 
 /** A size change is a difference of more than this share of the pot between two wagers at the same seed. */

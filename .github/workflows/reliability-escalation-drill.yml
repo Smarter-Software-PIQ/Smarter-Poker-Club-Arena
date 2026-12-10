@@ -2,8 +2,8 @@ name: Reliability Escalation Drill
 
 # Run by hand only (no schedule, CLAUDE.md 10.85 and 10.12). One run injects
 # one synthetic critical event through the operational inbox, waits for the
-# Reliability Controller to send exactly one Messenger DM and one push to the
-# owner, resolves the drill through the normal resolution path and prints PASS
+# Reliability Controller to record it and withhold it from the owner (no DM,
+# no push: the owner hears only money, migration 20261210073140), resolves the drill through the normal resolution path and prints PASS
 # or FAIL with every identifier. public.fn_reliability_drill
 # (migration 20261111133716) refuses a second drill inside 10 minutes.
 # The database identity is the repository's existing service secret, as in the
@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   drill:
-    name: One drill DM and push reach the owner and the incident resolves
+    name: One drill is recorded and withheld and the incident resolves
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     # Secrets live in the main-only environment

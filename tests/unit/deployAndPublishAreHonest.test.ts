@@ -376,7 +376,9 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
     const count = (needle: string) => origin.split(needle).length - 1;
     const transports = count('UserKnownHostsFile=$HOME/.ssh/ca_origin_known_hosts');
 
-    expect(transports).toBe(5);
+    // 6 since 2026-12-10: the origin web server config install uses the same
+    // pinned session (tests/the-static-origin-sends-its-security-headers.law.test.ts).
+    expect(transports).toBe(6);
     expect(count('GlobalKnownHostsFile=/dev/null')).toBe(transports);
     expect(count('StrictHostKeyChecking=yes')).toBe(transports);
     expect(count('IdentitiesOnly=yes')).toBe(transports);

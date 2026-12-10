@@ -39,3 +39,19 @@ done
   alertname=ClusterPassErrors component=cluster severity=critical page=sms
 "$@" config routes test --config.file="$config" --verify.receivers=pager-sms \
   alertname=ClusterPassSlow component=cluster severity=warning page=sms
+# 2026-12-10 (incident 567fc8dd): the pager's own road down, or the name it
+# stands on about to lapse, also emails the owner on another domain; the
+# 30-day domain notice stays in the inbox with no email; nothing else reaches
+# email-delivery-loss.
+for name in PagerDeliveryFailing WorldHubUnreachableFromMonitoring; do
+  "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-delivery-loss,email-critical \
+    alertname="$name" component=monitoring severity=critical
+done
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-delivery-loss,email-critical \
+  alertname=DomainRegistrationExpiresWithin7Days component=domain severity=critical domain=smarter.poker
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,null-receiver \
+  alertname=DomainRegistrationExpiresWithin30Days component=domain severity=critical domain=smarter.poker
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox \
+  alertname=DomainRegistrationExpiryUnreadable component=domain severity=warning
+"$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-critical \
+  alertname=FinancialAlertBacklog component=money severity=critical

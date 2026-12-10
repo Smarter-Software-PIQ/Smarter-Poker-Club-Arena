@@ -27,7 +27,7 @@ jobs:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
     runs-on: ubuntu-latest
     environment: ci-main
-    timeout-minutes: 4
+    timeout-minutes: 5
     env:
       EXPECTED_ENGINE_SHA: ${{ inputs.expected_engine_sha }}
       WINDOW_START_UTC: ${{ inputs.window_start_utc }}
@@ -67,9 +67,39 @@ jobs:
             "root@$HETZNER_HOST" "python3 - '$EXPECTED_ENGINE_SHA' '$WINDOW_START_UTC' '$WINDOW_MINUTES' '$FOCUS_PREFIX'" \
             < scripts/ci/inspect-engine-restart-evidence.py > "$RUNNER_TEMP/engine-restart-evidence.json"
           cat "$RUNNER_TEMP/engine-restart-evidence.json"
+      - name: Read current public path from Backup with pinned SSH
+        if: ${{ !cancelled() }}
+        env:
+          SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
+          # These public host pins must match the existing Backup workflow.
+          STANDBY_HOST: 5.161.236.0
+          STANDBY_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRbg+oBuQofVZ4KWwVB9IK0vPU26+DjidHmQQ3Dprom'
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_ENGINE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Expected SHA refused'; exit 1; }
+          [ -n "$SSH_KEY" ] && [ -n "$STANDBY_HOST_KEY" ] || { echo '::error::Configured SSH metadata unavailable'; exit 1; }
+          SSH_DIR="$RUNNER_TEMP/backup-public-path-ssh-$GITHUB_RUN_ID"
+          install -d -m 0700 "$SSH_DIR"
+          trap 'rm -rf "$SSH_DIR"' EXIT
+          printf '%s\n' "$SSH_KEY" > "$SSH_DIR/key"
+          printf '%s\n' "$STANDBY_HOST_KEY" > "$SSH_DIR/known_hosts"
+          chmod 0600 "$SSH_DIR/key" "$SSH_DIR/known_hosts"
+          ssh-keygen -y -f "$SSH_DIR/key" >/dev/null
+          ssh-keygen -l -f "$SSH_DIR/known_hosts" >/dev/null
+          timeout --signal=TERM --kill-after=5s 50s ssh \
+            -i "$SSH_DIR/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=20 \
+            -o ServerAliveInterval=15 -o ServerAliveCountMax=2 \
+            "root@$STANDBY_HOST" "python3 - --public-path-only '$EXPECTED_ENGINE_SHA'" \
+            < scripts/ci/inspect-engine-restart-evidence.py > "$RUNNER_TEMP/backup-public-path-evidence.json"
+          cat "$RUNNER_TEMP/backup-public-path-evidence.json"
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: engine-restart-evidence-read-only-${{ github.run_id }}
-          path: ${{ runner.temp }}/engine-restart-evidence.json
+          path: |
+            ${{ runner.temp }}/engine-restart-evidence.json
+            ${{ runner.temp }}/backup-public-path-evidence.json
           if-no-files-found: error
           retention-days: 7

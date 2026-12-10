@@ -722,6 +722,76 @@ jobs:
           echo "::error::Rollback pointer changed, but origin serves '$LIVE_ORIGIN' and player route serves '$LIVE_PUBLIC'; wanted $EXPECTED_SHA"
           exit 1
 
+      # THE ORIGIN'S WEB SERVER CONFIG IS PUBLISHED TOO (2026-12-10). The
+      # reviewed site config declared Strict-Transport-Security, nosniff and
+      # Referrer-Policy and the origin sent none: only the held private-record
+      # bootstrap ever wrote /etc/caddy/Caddyfile. These two steps sit AFTER
+      # the bundle's proof and its rollback on purpose: the bundle is already
+      # verified, and a config the host refuses never rolls a release back.
+      # The installer is a compare-and-swap that validates with the host's
+      # Caddy, reloads, and puts the previous bytes back on failure.
+      - name: Install the reviewed origin web server config
+        id: origin_config
+        if: steps.verified.outcome == 'success'
+        run: |
+          set -uo pipefail
+          TARGET=infra/ca-origin/private-record-gateway.caddy-preimage
+          OUTPUT=$(timeout 120s ssh \
+            -i "$HOME/.ssh/ca_origin" \
+            -o "UserKnownHostsFile=$HOME/.ssh/ca_origin_known_hosts" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o StrictHostKeyChecking=yes \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o ConnectTimeout=25 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=2 \
+            "$ORIGIN_USER@$ORIGIN_HOST" sudo -n /bin/bash -s -- \
+            "$(base64 -w0 "$TARGET")" \
+            "$(sha256sum "$TARGET" | cut -d' ' -f1)" \
+            "$(sha256sum infra/ca-origin/Caddyfile | cut -d' ' -f1)" \
+            "$(base64 -w0 infra/ca-origin/Caddyfile)" \
+            < .github/scripts/origin-config-install.sh 2>&1) && CODE=0 || CODE=$?
+          printf '%s\n' "$OUTPUT"
+          OUTCOME=$(printf '%s\n' "$OUTPUT" | sed -n 's/^ORIGIN_CONFIG=//p' | tail -1)
+          # No verdict line means the installer never ran (SSH or sudo refused):
+          # that is "could not run", never "installed" and never "refused".
+          if [ -z "$OUTCOME" ]; then OUTCOME=could-not-run; fi
+          echo "outcome=$OUTCOME" >> "$GITHUB_OUTPUT"
+          echo "### Origin web server config: \`$OUTCOME\` (exit $CODE)" >> "$GITHUB_STEP_SUMMARY"
+          case "$OUTCOME" in
+            installed|current)
+              echo "::notice::origin web server config: $OUTCOME" ;;
+            restore-failed)
+              # Held to the last step so the publisher's verdict evidence is
+              # still written and uploaded before the job goes red.
+              echo "::error::The origin's Caddyfile could not be put back after a refused install. Inspect /etc/caddy/Caddyfile on the origin before anything restarts Caddy." ;;
+            *)
+              echo "::error::The reviewed origin web server config was NOT installed ($OUTCOME, exit $CODE). The host config is unchanged and the bundle is live; the origin keeps sending whatever headers it sent before. See infra/ca-origin/README.md." ;;
+          esac
+
+      - name: Verify the origin sends its security headers
+        id: origin_headers
+        if: steps.verified.outcome == 'success'
+        env:
+          ORIGIN_CONFIG: ${{ steps.origin_config.outputs.outcome }}
+        run: |
+          set -uo pipefail
+          bash .github/scripts/origin-security-headers.sh "$ORIGIN_URL" && CODE=0 || CODE=$?
+          case "$CODE" in
+            0)
+              echo "verdict=present" >> "$GITHUB_OUTPUT"
+              echo "### Origin security headers: PRESENT" >> "$GITHUB_STEP_SUMMARY" ;;
+            3)
+              echo "verdict=could-not-read" >> "$GITHUB_OUTPUT"
+              echo "### Origin security headers: COULD NOT READ (not verified by this run)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::warning::Could not read the origin's security headers. This run did NOT verify them; the hourly production integrity audit reads them again." ;;
+            *)
+              echo "verdict=missing" >> "$GITHUB_OUTPUT"
+              echo "### Origin security headers: MISSING (config: $ORIGIN_CONFIG)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::The origin answered without its security headers (config outcome: $ORIGIN_CONFIG)." ;;
+          esac
+
       - name: Remove origin credentials and control sockets
         if: always()
         run: |
@@ -745,6 +815,31 @@ jobs:
           path: publisher-verdict.json
           if-no-files-found: error
           retention-days: 7
+
+      # The two origin config steps above only record their answers, so the
+      # verdict evidence is always written. This is where they fail the job,
+      # after that evidence is uploaded. The publisher owns the config it just
+      # installed or found current, so headers missing then is this
+      # publication's defect; a config the host refused is the host's state,
+      # which no bundle is held for (the hourly origin contract stays red on
+      # it), and "could not read" is never treated as missing.
+      - name: Hold this publication to the origin config it installed
+        if: steps.verified.outcome == 'success'
+        env:
+          ORIGIN_CONFIG: ${{ steps.origin_config.outputs.outcome }}
+          ORIGIN_HEADERS: ${{ steps.origin_headers.outputs.verdict }}
+        run: |
+          set -uo pipefail
+          echo "origin config: ${ORIGIN_CONFIG:-unknown}; origin security headers: ${ORIGIN_HEADERS:-unknown}"
+          if [ "$ORIGIN_CONFIG" = "restore-failed" ]; then
+            echo "::error::The origin's previous Caddyfile could not be put back after a refused install."
+            exit 1
+          fi
+          case "$ORIGIN_CONFIG:$ORIGIN_HEADERS" in
+            installed:missing|current:missing)
+              echo "::error::The origin runs the reviewed config ($ORIGIN_CONFIG) and still sends no security headers."
+              exit 1 ;;
+          esac
 
   publish-record-gateway:
     if: >-

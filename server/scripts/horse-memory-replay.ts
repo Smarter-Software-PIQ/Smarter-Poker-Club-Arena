@@ -4,7 +4,22 @@
  *
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
- *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>]
+ *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
+ *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
+ *     [--bounty-asof <bounty-events.json>]
+ *
+ * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
+ * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
+ * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
+ *
+ * --hud-asof: install, for every decision of every arm, the lifetime HUD packet production would have attached
+ * (MemoryOnRealNodeReplay.ts hudPacketAsOf; OpponentHudAsOf): every live opponent's profile from the rows of every hand
+ * that ended before the decision. The rows need the hand_history columns handRecordFromRow reads (id, created_at /
+ * ended_at, game_variant, tournament_id, big_blind, players with seat/userId/stack, actions with publicNode). Required
+ * for any grade of an option that reads a player's own record (omahaOpponentLifetimeHudDecides and its kind): without
+ * it such an option reads nothing about the player. --hud-population: {"plo4": <stored '*' population row>, "plo5": ...}
+ * (opponent_hud_profiles user '*'), the priors production attaches by stake; without it the priors are empty and
+ * meta.hudPriors says "none".
  *
  * --bands: the Omaha people traffic band file (scripts/ops/people-traffic-bands.mjs; kept outside the repository). Every
  * output line then carries opponentBand top1 / top3 / rest / horse (ReplayTrafficBand.ts); without it every line says
@@ -18,6 +33,7 @@ import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
+import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import {
   AsOfBetRead,
   replayJob,
@@ -26,6 +42,8 @@ import {
   type SwitchRow,
 } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 import { trafficBandMapsOf } from '../src/benchmark/ReplayTrafficBand.js';
+import { OpponentHudAsOf } from '../src/engine/opponentHud/OpponentHudAsOf.js';
+import { parseHudPopulation, type HudPopulation } from '../src/engine/opponentHud/OpponentHud.js';
 
 const args = process.argv.slice(2);
 const opt = (n: string): string | undefined => {
@@ -81,6 +99,39 @@ if (bd) {
   betRead = new AsOfBetRead(days);
 }
 
+let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
+const hu = opt('hud-asof');
+if (hu) {
+  const rowsIn: unknown[] = [];
+  for (const f of readdirSync(hu)
+    .filter((n) => /^part\d+\.jsonl\.gz$/.test(n))
+    .sort())
+    for (const l of gunzipSync(readFileSync(join(hu, f)))
+      .toString('utf8')
+      .split('\n'))
+      if (l.trim()) rowsIn.push(JSON.parse(l));
+  const asOf = new OpponentHudAsOf(rowsIn);
+  let population: Record<string, HudPopulation> | null = null;
+  const hp = opt('hud-population');
+  if (hp) {
+    population = {};
+    for (const [fam, row] of Object.entries(
+      JSON.parse(readFileSync(hp, 'utf8')) as Record<string, unknown>
+    )) {
+      const pop = parseHudPopulation(row);
+      if (!pop) throw new Error(`--hud-population: the ${fam} row is not a population`);
+      population[fam] = pop;
+    }
+  }
+  hud = { asOf, population };
+  console.error(`hud as-of rows ${rowsIn.length}, hands kept ${asOf.size}`);
+} else if (opt('hud-population')) throw new Error('--hud-population needs --hud-asof');
+
+const bountyFile = opt('bounty-asof');
+const bounty = bountyFile
+  ? new ReplayBountyAsOf(JSON.parse(readFileSync(bountyFile, 'utf8')))
+  : null;
+
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
@@ -89,7 +140,7 @@ const lines: string[] = [];
 const { meta } = replayJob(job, rows, {
   seeds,
   armSpecs,
-  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off') },
+  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud, bounty },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
 });

@@ -33,6 +33,10 @@ async function run(prize_pool: unknown) {
   const subject = Object.assign(new Subject(), {
     tournamentId: 'event',
     prizePoolFinalized: false,
+    // The one door that marks a pool final (theEntryCloseThatFreezesTheSeatsHoldsTheDeal).
+    markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
+      this.prizePoolFinalized = true;
+    },
     tournamentCache: { prize_pool: 60 },
   });
   const result = await subject.applyPrizeGuarantee('test');

@@ -178,12 +178,26 @@ fi
 # This probe runs independently into its own textfile before the DB snapshot so
 # neither DB slowness nor Vercel pause can hide it, and a network error never
 # publishes a fake healthy 0 (fail closed: omit paused/status gauges when collect_ok=0).
+#
+# WHY A FAILED PROBE NAMES ITS KIND (2026-12-09, incident 567fc8dd
+# PagerDeliveryFailing). From 09:58:59 to about 12:06 Chicago the smarter.poker
+# registration had lapsed and the registrar parked it: the name resolved to
+# parking addresses that could not complete TLS for smarter.poker, so every
+# Alertmanager POST to https://smarter.poker/api/internal/alertmanager-page died
+# in the handshake (48 failed attempts in fifteen minutes) and the inbox heard
+# nothing from Alertmanager between 15:51:48Z and 18:06:10Z. Vercel and the
+# database were healthy the whole time, so the 402 and 503 diagnoses in
+# PagerDeliveryFailing's description both pointed the wrong way. A transport
+# failure now records curl's exit code and its kind (dns, connect, tls,
+# timeout, other) beside collect_ok=0, and WorldHubUnreachableFromMonitoring
+# alerts on it, so the next time the cause is named by the alarm itself.
 WEB_HEALTH_OUT="${WEB_HEALTH_OUT:-$TEXTFILE_DIR/smarter_poker_web_health.prom}"
 WORLD_HUB_HEALTH_URL="${WORLD_HUB_HEALTH_URL:-https://smarter.poker/api/health}"
 WEB_HEALTH_TIMEOUT_SEC="${WEB_HEALTH_TIMEOUT_SEC:-10}"
 WEB_HDR_TMP=$(mktemp "${TMPDIR:-/tmp}/sp-web-health-hdr.XXXXXX" 2>/dev/null || echo "/tmp/sp-web-health-hdr.$$")
-WEB_HTTP_CODE=$(curl -sS -D "$WEB_HDR_TMP" -o /dev/null -w '%{http_code}' --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || WEB_HTTP_CODE='000'
-WEB_HEALTH_RENDERED=$(WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
+WEB_CURL_EXIT=0
+WEB_HTTP_CODE=$(curl -sS -D "$WEB_HDR_TMP" -o /dev/null -w '%{http_code}' --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || { WEB_CURL_EXIT=$?; WEB_HTTP_CODE='000'; }
+WEB_HEALTH_RENDERED=$(WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_CURL_EXIT="$WEB_CURL_EXIT" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
 import os, re
 
 ts = int(os.environ["WEB_COLLECTED_AT"])
@@ -199,6 +213,24 @@ if hdr_path and os.path.exists(hdr_path):
 
 code = int(code_raw) if code_raw.isdigit() else 0
 collect_ok = 1 if 100 <= code <= 599 else 0
+exit_raw = (os.environ.get("WEB_CURL_EXIT") or "0").strip()
+curl_exit = int(exit_raw) if exit_raw.isdigit() else 0
+# curl exit codes: 6 could not resolve host; 7 could not connect; 28 timed out;
+# 35/51/53/54/58/59/60/64/66/77/80/82/83/90/91 are TLS handshake, certificate
+# or pinning failures (a parked or hijacked name lands here).
+TLS_EXITS = {35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91}
+if collect_ok:
+    kind = "none"
+elif curl_exit == 6:
+    kind = "dns"
+elif curl_exit == 7:
+    kind = "connect"
+elif curl_exit == 28:
+    kind = "timeout"
+elif curl_exit in TLS_EXITS:
+    kind = "tls"
+else:
+    kind = "other"
 lines = []
 if collect_ok:
     vercel_err = ""
@@ -222,7 +254,14 @@ lines += [
     "# HELP smarter_poker_web_health_collect_ok 1 when smarter.poker answered with an HTTP status code, else 0.",
     "# TYPE smarter_poker_web_health_collect_ok gauge",
     f"smarter_poker_web_health_collect_ok {collect_ok}",
+    "# HELP smarter_poker_web_probe_curl_exit_code curl exit code of the last smarter.poker/api/health probe (0 when it answered).",
+    "# TYPE smarter_poker_web_probe_curl_exit_code gauge",
+    f"smarter_poker_web_probe_curl_exit_code {0 if collect_ok else curl_exit}",
+    "# HELP smarter_poker_web_probe_failure 1 for the kind of transport failure of the last smarter.poker probe (dns, connect, tls, timeout, other); all 0 when it answered.",
+    "# TYPE smarter_poker_web_probe_failure gauge",
 ]
+lines += [f'smarter_poker_web_probe_failure{{kind="{k}"}} {1 if kind == k else 0}'
+          for k in ("dns", "connect", "tls", "timeout", "other")]
 print("\n".join(lines))
 PY
 ) || WEB_HEALTH_RENDERED="smarter_poker_web_health_collected_timestamp_seconds $(date +%s)
@@ -237,6 +276,116 @@ else
     mv -f "$WEB_TMP" "$WEB_HEALTH_OUT" || rm -f "$WEB_TMP"
   else
     rm -f "$WEB_TMP"
+  fi
+fi
+
+# THE NAMES THE PLATFORM STANDS ON ARE WATCHED BEFORE THEY LAPSE (2026-12-10,
+# incident 567fc8dd). The smarter.poker registration (registrar NameCheap, not
+# Vercel: Vercel only hosts the DNS zone, so its "renew" flag means nothing
+# here) expired at 09:58:59 Chicago on 2026-12-09; the registrar parked the
+# name and every web page, API call and Alertmanager delivery failed until it
+# was renewed (now to 2027-12-09). Nothing had said a word about the date in
+# the year before. This reads each production domain's expiration from public
+# RDAP (the IANA bootstrap names each TLD's server) at most every six hours
+# into its own textfile; DomainRegistrationExpiresWithin30Days and
+# DomainRegistrationExpiresWithin7Days alert on it, and
+# DomainRegistrationExpiryUnreadable says when the date cannot be read.
+# bekavactrading.com is on the list because the delivery-loss email goes
+# there (alertmanager.yml, email-delivery-loss); the PepNationLab names share
+# the Vercel team. A failed lookup keeps the last expiration it read and says
+# check_ok 0: it never invents a date and never drops a known one.
+DOMAIN_EXPIRY_OUT="${DOMAIN_EXPIRY_OUT:-$TEXTFILE_DIR/smarter_poker_domain_expiry.prom}"
+DOMAIN_EXPIRY_DOMAINS="${DOMAIN_EXPIRY_DOMAINS:-smarter.poker bekavactrading.com pepnationlab.com pepnationlabs.com pepnationrx.com}"
+DOMAIN_EXPIRY_REFRESH_MIN="${DOMAIN_EXPIRY_REFRESH_MIN:-360}"
+if [ -n "${DRY_RUN:-}" ] || [ ! -f "$DOMAIN_EXPIRY_OUT" ] \
+   || [ -z "$(find "$DOMAIN_EXPIRY_OUT" -mmin "-$DOMAIN_EXPIRY_REFRESH_MIN" 2>/dev/null)" ]; then
+  DOMAIN_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/sp-domain-expiry.XXXXXX" 2>/dev/null || echo "/tmp/sp-domain-expiry.$$")
+  mkdir -p "$DOMAIN_TMPDIR"
+  curl -sS --max-time 20 -o "$DOMAIN_TMPDIR/bootstrap.json" 'https://data.iana.org/rdap/dns.json' 2>/dev/null \
+    || rm -f "$DOMAIN_TMPDIR/bootstrap.json"
+  for domain in $DOMAIN_EXPIRY_DOMAINS; do
+    base=""
+    if [ -s "$DOMAIN_TMPDIR/bootstrap.json" ]; then
+      base=$(DOMAIN="$domain" BOOT="$DOMAIN_TMPDIR/bootstrap.json" python3 -c '
+import json, os
+tld = os.environ["DOMAIN"].rsplit(".", 1)[-1].lower()
+try:
+    services = json.load(open(os.environ["BOOT"])).get("services", [])
+except Exception:
+    services = []
+for tlds, urls in services:
+    if tld in [t.lower() for t in tlds] and urls:
+        print(next((u for u in urls if u.startswith("https://")), urls[0]))
+        break
+' 2>/dev/null)
+    fi
+    if [ -n "$base" ]; then
+      curl -sS --max-time 20 -H 'Accept: application/rdap+json' \
+        -o "$DOMAIN_TMPDIR/$domain.json" "${base%/}/domain/$domain" 2>/dev/null \
+        || rm -f "$DOMAIN_TMPDIR/$domain.json"
+    fi
+  done
+  DOMAIN_EXPIRY_RENDERED=$(DOMAINS="$DOMAIN_EXPIRY_DOMAINS" DIR="$DOMAIN_TMPDIR" PREVIOUS="$DOMAIN_EXPIRY_OUT" python3 - <<'PY'
+import json, os, re, time
+from datetime import datetime
+
+previous = {}
+try:
+    for line in open(os.environ["PREVIOUS"]):
+        m = re.match(r'smarter_poker_domain_expiry_timestamp_seconds\{domain="([^"]+)"\} (\d+)', line)
+        if m:
+            previous[m.group(1)] = int(m.group(2))
+except OSError:
+    pass
+
+def expiry(path):
+    try:
+        doc = json.load(open(path))
+    except Exception:
+        return None
+    for event in doc.get("events") or []:
+        if str(event.get("eventAction", "")).lower() == "expiration":
+            raw = str(event.get("eventDate", "")).replace("Z", "+00:00")
+            try:
+                return int(datetime.fromisoformat(raw).timestamp())
+            except ValueError:
+                return None
+    return None
+
+lines = [
+    "# HELP smarter_poker_domain_expiry_timestamp_seconds Registration expiration of a production domain, from public RDAP.",
+    "# TYPE smarter_poker_domain_expiry_timestamp_seconds gauge",
+]
+ok_lines = [
+    "# HELP smarter_poker_domain_expiry_check_ok 1 when the last RDAP lookup of the domain returned an expiration date, else 0.",
+    "# TYPE smarter_poker_domain_expiry_check_ok gauge",
+]
+for domain in os.environ["DOMAINS"].split():
+    value = expiry(os.path.join(os.environ["DIR"], domain + ".json"))
+    ok_lines.append(f'smarter_poker_domain_expiry_check_ok{{domain="{domain}"}} {1 if value else 0}')
+    value = value or previous.get(domain)
+    if value:
+        lines.append(f'smarter_poker_domain_expiry_timestamp_seconds{{domain="{domain}"}} {value}')
+lines += ok_lines
+lines += [
+    "# HELP smarter_poker_domain_expiry_collected_timestamp_seconds When the domain expirations were last looked up.",
+    "# TYPE smarter_poker_domain_expiry_collected_timestamp_seconds gauge",
+    f"smarter_poker_domain_expiry_collected_timestamp_seconds {int(time.time())}",
+]
+print("\n".join(lines))
+PY
+  ) || DOMAIN_EXPIRY_RENDERED=""
+  rm -rf "$DOMAIN_TMPDIR"
+  if [ -n "${DRY_RUN:-}" ]; then
+    printf '%s\n' "$DOMAIN_EXPIRY_RENDERED"
+  elif [ -n "$DOMAIN_EXPIRY_RENDERED" ]; then
+    mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+    DOMAIN_TMP="$DOMAIN_EXPIRY_OUT.$$"
+    if printf '%s\n' "$DOMAIN_EXPIRY_RENDERED" > "$DOMAIN_TMP"; then
+      mv -f "$DOMAIN_TMP" "$DOMAIN_EXPIRY_OUT" || rm -f "$DOMAIN_TMP"
+    else
+      rm -f "$DOMAIN_TMP"
+    fi
   fi
 fi
 
