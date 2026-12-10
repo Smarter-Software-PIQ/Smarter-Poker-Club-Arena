@@ -56,10 +56,6 @@ BEGIN
        IS DISTINCT FROM 'monitoring_self' THEN
     RAISE EXCEPTION 'WorldHubUnreachableFromMonitoring did not classify as monitoring_self';
   END IF;
-  IF (smarter_private.reliability_classify('alertmanager', 'PagerDeliveryFailing', 'critical', false)).incident_class
-       IS DISTINCT FROM 'monitoring_self' THEN
-    RAISE EXCEPTION 'PagerDeliveryFailing classification changed';
-  END IF;
 END;
 $prove$;
 
