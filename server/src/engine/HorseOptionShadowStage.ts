@@ -632,6 +632,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']
   ),
+  // 2026-12-10 PLO lead-17 nlh-sat: satellite context completion (every street) and the seat-equity gate (preflop)
+  satelliteSeatEquityDecidesBeforeChips: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   holdemTournamentIcmCacheIsTableShared: holdemStage(
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']

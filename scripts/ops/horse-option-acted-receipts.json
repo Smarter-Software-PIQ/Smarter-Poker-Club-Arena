@@ -3344,6 +3344,20 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "satelliteSeatEquityDecidesBeforeChips": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_provisional_context_seen",
+        "satellite_seat_equity_call_seen",
+        "satellite_seat_equity_declined_seen",
+        "satellite_seat_equity_fold_seen",
+        "satellite_seat_equity_open_folded_seen",
+        "satellite_seat_equity_open_kept_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentIcmCacheIsTableShared": {
       "releaseDefault": "off",
       "source": "ledger",

@@ -4298,6 +4298,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // survival, not a ladder — see HorseLogic.satelliteRead.
         satellite: tctx?.satellite ?? false,
         satelliteSeats: tctx?.satelliteSeats ?? 0,
+        // satelliteSeatEquityDecidesBeforeChips (default OFF): the plan the pool funds before entry closes; data only
+        ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
       },
