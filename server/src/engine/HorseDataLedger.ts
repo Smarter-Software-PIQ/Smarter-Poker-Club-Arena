@@ -3801,6 +3801,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteSeatEquityDecidesOnce',
+    "PLO lead-17 worker nlh-sat2 2026-12-10 (lead order after nlh-sat's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesBeforeChips (graded once: every decision bar passed, speed failed, Evidence NOT MET; held OFF-ONLY as the record), with the SAME decisions (identical on every node of its 12,168-replica satellite grade set and 323 controls) at a bounded cost. (1) A satellite context whose only gap is the not yet frozen award plan is completed from the plan the pool funds now. (2) A satellite seat holder near the seats with entry closed, facing a preflop all-in, is decided on seat equity over the engine's own all-in call scenarios before any chip path, ONCE: the verdict is final and the rest of the decision is not asked again (the think time is the final action's own, no longer the replaced inner action's), and each range-equity estimate stops as soon as the interval its full estimate must land in cannot change the verdict (holdemRangeEquityUntilSettled, the same seeded draws). Its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold, the caller-range estimate settled the same way. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentShortStackAndBountyIsPriced',
     '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -12747,37 +12752,37 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   ),
   receipt(
     'satellite_provisional_context_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     'a satellite decision context whose only gap was the not yet frozen award plan was completed from the plan the pool funds now; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_seat_equity_call_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     'a satellite seat holder facing a preflop all-in called because its seat equity beat the fold (decided before any chip path); occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_seat_equity_fold_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     'a satellite seat holder facing a preflop all-in folded because the fold kept more seat equity (decided before any chip path); occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_seat_equity_open_kept_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     "a satellite seat holder's first-in raise or jam was kept: the seat is safe if it loses, or its seat equity beats the fold; occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_seat_equity_open_folded_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     "a satellite seat holder's first-in raise or jam put the seat at risk and its seat equity did not beat the fold: folded (or checked); occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_seat_equity_declined_seen',
-    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips)',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce)',
     'a satellite seat-equity decision was in scope but the context could not place the stack or price it: the decision kept its paths; occurrence counter',
     "Hold'em Strategy"
   ),

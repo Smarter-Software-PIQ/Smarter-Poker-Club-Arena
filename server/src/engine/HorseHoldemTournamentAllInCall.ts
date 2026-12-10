@@ -483,6 +483,135 @@ export function holdemRangeEquity(
   return dealt > 0 ? share / dealt : null;
 }
 
+/** holdemRangeEquityUntilSettled's answer: the full estimate (complete), or the interval the full estimate is certain
+ *  to land in when the caller's question was already settled by it (not complete; equity null). */
+export interface HoldemRangeEquitySettled {
+  equity: number | null;
+  lo: number;
+  hi: number;
+  complete: boolean;
+  iterationsRun: number;
+}
+const NOT_PLACEABLE: HoldemRangeEquitySettled = Object.freeze({
+  equity: null,
+  lo: 0,
+  hi: 1,
+  complete: true,
+  iterationsRun: 0,
+}) as HoldemRangeEquitySettled;
+/** How often (draws, a power of two) the settled question is asked. */
+export const SETTLE_CHECK_EVERY = 64;
+
+/**
+ * holdemRangeEquity, the same seeded draws in the same order (satelliteSeatEquityDecidesOnce, PLO lead-17 worker
+ * nlh-sat2, 2026-12-10), for a caller that needs only which side of its thresholds the estimate falls: every 64 draws
+ * the interval the FULL estimate must land in, whatever the remaining draws are, is handed to `settled`; once it
+ * answers true the remaining draws are skipped. A complete run returns exactly holdemRangeEquity's number (the law
+ * aSatelliteSeatEquityDecidesOnce.law.test.ts pins the two loops together), so a decision that depends on the estimate
+ * only through monotone thresholds is the one the full estimate gives.
+ */
+export function holdemRangeEquityUntilSettled(
+  hero: readonly Card[],
+  board: readonly Card[],
+  ranges: readonly HoldemClassRange[],
+  seed: number,
+  iterations: number,
+  settled: (lo: number, hi: number) => boolean
+): HoldemRangeEquitySettled {
+  if (hero.length !== 2 || ranges.length === 0 || board.length > 5) return NOT_PLACEABLE;
+  const deadFlags = new Uint8Array(52);
+  const deadList = new Uint8Array(7);
+  let deadCount = 0;
+  const heroId0 = cardId(hero[0]);
+  const heroId1 = cardId(hero[1]);
+  if (heroId0 < 0 || heroId1 < 0 || heroId0 === heroId1) return NOT_PLACEABLE;
+  deadFlags[heroId0] = 1;
+  deadFlags[heroId1] = 1;
+  deadList[deadCount++] = heroId0;
+  deadList[deadCount++] = heroId1;
+  const boardLen = board.length;
+  const boardEvalIds = new Uint8Array(5);
+  for (let i = 0; i < boardLen; i++) {
+    const id = cardId(board[i]);
+    if (id < 0 || deadFlags[id]) return NOT_PLACEABLE;
+    deadFlags[id] = 1;
+    deadList[deadCount++] = id;
+    boardEvalIds[i] = DECK_ID_TO_EVAL_ID[id];
+  }
+  const numPools = ranges.length;
+  const pools: WeightedCombos[] = new Array(numPools);
+  for (let p = 0; p < numPools; p++) {
+    const pool = weightedCombos(ranges[p], deadFlags);
+    if (!(pool.total > 0)) return NOT_PLACEABLE;
+    pools[p] = pool;
+  }
+  const rng = new SeededRandom(seed);
+  const used = new Uint8Array(52);
+  const villainEval0 = new Uint8Array(numPools);
+  const villainEval1 = new Uint8Array(numPools);
+  const heroEval0 = DECK_ID_TO_EVAL_ID[heroId0];
+  const heroEval1 = DECK_ID_TO_EVAL_ID[heroId1];
+  let share = 0;
+  let dealt = 0;
+  for (let it = 0; it < iterations; it++) {
+    used.fill(0);
+    for (let d = 0; d < deadCount; d++) used[deadList[d]] = 1;
+    let ok = true;
+    for (let p = 0; p < numPools; p++) {
+      const pool = pools[p];
+      let placed = false;
+      for (let attempt = 0; attempt < 24 && !placed; attempt++) {
+        const k = drawCombo(pool, rng);
+        const a = pool.idA[k];
+        const b = pool.idB[k];
+        if (used[a] || used[b]) continue;
+        used[a] = 1;
+        used[b] = 1;
+        villainEval0[p] = pool.evalA[k];
+        villainEval1[p] = pool.evalB[k];
+        placed = true;
+      }
+      if (!placed) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    for (let i = boardLen; i < 5; i++) {
+      let id: number;
+      do id = rng.nextInt(52);
+      while (used[id]);
+      used[id] = 1;
+      boardEvalIds[i] = DECK_ID_TO_EVAL_ID[id];
+    }
+    packHoldemBoardBits(boardEvalIds, 5, rangeEqBoardBits);
+    const heroScore = scoreHoldemPlus2Ids(rangeEqBoardBits, heroEval0, heroEval1, false);
+    let best = true;
+    let ties = 1;
+    for (let p = 0; p < numPools; p++) {
+      const s = scoreHoldemPlus2Ids(rangeEqBoardBits, villainEval0[p], villainEval1[p], false);
+      if (s > heroScore) {
+        best = false;
+        break;
+      }
+      if (s === heroScore) ties++;
+    }
+    if (best) share += 1 / ties;
+    dealt++;
+    if (dealt > 0 && (it & (SETTLE_CHECK_EVERY - 1)) === SETTLE_CHECK_EVERY - 1) {
+      // Whatever the remaining draws give, the full estimate lands in [lo, hi] (every remaining draw a loss and
+      // dealt, every remaining draw a win and dealt; draws that fail to deal only move it toward share / dealt).
+      const r = iterations - 1 - it;
+      const lo = share / (dealt + r);
+      const hi = (share + r) / (dealt + r);
+      if (r > 0 && settled(lo, hi))
+        return { equity: null, lo, hi, complete: false, iterationsRun: it + 1 };
+    }
+  }
+  const equity = dealt > 0 ? share / dealt : null;
+  return { equity, lo: equity ?? 0, hi: equity ?? 1, complete: true, iterationsRun: iterations };
+}
+
 /** One way the hand can go after the call: its probability, the Horse's equity and the chips it can win. */
 export interface AllInCallScenario {
   probability: number;

@@ -132,6 +132,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
   // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
   satellite_seat_equity_decided: 'satelliteSeatEquityDecidesBeforeChips',
+  // nlh-sat2 2026-12-10: the same, for its successor (the same decisions at a bounded cost)
+  satellite_seat_equity_once_decided: 'satelliteSeatEquityDecidesOnce',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
@@ -217,6 +219,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'satelliteSeatEquityDecidesBeforeChips',
+  'satelliteSeatEquityDecidesOnce',
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',

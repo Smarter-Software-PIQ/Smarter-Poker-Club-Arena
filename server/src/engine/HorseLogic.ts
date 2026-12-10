@@ -1278,6 +1278,7 @@ import {
   holdemFirstCallerRange,
   holdemOpenJamRange,
   holdemRangeEquity,
+  holdemRangeEquityUntilSettled,
   holdemRangeWidth,
   holdemTopOfRange,
   holdemTopRange,
@@ -3111,7 +3112,11 @@ export function satelliteDecisionContext(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): HorseGameStateV2 {
-  if (opts.satelliteSeatEquityDecidesBeforeChips !== true) return gs;
+  if (
+    opts.satelliteSeatEquityDecidesBeforeChips !== true &&
+    opts.satelliteSeatEquityDecidesOnce !== true
+  )
+    return gs;
   const t = gs.tournament;
   if (!t || t.schemaVersion !== 1 || t.satellite !== true || t.contextStatus === 'complete')
     return gs;
@@ -3393,6 +3398,160 @@ function satelliteSeatVerdictOpen(
   return { kind: 'open', keep: jam >= fold, jam, fold };
 }
 
+/**
+ * satelliteSeatEquityDecidesOnce: satelliteSeatVerdictFacingAllIn's verdict, the same arithmetic on the same
+ * scenarios, with the seat equities priced first (they do not depend on the estimate) so each range-equity estimate
+ * stops once its certain interval settles the verdict. A complete estimate gives exactly the graded verdict; an early
+ * stop gives the verdict every value of the interval gives (it is monotone in each equity: winning a scenario never
+ * leaves less seat equity than losing it, and the chip price grows with the equity).
+ */
+function satelliteSeatVerdictFacingAllInOnce(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  f: SatelliteSeatField
+): SatelliteSeatVerdict | null {
+  const S = f.stacks[f.hero];
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const call = Math.min(toCall, player.stack);
+  const settle: SatelliteAllInSettle = (inPot, winnable) => {
+    const jammer = inPot.reduce<SeatPlayer | undefined>(
+      (best, p) =>
+        p.is_all_in === true && (!best || p.stack + p.bet > best.stack + best.bet) ? p : best,
+      undefined
+    );
+    const j = seatEquityCounterparty(f, jammer?.seat);
+    if (j < 0) return null;
+    const fold = seatEquityAfter(f, S, j, winnable);
+    if (fold === null) return null;
+    const memo = new Map<number, readonly [number | null, number | null]>();
+    const wonLost = (w: number): readonly [number | null, number | null] => {
+      let v = memo.get(w);
+      if (v === undefined) {
+        v = [seatEquityAfter(f, S + w, j, 0), seatEquityAfter(f, S - call, j, w + call)];
+        memo.set(w, v);
+      }
+      return v;
+    };
+    const first = wonLost(winnable);
+    if (first[0] === null || first[1] === null) return null;
+    return (scenarios) => {
+      let ev = 0;
+      let mass = 0;
+      for (const sc of scenarios) {
+        if (!(sc.probability > 0)) continue;
+        const [won, lost] = wonLost(sc.winnable);
+        if (won === null || lost === null) return 'declined';
+        const eq = Math.max(0, Math.min(1, sc.equity));
+        ev += sc.probability * (eq * won + (1 - eq) * lost);
+        mass += sc.probability;
+      }
+      if (!(mass > 0)) return 'declined';
+      const callSe = ev / mass;
+      if (Math.abs(callSe - fold) <= SATELLITE_SEAT_EQUITY_NOISE) {
+        let chips = 0;
+        for (const sc of scenarios) {
+          if (!(sc.probability > 0)) continue;
+          const eq = Math.max(0, Math.min(1, sc.equity));
+          chips += sc.probability * (eq * sc.winnable - (1 - eq) * call);
+        }
+        return chips > 0 ? 'call' : 'fold';
+      }
+      return callSe > fold ? 'call' : 'fold';
+    };
+  };
+  const built = holdemPreflopAllInCallScenarios(player, gs, vi, opts, true, settle);
+  if (built === null) return null;
+  if (built === 'unpriced') {
+    // no equity: fold where losing the call can cost the seat, else the decision keeps its paths (as graded)
+    const j = seatEquityCounterparty(f, undefined);
+    if (j < 0) return { kind: 'declined' };
+    const now = seatEquityAfter(f, S, j, holdemCallWinnable(player, gs, call));
+    const lost = seatEquityAfter(f, S - call, j, call);
+    if (now === null || lost === null) return { kind: 'declined' };
+    return now - lost > SATELLITE_SEAT_EQUITY_NOISE
+      ? { kind: 'facing_all_in', action: 'fold', call: lost, fold: now }
+      : null;
+  }
+  if (built.settled === undefined || built.settled === 'declined') return { kind: 'declined' };
+  return { kind: 'facing_all_in', action: built.settled, call: Number.NaN, fold: Number.NaN };
+}
+
+/** satelliteSeatEquityDecidesOnce: satelliteSeatVerdictOpen's verdict, the seat equities first, the caller-range
+ *  estimate stopped once its certain interval settles keep-or-fold (the jam's seat equity grows with the equity). */
+function satelliteSeatVerdictOpenOnce(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  f: SatelliteSeatField
+): SatelliteSeatVerdict {
+  const bb = gs.bigBlind;
+  const v13 = true;
+  const heroTotal = player.stack + player.bet;
+  const live = gs.players.filter(
+    (p) => p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in)
+  );
+  if (live.length === 0) return { kind: 'open', keep: true, jam: 0, fold: 0 };
+  const totalOf = (p: SeatPlayer) => p.stack + p.bet;
+  const deepest = live.reduce((a, p) => (totalOf(p) > totalOf(a) ? p : a), live[0]);
+  const S = f.stacks[f.hero];
+  const pot = Math.max(0, Number(gs.pot) || 0);
+  const worst = Math.max(0, Math.min(heroTotal, totalOf(deepest)) - player.bet);
+  const d = seatEquityCounterparty(f, deepest.seat);
+  if (d < 0) return { kind: 'declined' };
+  const fold = seatEquityAfter(f, S, d, pot);
+  const lostWorst = seatEquityAfter(f, S - worst, d, worst + pot);
+  if (fold === null || lostWorst === null) return { kind: 'declined' };
+  if (fold - lostWorst <= SATELLITE_SEAT_EQUITY_NOISE)
+    return { kind: 'open', keep: true, jam: fold, fold };
+  const heroBehind = Math.max(1, preflopPlayersBehind(player.seat, gs, v13) ?? 1);
+  const anteBB = anteOrbitCostBB(
+    gs.ante ?? 0,
+    dealtHorseTableSize(gs, player.seat),
+    bb,
+    gs.bigBlindAnte === true
+  );
+  let nobody = 1;
+  let widest: { p: SeatPlayer; range: HoldemClassRange; w: number } | null = null;
+  for (const p of live) {
+    const depth = Math.min(totalOf(p), heroTotal) / bb;
+    const range = holdemFirstCallerRange(
+      heroBehind,
+      holdemCallerKind(p.seat, gs, v13),
+      depth,
+      anteBB
+    );
+    const w = Math.max(0, Math.min(1, holdemRangeWidth(range)));
+    nobody *= 1 - w;
+    if (widest === null || w > widest.w) widest = { p, range, w };
+  }
+  if (widest === null) return { kind: 'declined' };
+  const c = seatEquityCounterparty(f, widest.p.seat);
+  const r = Math.max(0, Math.min(heroTotal, totalOf(widest.p)) - player.bet);
+  const stolen = seatEquityAfter(f, S + pot, -1, 0);
+  const won = seatEquityAfter(f, S + r + pot, c, -r);
+  const lost = seatEquityAfter(f, S - r, c, r + pot);
+  if (stolen === null || won === null || lost === null) return { kind: 'declined' };
+  const jamAt = (eq: number) => nobody * stolen + (1 - nobody) * (eq * won + (1 - eq) * lost);
+  const res = holdemRangeEquityUntilSettled(
+    player.cards,
+    [],
+    [widest.range],
+    hashSeed(
+      'satelliteSeatEquityOpen',
+      player.cards.map((k) => `${k.rank}${k.suit}`).join(''),
+      player.seat,
+      heroTotal,
+      totalOf(widest.p)
+    ),
+    ALL_IN_EQUITY_ITERATIONS_HEADS_UP,
+    (lo, hi) => jamAt(lo) >= fold === jamAt(hi) >= fold
+  );
+  if (res.complete && res.equity === null) return { kind: 'declined' };
+  const jam = jamAt(res.complete ? (res.equity as number) : res.lo);
+  return { kind: 'open', keep: jam >= fold, jam, fold };
+}
+
 /** True where no raise was made before hero this street (blinds, folds and limps only). */
 function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
   const bb = gs.bigBlind;
@@ -3411,6 +3570,10 @@ let satelliteSeatFrameOpen = false;
 /** Telemetry only, read by the per-hand receipt: the seat gate decided this decision. */
 function noteSatelliteSeatDecided(opts: HorseDecideOpts, final: HorseDecision): void {
   if (telemetryOn(opts)) noteDecisionRuleReceipt('satellite_seat_equity_decided', null, final);
+}
+/** satelliteSeatEquityDecidesOnce: the same, under the successor's own per-hand receipt. */
+function noteSatelliteSeatOnceDecided(opts: HorseDecideOpts, final: HorseDecision): void {
+  if (telemetryOn(opts)) noteDecisionRuleReceipt('satellite_seat_equity_once_decided', null, final);
 }
 
 /**
@@ -7828,6 +7991,16 @@ export interface HorseDecideOpts {
    * paths. Off: identical.
    */
   satelliteSeatEquityDecidesBeforeChips?: boolean;
+  /**
+   * satelliteSeatEquityDecidesOnce (2026-12-10, PLO lead-17 worker nlh-sat2; default OFF, read === true): the
+   * successor of satelliteSeatEquityDecidesBeforeChips with the SAME decisions (law and replay: identical on every
+   * node of its grade set) at a bounded cost. A seat holder facing a preflop all-in is decided once: its verdict is
+   * final and the rest of the decision is not asked again (the think time is taken from the final action), and each
+   * range-equity estimate of the all-in call scenarios (and of a seat holder's first-in jam) stops as soon as the
+   * interval its full estimate must land in can no longer change the verdict (holdemRangeEquityUntilSettled: the same
+   * seeded draws). With satelliteSeatEquityDecidesBeforeChips also on, that option's frame runs. Off: identical.
+   */
+  satelliteSeatEquityDecidesOnce?: boolean;
   /** Hold'em Strategy 2026-11-20 (priced rebuild of Antigravity 633eec005d5 / 6496e1610f0 "ace-high jamming gate"):
    * opt-in (`=== true`), default OFF, unevaluated. NLH cash, one board, heads-up, committed, no pair and no real
    * hole draw facing a bet: fold, call or jam by EV against the bettor's range calibrated to the engine's
@@ -21734,13 +21907,23 @@ interface HoldemPreflopAllInCallScenarios {
   shortBountyOn: boolean;
   inPot: SeatPlayer[];
   behind: SeatPlayer[];
+  /** Settle mode only (satelliteSeatEquityDecidesOnce): the verdict the full scenarios give, decided as soon as
+   *  the estimates' certain intervals settle it. scenarios is then empty when it settled early. */
+  settled?: 'call' | 'fold' | 'declined';
 }
+/** satelliteSeatEquityDecidesOnce: given the players in the pot and the chips the call can win, the verdict over a
+ *  set of scenarios (monotone in each scenario's equity), or null where it cannot be priced (declined). */
+type SatelliteAllInSettle = (
+  inPot: readonly SeatPlayer[],
+  winnable: number
+) => ((scenarios: AllInCallScenario[]) => 'call' | 'fold' | 'declined') | null;
 function holdemPreflopAllInCallScenarios(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   vi: VariantInfo,
   opts: HorseDecideOpts,
-  anyDepth: boolean
+  anyDepth: boolean,
+  settle?: SatelliteAllInSettle
 ): HoldemPreflopAllInCallScenarios | 'unpriced' | null {
   if (gs.stage !== 'preflop' || !holdemAllInCallScope(player, gs, vi)) return null;
   const bb = gs.bigBlind;
@@ -21950,6 +22133,62 @@ function holdemPreflopAllInCallScenarios(
     );
   const iterations = (n: number) =>
     n <= 1 ? ALL_IN_EQUITY_ITERATIONS_HEADS_UP : ALL_IN_EQUITY_ITERATIONS_MULTIWAY;
+  if (settle !== undefined) {
+    // satelliteSeatEquityDecidesOnce: the same scenarios and the same seeded estimates, each stopped once the
+    // interval its full estimate must land in settles the verdict (which is monotone in every equity).
+    if (!(winnable > 0)) return 'unpriced';
+    const verdict = settle(inPot, winnable);
+    const shell = { call, committed, heroTotal, deepestInPot, shortBountyOn, inPot, behind };
+    if (verdict === null) return { ...shell, scenarios: [], settled: 'declined' };
+    let nobodyS = 1;
+    for (const o of overcalls) nobodyS *= 1 - Math.max(0, Math.min(1, o.probability));
+    const widestS = overcalls.reduce<(typeof overcalls)[number] | null>(
+      (best, o) => (best === null || o.probability > best.probability ? o : best),
+      null
+    );
+    const two = widestS !== null && 1 - nobodyS >= OVERCALL_MIN_PROBABILITY;
+    const bountyPart = bountyChipValue > 0 ? { bountyChipValue } : {};
+    const addedS =
+      widestS !== null
+        ? Math.max(0, Math.min(totalOf(widestS.p), player.bet + call) - widestS.p.bet)
+        : 0;
+    const single = (e0: number): AllInCallScenario[] => [
+      { probability: 1, equity: e0, winnable, ...bountyPart },
+    ];
+    const pair = (e0: number, e1: number): AllInCallScenario[] => [
+      { probability: nobodyS, equity: e0, winnable, ...bountyPart },
+      { probability: 1 - nobodyS, equity: e1, winnable: winnable + addedS, ...bountyPart },
+    ];
+    // the first estimate: the overcall's equity is unknown (any of [0, 1]) and may be unpriceable (one scenario)
+    const r0 = holdemRangeEquityUntilSettled(
+      player.cards,
+      [],
+      ranges,
+      seedOf(0),
+      iterations(ranges.length),
+      (lo, hi) => {
+        const a = verdict(single(lo));
+        if (verdict(single(hi)) !== a) return false;
+        return !two || (verdict(pair(lo, 0)) === a && verdict(pair(hi, 1)) === a);
+      }
+    );
+    if (!r0.complete) return { ...shell, scenarios: [], settled: verdict(single(r0.lo)) };
+    const e0 = r0.equity;
+    if (e0 === null) return 'unpriced';
+    if (!two || widestS === null)
+      return { ...shell, scenarios: single(e0), settled: verdict(single(e0)) };
+    const r1 = holdemRangeEquityUntilSettled(
+      player.cards,
+      [],
+      [...ranges, widestS.range],
+      seedOf(1),
+      ALL_IN_EQUITY_ITERATIONS_MULTIWAY,
+      (lo, hi) => verdict(pair(e0, lo)) === verdict(pair(e0, hi))
+    );
+    if (!r1.complete) return { ...shell, scenarios: [], settled: verdict(pair(e0, r1.lo)) };
+    const sc = r1.equity !== null ? pair(e0, r1.equity) : single(e0);
+    return { ...shell, scenarios: sc, settled: verdict(sc) };
+  }
   const equity0 = holdemRangeEquity(player.cards, [], ranges, seedOf(0), iterations(ranges.length));
   if (equity0 === null || !(winnable > 0)) return 'unpriced';
   const scenarios: AllInCallScenario[] = [];
@@ -22367,11 +22606,14 @@ export class HorseLogic {
     planReadCapture?: HorsePlanReadCapture,
     deepDiveCapture?: HorseDeepDiveCapture
   ): HorseDecision {
-    // satelliteSeatEquityDecidesBeforeChips (default OFF): the outermost frame of the decision. The satellite context
-    // is completed from the provisional award plan where that is its only gap, and a seat holder facing a preflop
-    // all-in is decided on seat equity HERE, before any other path of the decision runs (none can answer first).
-    // Off: not entered.
-    if (opts.satelliteSeatEquityDecidesBeforeChips === true && !satelliteSeatFrameOpen) {
+    // satelliteSeatEquityDecidesBeforeChips (default OFF, the graded record) and its successor
+    // satelliteSeatEquityDecidesOnce (default OFF, the same decisions at a bounded cost): the outermost frame of the
+    // decision. The satellite context is completed from the provisional award plan where that is its only gap, and a
+    // seat holder facing a preflop all-in is decided on seat equity HERE, before any other path of the decision runs
+    // (none can answer first). With both on, the graded option's frame runs. Off: not entered.
+    const satGraded = opts.satelliteSeatEquityDecidesBeforeChips === true;
+    const satOnce = !satGraded && opts.satelliteSeatEquityDecidesOnce === true;
+    if ((satGraded || satOnce) && !satelliteSeatFrameOpen) {
       satelliteSeatFrameOpen = true;
       try {
         const gs = satelliteDecisionContext(gameState, opts);
@@ -22394,20 +22636,41 @@ export class HorseLogic {
             ? satelliteSeatField(player, gs)
             : undefined;
         if (field === null && tele) noteFire('satellite_seat_equity_declined_seen');
+        // The successor's think time is the final action's own (the graded frame took the inner decision's, whose
+        // action the verdict may have replaced: a timing tell).
+        const timed = (final: HorseDecision): HorseDecision => ({
+          ...final,
+          thinkTime: HorseLogic.satelliteFinalThinkTime(player, gs, style, opts, vi, final),
+        });
+        const decided = (final: HorseDecision): void =>
+          satOnce
+            ? noteSatelliteSeatOnceDecided(opts, final)
+            : noteSatelliteSeatDecided(opts, final);
         if (field) {
-          const facing = satelliteSeatVerdictFacingAllIn(player, gs, vi, opts, field);
+          const facing = satOnce
+            ? satelliteSeatVerdictFacingAllInOnce(player, gs, vi, opts, field)
+            : satelliteSeatVerdictFacingAllIn(player, gs, vi, opts, field);
           if (facing && facing.kind === 'facing_all_in') {
-            // the verdict above is final; the rest of the decision is asked only for its think time
-            const inner = ask();
-            const final: HorseDecision =
-              facing.action === 'call'
-                ? holdemPricedCall(player, gs, inner.thinkTime)
-                : { action: 'fold', thinkTime: inner.thinkTime };
+            // the verdict above is final; the graded frame asked the rest of the decision only for its think time
+            let final: HorseDecision;
+            if (satOnce)
+              final = timed(
+                facing.action === 'call'
+                  ? holdemPricedCall(player, gs, 0)
+                  : { action: 'fold', thinkTime: 0 }
+              );
+            else {
+              const inner = ask();
+              final =
+                facing.action === 'call'
+                  ? holdemPricedCall(player, gs, inner.thinkTime)
+                  : { action: 'fold', thinkTime: inner.thinkTime };
+            }
             if (tele) {
               if (facing.action === 'call') noteFire('satellite_seat_equity_call_seen');
               else noteFire('satellite_seat_equity_fold_seen');
             }
-            noteSatelliteSeatDecided(opts, final);
+            decided(final);
             return final;
           }
           if (facing && facing.kind === 'declined' && tele)
@@ -22415,16 +22678,19 @@ export class HorseLogic {
           if (facing === null && satelliteFirstIn(player, gs)) {
             const inner = ask();
             if (inner.action === 'raise' || inner.action === 'bet' || inner.action === 'all_in') {
-              const v = satelliteSeatVerdictOpen(player, gs, field);
+              const v = satOnce
+                ? satelliteSeatVerdictOpenOnce(player, gs, field)
+                : satelliteSeatVerdictOpen(player, gs, field);
               if (v.kind === 'open' && !v.keep) {
                 const toCall = Math.max(0, gs.currentBet - player.bet);
                 const legal = gs.legalActions;
-                const final: HorseDecision =
+                const fallback: HorseDecision =
                   toCall <= 0.005 && (!Array.isArray(legal) || legal.includes('check'))
                     ? { action: 'check', thinkTime: inner.thinkTime }
                     : { action: 'fold', thinkTime: inner.thinkTime };
+                const final = satOnce ? timed(fallback) : fallback;
                 if (tele) noteFire('satellite_seat_equity_open_folded_seen');
-                noteSatelliteSeatDecided(opts, final);
+                decided(final);
                 return final;
               }
               if (v.kind === 'open' && tele) noteFire('satellite_seat_equity_open_kept_seen');
@@ -46416,6 +46682,79 @@ export class HorseLogic {
    * class, no equity and no receipt of which rule decided (the law test reads
    * this function's source).
    */
+  /**
+   * satelliteSeatEquityDecidesOnce: the think time of a decision the satellite seat frame made itself, by the same
+   * producer and the same inputs the end of decide uses (public-only action time where that option is on, else
+   * computeThinkTime), for the FINAL action: the rest of the decision is not asked again for it.
+   */
+  private static satelliteFinalThinkTime(
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    style: HorseStyle,
+    opts: HorseDecideOpts,
+    vi: VariantInfo,
+    final: HorseDecision
+  ): number {
+    const styleName: HorseStyle = Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced';
+    const params = STYLE_PARAMS[styleName];
+    const rawDeadlineMs = opts.turnDeadlineMs;
+    const explicitDecisionClock =
+      typeof opts.decisionTimeMs === 'number' && Number.isFinite(opts.decisionTimeMs)
+        ? opts.decisionTimeMs
+        : undefined;
+    const nowRefMs = explicitDecisionClock ?? Date.now();
+    const deadlineRemainingMs =
+      typeof rawDeadlineMs === 'number' && Number.isFinite(rawDeadlineMs)
+        ? explicitDecisionClock !== undefined &&
+          rawDeadlineMs >= explicitDecisionClock &&
+          rawDeadlineMs - explicitDecisionClock <= 300_000
+          ? Math.max(0, rawDeadlineMs - explicitDecisionClock)
+          : rawDeadlineMs > 1_000_000_000_000
+            ? Math.max(0, rawDeadlineMs - nowRefMs)
+            : Math.max(0, rawDeadlineMs)
+        : undefined;
+    difficultyHint = 0;
+    v87HollywoodEligible = false;
+    const useTiming = (opts.v9Timing ?? opts.v9) !== false;
+    if (opts.horseActionTimeIsPublicOnly === true) {
+      fastRandom();
+      if (useTiming) fastRandom();
+      return horsePublicActionTimeMs(
+        HorseLogic.publicTimingSpot(
+          gs,
+          player.user_id,
+          final.action,
+          final.amount,
+          params.thinkRange,
+          {
+            useTiming,
+            useGravity: opts.decisionGravityTiming !== false,
+            hollywoodRaise:
+              opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
+            holdemHollywood:
+              opts.v87HoldemOverhaul !== false &&
+              opts.v87HollywoodTank !== false &&
+              !vi.isOmaha &&
+              !vi.isShortDeck &&
+              vi.holeCount === 2,
+          },
+          deadlineRemainingMs
+        )
+      );
+    }
+    return HorseLogic.computeThinkTime(
+      final,
+      gs,
+      params,
+      Math.max(0, gs.currentBet - player.bet),
+      useTiming,
+      player.user_id,
+      opts.decisionGravityTiming !== false,
+      opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
+      deadlineRemainingMs
+    );
+  }
+
   static publicTimingSpot(
     gs: HorseGameStateV2,
     seatUserId: string,

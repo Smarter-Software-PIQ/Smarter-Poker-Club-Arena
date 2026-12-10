@@ -3344,7 +3344,7 @@
       "prefixes": [],
       "unlessOn": []
     },
-    "satelliteSeatEquityDecidesBeforeChips": {
+    "satelliteSeatEquityDecidesOnce": {
       "releaseDefault": "off",
       "source": "ledger",
       "keys": [
@@ -3356,7 +3356,7 @@
         "satellite_seat_equity_open_kept_seen"
       ],
       "prefixes": [],
-      "unlessOn": []
+      "unlessOn": ["satelliteSeatEquityDecidesBeforeChips"]
     },
     "holdemTournamentIcmCacheIsTableShared": {
       "releaseDefault": "off",

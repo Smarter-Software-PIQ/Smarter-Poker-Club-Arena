@@ -708,9 +708,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
-  // 2026-12-10 PLO lead-17 nlh-sat: a satellite seat holder's preflop all-in is decided on seat equity before any chip
-  // path, and a satellite context is completed from the provisional award plan before entry closes (ships dark)
-  'satelliteSeatEquityDecidesBeforeChips',
+  // 2026-12-10 PLO lead-17 nlh-sat2: a satellite seat holder's preflop all-in is decided on seat equity before any chip
+  // path, and a satellite context is completed from the provisional award plan before entry closes (ships dark). The
+  // decisions of satelliteSeatEquityDecidesBeforeChips (graded, Evidence NOT MET on speed; held OFF-ONLY below) at a
+  // bounded cost.
+  'satelliteSeatEquityDecidesOnce',
   'holdemTournamentAggressionIsPriced',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
@@ -1152,6 +1154,17 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     reason: 'twice-failed PLO4/PLO5 option: locked OFF-ONLY',
     source: 'PLO-OWNER lead-4 ruling 2026-11-21T19:45:40Z (twice-failed PLO4/PLO5 OFF-ONLY)',
   }),
+  // 2026-12-10 PLO lead-17 nlh-sat2: the graded record. Its one grade passed every decision bar and failed speed (B9:
+  // median on/off decide time 1.63, bar 1.5; p99 10.8, bar 3) and its own cost law (2.25 against 2): Evidence NOT
+  // MET. satelliteSeatEquityDecidesOnce makes the same decisions (identical on every node of its grade set) at a
+  // bounded cost; this name stays registered as the record and can never be switched on.
+  satelliteSeatEquityDecidesBeforeChips: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'Evidence NOT MET on speed (B9 median 1.63, p99 10.8; cost law 2.25 against 2); superseded by satelliteSeatEquityDecidesOnce, the same decisions at a bounded cost: locked OFF-ONLY',
+    source:
+      'PLO lead-17 workers nlh-sat and nlh-sat2 2026-12-10 (plo-lead16-01BNteGa/nlh-sat/LOG.md, nlh-sat2/LOG.md)',
+  }),
   // 2026-11-29 PLO-OWNER lead-11 lane bluff: RETIRED, inert. The two heads-up turn opening bluffs never act: 0 changes
   // on 3,566 audited decisions (Nov 26), 0 of 96,000 harness deals (lead-9 lane UB), 0 of 8,540 real people-hand nodes
   // x 3 seeds (lead-11 lane bluff, Nov 24-29); their semi-bluff leg and their not-a-value-bet test do not overlap, and
@@ -1393,6 +1406,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
     'a seat holder facing an all-in is decided on seat equity (blind runway included) before any chip path; the context is completed from the provisional award plan',
+  ],
+  satelliteSeatEquityDecidesOnce: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'the decisions of satelliteSeatEquityDecidesBeforeChips (seat equity before any chip path; the context completed from the provisional award plan), decided once, the equity estimates stopped when the verdict is settled',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

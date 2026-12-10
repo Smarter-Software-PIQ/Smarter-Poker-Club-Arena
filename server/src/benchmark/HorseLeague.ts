@@ -4064,11 +4064,12 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemTournamentIcmCacheIsTableShared: true },
     b: {},
   },
-  // 2026-12-10 PLO lead-17 worker nlh-sat (satelliteSeatEquityDecidesBeforeChips, default OFF): the option reads a
-  // satellite context (seats, stack vector, award ladder). The league deals no satellite, so this big-blind-ante MTT
-  // card is inert by construction and says so; the option's evidence is the satellite replay in its authority document.
+  // 2026-12-10 PLO lead-17 worker nlh-sat2 (satelliteSeatEquityDecidesOnce, default OFF; it replaces the card of
+  // satelliteSeatEquityDecidesBeforeChips, now held OFF-ONLY): the option reads a satellite context (seats, stack
+  // vector, award ladder). The league deals no satellite, so this big-blind-ante MTT card is inert by construction and
+  // says so; the option's evidence is the satellite replay in its authority document.
   {
-    name: 'mtt6_satellite_seat_equity_decides_before_chips',
+    name: 'mtt6_satellite_seat_equity_decides_once',
     variant: 'nlh',
     seats: 6,
     stackBB: 15,
@@ -4077,7 +4078,7 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     hybridBaseline: true,
     moodClock: 'deal_seed',
     handIdentity: 'deal_seed',
-    a: { satelliteSeatEquityDecidesBeforeChips: true },
+    a: { satelliteSeatEquityDecidesOnce: true },
     b: {},
   },
 ]);
