@@ -6,7 +6,8 @@
 
 Loads the production preimages (fn_ca_engine_runtime_settings_publish as production
 holds it, md5 7fbc211cf3b929545bac92b3c4517a6e; fn_sp_digest_cost_watch verbatim from
-20261207170249, md5 81009bb24298e38e9f6d94a640b2c7fc), applies both files verbatim
+20261207170249 plus the tournament rows 20261210073731 added, md5
+1fc608742dec51f8d5b86c8f087949c2), applies both files verbatim
 (their own rolled-back probes run) and proves:
   * a version that leaves out the live retirement pace is refused, by publish and by
     rollback; publishing it again, or "unpin <key>" in the note, passes;
@@ -138,7 +139,20 @@ def run_all(sock):
     start = cost.index('CREATE OR REPLACE FUNCTION public.fn_sp_digest_cost_watch(p_day date)')
     psql(sock, cost[start:cost.index('$function$;', start) + len('$function$;')])
     assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
-        == '81009bb24298e38e9f6d94a640b2c7fc', 'cost watch preimage is not production'
+        == '81009bb24298e38e9f6d94a640b2c7fc', 'cost watch before 20261210073731 is not what production held'
+    # 20261210073731 (installed first, 2026-12-10) added the tournament rows to
+    # the Cost Watch with one anchored edit; production holds that body now.
+    # The tournament watch itself is stubbed: this file proves the infra rows.
+    psql(sock, """CREATE FUNCTION public.fn_sp_digest_tournament_watch(p_day date) RETURNS jsonb
+      LANGUAGE sql STABLE AS $f$ SELECT '[]'::jsonb $f$;
+      DO $t$
+      DECLARE v_def text := pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure);
+      BEGIN
+        EXECUTE replace(v_def, E'    ''rows'', v_rows,\\n',
+                        E'    ''rows'', v_rows || public.fn_sp_digest_tournament_watch(p_day),\\n');
+      END $t$;""")
+    assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
+        == '1fc608742dec51f8d5b86c8f087949c2', 'cost watch preimage is not production'
     ok = []
 
     gap = 'horseAdaptiveJournal.minRetirementPassGapMs'
@@ -160,6 +174,7 @@ def run_all(sock):
     q("INSERT INTO public.sp_daily_metrics (day, metrics) VALUES "
       "((now() AT TIME ZONE 'America/Chicago')::date - 1, '{\"play\":{\"hands\":10,\"hands_with_human\":2}}')")
     psql(sock, file=INFRA)
+    assert q("SELECT strpos(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure), 'fn_sp_digest_tournament_watch(p_day)') > 0") == 't', 'the tournament rows were lost'
     ok.append('the infrastructure file installs over the production preimage and its probe passes')
 
     y = q("SELECT (now() AT TIME ZONE 'America/Chicago')::date - 1")
