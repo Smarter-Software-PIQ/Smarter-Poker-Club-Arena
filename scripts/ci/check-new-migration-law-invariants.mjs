@@ -25,6 +25,7 @@ import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { isCostChecked, migrationCostRisks } from './migration-cost-shape.mjs';
+import { classifyMigration, loadManifest } from './recording-only.mjs';
 
 const BANNED_DASH_RE = /[\u2013\u2014]/;
 const FN_REF_RE =
@@ -174,7 +175,15 @@ function main() {
     process.exit(1);
   }
 
-  const budget = installBudgetRefusals(migrations);
+  // A verified byte-exact recording (scripts/ci/recording-only.mjs) records SQL
+  // production already ran; apply-recorded-migration.mjs never sends it, so the
+  // install budget is not a question this branch can still answer for it.
+  const recordingManifest = loadManifest();
+  const budget = installBudgetRefusals(
+    migrations.filter(
+      ({ file }) => classifyMigration(file, { manifest: recordingManifest }).state !== 'recorded'
+    )
+  );
   if (budget.length) {
     console.error(
       "[new-migration-law-gate] BLOCKED: migration does not fit the install budget. CI's required " +

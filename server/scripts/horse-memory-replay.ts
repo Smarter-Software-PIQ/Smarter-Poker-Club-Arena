@@ -5,7 +5,12 @@
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
  *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
- *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]]
+ *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
+ *     [--bounty-asof <bounty-events.json>]
+ *
+ * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
+ * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
+ * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
  *
  * --hud-asof: install, for every decision of every arm, the lifetime HUD packet production would have attached
  * (MemoryOnRealNodeReplay.ts hudPacketAsOf; OpponentHudAsOf): every live opponent's profile from the rows of every hand
@@ -28,6 +33,7 @@ import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
+import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import {
   AsOfBetRead,
   replayJob,
@@ -121,6 +127,11 @@ if (hu) {
   console.error(`hud as-of rows ${rowsIn.length}, hands kept ${asOf.size}`);
 } else if (opt('hud-population')) throw new Error('--hud-population needs --hud-asof');
 
+const bountyFile = opt('bounty-asof');
+const bounty = bountyFile
+  ? new ReplayBountyAsOf(JSON.parse(readFileSync(bountyFile, 'utf8')))
+  : null;
+
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
@@ -129,7 +140,7 @@ const lines: string[] = [];
 const { meta } = replayJob(job, rows, {
   seeds,
   armSpecs,
-  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud },
+  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud, bounty },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
 });

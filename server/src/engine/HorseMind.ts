@@ -3523,11 +3523,14 @@ export class HorseMind {
     const variant = memoryVariant(this.decisionVariant);
     const size = scope.split(':')[1] as MemorySize;
     const durable = variant ? this.blendDurableRead(userId, variant, size, false) : undefined;
-    const raw =
+    // omahaOpponentLifetimeHudDecides: his lifetime counters, as opponentRead reads them (lifetimeDecidingCounters)
+    const raw = this.lifetimeDecidingCounters(
+      userId,
       durable ??
-      (this.durableOpponentMemory && variant
-        ? undefined
-        : this.exploitCounters.get(`${scope}|${userId}`));
+        (this.durableOpponentMemory && variant
+          ? undefined
+          : this.exploitCounters.get(`${scope}|${userId}`))
+    );
     // probeAdjusted without its receipt: the same counters, no fire.
     const pooled = this.stats.get(userId);
     const counters =
@@ -6149,6 +6152,31 @@ export class HorseMind {
 
   /** The exploit counters a decision reads for this opponent, as opponentRead
    *  selects them, without its telemetry receipts. */
+  /**
+   * THE LIFETIME RECORD REACHES THE PRICED READERS (2026-12-09, PLO lead-16 worker hud-decides-v2; inside
+   * omahaOpponentLifetimeHudDecides' own path: its read option opponentLifetimeHud, produced only with that option and
+   * the store option on, PLO4/PLO5 cash, flop/turn/river). Root cause (docs/horse-root-causes.d/
+   * the-lifetime-read-reached-one-reader-of-three.md): the option replaced the 30-hand decayed counters with his
+   * lifetime counters in opponentRead only. The two readers that price a bet against him from the same counters kept
+   * the decayed window: the Omaha EV fold model (omahaEvFoldMulOf: how often he folds to the Horse's bet, the
+   * bluff-more side), whose HUD_EV_FOLD_CALIBRATION was fitted for a LIFETIME input and was multiplied onto the window
+   * input, and the facing-bet verdict's bettor read (omahaReadConditionalOf: measured, value leader, his bet rate
+   * when checked to; the fold-more-to-his-bets side). One decision read one player from two records. Here both read
+   * the counters opponentRead reads (hudExploitCounters: lifetime and recency blended, scaled to at most 300 hands,
+   * anchored with k >= 20, the in-session fast window kept). Off (no read option), outside PLO4/PLO5, or no profile of
+   * him in the packet: the decayed counters, exactly as before.
+   */
+  private static lifetimeDecidingCounters(
+    userId: string,
+    raw: ExploitCounters | undefined
+  ): ExploitCounters | undefined {
+    if (this.decisionReadOptions.opponentLifetimeHud !== true || !this.decisionScope) return raw;
+    if (this.decisionScope.split(':')[0] !== 'omaha') return raw;
+    const variant = memoryVariant(this.decisionVariant);
+    if (variant !== 'plo4' && variant !== 'plo5') return raw;
+    return hudExploitCounters(userId, variant, raw) ?? raw;
+  }
+
   private static decisionExploitCounters(userId: string): ExploitCounters | undefined {
     const scope = this.decisionScope;
     if (!scope) return undefined;
@@ -6298,7 +6326,8 @@ export class HorseMind {
       noteFire('omaha_ev_fold_model_skipped_plo45');
       return null;
     }
-    const c = this.decisionExploitCounters(userId);
+    // omahaOpponentLifetimeHudDecides: his lifetime fold record, the input HUD_EV_FOLD_CALIBRATION was fitted on
+    const c = this.lifetimeDecidingCounters(userId, this.decisionExploitCounters(userId));
     const n = Math.max(0, Number(c?.foldToBetOpp ?? 0));
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
