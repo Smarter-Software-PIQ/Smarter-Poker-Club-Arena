@@ -134,7 +134,7 @@ SET search_path TO 'pg_catalog'
 AS $function$
   SELECT coalesce(
     p_http_status IS NULL
-    AND p_error LIKE '%SSL_connect%'
+    AND strpos(p_error, 'SSL_connect') > 0  -- not LIKE: '_' would match 'SSL connection timeout'
     AND p_error NOT ILIKE '%certificate%'
     AND p_elapsed_ms >= 0
     AND p_path_rtt_ref_ms > 0

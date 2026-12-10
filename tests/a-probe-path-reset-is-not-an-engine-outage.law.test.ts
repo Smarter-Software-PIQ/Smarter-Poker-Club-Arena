@@ -86,7 +86,11 @@ describe('LAW: a probe path reset is not an engine outage', () => {
     const fn = code(body(sql, NEAR));
     expect(fn).toContain('IMMUTABLE');
     expect(fn).toContain('p_http_status IS NULL');
-    expect(fn).toContain("p_error LIKE '%SSL_connect%'");
+    // strpos, not LIKE: a LIKE underscore matches any character, so
+    // '%SSL_connect%' also matched 'SSL connection timeout' (caught by the
+    // migration's own probe on production's schema, 2026-12-10).
+    expect(fn).toContain("strpos(p_error, 'SSL_connect') > 0");
+    expect(fn).not.toMatch(/p_error\s+I?LIKE\s+'%SSL_connect%'/);
     expect(fn).toContain("p_error NOT ILIKE '%certificate%'");
     expect(fn).toContain('p_path_rtt_ref_ms > 0');
     expect(fn).toContain('p_elapsed_ms < p_path_rtt_ref_ms / 2.0');
