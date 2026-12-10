@@ -4081,6 +4081,22 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { satelliteSeatEquityDecidesOnce: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-sat3 (satelliteSeatEquityDecidesExactly, default OFF): the same decisions as
+  // satelliteSeatEquityDecidesOnce (now held OFF-ONLY, which keeps its card above), the heads-up equity taken exact
+  // first. The league deals no satellite: this card is inert by construction; the evidence is the satellite replay.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_exactly',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesExactly: true },
+    b: {},
+  },
   // The graded record (satelliteSeatEquityDecidesBeforeChips, OFF-ONLY since 2026-12-10) keeps its inert card.
   {
     name: 'mtt6_satellite_seat_equity_decides_before_chips',

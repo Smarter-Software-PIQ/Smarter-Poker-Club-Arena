@@ -194,9 +194,9 @@ describe('LAW: the satellite seat-equity successor makes the graded decisions, o
         }
   });
 
-  it('5. the graded option is held OFF-ONLY as the record; the successor is switchable, default OFF', () => {
+  it('5. the graded option is held OFF-ONLY as the record; the successor stays registered (since nlh-sat3 2026-12-10 it is the second record, OFF-ONLY, superseded by satelliteSeatEquityDecidesExactly)', () => {
     expect(Object.hasOwn(OPTION_SWITCH_OFF_ONLY, GRADED)).toBe(true);
-    expect(Object.hasOwn(OPTION_SWITCH_OFF_ONLY, ONCE)).toBe(false);
+    expect(OPTION_SWITCH_OFF_ONLY[ONCE]?.status).toBe('superseded');
     const entry = OPTION_SWITCH_REGISTRY.find((e) => e.name === ONCE);
     expect(entry).toBeDefined();
   });

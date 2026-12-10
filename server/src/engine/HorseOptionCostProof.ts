@@ -215,7 +215,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-10 nlh-sat2: the all-in call scenarios with settled estimates and a few seat-equity estimates, only on a
   // satellite seat holder's decision, decided once (satelliteSeatEquityDecidesBeforeChips, which failed its law at
   // 2.25, is held OFF-ONLY: an off-only option needs no cost law)
-  satelliteSeatEquityDecidesOnce: 'engine/aSatelliteSeatEquityDecidesOnceIsFast.law.test.ts',
+  // 2026-12-10 nlh-sat3: its successor, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce, whose
+  // replay grade failed p99 speed, is held OFF-ONLY)
+  satelliteSeatEquityDecidesExactly: 'engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts',
   holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',

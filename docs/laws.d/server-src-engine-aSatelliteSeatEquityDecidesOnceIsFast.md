@@ -1,3 +1,0 @@
-# server/src/engine/aSatelliteSeatEquityDecidesOnceIsFast.law.test.ts
-
-The satellite seat-equity gate (satelliteSeatEquityDecidesOnce) adds the all-in call scenarios, each range-equity estimate stopped once the verdict is settled (or the open's caller range), and a few seat-equity estimates on one fixed draw table, only on a satellite seat holder's preflop decision, and does not ask the rest of the decision again. On those decisions the engine's own decide with the option on costs less than 2 times the decide with it off, telemetry off and on, measured with src/testing/relativeCost.ts (paired rounds, never a raw wall-clock bound). The same spots and ratio held satelliteSeatEquityDecidesBeforeChips, which measured 2.25 and is held OFF-ONLY.

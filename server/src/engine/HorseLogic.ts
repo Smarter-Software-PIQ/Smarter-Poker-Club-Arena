@@ -1292,6 +1292,7 @@ import {
   type HoldemClassRange,
   type PreflopRole,
 } from './HorseHoldemTournamentAllInCall.js';
+import { holdemEstimateBand, holdemExactHeadsUpEquity } from './HorseHoldemPreflopExactEquity.js';
 import {
   clearHoldemRaiseDefencePending,
   holdemRaiseDefenceOwns,
@@ -3114,7 +3115,8 @@ export function satelliteDecisionContext(
 ): HorseGameStateV2 {
   if (
     opts.satelliteSeatEquityDecidesBeforeChips !== true &&
-    opts.satelliteSeatEquityDecidesOnce !== true
+    opts.satelliteSeatEquityDecidesOnce !== true &&
+    opts.satelliteSeatEquityDecidesExactly !== true
   )
     return gs;
   const t = gs.tournament;
@@ -3483,7 +3485,8 @@ function satelliteSeatVerdictFacingAllInOnce(
 function satelliteSeatVerdictOpenOnce(
   player: SeatPlayer,
   gs: HorseGameStateV2,
-  f: SatelliteSeatField
+  f: SatelliteSeatField,
+  exactly = false
 ): SatelliteSeatVerdict {
   const bb = gs.bigBlind;
   const v13 = true;
@@ -3533,6 +3536,27 @@ function satelliteSeatVerdictOpenOnce(
   const lost = seatEquityAfter(f, S - r, c, r + pot);
   if (stolen === null || won === null || lost === null) return { kind: 'declined' };
   const jamAt = (eq: number) => nobody * stolen + (1 - nobody) * (eq * won + (1 - eq) * lost);
+  if (exactly) {
+    // satelliteSeatEquityDecidesExactly: the exact equity (no draws); where every value the settled estimate below can
+    // reach (the exact value +/- SATELLITE_EXACT_SIGMAS standard errors of its 3,000 draws) gives one verdict, that
+    // verdict is final. Otherwise the settled estimate decides, exactly as satelliteSeatEquityDecidesOnce.
+    const ex = holdemExactHeadsUpEquity(player.cards, widest.range);
+    if (ex !== null) {
+      const band = holdemEstimateBand(
+        ex,
+        ALL_IN_EQUITY_ITERATIONS_HEADS_UP,
+        SATELLITE_EXACT_SIGMAS
+      );
+      const lo = Math.max(0, ex - band);
+      const hi = Math.min(1, ex + band);
+      if (jamAt(lo) >= fold === jamAt(hi) >= fold) {
+        noteSatelliteExact(true);
+        const jam = jamAt(ex);
+        return { kind: 'open', keep: jamAt(lo) >= fold, jam, fold };
+      }
+    }
+    noteSatelliteExact(false);
+  }
   const res = holdemRangeEquityUntilSettled(
     player.cards,
     [],
@@ -3567,6 +3591,18 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 }
 
 let satelliteSeatFrameOpen = false;
+/**
+ * satelliteSeatEquityDecidesExactly: the standard errors of the settled estimate's draws around the exact equity
+ * within which the estimate is taken to land (a draw is 0, 1/2 or 1, so the standard error is at most
+ * sqrt(e (1 - e) / draws)). At 5 the estimate leaves the band about once in 3.5 million estimates (normal tails).
+ */
+export const SATELLITE_EXACT_SIGMAS = 5;
+/** Measurement only (the replay and the law read it): heads-up estimates settled exactly, and handed to the draws. */
+export const satelliteExactCounts = { exact: 0, drawn: 0 };
+function noteSatelliteExact(exact: boolean): void {
+  if (exact) satelliteExactCounts.exact++;
+  else satelliteExactCounts.drawn++;
+}
 /** Telemetry only, read by the per-hand receipt: the seat gate decided this decision. */
 function noteSatelliteSeatDecided(opts: HorseDecideOpts, final: HorseDecision): void {
   if (telemetryOn(opts)) noteDecisionRuleReceipt('satellite_seat_equity_decided', null, final);
@@ -7997,6 +8033,19 @@ export interface HorseDecideOpts {
    * seeded draws). With satelliteSeatEquityDecidesBeforeChips also on, that option's frame runs. Off: identical.
    */
   satelliteSeatEquityDecidesOnce?: boolean;
+  /**
+   * satelliteSeatEquityDecidesExactly (2026-12-10, PLO lead-17 worker nlh-sat3; default OFF, read === true): the
+   * successor of satelliteSeatEquityDecidesOnce with the SAME decisions at a lower cost where its tail was (spots the
+   * production path answers from the Nash chart with no equity, where the settled estimate still drew up to 3,000
+   * deals). Each heads-up preflop range-equity estimate of the seat frame (the all-in call's first scenario, the
+   * first-in jam's caller) is taken first as the EXACT equity of the Horse's two cards against the range
+   * (HorseHoldemPreflopExactEquity: a 169 x 169 full-enumeration table, card removal exact). Where every value the
+   * settled estimate can land on (the exact value +/- SATELLITE_EXACT_SIGMAS of its standard errors) gives one
+   * verdict, it is final with no draw; elsewhere (and for every multiway estimate) the settled estimate of
+   * satelliteSeatEquityDecidesOnce decides unchanged. With satelliteSeatEquityDecidesBeforeChips also on, that
+   * option's frame runs. Off: identical.
+   */
+  satelliteSeatEquityDecidesExactly?: boolean;
   /** Hold'em Strategy 2026-11-20 (priced rebuild of Antigravity 633eec005d5 / 6496e1610f0 "ace-high jamming gate"):
    * opt-in (`=== true`), default OFF, unevaluated. NLH cash, one board, heads-up, committed, no pair and no real
    * hole draw facing a bet: fold, call or jam by EV against the bettor's range calibrated to the engine's
@@ -22156,17 +22205,34 @@ function holdemPreflopAllInCallScenarios(
       { probability: 1 - nobodyS, equity: e1, winnable: winnable + addedS, ...bountyPart },
     ];
     // the first estimate: the overcall's equity is unknown (any of [0, 1]) and may be unpriceable (one scenario)
+    const settles0 = (lo: number, hi: number): boolean => {
+      const a = verdict(single(lo));
+      if (verdict(single(hi)) !== a) return false;
+      return !two || (verdict(pair(lo, 0)) === a && verdict(pair(hi, 1)) === a);
+    };
+    if (opts.satelliteSeatEquityDecidesExactly === true) {
+      // satelliteSeatEquityDecidesExactly: a heads-up first estimate is taken exact first; where every value the
+      // settled estimate below can land on (the exact value +/- SATELLITE_EXACT_SIGMAS standard errors of its draws)
+      // settles the verdict, it is final with no draw. Otherwise the settled estimate decides, unchanged.
+      const ex = ranges.length === 1 ? holdemExactHeadsUpEquity(player.cards, ranges[0]) : null;
+      if (ex !== null) {
+        const band = holdemEstimateBand(ex, iterations(1), SATELLITE_EXACT_SIGMAS);
+        const lo = Math.max(0, ex - band);
+        const hi = Math.min(1, ex + band);
+        if (settles0(lo, hi)) {
+          noteSatelliteExact(true);
+          return { ...shell, scenarios: [], settled: verdict(single(lo)) };
+        }
+      }
+      noteSatelliteExact(false);
+    }
     const r0 = holdemRangeEquityUntilSettled(
       player.cards,
       [],
       ranges,
       seedOf(0),
       iterations(ranges.length),
-      (lo, hi) => {
-        const a = verdict(single(lo));
-        if (verdict(single(hi)) !== a) return false;
-        return !two || (verdict(pair(lo, 0)) === a && verdict(pair(hi, 1)) === a);
-      }
+      settles0
     );
     if (!r0.complete) return { ...shell, scenarios: [], settled: verdict(single(r0.lo)) };
     const e0 = r0.equity;
@@ -22608,7 +22674,10 @@ export class HorseLogic {
     // seat holder facing a preflop all-in is decided on seat equity HERE, before any other path of the decision runs
     // (none can answer first). With both on, the graded option's frame runs. Off: not entered.
     const satGraded = opts.satelliteSeatEquityDecidesBeforeChips === true;
-    const satOnce = !satGraded && opts.satelliteSeatEquityDecidesOnce === true;
+    // satelliteSeatEquityDecidesExactly (default OFF): satelliteSeatEquityDecidesOnce's decisions, the equity of a
+    // heads-up estimate taken exact first (HorseHoldemPreflopExactEquity) and drawn only where that cannot settle it.
+    const satExact = !satGraded && opts.satelliteSeatEquityDecidesExactly === true;
+    const satOnce = !satGraded && (opts.satelliteSeatEquityDecidesOnce === true || satExact);
     if ((satGraded || satOnce) && !satelliteSeatFrameOpen) {
       satelliteSeatFrameOpen = true;
       try {
@@ -22682,7 +22751,7 @@ export class HorseLogic {
             const inner = ask();
             if (inner.action === 'raise' || inner.action === 'bet' || inner.action === 'all_in') {
               const v = satOnce
-                ? satelliteSeatVerdictOpenOnce(player, gs, field)
+                ? satelliteSeatVerdictOpenOnce(player, gs, field, satExact)
                 : satelliteSeatVerdictOpen(player, gs, field);
               if (v.kind === 'open' && !v.keep) {
                 const toCall = Math.max(0, gs.currentBet - player.bet);
