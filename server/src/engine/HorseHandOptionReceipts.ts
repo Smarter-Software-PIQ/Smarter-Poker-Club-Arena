@@ -35,6 +35,8 @@
  */
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
+  // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
+  omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
@@ -102,6 +104,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
   // read a record through it (before none, like the options that decide in place of a draw)
   omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
+  omaha_presumption_measured_decided: 'omahaPresumptionReadsHisRecord',
   // 2026-12-06 horse-recency: per-hand receipts for the three recency & regime-shift adaptation options
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
@@ -157,6 +160,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAllInCallIsPriced',
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaFacingBetIsDefendedAtIndifference',
   'omahaPeopleTablesArePerPlayer',
   'omahaRiverFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetTablesArePerPlayer',
@@ -200,6 +204,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaRaisedOwnBetReadsRaiserRecord',
   'preflopDecisionIsDeterministic',
   'omahaRecordReadsItsOwnCell',
+  'omahaPresumptionReadsHisRecord',
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',

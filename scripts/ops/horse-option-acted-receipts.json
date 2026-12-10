@@ -1841,6 +1841,20 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaPresumptionReadsHisRecord": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
+      "unlessOn": []
+    },
     "omahaOpponentLifetimeHudDecides": {
       "releaseDefault": "off",
       "source": "none_declared",
