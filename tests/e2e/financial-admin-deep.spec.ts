@@ -201,7 +201,14 @@ async function expectArenaCase(root: Locator): Promise<void> {
   const page = root.locator('.arena-case:visible').first();
   await expect(page).toBeVisible();
   expect(await chromeCaseRim(page)).toContain('chrome-case');
-  await expect(root.locator('.sc__head:visible')).toHaveCount(0);
+  // The shared console keeps its title classes inside the arena's chrome case.
+  // Prove the nested skin and its real rim, rather than banning that title.
+  for (const console of await root.locator('.sc:visible').all()) {
+    await expect(console).toHaveAttribute('data-console-skin', 'smarterdesign');
+    expect(await chromeCaseRim(console)).toContain(
+      '/assets/club-buttons/console/smarterdesign-v1/chrome-case'
+    );
+  }
 }
 
 async function expectNoRawBackendCopy(root: Locator): Promise<void> {

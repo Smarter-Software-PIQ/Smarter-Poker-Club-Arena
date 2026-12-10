@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
 import { tournamentEntryTerms } from './entryTerms';
@@ -102,6 +103,13 @@ import {
   topBountyCents,
 } from '../../../services/MysteryBountyService';
 import { useMyPlayers } from './useMyPlayers';
+import {
+  satelliteLeftOverLine,
+  satelliteNextSeatLine,
+  satellitePlanMoney,
+  satelliteSeatsLine,
+  useSatellitePlanFor,
+} from './useSatelliteAwardPlan';
 import MyPlayersCard from './MyPlayersCard';
 import {
   describeMttStructure,
@@ -238,12 +246,13 @@ export default function DetailOverviewTab({
   const waitingForClock = useTournamentClockResume(tournament, isRunning, eventPaused);
   const clockPaused = eventPaused || waitingForClock;
 
-  const isSatellite =
-    String(tournament?.variant ?? '').toLowerCase() === 'satellite' ||
-    String(tournament?.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(tournament?.satellite_target_id || tournament?.satellite_target);
+  const isSatellite = isSatelliteEvent(tournament);
 
   const awardEvidence = useSatelliteAwards(tournament, entries, providedAwards, currentUserId);
+  /* The seats the satellite pays (frozen) or the current pool would pay
+     (provisional): the plan Rewards prints, never the advertised count alone
+     (2026-12-09). */
+  const satellitePlan = useSatellitePlanFor(isSatellite ? tournament : null).plan;
 
   /**
    * A finished event has nothing left that moves, and an event three days out
@@ -740,6 +749,24 @@ export default function DetailOverviewTab({
       });
     }
 
+    if (satellitePlan) {
+      const planMoney = satellitePlanMoney(overviewUnitCents);
+      rows.push({
+        key: 'satellite-seats',
+        label: satellitePlan.provisional ? 'Seats At Current Pool' : 'Seats Awarded',
+        value: [
+          satelliteSeatsLine(satellitePlan),
+          satelliteLeftOverLine(satellitePlan, planMoney),
+          satelliteNextSeatLine(satellitePlan, planMoney),
+          satellitePlan.provisional ? 'Provisional' : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+        wide: true,
+        tone: 'accent',
+      });
+    }
+
     if (isBountyEvent && (prize.places > 0 || prize.bounties > 0)) {
       rows.push({
         key: 'place-pool',
@@ -840,6 +867,7 @@ export default function DetailOverviewTab({
     isOpeningBba,
     prize.places,
     prize.bounties,
+    satellitePlan,
     clockPaused,
     maintenanceBreak.active,
     tick,
@@ -1064,7 +1092,8 @@ export default function DetailOverviewTab({
                 {qualifiers.map((player) => (
                   <li key={player.user_id} className="dov-finisher dov-finisher--qualified">
                     <span className="dov-finisher__pos">
-                      {awardEvidence.kindFor(player.user_id, player.prize) === 'ticket'
+                      {awardEvidence.awardFor(player.user_id, player.prize, player.position)
+                        .kind === 'seat'
                         ? 'Seat'
                         : 'Win'}
                     </span>
@@ -1073,8 +1102,10 @@ export default function DetailOverviewTab({
                       <div className="dov-podium__prize">
                         {Number(player.prize) > 0
                           ? satelliteAwardLabel(
-                              awardEvidence.kindFor(player.user_id, player.prize),
-                              formatPrizeAtUnit(Number(player.prize), overviewUnitCents)
+                              awardEvidence.awardFor(player.user_id, player.prize, player.position),
+                              Number(player.prize),
+                              (value) => formatPrizeAtUnit(value, overviewUnitCents),
+                              moneySuffixAtUnit(overviewUnitCents)
                             )
                           : 'Award Details Unavailable'}
                       </div>
@@ -1101,8 +1132,10 @@ export default function DetailOverviewTab({
                     {prizeValue > 0
                       ? isSatellite
                         ? satelliteAwardLabel(
-                            awardEvidence.kindFor(player.user_id, player.prize),
-                            formatPrizeAtUnit(prizeValue, overviewUnitCents)
+                            awardEvidence.awardFor(player.user_id, player.prize, player.position),
+                            prizeValue,
+                            (value) => formatPrizeAtUnit(value, overviewUnitCents),
+                            moneySuffixAtUnit(overviewUnitCents)
                           )
                         : podiumPrize(prizeValue)
                       : '-'}
