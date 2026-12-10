@@ -22,6 +22,9 @@
 
 BEGIN;
 
+-- One attempt, no retry.
+SET LOCAL lock_timeout = '3s';
+
 -- The randomised option trial never takes plo6RiverFacingBetIsCompositionPriced (PLO lead-16 plo6-river-v2,
 -- 2026-12-08): the main thread's receipt validator reads its switch gate (aTrialArmAndShareAreFixedAndCapped.law.test.ts).
 -- Redefines only the refused list (the 20261208225016 list plus that option); no table, no switch row.
