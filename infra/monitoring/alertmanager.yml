@@ -130,6 +130,31 @@ route:
       repeat_interval: 1h
       continue: true
 
+    # DELIVERY-LOSS EMAIL (2026-12-10, incident 567fc8dd). When smarter.poker
+    # itself stops answering, the inbox webhook above cannot deliver and the
+    # critical email below goes to admin@smarter.poker, a mailbox on the same
+    # dead name. These three alerts mean exactly that road is down or about
+    # to be, so they also go to the owner's own address on another domain.
+    # Nothing else does: the owner receives no engine, drill, cutover or
+    # routine noise here (owner decision 2026-12-10), once a day at most.
+    - matchers:
+        - alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin7Days"
+        - severity="critical"
+      receiver: email-delivery-loss
+      group_by: [alertname]
+      group_wait: 1m
+      group_interval: 1h
+      repeat_interval: 24h
+      continue: true
+
+    # The 30-day domain notice is the fleet's, in the inbox already (route
+    # above). It must not fall through to the hourly critical email for a
+    # month: the owner is emailed only from 7 days out (route above).
+    - matchers:
+        - alertname="DomainRegistrationExpiresWithin30Days"
+      receiver: null-receiver
+      continue: false
+
     - matchers:
         - severity="critical"
       receiver: email-critical
@@ -218,6 +243,26 @@ receivers:
             <p style="color:#888;font-size:12px;margin-top:16px">
               Engine health: <a href="https://engine.smarter.poker/health">engine.smarter.poker/health</a>
             </p>
+          </div>
+
+  # The pager's road is down (see the DELIVERY-LOSS route). Sent to a domain
+  # that is not smarter.poker, so a lapsed or parked smarter.poker cannot
+  # also swallow the one message that says so. The sender is still
+  # alerts.smarter.poker (the only Resend-verified sending domain), so mail
+  # from a lapsed name may land in spam; the recipient's mailbox still exists.
+  - name: email-delivery-loss
+    email_configs:
+      - to: 'daniel@bekavactrading.com'
+        send_resolved: true
+        headers:
+          Subject: '{{ if eq .Status "firing" }}[ALERTS NOT DELIVERING]{{ else }}[ALERTS DELIVERING AGAIN]{{ end }} {{ .CommonLabels.alertname }}, Smarter.Poker'
+        html: |
+          <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px">
+            <h2 style="color:#c0392b;margin-bottom:4px">{{ if eq .Status "firing" }}Smarter.Poker alerts cannot reach the inbox{{ else }}Smarter.Poker alerts are reaching the inbox again{{ end }}</h2>
+            {{ range .Alerts }}
+              <p><strong>{{ .Annotations.summary }}</strong></p>
+            {{ end }}
+            <p>This is the only email this address receives from the monitoring host: it is sent when the road to the operational inbox (smarter.poker) is down or its registration is about to lapse, at most once a day.</p>
           </div>
 
   # Retired 2026-11-11: no route reaches this receiver and it sends nothing.

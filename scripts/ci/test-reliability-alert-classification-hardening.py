@@ -57,6 +57,12 @@ HISTORICAL_AFTER_LATCH = [
     '20261118165420_a_warming_throughput_baseline_is_not_an_incident.sql',
 ]
 TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unclassified_incident.sql'
+# Later migrations that classify an alert added to infra/monitoring after
+# TARGET. Each is a data-only insert-if-absent into reliability_alert_classes
+# that installs on this chain; the 100%-classified assertion below covers them.
+FOLLOW_ON_CLASSIFICATIONS = [
+    '20261210053117_world_hub_unreachable_from_monitoring_is_a_monitoring_self_i.sql',
+]
 
 
 def pg_bin(name: str) -> str:
@@ -105,6 +111,15 @@ def scratch_root() -> str | None:
                 return ssd
         raise SystemExit('MAC-STORAGE: refusing /tmp on macOS without a writable external SSD')
     return None
+
+
+# Domain registration alerts (2026-12-10, incident 567fc8dd) are classified by a
+# later data-only insert-if-absent migration. It is installed on this chain
+# just before TARGET (after the RED-before checks, which do not name it), so
+# the 100%-classified assertion below covers the three new Prometheus alerts.
+DOMAIN_REGISTRATION_CLASSIFICATION = (
+    MIGRATIONS / '20261210074614_domain_registration_alerts_are_monitoring_self_incidents.sql'
+)
 
 
 def main() -> None:
@@ -287,6 +302,10 @@ def main() -> None:
             )
             assert got == 'unclassified', f'RED-before expected unclassified for {src}/{name}, got {got}'
 
+        r = psql(['-f', str(DOMAIN_REGISTRATION_CLASSIFICATION)])
+        assert r.returncode == 0, f'Domain registration classification failed:\n{r.stderr}'
+        ok('domain registration classification 20261210074614 installed cleanly on PG17')
+
         unclass_before = int(sql(
             "SELECT count(*) FROM smarter_private.reliability_incidents WHERE status NOT IN ('recovered','closed') AND incident_class = 'unclassified'"
         ))
@@ -297,6 +316,10 @@ def main() -> None:
         r = psql(['-f', str(TARGET)])
         assert r.returncode == 0, f'Migration install failed:\n{r.stderr}'
         ok('migration 20261125022248 installed cleanly on PG17')
+        for name in FOLLOW_ON_CLASSIFICATIONS:
+            r = psql(['-f', str(MIGRATIONS / name)])
+            assert r.returncode == 0, f'Follow-on classification {name} failed:\n{r.stderr}'
+            ok(f'follow-on classification {name} installed cleanly on PG17')
 
         # ── GREEN-AFTER ASSERTIONS ───────────────────────────────────────────
         # 1. All Prometheus alerts in infra/monitoring/*.yml + EventDbBulkhead*

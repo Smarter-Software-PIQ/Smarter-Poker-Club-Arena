@@ -30,10 +30,18 @@ For public reachability incidents the Caddy unit journal is counted by fixed
 event types, and the local node exporter supplies TCP counters. A missing
 entry does not establish which hop failed. Access rows carry their log
 timestamps; an upgraded socket can be logged when that connection ends.
+
+A separate current-time public-path sample retains only structured resolver
+addresses, the connected peer, HTTP/TLS outcomes and timings. It is not
+historical evidence for the requested log window. The same bounded sampler
+can run alone on Backup without reading its database or changing any host
+configuration. It performs one ordinary verified HTTPS GET, with no retries.
 """
 import datetime
 import http.client
+import ipaddress
 import json
+import math
 import re
 import selectors
 import subprocess
@@ -92,6 +100,118 @@ PROM_QUERIES = {
 LABEL = re.compile(r'[A-Za-z0-9_.:-]{1,64}')
 EVENT_ACTIONS = {'create', 'start', 'restart', 'die', 'kill', 'stop', 'destroy', 'oom', 'pause',
                  'unpause', 'update'}
+
+
+PUBLIC_HEALTH_URL = 'https://engine.smarter.poker/health'
+PUBLIC_HEALTH_HOST = 'engine.smarter.poker'
+PUBLIC_PATH_LOOKUP_TIMEOUT_S = 5
+PUBLIC_PATH_CURL_TIMEOUT_S = 10
+PUBLIC_PATH_PROCESS_TIMEOUT_S = 12
+PUBLIC_PATH_MAX_METADATA = 65_536
+
+
+def _public_path_address(value):
+    # A scope identifier is not part of the public IP evidence and can carry
+    # arbitrary interface text; export numeric addresses only.
+    if not isinstance(value, str) or '%' in value:
+        return None
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return None
+
+
+def _public_path_number(value, *, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        if not math.isfinite(value) or value < 0:
+            return None
+    except OverflowError:
+        return None
+    if integer and int(value) != value:
+        return None
+    return int(value) if integer else value
+
+
+def public_path_now(runner=None, clock=None):
+    """Read one fresh network sample; never infer a historical failure's cause."""
+    runner = runner or subprocess.run
+    clock = clock or (lambda: datetime.datetime.now(datetime.timezone.utc).isoformat())
+    observed = {
+        'startedAt': clock(),
+        'target': PUBLIC_HEALTH_URL,
+        'readOnly': True,
+        'attempts': 1,
+        'historicalWindowEvidence': False,
+        'resolver': {'status': 'unknown', 'addresses': []},
+        'request': {'status': 'unknown', 'connectedPeerIp': None},
+        'tlsVerificationEnforced': True,
+        'configuration': 'curl defaults; curlrc ignored; environment proxy inherited',
+        'limitation': 'The connected peer can be a proxy. A current sample does not identify a previous failed connection.',
+    }
+    try:
+        lookup = runner(['getent', 'ahosts', PUBLIC_HEALTH_HOST], capture_output=True,
+                        text=True, timeout=PUBLIC_PATH_LOOKUP_TIMEOUT_S, check=False)
+        if lookup.returncode == 0 and len(lookup.stdout) <= PUBLIC_PATH_MAX_METADATA:
+            addresses = {_public_path_address(line.split()[0]) for line in lookup.stdout.splitlines() if line.split()}
+            addresses.discard(None)
+            observed['resolver'] = {'status': 'observed' if addresses else 'unreadable',
+                                    'addresses': sorted(addresses)}
+        else:
+            observed['resolver']['status'] = 'unreadable'
+    except subprocess.TimeoutExpired:
+        observed['resolver']['status'] = 'timeout'
+    except (OSError, ValueError, TypeError):
+        observed['resolver']['status'] = 'unavailable'
+
+    # -q must be first: no curlrc can inject a header, URL, resolver pin or an
+    # insecure flag into this unauthenticated public diagnostic. Environment
+    # proxy behavior is retained and reported as unknown on older curl builds.
+    command = ['curl', '-q', '--silent', '--show-error', '--fail',
+               '--proto', '=https', '--no-insecure', '--no-proxy-insecure',
+               '--connect-timeout', '5', '--max-time', str(PUBLIC_PATH_CURL_TIMEOUT_S),
+               '--output', '/dev/null', '--write-out', '%{json}', PUBLIC_HEALTH_URL]
+    try:
+        result = runner(command, capture_output=True, text=True,
+                        timeout=PUBLIC_PATH_PROCESS_TIMEOUT_S, check=False)
+        request = observed['request']
+        request['curlExitCode'] = result.returncode
+        classes = {6: 'dns_error', 7: 'connect_error', 22: 'http_error',
+                   28: 'timeout', 35: 'tls_error', 60: 'certificate_error'}
+        request['status'] = 'request_completed' if result.returncode == 0 else classes.get(result.returncode, 'transport_error')
+        try:
+            if len(result.stdout) > PUBLIC_PATH_MAX_METADATA:
+                raise ValueError('metadata_too_large')
+            meta = json.loads(result.stdout)
+            if not isinstance(meta, dict):
+                raise ValueError('metadata_not_object')
+            request['metadataReadable'] = True
+            request['connectedPeerIp'] = _public_path_address(meta.get('remote_ip'))
+            port = _public_path_number(meta.get('remote_port'), integer=True)
+            request['connectedPeerPort'] = port if port is not None and 1 <= port <= 65535 else None
+            code = _public_path_number(meta.get('http_code'), integer=True)
+            request['httpStatus'] = code if code is not None and 100 <= code <= 599 else None
+            request['sslVerifyResult'] = _public_path_number(meta.get('ssl_verify_result'), integer=True)
+            request['proxyUsed'] = bool(meta['proxy_used']) if type(meta.get('proxy_used')) is int and meta['proxy_used'] in (0, 1) else None
+            request['timingsSeconds'] = {name: _public_path_number(meta.get(name)) for name in
+                                        ('time_namelookup', 'time_connect', 'time_appconnect', 'time_total')}
+            request['successfulVerifiedHttpsResponse'] = (result.returncode == 0
+                and request['httpStatus'] == 200 and request['sslVerifyResult'] == 0
+                and request['connectedPeerIp'] is not None)
+        except (ValueError, TypeError):
+            request['metadataReadable'] = False
+            request['successfulVerifiedHttpsResponse'] = False
+        # Do not export raw stdout, stderr, response bodies, headers, URLs from
+        # curl metadata, proxy configuration or any environment value.
+    except subprocess.TimeoutExpired:
+        observed['request'].update({'status': 'process_timeout', 'metadataReadable': False,
+                                    'successfulVerifiedHttpsResponse': False})
+    except (OSError, ValueError, TypeError):
+        observed['request'].update({'status': 'unavailable', 'metadataReadable': False,
+                                    'successfulVerifiedHttpsResponse': False})
+    observed['completedAt'] = clock()
+    return observed
 
 
 def mask(payload):
@@ -625,6 +745,7 @@ def main(expected, start_text, minutes_text, focus_text='-'):
                                               '--until', end.strftime('%Y-%m-%d %H:%M:%S UTC'), '--no-pager',
                                               '-o', 'short-iso']),
     }
+    report['publicPathNow'] = public_path_now()
     report['identityAfter'] = identity(expected)
     report['rawLogsExported'] = False
     report['readOnly'] = True
@@ -633,6 +754,13 @@ def main(expected, start_text, minutes_text, focus_text='-'):
 
 def cli(argv):
     try:
+        if len(argv) == 3 and argv[1] == '--public-path-only':
+            if not re.fullmatch(r'[0-9a-f]{40}', argv[2] or ''):
+                raise RuntimeError('expected_sha_refused')
+            print(json.dumps({'schemaVersion': 1, 'readOnly': True, 'rawLogsExported': False,
+                              'scope': 'backup_current_public_path', 'expectedEngineShaInput': argv[2],
+                              'publicPathNow': public_path_now()}, sort_keys=True))
+            return 0
         if len(argv) not in (4, 5):
             raise RuntimeError('argument_refused')
         main(*argv[1:])
