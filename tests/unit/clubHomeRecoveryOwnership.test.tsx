@@ -40,6 +40,7 @@ const h = vi.hoisted(() => ({
   occupancyReads: [] as any[],
   deferOccupancy: false,
   authenticated: false,
+  accountId: 'viewer',
   unionLookup: { data: null, error: null } as QueryResult<{ union_id: string }>,
   tournamentReads: [] as Deferred<QueryResult<TournamentFixture[]>>[],
 }));
@@ -50,7 +51,7 @@ vi.mock('../../src/lib/supabase', () => ({
     auth: { getSession: vi.fn(async () => ({ data: { session: null }, error: null })) },
   },
   getAuthUser: vi.fn(async () => ({
-    data: { user: h.authenticated ? { id: 'viewer' } : null },
+    data: { user: h.authenticated ? { id: h.accountId } : null },
     error: null,
   })),
 }));
@@ -110,10 +111,10 @@ vi.mock('../../src/utils/clubIdResolver', async (original) => ({
 vi.mock('../../src/stores/useUserStore', () => ({
   useUserStore: Object.assign(
     (selector: any = (state: any) => state) =>
-      selector({ user: h.authenticated ? { id: 'viewer' } : null }),
+      selector({ user: h.authenticated ? { id: h.accountId } : null }),
     {
       getState: () => ({
-        user: h.authenticated ? { id: 'viewer' } : null,
+        user: h.authenticated ? { id: h.accountId } : null,
         setCurrentClub: h.setCurrentClub,
       }),
     }
@@ -154,8 +155,8 @@ const deferred = <T = any,>(): Deferred<T> => {
   return { promise, resolve };
 };
 const flush = () => act(async () => {});
-function mount(club = 'club-a', embedded = false) {
-  return render(
+function lobbyView(club = 'club-a', embedded = false) {
+  return (
     <MemoryRouter initialEntries={[`/clubs/${club}`]}>
       <Link to="/clubs/club-b">Change Club</Link>
       {embedded && <ClubHomePage clubIdOverride={club} />}
@@ -165,6 +166,9 @@ function mount(club = 'club-a', embedded = false) {
       </Routes>
     </MemoryRouter>
   );
+}
+function mount(club = 'club-a', embedded = false) {
+  return render(lobbyView(club, embedded));
 }
 const rebuild = async () => {
   act(() => h.factories.get('club-tables-club-a')!());
@@ -188,6 +192,7 @@ beforeEach(() => {
   h.occupancyReads.length = 0;
   h.deferOccupancy = false;
   h.authenticated = false;
+  h.accountId = 'viewer';
   h.unionLookup = { data: null, error: null };
   h.tournamentReads.length = 0;
   h.resolveClub.mockImplementation(async (id) => id);
@@ -753,7 +758,7 @@ describe('the actual mounted View caller awaits table preparation', () => {
     const buttons = screen.getAllByRole('button', { name: /View (?:Game|Table)/i });
     fireEvent.click(buttons[0]);
     await flush();
-    expect(h.prepareTable).toHaveBeenCalledWith('known-table');
+    expect(h.prepareTable).toHaveBeenCalledWith('known-table', expect.any(AbortSignal));
     fireEvent.click(buttons[0]);
     await flush();
     expect(h.prepareTable).toHaveBeenCalledTimes(1);
@@ -771,10 +776,37 @@ describe('the actual mounted View caller awaits table preparation', () => {
     await mountCachedTable();
     fireEvent.click(screen.getAllByRole('button', { name: /View (?:Game|Table)/i })[0]);
     await flush();
-    expect(h.prepareTable).toHaveBeenCalledWith('known-table');
+    expect(h.prepareTable).toHaveBeenCalledWith('known-table', expect.any(AbortSignal));
     expect(screen.queryByText('Prepared Table Route')).toBeNull();
     expect(h.warning).toHaveBeenCalledWith('Could Not Connect To The Table. Please Try Again.');
   });
+
+  it.each(['unmount', 'club', 'sign-out', 'account'])(
+    'cancels the original preparation when its %s scope ends',
+    async (change) => {
+      h.authenticated = true;
+      const preparation = deferred<void>();
+      h.prepareTable.mockReturnValue(preparation.promise);
+      const { view } = await mountCachedTable();
+      fireEvent.click(screen.getAllByRole('button', { name: /View (?:Game|Table)/i })[0]);
+      await flush();
+      const signal = h.prepareTable.mock.calls[0][1] as AbortSignal;
+      expect(signal.aborted).toBe(false);
+      if (change === 'unmount') view.unmount();
+      else if (change === 'club') fireEvent.click(screen.getByText('Change Club'));
+      else {
+        if (change === 'sign-out') h.authenticated = false;
+        else h.accountId = 'other-viewer';
+        view.rerender(lobbyView());
+      }
+      await flush();
+      expect(signal.aborted).toBe(true);
+      // Even an uncancellable dependency resolving later cannot navigate or toast.
+      await act(async () => preparation.resolve());
+      expect(screen.queryByText('Prepared Table Route')).toBeNull();
+      expect(h.warning).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe('View Game from a persistent embedded lobby', () => {
@@ -822,6 +854,26 @@ describe('View Game from a persistent embedded lobby', () => {
     expect(screen.queryByText('Prepared Table Route')).toBeNull();
     expect(h.warning).toHaveBeenCalledWith('Could Not Connect To The Table. Please Try Again.');
   });
+
+  it('cancels a dismissed card without opening it after a late preparation', async () => {
+    h.authenticated = true;
+    const preparation = deferred<void>();
+    h.prepareTable.mockReturnValue(preparation.promise);
+    await mountCachedTable({}, true);
+    fireEvent.click(screen.getByRole('button', { name: 'Details: NLH 1/2' }));
+    await flush();
+    fireEvent.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /view table/i })
+    );
+    await flush();
+    const signal = h.prepareTable.mock.calls[0][1] as AbortSignal;
+    fireEvent.click(screen.getByRole('button', { name: 'Close Game Lobby' }));
+    expect(signal.aborted).toBe(true);
+    await act(async () => preparation.resolve());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('Prepared Table Route')).toBeNull();
+    expect(h.warning).not.toHaveBeenCalled();
+  });
 });
 
 describe('cash viewing uses one spectator door in every mode', () => {
@@ -846,7 +898,10 @@ describe('cash viewing uses one spectator door in every mode', () => {
       );
       fireEvent.click(screen.getAllByRole('button', { name: /^View Game/i })[0]);
       await flush();
-      expect(h.prepareTable).toHaveBeenCalledExactlyOnceWith('known-table');
+      expect(h.prepareTable).toHaveBeenCalledExactlyOnceWith(
+        'known-table',
+        expect.any(AbortSignal)
+      );
       expect(screen.getByText('Prepared Table Route')).toBeTruthy();
     }
   );

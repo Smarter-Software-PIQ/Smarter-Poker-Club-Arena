@@ -43,6 +43,12 @@
   overflow-wrap: anywhere;
 }
 .promo-progress__retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  vertical-align: middle;
   background: transparent;
   border: 0;
   padding: 0;
