@@ -111,6 +111,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
   // 2026-12-08 plo6-bluff: the PLO6 postflop decision at the measured equity depth 2.5x (on against off, same node)
   plo6EquityBudgetIsMeasured: 'engine/aPlo6EquityBudgetIsMeasured.law.test.ts',
+  // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverBluffIsPricedOnPeopleFoldsV2, its law measures on/off relative cost (< 3x)
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: 'engine/aPlo6RiverBluffV2PricesWhatItBets.law.test.ts',
   // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read
   omahaRecordReadsItsOwnCell: 'engine/anOmahaRecordOwnCellIsFast.law.test.ts',
   // 2026-12-08 plo6-facing (Evidence NOT MET, cost bar H failed): a regression guard on the five changed real nodes

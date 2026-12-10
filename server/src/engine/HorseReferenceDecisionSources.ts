@@ -369,6 +369,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
     'src/engine/HorsePlo6RiverBluff.ts':
       "the default-off PLO6 heads-up river bluff price (PLO lead-16 plo6-bluff 2026-12-08, plo6RiverBluffIsPricedOnPeopleFolds): a final check priced on six-card card removal, people's folds by line and size (dominated cells read the PLO5 prior) and his own river fold record; off never runs",
+    'src/engine/HorsePlo6RiverBluffV2.ts':
+      "the default-off PLO6 heads-up river bluff v2 (PLO lead-16 plo6-river-v2 2026-12-08, plo6RiverBluffIsPricedOnPeopleFoldsV2): legal amounts priced, people's folds with each player counted once, his river record with its uncertainty (bet only when P(bluff better) >= 0.75); off never runs",
+    'src/engine/HorsePlo6RiverBluffV2Tables.json':
+      'the people-only per-player fold table behind HorsePlo6RiverBluffV2.ts (each player counted once; dominated cells refused; scripts/ops/plo6-river-bluff-v2-fit.mjs)',
     'src/engine/HorsePlo6RiverBluffTables.json':
       "the people-only PLO6 river fold and range table behind HorsePlo6RiverBluff.ts (people answering Horse bets, people's shown hands; dominated cells refused; scripts/ops/plo6-river-bluff-fit.mjs)",
     'src/engine/HorseHoldemPeopleTurnFoldTables.json':

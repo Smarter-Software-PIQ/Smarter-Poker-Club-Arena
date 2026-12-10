@@ -904,13 +904,18 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaTournamentFirstIn: outside('tournaments'),
   omahaHiLoTournamentFirstIn: outside('hi-lo tournaments'),
   plo6ManiacPriceRefusalToRangePlay: outside('PLO6'),
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: outside(
+    'PLO6 (v2 heads-up river bluff: legal amounts priced, players counted once, his record with its uncertainty; default off)'
+  ),
   plo6RiverBluffIsPricedOnPeopleFolds: outside(
     'PLO6 (the heads-up river bluff priced on people folds and six-card blockers; default off)'
   ),
   plo6TopSetNutRealization: outside('PLO6'),
   plo6NoMultiwayBetWithWeakMadeHand: outside('PLO6'),
   plo6FacingBetIsPriced: outside('PLO6 (priced facing a bet; owner-held off, audit-fix batch 1)'),
-  plo6EquityBudgetIsMeasured: outside('PLO6 (the postflop Monte Carlo budget at the measured depth; default off)'),
+  plo6EquityBudgetIsMeasured: outside(
+    'PLO6 (the postflop Monte Carlo budget at the measured depth; default off)'
+  ),
   plo6FacingBetIsPricedV2: outside(
     'PLO6 (six-card native facing-bet pricing model V2; default off)'
   ),
