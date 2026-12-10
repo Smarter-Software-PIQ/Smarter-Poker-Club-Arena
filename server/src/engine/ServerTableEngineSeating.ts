@@ -3,7 +3,8 @@ import { horseCashGameAllowed } from '../services/HorseCashSchedule.js';
 import { recordHorsePlo5Departure } from '../services/HorsePlo5DepartureEvidence.js';
 import { requestLightningTopUp, type LightningTopUpReceipt } from '../lightning/LightningTopUp.js';
 import { readCommittedSeatStacks } from './committedSeatStackRead.js';
-import { loadSeatedPlayers } from '../services/supabase.js';
+import { loadSeatedPlayers, readCommittedSeatOccupancy } from '../services/supabase.js';
+import { unadoptedSeatAnswer } from './ArrivalSitOutIntents.js';
 import { requestSeatDeparture, type AdminDepartureAuthority } from '../services/supabase/seats.js';
 /**
  * ServerTableEngine, layer 2/8 — buy-ins, cash-outs, sit-out/leave, admin locks, BB entry.
@@ -1538,6 +1539,70 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     }
   }
 
+  /**
+   * THE CHAIR IS COMMITTED BUT NOT YET IN THE ROSTER (2026-12-10). See
+   * ArrivalSitOutIntents. Never "Original Seat Required": the database is
+   * asked which seat this player holds, and the press is kept for that exact
+   * occupancy, answered by the one-hand rule, or answered "not seated".
+   */
+  private async answerUnadoptedSeatSitOut(
+    userId: string,
+    sittingOut: boolean,
+    proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
+  ): Promise<{ success: boolean; [k: string]: unknown }> {
+    if (this.weeklyHandPause.held())
+      return { success: false, error: 'Weekly Accounting Pause', willFoldNextHand: false };
+    let committed: string | null;
+    try {
+      committed = await readCommittedSeatOccupancy(this.tableId, userId);
+    } catch (err) {
+      reportError(err, `ServerTableEngine.${this.tableId}.arrival_seat_read_failed`);
+      return {
+        success: false,
+        code: 'SEAT_NOT_CONFIRMED',
+        error: 'Could Not Confirm Your Seat. Please Try Again.',
+        willFoldNextHand: false,
+      };
+    }
+    // The roster may have adopted the chair while the database answered.
+    if (this.seatedPlayers.some((p) => p.user_id === userId && !!p.occupancy_id))
+      return this.sitOutAndWait(userId, sittingOut, proof);
+    switch (unadoptedSeatAnswer(committed, sittingOut, this.isTournamentTable())) {
+      case 'not_seated':
+        return {
+          success: false,
+          code: 'NOT_SEATED',
+          error: 'You Are No Longer Seated At This Table',
+          willFoldNextHand: false,
+        };
+      case 'hand_required':
+        return {
+          success: false,
+          error: 'You Must Play At Least One Hand Before You Can Sit Out',
+          code: 'SITOUT_HAND_REQUIRED',
+          willFoldNextHand: false,
+        };
+      default:
+        this.arrivalSitOutIntents.record(userId, committed!, sittingOut);
+        return { success: true, queued: true, willFoldNextHand: false };
+    }
+  }
+
+  protected override applyArrivalSitOutIntents(): void {
+    for (const { userId, sittingOut } of this.arrivalSitOutIntents.take(this.seatedPlayers)) {
+      void this.sitOutAndWait(userId, sittingOut, { requestedByClient: true })
+        .then((result) => {
+          if (!result.success)
+            console.warn(
+              `[ServerTableEngine:${this.tableId}] arrival sit-out for ${userId} not applied: ${String(result.error ?? '')}`
+            );
+        })
+        .catch((err) =>
+          reportError(err, `ServerTableEngine.${this.tableId}.arrival_sitout_apply_failed`)
+        );
+    }
+  }
+
   private readonly explicitSitOutRequests = new Map<
     string,
     Promise<{ success: boolean; [key: string]: unknown }>
@@ -1550,7 +1615,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
   ): Promise<{ success: boolean; [k: string]: unknown }> {
     const occupancy = this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
-    if (!occupancy) return { success: false, error: 'Original Seat Required' };
+    if (!occupancy) return this.answerUnadoptedSeatSitOut(userId, sittingOut, proof);
     const key = `${this.tableId}:${userId}:${occupancy}`;
     const prior = this.explicitSitOutRequests.get(key) ?? Promise.resolve();
     const current = prior

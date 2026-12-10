@@ -281,6 +281,7 @@ import {
   type RuntimeSettingsSnapshot,
 } from './runtimeSettings/snapshot.js';
 import { assertDiamondTable } from '../domain/DiamondCashBoundary.js';
+import { ArrivalSitOutIntents } from './ArrivalSitOutIntents.js';
 import {
   DiamondCashPolicyClosedError,
   DiamondTournamentPolicyClosedError,
@@ -1515,6 +1516,11 @@ export abstract class ServerTableEngineBase {
    * sit them out again. Cleared when the engine itself sits the player out.
    */
   protected returnedFromSitOutAtMs: Map<string, number> = new Map();
+  /** Sit Out / I'm Back pressed for a chair the roster had not adopted yet (2026-12-10). */
+  protected readonly arrivalSitOutIntents = new ArrivalSitOutIntents();
+
+  /** Applies kept arrival intents once the roster holds their chair. Seating layer owns it. */
+  protected applyArrivalSitOutIntents(): void {}
   /**
    * CHIP STANDARD C3 (2026-09-02): a sweep request counter beside the flag.
    *
@@ -14341,6 +14347,9 @@ export abstract class ServerTableEngineBase {
         );
       }
     }
+    // After the persisted state: a press made while the chair was arriving is
+    // newer than the row it was made against (ArrivalSitOutIntents).
+    if (this.arrivalSitOutIntents.size > 0) this.applyArrivalSitOutIntents();
   }
 
   /**

@@ -1181,6 +1181,8 @@ export class EngineStateClient {
   private skipToPresent(): void {
     const frames = this.inbox;
     const waitedMs = this.headWaitMs();
+    const headArrivedAt = this.inboxArrivedAt[0] ?? Date.now();
+    const whileAway = this.backlogBuiltWhileAway(headArrivedAt);
     this.clearInboxFrames();
     let newestTurnChange = -1;
     for (let i = 0; i < frames.length; i++) {
@@ -1238,10 +1240,28 @@ export class EngineStateClient {
         console.error('[EngineStateClient] onEvent listener threw', err);
       }
     }
-    if (skipped > 0) this.noteSkippedToPresent(skipped, waitedMs);
+    if (skipped > 0 && !whileAway) this.noteSkippedToPresent(skipped, waitedMs);
   }
 
   private lastSkipReportedAt = 0;
+  /**
+   * THE LAST MOMENT THE PAGE WAS NOT IN FRONT OF THE PLAYER (2026-12-10).
+   *
+   * Stamped when the page is hidden and again when it is shown. A backlog
+   * whose head arrived before this stamp built up while the browser was
+   * throttling or freezing the page (app switch, lock screen, another tab).
+   * Bringing that table to the present is the designed return, not the
+   * table falling behind, and it is never reported as an error. Production
+   * 2026-12-01 to 12-10: 776 reports for 147 players, median wait 3.4 s and
+   * a median of 2 skipped events.
+   */
+  private lastPageAwayAt = 0;
+
+  /** True when the backlog headed by a frame that arrived at `headArrivedAt` built up while the page was away. */
+  private backlogBuiltWhileAway(headArrivedAt: number): boolean {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return true;
+    return this.lastPageAwayAt > 0 && this.lastPageAwayAt >= headArrivedAt;
+  }
 
   /** Somebody has to be told (CLAUDE.md 10.83). One report a minute, never awaited. */
   private noteSkippedToPresent(skippedEvents: number, waitedMs: number): void {
@@ -1831,7 +1851,13 @@ export class EngineStateClient {
     // pull a fresh snapshot immediately — the table may have moved on a lot.
     if (typeof document !== 'undefined' && this.onVisibility === null) {
       this.onVisibility = () => {
+        // Stamped both ways: hidden starts the away time, visible ends it.
+        this.lastPageAwayAt = Date.now();
         if (document.visibilityState !== 'visible') return;
+        // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
+        // queued while the page was away are brought current now, in the
+        // same task as the return, instead of at the next throttled timer.
+        if (this.inbox.length > 0) this.drainInbox();
         // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
         // reset. The unconditional `lastInboundAt = Date.now()` here was the
         // hole that let a half-open socket survive forever under frequent tab
