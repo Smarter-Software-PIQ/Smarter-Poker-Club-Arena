@@ -1,0 +1,3 @@
+# tests/a-retired-booking-guard-never-touches-protected-events.law.test.ts
+
+Horses decline paid entries into bookings of retired Midway series (20261210053018), including fixed satellite feeders whose target is such a booking (20261210152300). The newest definition of smarter_private.fn_ca_tournament_is_retired_series_booking must always exempt the owner-protected Sunday 200 Deep Stack (schedule 4a367d72) on its own schedule and as a satellite target, never match a Free Buy as the event or its target, never name the 7 PM Nightly 20K, and stay wired into fn_register_horse_for_tournament. Owner order of 2026-12-10: never touch the Sunday 200, the Nightly 20K or the Free Buys.
