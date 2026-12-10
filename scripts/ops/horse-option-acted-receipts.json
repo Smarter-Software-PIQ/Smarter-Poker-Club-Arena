@@ -1547,6 +1547,13 @@
       "prefixes": ["omaha_river_only_people_prior_"],
       "unlessOn": []
     },
+    "omahaFacingBetTablesArePerPlayer": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["omaha_facing_bet_tables_per_player_changed"],
+      "prefixes": ["omaha_facing_bet_tables_per_player_"],
+      "unlessOn": []
+    },
     "omahaTurnBetPriorIsPotTypeSplit": {
       "releaseDefault": "off",
       "source": "declared",

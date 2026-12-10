@@ -327,6 +327,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaPeopleTablesArePerPlayer: FACING_BET_EV,
   omahaRiverFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
   omahaCheapCallEquityIsNodeKeyed: {
     kind: 'priced',
     range: 'no new range: the token-call bar keeps the range model it already prices against',
@@ -1272,6 +1273,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   // omahaRiverFacingBetPriorIsPeopleMeasured (2026-12-09): the river-only people price priced / changed the verdict
   omaha_river_only_people_prior_priced: FACING_BET_EV,
   omaha_river_only_people_prior_changed: FACING_BET_EV,
+  // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
+  omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,

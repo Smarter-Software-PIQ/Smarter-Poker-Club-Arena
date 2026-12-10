@@ -545,6 +545,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-09 PLO lead-17 worker river-restore: omahaFacingBetPriorIsPeopleMeasured's price on the RIVER only (the same
   // code path behind a street gate), closed where the river bettor raised the flop or the turn (ships dark)
   'omahaRiverFacingBetPriorIsPeopleMeasured',
+  // 2026-12-08 PLO lead-16 worker people-calls: the per-player tables on the call side only (a decision facing a bet);
+  // every fold table that prices a Horse bet stays live (ships dark)
+  'omahaFacingBetTablesArePerPlayer',
   // 2026-12-03 PLO-OWNER lead-13 worker KEYTYPE: every price reads a bettor's own record against people's share in the
   // record's own cell (findings L1-L8 of the shared record key; both directions: ships dark)
   'omahaRecordReadsItsOwnCell',
