@@ -1287,6 +1287,7 @@ import {
 } from './HorseHoldemTournamentAllInCall.js';
 import {
   clearHoldemRaiseDefencePending,
+  holdemRaiseDefenceOfLastDecision,
   holdemRaiseDefenceOwns,
   holdemRaiseDefenceReference,
   holdemRaiseDefenceReversal,
@@ -23603,6 +23604,7 @@ export class HorseLogic {
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = holdemAllInCallReference(decision, player, gs, vi, opts, tele);
       // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring).
+      const beforeRaiseDefence = decision;
       decision = holdemRaiseDefenceReference(decision, player, gs, opts, tele, {
         inScope: holdemAllInCallScope(player, gs, vi),
         dealt: dealtHorseTableSize(gs, player.seat),
@@ -23626,6 +23628,25 @@ export class HorseLogic {
             gs.bigBlindAnte === true
           ),
       });
+      // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the per-hand receipt of a decision it replaced
+      // (the option-off decision and the robust one). Receipt only: the decision is not read or changed here.
+      if (
+        tele &&
+        opts.holdemTournamentBlindDefenceIsRobustlyPriced === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const robust = holdemRaiseDefenceOfLastDecision()?.robust;
+        if (robust?.action)
+          noteDecisionRuleReceipt(
+            robust.action === 'fold'
+              ? 'holdem_tournament_blind_defence_robust_fold'
+              : robust.action === 'call'
+                ? 'holdem_tournament_blind_defence_robust_call'
+                : 'holdem_tournament_blind_defence_robust_all_in',
+            { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+      }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
       if (opts.holdemTournamentShortStackAndBountyIsPriced === true)
         decision = this.holdemShortStackAllSeatReference(
