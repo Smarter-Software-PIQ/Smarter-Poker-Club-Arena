@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetBackgroundReadOutagesForTests } from '../../src/lib/backgroundReadOutage';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import type { TickerItem } from '../../src/components/tournament/tickerMessages';
 import { RETIRED_TOURNAMENT_IDS } from '../../src/lib/retiredTournamentVisibility';
@@ -221,6 +222,7 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     mocks.resetSettings.mockReset();
     vi.spyOn(document, 'hidden', 'get').mockImplementation(() => mocks.hidden);
     localStorage.clear();
+    __resetBackgroundReadOutagesForTests();
   });
   afterEach(() => {
     cleanup();
@@ -280,6 +282,33 @@ describe('the mounted ticker recovers without stale account data or overlapping 
     await act(async () => old.resolve({ ...mocks.defaults, enabled: false }));
     expect(screen.getByText('Confirmed Event')).toBeTruthy();
   });
+  it('a network that keeps stalling is one report per source, backs off, and keeps the confirmed rail', async () => {
+    await mount();
+    expect(screen.getByText('Confirmed Event')).toBeTruthy();
+    mocks.report.mockReset();
+    mocks.settings.mockReset().mockImplementation(() => new Promise(() => {}));
+    mocks.read.mockReset().mockImplementation(() => new Promise(() => {}));
+    // Four minutes of a dead network, inside the event's five-minute lead: 8 polls.
+    for (let i = 0; i < 8; i += 1) await tick(30_000);
+    const contexts = mocks.report.mock.calls.map((call) => call[1]);
+    expect(contexts.filter((c) => c === 'TournamentStartingTicker.fetchFeed')).toHaveLength(1);
+    expect(
+      contexts.filter((c) => c === 'TournamentStartingTicker.loadManagedSettings')
+    ).toHaveLength(1);
+    // Backoff: reads at 30, 60, 120 and 210 s, not one per poll.
+    expect(mocks.settings.mock.calls.length).toBeLessThanOrEqual(5);
+    expect(screen.getByText('Confirmed Event')).toBeTruthy();
+    // The network answers again and the browser says so: read at once, no wait.
+    mocks.settings.mockReset().mockResolvedValue(mocks.defaults);
+    mocks.read.mockReset().mockImplementation(answer);
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await tick(0);
+    expect(mocks.settings).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Confirmed Event')).toBeTruthy();
+  });
+
   it('announces a prepared RUNNING MTT only when its booked start remains in the future', async () => {
     mocks.read.mockImplementation((q: Query) => {
       if (q.table !== 'tournaments') return answer(q);
