@@ -151,6 +151,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 worker turn-gap 2026-12-10: PLO4/PLO5 cash turn, default OFF
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   // PLO-OWNER lead-11 lane LINEREC 2026-11-29: PLO4/PLO5 cash, default OFF

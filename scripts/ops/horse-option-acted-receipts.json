@@ -1373,13 +1373,6 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
-    "omahaFacingBetIsDefendedAtIndifference": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": [],
-      "prefixes": ["omaha_defend_"],
-      "unlessOn": []
-    },
     "omahaPeoplePriorCountsHiddenBets": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1472,6 +1465,13 @@
       "releaseDefault": "off",
       "source": "ledger",
       "keys": ["omaha_hud_recency_changed"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaTurnCallAgainstAnAllInIsFinal": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_turn_all_in_call_final_changed", "omaha_turn_all_in_call_final_priced"],
       "prefixes": [],
       "unlessOn": []
     },
@@ -1864,6 +1864,13 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {

@@ -399,6 +399,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['turn']),
     companions: Object.freeze(['omahaFacingBetEv']),
   }),
+  // PLO lead-18 worker turn-gap 2026-12-10: the final turn call against all-ins (inside omahaFacingBetEv's verdict)
+  omahaTurnCallAgainstAnAllInIsFinal: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   omahaBetSizeReadsFoldElasticity: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),

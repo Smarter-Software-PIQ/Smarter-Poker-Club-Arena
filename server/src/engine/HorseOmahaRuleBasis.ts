@@ -330,6 +330,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaOwnRecordIsRecencyWeighted: FACING_BET_EV,
   omahaRiverFreqIsRecencyBlended: FACING_BET_EV,
   omahaDeepTurnRealizationIsDynamic: FACING_BET_EV,
+  omahaTurnCallAgainstAnAllInIsFinal: FACING_BET_EV,
   omahaRiverCheckedTurnBetReadsHisLineFrequency: FACING_BET_EV,
   omahaFacingBetOwnRecordPricesBothWays: FACING_BET_EV,
   omahaFacingBetOwnRecordPosteriorPrices: FACING_BET_EV,
@@ -1283,6 +1284,9 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_river_freq_recency_changed: FACING_BET_EV,
   omaha_hud_recency_changed: FACING_BET_EV,
   omaha_deep_turn_realization_changed: FACING_BET_EV,
+  // omahaTurnCallAgainstAnAllInIsFinal (2026-12-10): the turn call priced final / the final price changed the verdict
+  omaha_turn_all_in_call_final_priced: FACING_BET_EV,
+  omaha_turn_all_in_call_final_changed: FACING_BET_EV,
   omaha_bet_size_elasticity_changed: CARD_IMPACT,
   omaha_seat_relative_aggression_changed: FACING_BET_EV,
   omaha_small_bet_range_protected_changed: CARD_IMPACT,

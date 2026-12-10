@@ -518,6 +518,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  // 2026-12-10 PLO lead-18 worker turn-gap: a turn call after which nobody can bet (every other live player all in) is
+  // priced as final, realization 1 (ships dark)
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   // 2026-12-06 Mandate #1 math-core determinism: eliminates core EV indifference coin flips, hourly wall-clock mood
