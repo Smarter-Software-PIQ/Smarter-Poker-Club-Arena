@@ -464,6 +464,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaOpponentLifetimeHud',
   // 2026-11-21 PLO-OWNER lane OPPONENT-HUD-9: the decision reads that profile only with this on too (ships dark)
   'omahaOpponentLifetimeHudDecides',
+  // 2026-12-08 PLO lead-16 stackoff: the Omaha presumption is kept only where his own preflop raise record makes the
+  // maniac width more likely than not under people's per-player prior (ships dark)
+  'omahaPresumptionReadsHisRecord',
   // 2026-11-21 PLO-OWNER lead-4 B4: priced six-max preflop read on lifetime HUD cells (ships dark)
   'omahaPreflopReadIsPricedFromLifetime',
   // 2026-11-21 PLO-OWNER lane REPLACEMENTS-5: R2 flop bet-or-check + flop facing raise/stab HUD response (ships dark)
@@ -488,6 +491,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaFacingBetMinimumDefencePrior',
   // 2026-11-26 PLO-OWNER lead-7 lane PLO-DEFENCE: the bettor's non-value share anchored to the balanced share (ships dark)
   'omahaFacingBetPriorIsPeopleMeasured',
+  // 2026-12-10 PLO lead-17 defend-v1: the facing-bet call or fold on people's each-player-once share, defended at the
+  // price-indifference frequency inside the estimate's band (ships dark)
+  'omahaFacingBetIsDefendedAtIndifference',
   // 2026-11-27 PLO-OWNER lead-7 (plo4-audit): the multiway field of the facing-bet price measured on people (ships dark)
   'omahaMultiwayFieldIsPeopleMeasured',
   // 2026-11-27 lead-8 lane OFA: the flop / turn people cells and the bettor's record count the bets people never
@@ -710,6 +716,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'horseSlowplayIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM cache Steps 2&3 + aggression registration (all ship dark)
   'holdemTournamentPostflopParityIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-phase2: the per-player style reads stay available in NLH bounty, PKO and mystery
+  // events and stand down only where the Horse covers an all-in opponent (split out of the parity bundle; ships dark)
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
@@ -1389,6 +1398,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), single-board postflop",
     'two-sided turn/river facing-bet & raise EV with ICM/PKO, recency+lifetime reads, PKO style unblock, and Wave-2 elasticity/small-bet/OOP parity',
+  ],
+  holdemStyleReadsStayInBountyEvents: [
+    HOLDEM,
+    "No Limit Hold'em bounty, PKO and mystery-bounty tournaments, every street",
+    'per-player style reads stay available in bounty events; they stand down only where the Horse covers an all-in opponent (the knockout price decides)',
   ],
   holdemTournamentShortStackAndBountyIsPriced: [
     HOLDEM,

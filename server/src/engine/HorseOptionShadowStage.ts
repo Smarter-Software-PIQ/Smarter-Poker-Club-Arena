@@ -209,6 +209,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['flop', 'turn', 'river']),
     companions: Object.freeze(['omahaOpponentLifetimeHud']),
   }),
+  // PLO lead-16 stackoff 2026-12-08: the presumption reads his own preflop raise record (postflop only; the lifetime
+  // packet is read when the store option has attached it, else the worker's counters)
+  omahaPresumptionReadsHisRecord: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells
   omahaPreflopReadIsPricedFromLifetime: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -292,6 +298,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   omahaFacingBetPriorIsPeopleMeasured: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn', 'river']),
+  }),
+  // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
+  omahaFacingBetIsDefendedAtIndifference: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn', 'river']),
+    companions: Object.freeze(['omahaFacingBetEv']),
   }),
   omahaFlopPressureCapIsPriced: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -629,6 +641,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentPostflopParityIsPriced: holdemStage(
     ['nlh_tournament'],
     ['flop', 'turn', 'river']
+  ),
+  // 2026-12-10 PLO lead-17 nlh-phase2: the style reads kept in NLH bounty events (every street; tournaments only)
+  holdemStyleReadsStayInBountyEvents: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
   ),
   holdemTournamentShortStackAndBountyIsPriced: holdemStage(
     ['nlh_tournament'],
