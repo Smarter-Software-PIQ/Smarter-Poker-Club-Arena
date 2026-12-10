@@ -253,10 +253,14 @@ describe('the tournament break card', () => {
     table.remove();
   });
 
-  it('minimizes and reopens through accessible buttons without blocking the table', () => {
+  it('minimizes through Close, View Table and Escape, and reopens without blocking the table', () => {
     render(<TournamentBreakScreen {...props} />);
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Break Screen' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'View Table' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open Break Screen' }));
     expect(screen.getByRole('dialog')).toBeVisible();
@@ -362,7 +366,7 @@ describe('the closed popup keeps the real-time add-on tally on the table (Dan 20
     error: null,
   });
 
-  it('shows the live tally and countdown on the minimized add-on clock', async () => {
+  it('keeps the live tally and server deadline when minimized and reopened', async () => {
     reads.result = Promise.resolve(field(2));
     const table = document.createElement('div');
     document.body.append(table);
@@ -393,6 +397,13 @@ describe('the closed popup keeps the real-time add-on tally on the table (Dan 20
     reads.result = Promise.resolve(field(3));
     await act(async () => standings.listener!());
     expect(clockButton).toHaveTextContent('Add-Ons Taken: 3');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(clockButton);
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(screen.getByRole('timer')).toHaveTextContent('0:41');
+    expect(screen.getByLabelText('Players Who Took Add-On')).toHaveTextContent('3');
+    expect(screen.getByRole('button', { name: 'Add On Now' })).toBeEnabled();
+    expect(within(table).queryByRole('button', { name: 'Open Break Screen' })).toBeNull();
     view.unmount();
     table.remove();
   });

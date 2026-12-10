@@ -152,7 +152,12 @@
     },
     {
       "lane": "daily-digest",
-      "paths": [".github/workflows/estate-digest*.yml", ".github/workflows/digest-*.yml"],
+      "paths": [
+        ".github/workflows/estate-digest*.yml",
+        ".github/workflows/digest-*.yml",
+        ".github/scripts/domain-registration-readiness.mjs",
+        "tests/operations/domain-registration-readiness.test.mjs"
+      ],
       "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
     },
     {
@@ -180,8 +185,10 @@
         ".github/workflows/ci.yml",
         ".github/workflows/ci-supersede.yml",
         ".github/workflows/ownership-map.yml",
+        "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
-        "ops/ownership.json"
+        "ops/ownership.json",
+        "tests/engine-public-path-diagnostic.law.test.ts"
       ],
       "functions": []
     },
@@ -271,7 +278,17 @@
     },
     {
       "lane": "club-arena-client",
-      "paths": ["src/**", "public/**"],
+      "paths": [
+        "src/**",
+        "public/**",
+        "tests/components/memberTimeoutReport.test.tsx",
+        "tests/components/dailyChallengesCycleFocus.test.tsx",
+        "tests/unit/promoRetryTouchTarget.test.tsx",
+        "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md",
+        "tests/table-entry-retains-recovery.law.test.ts",
+        "docs/laws.d/table-entry-retains-recovery.md",
+        "docs/changelog/2026-12-09-spectator-entry-recovery.md"
+      ],
       "functions": []
     }
   ]

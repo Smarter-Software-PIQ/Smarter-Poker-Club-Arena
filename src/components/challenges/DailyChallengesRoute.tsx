@@ -1,16 +1,35 @@
-import { Suspense } from 'react';
+import { Suspense, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import RewardGateway from '../member-rewards/RewardGateway';
 import { useUserStore } from '../../stores/useUserStore';
 import { AuthGuard } from '../auth/AuthGuard';
 import { PageErrorBoundary } from '../common/PageErrorBoundary';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import type { Tier } from '../../services/DailyChallengeService';
 import {
   DailyChallengesAuthLoading,
   DailyChallengesCrashFallback,
 } from './DailyChallengesRouteFallback';
 
 const DailyChallengesPage = lazyWithRetry(() => import('../../pages/DailyChallengesPage'));
+
+function AccountChallengeCycles({ accountId }: { accountId: string | null }) {
+  const { cycle } = useParams();
+  // The Daily reward gateway replaces the dashboard when entering or leaving
+  // Daily. Keep keyboard intent above both branches until the new tab mounts.
+  // This shell is keyed to the account, so intent never transfers to a new player.
+  const cycleFocusRequest = useRef<Tier | null>(null);
+  const page = (
+    <DailyChallengesPage key={accountId ?? 'signed-out'} cycleFocusRequest={cycleFocusRequest} />
+  );
+  return cycle === 'weekly' || cycle === 'monthly' ? (
+    page
+  ) : (
+    <RewardGateway lane="missions" inline>
+      {page}
+    </RewardGateway>
+  );
+}
 
 /**
  * Route-local shell for every Daily Challenges cycle.
@@ -21,7 +40,6 @@ const DailyChallengesPage = lazyWithRetry(() => import('../../pages/DailyChallen
  * challenge ledger chunk is fetched for an already-authenticated player.
  */
 export default function DailyChallengesRoute() {
-  const { cycle } = useParams();
   const accountId = useUserStore((state) => state.user?.id ?? null);
   return (
     <AuthGuard loadingFallback={<DailyChallengesAuthLoading />}>
@@ -32,13 +50,7 @@ export default function DailyChallengesRoute() {
         )}
       >
         <Suspense fallback={<DailyChallengesAuthLoading />}>
-          {cycle === 'weekly' || cycle === 'monthly' ? (
-            <DailyChallengesPage key={accountId ?? 'signed-out'} />
-          ) : (
-            <RewardGateway lane="missions" inline>
-              <DailyChallengesPage key={accountId ?? 'signed-out'} />
-            </RewardGateway>
-          )}
+          <AccountChallengeCycles key={accountId ?? 'signed-out'} accountId={accountId} />
         </Suspense>
       </PageErrorBoundary>
     </AuthGuard>
