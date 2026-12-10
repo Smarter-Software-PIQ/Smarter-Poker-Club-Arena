@@ -175,7 +175,8 @@ describe('settings fail closed', () => {
        catch, which put the rail back on from the other direction. */
     const CATCH = sliceEnclosingBlock(
       TICKER,
-      "reportError(error, 'TournamentStartingTicker.loadManagedSettings')"
+      // Filed through the outage tracker since 2026-12-10 (backgroundReadOutage.ts).
+      'settingsOutage.fail(error)'
     );
     expect(CATCH).not.toContain('setManagedTicker(DEFAULT_TICKER_SETTINGS)');
   });
