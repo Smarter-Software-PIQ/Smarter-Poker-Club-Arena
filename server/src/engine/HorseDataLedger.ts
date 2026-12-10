@@ -3771,6 +3771,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentRejamCallReadsPrecomputedRange',
+    "2026-12-10 PLO lead-17 worker nlh-rejam2 (the successor of holdemTournamentRejamCallReadsMeasuredRange, which passed every bar of its one grade except the pre-registered speed maximum: one node of 1,176 at 29.56 ms against 25). Default off (read === true). The SAME decision as holdemTournamentRejamCallReadsMeasuredRange on every node (proven on the replay's applicable nodes): with holdemTournamentHeadsUpBigBlindDefenceIsPriced, holdemTournamentBlindDefenceIsPriced or holdemTournamentCommittedRaiseIsPriced on, the preflop all-in call facing a jam over a non-all-in open or 3-bet reads the measured re-jam range (HorseHoldemTournamentRejamRange: shown re-jams, each player once, by depth, seat and first-raise size; the jammer's own re-raise record past two standard errors), never the solved range. What differs is cost only: the cell ranges are stored once at module load (HorseHoldemTournamentRejamRangePrecomputed, the same numbers measuredRejamRange builds, a copy per read), and the per-hand receipt's option-off look runs no second Monte Carlo (where the decision priced an overcall scenario or a second range, the option-off look is that scenario set with each equity moved by the re-jammer's class-table equity ratio, option-off range over measured range). Own receipt names (holdem_tournament_rejam_precomputed_*). Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentRiverBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people 2026-11-20..26: missed river bluffs the top tournament leak after the flop; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the legal size of highest EV (the cash opening side's targets capped at the effective stack, the shove where the stack makes it the size) only when it prices above the check with its losses weighted by the Horse's bubble factor where a pay jump is live (HorseLogic.postflopWagerPayoutPrice / payJumpBubbleFactor, the Phase 7 IcmModel factor) AND the Horse's cards remove more of his calling part than of his folding part or the Horse's line range outscores his (HorseHoldemTournamentLateIsPriced). A hand with a value size is left to the brain. Where a pay jump is live and the context cannot price it (no trusted stacks, payouts or identity, a satellite, a PKO, a mystery bounty), or on a live pay jump of a field larger than 60 (a compute bound: the ICM read costs 2-5 ms per equity there), it stands down. His fold from his own record shrunk to the equilibrium anchor. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -11133,6 +11138,36 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_rejam_measured_fold',
     'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
     'the all-in call against a re-jam priced on the measured re-jam range is a fold where the same price on the solved jam range (the option off) calls',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_range_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'default-off holdemTournamentRejamCallReadsPrecomputedRange: the preflop all-in call price read a jam over an open or over a 3-bet from the measured re-jam range, from the table stored at load; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_own_record_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    "the precomputed option's measured re-jam range was moved by the jammer's own re-raise record (more than two standard errors from the population share); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_unmeasured_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the precomputed option faced a jam the table does not measure: the price kept the widths it has without a raise-defence option, never the solved range; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_call',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the all-in call against a re-jam priced on the precomputed measured re-jam range is a call where the option-off look (the solved jam range) folds',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_fold',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the all-in call against a re-jam priced on the precomputed measured re-jam range is a fold where the option-off look (the solved jam range) calls',
     "Hold'em Strategy"
   ),
   receipt(

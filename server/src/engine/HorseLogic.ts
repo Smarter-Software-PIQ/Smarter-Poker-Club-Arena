@@ -1298,6 +1298,7 @@ import {
   rejamOwnScale,
 } from './HorseHoldemTournamentRejamRange.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
+import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
 import {
   callLargeRiverBoatWager,
@@ -6267,6 +6268,14 @@ export interface HorseDecideOpts {
    *  Default OFF: only explicit true turns it on; unset or false decides exactly as before in every state of the
    *  other options. */
   holdemTournamentRejamCallReadsMeasuredRange?: boolean;
+  /** THE RE-JAM CALL READS THE PRECOMPUTED MEASURED RANGE (2026-12-10, PLO lead-17 nlh-rejam2;
+   *  HorseHoldemTournamentRejamRangePrecomputed.ts). The successor of holdemTournamentRejamCallReadsMeasuredRange with
+   *  the SAME decision on every node: the same measured re-jam range at the same pick point, priced the same way. What
+   *  differs is cost only: the cell ranges are built once at module load instead of per decision, and the per-hand
+   *  receipt's option-off look never runs a second Monte Carlo (it reads the fixed 169 x 169 class table for the
+   *  re-jammer alone and keeps this decision's own overcall equity). Has effect only where a raise-defence option is
+   *  on. Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
+  holdemTournamentRejamCallReadsPrecomputedRange?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -21275,6 +21284,15 @@ const REJAM_NOTE_NONE: { read: boolean; own: boolean; unmeasured: boolean } = Ob
   unmeasured: false,
 });
 let holdemRejamMeasuredNote: { read: boolean; own: boolean; unmeasured: boolean } = REJAM_NOTE_NONE;
+/** holdemTournamentRejamCallReadsPrecomputedRange: what the decision's own price read (the re-jammer's range and the
+ * priced scenarios), kept for the receipt's option-off look so that look runs no second Monte Carlo. Receipts only. */
+interface HoldemRejamLeanStash {
+  readonly jamIndex: number;
+  readonly jamRange: HoldemClassRange;
+  readonly rangeCount: number;
+  readonly scenarios: readonly AllInCallScenario[];
+}
+let holdemRejamLeanStash: HoldemRejamLeanStash | null = null;
 let holdemAllInCallPhase6RefPending: Phase6ReferenceObservation | null = null;
 /** The priced call of the last decision (holdemTournamentAllInCallIsPriced), for receipts and tests; read only. */
 export function holdemAllInCallVerdictOfLastDecision(): HoldemAllInCallVerdict | null {
@@ -21367,12 +21385,17 @@ function priceHoldemTournamentPreflopAllInCall(
   gs: HorseGameStateV2,
   vi: VariantInfo,
   opts: HorseDecideOpts,
-  rejamMeasured: boolean = opts.holdemTournamentRejamCallReadsMeasuredRange === true,
+  rejamMeasured: boolean = opts.holdemTournamentRejamCallReadsMeasuredRange === true ||
+    opts.holdemTournamentRejamCallReadsPrecomputedRange === true,
   // the receipt's second look only (holdemAllInCallReference): one range in the pot is priced from the fixed
   // 169 x 169 class table instead of a second Monte Carlo
-  receiptLook = false
+  receiptLook = false,
+  // holdemTournamentRejamCallReadsPrecomputedRange: the receipt's option-off look reuses the decision's own priced
+  // scenarios (no second Monte Carlo); receipts only
+  leanFrom: HoldemRejamLeanStash | null = null
 ): HoldemAllInCallVerdict | 'unpriced' | null {
   holdemRejamMeasuredNote = REJAM_NOTE_NONE;
+  if (!receiptLook) holdemRejamLeanStash = null;
   if (gs.stage !== 'preflop' || !holdemAllInCallScope(player, gs, vi)) return null;
   const bb = gs.bigBlind;
   if (!(bb > 0) || !(player.stack > 0)) return null;
@@ -21511,7 +21534,11 @@ function priceHoldemTournamentPreflopAllInCall(
       const blindSeats = gs.blindSeats as
         | { smallBlind?: number | null; bigBlind?: number }
         | undefined;
-      found = measuredRejamRange({
+      found = (
+        opts.holdemTournamentRejamCallReadsPrecomputedRange === true
+          ? measuredRejamRangePrecomputed
+          : measuredRejamRange
+      )({
         raiseIndex,
         depthBB: depthOf(p),
         seat:
@@ -21636,6 +21663,37 @@ function priceHoldemTournamentPreflopAllInCall(
     );
   const iterations = (n: number) =>
     n <= 1 ? ALL_IN_EQUITY_ITERATIONS_HEADS_UP : ALL_IN_EQUITY_ITERATIONS_MULTIWAY;
+  // holdemTournamentRejamCallReadsPrecomputedRange, the receipt's option-off look only: where the decision's own price
+  // needed a Monte Carlo (an overcall scenario or a second range in the pot), the option-off price is that same priced
+  // scenario set with each equity moved by the re-jammer's range change alone (the fixed 169 x 169 class table: his
+  // option-off range over his measured range); the re-jammer alone in the pot keeps the class-table look below.
+  if (receiptLook && leanFrom !== null && (ranges.length > 1 || leanFrom.scenarios.length > 1)) {
+    if (
+      leanFrom.rangeCount === ranges.length &&
+      leanFrom.jamIndex >= 0 &&
+      leanFrom.jamIndex < ranges.length &&
+      winnable > 0
+    ) {
+      const eqOn = equityVsRange(player.cards, leanFrom.jamRange);
+      const eqOff = equityVsRange(player.cards, ranges[leanFrom.jamIndex]);
+      if (eqOn !== null && eqOff !== null && eqOn > 0) {
+        const moved = leanFrom.scenarios.map((sc) => ({
+          ...sc,
+          equity: Math.max(0, Math.min(1, (sc.equity * eqOff) / eqOn)),
+        }));
+        const bf =
+          payJumpBubbleFactor(
+            gs,
+            player.stack / bb,
+            player.user_id,
+            Math.min(heroTotal, deepestInPot),
+            shortBountyOn
+          ) ?? 1;
+        const leanPrice = priceAllInCall({ call, bubbleFactor: bf, scenarios: moved });
+        return leanPrice === null ? 'unpriced' : { price: leanPrice, committed, street: 'preflop' };
+      }
+    }
+  }
   const equity0 =
     receiptLook && ranges.length === 1
       ? equityVsRange(player.cards, ranges[0])
@@ -21683,6 +21741,25 @@ function priceHoldemTournamentPreflopAllInCall(
     ) ?? 1;
   const price = priceAllInCall({ call, bubbleFactor, scenarios });
   if (price === null) return 'unpriced';
+  if (
+    !receiptLook &&
+    rejamMeasuredOn &&
+    opts.holdemTournamentRejamCallReadsPrecomputedRange === true
+  ) {
+    let jamIndex = -1;
+    let jams = 0;
+    inPot.forEach((p, i) => {
+      const k = roles.get(p.seat)?.kind;
+      if (k === 'rejam' || k === 'jam_over_three_bet') {
+        jamIndex = i;
+        jams++;
+      }
+    });
+    holdemRejamLeanStash =
+      jams === 1
+        ? { jamIndex, jamRange: ranges[jamIndex], rangeCount: ranges.length, scenarios }
+        : null;
+  }
   return { price, committed, street: 'preflop' };
 }
 
@@ -21833,22 +21910,55 @@ function holdemAllInCallReference(
     // equity table, no second Monte Carlo), and a verdict the option changed is named per hand (before: the action
     // priced with the option off; after: with it on). Nothing decides from this.
     const rejamNote = holdemRejamMeasuredNote;
+    // holdemTournamentRejamCallReadsPrecomputedRange (the successor, same decision): its own receipt names, and the
+    // option-off look reuses this decision's priced scenarios instead of a second Monte Carlo
+    const rejamPre = opts.holdemTournamentRejamCallReadsPrecomputedRange === true;
     if (tele && (rejamNote.read || rejamNote.unmeasured)) {
-      if (rejamNote.read) noteFire('holdem_tournament_rejam_measured_range_seen');
-      if (rejamNote.own) noteFire('holdem_tournament_rejam_own_record_seen');
-      if (rejamNote.unmeasured) noteFire('holdem_tournament_rejam_unmeasured_seen');
-      const offPrice = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts, false, true);
+      if (rejamPre) {
+        if (rejamNote.read) noteFire('holdem_tournament_rejam_precomputed_range_seen');
+        if (rejamNote.own) noteFire('holdem_tournament_rejam_precomputed_own_record_seen');
+        if (rejamNote.unmeasured) noteFire('holdem_tournament_rejam_precomputed_unmeasured_seen');
+      } else {
+        if (rejamNote.read) noteFire('holdem_tournament_rejam_measured_range_seen');
+        if (rejamNote.own) noteFire('holdem_tournament_rejam_own_record_seen');
+        if (rejamNote.unmeasured) noteFire('holdem_tournament_rejam_unmeasured_seen');
+      }
+      const offPrice = priceHoldemTournamentPreflopAllInCall(
+        player,
+        gs,
+        vi,
+        opts,
+        false,
+        true,
+        rejamPre ? holdemRejamLeanStash : null
+      );
       holdemRejamMeasuredNote = rejamNote;
       const offVerdict =
         offPrice !== null && offPrice !== 'unpriced' ? offPrice.price.verdict : shape;
       if (offVerdict !== pricedCall.price.verdict) {
         const calls = holdemPricedCall(player, gs, decision.thinkTime).action;
         if (pricedCall.price.verdict === 'call') {
-          noteFire('holdem_tournament_rejam_measured_call');
+          if (rejamPre) {
+            noteFire('holdem_tournament_rejam_precomputed_call');
+            noteDecisionRuleReceipt(
+              'holdem_tournament_rejam_precomputed_call',
+              { action: 'fold' },
+              { action: calls }
+            );
+          } else {
+            noteFire('holdem_tournament_rejam_measured_call');
+            noteDecisionRuleReceipt(
+              'holdem_tournament_rejam_measured_call',
+              { action: 'fold' },
+              { action: calls }
+            );
+          }
+        } else if (rejamPre) {
+          noteFire('holdem_tournament_rejam_precomputed_fold');
           noteDecisionRuleReceipt(
-            'holdem_tournament_rejam_measured_call',
-            { action: 'fold' },
-            { action: calls }
+            'holdem_tournament_rejam_precomputed_fold',
+            { action: calls },
+            { action: 'fold' }
           );
         } else {
           noteFire('holdem_tournament_rejam_measured_fold');
