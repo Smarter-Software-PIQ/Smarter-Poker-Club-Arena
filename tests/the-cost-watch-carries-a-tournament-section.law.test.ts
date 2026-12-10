@@ -113,5 +113,15 @@ describe('the Cost Watch carries a tournament section', () => {
     );
     expect(proof).toContain('*_the_cost_watch_carries_a_tournament_section.sql');
     expect(proof).toContain("'status': 'passed'");
+    const connected = readFileSync(
+      join(ROOT, 'scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py'),
+      'utf8'
+    );
+    expect(connected).toContain(NAME);
+    expect(connected).toContain("('fn_sp_digest_pct_change', 'fn_sp_digest_tournament_watch')");
+    expect(connected).toContain("watch['rows'][19:] == tournament_rows");
+    expect(readFileSync(join(ROOT, 'scripts/ci/test-digest-original-alerts.py'), 'utf8')).toContain(
+      "str(root/'scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py')"
+    );
   });
 });
