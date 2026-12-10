@@ -52,6 +52,7 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
+-- @live-proof: SELECT md5(pg_get_functiondef('public.fn_ca_fund_club(uuid,numeric,text,text)'::regprocedure)) = 'f5127576776caa4ab14290e2c02b9f7d'; -- post-image read on native PostgreSQL 16 after installing this file over production's preimage d5ba2137
 DO $preimage$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_ca_fund_club(uuid,numeric,text,text)'::regprocedure))
