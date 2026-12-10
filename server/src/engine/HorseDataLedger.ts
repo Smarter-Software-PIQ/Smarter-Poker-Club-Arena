@@ -1402,6 +1402,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'plo6RiverBluffIsPricedOnPeopleFoldsV2',
+    "PLO lead-16 worker plo6-river-v2 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully). Successor to plo6RiverBluffIsPricedOnPeopleFolds. PLO6 high cash (one board, no bomb pot, not a tournament); default off (read === true); every other game untouched. Heads-up river, nothing to call, a final check: every card-impact amount is legalized first and only legal amounts are priced (the amount bet is the amount priced); people's fold multiplier per line and size is the mean over players of each player's folds / equilibrium folds (each player counted once; a cell with one player over 1/3 of its answers, the top three over 2/3 or under 5 players is refused; fallback PLO6 -> PLO4+PLO5 -> PLO4 -> PLO5 -> equilibrium); his river record enters relative to the population with the measured between-player spread as its prior, and the bluff is priced at the lower 0.75 bound (bet only when P(bluff better) >= 0.75). Only a check into a bet. HorsePlo6RiverBluffV2.ts",
+    'V94'
+  ),
+  flag(
     'omahaCheapCallEquityIsNodeKeyed',
     "PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the derived token-price call spots of PLO6-AUDIT-010 folded on the node-mixed stream of #12701). PLO4/PLO5 cash (one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. A postflop bet faced at an effective price under 0.15: the equity estimate the decision prices is drawn from a stream keyed by the node (public state and own cards; save/restore of the shared stream) at 3x the variant's budget without the early exit, so the same node never calls in one stream and folds in another. HorseTokenCallNodeKeyedEquity.ts",
     'V94'
@@ -1544,6 +1549,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'omahaPeopleTablesArePerPlayer',
     "PLO lead-16 worker people-tables 2026-12-08 (plo-lead16-01BNteGa/people-tables-b2/LOG.md; ported from lead-15 peopleCellsArePerBettor fe52c2e6). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Every live Omaha people table (the facing-bet bettor cells, record references, river regions, flop cells and caller width; the hidden, river pot type, turn pot type and turn line splits; people's heads-up and multiway fold to an opening bet; people's fold to a raise) is read from its fit PER PLAYER (scripts/ops/people-per-player-fit-lib.mjs: beta-binomial per family, each person's own rate shrunk to the population, a bootstrap over people as the uncertainty, a cell whose top player holds over a third of its weight or top three over two thirds carries its parent) instead of the pooled count, in which one PLO5 person was 60-89% of every PLO5 cell. HorseOmahaPeopleTables.ts is the one door: inside the option's frame every reader gets the per-player table of the same shape. Both directions. Identity never enters (people are grouped in the fit's memory only). HorseOmahaPeopleTables.ts, *.perPlayer.data.ts",
+    'V94'
+  ),
+  flag(
+    'omahaFacingBetTablesArePerPlayer',
+    "PLO lead-16 worker people-calls 2026-12-08 (plo-lead16-01BNteGa/people-calls/LOG.md; successor of omahaPeopleTablesArePerPlayer, #12996, on the call side only). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. In a postflop decision that FACES A BET the tables the bettor-range and bluff-share reads use (the facing-bet bettor cells, record references, river regions, flop cells, caller width and multiway continue cells; the hidden, river pot type, turn pot type and turn line splits) are read from their fit PER PLAYER (#12996's tables: each person counted once, a dominated cell carries its parent) instead of the pooled count, in which one PLO5 person's bluffier bets priced every other person's. Every fold table that prices a Horse bet (people's heads-up and multiway fold to an opening bet, people's fold to a raise) stays live, and a decision that does not face a bet never opens the frame. Both directions. Identity never enters. HorseOmahaPeopleTables.ts",
     'V94'
   ),
   flag(
@@ -7446,6 +7456,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_facing_bet_tables_per_player_changed',
+    'HorseLogic.decide (omahaFacingBetTablesArePerPlayer frame: the same decision with the option off, rewound RNG)',
+    'the per-player Omaha call-pricing tables changed the action of a decision facing a bet (omahaFacingBetTablesArePerPlayer)',
+    'V94'
+  ),
+  receipt(
     'omaha_turn_pot_prior_call',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaTurnPotPrior)',
     'the re-raised pot turn read turned the served fold into a call (omahaTurnBetPriorIsPotTypeSplit)',
@@ -9503,6 +9519,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'plo6_equity_budget_measured',
     'HorseLogic.decideCaptured (HorsePlo6EquityBudget, plo6EquityBudgetIsMeasured)',
     'default-off plo6EquityBudgetIsMeasured: a PLO6 high cash postflop decision ran its Monte Carlo estimates at the measured equity depth 2.5x',
+    'V89'
+  ),
+  receipt(
+    'plo6_river_bluff_priced_v2',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverBluffV2, plo6RiverBluffIsPricedOnPeopleFoldsV2)',
+    'default-off plo6RiverBluffIsPricedOnPeopleFoldsV2: a PLO6 heads-up river check became the best-priced bluff on legal amounts, per-player people folds and his record with its uncertainty',
     'V89'
   ),
   receipt(
@@ -13021,12 +13043,16 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the per-player people tables name their own receipt in its description; declared by prefix
   omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
+  // the per-player call-pricing tables name their own receipt in its description; declared by prefix
+  omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // FIND15: the node-keyed token-price estimate names its own receipt; declared by prefix
   omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
   // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
   plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
+  // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // plo6-bluff: the priced PLO6 river bluff names its own receipt; declared by prefix

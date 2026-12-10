@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { gpuFrameRenderer } from './gpuFrameRenderer';
 import { isSoftwareRenderer } from './rendererTier';
 import { createQualityGovernor, FLOOR_TIER } from './qualityGovernor';
-import { applyQualityTier } from './sceneKit';
+import { applyQualityTier, compileAhead } from './sceneKit';
 import { sculptedGeometry, type BodySection } from './sculptedGeometry';
 import { createDonkeyCharacter } from './DonkeyCharacter';
 import { createFramePacer } from './framePacer';
@@ -1833,11 +1833,16 @@ function CrossingScene(props: Props) {
     let compiled = typeof renderer.compileAsync !== 'function';
     let compileTimer = 0;
     let compileStarted = false;
+    // compileAhead (sceneKit.ts) owns the wait, so unmounting stops it before
+    // the materials are disposed (three's own compileAsync poll cannot be
+    // stopped and throws on a disposed material).
+    let stopCompile = () => {};
     const compile = () => {
       compileStarted = true;
       if (typeof renderer.compileAsync !== 'function') return;
       compiled = false;
       clearTimeout(compileTimer);
+      stopCompile();
       let answered = false;
       const ready = () => {
         if (answered) return;
@@ -1845,10 +1850,11 @@ function CrossingScene(props: Props) {
         compiled = true;
         needsDraw = true;
         clearTimeout(compileTimer);
+        stopCompile();
       };
       // Either answer releases the scene: a driver that refuses to compile
       // ahead of time still renders, it just pays for it in the first frame.
-      void renderer.compileAsync(scene, camera).then(ready, ready);
+      stopCompile = compileAhead(renderer, scene, camera, ready);
       compileTimer = window.setTimeout(ready, 1500);
     };
     const governor = createQualityGovernor({
@@ -2413,6 +2419,7 @@ function CrossingScene(props: Props) {
       pacer.dispose();
       telemetry.end();
       clearTimeout(compileTimer);
+      stopCompile();
       silenceCar(0.05);
       document.removeEventListener('visibilitychange', visibilityChanged);
       frames.dispose();
