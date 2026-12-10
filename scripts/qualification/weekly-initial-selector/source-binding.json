@@ -278,8 +278,8 @@
       "sha256": "0e9661dc97f699f25859a37e182744ae980e0949b0fa6194f82180d9e5b3b7ff"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 152718,
-      "sha256": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+      "bytes": 153019,
+      "sha256": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5"
     },
     "scripts/ci/qualification-input-projections.py": {
       "bytes": 9270,
@@ -3051,6 +3051,21 @@
         "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
         "previousBytes": 151963,
         "currentBytes": 152718
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "signupNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated club-join notification receipt PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5",
+        "previousBytes": 152718,
+        "currentBytes": 153019
       }
     ],
     "financialRecertification": false,
