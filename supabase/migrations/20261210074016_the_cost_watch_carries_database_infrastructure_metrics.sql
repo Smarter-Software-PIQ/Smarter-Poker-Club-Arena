@@ -533,4 +533,11 @@ EXCEPTION WHEN raise_exception THEN
 END
 $probe$;
 
+-- Declare the post-image, so a later migration that pins this body knows it.
+DO $post_images$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure)) IS DISTINCT FROM '95f8de3fbcd7178daa482bc211a1bd08' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_sp_digest_cost_watch(date)'; END IF;
+END $post_images$;
+
 COMMIT;

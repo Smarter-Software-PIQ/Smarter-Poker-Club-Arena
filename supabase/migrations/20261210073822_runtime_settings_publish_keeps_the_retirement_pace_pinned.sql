@@ -131,4 +131,11 @@ EXCEPTION WHEN raise_exception THEN
 END
 $probe$;
 
+-- Declare the post-image, so a later migration that pins this body knows it.
+DO $post_images$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_ca_engine_runtime_settings_publish(jsonb,text,text)'::regprocedure)) IS DISTINCT FROM '46479aeadd510fd95d9fe36e10c1e4c0' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_ca_engine_runtime_settings_publish(jsonb,text,text)'; END IF;
+END $post_images$;
+
 COMMIT;
