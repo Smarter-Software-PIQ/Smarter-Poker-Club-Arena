@@ -20,7 +20,15 @@ Pure arithmetic, public actions and the Horse's own cards only, no random draw. 
 
 ## Evidence
 
-Bars hashed before any bar run: `plo-lead16-01BNteGa/nlh-hu2/BARS.md` (nlh-hu's thresholds unchanged). Results are recorded in `nlh-hu2/GRADE.md` and in the pull request; the real-hand bars are pending the 6:00 PM follow-up (`nlh-hu2/GRADE-PLAN.md`).
+Bars hashed before any bar run: `plo-lead16-01BNteGa/nlh-hu2/BARS.md` (sha256 `79712215...c911f6`; nlh-hu's thresholds unchanged). Run at build time (Dec 10, 6:40-6:50 AM Chicago), all PASS:
+
+- Flag-off: 0 differences on 14,206 replayed nodes x 7 option states (the predecessor included), base `b25b21ac83` vs build `4cf9a10a9b`; repo horse-flag-off-check 0 of 7,136, exit 0.
+- Simulated opponents (2,000 pairs each, bb/100 A - B): the top-10% opener -0.26 +/- 1.35 (10bb), -0.59 +/- 2.25 (18bb), -1.88 +/- 3.39 (30bb), where the predecessor lost 9.02 +/- 2.73 and 11.62 +/- 4.60 at 18 and 30bb; the every-button min-raiser +11.54 +/- 4.96, +7.21 +/- 7.56, -21.56 +/- 12.40.
+- Sparring mirror: heads-up 18bb +11.99 +/- 6.14, 30bb +33.39 +/- 8.36; heads-up 10bb and three-handed 15 / 25bb inert.
+- Speed: per decision p95 0.207 ms, max 0.79 ms; option / base median 1.22, p99 1.53 (2,916 nodes, median of 5).
+- Laws 11/11; mutations (no two-standard-error gate; the crossing never taken) each fail a law.
+
+Pending (Evidence NOT MET until then): the real-hand bars on the fixed unseen slice Dec 10 5:34 AM to 6:00 PM Chicago, run at or after 6:00 PM by the lead's follow-up (`nlh-hu2/GRADE-PLAN.md`).
 
 ## Replay
 
