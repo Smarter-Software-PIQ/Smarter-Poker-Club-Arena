@@ -687,6 +687,10 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentHeadsUpBigBlindDefenceIsPriced',
   'holdemTournamentBlindDefenceIsPriced',
   'holdemTournamentCommittedRaiseIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-rejam (ships dark): with a raise-defence option on, the all-in call against a re-jam
+  // reads the measured re-jam range (shown re-jams, each player once; his own re-raise record past 2 SE), never the
+  // solved jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
   // 2026-11-26 plo-lead7 tourney-postflop: the tournament bluff after the flop priced (river; turn), blocker or
   // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
   'holdemTournamentRiverBluffIsPriced',
@@ -1345,6 +1349,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments: a non-all-in re-raise after the Horse's own raise (<= 40bb) and any raise that commits the Horse",
     'fold / call / shove facing a re-raise priced by EV; a committing raise priced exactly as the all-in it is (sweep L4)',
+  ],
+  holdemTournamentRejamCallReadsMeasuredRange: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
+    "the re-jammer's range from shown re-jams (each player once; depth, seat, open size) and his own re-raise record past 2 SE, never the solved jam range",
   ],
   holdemTournamentRiverBluffIsPriced: [
     HOLDEM,

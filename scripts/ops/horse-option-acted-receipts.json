@@ -1334,6 +1334,13 @@
       "prefixes": ["omaha_token_call_equity_node_keyed"],
       "unlessOn": []
     },
+    "plo6RiverBluffIsPricedOnPeopleFolds": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_on_people_folds"],
+      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
+      "unlessOn": []
+    },
     "omahaFlopPressureCapIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1538,13 +1545,6 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_turn_pot_"],
-      "unlessOn": []
-    },
-    "plo6RiverBluffIsPricedOnPeopleFolds": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": ["plo6_river_bluff_priced_on_people_folds"],
-      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
       "unlessOn": []
     },
     "omahaRecordReadsItsOwnCell": {
@@ -3270,6 +3270,19 @@
         "holdemTournamentBlindDefenceIsPriced",
         "holdemTournamentHeadsUpBigBlindDefenceIsPriced"
       ]
+    },
+    "holdemTournamentRejamCallReadsMeasuredRange": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_rejam_measured_call",
+        "holdem_tournament_rejam_measured_fold",
+        "holdem_tournament_rejam_measured_range_seen",
+        "holdem_tournament_rejam_own_record_seen",
+        "holdem_tournament_rejam_unmeasured_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
     },
     "holdemTournamentRiverBluffIsPriced": {
       "releaseDefault": "off",

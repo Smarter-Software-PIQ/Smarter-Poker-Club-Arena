@@ -7128,6 +7128,22 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 nlh-rejam (default OFF): the re-jam call read from the measured re-jam range, inside the
+  // blind-defence option it has effect under (both arms play blind defence; arm A adds the measured range)
+  {
+    name: 'mtt6_holdem_tournament_rejam_call_reads_measured_range_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsMeasuredRange: true,
+    },
+    b: { holdemTournamentBlindDefenceIsPriced: true },
+  },
   {
     name: 'mtt6_holdem_tournament_committed_raise_is_priced_22bb',
     seats: 6,

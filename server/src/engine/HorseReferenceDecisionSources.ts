@@ -415,6 +415,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the reader of the solved raise-defence tables (default-off hold'em tournament raise defence, and the all-in call price's jam range while one of those options is on); off it is never called",
     'src/engine/HorseHoldemTournamentRaiseDefenceSolved.data.ts':
       "the generated chip-EV equilibrium tables of the open / defend / re-raise game (server/scripts/holdem-tournament-raise-defence-solve/solve.py) the default-off hold'em tournament raise defence reads",
+    'src/engine/HorseHoldemTournamentRejamRange.ts':
+      "the default-off measured re-jam range (2026-12-10, holdemTournamentRejamCallReadsMeasuredRange): the range the all-in call price reads for a jam over an open or over a 3-bet while a raise-defence option is on, from shown re-jams (each player once) and the jammer's own re-raise record past two standard errors, in place of the solved jam range; pure arithmetic, no clock, no random draw; off it is never called",
+    'src/engine/HorseHoldemTournamentRejamRange.data.ts':
+      'the generated table of shown re-jams, each player counted once, by depth, seat and first-raise size (server/scripts/holdem-tournament-rejam-range-fit/fit.py) the default-off measured re-jam range reads',
     'src/engine/HorseHoldemTournamentRaiseDefencePriors.data.ts':
       "the fitted population priors the default-off hold'em tournament raise defence reads (server/scripts/holdem-tournament-raise-defence-fit.ts)",
     'src/engine/HorseTournamentCrumbsCallFloor.ts':

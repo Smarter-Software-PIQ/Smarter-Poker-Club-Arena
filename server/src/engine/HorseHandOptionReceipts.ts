@@ -122,6 +122,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 holdem-honest-v2 2026-12-08: the facing bet priced on the bettor's own evidence (call -> fold, fold -> call)
   holdem_own_evidence_call: 'holdemFacingBetIsPlannedOnOwnEvidence',
   holdem_own_evidence_fold: 'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call priced on the measured re-jam range (fold -> call, call -> fold)
+  holdem_tournament_rejam_measured_call: 'holdemTournamentRejamCallReadsMeasuredRange',
+  holdem_tournament_rejam_measured_fold: 'holdemTournamentRejamCallReadsMeasuredRange',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
@@ -210,6 +213,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // PLO lead-16 holdem-honest-v2 2026-12-08: the successor, priced on the bettor's own evidence
   'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call read from the measured re-jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
