@@ -30,12 +30,16 @@
 import { performance } from 'node:perf_hooks';
 import {
   actionKind,
+  recordedBountyEvent,
   replayAt,
   replayProfiles,
   stateAt,
   type ComplaintAction,
   type ExtractedHand,
+  type ReplayBountyFigures,
+  type ReplayBountyState,
 } from '../engine/HorseComplaintReplay.js';
+import type { ReplayBountyAsOf } from './ReplayBountyAsOf.js';
 import {
   OPTION_SWITCH_PLAIN_NAMES,
   optionSwitchDecisionOpts,
@@ -182,6 +186,12 @@ export interface MemoryInputs {
    * production would have attached (hudPacketAsOf). Absent: no packet is installed (meta.hud 'none').
    */
   hud?: ReplayHudAsOf | null;
+  /**
+   * The bounty figures of bounty-event nodes recorded without them (horse-memory-replay.ts --bounty-asof;
+   * ReplayBountyAsOf). A node in a bounty event that neither recorded its figures nor gets them here is REFUSED
+   * (line.refused 'bounty_figures_missing'), never replayed as a regular event.
+   */
+  bounty?: ReplayBountyAsOf | null;
 }
 export interface MemoryMode {
   memory: 'on' | 'off';
@@ -190,6 +200,8 @@ export interface MemoryMode {
   hud: 'asof' | 'none';
   /** the population priors of the packets: 'file' = the stored population rows given, 'none' = empty priors */
   hudPriors: 'file' | 'none';
+  /** 'asof' = bounty-event nodes without recorded figures were rebuilt as of the decision; 'none' = only recorded figures */
+  bounty: 'asof' | 'none';
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -249,6 +261,7 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
     betRead: inputs.betRead ? 'production' : 'none',
     hud: inputs.hud ? 'asof' : 'none',
     hudPriors: inputs.hud?.population ? 'file' : 'none',
+    bounty: inputs.bounty ? 'asof' : 'none',
   };
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
@@ -288,6 +301,10 @@ export interface ReplayLine {
   opponentPeople?: number;
   /** with the as-of HUD: how many live opponents had a lifetime profile in the installed packet */
   hudOpponents?: number;
+  /** what the replayed state knew about bounties (HorseComplaintReplay.stateAt): never absent on a found node */
+  bounty?: ReplayBountyState;
+  /** the node was not replayed, and why ('bounty_figures_missing': a bounty event replayed without its figures) */
+  refused?: string;
   /**
    * Per arm: the kind counts, the receipts, and per seed (in seed order) the kind and the amount of every wager in big
    * blinds. The amounts are required: a grade that compares arms by kind only is blind to a size change
@@ -414,7 +431,13 @@ export function replayJob(
       );
       line.opponentBand = ob.band;
       line.opponentPeople = ob.people;
-      const st0 = stateAt(hand, node);
+      const st0 = stateAt(hand, node, bountyOptsAt(opts.memory.bounty ?? null, hand, node, t));
+      line.bounty = st0.bounty;
+      if (st0.bounty === 'missing') {
+        line.refused = 'bounty_figures_missing';
+        opts.onLine(line);
+        continue;
+      }
       const history = opts.memory.history;
       if (history) {
         if (t === null)
@@ -487,6 +510,23 @@ export function replayJob(
       bands: opts.bands ? 'file' : 'none',
     },
   };
+}
+
+/**
+ * The stateAt bounty option of one node: for a node in a bounty event (by its recorded flags or by the event source),
+ * the figures rebuilt as of the decision time, or null when they cannot be (the node is then refused). Nothing for a
+ * node outside a bounty event. Recorded figures always win inside stateAt.
+ */
+export function bountyOptsAt(
+  source: ReplayBountyAsOf | null,
+  hand: ExtractedHand,
+  node: ComplaintAction,
+  t: number | null
+): { bountyAsOf?: ReplayBountyFigures | null } {
+  const inEvent =
+    recordedBountyEvent(node.publicNode) || !!source?.isBountyEvent(hand.tournamentId);
+  if (!inEvent) return {};
+  return { bountyAsOf: source ? source.figuresAt(hand.tournamentId, t) : null };
 }
 
 /** A size change is a difference of more than this share of the pot between two wagers at the same seed. */
