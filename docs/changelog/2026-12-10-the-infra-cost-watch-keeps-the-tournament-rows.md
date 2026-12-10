@@ -20,4 +20,28 @@ PR 13081 (migration 20261210073731) and PR 13070 (migration 20261210133823) both
 
 Production's current body was reproduced exactly from 20261207170249 plus that one-line edit, giving 1fc60874. Without this, installing 133823 would have deleted the tournament rows from the digest.
 
-`scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py` now applies the same tournament edit before installing the file, then checks that the rows survive. All 10 checks pass.
+The first repair in PR 13100 reproduced the same tournament edit but its native
+fixture replaced the tournament reader with an empty array. Production's reader
+returns one row for an unrecorded day or eight rows for a recorded day. The
+migration's own probe still expected exactly nineteen base and infrastructure
+rows, so the required production-schema rehearsal refused that candidate with
+`INFRA_PROBE` (job 149320369494). The transaction rolled back; the existing
+production function remained unchanged.
+
+The follow-up makes that probe check nineteen base and infrastructure rows plus
+the actual tournament array, including an exact comparison of the appended rows.
+It keeps every existing infrastructure position and numeric assertion. The
+function body and post-image pin stay unchanged at 233a81f2.
+
+`scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py` now loads the actual
+tournament reader and percentage helper from 073731 instead of the empty stub.
+It verifies both the one-row unrecorded result (twenty total rows) and all eight
+recorded rows (twenty-seven total rows), with exact values and order retained.
+Independent PostgreSQL 17 proof reproduced the original stale-pin refusal and
+the first repair's probe refusal, then installed the corrected file verbatim.
+The probe unwinds its fixture rows, service-only grants remain intact, and
+replaying the installed migration refuses at the pre-image pin. Required hosted
+checks still qualify the complete candidate before a protected merge.
+The existing original-alert PostgreSQL harness invokes this connected fixture
+in required accounting shard four; its maintained input census and tournament
+law retain that wiring. No new workflow or recurring task was added.

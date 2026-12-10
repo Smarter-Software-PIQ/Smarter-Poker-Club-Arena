@@ -521,7 +521,10 @@ BEGIN
   ON CONFLICT (day) DO NOTHING;
   v_watch := public.fn_sp_digest_cost_watch('2001-01-02');
   SELECT array_agg(r ->> 'label') INTO v_labels FROM jsonb_array_elements(v_watch -> 'rows') r;
-  IF NOT (v_watch ->> 'recorded')::boolean OR array_length(v_labels, 1) <> 19
+  IF NOT (v_watch ->> 'recorded')::boolean OR array_length(v_labels, 1) <> 19 + jsonb_array_length(public.fn_sp_digest_tournament_watch('2001-01-02'))
+     OR (SELECT COALESCE(jsonb_agg(r.value ORDER BY r.ordinality), '[]'::jsonb)
+           FROM jsonb_array_elements(v_watch -> 'rows') WITH ORDINALITY AS r(value, ordinality)
+          WHERE r.ordinality > 19) IS DISTINCT FROM public.fn_sp_digest_tournament_watch('2001-01-02')
      OR v_labels[11] <> 'Database CPU Busy' OR v_labels[17] <> 'Realtime Requests'
      OR v_labels[18] <> 'Horse Journal Retirement Gap' OR v_labels[19] <> 'Largest Change For The Worse'
      OR (v_watch #>> '{rows,10,value}') <> '30.0%' THEN
