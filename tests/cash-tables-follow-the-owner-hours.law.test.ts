@@ -79,7 +79,7 @@ describe("cash tables follow the owner's hours (2026-12-10)", () => {
     }
   });
 
-  it('no later migration raises an hour above the owner schedule or drops below 2', () => {
+  it('no later migration raises an hour above the owner schedule or drops below 2 outside the closed hours', () => {
     const re = /CREATE OR REPLACE FUNCTION\s+public\.fn_cash_hourly_table_range\b/i;
     for (const f of migrations().filter((x) => x >= FILE)) {
       const src = readFileSync(join(MIGRATIONS, f), 'utf8');
@@ -90,7 +90,16 @@ describe("cash tables follow the owner's hours (2026-12-10)", () => {
         expect(hi[h], `${f} weekday hour ${h}`).toBeLessThanOrEqual(OWNER_HI[h]);
         expect(whi[h], `${f} weekend hour ${h}`).toBeLessThanOrEqual(OWNER_HI[h]);
       }
-      expect(Math.min(...hi, ...whi), `${f} lowest cap`).toBeGreaterThanOrEqual(2);
+      // The daily closed window (owner order 2026-12-10, 20261210172301): hours
+      // 4 and 5 may be exactly 0 and nothing else; every other hour keeps 2.
+      for (let h = 0; h < 24; h++) {
+        if (h === 4 || h === 5) {
+          expect(hi[h] === 0 || hi[h] >= 2, `${f} weekday hour ${h}`).toBe(true);
+          expect(whi[h] === 0 || whi[h] >= 2, `${f} weekend hour ${h}`).toBe(true);
+        } else {
+          expect(Math.min(hi[h], whi[h]), `${f} lowest cap hour ${h}`).toBeGreaterThanOrEqual(2);
+        }
+      }
     }
   });
 

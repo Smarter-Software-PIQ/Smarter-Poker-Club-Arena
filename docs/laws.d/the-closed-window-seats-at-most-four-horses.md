@@ -1,0 +1,3 @@
+# tests/the-closed-window-seats-at-most-four-horses.law.test.ts
+
+Owner order 2026-12-10 (clarified 11:16 Chicago): horse-only cash is closed 04:00-05:59 Chicago (fn_cash_hourly_table_range answers 0 in hours 4 and 5 in every array, from 04:00:00 sharp with no step-down into them, 2 again at 06:00), and inside that window a table seats at most 4 Horses at every Horse door (fn_cash_hourly_table_admit via the table_seats seat guard, fn_cash_hourly_table_admissions, fn_cash_hourly_call_admissible), read from the range's own hour and cap with no second clock. No limit outside the window, only Horses are counted, a person can start a table at any hour and it takes up to 4 Horses, and no person's seat is ever refused. Migration 20261210172301.

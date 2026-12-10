@@ -155,7 +155,16 @@ describe('cash caps follow human play, round 3', () => {
         expect(hi[h], `${f} weekday hour ${h}`).toBeLessThanOrEqual(HI[h]);
         expect(whi[h], `${f} weekend hour ${h}`).toBeLessThanOrEqual(Math.floor(HI[h] * 1.2));
       }
-      expect(Math.min(...hi, ...whi), `${f} lowest cap`).toBeGreaterThanOrEqual(2);
+      // The daily closed window (owner order 2026-12-10, 20261210172301): hours
+      // 4 and 5 may be exactly 0 and nothing else; every other hour keeps 2.
+      for (let h = 0; h < 24; h++) {
+        if (h === 4 || h === 5) {
+          expect(hi[h] === 0 || hi[h] >= 2, `${f} weekday hour ${h}`).toBe(true);
+          expect(whi[h] === 0 || whi[h] >= 2, `${f} weekend hour ${h}`).toBe(true);
+        } else {
+          expect(Math.min(hi[h], whi[h]), `${f} lowest cap hour ${h}`).toBeGreaterThanOrEqual(2);
+        }
+      }
     }
   });
 });

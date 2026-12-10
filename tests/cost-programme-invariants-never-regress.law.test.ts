@@ -94,7 +94,12 @@ describe('December 2026 cost & schedule programme invariants never regress', () 
     for (const h of [4, 5, 6, 7, 8]) {
       expect(hi[h], `hour ${h}`).toBeLessThanOrEqual(2);
     }
-    expect(Math.min(...hi, ...whi)).toBeGreaterThanOrEqual(2);
+    // Never below 2 outside the daily closed window; hours 4 and 5 may be
+    // exactly 0 (owner order 2026-12-10, 20261210172301).
+    for (let h = 0; h < 24; h++) {
+      if (h === 4 || h === 5) expect(hi[h] === 0 || hi[h] >= 2, `hour ${h}`).toBe(true);
+      else expect(Math.min(hi[h], whi[h]), `hour ${h}`).toBeGreaterThanOrEqual(2);
+    }
     for (let h = 0; h < 24; h++) {
       // At most 20% more on weekends (2026-12-03); the owner's 2026-12-10 hours run
       // weekends at exactly the weekday numbers, which is inside that ceiling.
