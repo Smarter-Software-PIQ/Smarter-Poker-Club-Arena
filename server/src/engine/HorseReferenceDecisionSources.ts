@@ -138,7 +138,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
     'src/engine/HorseOmahaRiverPotPrior.data.ts':
       'the generated pot-type river cells read by HorseOmahaRiverPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
     'src/engine/HorseOmahaPeopleTables.ts':
-      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape',
+      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape; inside the facing-bet frame (omahaFacingBetTablesArePerPlayer, default OFF; people-calls 2026-12-08) only the call-pricing tables are per player and every fold table stays live',
     'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts':
       'the generated per-player facing-bet people cells (omahaPeopleTablesArePerPlayer; people-only export, same filters as HorseOmahaFacingBetPeoplePrior.data.ts, fitted per person by scripts/ops/people-per-player-fit-lib.mjs)',
     'src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts':
@@ -199,6 +199,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off re-raised flop fold price (PLO-OWNER lead-12 2026-12-01, omahaReraisedFlopFoldIsPriced): in PLO4/PLO5 cash, on the flop in a re-raised pot facing a wager, a fold is priced by the flop facing-bet verdict against the bettor's own record, people's re-raised flop wagers of this size and field and the balanced share; where it calls, the Horse calls; never a raise",
     'src/engine/HorseOmahaFlopFacingBetPeopleEquity.ts':
       "the default-off people-priced flop facing-bet equity (PLO-OWNER lead-10 2026-11-28, omahaFlopFacingBetEquityIsPeoplePriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet made heads-up in a single-raised pot, the priced flop pressure cap's call-or-fold check reads the people-priced equity instead of min(sampler, priced); pure",
+    'src/engine/HorseOmahaPresumptionMeasured.ts':
+      "the default-off Omaha presumption on his record (PLO lead-16 stackoff 2026-12-08, omahaPresumptionReadsHisRecord): in PLO4/PLO5 cash postflop, the shared aggressive raise presumption stands only where his own preflop raise evidence (lifetime packet or the worker's counters over every table size) makes the maniac width more likely than not under people's per-player Beta prior; pure arithmetic",
     'src/engine/HorseOmahaFlopPressureCapPriced.ts':
       "the default-off priced flop pressure cap (PLO-OWNER lead-7 2026-11-26, omahaFlopPressureCapIsPriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet where the V40 class cap prices a weak made hand, the reference call-or-fold check reads the equity against the bettor's value region plus the people-only measured flop non-value share, moved by his own shown flop bets",
     'src/engine/HorseOmahaPeopleRaiseFold.data.ts':

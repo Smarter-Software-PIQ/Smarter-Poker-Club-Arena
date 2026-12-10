@@ -37,6 +37,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
+  // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
+  omaha_facing_bet_tables_per_player_changed: 'omahaFacingBetTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
   omaha_mw_river_people_prior_changed: 'omahaMultiwayRiverBetPriorIsPeopleMeasured',
   omaha_hidden_give_up_priced_call: 'omahaHiddenBetsArePricedAsGiveUps',
@@ -100,6 +102,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
   // read a record through it (before none, like the options that decide in place of a draw)
   omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
+  omaha_presumption_measured_decided: 'omahaPresumptionReadsHisRecord',
   // 2026-12-06 horse-recency: per-hand receipts for the three recency & regime-shift adaptation options
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
@@ -156,6 +159,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaPeopleTablesArePerPlayer',
+  'omahaFacingBetTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',
   'omahaHiddenBetsArePricedAsGiveUps',
@@ -198,6 +202,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaRaisedOwnBetReadsRaiserRecord',
   'preflopDecisionIsDeterministic',
   'omahaRecordReadsItsOwnCell',
+  'omahaPresumptionReadsHisRecord',
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',

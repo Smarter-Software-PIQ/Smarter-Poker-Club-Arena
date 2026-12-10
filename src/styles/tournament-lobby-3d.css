@@ -67,6 +67,11 @@
   --tl-gap: 10px;
   --tl-pad: 14px;
 
+  /* My Players and Ranking read the same player sizing at every width. */
+  --tl-player-name-size: 20px;
+  --tl-player-detail-size: 14px;
+  --tl-player-avatar-size: 36px;
+
   --tl-ease: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 

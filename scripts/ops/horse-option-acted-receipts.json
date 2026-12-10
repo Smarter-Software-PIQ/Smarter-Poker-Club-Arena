@@ -1551,6 +1551,13 @@
       "prefixes": ["omaha_people_tables_per_player_"],
       "unlessOn": []
     },
+    "omahaFacingBetTablesArePerPlayer": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["omaha_facing_bet_tables_per_player_changed"],
+      "prefixes": ["omaha_facing_bet_tables_per_player_"],
+      "unlessOn": []
+    },
     "omahaTurnBetPriorIsPotTypeSplit": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1842,6 +1849,13 @@
       "releaseDefault": "off",
       "source": "ledger",
       "keys": ["omaha_river_first_to_act_bet_priced"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaPresumptionReadsHisRecord": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
       "unlessOn": []
     },

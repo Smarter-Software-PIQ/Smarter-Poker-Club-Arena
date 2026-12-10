@@ -27,6 +27,7 @@ import { scheduledJobs } from '../scripts/ci/check-no-new-band-aids.mjs';
 import { findUnboundedCronDeleteViolations } from '../scripts/ci/check-cron-deletes-are-bounded.mjs';
 import { findBannedDashLines } from '../scripts/ci/check-new-migration-law-invariants.mjs';
 import { namingProblems } from '../scripts/ci/check-new-migration-version-collisions.mjs';
+import { isVerifiedRecording } from './helpers/migrationCorpus';
 
 const ROOT = resolve(__dirname, '..');
 const MIGRATIONS_DIR = resolve(ROOT, 'supabase/migrations');
@@ -174,7 +175,10 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
       expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(true);
       expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
       const lacks = WRITTEN_BEFORE_THE_LAW[file] ?? [];
-      if (!lacks.includes('live-proof'))
+      // A verified byte-exact recording (scripts/ci/recording-only.mjs) cannot
+      // gain a line production never ran; check-recorded-migrations-evidence.mjs
+      // proves it live instead. Every other rule here still applies to it.
+      if (!lacks.includes('live-proof') && !isVerifiedRecording(file))
         expect(content, `${file}: -- @live-proof:`).toMatch(/^-- @live-proof: .+/m);
 
       const txnBody = extractTransactionBody(content);

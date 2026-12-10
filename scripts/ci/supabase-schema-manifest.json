@@ -1259,6 +1259,7 @@
     "smarter_private.player_fee_redemptions",
     "smarter_private.player_rake_share_rules",
     "smarter_private.posthand_escrow_certificates",
+    "smarter_private.retired_booking_cancellations_20261210",
     "smarter_private.retired_cash_hand_custody",
     "smarter_private.retired_cash_hand_qualification",
     "smarter_private.retirement_original_hand_qualification",

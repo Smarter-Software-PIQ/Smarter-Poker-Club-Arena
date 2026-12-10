@@ -1557,6 +1557,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaFacingBetTablesArePerPlayer',
+    "PLO lead-16 worker people-calls 2026-12-08 (plo-lead16-01BNteGa/people-calls/LOG.md; successor of omahaPeopleTablesArePerPlayer, #12996, on the call side only). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. In a postflop decision that FACES A BET the tables the bettor-range and bluff-share reads use (the facing-bet bettor cells, record references, river regions, flop cells, caller width and multiway continue cells; the hidden, river pot type, turn pot type and turn line splits) are read from their fit PER PLAYER (#12996's tables: each person counted once, a dominated cell carries its parent) instead of the pooled count, in which one PLO5 person's bluffier bets priced every other person's. Every fold table that prices a Horse bet (people's heads-up and multiway fold to an opening bet, people's fold to a raise) stays live, and a decision that does not face a bet never opens the frame. Both directions. Identity never enters. HorseOmahaPeopleTables.ts",
+    'V94'
+  ),
+  flag(
     'omahaTurnBetPriorIsPotTypeSplit',
     "PLO-OWNER lead-12 worker RR-TURN 2026-12-01 (plo-lead7-01TLQer8/l12-rrturn/BUILD.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. A turn BET (never a raise) in a RE-RAISED pot (two or more preflop raises), heads-up inside omahaFacingBetPriorIsPeopleMeasured's price and multiway inside omahaTurnFacingBetPriorIsLineSplit's: the bettor is priced on people's shown turn bets of re-raised pots of his flop line and size (heads-up 0.7 pot and over: .461 non-value n 217 against .312 in single-raised pots and .391 pooled), shrunk toward the line-pooled re-raised cell, with his pot-blind record read against people's share in the record's own unit (the learner's barrel or all-bets cell and size bucket: big barrels .393 against the .434 it was read against); on a paired turn the non-boat realization is the measured share of people's called turn bets with no river wager (re-raised .464 n 97) instead of 0.42. Hidden bets are never counted. It only turns a fold into a call. Identity never enters. HorseOmahaTurnPotPrior.ts",
     'V94'
@@ -2101,6 +2106,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omahaOpponentLifetimeHud',
     "PLO-OWNER lane OPPONENT-HUD 2026-11-20 (owner 3:15 PM Chicago: the Horses hold a built-in heads-up display of every opponent from his lifetime hand history, from hand one; 3:18 PM: all previously played hands, never hole cards; lead ruling 3:19 PM: one mechanism and one formula for every opponent, person or Horse, shrunk by evidence). PLO4/PLO5 cash: HorseMind.opponentRead takes each opponent's counters from his lifetime public profile carried by the decision (OpponentHudExploit.ts; the engine attaches the packet only while armed), so every PLO exploit read sees his whole history instead of the 30-hand decayed window. Default OFF; off, requests and decisions are byte-identical.",
     'V94'
+  ),
+  flag(
+    'omahaPresumptionReadsHisRecord',
+    "PLO lead-16 worker stackoff 2026-12-08 (owner ruling 6:33 PM CST: 'WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!', superseding the 2026-10-27 'tag them all aggressive' directive for this lane). PLO4/PLO5 cash, flop/turn/river; default off (read === true). Where the shared Omaha presumption would supply the maniac raise read, his own preflop raise evidence (lifetime pf.pfr in the decision's HUD packet, else the worker's counters over every table size) decides it: kept only when P(pfr >= 0.35) >= 0.5 under people's per-player prior (PLO4 0.239 sd 0.160, PLO5 0.268 sd 0.197). HorseOmahaPresumptionMeasured.ts, HorseMind.opponentRead.",
+    'OPPX'
   ),
   flag(
     'omahaOpponentLifetimeHudDecides',
@@ -5604,6 +5614,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'OPPX'
   ),
   receipt(
+    'omaha_presumption_measured_withheld',
+    'HorseMind (omahaPresumptionReadsHisRecord)',
+    "the shared Omaha raise presumption would have applied, but his own preflop raise evidence under people's per-player prior makes the maniac width less likely than not: his measured read stands (default off)",
+    'OPPX'
+  ),
+  receipt(
+    'omaha_presumption_measured_kept',
+    'HorseMind (omahaPresumptionReadsHisRecord)',
+    "the shared Omaha raise presumption would have applied and his own preflop raise evidence under people's per-player prior makes the maniac width at least as likely as not: the presumed raise read stands (default off)",
+    'OPPX'
+  ),
+  receipt(
     'plo_opponent_neutral_unknown',
     'HorseMind (omahaNeutralUnknown)',
     'an Omaha opponent with no engaged raise read was read as neutral instead of presumed aggressive (default off)',
@@ -7426,6 +7448,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_people_tables_per_player_changed',
     'HorseLogic.decide (omahaPeopleTablesArePerPlayer frame: the same decision with the option off, rewound RNG)',
     'the per-player Omaha people tables changed the action of the decision (omahaPeopleTablesArePerPlayer)',
+    'V94'
+  ),
+  receipt(
+    'omaha_facing_bet_tables_per_player_changed',
+    'HorseLogic.decide (omahaFacingBetTablesArePerPlayer frame: the same decision with the option off, rewound RNG)',
+    'the per-player Omaha call-pricing tables changed the action of a decision facing a bet (omahaFacingBetTablesArePerPlayer)',
     'V94'
   ),
   receipt(
@@ -12972,6 +13000,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the per-player people tables name their own receipt in its description; declared by prefix
   omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
+  // the per-player call-pricing tables name their own receipt in its description; declared by prefix
+  omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
   omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
   // FIND15: the node-keyed token-price estimate names its own receipt; declared by prefix

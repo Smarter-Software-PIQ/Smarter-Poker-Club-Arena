@@ -187,7 +187,8 @@
         ".github/workflows/ownership-map.yml",
         "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
-        "ops/ownership.json"
+        "ops/ownership.json",
+        "tests/engine-public-path-diagnostic.law.test.ts"
       ],
       "functions": []
     },
