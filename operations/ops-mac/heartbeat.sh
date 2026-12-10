@@ -75,3 +75,14 @@ echo "SELECT count(public.fn_resolve_operational_alerts('install-queue', j->>'ke
   FROM jsonb_array_elements(:'f'::jsonb) j
  WHERE (j->>'closed')::boolean
     OR EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations m WHERE m.version = j->>'version');" | $O/db.sh -v "f=$F" -f - >> $L 2>&1
+# DATABASE INFRASTRUCTURE SAMPLE (cost review 2026-12-10): CPU, memory, swap,
+# disk operations and space, connections and realtime from the project's
+# metrics endpoint, plus (at most hourly) the Management API's compute tier,
+# provisioned disk and request counts. Stored by
+# smarter_private.record_infra_metrics_sample for the daily digest's Cost
+# Watch. Last, so it can never delay or silence the heartbeat above; a failed
+# read is stored as prom_error / mgmt_error inside the sample.
+M=$(python3 -B $O/infra_metrics.py 2>/dev/null)
+if [ -n "$M" ]; then
+  echo "SELECT smarter_private.record_infra_metrics_sample(:'m'::jsonb);" | $O/db.sh -v "m=$M" -f - >> $L 2>&1
+fi

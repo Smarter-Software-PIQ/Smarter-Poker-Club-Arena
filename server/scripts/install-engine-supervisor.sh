@@ -648,6 +648,38 @@ chmod 0644 "$NEXT_HYGIENE_DROPIN"
 fsync_paths "$NEXT_HYGIENE_DROPIN"
 mv -T "$NEXT_HYGIENE_DROPIN" "$RELEASE_UNIT_V1_HYGIENE_DROPIN"
 NEXT_HYGIENE_DROPIN=''
+# PACKAGE UPGRADES STAY OUT OF THE RELEASE WINDOWS (2026-12-10). At 06:34:41
+# CST unattended-upgrades re-executed systemd inside the 07:00 cutover and the
+# release transaction read the old requests' unit states as unreadable
+# ("foreign runtime ownership is unreadable"). Ubuntu's timers run at 06:00
+# with up to 60 minutes of random delay, which lands in the 07:00 cycle's
+# preparation on any day. They now run at fixed times between the 01:00 cycle
+# and the 03:30 preparation, never randomized and never caught up. A file is
+# written only when its bytes differ: rewriting a timer's calendar makes systemd
+# fire it at the next reload, which must never happen inside a release.
+install_apt_window_dropin() {
+  local timer="$1" at="$2" dir="/etc/systemd/system/$1.timer.d" want next
+  want="# Club Arena (2026-12-10): unattended-upgrades re-executed systemd at 06:34:41
+# CST inside the 07:00 engine cutover and the release transaction read every
+# unit state as unreadable. Package work runs only at a fixed time between the
+# 01:00 cycle and the 03:30 preparation for 04:00, never randomized or caught up.
+[Timer]
+OnCalendar=
+OnCalendar=*-*-* $at America/Chicago
+RandomizedDelaySec=0
+Persistent=false"
+  if [ -f "$dir/club-arena-release-windows.conf" ] \
+     && [ "$(cat "$dir/club-arena-release-windows.conf")" = "$want" ]; then
+    return 0
+  fi
+  mkdir -p "$dir" || { echo "[install-engine-supervisor] WARN: cannot create $dir; $timer keeps its schedule" >&2; return 0; }
+  next="$dir/.club-arena-release-windows.conf.next.$$"
+  printf '%s\n' "$want" > "$next" && chmod 0644 "$next" && fsync_paths "$next" \
+    && mv -T "$next" "$dir/club-arena-release-windows.conf" && fsync_paths "$dir" \
+    || { rm -f -- "$next"; echo "[install-engine-supervisor] WARN: could not write $dir; $timer keeps its schedule" >&2; }
+}
+install_apt_window_dropin apt-daily 02:05
+install_apt_window_dropin apt-daily-upgrade 02:15
 fsync_paths "$RELEASE_UNIT_V1_DROPIN_DIR"
 fsync_paths /etc/systemd/system
 systemctl daemon-reload || retry 'systemd daemon-reload failed'
