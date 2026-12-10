@@ -4064,6 +4064,23 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemTournamentIcmCacheIsTableShared: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (satelliteAllInIsPricedOnSeatEquity, default OFF): the option reads a
+  // satellite context (seats, stack vector, award ladder). The league deals no satellite, so this big-blind-ante MTT
+  // card is inert by construction and says so; the option's evidence is the real-hand satellite replay in its
+  // authority document.
+  {
+    name: 'mtt6_satellite_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteAllInIsPricedOnSeatEquity: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },

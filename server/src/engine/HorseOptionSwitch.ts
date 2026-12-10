@@ -709,6 +709,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-phase2: a satellite all-in (the Nash call against a jam, the priced all-in call, the
+  // ante-aware open jam) is priced at the bubble factor of the event's own award ladder, not in chips (ships dark)
+  'satelliteAllInIsPricedOnSeatEquity',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1385,6 +1388,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
     'retires jamCallThresh across all seats with EV(fold,call,jam), adds PKO bounty EV & tight-jammer shrinkage, and EV-priced light 3-bets vs tight openers',
+  ],
+  satelliteAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
+    'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

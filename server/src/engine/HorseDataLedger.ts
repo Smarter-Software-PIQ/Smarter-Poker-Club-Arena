@@ -3801,6 +3801,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em satellites before the seats are decided. payJumpBubbleFactor declines every satellite, so the Nash call against a lone jam, the tournament all-in call price and the ante-aware open jam priced a satellite all-in at bubble factor 1 (chips); the Nash call answers before the V37 locked-seat rule and the all-in call price can reverse a V37 fold. On the 15 Horse-only satellites after the seat-line change (5,581 hands) locked seats called 27.7% of 253 all-ins and 31 calls put the seat at risk. On: those three owners read satelliteSeatBubbleFactor, the Horse's loss over gain in the event's own award ladder (Malmuth-Harville on the context stack vector, common random numbers, 1 to 5); where the context cannot price it they decline and the satellite read decides.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentIcmCacheIsTableShared',
     '2026-12-06 MTT ICM Cache Steps 2 & 3 (default OFF, read === true; IcmModel.ts + HorseTournamentUtility.ts + HorseLogic.ts): Step 2 pins per-hand remote field stacks across streets of the same hand so mid-hand remote table settlements do not trash cache entries between streets; Step 3 shares a single Plackett-Luce clock population across all seats at a table (omitting heroIdx from seed and cache key, O(1) hero binding) and raises HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX from 60 to 200. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -11026,6 +11031,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_priced_seen',
+    'HorseLogic.satelliteSeatBubbleFactor (satelliteAllInIsPricedOnSeatEquity)',
+    "a No Limit Hold'em satellite all-in (the Nash call against a lone jam, the tournament all-in call price or the ante-aware open jam) was priced at the Horse's bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_price_declined_seen',
+    'HorseLogic.satelliteSeatBubbleFactor (satelliteAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
