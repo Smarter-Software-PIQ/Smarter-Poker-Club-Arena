@@ -30,7 +30,18 @@ import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import type { Phase6ReferenceObservation } from './HorsePhase6Attribution.js';
 import { noteFire } from './BrainTelemetry.js';
 import { exploitEnvelopeFor, type OpponentExploitRead } from './HorseOpponentExploit.js';
-import { holdemRangeWidth, preflopRoles } from './HorseHoldemTournamentAllInCall.js';
+import {
+  HOLDEM_CLASSES,
+  holdemClassOf,
+  holdemRangeWidth,
+  preflopRoles,
+} from './HorseHoldemTournamentAllInCall.js';
+import {
+  huOpenRaiseShare,
+  ownRecordRatio,
+  priceShortHanded,
+  type ShortHandedVerdict,
+} from './HorseHoldemTournamentShortHanded.js';
 import {
   priceAnchoredDefence,
   type AnchoredNode,
@@ -52,7 +63,15 @@ import {
   type RaiserRole,
 } from './HorseHoldemTournamentRaiseDefence.js';
 
-export type RaiseDefenceKind = 'hu_bb' | 'blind_defence' | 'reraise' | 'committed';
+export type RaiseDefenceKind =
+  | 'hu_bb'
+  | 'blind_defence'
+  | 'reraise'
+  | 'committed'
+  // holdemTournamentShortHandedBlindsArePriced (default OFF): the heads-up big blind facing a raise where no option
+  // above owns it, and the three-handed small blind first in (HorseHoldemTournamentShortHanded.ts)
+  | 'short_handed_hu_bb'
+  | 'short_handed_sb_first_in';
 
 /** What HorseLogic supplies (its own helpers; nothing here re-implements them). */
 export interface RaiseDefenceHost {
@@ -80,6 +99,8 @@ export interface RaiseDefencePending {
   /** The v2 equilibrium-anchored answer (with its mix, draw and model), null when v1 answered. */
   readonly anchored: AnchoredVerdict | null;
   readonly anchoredNode: AnchoredNode | null;
+  /** holdemTournamentShortHandedBlindsArePriced: the short-handed price (fold / call / jam, its values and model). */
+  readonly shortHanded?: ShortHandedVerdict | null;
   /** The answer's shape (fold, call, all_in, raise) and, for a raise, its street total. */
   readonly shape: 'fold' | 'call' | 'all_in' | 'raise';
   readonly raiseTo: number | null;
@@ -179,7 +200,8 @@ export function holdemRaiseDefenceReference(
   const onHu = opts.holdemTournamentHeadsUpBigBlindDefenceIsPriced === true;
   const onBlind = opts.holdemTournamentBlindDefenceIsPriced === true;
   const onCommitted = opts.holdemTournamentCommittedRaiseIsPriced === true;
-  if (!onHu && !onBlind && !onCommitted) return decision;
+  const onShort = opts.holdemTournamentShortHandedBlindsArePriced === true;
+  if (!onHu && !onBlind && !onCommitted && !onShort) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || player.cards.length !== 2) return decision;
@@ -196,7 +218,10 @@ export function holdemRaiseDefenceReference(
       level = a.amount;
       raises.push({ seat: a.seat, amount: a.amount });
     }
-  if (raises.length === 0) return decision;
+  if (raises.length === 0)
+    return onShort
+      ? shortHandedSmallBlindFirstIn(decision, player, gs, tele, host, history)
+      : decision;
   const raiserSeat = raises[raises.length - 1].seat;
   if (raiserSeat === player.seat) return decision;
   const raiser = gs.players.find((p) => p.seat === raiserSeat);
@@ -237,7 +262,26 @@ export function holdemRaiseDefenceReference(
     if (onCommitted && effBB <= RAISE_DEFENCE_RERAISE_MAX_BB) kind = 'reraise';
   }
   if (kind === null && committed && onCommitted) kind = 'committed';
-  if (kind === null) return decision;
+  if (kind === null) {
+    // holdemTournamentShortHandedBlindsArePriced: the heads-up big blind facing the one raise, at any depth, where no
+    // option above owns the node (it sits after them: the heads-up option inside its 25bb, the committed raise).
+    if (
+      onShort &&
+      raises.length === 1 &&
+      !heroActed &&
+      host.dealt === 2 &&
+      player.seat === blinds?.bigBlind
+    )
+      return shortHandedHeadsUpBigBlind(decision, player, gs, opts, tele, host, {
+        raiser,
+        toCall,
+        canCall,
+        canShove,
+        allInTo: Math.min(heroTotal, Math.max(raiserTotal, ...others.map((p) => p.stack + p.bet))),
+        effBB,
+      });
+    return decision;
+  }
   const deepestLive = Math.max(raiserTotal, ...others.map((p) => p.stack + p.bet));
   const allInTo = Math.min(heroTotal, deepestLive);
   const thinkTime = decision.thinkTime;
@@ -575,4 +619,202 @@ function anchoredAnswer(
           ? 'all_in'
           : 'raise';
   return { verdict, shape, raiseTo: shape === 'raise' ? raiseTo : null };
+}
+
+/** His own record of one statistic against its population mean, past two standard errors (else null). */
+function ownRatioPastTwoSe(
+  read: OpponentExploitRead | null,
+  variant: string | undefined,
+  stat: 'rfi' | 'foldTo3Bet'
+): number | null {
+  if (!read) return null;
+  const st = read.stats[stat];
+  const env = exploitEnvelopeFor(read.scope, variant)?.[stat];
+  if (!st || !env) return null;
+  return ownRecordRatio({ mean: st.mean, n: st.n }, env.mean);
+}
+
+/** The short-handed price's answer as a decision, with its pending record (the later layers keep it). */
+function shortHandedAnswer(
+  kind: 'short_handed_hu_bb' | 'short_handed_sb_first_in',
+  decision: HorseDecision,
+  verdict: ShortHandedVerdict,
+  toCall: number,
+  allInTo: number,
+  tele: boolean,
+  host: RaiseDefenceHost
+): HorseDecision {
+  const shape: 'fold' | 'call' | 'all_in' = verdict.action === 'jam' ? 'all_in' : verdict.action;
+  pending = {
+    kind,
+    verdict: null,
+    anchored: null,
+    anchoredNode: null,
+    shortHanded: verdict,
+    shape,
+    raiseTo: null,
+    allInTo,
+  };
+  attributeToOwner(host);
+  const changed = shapeOf(decision, allInTo) !== shape;
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (kind === 'short_handed_hu_bb') noteFire('holdem_tournament_short_handed_hu_bb_priced_seen');
+    else noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
+    if (verdict.ownRecord) noteFire('holdem_tournament_short_handed_own_record_seen');
+    if (changed) {
+      if (shape === 'fold') noteFire('holdem_tournament_short_handed_fold');
+      else if (shape === 'call') noteFire('holdem_tournament_short_handed_call');
+      else noteFire('holdem_tournament_short_handed_jam');
+    }
+  }
+  const thinkTime = decision.thinkTime;
+  if (!changed && !(shape === 'call' && decision.amount !== toCall)) return decision;
+  if (shape === 'fold') return { action: 'fold', thinkTime };
+  if (shape === 'call') return { action: 'call', amount: toCall, thinkTime };
+  return { action: 'all_in', thinkTime };
+}
+
+/**
+ * holdemTournamentShortHandedBlindsArePriced (a): two dealt, the Horse the big blind facing the small blind's one
+ * non-all-in raise, nobody else in, any depth, no raise-defence option owning the node. The engine's non-all-in
+ * re-raise is kept; otherwise the priced best of fold / call / jam (HorseHoldemTournamentShortHanded).
+ */
+function shortHandedHeadsUpBigBlind(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  tele: boolean,
+  host: RaiseDefenceHost,
+  a: {
+    raiser: SeatPlayer;
+    toCall: number;
+    canCall: boolean;
+    canShove: boolean;
+    allInTo: number;
+    effBB: number;
+  }
+): HorseDecision {
+  if (shapeOf(decision, a.allInTo) === 'raise') {
+    if (tele) noteFire('holdem_tournament_short_handed_reraise_kept_seen');
+    return decision;
+  }
+  const cls = holdemClassOf(player.cards[0], player.cards[1]);
+  const hero = cls ? HOLDEM_CLASSES.indexOf(cls) : -1;
+  if (hero < 0) return decision;
+  let read: OpponentExploitRead | null = null;
+  if (opts.mind !== false) {
+    try {
+      read = host.read(a.raiser.user_id);
+    } catch {
+      read = null;
+    }
+  }
+  const widthRatio = ownRatioPastTwoSe(read, gs.gameVariant, 'rfi');
+  const foldRatio = ownRatioPastTwoSe(read, gs.gameVariant, 'foldTo3Bet');
+  const width = Math.max(0.03, Math.min(1, huOpenRaiseShare(a.effBB) * (widthRatio ?? 1)));
+  const heroTotal = player.stack + player.bet;
+  const raiserTotal = a.raiser.stack + a.raiser.bet;
+  const matched = Math.min(heroTotal, raiserTotal);
+  const pot = gs.pot ?? 0;
+  const verdict = priceShortHanded({
+    node: 'hu_bb',
+    hero,
+    pot,
+    toCall: a.toCall,
+    heroAdds: Math.max(0, matched - player.bet),
+    oppAdds: Math.max(0, matched - a.raiser.bet),
+    sprAfterCall: Math.max(0, matched - player.bet - a.toCall) / Math.max(1e-9, pot + a.toCall),
+    openWidth: width,
+    foldRatio,
+    bubbleFactor: host.bubbleFactor(matched) ?? 1,
+    canCall: a.canCall,
+    canJam: a.canShove,
+  });
+  if (!verdict) {
+    if (tele) noteFire('holdem_tournament_short_handed_unpriced_seen');
+    return decision;
+  }
+  return shortHandedAnswer(
+    'short_handed_hu_bb',
+    decision,
+    verdict,
+    a.toCall,
+    a.allInTo,
+    tele,
+    host
+  );
+}
+
+/**
+ * holdemTournamentShortHandedBlindsArePriced (b): three dealt, the Horse the small blind first in (the button folded,
+ * nobody limped or raised). Only the engine's FOLD is re-priced: it becomes the jam where the jam beats folding
+ * against the big blind's best-response call (HorseHoldemTournamentShortHanded); a raise, limp or jam is kept.
+ */
+function shortHandedSmallBlindFirstIn(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  tele: boolean,
+  host: RaiseDefenceHost,
+  history: ReadonlyArray<{ seat: number; action: string; amount: number }>
+): HorseDecision {
+  if (decision.action !== 'fold') return decision;
+  if (host.dealt !== 3) return decision;
+  const blinds = gs.blindSeats as { smallBlind?: number; bigBlind?: number } | undefined;
+  if (blinds?.smallBlind !== player.seat || blinds?.bigBlind === undefined) return decision;
+  // First in: nobody but the blinds has put a chip in, and the Horse has not acted.
+  const VOLUNTARY = new Set(['fold', 'check', 'call', 'raise', 'bet', 'all_in']);
+  if (
+    history.some(
+      (h) =>
+        (h.seat !== player.seat && VOLUNTARY.has(h.action) && h.action !== 'fold') ||
+        (h.seat === player.seat && VOLUNTARY.has(h.action))
+    )
+  )
+    return decision;
+  const bbp = gs.players.find((p) => p.seat === blinds.bigBlind);
+  if (!bbp || bbp.is_folded || bbp.is_all_in === true || bbp.is_sitting_out === true)
+    return decision;
+  const legal = Array.isArray(gs.legalActions) ? gs.legalActions : null;
+  if (legal && !legal.includes('all_in')) return decision;
+  const cls = holdemClassOf(player.cards[0], player.cards[1]);
+  const hero = cls ? HOLDEM_CLASSES.indexOf(cls) : -1;
+  if (hero < 0) return decision;
+  const heroTotal = player.stack + player.bet;
+  const bbTotal = bbp.stack + bbp.bet;
+  const matched = Math.min(heroTotal, bbTotal);
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const verdict = priceShortHanded({
+    node: 'sb3',
+    hero,
+    pot: gs.pot ?? 0,
+    toCall,
+    heroAdds: Math.max(0, matched - player.bet),
+    oppAdds: Math.max(0, matched - bbp.bet),
+    sprAfterCall: 0,
+    openWidth: 1,
+    foldRatio: null,
+    bubbleFactor: host.bubbleFactor(matched) ?? 1,
+    canCall: false,
+    canJam: true,
+  });
+  if (!verdict) {
+    if (tele) noteFire('holdem_tournament_short_handed_unpriced_seen');
+    return decision;
+  }
+  if (verdict.action !== 'jam') {
+    if (tele) noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
+    return decision;
+  }
+  return shortHandedAnswer(
+    'short_handed_sb_first_in',
+    decision,
+    verdict,
+    toCall,
+    Math.min(heroTotal, bbTotal),
+    tele,
+    host
+  );
 }

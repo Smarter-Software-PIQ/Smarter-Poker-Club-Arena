@@ -3776,6 +3776,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentShortHandedBlindsArePriced',
+    "2026-12-10 PLO lead-17 worker nlh-hu (NLH tournament audit, AUDIT2 section D: heads-up big blind facing a raise folded 53% at 12bb and deeper and 81% under 12bb where the price asks about 25-30% equity; three-handed small blind first in folded 57% at 12-20bb against chip Nash about 35%). Root cause at the source (1,707 heads-up big-blind and 1,075 three-handed small-blind nodes replayed with receipts, Dec 6-9): HorsePreflop's short-stack node answers the heads-up big blind facing a raise with a jam over a fixed strength bar (0.72, V77 only raises it) or a fold, no call branch and no price (off fold 85% at 12bb or less, 53% at 12-25bb); the three-handed small blind is answered by the V70 open chart's three-handed row, one width at every depth (fold 44% at 12-20bb). Default off (read === true). No-limit hold'em tournaments, two cards, preflop, not All-In-Or-Fold, inside the raise-defence wiring and AFTER it: (a) two dealt, the big blind facing the small blind's one non-all-in raise at any depth where no raise-defence option owns the node: the priced best of fold / call / jam (HorseHoldemTournamentShortHanded): the opener's range is the top of the strength order at his measured open-raise share for the depth (each player counted once, stored table), moved by his own first-in raise record only past two standard errors; the call is valued with the repo's self-play out-of-position realisation; the jam against his best-response call of the Horse's own jam range (fictitious play, 40 rounds), moved by his own fold-to-re-raise record only past two standard errors; losses weighted by payJumpBubbleFactor where the node carries a pay jump. The engine's non-all-in re-raise is kept. (b) three dealt, the small blind first in: the engine's fold becomes the jam where the jam beats folding against the big blind's best-response call. Pure arithmetic, public actions and the Horse's own cards only, no random draw. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentRiverBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people 2026-11-20..26: missed river bluffs the top tournament leak after the flop; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the legal size of highest EV (the cash opening side's targets capped at the effective stack, the shove where the stack makes it the size) only when it prices above the check with its losses weighted by the Horse's bubble factor where a pay jump is live (HorseLogic.postflopWagerPayoutPrice / payJumpBubbleFactor, the Phase 7 IcmModel factor) AND the Horse's cards remove more of his calling part than of his folding part or the Horse's line range outscores his (HorseHoldemTournamentLateIsPriced). A hand with a value size is left to the brain. Where a pay jump is live and the context cannot price it (no trusted stacks, payouts or identity, a satellite, a PKO, a mystery bounty), or on a live pay jump of a field larger than 60 (a compute bound: the ICM read costs 2-5 ms per equity there), it stands down. His fold from his own record shrunk to the equilibrium anchor. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -11168,6 +11173,54 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_rejam_precomputed_fold',
     'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
     'the all-in call against a re-jam priced on the precomputed measured re-jam range is a fold where the option-off look (the solved jam range) calls',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_hu_bb_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "default-off holdemTournamentShortHandedBlindsArePriced: a heads-up big blind facing the small blind's non-all-in raise (no raise-defence option owning it) was answered by the short-handed price; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_sb_first_in_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "default-off holdemTournamentShortHandedBlindsArePriced: a three-handed small blind's first-in fold was priced against the jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_own_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "the short-handed price moved the opener's fold to the jam by his own fold-to-re-raise record (past two standard errors); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_reraise_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "the short-handed price kept the engine's non-all-in re-raise of a heads-up big blind; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price could not price the node (no class, no legal jam or call) and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered fold where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_call',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered call where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_jam',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered the jam where the engine did not',
     "Hold'em Strategy"
   ),
   receipt(

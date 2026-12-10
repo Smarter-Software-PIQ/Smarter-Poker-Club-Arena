@@ -405,6 +405,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off hold'em tournament all-in call (HORSE DECISIONS lane 2026-11-19, holdemTournamentAllInCallIsPriced): every all-in call decided by equity against the jammer's range at the exact price with the pay-jump factor; off returns the decision unchanged",
     'src/engine/HorseHoldemTournamentRaiseDefence.ts':
       "the default-off hold'em tournament raise defence price (2026-11-24, holdemTournamentHeadsUpBigBlindDefenceIsPriced / holdemTournamentBlindDefenceIsPriced / holdemTournamentCommittedRaiseIsPriced): fold, call or shove facing a non-all-in raise by expected value from a fixed class equity table and measured priors, no random draw; off it is never called",
+    'src/engine/HorseHoldemTournamentShortHanded.ts':
+      "the default-off hold'em tournament short-handed blind price (2026-12-10, holdemTournamentShortHandedBlindsArePriced): the heads-up big blind's fold / call / jam facing a raise and the three-handed small blind's first-in jam, by expected value against the opener's measured open width (a stored table, each player once) and a fictitious-play best-response call of the jam, from the fixed class equity and realisation tables; pure arithmetic, no clock, no random draw; off it is never called",
     'src/engine/HorseHoldemTournamentRaiseDefenceWiring.ts':
       "the wiring of the default-off hold'em tournament raise defence into the reference end and the Phase 7 / Phase 8 refusal; off returns the decision unchanged",
     'src/engine/HorseHoldemPreflopClassEquity.data.ts':

@@ -1288,6 +1288,7 @@ import {
 import {
   clearHoldemRaiseDefencePending,
   holdemRaiseDefenceOwns,
+  holdemRaiseDefenceOfLastDecision,
   holdemRaiseDefenceReference,
   holdemRaiseDefenceReversal,
 } from './HorseHoldemTournamentRaiseDefenceWiring.js';
@@ -6276,6 +6277,18 @@ export interface HorseDecideOpts {
    *  re-jammer alone and keeps this decision's own overcall equity). Has effect only where a raise-defence option is
    *  on. Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
   holdemTournamentRejamCallReadsPrecomputedRange?: boolean;
+  /** HOLD'EM TOURNAMENT SHORT-HANDED BLINDS ARE PRICED (2026-12-10, PLO lead-17 worker nlh-hu;
+   *  HorseHoldemTournamentShortHanded.ts, wired in HorseHoldemTournamentRaiseDefenceWiring). Two-card no-limit hold'em
+   *  tournaments, preflop, not All-In-Or-Fold: (a) two dealt, the big blind facing the small blind's one non-all-in
+   *  raise at any depth, where no raise-defence option owns the node: the priced best of fold / call / jam against the
+   *  opener's measured open-raise width (each player once; his own record past two standard errors) and his
+   *  best-response call of the jam (his own fold-to-re-raise record past two standard errors), losses weighted by the
+   *  pay-jump bubble factor; the engine's non-all-in re-raise is kept. (b) three dealt, the small blind first in: the
+   *  engine's fold becomes the jam where it beats folding against the big blind's best-response call. Replaces, at
+   *  those nodes only, the short-stack node's fixed jam-or-fold bar (no call branch) and the three-handed open
+   *  chart's depth-blind width. Default OFF: only explicit true turns it on; unset or false decides exactly as before
+   *  in every state of the other options. */
+  holdemTournamentShortHandedBlindsArePriced?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -23593,7 +23606,9 @@ export class HorseLogic {
       decision = fixedLimitRiverStrongHandLead(decision, player, gs, vi, opts);
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = holdemAllInCallReference(decision, player, gs, vi, opts, tele);
-      // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring).
+      // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring), and
+      // holdemTournamentShortHandedBlindsArePriced after them in the same wiring (default OFF).
+      const beforeRaiseDefence = decision;
       decision = holdemRaiseDefenceReference(decision, player, gs, opts, tele, {
         inScope: holdemAllInCallScope(player, gs, vi),
         dealt: dealtHorseTableSize(gs, player.seat),
@@ -23617,6 +23632,22 @@ export class HorseLogic {
             gs.bigBlindAnte === true
           ),
       });
+      if (
+        opts.holdemTournamentShortHandedBlindsArePriced === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const shp = holdemRaiseDefenceOfLastDecision();
+        if (shp && (shp.kind === 'short_handed_hu_bb' || shp.kind === 'short_handed_sb_first_in'))
+          noteDecisionRuleReceipt(
+            shp.shape === 'fold'
+              ? 'holdem_tournament_short_handed_fold'
+              : shp.shape === 'call'
+                ? 'holdem_tournament_short_handed_call'
+                : 'holdem_tournament_short_handed_jam',
+            beforeRaiseDefence,
+            decision
+          );
+      }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
       if (opts.holdemTournamentShortStackAndBountyIsPriced === true)
         decision = this.holdemShortStackAllSeatReference(

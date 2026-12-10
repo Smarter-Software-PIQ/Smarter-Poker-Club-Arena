@@ -3647,6 +3647,77 @@ const PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] 
     }))
 );
 export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze([
+  // 2026-12-10 PLO lead-17 nlh-hu (holdemTournamentShortHandedBlindsArePriced, default OFF): the grade's simulated
+  // cards (nlh-hu BARS B5/B6). Both arms play blind defence and the re-jam successor; arm A adds the option. Heads-up
+  // winner-take-all spin context at 10 / 18 / 30bb: the Horse mirror, the every-button min-raiser and the nit that
+  // raises only the top 10% first in; three-handed mirror at 15 / 25bb. 2,000 pairs each.
+  ...([10, 18, 30] as const).flatMap((d): LeagueMatchup[] => [
+    {
+      name: `hu_holdem_tournament_short_handed_blinds_are_priced_${d}bb`,
+      seats: 2,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(2, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsArePriced: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    },
+    ...(
+      [
+        ['minraise', HU_MINRAISE_EVERY_BUTTON_PERSONA],
+        ['premiums', HU_NIT_BIG_BLIND_PERSONA],
+      ] as const
+    ).map(
+      ([short, persona]): LeagueMatchup => ({
+        name: `${HUMAN_FIELD_NAME_PREFIX}hu_short_handed_blinds_vs_${short}_${d}bb`,
+        seats: 2,
+        stackBB: d,
+        context: winnerTakeAllSpinContext(2, d),
+        pairs: 2000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed',
+        a: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+          holdemTournamentShortHandedBlindsArePriced: true,
+        },
+        b: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+        },
+        opponentPopulation: HUMAN_CALIBRATED_POPULATION_ID,
+        humanPersona: persona,
+      })
+    ),
+  ]),
+  ...([15, 25] as const).map(
+    (d): LeagueMatchup => ({
+      name: `sng3_holdem_tournament_short_handed_blinds_are_priced_${d}bb`,
+      seats: 3,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(3, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsArePriced: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    })
+  ),
   // 2026-12-05 lead-15 FIND15 (holdemPremiumFourBetIsOneSize, default OFF, dark): a premium facing exactly a 3-bet
   // 4-bets at the one rule-2 size or flats; a switches it on, b is today's brain. Graded by the lane's real-node
   // replay and the audited replay (docs/horse-option-authority.d/holdemPremiumFourBetIsOneSize.md).
@@ -7159,6 +7230,26 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       holdemTournamentRejamCallReadsPrecomputedRange: true,
     },
     b: { holdemTournamentBlindDefenceIsPriced: true },
+  },
+  // 2026-12-10 PLO lead-17 nlh-hu (default OFF): the heads-up big blind facing a raise and the three-handed small blind
+  // first in, priced; both arms play blind defence and the re-jam successor, arm A adds the option
+  {
+    name: 'hu_holdem_tournament_short_handed_blinds_are_priced_18bb_nightly',
+    seats: 2,
+    stackBB: 18,
+    context: winnerTakeAllSpinContext(2, 18),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsPrecomputedRange: true,
+      holdemTournamentShortHandedBlindsArePriced: true,
+    },
+    b: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsPrecomputedRange: true,
+    },
   },
   {
     name: 'mtt6_holdem_tournament_committed_raise_is_priced_22bb',
