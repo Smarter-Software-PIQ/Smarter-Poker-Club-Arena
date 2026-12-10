@@ -3647,6 +3647,76 @@ const PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] 
     }))
 );
 export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze([
+  // 2026-12-10 PLO lead-17 nlh-hu2 (holdemTournamentShortHandedBlindsReadTheOpener, default OFF): the successor's
+  // simulated cards (nlh-hu2 BARS B5/B6, the same settings as nlh-hu's). Both arms play blind defence and the re-jam
+  // successor; arm A adds the successor.
+  ...([10, 18, 30] as const).flatMap((d): LeagueMatchup[] => [
+    {
+      name: `hu_holdem_tournament_short_handed_reads_opener_${d}bb`,
+      seats: 2,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(2, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsReadTheOpener: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    },
+    ...(
+      [
+        ['minraise', HU_MINRAISE_EVERY_BUTTON_PERSONA],
+        ['premiums', HU_NIT_BIG_BLIND_PERSONA],
+      ] as const
+    ).map(
+      ([short, persona]): LeagueMatchup => ({
+        name: `${HUMAN_FIELD_NAME_PREFIX}hu_short_handed_reads_opener_vs_${short}_${d}bb`,
+        seats: 2,
+        stackBB: d,
+        context: winnerTakeAllSpinContext(2, d),
+        pairs: 2000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed',
+        a: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+          holdemTournamentShortHandedBlindsReadTheOpener: true,
+        },
+        b: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+        },
+        opponentPopulation: HUMAN_CALIBRATED_POPULATION_ID,
+        humanPersona: persona,
+      })
+    ),
+  ]),
+  ...([15, 25] as const).map(
+    (d): LeagueMatchup => ({
+      name: `sng3_holdem_tournament_short_handed_reads_opener_${d}bb`,
+      seats: 3,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(3, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsReadTheOpener: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    })
+  ),
   // 2026-12-10 PLO lead-17 nlh-hu (holdemTournamentShortHandedBlindsArePriced, default OFF): the grade's simulated
   // cards (nlh-hu BARS B5/B6). Both arms play blind defence and the re-jam successor; arm A adds the option. Heads-up
   // winner-take-all spin context at 10 / 18 / 30bb: the Horse mirror, the every-button min-raiser and the nit that

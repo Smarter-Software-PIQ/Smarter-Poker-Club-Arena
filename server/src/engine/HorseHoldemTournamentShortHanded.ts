@@ -36,7 +36,12 @@ import {
   holdemClassComboCount,
 } from './HorseHoldemTournamentAllInCall.js';
 import { classVsClassEquity } from './HorseHoldemTournamentRaiseDefence.js';
-import { realisedShareOutOfPosition } from './HorseHoldemTournamentRaiseDefenceSolved.js';
+import {
+  HOLDEM_RAISE_DEFENCE_SOLVED_INDEX,
+  realisedShareOutOfPosition,
+  solvedKind,
+  solvedNode,
+} from './HorseHoldemTournamentRaiseDefenceSolved.js';
 
 export const HOLDEM_SHORT_HANDED_PRICE_VERSION =
   'holdem-tournament-short-handed-blinds-v1' as const;
@@ -319,4 +324,118 @@ export function priceShortHanded(s: ShortHandedSpot): ShortHandedVerdict | null 
     iterations: sol.steps,
     ownRecord: s.foldRatio !== null && Number.isFinite(s.foldRatio) && (s.foldRatio as number) > 0,
   });
+}
+
+// ═══ SUCCESSOR (2026-12-10, PLO lead-17 nlh-hu2; option holdemTournamentShortHandedBlindsReadTheOpener, default OFF) ═══
+// Two causes of the first build's failures, each fixed at its source (nlh-hu2 LOG):
+//  (1) A tight opener read as wide. On the premiums-only opener card (18bb, 2,000 pairs) all 70 priced heads-up big
+//      blind nodes had NO opponent read (HorseMind.opponentRead returns null unless a statistic is engaged, and rfi
+//      engages only on the high side), so every one priced against the population's 56% open width while he opened
+//      8%. Now his own record of opens is read directly (raw rfi / rfiOpp, HorseMind.openRecordOf): the population
+//      width at this depth (each player counted once) is the prior, and his own rate replaces it once it is more than
+//      two standard errors (binomial at the population share, on his opportunities) away from it.
+//  (2) The three-handed small blind over-jammed. The first build turned the engine's fold into a jam wherever the
+//      jam beat folding, at every depth, though past the jam-or-fold depths the best non-jam action (the open) beats
+//      the jam. Now the jam is taken only where the repo's chip-EV equilibrium of the open / defend / re-raise game
+//      (server/scripts/holdem-tournament-raise-defence-solve, the solved tables) says jam-or-fold is the structure:
+//      the depth is the crossing where the solved small blind's jam mass falls below its open mass (derived from the
+//      tables at the node's ante, at both solved open sizes, the smaller crossing), and the class's own solved jam
+//      share must exceed its open share at the node's depth (the jam beats the best non-jam action) as well as the
+//      live price's jam beating folding.
+
+export const HOLDEM_SHORT_HANDED_READS_OPENER_VERSION =
+  'holdem-tournament-short-handed-blinds-reads-opener-v1' as const;
+
+/**
+ * The opener's open-raise width: the population share at this depth as the prior, his own raw rate once it is more
+ * than two standard errors from it (on 10 or more opportunities). Width clamped to [0.03, 1].
+ */
+export function openerWidthFromRecord(
+  record: { rfi: number; rfiOpp: number } | null,
+  popShare: number
+): { width: number; own: boolean } {
+  const p0 = Math.max(0.03, Math.min(1, popShare));
+  if (!record || !(record.rfiOpp >= 10) || !Number.isFinite(record.rfi))
+    return { width: p0, own: false };
+  const n = record.rfiOpp;
+  const r = Math.max(0, Math.min(1, record.rfi / n));
+  const q = Math.min(0.999, Math.max(0.001, p0));
+  const se = Math.sqrt((q * (1 - q)) / n);
+  if (!(Math.abs(r - p0) > 2 * se)) return { width: p0, own: false };
+  return { width: Math.max(0.03, Math.min(1, r)), own: true };
+}
+
+const ROOT_KIND = solvedKind(3, 1, 'bb');
+/** The solved depths and open sizes of the small blind's first-in game (from the solved index itself). */
+const SOLVED_DEPTHS: readonly number[] = [
+  ...new Set(HOLDEM_RAISE_DEFENCE_SOLVED_INDEX.filter((x) => x.kind === ROOT_KIND).map((x) => x.S)),
+].sort((a, b) => a - b);
+const SOLVED_OPENS: readonly number[] = [
+  ...new Set(HOLDEM_RAISE_DEFENCE_SOLVED_INDEX.filter((x) => x.kind === ROOT_KIND).map((x) => x.o)),
+].sort((a, b) => a - b);
+
+/** The solved small blind's (jam mass - open mass) at a depth, ante and open size (combo-weighted), or null. */
+function rootJamMinusOpen(depthBB: number, anteBB: number, openBB: number): number | null {
+  const n = solvedNode({ kind: ROOT_KIND, depthBB, openBB, anteBB }, 'o_root');
+  if (!n) return null;
+  const io = n.actions.indexOf('open');
+  const ij = n.actions.indexOf('jam');
+  let d = 0;
+  for (let c = 0; c < N; c++)
+    d += CC[c] * ((ij >= 0 ? n.p[ij][c] : 0) - (io >= 0 ? n.p[io][c] : 0));
+  return d / TOTAL_COMBOS;
+}
+
+const regionMemo = new Map<number, number>();
+/**
+ * The deepest effective depth (big blinds) at which jam-or-fold is the small blind's structure first in against one
+ * big blind: the crossing, along the solved depth grid at this ante, where the solved jam mass falls below the solved
+ * open mass (linear between grid depths, as the tables mix), the smaller crossing of the two solved open sizes.
+ * Derived from the chip-EV equilibrium; memoised by ante (0.01bb).
+ */
+export function sbJamOrFoldMaxDepthBB(anteBB: number): number {
+  const a = Math.round((Number.isFinite(anteBB) ? Math.max(0, anteBB) : 0) * 100) / 100;
+  const hit = regionMemo.get(a);
+  if (hit !== undefined) return hit;
+  let best = Infinity;
+  for (const o of SOLVED_OPENS) {
+    let cross = SOLVED_DEPTHS[0];
+    let prev: number | null = null;
+    let prevD = SOLVED_DEPTHS[0];
+    let found = false;
+    for (const d of SOLVED_DEPTHS) {
+      const v = rootJamMinusOpen(d, a, o);
+      if (v === null) continue;
+      if (v < 0) {
+        cross = prev === null ? d : prevD + ((d - prevD) * prev) / (prev - v);
+        found = true;
+        break;
+      }
+      prev = v;
+      prevD = d;
+    }
+    if (!found) cross = prevD;
+    best = Math.min(best, cross);
+  }
+  if (regionMemo.size > 256) regionMemo.clear();
+  regionMemo.set(a, best);
+  return best;
+}
+
+/**
+ * Whether the small blind's jam with this class beats the best non-jam action in the chip-EV equilibrium at this
+ * depth and ante: its solved jam share exceeds its solved open share at every solved open size.
+ */
+export function sbJamBeatsOpenSolved(hero: number, depthBB: number, anteBB: number): boolean {
+  if (!(hero >= 0 && hero < N)) return false;
+  for (const o of SOLVED_OPENS) {
+    const n = solvedNode({ kind: ROOT_KIND, depthBB, openBB: o, anteBB }, 'o_root');
+    if (!n) return false;
+    const io = n.actions.indexOf('open');
+    const ij = n.actions.indexOf('jam');
+    const pj = ij >= 0 ? n.p[ij][hero] : 0;
+    const po = io >= 0 ? n.p[io][hero] : 0;
+    if (!(pj > po)) return false;
+  }
+  return true;
 }

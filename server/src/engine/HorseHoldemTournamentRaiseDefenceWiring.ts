@@ -38,8 +38,11 @@ import {
 } from './HorseHoldemTournamentAllInCall.js';
 import {
   huOpenRaiseShare,
+  openerWidthFromRecord,
   ownRecordRatio,
   priceShortHanded,
+  sbJamBeatsOpenSolved,
+  sbJamOrFoldMaxDepthBB,
   type ShortHandedVerdict,
 } from './HorseHoldemTournamentShortHanded.js';
 import {
@@ -85,6 +88,11 @@ export interface RaiseDefenceHost {
   bubbleFactor: (riskCapChips: number) => number | null;
   /** The opponent's read (HorseMind.opponentRead), null without one; not called with opts.mind === false. */
   read: (userId: string) => OpponentExploitRead | null;
+  /** holdemTournamentShortHandedBlindsReadTheOpener: his raw record of opens and of folds to a re-raise
+   *  (HorseMind.openRecordOf), null without one; not called with opts.mind === false. */
+  openRecord?: (
+    userId: string
+  ) => { rfi: number; rfiOpp: number; foldTo3Bet: number; foldTo3BetOpp: number } | null;
   phase6Ref: Phase6ReferenceObservation | null;
   /** The active preflop reference owner a priced answer is attributed to (intent_engine under V7, else legacy_preflop). */
   ownerRoute: 'intent_engine' | 'legacy_preflop';
@@ -200,7 +208,10 @@ export function holdemRaiseDefenceReference(
   const onHu = opts.holdemTournamentHeadsUpBigBlindDefenceIsPriced === true;
   const onBlind = opts.holdemTournamentBlindDefenceIsPriced === true;
   const onCommitted = opts.holdemTournamentCommittedRaiseIsPriced === true;
-  const onShort = opts.holdemTournamentShortHandedBlindsArePriced === true;
+  // holdemTournamentShortHandedBlindsReadTheOpener (the successor, default OFF) runs the same short-handed price with
+  // the opener's own record of opens and the solved jam-or-fold structure for the three-handed small blind.
+  const readsOpener = opts.holdemTournamentShortHandedBlindsReadTheOpener === true;
+  const onShort = opts.holdemTournamentShortHandedBlindsArePriced === true || readsOpener;
   if (!onHu && !onBlind && !onCommitted && !onShort) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
@@ -220,7 +231,7 @@ export function holdemRaiseDefenceReference(
     }
   if (raises.length === 0)
     return onShort
-      ? shortHandedSmallBlindFirstIn(decision, player, gs, tele, host, history)
+      ? shortHandedSmallBlindFirstIn(decision, player, gs, tele, host, history, readsOpener)
       : decision;
   const raiserSeat = raises[raises.length - 1].seat;
   if (raiserSeat === player.seat) return decision;
@@ -272,7 +283,7 @@ export function holdemRaiseDefenceReference(
       host.dealt === 2 &&
       player.seat === blinds?.bigBlind
     )
-      return shortHandedHeadsUpBigBlind(decision, player, gs, opts, tele, host, {
+      return shortHandedHeadsUpBigBlind(decision, player, gs, opts, tele, host, readsOpener, {
         raiser,
         toCall,
         canCall,
@@ -642,7 +653,8 @@ function shortHandedAnswer(
   toCall: number,
   allInTo: number,
   tele: boolean,
-  host: RaiseDefenceHost
+  host: RaiseDefenceHost,
+  readsOpener: boolean
 ): HorseDecision {
   const shape: 'fold' | 'call' | 'all_in' = verdict.action === 'jam' ? 'all_in' : verdict.action;
   pending = {
@@ -659,13 +671,27 @@ function shortHandedAnswer(
   const changed = shapeOf(decision, allInTo) !== shape;
   if (tele) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
-    if (kind === 'short_handed_hu_bb') noteFire('holdem_tournament_short_handed_hu_bb_priced_seen');
-    else noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
-    if (verdict.ownRecord) noteFire('holdem_tournament_short_handed_own_record_seen');
-    if (changed) {
-      if (shape === 'fold') noteFire('holdem_tournament_short_handed_fold');
-      else if (shape === 'call') noteFire('holdem_tournament_short_handed_call');
-      else noteFire('holdem_tournament_short_handed_jam');
+    if (readsOpener) {
+      // holdemTournamentShortHandedBlindsReadTheOpener: its own receipt names
+      if (kind === 'short_handed_hu_bb')
+        noteFire('holdem_tournament_short_handed_ro_hu_bb_priced_seen');
+      else noteFire('holdem_tournament_short_handed_ro_sb_first_in_priced_seen');
+      if (verdict.ownRecord) noteFire('holdem_tournament_short_handed_ro_own_record_seen');
+      if (changed) {
+        if (shape === 'fold') noteFire('holdem_tournament_short_handed_ro_fold');
+        else if (shape === 'call') noteFire('holdem_tournament_short_handed_ro_call');
+        else noteFire('holdem_tournament_short_handed_ro_jam');
+      }
+    } else {
+      if (kind === 'short_handed_hu_bb')
+        noteFire('holdem_tournament_short_handed_hu_bb_priced_seen');
+      else noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
+      if (verdict.ownRecord) noteFire('holdem_tournament_short_handed_own_record_seen');
+      if (changed) {
+        if (shape === 'fold') noteFire('holdem_tournament_short_handed_fold');
+        else if (shape === 'call') noteFire('holdem_tournament_short_handed_call');
+        else noteFire('holdem_tournament_short_handed_jam');
+      }
     }
   }
   const thinkTime = decision.thinkTime;
@@ -687,6 +713,7 @@ function shortHandedHeadsUpBigBlind(
   opts: HorseDecideOpts,
   tele: boolean,
   host: RaiseDefenceHost,
+  readsOpener: boolean,
   a: {
     raiser: SeatPlayer;
     toCall: number;
@@ -697,7 +724,10 @@ function shortHandedHeadsUpBigBlind(
   }
 ): HorseDecision {
   if (shapeOf(decision, a.allInTo) === 'raise') {
-    if (tele) noteFire('holdem_tournament_short_handed_reraise_kept_seen');
+    if (tele) {
+      if (readsOpener) noteFire('holdem_tournament_short_handed_ro_reraise_kept_seen');
+      else noteFire('holdem_tournament_short_handed_reraise_kept_seen');
+    }
     return decision;
   }
   const cls = holdemClassOf(player.cards[0], player.cards[1]);
@@ -711,9 +741,26 @@ function shortHandedHeadsUpBigBlind(
       read = null;
     }
   }
-  const widthRatio = ownRatioPastTwoSe(read, gs.gameVariant, 'rfi');
   const foldRatio = ownRatioPastTwoSe(read, gs.gameVariant, 'foldTo3Bet');
-  const width = Math.max(0.03, Math.min(1, huOpenRaiseShare(a.effBB) * (widthRatio ?? 1)));
+  let width: number;
+  if (readsOpener) {
+    // The successor: his own record of opens read directly (population width at this depth the prior; his raw rate
+    // once it is past two standard errors from it), never the population width scaled by a shrunk read's ratio.
+    let rec: { rfi: number; rfiOpp: number } | null = null;
+    if (opts.mind !== false && host.openRecord) {
+      try {
+        rec = host.openRecord(a.raiser.user_id);
+      } catch {
+        rec = null;
+      }
+    }
+    const w = openerWidthFromRecord(rec, huOpenRaiseShare(a.effBB));
+    width = w.width;
+    if (tele && w.own) noteFire('holdem_tournament_short_handed_ro_opener_record_seen');
+  } else {
+    const widthRatio = ownRatioPastTwoSe(read, gs.gameVariant, 'rfi');
+    width = Math.max(0.03, Math.min(1, huOpenRaiseShare(a.effBB) * (widthRatio ?? 1)));
+  }
   const heroTotal = player.stack + player.bet;
   const raiserTotal = a.raiser.stack + a.raiser.bet;
   const matched = Math.min(heroTotal, raiserTotal);
@@ -733,7 +780,10 @@ function shortHandedHeadsUpBigBlind(
     canJam: a.canShove,
   });
   if (!verdict) {
-    if (tele) noteFire('holdem_tournament_short_handed_unpriced_seen');
+    if (tele) {
+      if (readsOpener) noteFire('holdem_tournament_short_handed_ro_unpriced_seen');
+      else noteFire('holdem_tournament_short_handed_unpriced_seen');
+    }
     return decision;
   }
   return shortHandedAnswer(
@@ -743,7 +793,8 @@ function shortHandedHeadsUpBigBlind(
     a.toCall,
     a.allInTo,
     tele,
-    host
+    host,
+    readsOpener
   );
 }
 
@@ -758,7 +809,8 @@ function shortHandedSmallBlindFirstIn(
   gs: HorseGameStateV2,
   tele: boolean,
   host: RaiseDefenceHost,
-  history: ReadonlyArray<{ seat: number; action: string; amount: number }>
+  history: ReadonlyArray<{ seat: number; action: string; amount: number }>,
+  readsOpener: boolean
 ): HorseDecision {
   if (decision.action !== 'fold') return decision;
   if (host.dealt !== 3) return decision;
@@ -786,6 +838,19 @@ function shortHandedSmallBlindFirstIn(
   const bbTotal = bbp.stack + bbp.bet;
   const matched = Math.min(heroTotal, bbTotal);
   const toCall = Math.max(0, gs.currentBet - player.bet);
+  if (readsOpener) {
+    // The successor: the jam only where jam-or-fold is the structure (the solved chip-EV equilibrium's crossing depth
+    // at this ante) and the class's solved jam beats its best non-jam action (the open); else the engine's fold stands.
+    const depthBB = matched / gs.bigBlind;
+    const anteBB = host.deadAnteBB ? host.deadAnteBB() : 0;
+    if (
+      !(depthBB <= sbJamOrFoldMaxDepthBB(anteBB)) ||
+      !sbJamBeatsOpenSolved(hero, depthBB, anteBB)
+    ) {
+      if (tele) noteFire('holdem_tournament_short_handed_ro_sb_structure_kept_seen');
+      return decision;
+    }
+  }
   const verdict = priceShortHanded({
     node: 'sb3',
     hero,
@@ -801,11 +866,17 @@ function shortHandedSmallBlindFirstIn(
     canJam: true,
   });
   if (!verdict) {
-    if (tele) noteFire('holdem_tournament_short_handed_unpriced_seen');
+    if (tele) {
+      if (readsOpener) noteFire('holdem_tournament_short_handed_ro_unpriced_seen');
+      else noteFire('holdem_tournament_short_handed_unpriced_seen');
+    }
     return decision;
   }
   if (verdict.action !== 'jam') {
-    if (tele) noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
+    if (tele) {
+      if (readsOpener) noteFire('holdem_tournament_short_handed_ro_sb_first_in_priced_seen');
+      else noteFire('holdem_tournament_short_handed_sb_first_in_priced_seen');
+    }
     return decision;
   }
   return shortHandedAnswer(
@@ -815,6 +886,7 @@ function shortHandedSmallBlindFirstIn(
     toCall,
     Math.min(heroTotal, bbTotal),
     tele,
-    host
+    host,
+    readsOpener
   );
 }

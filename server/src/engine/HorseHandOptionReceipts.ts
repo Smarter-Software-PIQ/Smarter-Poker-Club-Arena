@@ -132,6 +132,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
   holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
   holdem_tournament_short_handed_jam: 'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: the successor (reads the opener's own record; the solved jam-or-fold structure)
+  holdem_tournament_short_handed_ro_fold: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_call: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_jam: 'holdemTournamentShortHandedBlindsReadTheOpener',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
@@ -226,6 +230,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsPrecomputedRange',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
   'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: its successor
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',

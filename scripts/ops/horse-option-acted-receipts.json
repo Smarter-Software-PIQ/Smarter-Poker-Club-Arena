@@ -3297,6 +3297,24 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemTournamentShortHandedBlindsReadTheOpener": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_ro_call",
+        "holdem_tournament_short_handed_ro_fold",
+        "holdem_tournament_short_handed_ro_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_ro_jam",
+        "holdem_tournament_short_handed_ro_opener_record_seen",
+        "holdem_tournament_short_handed_ro_own_record_seen",
+        "holdem_tournament_short_handed_ro_reraise_kept_seen",
+        "holdem_tournament_short_handed_ro_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_ro_sb_structure_kept_seen",
+        "holdem_tournament_short_handed_ro_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentShortHandedBlindsArePriced": {
       "releaseDefault": "off",
       "source": "ledger",

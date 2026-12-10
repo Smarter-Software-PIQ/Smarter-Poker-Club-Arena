@@ -3781,6 +3781,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentShortHandedBlindsReadTheOpener',
+    "2026-12-10 PLO lead-17 worker nlh-hu2: the successor of holdemTournamentShortHandedBlindsArePriced (graded once, Evidence NOT MET: the three-handed small blind over-jammed at 12-20bb, fold 8% against a 25-45% band; heads-up chips not past 2 SE; against an opener who raises only the top 10% it lost 9.0 +/- 2.7 bb/100 at 18bb and 11.6 +/- 4.6 at 30bb). Causes verified at the source: (1) on that opener card all 70 priced heads-up big-blind nodes had no exploit read at all (HorseMind.opponentRead is null unless a statistic is engaged and rfi engages only on the high side), so the price defended against the population's 56% open width; (2) the small blind's fold became a jam wherever the jam beat folding, at every depth, where past the jam-or-fold depths the open beats the jam. Default off (read === true). The same nodes and price as its predecessor with: (1) the opener's open width read from his own raw record of opens (HorseMind.openRecordOf, rfi / rfiOpp; the population width at the depth, each player counted once, the prior; his own rate once it is more than two standard errors from it); (2) the three-handed small blind's fold becomes the jam only at depths up to the crossing where the repo's chip-EV equilibrium (the solved raise-defence tables, small blind first in against one big blind) has its jam mass fall below its open mass at the node's ante (the smaller crossing of the two solved open sizes), only for classes whose solved jam share exceeds their solved open share, and only where the live jam beats folding. Pure arithmetic, public actions and the Horse's own cards only, no random draw. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentRiverBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people 2026-11-20..26: missed river bluffs the top tournament leak after the flop; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the legal size of highest EV (the cash opening side's targets capped at the effective stack, the shove where the stack makes it the size) only when it prices above the check with its losses weighted by the Horse's bubble factor where a pay jump is live (HorseLogic.postflopWagerPayoutPrice / payJumpBubbleFactor, the Phase 7 IcmModel factor) AND the Horse's cards remove more of his calling part than of his folding part or the Horse's line range outscores his (HorseHoldemTournamentLateIsPriced). A hand with a value size is left to the brain. Where a pay jump is live and the context cannot price it (no trusted stacks, payouts or identity, a satellite, a PKO, a mystery bounty), or on a live pay jump of a field larger than 60 (a compute bound: the ICM read costs 2-5 ms per equity there), it stands down. His fold from his own record shrunk to the equilibrium anchor. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -11173,6 +11178,66 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_rejam_precomputed_fold',
     'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
     'the all-in call against a re-jam priced on the precomputed measured re-jam range is a fold where the option-off look (the solved jam range) calls',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_hu_bb_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "default-off holdemTournamentShortHandedBlindsReadTheOpener: a heads-up big blind facing the small blind's non-all-in raise was answered by the short-handed price; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_sb_first_in_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "default-off holdemTournamentShortHandedBlindsReadTheOpener: a three-handed small blind's first-in fold inside the solved jam-or-fold structure was priced against the jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_own_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor's price moved the opener's fold to the jam by his own fold-to-re-raise record (past two standard errors); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_opener_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor's price read the opener's open width from his own record of opens (past two standard errors from the population width); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_reraise_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor kept the engine's non-all-in re-raise of a heads-up big blind; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor could not price the node (no class, no legal jam or call) and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_sb_structure_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor kept the three-handed small blind's fold: outside the solved jam-or-fold depths, or the class's solved open beats its jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered fold where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_call',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered call where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_jam',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered the jam where the engine did not',
     "Hold'em Strategy"
   ),
   receipt(

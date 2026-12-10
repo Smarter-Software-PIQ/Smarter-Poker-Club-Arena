@@ -220,6 +220,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-10 nlh-hu: the short-handed blind price (one fixed point per spot, memoised; the off path never calls it)
   holdemTournamentShortHandedBlindsArePriced:
     'engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts',
+  // 2026-12-10 nlh-hu2: the successor (the same memoised fixed point; the structure crossing memoised by ante)
+  holdemTournamentShortHandedBlindsReadTheOpener:
+    'engine/aHoldemTournamentShortHandedBlindsReadTheOpener.law.test.ts',
   holdemTournamentIcmCacheIsTableShared: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',

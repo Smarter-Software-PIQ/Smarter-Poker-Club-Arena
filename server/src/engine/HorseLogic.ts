@@ -6289,6 +6289,17 @@ export interface HorseDecideOpts {
    *  chart's depth-blind width. Default OFF: only explicit true turns it on; unset or false decides exactly as before
    *  in every state of the other options. */
   holdemTournamentShortHandedBlindsArePriced?: boolean;
+  /** HOLD'EM TOURNAMENT SHORT-HANDED BLINDS READ THE OPENER (2026-12-10, PLO lead-17 worker nlh-hu2; the successor of
+   *  holdemTournamentShortHandedBlindsArePriced, the same nodes and the same price with its two failures fixed at the
+   *  source). (1) The heads-up big blind reads the opener's open width from his own raw record of opens
+   *  (HorseMind.openRecordOf: the population width at the depth, each player once, is the prior; his own rate once it
+   *  is past two standard errors from it), not the population width scaled by an exploit read that is null for every
+   *  tight opener (rfi engages only on the high side). (2) The three-handed small blind's fold becomes the jam only at
+   *  depths where jam-or-fold is the structure of the repo's chip-EV equilibrium (the solved small blind's jam mass at
+   *  least its open mass, at the node's ante) and where the class's solved jam beats its open, as well as the jam
+   *  beating folding. Default OFF: only explicit true turns it on; unset or false decides exactly as before in every
+   *  state of the other options. */
+  holdemTournamentShortHandedBlindsReadTheOpener?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -23622,6 +23633,7 @@ export class HorseLogic {
             opts.holdemTournamentShortStackAndBountyIsPriced === true
           ),
         read: (userId) => HorseMind.opponentRead(userId),
+        openRecord: (userId) => HorseMind.openRecordOf(userId),
         phase6Ref: phase6Reference,
         ownerRoute: (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop',
         deadAnteBB: () =>
@@ -23633,6 +23645,21 @@ export class HorseLogic {
           ),
       });
       if (
+        opts.holdemTournamentShortHandedBlindsReadTheOpener === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const shp = holdemRaiseDefenceOfLastDecision();
+        if (shp && (shp.kind === 'short_handed_hu_bb' || shp.kind === 'short_handed_sb_first_in'))
+          noteDecisionRuleReceipt(
+            shp.shape === 'fold'
+              ? 'holdem_tournament_short_handed_ro_fold'
+              : shp.shape === 'call'
+                ? 'holdem_tournament_short_handed_ro_call'
+                : 'holdem_tournament_short_handed_ro_jam',
+            beforeRaiseDefence,
+            decision
+          );
+      } else if (
         opts.holdemTournamentShortHandedBlindsArePriced === true &&
         decision !== beforeRaiseDefence
       ) {

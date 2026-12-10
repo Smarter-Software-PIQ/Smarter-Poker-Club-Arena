@@ -3266,6 +3266,39 @@ export class HorseMind {
    * holdem:hu decision or below the evidence floor. Pure: no fires, no writes.
    * Only HorseLogic calls it, and only with huSmallBlindStealsVsTightBigBlind on.
    */
+  /**
+   * holdemTournamentShortHandedBlindsReadTheOpener (2026-12-10, PLO lead-17 nlh-hu2; default OFF): his own record of
+   * first-in raises (rfi / rfiOpp) and of folds to a re-raise for the decision in flight, raw (no population
+   * shrinkage, no engagement gate), from the same counters huTightFolderReadOf reads (the durable record where it is
+   * kept, else the exact context's decayed row). The exploit read returns null unless a statistic is engaged and rfi
+   * engages only on the high side, so a tight opener's record never reached the short-handed price through it. Null
+   * outside a hold'em decision or with no row. Pure: no fires, no writes.
+   */
+  static openRecordOf(userId: string): {
+    readonly rfi: number;
+    readonly rfiOpp: number;
+    readonly foldTo3Bet: number;
+    readonly foldTo3BetOpp: number;
+  } | null {
+    const scope = this.decisionScope;
+    if (!scope || !scope.startsWith('holdem:')) return null;
+    const variant = memoryVariant(this.decisionVariant);
+    const size = scope.split(':')[1] as MemorySize;
+    const durable = variant ? this.blendDurableRead(userId, variant, size, false) : undefined;
+    const raw =
+      durable ??
+      (this.durableOpponentMemory && variant
+        ? undefined
+        : this.exploitCounters.get(`${scope}|${userId}`));
+    if (!raw) return null;
+    return {
+      rfi: Number(raw.rfi) || 0,
+      rfiOpp: Number(raw.rfiOpp) || 0,
+      foldTo3Bet: Number(raw.foldTo3Bet) || 0,
+      foldTo3BetOpp: Number(raw.foldTo3BetOpp) || 0,
+    };
+  }
+
   static huTightFolderReadOf(userId: string): HuTightFolderRead | null {
     const scope = this.decisionScope;
     if (scope !== 'holdem:hu') return null;
