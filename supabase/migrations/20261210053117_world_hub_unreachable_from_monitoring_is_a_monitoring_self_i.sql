@@ -1,4 +1,5 @@
 -- 20261210053117_world_hub_unreachable_from_monitoring_is_a_monitoring_self_i.sql
+-- @live-proof: (SELECT (smarter_private.reliability_classify('alertmanager', 'WorldHubUnreachableFromMonitoring', 'critical', false)).incident_class = 'monitoring_self')
 --
 -- WORLD HUB UNREACHABLE FROM MONITORING IS A MONITORING-SELF INCIDENT
 -- (2026-12-09, incident 567fc8dd PagerDeliveryFailing).
@@ -24,22 +25,30 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '10s';
 
+-- No ON CONFLICT: the match key gained job_pattern on 2026-12-02, and the
+-- classification law test rebuilds the chain before that. Insert-if-absent then
+-- update keeps the row identical on both schemas and on a re-run.
 INSERT INTO smarter_private.reliability_alert_classes
   (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
    default_severity, escalate_immediately, is_incident, note)
-VALUES
-  (100, '%', 'WorldHubUnreachableFromMonitoring', '%', 'monitoring_self',
-   'critical', false, true,
-   'infra/monitoring/alert-rules.yml: engine-01 probe of smarter.poker got no HTTP status for 5 minutes; the operational inbox webhook cannot deliver (20261210053117, incident 567fc8dd)')
-ON CONFLICT (source_pattern, alertname_pattern, severity_pattern) DO UPDATE
-  SET priority = EXCLUDED.priority,
-      incident_class = EXCLUDED.incident_class,
-      default_severity = EXCLUDED.default_severity,
-      escalate_immediately = EXCLUDED.escalate_immediately,
-      is_incident = EXCLUDED.is_incident,
-      note = EXCLUDED.note;
+SELECT 100, '%', 'WorldHubUnreachableFromMonitoring', '%', 'monitoring_self',
+       'critical', false, true, ''
+ WHERE NOT EXISTS (
+   SELECT 1 FROM smarter_private.reliability_alert_classes
+    WHERE source_pattern = '%' AND alertname_pattern = 'WorldHubUnreachableFromMonitoring'
+      AND severity_pattern = '%');
+
+UPDATE smarter_private.reliability_alert_classes
+   SET priority = 100,
+       incident_class = 'monitoring_self',
+       default_severity = 'critical',
+       escalate_immediately = false,
+       is_incident = true,
+       note = 'infra/monitoring/alert-rules.yml: engine-01 probe of smarter.poker got no HTTP status for 5 minutes; the operational inbox webhook cannot deliver (20261210053117, incident 567fc8dd)'
+ WHERE source_pattern = '%' AND alertname_pattern = 'WorldHubUnreachableFromMonitoring'
+   AND severity_pattern = '%';
 
 DO $prove$
 BEGIN
