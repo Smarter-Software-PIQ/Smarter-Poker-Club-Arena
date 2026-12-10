@@ -1,6 +1,6 @@
 # holdemTournamentBlindDefenceIsPriced: authority for the live switch
 
-**State: OFF** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`), switchable once its switch-list follow-up migration lands (pending: PR #11825's migration merges first). Evidence NOT MET. Nothing is switched on by the change that adds it.
+**State: SHADOW since audit #289, 2026-12-10T06:08:03Z.** (dark): source default OFF (`OPTION_SWITCH_RELEASE_DEFAULT_OFF`), switchable once its switch-list follow-up migration lands (pending: PR #11825's migration merges first). Evidence NOT MET. Nothing is switched on by the change that adds it.
 
 Built 2026-11-24 (plo-lead6-01BNteGX) from the read-only sweep NLH-TOURNAMENT-SWEEP under the owner's order of 2026-11-17 11:49 America/Chicago (no blanket rules; every decision by math, ranges, equity and EV) and the 2026-11-24 order relayed by the coordinator (no random plays: the best play by math every time; any draw must be requested by the model with an explicit frequency, seeded and receipted; v2 draws only the solved equilibrium's own mixed frequencies, seeded from the public spot and the Horse's cards, receipted).
 
