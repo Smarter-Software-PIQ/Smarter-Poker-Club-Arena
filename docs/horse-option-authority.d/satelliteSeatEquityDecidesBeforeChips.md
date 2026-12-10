@@ -1,6 +1,6 @@
 # satelliteSeatEquityDecidesBeforeChips: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; shadow cap). Registered by migration `20261210084807_horse_option_register_satellite_seat_equity_decides_before_c`. **Evidence NOT MET**: its one pre-registered grade (2026-12-10, 2:33 to 2:38 AM Chicago) passed every decision bar, including the locked seat-at-risk bar the successor option failed (298 of 334 folded, 89.2%, bar 80%), and failed the speed bar B9 (on/off decide-time median 1.63, bar 1.5; p99 10.8, bar 3). The grade is a simulation (real satellite end-games re-dealt), Horse-vs-Horse only, with no people evidence. This file does not authorize switching the option on.
+**State: OFF-ONLY** (held off-only since 2026-12-10, superseded by `satelliteSeatEquityDecidesOnce`, which makes the same decisions at a bounded cost; it can never be switched on and stays registered as the record). Registered by migration `20261210084807_horse_option_register_satellite_seat_equity_decides_before_c`. **Evidence NOT MET**: its one pre-registered grade (2026-12-10, 2:33 to 2:38 AM Chicago) passed every decision bar, including the locked seat-at-risk bar the successor option failed (298 of 334 folded, 89.2%, bar 80%), and failed the speed bar B9 (on/off decide-time median 1.63, bar 1.5; p99 10.8, bar 3). The grade is a simulation (real satellite end-games re-dealt), Horse-vs-Horse only, with no people evidence. This file does not authorize switching the option on.
 
 Built 2026-12-10 by PLO lead-17 worker nlh-sat (branch `agent/plo-lead17/nlh-sat-seat-equity`, grade commit `e3ba92cf284`). It supersedes, as one option, `satelliteAllInIsPricedOnSeatEquity` and `satelliteSeatHolderAllInIsPricedOnSeatEquity` (PR #13061, both Evidence NOT MET), which are left unchanged.
 
@@ -40,7 +40,9 @@ Changes under the seat line come only from the completed context before entry cl
 
 ## Why it is slow, and the successor
 
-The gate asks the rest of the decision only for its think time (so the action clock does not change) and then builds the all-in call scenarios itself: a second range-equity estimate on top of the one the production all-in call price already makes. A successor should take the scenarios the all-in call price computes for the same node instead of computing them again. It is not built here: one build, one grade.
+The gate asks the rest of the decision only for its think time (so the action clock does not change) and builds the all-in call scenarios itself. Correction by nlh-sat2 (profiled 2026-12-10, the cost law's locked call spots: off 0.42 ms, on 1.12 ms): at those spots the production decision is answered by the Nash call against a lone jam before the all-in call price runs, so production makes no range-equity estimate there and there is nothing to reuse; the cost is the gate's own full estimate (about 0.8 ms) plus the second decision (about 0.4 ms), whose action the gate then replaces (its think time is the replaced action's: a timing tell).
+
+Successor: `satelliteSeatEquityDecidesOnce` (nlh-sat2, `docs/horse-option-authority.d/satelliteSeatEquityDecidesOnce.md`): decided once, think time of the final action, each estimate stopped once its certain interval settles the verdict. Its grade found its decisions identical to this option's on every node (12,168 satellite and 323 control) and its speed median 0.80, but p99 3.61 against the bar of 3: Evidence NOT MET. This option is held OFF-ONLY (superseded); its cost law file now holds the successor (an off-only option needs none).
 
 ## Prior anchor
 

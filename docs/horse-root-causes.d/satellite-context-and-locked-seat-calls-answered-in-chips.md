@@ -1,7 +1,8 @@
 ---
 group: Hold'em
-options: [satelliteSeatEquityDecidesBeforeChips]
-guards: [aSatelliteSeatEquityDecidesBeforeChips.law.test.ts]
+options: [satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce]
+guards:
+  [aSatelliteSeatEquityDecidesBeforeChips.law.test.ts, aSatelliteSeatEquityDecidesOnce.law.test.ts]
 ---
 
 ### satelliteSeatEquityDecidesBeforeChips (PLO lead-17 worker nlh-sat, 2026-12-10): the satellite context was incomplete until entry closed, and chip-priced paths answered a locked seat's call first
@@ -12,3 +13,4 @@ guards: [aSatelliteSeatEquityDecidesBeforeChips.law.test.ts]
 - Fix: the context carries the plan the pool funds now (`satelliteProvisional`, data only) and, with the option on, a context whose only gap is the plan is completed from it. A seat holder near the seats with entry closed, facing a preflop all-in, is decided in the outermost frame of `HorseLogic.decide` on seat equity (`HorseSatelliteSeatEquity`: Plackett-Luce on stacks above the blind runway) before any other path runs; its first-in jam is kept only where the seat is safe or seat equity beats the fold. Stacks under the line keep every path.
 - Guard: `aSatelliteSeatEquityDecidesBeforeChips.law.test.ts` (folds with the Nash ICM table, the all-in call price, the short-stack price and the blind-defence price all on; under the line identical; context complete from the provisional plan only when it is the only gap).
 - Gap (open): graded once, Evidence NOT MET on speed (decide-time median 1.63, p99 10.8 on seat holders' decisions); no person has played a satellite since the seat-line change.
+- Speed (nlh-sat2, 2026-12-10): the gate's own full range-equity estimate (production answers these spots with the Nash chart and makes none) plus a second decision asked only for its think time, which then timed the replaced action. `satelliteSeatEquityDecidesOnce` decides once, times the final action and stops each estimate once its certain interval settles the verdict; graded once: decisions identical to the graded option on all 12,168 + 323 nodes, median 0.80, p99 3.61 (bar 3): Evidence NOT MET on the tail. The graded option is held OFF-ONLY (superseded). Guard: `aSatelliteSeatEquityDecidesOnce.law.test.ts` (identity, decided once, final-action think time, settled estimate equals the full one).
