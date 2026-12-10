@@ -140,6 +140,7 @@ import {
 } from '../../lib/nextOpenGame';
 import { ShareLinkFallback } from '../../components/common/ShareLinkFallback';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../../utils/multiDaySchedule';
+import { backgroundReadOutage } from '../../lib/backgroundReadOutage';
 
 interface TournamentSnapshotOwner {
   tournamentId: string | undefined;
@@ -155,6 +156,18 @@ interface TournamentSnapshotOwner {
 
 /** Stable identity for "this event has no tables", so tab props do not churn. */
 const NO_TABLES: TournamentTable[] = [];
+/**
+ * ONE REPORT PER OUTAGE (2026-12-10). The quiet refresh runs every 3 s in the
+ * start window, so a player whose network stalled filed a
+ * Failed_to_load_tournament row every 12 s while the page kept showing its
+ * last confirmed snapshot. A stall now backs the timer off (3 s doubling to
+ * 60 s) and is filed once; a server refusal is still filed every time.
+ * See src/lib/backgroundReadOutage.ts.
+ */
+const detailsOutage = backgroundReadOutage('TournamentDetails.Failed_to_load_tournament', {
+  baseMs: 3_000,
+  capMs: 60_000,
+});
 
 /**
  * Dan 2026-08-19: `tournamentIdOverride` lets this page render OUTSIDE its own
@@ -1049,6 +1062,8 @@ export default function TournamentDetails({
 
     const refresh = () => {
       if (document.hidden) return;
+      // A stalled network backs the timer off; a visible tab or `online` wakes it.
+      if (!detailsOutage.ready()) return;
       void loadTournament(undefined, { quiet: true });
     };
 
@@ -1068,15 +1083,19 @@ export default function TournamentDetails({
     /* Coming back to the tab is the single most likely moment for the card to
        be wrong, and the cheapest moment to fix it. */
     const onVisible = () => {
-      if (!document.hidden) refresh();
+      if (document.hidden) return;
+      detailsOutage.wake();
+      refresh();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
 
     return () => {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
     };
     // `start_time` is in the deps because it decides the cadence: an event
     // rescheduled while the card is open must re-arm against its new clock.
@@ -1300,6 +1319,7 @@ export default function TournamentDetails({
           setIsRegistered(false);
         }
         if (!getIsMounted()) return;
+        detailsOutage.succeed();
         if (complete) {
           owner.hasSnapshot = true;
           setSnapshotReady(true);
@@ -1318,7 +1338,7 @@ export default function TournamentDetails({
             ? 'Tournament Details Could Not Be Refreshed. Showing The Last Confirmed Data.'
             : 'Tournament Details Could Not Be Loaded.'
         );
-        reportError(error, 'TournamentDetails.Failed_to_load_tournament');
+        detailsOutage.fail(error);
         /* A quiet refresh that fails is a retry next tick, not a toast. Toasting
          it would put an error on screen every few seconds for the whole of a
          network wobble, on a page that is otherwise still perfectly readable. */

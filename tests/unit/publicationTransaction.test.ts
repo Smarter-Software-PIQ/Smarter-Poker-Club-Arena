@@ -257,8 +257,14 @@ describe('one publication transaction follows parallel preparation', () => {
           'Use the production Node major for payout admission',
           'Install locked payout publication driver',
           'Verify installed MTT payout policy before origin publication',
+          // 2026-12-10: the origin's web server config is published too.
+          // Independently exercised by
+          // tests/the-static-origin-sends-its-security-headers.law.test.ts.
+          'Install the reviewed origin web server config',
+          'Verify the origin sends its security headers',
+          'Hold this publication to the origin config it installed',
         ];
-        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(3);
+        expect(body.steps.filter((step: any) => additions.includes(step.name))).toHaveLength(6);
         body.steps = body.steps.filter((step: any) => !additions.includes(step.name));
       }
 

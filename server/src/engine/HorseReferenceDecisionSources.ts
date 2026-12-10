@@ -138,7 +138,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
     'src/engine/HorseOmahaRiverPotPrior.data.ts':
       'the generated pot-type river cells read by HorseOmahaRiverPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
     'src/engine/HorseOmahaPeopleTables.ts':
-      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape',
+      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape; inside the facing-bet frame (omahaFacingBetTablesArePerPlayer, default OFF; people-calls 2026-12-08) only the call-pricing tables are per player and every fold table stays live',
     'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts':
       'the generated per-player facing-bet people cells (omahaPeopleTablesArePerPlayer; people-only export, same filters as HorseOmahaFacingBetPeoplePrior.data.ts, fitted per person by scripts/ops/people-per-player-fit-lib.mjs)',
     'src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts':
@@ -199,6 +199,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off re-raised flop fold price (PLO-OWNER lead-12 2026-12-01, omahaReraisedFlopFoldIsPriced): in PLO4/PLO5 cash, on the flop in a re-raised pot facing a wager, a fold is priced by the flop facing-bet verdict against the bettor's own record, people's re-raised flop wagers of this size and field and the balanced share; where it calls, the Horse calls; never a raise",
     'src/engine/HorseOmahaFlopFacingBetPeopleEquity.ts':
       "the default-off people-priced flop facing-bet equity (PLO-OWNER lead-10 2026-11-28, omahaFlopFacingBetEquityIsPeoplePriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet made heads-up in a single-raised pot, the priced flop pressure cap's call-or-fold check reads the people-priced equity instead of min(sampler, priced); pure",
+    'src/engine/HorseOmahaPresumptionMeasured.ts':
+      "the default-off Omaha presumption on his record (PLO lead-16 stackoff 2026-12-08, omahaPresumptionReadsHisRecord): in PLO4/PLO5 cash postflop, the shared aggressive raise presumption stands only where his own preflop raise evidence (lifetime packet or the worker's counters over every table size) makes the maniac width more likely than not under people's per-player Beta prior; pure arithmetic",
     'src/engine/HorseOmahaFlopPressureCapPriced.ts':
       "the default-off priced flop pressure cap (PLO-OWNER lead-7 2026-11-26, omahaFlopPressureCapIsPriced): in PLO4/PLO5 cash, heads-up on the flop facing one bet where the V40 class cap prices a weak made hand, the reference call-or-fold check reads the equity against the bettor's value region plus the people-only measured flop non-value share, moved by his own shown flop bets",
     'src/engine/HorseOmahaPeopleRaiseFold.data.ts':
@@ -367,6 +369,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
     'src/engine/HorsePlo6RiverBluff.ts':
       "the default-off PLO6 heads-up river bluff price (PLO lead-16 plo6-bluff 2026-12-08, plo6RiverBluffIsPricedOnPeopleFolds): a final check priced on six-card card removal, people's folds by line and size (dominated cells read the PLO5 prior) and his own river fold record; off never runs",
+    'src/engine/HorsePlo6RiverBluffV2.ts':
+      "the default-off PLO6 heads-up river bluff v2 (PLO lead-16 plo6-river-v2 2026-12-08, plo6RiverBluffIsPricedOnPeopleFoldsV2): legal amounts priced, people's folds with each player counted once, his river record with its uncertainty (bet only when P(bluff better) >= 0.75); off never runs",
+    'src/engine/HorsePlo6RiverBluffV2Tables.json':
+      'the people-only per-player fold table behind HorsePlo6RiverBluffV2.ts (each player counted once; dominated cells refused; scripts/ops/plo6-river-bluff-v2-fit.mjs)',
     'src/engine/HorsePlo6RiverBluffTables.json':
       "the people-only PLO6 river fold and range table behind HorsePlo6RiverBluff.ts (people answering Horse bets, people's shown hands; dominated cells refused; scripts/ops/plo6-river-bluff-fit.mjs)",
     'src/engine/HorseHoldemPeopleTurnFoldTables.json':

@@ -64,6 +64,12 @@ import {
   type HorseWinnerReadState,
 } from './HorseWinnerRead.js';
 import { hudExploitCounters } from './opponentHud/OpponentHudExploit.js';
+import { decisionHudCounts } from './opponentHud/OpponentHud.js';
+import {
+  omahaPresumptionEvidenceOf,
+  omahaPresumptionVerdict,
+  type OmahaPresumptionVerdict,
+} from './HorseOmahaPresumptionMeasured.js';
 import {
   decisionRecordIdentity,
   recordEvidenceWeight,
@@ -491,6 +497,10 @@ export interface DecisionReadOptions {
    *  explicitly uncertain read instead of the shared aggressive raise
    *  presumption. Default off until its league comparison is accepted. */
   omahaNeutralUnknown?: boolean;
+  /** omahaPresumptionReadsHisRecord (2026-12-08, PLO lead-16 stackoff, default OFF): PLO4/PLO5 cash, flop/turn/river,
+   *  the shared aggressive raise presumption is kept only where his own preflop raise evidence makes the maniac width
+   *  more likely than not under people's per-player prior (HorseOmahaPresumptionMeasured.ts). Present only when true. */
+  omahaPresumptionReadsHisRecord?: boolean;
   /** OPPONENT HUD (2026-11-20, lane OPPONENT-HUD, HorseDecideOpts.omahaOpponentLifetimeHud): in PLO4/PLO5 cash the
    *  exploit read takes each opponent's counters from his lifetime public profile carried by the decision
    *  (OpponentHudExploit.ts). Present only when true. */
@@ -3217,6 +3227,24 @@ export class HorseMind {
         scope,
         this.decisionVariant
       );
+      // THE PRESUMPTION READS HIS RECORD (2026-12-08, omahaPresumptionReadsHisRecord, default off; owner ruling 6:33 PM
+      // CST "WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"): where the
+      // presumption would supply the raise read, his own preflop raise evidence (lifetime record in the packet, else
+      // this worker's counters over every table size) decides it at its posterior probability under people's
+      // per-player prior (HorseOmahaPresumptionMeasured.ts). Absent, every line below is what it was.
+      if (
+        presumed.outcome === 'presumed' &&
+        this.decisionReadOptions.omahaPresumptionReadsHisRecord === true &&
+        (variant === 'plo4' || variant === 'plo5')
+      ) {
+        const verdict = this.omahaPresumptionVerdictOf(userId, variant);
+        if (verdict && !verdict.keep) {
+          noteFire('omaha_presumption_measured_withheld');
+          this.presumptionWithheldInDecision = true;
+          return read;
+        }
+        if (verdict) noteFire('omaha_presumption_measured_kept');
+      }
       if (presumed.outcome === 'presumed') noteFire('plo_opponent_presumed_aggressive');
       else if (presumed.outcome === 'disproved') noteFire('plo_opponent_presumption_disproved');
       return presumed.read;
@@ -3232,6 +3260,41 @@ export class HorseMind {
    * Omaha decision or below the evidence floor. Pure: no fires, no writes.
    * Only HorseLogic calls it, and only with omahaTightOpponent on.
    */
+  /** omahaPresumptionReadsHisRecord: set where the option withheld the presumption in the decision in flight; read and
+   *  cleared once by the outermost decision's per-hand receipt (HorseLogic). Telemetry only. */
+  private static presumptionWithheldInDecision = false;
+  static takePresumptionWithheld(): boolean {
+    const v = this.presumptionWithheldInDecision;
+    this.presumptionWithheldInDecision = false;
+    return v;
+  }
+
+  /**
+   * omahaPresumptionReadsHisRecord (2026-12-08, default off): his preflop raise evidence for the presumption test,
+   * the larger of his lifetime pf.pfr in this game (decision HUD packet, every table size) and this worker's decayed
+   * pfr / hands summed over every table size of this game and mode. Pure: no fire, no write.
+   */
+  static omahaPresumptionVerdictOf(
+    userId: string,
+    variant: 'plo4' | 'plo5'
+  ): OmahaPresumptionVerdict | null {
+    const life = decisionHudCounts(userId, variant)?.['pf.pfr'];
+    let hits = 0;
+    let opps = 0;
+    for (const size of ['hu', 'short', 'full'] as const) {
+      const c = this.exploitCounters.get(
+        opponentMemoryKey(userId, variant, this.decisionMode, size)
+      );
+      if (!c) continue;
+      opps += Math.max(0, Number(c.hands) || 0);
+      hits += Math.max(0, Number(c.pfr) || 0);
+    }
+    return omahaPresumptionVerdict(
+      variant,
+      omahaPresumptionEvidenceOf(life ? [life[0], life[1]] : null, { hits, opps })
+    );
+  }
+
   static omahaTightReadOf(userId: string): OmahaTightRead | null {
     const scope = this.decisionScope;
     if (!scope || !scope.startsWith('omaha:')) return null;
@@ -3523,11 +3586,14 @@ export class HorseMind {
     const variant = memoryVariant(this.decisionVariant);
     const size = scope.split(':')[1] as MemorySize;
     const durable = variant ? this.blendDurableRead(userId, variant, size, false) : undefined;
-    const raw =
+    // omahaOpponentLifetimeHudDecides: his lifetime counters, as opponentRead reads them (lifetimeDecidingCounters)
+    const raw = this.lifetimeDecidingCounters(
+      userId,
       durable ??
-      (this.durableOpponentMemory && variant
-        ? undefined
-        : this.exploitCounters.get(`${scope}|${userId}`));
+        (this.durableOpponentMemory && variant
+          ? undefined
+          : this.exploitCounters.get(`${scope}|${userId}`))
+    );
     // probeAdjusted without its receipt: the same counters, no fire.
     const pooled = this.stats.get(userId);
     const counters =
@@ -4306,6 +4372,7 @@ export class HorseMind {
 
   /** Test hook: wipe all memory. */
   static reset(): void {
+    this.presumptionWithheldInDecision = false;
     this.bumpStyleMemoEpoch();
     resetWinnerReads();
     this.stats.clear();
@@ -6149,6 +6216,31 @@ export class HorseMind {
 
   /** The exploit counters a decision reads for this opponent, as opponentRead
    *  selects them, without its telemetry receipts. */
+  /**
+   * THE LIFETIME RECORD REACHES THE PRICED READERS (2026-12-09, PLO lead-16 worker hud-decides-v2; inside
+   * omahaOpponentLifetimeHudDecides' own path: its read option opponentLifetimeHud, produced only with that option and
+   * the store option on, PLO4/PLO5 cash, flop/turn/river). Root cause (docs/horse-root-causes.d/
+   * the-lifetime-read-reached-one-reader-of-three.md): the option replaced the 30-hand decayed counters with his
+   * lifetime counters in opponentRead only. The two readers that price a bet against him from the same counters kept
+   * the decayed window: the Omaha EV fold model (omahaEvFoldMulOf: how often he folds to the Horse's bet, the
+   * bluff-more side), whose HUD_EV_FOLD_CALIBRATION was fitted for a LIFETIME input and was multiplied onto the window
+   * input, and the facing-bet verdict's bettor read (omahaReadConditionalOf: measured, value leader, his bet rate
+   * when checked to; the fold-more-to-his-bets side). One decision read one player from two records. Here both read
+   * the counters opponentRead reads (hudExploitCounters: lifetime and recency blended, scaled to at most 300 hands,
+   * anchored with k >= 20, the in-session fast window kept). Off (no read option), outside PLO4/PLO5, or no profile of
+   * him in the packet: the decayed counters, exactly as before.
+   */
+  private static lifetimeDecidingCounters(
+    userId: string,
+    raw: ExploitCounters | undefined
+  ): ExploitCounters | undefined {
+    if (this.decisionReadOptions.opponentLifetimeHud !== true || !this.decisionScope) return raw;
+    if (this.decisionScope.split(':')[0] !== 'omaha') return raw;
+    const variant = memoryVariant(this.decisionVariant);
+    if (variant !== 'plo4' && variant !== 'plo5') return raw;
+    return hudExploitCounters(userId, variant, raw) ?? raw;
+  }
+
   private static decisionExploitCounters(userId: string): ExploitCounters | undefined {
     const scope = this.decisionScope;
     if (!scope) return undefined;
@@ -6298,7 +6390,8 @@ export class HorseMind {
       noteFire('omaha_ev_fold_model_skipped_plo45');
       return null;
     }
-    const c = this.decisionExploitCounters(userId);
+    // omahaOpponentLifetimeHudDecides: his lifetime fold record, the input HUD_EV_FOLD_CALIBRATION was fitted on
+    const c = this.lifetimeDecidingCounters(userId, this.decisionExploitCounters(userId));
     const n = Math.max(0, Number(c?.foldToBetOpp ?? 0));
     const k = Math.max(0, Math.min(n, Number(c?.foldToBet ?? 0)));
     const m = OMAHA_EV_FOLD_PRIOR_STRENGTH;
