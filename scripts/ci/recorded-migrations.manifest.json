@@ -2697,6 +2697,20 @@
         "scripts/ci/check-new-migration-version-collisions.mjs namingProblems: name is 72 characters (production stored the full name in supabase_migrations.schema_migrations)"
       ],
       "liveVerdict": "Read 2026-12-10 10:08 Chicago: 16 active Midway series, 74 weekly starts; Sunday 200 Deep Stack (4a367d72) active Sundays 13:00 with the Dec 13 booking registering; Afternoon Deep Stack (NLH) (b14c7932) active every day at 14:30 with today's booking registering; fn_ca_midway_weekly_catalog() returns 145 entries."
+    },
+    {
+      "version": "20261210163403",
+      "name": "the_sunday_200_satellites_run_again",
+      "file": "supabase/migrations/20261210163403_the_sunday_200_satellites_run_again.sql",
+      "md5": "a28662e623e5e44065832989abc93310",
+      "appliedToProductionAt": "2026-12-10T16:34:03Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210163403) md5 a28662e623e5e44065832989abc93310, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 10:31 Chicago: the Sunday 200 is the only satellite target that runs; its four Sunday Deep Stack satellite series run daily again (11:15 AM, 1:15 PM, 5:45 PM, 8:15 PM); applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "applied through the Supabase MCP before its pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:35 Chicago: 20 active Midway series, 102 weekly starts, 170,250 GTD; the only active satellites are the four Sunday Deep Stack satellite series."
     }
   ]
 }
