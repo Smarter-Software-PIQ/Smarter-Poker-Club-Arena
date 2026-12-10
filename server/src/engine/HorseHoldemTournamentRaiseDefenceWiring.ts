@@ -51,6 +51,11 @@ import {
   type RaiseDefenceVerdict,
   type RaiserRole,
 } from './HorseHoldemTournamentRaiseDefence.js';
+import {
+  robustBlindDefence,
+  type RobustModelEvs,
+  type RobustVerdict,
+} from './HorseHoldemTournamentBlindDefenceRobust.js';
 
 export type RaiseDefenceKind = 'hu_bb' | 'blind_defence' | 'reraise' | 'committed';
 
@@ -80,6 +85,8 @@ export interface RaiseDefencePending {
   /** The v2 equilibrium-anchored answer (with its mix, draw and model), null when v1 answered. */
   readonly anchored: AnchoredVerdict | null;
   readonly anchoredNode: AnchoredNode | null;
+  /** holdemTournamentBlindDefenceIsRobustlyPriced: the robust verdict that changed the decision (absent otherwise). */
+  readonly robust?: RobustVerdict | null;
   /** The answer's shape (fold, call, all_in, raise) and, for a raise, its street total. */
   readonly shape: 'fold' | 'call' | 'all_in' | 'raise';
   readonly raiseTo: number | null;
@@ -179,7 +186,10 @@ export function holdemRaiseDefenceReference(
   const onHu = opts.holdemTournamentHeadsUpBigBlindDefenceIsPriced === true;
   const onBlind = opts.holdemTournamentBlindDefenceIsPriced === true;
   const onCommitted = opts.holdemTournamentCommittedRaiseIsPriced === true;
-  if (!onHu && !onBlind && !onCommitted) return decision;
+  // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the blind-defence node, answered by the robust rule
+  // (HorseHoldemTournamentBlindDefenceRobust); with holdemTournamentBlindDefenceIsPriced on, that option owns the node.
+  const onRobust = opts.holdemTournamentBlindDefenceIsRobustlyPriced === true;
+  if (!onHu && !onBlind && !onCommitted && !onRobust) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
   if (!(bb > 0) || player.cards.length !== 2) return decision;
@@ -229,18 +239,38 @@ export function holdemRaiseDefenceReference(
   const blinds = gs.blindSeats as { smallBlind?: number; bigBlind?: number } | undefined;
   const heroBlind = player.seat === blinds?.smallBlind || player.seat === blinds?.bigBlind;
   let kind: RaiseDefenceKind | null = null;
+  let robustNode = false;
   if (raises.length === 1 && !heroActed && host.dealt === 2 && player.seat === blinds?.bigBlind) {
     if (onHu && effBB <= RAISE_DEFENCE_BLIND_MAX_BB) kind = 'hu_bb';
   } else if (raises.length === 1 && !heroActed && host.dealt >= 3 && heroBlind) {
     if (onBlind && effBB <= RAISE_DEFENCE_BLIND_MAX_BB) kind = 'blind_defence';
+    else if (onRobust && effBB <= RAISE_DEFENCE_BLIND_MAX_BB) robustNode = true;
   } else if (heroRaised && raises.length >= 2) {
     if (onCommitted && effBB <= RAISE_DEFENCE_RERAISE_MAX_BB) kind = 'reraise';
   }
-  if (kind === null && committed && onCommitted) kind = 'committed';
-  if (kind === null) return decision;
+  if (kind === null && !robustNode && committed && onCommitted) kind = 'committed';
+  if (kind === null && !robustNode) return decision;
   const deepestLive = Math.max(raiserTotal, ...others.map((p) => p.stack + p.bet));
   const allInTo = Math.min(heroTotal, deepestLive);
   const thinkTime = decision.thinkTime;
+  if (robustNode)
+    return robustAnswer({
+      decision,
+      player,
+      gs,
+      opts,
+      tele,
+      host,
+      raises,
+      raiser,
+      behind,
+      effBB,
+      canCall,
+      canShove,
+      allInTo,
+      toCall,
+    });
+  if (kind === null) return decision;
   // v2: the nodes the solved tables cover.
   // A raise that commits the Horse is answered by the v1 price, which prices that call as the all-in it is.
   const anchoredNode: AnchoredNode | null = committed
@@ -401,6 +431,134 @@ export function holdemRaiseDefenceReference(
       ? { action: 'call', amount: toCall, thinkTime }
       : decision;
   return changed ? { action: 'all_in', thinkTime } : decision;
+}
+
+/**
+ * holdemTournamentBlindDefenceIsRobustlyPriced: the blind-defence node answered by the robust rule. The three models
+ * (HorseHoldemTournamentBlindDefenceRobust header) price fold, call and all in; the reference decision is replaced only
+ * by an action that beats it by the margin under every model. Kept: nothing is pending, nothing is attributed, the
+ * decision goes on exactly as with the option off.
+ */
+function robustAnswer(a: {
+  decision: HorseDecision;
+  player: SeatPlayer;
+  gs: HorseGameStateV2;
+  opts: HorseDecideOpts;
+  tele: boolean;
+  host: RaiseDefenceHost;
+  raises: ReadonlyArray<{ seat: number; amount: number }>;
+  raiser: SeatPlayer;
+  behind: readonly SeatPlayer[];
+  effBB: number;
+  canCall: boolean;
+  canShove: boolean;
+  allInTo: number;
+  toCall: number;
+}): HorseDecision {
+  const { decision, player, gs, opts, tele, host, raises, raiser, allInTo, toCall } = a;
+  const bb = gs.bigBlind;
+  const thinkTime = decision.thinkTime;
+  if (tele) noteFire('holdem_tournament_blind_defence_robust_priced_seen');
+  const reference = shapeOf(decision, allInTo);
+  if (reference !== 'fold' && reference !== 'call' && reference !== 'all_in') {
+    if (tele) noteFire('holdem_tournament_blind_defence_robust_kept_seen');
+    return decision;
+  }
+  // m1, m2: the equilibrium-anchored price (moved opponent with the live bubble factor; the solution's opponent).
+  const res = anchoredAnswer('d_vs_open', {
+    decision,
+    player,
+    gs,
+    opts,
+    host,
+    raises,
+    raiser,
+    behindCount: a.behind.length,
+    effBB: a.effBB,
+    canCall: a.canCall,
+    canShove: a.canShove,
+    allInTo,
+  });
+  // m3: the v1 price on the measured open width and fold-to-jam priors.
+  const heroTotal = player.stack + player.bet;
+  const raiserTotal = raiser.stack + raiser.bet;
+  const maxOther = Math.max(
+    ...gs.players.filter((p) => p.seat !== raiser.seat).map((p) => p.stack + p.bet)
+  );
+  let read: OpponentExploitRead | null = null;
+  if (opts.mind !== false) {
+    try {
+      read = host.read(raiser.user_id);
+    } catch {
+      read = null;
+    }
+  }
+  const model = raiserModel({
+    role: 'open',
+    depthBB: Math.min(raiserTotal, maxOther) / bb,
+    dealt: host.dealt,
+    raiserBehind: host.playersBehind(raises[0].seat) ?? 1,
+    widthScale: readScale(read, gs.gameVariant, 'rfi'),
+    foldScale: readScale(read, gs.gameVariant, 'foldTo3Bet'),
+  });
+  const v1 = priceRaiseDefence({
+    hero: player.cards as Card[],
+    bb,
+    pot: gs.pot ?? 0,
+    heroStack: player.stack,
+    heroBet: player.bet,
+    raiserStack: raiser.stack,
+    raiserBet: raiser.bet,
+    heroInPosition: actsAfterPostflop(gs, player.seat, raiser.seat),
+    raiser: model,
+    behind: a.behind.map((p) => ({ total: p.stack + p.bet, bet: p.bet })),
+    bubbleFactor: host.bubbleFactor(Math.min(heroTotal, raiserTotal)) ?? 1,
+    canCall: a.canCall,
+    canShove: a.canShove,
+  });
+  if (!res || !v1) {
+    if (tele) noteFire('holdem_tournament_blind_defence_robust_unpriced_seen');
+    return decision;
+  }
+  const av = res.verdict;
+  const at = (name: 'call' | 'jam', moved: boolean): number | null => {
+    const i = av.actions.indexOf(name);
+    if (i < 0) return null;
+    const v = av.ev[i];
+    if (!Number.isFinite(v)) return null;
+    return moved ? v : v - av.delta[i];
+  };
+  const models: RobustModelEvs[] = [
+    { name: 'anchored_moved', call: at('call', true), all_in: at('jam', true) },
+    { name: 'anchored_solution', call: at('call', false), all_in: at('jam', false) },
+    { name: 'v1_measured', call: v1.evCall, all_in: v1.evShove },
+  ];
+  const robust = robustBlindDefence(reference, models);
+  if (robust.action === null) {
+    if (tele) noteFire('holdem_tournament_blind_defence_robust_kept_seen');
+    return decision;
+  }
+  const shape = robust.action;
+  pending = {
+    kind: 'blind_defence',
+    verdict: v1,
+    anchored: av,
+    anchoredNode: 'd_vs_open',
+    robust,
+    shape,
+    raiseTo: null,
+    allInTo,
+  };
+  attributeToOwner(host);
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (shape === 'fold') noteFire('holdem_tournament_blind_defence_robust_fold');
+    else if (shape === 'call') noteFire('holdem_tournament_blind_defence_robust_call');
+    else noteFire('holdem_tournament_blind_defence_robust_all_in');
+  }
+  if (shape === 'fold') return { action: 'fold', thinkTime };
+  if (shape === 'call') return { action: 'call', amount: toCall, thinkTime };
+  return { action: 'all_in', thinkTime };
 }
 
 /**

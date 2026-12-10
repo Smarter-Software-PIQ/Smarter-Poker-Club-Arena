@@ -128,6 +128,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor (same decision, lower cost)
   holdem_tournament_rejam_precomputed_call: 'holdemTournamentRejamCallReadsPrecomputedRange',
   holdem_tournament_rejam_precomputed_fold: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly (the decision replaced, by what)
+  holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
@@ -220,6 +224,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsMeasuredRange',
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor, same decision at lower cost
   'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',

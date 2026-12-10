@@ -609,6 +609,8 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
   holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
+  holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
   // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
   holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold

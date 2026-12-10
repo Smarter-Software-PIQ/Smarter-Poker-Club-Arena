@@ -694,6 +694,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-rejam2 (ships dark): the successor, the same decision as the measured re-jam range with
   // its cost cut at the source (cell ranges stored at load; the receipt's option-off look runs no second Monte Carlo)
   'holdemTournamentRejamCallReadsPrecomputedRange',
+  // 2026-12-10 PLO lead-17 nlh-bd2 (ships dark): the blind-defence node priced robustly: the decision it would make off
+  // is replaced only by an action that beats it by 0.10bb under all three of the price's models; no random draw
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
   // 2026-11-26 plo-lead7 tourney-postflop: the tournament bluff after the flop priced (river; turn), blocker or
   // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
   'holdemTournamentRiverBluffIsPriced',
@@ -1357,6 +1360,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
     "the re-jammer's range from shown re-jams (each player once; depth, seat, open size) and his own re-raise record past 2 SE, never the solved jam range",
+  ],
+  holdemTournamentBlindDefenceIsRobustlyPriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
+    'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
   ],
   holdemTournamentRejamCallReadsPrecomputedRange: [
     HOLDEM,

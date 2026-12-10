@@ -3284,6 +3284,20 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemTournamentBlindDefenceIsRobustlyPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_blind_defence_robust_all_in",
+        "holdem_tournament_blind_defence_robust_call",
+        "holdem_tournament_blind_defence_robust_fold",
+        "holdem_tournament_blind_defence_robust_kept_seen",
+        "holdem_tournament_blind_defence_robust_priced_seen",
+        "holdem_tournament_blind_defence_robust_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentRejamCallReadsPrecomputedRange": {
       "releaseDefault": "off",
       "source": "ledger",
