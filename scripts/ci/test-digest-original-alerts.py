@@ -407,6 +407,11 @@ INSERT INTO operational_alert_events(id,alertname,severity,received_at,investiga
     finally:
         run('pg_ctl', '-D', str(scratch/'data'), '-m', 'immediate', 'stop')
 
+# Same required PostgreSQL shard qualifies the current synthetic/real boundary.
+# This is a finite child proof with its own disposable PostgreSQL cluster.
+subprocess.run(['node', str(root/'scripts/ci/test-digest-synthetic-drills.mjs')],
+               check=True, timeout=120)
+
 # Qualify the connected Cost Watch transition with its actual tournament reader
 # in this same required accounting job, after the original-alert cluster stops.
 subprocess.run([sys.executable, '-B', str(root/'scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py')],
