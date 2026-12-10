@@ -62,6 +62,10 @@ function fixture(failFirst = false) {
     tournamentId: 'addon-test',
     currentLevel: 9,
     prizePoolFinalized: false,
+    // The one door that marks a pool final (theEntryCloseThatFreezesTheSeatsHoldsTheDeal).
+    markPrizePoolFinalized(this: { prizePoolFinalized: boolean }) {
+      this.prizePoolFinalized = true;
+    },
     addOnPeriodFinalizing: false,
     tournamentCache: { prize_pool: 60, prize_pool_finalized: false },
     captureLifecycleToken: vi.fn(() => lifecycle),
