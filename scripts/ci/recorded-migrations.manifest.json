@@ -2683,6 +2683,20 @@
         "tests/a-migration-proves-its-functions-before-commit.law.test.ts: rewrites fn_register_horse_for_tournament through pg_get_functiondef with no -- @probe-for block (the $post$ block asserts the restored body md5 instead)"
       ],
       "liveVerdict": "Read 2026-12-10 09:47 Chicago: fn_register_horse_for_tournament(uuid,uuid,boolean) md5 is 7ebcd833d30a509a6547eb469d2ebf07 (the exact pre-Dec-10 body) and contains no horse_skips_retired_series_booking; within two minutes horses had registered into Morning Grinder (17, running), the 9:45 satellite (9, running), Mid-Morning Turbo (18) and Brunch Special PKO (17)."
+    },
+    {
+      "version": "20261210164850",
+      "name": "cash_tables_follow_the_owner_hours_and_human_tables_never_co",
+      "file": "supabase/migrations/20261210164850_cash_tables_follow_the_owner_hours_and_human_tables_never_co.sql",
+      "md5": "963f38f29bec4eab1a2c7c381e2fe07e",
+      "appliedToProductionAt": "2026-12-10T16:48:50Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210164850) md5 963f38f29bec4eab1a2c7c381e2fe07e, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 10:40 Chicago: horse-only cash tables run 2 from 03:00-13:59, 2-4 from 14:00-17:59, 5-6 from 18:00-21:59 (22:00-02:59 unchanged at 4); a table with a human is added on top and never counts against the cap; applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "tests/cash-caps-follow-human-play-round-three.law.test.ts: 18:00-21:59 rises from 4 to 6 on the owner's explicit order (law updated in the same change)"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:50 Chicago: fn_cash_hourly_table_range gives 0-2:4, 3-13:2, 14-17:4, 18-21:6, 22-23:4 for 2026-12-11; current hour 10 reads target_min 1, table_cap 2; fn_cash_hourly_table_capacity_census returns no table with a human; every function stays service_role only."
     }
   ]
 }

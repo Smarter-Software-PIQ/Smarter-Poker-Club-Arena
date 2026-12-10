@@ -86,13 +86,20 @@ describe('December 2026 cost & schedule programme invariants never regress', () 
     // hour above 4, 04:00-08:59 Chicago at 2, and never below the 2 the engine
     // floor alarms are tied to (incident 942f1432).
     expect(hi.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(86);
-    expect(Math.max(...hi)).toBeLessThanOrEqual(4);
+    // Owner order 2026-12-10 (20261210164850): 18:00-21:59 Chicago run up to 6;
+    // every other hour stays at 4 or below.
+    hi.forEach((cap, h) =>
+      expect(cap, `hour ${h}`).toBeLessThanOrEqual(h >= 18 && h <= 21 ? 6 : 4)
+    );
     for (const h of [4, 5, 6, 7, 8]) {
       expect(hi[h], `hour ${h}`).toBeLessThanOrEqual(2);
     }
     expect(Math.min(...hi, ...whi)).toBeGreaterThanOrEqual(2);
     for (let h = 0; h < 24; h++) {
-      expect(whi[h], `weekend hour ${h}`).toBe(Math.floor(hi[h] * 1.2));
+      // At most 20% more on weekends (2026-12-03); the owner's 2026-12-10 hours run
+      // weekends at exactly the weekday numbers, which is inside that ceiling.
+      expect(whi[h], `weekend hour ${h}`).toBeLessThanOrEqual(Math.floor(hi[h] * 1.2));
+      expect(whi[h], `weekend hour ${h}`).toBeGreaterThanOrEqual(hi[h]);
     }
     expect(range.body).toMatch(
       /least\(\s*s\.raw_cap\s*,\s*floor\(\s*s\.wd_eff_cap\s*\*\s*1\.2\s*\)::int/i
