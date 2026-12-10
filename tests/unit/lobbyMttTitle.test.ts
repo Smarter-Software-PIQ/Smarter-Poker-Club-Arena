@@ -314,6 +314,10 @@ it.each([
   ['25 Chip Mystery Bounty - 1K GTD (PLO4)', '25 Chip Mystery Bounty'],
   ['Satellite Into 40 Chip Freezeout', 'Satellite Into 40 Chip Freezeout'],
   ['Prime Time Free Buy (NLH)', 'Prime Time Free Buy'],
+  ['Midday Free Buy (NLH)', 'Midway Free Buy'],
+  ['Midday Free Buy - 1K GTD (NLH) - Table 2', 'Midway Free Buy - Table 2'],
+  ['Midday Free Buy Invitational (NLH)', 'Midday Free Buy Invitational'],
+  ['Late Midday Free Buy (NLH)', 'Late Midday Free Buy'],
   ['Progressive Knockout - 1K GTD (NLH) - Table 2', 'Progressive Knockout - Table 2'],
 ])('shows a compact event identity for %s', (name, expected) => {
   expect(mttTitleLine(entry({ name }))).toBe(expected);

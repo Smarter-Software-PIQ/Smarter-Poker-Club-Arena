@@ -403,7 +403,15 @@ jobs:
   # prerequisite to masquerade as successful verification of affected source.
   typecheck:
     name: TypeScript Check
-    needs: [typecheck_compile, typecheck_chip_journal, typecheck_fleet_throughput, changes, fixture_native, credential_gate]
+    needs:
+      [
+        typecheck_compile,
+        typecheck_chip_journal,
+        typecheck_fleet_throughput,
+        changes,
+        fixture_native,
+        credential_gate,
+      ]
     if: always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -489,6 +497,9 @@ jobs:
 
       - name: Native fixture gate rejects missing and skipped proof
         run: node --test tests/operations/fixture-required-ci.test.mjs
+
+      - name: Domain registration digest preserves expiry and DNS uncertainty
+        run: node --test tests/operations/domain-registration-readiness.test.mjs
 
       # A bad booking cannot merge (2026-11-10): 0440z passed its PR checks
       # while its 04:20Z notice was still ahead, merged at 04:43:28Z, and the
@@ -3709,6 +3720,18 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-diamond-health-comparisons.py
 
+      - name: Daily Missions preserve accepted answers and reconcile verified Staff Desk corrections
+        if: matrix.shard == 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+          export PGHOST="$(mktemp -d "$RUNNER_TEMP/mission-rewards.XXXXXX")" PGPORT=55321 PGUSER=postgres
+          initdb -D "$PGHOST/data" -U "$PGUSER" --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 >/dev/null
+          pg_ctl -D "$PGHOST/data" -l "$PGHOST/pg.log" -o "-k $PGHOST -p $PGPORT -c listen_addresses=''" -w start
+          trap 'pg_ctl -D "$PGHOST/data" -m fast -w stop' EXIT
+          node scripts/ci/test-member-daily-rewards-postgres.mjs
+
       - name: Diamond own hand history admits automatic membership and stays private
         if: matrix.shard == 3
         env:
@@ -4334,7 +4357,12 @@ jobs:
           SERVER_TEST_SHARD: ${{ matrix.shard }}
         run: |
           [[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]
-          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts
+          # Match release qualification: measure all HUD CPU and payload budgets
+          # before the shared suite starts competing workers on this runner.
+          if [ "$SERVER_TEST_SHARD" = 8 ]; then
+            npm test -- src/handlers/playerHudLoad.test.ts
+          fi
+          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
       # dead-buttons bug (production hand #1315: 30.1s between a river shove
@@ -4422,7 +4450,14 @@ jobs:
         run: bash scripts/ci/server-dockerfile-smoke.sh "${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) || github.sha }}" "${{ runner.temp }}/server-docker-buildx-cache"
 
   server:
-    needs: [changes, server_shards, accounting_postgres, native_qualification_image, server_dockerfile_smoke]
+    needs:
+      [
+        changes,
+        server_shards,
+        accounting_postgres,
+        native_qualification_image,
+        server_dockerfile_smoke,
+      ]
     if: always()
     name: Server Engine (typecheck + tests)
     runs-on: ubuntu-latest

@@ -119,8 +119,16 @@ test.describe('Reserved Admin - every Club Operations registry route', () => {
           timeout: 20_000,
         });
       }
+      const contentMarker =
+        operation.id === 'players'
+          ? page.locator('#main-content').getByRole('heading', {
+              name: operation.marker,
+              level: 1,
+              exact: true,
+            })
+          : page.locator('#main-content').getByText(operation.marker, { exact: false }).first();
       await expect(
-        page.locator('#main-content').getByText(operation.marker, { exact: false }).first(),
+        contentMarker,
         `${path} never rendered its own positive content marker`
       ).toBeVisible({ timeout: 30_000 });
       await expect(

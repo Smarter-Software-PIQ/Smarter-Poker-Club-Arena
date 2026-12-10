@@ -1,5 +1,6 @@
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
-import { formatPrizeAtUnit } from '../../../utils/format';
+import { moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
 import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -221,6 +222,7 @@ const RankRow = React.memo(function RankRow({
   const className = [
     'tl-row',
     'rk-row',
+    awardLabel ? 'rk-row--satellite-award' : '',
     watchable ? 'tl-row--interactive' : 'rk-row--static',
     isHero ? 'tl-row--hero' : '',
     isDownline ? 'tl-row--downline' : '',
@@ -510,10 +512,8 @@ function RankingTabForTournament({
   const awardEvidence = useSatelliteAwards(tournament, entries, providedAwards, currentUserId);
   /* The viewer's private notes: one shared feed, asked once per row. */
   const noteColorFor = useNoteMarkerLookup();
-  const isSatellite =
-    Boolean(tournament.satellite_target_id || tournament.satellite_target) ||
-    String(tournament.variant).toLowerCase() === 'satellite' ||
-    String(tournament.tournament_type).toUpperCase() === 'SATELLITE';
+  const isSatellite = isSatelliteEvent(tournament);
+  const awardUnitCents = tournamentRowUnitCents(tournament);
   const toast = useToast();
   const isMounted = useIsMounted();
   /** Distinguishes this mount's realtime channel; see the subscription effect. */
@@ -1260,8 +1260,10 @@ function RankingTabForTournament({
               awardLabel={
                 isSatellite && isFinished && Number(entry.prize) > 0
                   ? satelliteAwardLabel(
-                      awardEvidence.kindFor(entry.user_id, entry.prize),
-                      formatPrizeAtUnit(Number(entry.prize), tournamentRowUnitCents(tournament))
+                      awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
+                      Number(entry.prize),
+                      (value) => formatPrizeAtUnit(value, awardUnitCents),
+                      moneySuffixAtUnit(awardUnitCents)
                     )
                   : undefined
               }

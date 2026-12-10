@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import {
   useSatelliteAwards,
   satelliteAwardLabel,
@@ -675,10 +676,7 @@ export default function TournamentResultsPage() {
    * that goes beside it.
    */
   const satelliteAwards = useSatelliteAwards(selectedTournament, results, undefined, user?.id);
-  const selectedIsSatellite =
-    Boolean(selectedTournament?.satellite_target_id || selectedTournament?.satellite_target) ||
-    String(selectedTournament?.variant).toLowerCase() === 'satellite' ||
-    String(selectedTournament?.tournament_type).toUpperCase() === 'SATELLITE';
+  const selectedIsSatellite = isSatelliteEvent(selectedTournament);
   const selectedUnitCents = tournamentRowUnitCents(selectedTournament);
   const selectedUnitSuffix = moneySuffixAtUnit(selectedUnitCents);
 
@@ -1030,7 +1028,11 @@ export default function TournamentResultsPage() {
 
                 {/* Expanded Results — Tabs */}
                 {selectedTournament?.id === t.id && (
-                  <div className="tr-event__detail" onClick={(event) => event.stopPropagation()}>
+                  <div
+                    className="tr-event__detail"
+                    data-satellite={selectedIsSatellite || undefined}
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     {/* Tab Buttons */}
                     <div className="arena-switch tr-detail-tabs">
                       <button
@@ -1127,10 +1129,15 @@ export default function TournamentResultsPage() {
                         {getOrdinalPosition(topEarner.position)}) With{' '}
                         {selectedIsSatellite
                           ? satelliteAwardTotalLabel(
-                              satelliteAwards.kindFor(topEarner.user_id, topEarner.prize),
+                              satelliteAwards.awardFor(
+                                topEarner.user_id,
+                                topEarner.prize,
+                                topEarner.position
+                              ),
                               topEarner.prize,
                               topEarner.bounty_winnings,
-                              unitAmount
+                              unitAmount,
+                              selectedUnitSuffix
                             )
                           : `${unitAmount(totalPayout(topEarner))}${selectedUnitSuffix}`}
                         , More Than The Champion
@@ -1230,8 +1237,10 @@ export default function TournamentResultsPage() {
                                 {r.prize > 0
                                   ? selectedIsSatellite
                                     ? satelliteAwardLabel(
-                                        satelliteAwards.kindFor(r.user_id, r.prize),
-                                        unitAmount(r.prize)
+                                        satelliteAwards.awardFor(r.user_id, r.prize, r.position),
+                                        r.prize,
+                                        unitAmount,
+                                        selectedUnitSuffix
                                       )
                                     : unitAmount(r.prize)
                                   : '-'}
@@ -1266,10 +1275,11 @@ export default function TournamentResultsPage() {
                                 {total > 0
                                   ? selectedIsSatellite
                                     ? satelliteAwardTotalLabel(
-                                        satelliteAwards.kindFor(r.user_id, r.prize),
+                                        satelliteAwards.awardFor(r.user_id, r.prize, r.position),
                                         r.prize,
                                         r.bounty_winnings,
-                                        unitAmount
+                                        unitAmount,
+                                        selectedUnitSuffix
                                       )
                                     : unitAmount(total)
                                   : '-'}
