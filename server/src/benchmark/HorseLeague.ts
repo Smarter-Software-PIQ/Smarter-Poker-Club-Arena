@@ -4081,6 +4081,20 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { satelliteSeatEquityDecidesOnce: true },
     b: {},
   },
+  // The graded record (satelliteSeatEquityDecidesBeforeChips, OFF-ONLY since 2026-12-10) keeps its inert card.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_before_chips',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesBeforeChips: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },

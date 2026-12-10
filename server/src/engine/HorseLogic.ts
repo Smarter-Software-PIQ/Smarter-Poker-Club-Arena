@@ -3571,10 +3571,6 @@ let satelliteSeatFrameOpen = false;
 function noteSatelliteSeatDecided(opts: HorseDecideOpts, final: HorseDecision): void {
   if (telemetryOn(opts)) noteDecisionRuleReceipt('satellite_seat_equity_decided', null, final);
 }
-/** satelliteSeatEquityDecidesOnce: the same, under the successor's own per-hand receipt. */
-function noteSatelliteSeatOnceDecided(opts: HorseDecideOpts, final: HorseDecision): void {
-  if (telemetryOn(opts)) noteDecisionRuleReceipt('satellite_seat_equity_once_decided', null, final);
-}
 
 /**
  * ═══ V37 BOUNTY PRICING, IN ONE PLACE (Dan 2026-09-02) ═══════════════════
@@ -22652,10 +22648,7 @@ export class HorseLogic {
           );
           return final;
         };
-        const decided = (final: HorseDecision): void =>
-          satOnce
-            ? noteSatelliteSeatOnceDecided(opts, final)
-            : noteSatelliteSeatDecided(opts, final);
+        const decided = (final: HorseDecision): void => noteSatelliteSeatDecided(opts, final);
         if (field) {
           const facing = satOnce
             ? satelliteSeatVerdictFacingAllInOnce(player, gs, vi, opts, field)
