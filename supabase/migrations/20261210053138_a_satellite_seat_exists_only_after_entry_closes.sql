@@ -153,4 +153,65 @@ EXCEPTION WHEN raise_exception THEN
 END;
 $probe$;
 
+-- ---------------------------------------------------------------------------
+-- The alert of 24546108 (financial_alerts 327b8566, drift incident 9a87684e,
+-- reliability incident 8a3db051) closes on its re-measured evidence, in this
+-- transaction or not at all. Nothing here moves money.
+--   - its first flagged hand (62355011) started while entry was open: the
+--     detector defect corrected above;
+--   - every hand that started after the close is one of the two the engine
+--     fix in PR #13051 stops (markPrizePoolFinalized);
+--   - every one of the 13 planned seats was delivered as a seat at 30, the
+--     left over (25) was paid once at 14th, and nobody busted after the close.
+-- ---------------------------------------------------------------------------
+DO $close$
+DECLARE
+  c_t constant uuid := '24546108-9146-48c4-ac65-7242e9c74d1f';
+  v_closed timestamptz;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.financial_alerts
+                  WHERE id = '327b8566-7c39-403f-9615-35e515700ea6'
+                    AND resolved IS NOT TRUE) THEN
+    RETURN;
+  END IF;
+  SELECT min(entry_closed_at) INTO v_closed
+    FROM public.tournament_satellite_entitlements WHERE tournament_id = c_t;
+  IF v_closed IS DISTINCT FROM timestamptz '2026-12-10 00:23:29.467804+00'
+     OR (SELECT COALESCE(h.started_at, h.created_at) FROM public.hand_history h
+          WHERE h.id = '15c7ef5e-b97c-4911-b213-d55075af8de1') >= v_closed
+     OR (SELECT count(*) FROM public.hand_history h
+          WHERE h.tournament_id = c_t AND COALESCE(h.started_at, h.created_at) > v_closed) <> 2
+     OR (SELECT count(*) FROM public.tournament_satellite_awards a
+          WHERE a.tournament_id = c_t AND a.delivery_kind = 'seat' AND a.amount = 30) <> 13
+     OR (SELECT count(*) FROM public.tournament_satellite_entitlements e
+          WHERE e.tournament_id = c_t AND e.award_kind <> 'cash') <> 13
+     OR NOT EXISTS (SELECT 1 FROM public.tournament_obligations o
+                     WHERE o.tournament_id = c_t AND o.kind = 'satellite_remainder'
+                       AND o.place = 14 AND o.amount_owed = 25 AND o.amount_paid = 25
+                       AND o.settled_at IS NOT NULL)
+     OR EXISTS (SELECT 1 FROM public.tournament_players tp
+                 WHERE tp.tournament_id = c_t AND tp.status::text = 'eliminated'
+                   AND tp.eliminated_at > v_closed) THEN
+    RAISE EXCEPTION 'satellite 24546108 no longer reads as measured on 2026-12-10; re-measure before closing its alert'
+      USING ERRCODE = 'P0404';
+  END IF;
+
+  UPDATE public.ca_drift_incidents
+     SET status = 'resolved',
+         resolved_at = now(),
+         closure_basis = 'verified_remeasured',
+         root_cause = 'Satellite 24546108 froze its 13 seats at the add-on close (00:23:29Z) with 12 players left; the close did not hold the qualifier boundary, so the add-on break released the tables and two hands started 0.3 s later. The flagged hand 62355011 itself started while rebuys and the add-on were open, which the detector misread as after the seats.',
+         correction_ref = 'PR #13051: the entry close holds the deal (TournamentManagerBase.markPrizePoolFinalized) and migration 20261210053138 dates the seats from the entry close; verified: 13 seats at 30 delivered, left over 25 paid once at 14th, no bust after the close (money impact 0)',
+         resolution = 'Verified 2026-12-10 by migration 20261210053138: every planned seat delivered, the left over paid once, no player busted after the close; root fix in PR #13051.'
+   WHERE id = '9a87684e-9cad-4034-95b3-02d6a4defe7e'
+     AND status <> 'resolved';
+
+  UPDATE public.financial_alerts
+     SET resolved = true, resolved_at = now(),
+         resolution = 'verified 2026-12-10: hand 62355011 started while entry was open (detector corrected, migration 20261210053138); the two hands started 0.3 s after the add-on close are stopped at the source by PR #13051 (the entry close holds the deal). 13 seats at 30 delivered, left over 25 paid once at 14th, no bust after the close: money impact 0.'
+   WHERE id = '327b8566-7c39-403f-9615-35e515700ea6'
+     AND resolved IS NOT TRUE;
+END
+$close$;
+
 COMMIT;
