@@ -60,6 +60,10 @@ The daily digest's cost watch (the nightly snapshot stores the cost figures and
 the digest returns a ready-to-print block) is read-only reporting. Its own
 changelog, which lands with it, says how to remove it.
 
+Its tournament section (migration `20261210073731`,
+[changelog](changelog/2026-12-10-the-cost-watch-carries-a-tournament-section.md))
+is read-only reporting too; that changelog says how to remove it.
+
 ## How to publish a live setting (the `tournamentSupply.*` and `horseAdaptiveJournal.*` rows)
 
 Only the release custodian or the lead publishes; an agent prepares and checks.
