@@ -5,6 +5,11 @@
  * cycle that did not seal. Stage's next-candidate-after-cycle job calls it
  * (tests/a-cycle-that-did-not-seal-starts-the-next-one.law.test.ts). This law
  * pins what the database does with that call.
+ *
+ * SUPERSEDED (owner decision 2026-12-10, "NARROW", migration 20261210073140):
+ * the note is still recorded once per cycle but is no longer messaged to the
+ * owner. This file pins the original migration as history; the current
+ * behaviour is pinned by tests/the-owner-hears-only-money.law.test.ts.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';

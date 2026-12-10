@@ -3707,6 +3707,18 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
   // 2026-12-08 PLO lead-16 plo6-bluff (plo6RiverBluffIsPricedOnPeopleFolds, default OFF, dark, PLO6 only): the
   // heads-up PLO6 river check priced as a bluff; a adds the option, b is the same field without it. Graded on real
   // PLO6 river nodes and people's answers (docs/horse-option-authority.d/plo6RiverBluffIsPricedOnPeopleFolds.md).
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (plo6RiverBluffIsPricedOnPeopleFoldsV2, default OFF, dark, PLO6 only): v1's
+  // heads-up PLO6 river bluff with its graded defects fixed; a adds the option, b is the same field without it, both
+  // at the measured PLO6 equity budget (docs/horse-option-authority.d/plo6RiverBluffIsPricedOnPeopleFoldsV2.md).
+  {
+    name: 'plo6_river_bluff_is_priced_on_people_folds_v2_hu',
+    variant: 'plo6',
+    seats: 2,
+    pairs: 3000,
+    productionStyles: true,
+    a: { plo6EquityBudgetIsMeasured: true, plo6RiverBluffIsPricedOnPeopleFoldsV2: true },
+    b: { plo6EquityBudgetIsMeasured: true },
+  },
   {
     name: 'plo6_river_bluff_is_priced_on_people_folds_hu',
     variant: 'plo6',
@@ -5751,6 +5763,29 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaRiverBluffIsPricedOnPeopleFolds: true,
       omahaReraisedPotFoldReraiseIsPriced: true,
       omahaPeopleTablesArePerPlayer: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+    },
+  })),
+  // omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08): the per-player tables on the call
+  // side only (facing a bet), every fold table that prices a Horse bet live
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_facing_bet_tables_are_per_player`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaFacingBetTablesArePerPlayer: true,
     },
     b: {
       omahaFacingBetEv: true,

@@ -548,6 +548,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-08 PLO lead-16 worker people-tables: every live Omaha people table read from its fit PER PLAYER (each person
   // counted once, a dominated cell carries its parent) instead of the pooled tally (ships dark)
   'omahaPeopleTablesArePerPlayer',
+  // 2026-12-08 PLO lead-16 worker people-calls: the per-player tables on the call side only (a decision facing a bet);
+  // every fold table that prices a Horse bet stays live (ships dark)
+  'omahaFacingBetTablesArePerPlayer',
   // 2026-12-03 PLO-OWNER lead-13 worker KEYTYPE: every price reads a bettor's own record against people's share in the
   // record's own cell (findings L1-L8 of the shared record key; both directions: ships dark)
   'omahaRecordReadsItsOwnCell',
@@ -673,6 +676,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): the PLO6
   // heads-up river check priced as a bluff on people's folds, six-card blockers and his own record (ships dark)
   'plo6RiverBluffIsPricedOnPeopleFolds',
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (owner order 2026-12-08 2:44 PM CST): v1's PLO6 heads-up river bluff with its
+  // graded defects fixed: legal amounts priced, his record with its uncertainty, players counted once (ships dark)
+  'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   'readShrinkResponse',
   'readBreakEvenBluff',
   'omahaNeutralUnknown',
@@ -1617,6 +1623,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'PLO6',
     'PLO6 high cash postflop decisions (table and Lightning, one board)',
     'every Monte Carlo estimate of the decision at the measured equity depth 2.5x the 120-sample budget (budget only; the action rules are unchanged)',
+  ],
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: [
+    'PLO6',
+    'PLO6 cash heads-up river, nothing to call (table and Lightning, one board)',
+    'a final check becomes the best-priced bluff on legal amounts, people folds with each player counted once, his record with its uncertainty',
   ],
 };
 

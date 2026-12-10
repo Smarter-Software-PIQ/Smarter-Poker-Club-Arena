@@ -35,7 +35,7 @@ ca-static.smarter.poker {
 	# custom brotli module is compiled in, or `caddy validate` rejects it).
 	encode zstd gzip
 	header X-Robots-Tag "noindex, nofollow"
-	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 	header X-Content-Type-Options "nosniff"
 	header Referrer-Policy "strict-origin-when-cross-origin"
 	header -Server
