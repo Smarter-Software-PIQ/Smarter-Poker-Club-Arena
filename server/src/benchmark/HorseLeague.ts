@@ -4088,6 +4088,23 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemTournamentIcmCacheIsTableShared: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-icm (holdemTournamentAllInIsPricedOnOpponentPrizeEquity, default OFF): the option reads a pay-jump
+  // context (stacks, payouts, identities, players left against places paid). The league's big-blind-ante MTT deals
+  // no pay jump, so this card is inert by construction and says so; the option's evidence is the real-hand pay-jump
+  // replay in its authority document.
+  {
+    name: 'mtt6_all_in_priced_on_opponent_prize_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },

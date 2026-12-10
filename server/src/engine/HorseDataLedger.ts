@@ -3826,6 +3826,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+    "PLO lead-17 worker nlh-icm 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). AUDIT2: at pay jumps Horses called jams at about the chip frequency (BB vs jam last 15% before the money 30.6% vs Malmuth-Harville 18.1%, n 134; covered BB on the bubble 26.8% vs 8.1%, n 41). On: within 1.4x the paid places, in the money or at a final table (not satellites) the call against a lone jam, the priced all-in call and the ante-aware open jam read the bubble factor between the Horse and the opponent in the hand (IcmModel.pairwiseBubbleFactor on the real stacks and payouts, moved toward 1 by the prize share; a covered bounty enters the call price); the open jam values its fold after one orbit of forced bets; icmRisk risks against the deepest player in the hand. Under 1.05 nothing changes.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentIcmCacheIsTableShared',
     '2026-12-06 MTT ICM Cache Steps 2 & 3 (default OFF, read === true; IcmModel.ts + HorseTournamentUtility.ts + HorseLogic.ts): Step 2 pins per-hand remote field stacks across streets of the same hand so mid-hand remote table settlements do not trash cache entries between streets; Step 3 shares a single Plackett-Luce clock population across all seats at a table (omitting heroIdx from seed and cache key, O(1) hero binding) and raises HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX from 60 to 200. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -11141,6 +11146,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_opponent_prize_equity_call_seen',
+    'HorseLogic nash call vs jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
+    'the call against a lone jam at a pay jump read the bubble factor between the Horse and the jammer (Malmuth-Harville on the real stacks and payouts) instead of the chip table; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_opponent_prize_equity_jam_seen',
+    'HorseLogic V71 open jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
+    'the ante-aware open jam at a pay jump read the bubble factor against the deepest stack behind (fold valued after one orbit of forced bets) instead of the chip table; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
