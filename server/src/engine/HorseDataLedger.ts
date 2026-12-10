@@ -3806,6 +3806,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10. Default off (read === true). The successor of satelliteAllInIsPricedOnSeatEquity, whose one grade failed because the Malmuth-Harville factor is above 1 for a stack under the seat line (57% of the calls and 50 first-in jams of stacks under the line became folds: a short stack folding into blinding out). The same seat price (satelliteSeatBubbleFactor) is read only by a stack that holds a seat now: its place in the context's stack vector is inside the seats, ties against it. A stack under the line keeps the chip price it had.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentIcmCacheIsTableShared',
     '2026-12-06 MTT ICM Cache Steps 2 & 3 (default OFF, read === true; IcmModel.ts + HorseTournamentUtility.ts + HorseLogic.ts): Step 2 pins per-hand remote field stacks across streets of the same hand so mid-hand remote table settlements do not trash cache entries between streets; Step 3 shares a single Plackett-Luce clock population across all seats at a table (omitting heroIdx from seed and cache key, O(1) hero binding) and raises HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX from 60 to 200. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -11034,14 +11039,26 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'satellite_seat_holder_all_in_priced_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    "a satellite all-in of a stack that holds a seat was priced at its bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_holder_all_in_price_declined_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it or place the stack (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'satellite_all_in_seat_priced_seen',
-    'HorseLogic.satelliteSeatBubbleFactor (satelliteAllInIsPricedOnSeatEquity)',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
     "a No Limit Hold'em satellite all-in (the Nash call against a lone jam, the tournament all-in call price or the ante-aware open jam) was priced at the Horse's bubble factor in the event's award ladder instead of in chips; occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(
     'satellite_all_in_seat_price_declined_seen',
-    'HorseLogic.satelliteSeatBubbleFactor (satelliteAllInIsPricedOnSeatEquity)',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
     'a satellite all-in was in scope but the context could not price it (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
     "Hold'em Strategy"
   ),

@@ -4081,6 +4081,20 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { satelliteAllInIsPricedOnSeatEquity: true },
     b: {},
   },
+  // its successor (seat holders only); inert in the league for the same reason
+  {
+    name: 'mtt6_satellite_seat_holder_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatHolderAllInIsPricedOnSeatEquity: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },

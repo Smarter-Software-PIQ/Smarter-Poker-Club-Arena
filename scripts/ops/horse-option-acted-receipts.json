@@ -1334,6 +1334,13 @@
       "prefixes": ["omaha_token_call_equity_node_keyed"],
       "unlessOn": []
     },
+    "plo6RiverBluffIsPricedOnPeopleFolds": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_on_people_folds"],
+      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
+      "unlessOn": []
+    },
     "omahaFlopPressureCapIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1538,13 +1545,6 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_turn_pot_"],
-      "unlessOn": []
-    },
-    "plo6RiverBluffIsPricedOnPeopleFolds": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": ["plo6_river_bluff_priced_on_people_folds"],
-      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
       "unlessOn": []
     },
     "omahaRecordReadsItsOwnCell": {
@@ -3340,6 +3340,23 @@
         "holdem_tourney_short_stack_bounty_all_in_seen",
         "holdem_tourney_short_stack_bounty_reversal_refused_seen",
         "holdem_tourney_short_stack_bounty_tight_jammer_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["satellite_all_in_seat_price_declined_seen", "satellite_all_in_seat_priced_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteSeatHolderAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_seat_holder_all_in_price_declined_seen",
+        "satellite_seat_holder_all_in_priced_seen"
       ],
       "prefixes": [],
       "unlessOn": []

@@ -65,6 +65,71 @@ function factorOf(
   );
 }
 
+const HOLDER = 'satelliteSeatHolderAllInIsPricedOnSeatEquity';
+const HOLDER_ON = { [HOLDER]: true };
+
+/**
+ * THE SUCCESSOR (satelliteSeatHolderAllInIsPricedOnSeatEquity, default OFF). The first build's one grade failed: the
+ * Malmuth-Harville factor is above 1 for a stack under the seat line, so 57% of the recorded calls and 50 first-in
+ * jams of stacks under the line became folds, a short stack folding into blinding out. The successor reads the same
+ * price only for a stack that holds a seat now; under the line every decision is the off decision.
+ */
+describe('LAW: only a stack that holds a seat prices a satellite all-in on seat equity', () => {
+  it('a seat holder folds the covering jam the chip table calls, and does not open-jam into a covering stack', () => {
+    for (const hand of ['AQs', 'TT', 'A8o', 'KJs'])
+      expect(actions(callSpotOf(hand, LOCKED), HOLDER_ON), hand).toEqual(SEEDS.map(() => 'fold'));
+    expect(actions(callSpotOf('AA', LOCKED), HOLDER_ON).every(continues)).toBe(true);
+    for (const hand of ['A9s', '77', 'K9s'])
+      expect(actions(jamSpotOf(hand, { ...FIELD, 6: 90_000 }), HOLDER_ON), hand).toEqual(
+        SEEDS.map(() => 'fold')
+      );
+    const d = decideSpot(callSpotOf('AQs', LOCKED), HOLDER_ON);
+    expect(d.fires.satellite_seat_holder_all_in_priced_seen ?? 0).toBeGreaterThan(0);
+    expect(d.fires.satellite_all_in_seat_priced_seen ?? 0).toBe(0);
+  });
+
+  it('under the seat line every decision is the off decision: calls, folds and first-in jams, no receipt', () => {
+    const belowJam = { ...FIELD, 6: 24_000, 1: 150_000 };
+    for (const hand of ['AQs', 'TT', 'A8o', 'KJs', '72o', 'AA', 'Q7o', 'J9s']) {
+      expect(actions(callSpotOf(hand, BELOW), HOLDER_ON), hand).toEqual(
+        actions(callSpotOf(hand, BELOW), {})
+      );
+      expect(actions(jamSpotOf(hand, belowJam), HOLDER_ON), hand).toEqual(
+        actions(jamSpotOf(hand, belowJam), {})
+      );
+      const d = decideSpot(callSpotOf(hand, BELOW), HOLDER_ON);
+      expect(d.fires.satellite_seat_holder_all_in_priced_seen ?? 0, hand).toBe(0);
+      expect(d.fires.satellite_seat_holder_all_in_price_declined_seen ?? 0, hand).toBe(0);
+    }
+    expect(factorOf(BELOW, SATELLITE, HOLDER_ON)).toBeUndefined();
+    // the first build priced the same stack above 1: the difference between the two options
+    expect(factorOf(BELOW, SATELLITE, ON)!).toBeGreaterThan(1);
+  });
+
+  it('a seat holder reads the same factor as the first build; out of scope and unpriceable are the same', () => {
+    expect(factorOf(LOCKED, SATELLITE, HOLDER_ON)).toBe(SATELLITE_SEAT_BUBBLE_CAP);
+    expect(factorOf(TINY_JAM, SATELLITE, HOLDER_ON)).toBe(factorOf(TINY_JAM, SATELLITE, ON));
+    expect(factorOf(LOCKED, { ...SATELLITE, satellite: false }, HOLDER_ON)).toBeUndefined();
+    expect(factorOf(LOCKED, { ...SATELLITE, stacks: [] }, HOLDER_ON)).toBeNull();
+    expect(factorOf(LOCKED, { ...SATELLITE, stackByUser: {} }, HOLDER_ON)).toBeNull();
+  });
+
+  it('outside a satellite every decision equals off', () => {
+    const regular = {
+      ...SATELLITE,
+      satellite: false,
+      satelliteSeats: 0,
+      inMoney: true,
+      nearBubble: false,
+    };
+    for (const stacks of [LOCKED, BELOW, TINY_JAM])
+      for (const hand of ['AQs', 'TT', 'A8o', '72o', 'AA'])
+        expect(actions(callSpotOf(hand, stacks, regular), HOLDER_ON), hand).toEqual(
+          actions(callSpotOf(hand, stacks, regular), {})
+        );
+  });
+});
+
 describe('LAW: a satellite all-in is priced on seat equity, never in chips', () => {
   it('the defect, option off: a locked seat calls a covering jam with ordinary strong hands', () => {
     for (const hand of ['AQs', 'TT', 'A8o', 'KJs'])
