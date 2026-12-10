@@ -1,0 +1,3 @@
+# server/src/engine/theLifetimeReadReachesThePricedReaders.law.test.ts
+
+Inside omahaOpponentLifetimeHudDecides (read option opponentLifetimeHud, PLO4/PLO5 cash) the Omaha EV fold model and the facing-bet verdict bettor read take the same lifetime counters HorseMind.opponentRead takes: a player with a 400-hand lifetime record and nothing observed in this process is priced from his record (fold multiplier from his lifetime fold share, the input HUD_EV_FOLD_CALIBRATION was fitted on; bettor read measured), two players with the same history read the same, and off, in PLO6 or with no profile of him both readers are exactly what they were. Without the fix the fold model prices him at the population and the bettor read is empty.
