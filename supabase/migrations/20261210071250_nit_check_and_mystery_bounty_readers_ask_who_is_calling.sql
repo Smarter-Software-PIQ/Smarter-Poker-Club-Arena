@@ -43,7 +43,7 @@
 --   Grants are unchanged and stated at the end: authenticated and service_role.
 --
 -- WHY NOT THE WINDOW: six function bodies, no table altered and no table lock.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -405,5 +405,38 @@ GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_inventory(uuid) TO authentica
 GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_leaderboard(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_offer(uuid) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_table_state(uuid) TO authenticated, service_role;
+
+-- Probes (scripts/ci/templates/function-probe.sql): each body runs once before
+-- COMMIT inside a subtransaction that is always undone, with arguments that
+-- reach the changed code; anything but the expected answer rolls the whole
+-- migration back.
+
+-- @probe-for: public.fn_nit_check
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  -- The installer is the server (fn_caller_is_engine), so the check passes and
+  -- the body runs to its table lookup.
+  v := public.fn_nit_check(gen_random_uuid(), gen_random_uuid());
+  IF v->>'reason' IS DISTINCT FROM 'table_not_found' THEN
+    RAISE EXCEPTION 'fn_nit_check probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_mystery_bounty_offer
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  v := public.fn_mystery_bounty_offer(gen_random_uuid());
+  IF v->>'reason' IS DISTINCT FROM 'award_not_found' THEN
+    RAISE EXCEPTION 'fn_mystery_bounty_offer probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

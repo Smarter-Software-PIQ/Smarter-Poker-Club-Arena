@@ -46,7 +46,7 @@
 --
 -- WHY NOT THE WINDOW: one new function. commander_venue_settings is not a
 -- table play holds, and no table is altered.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -141,5 +141,27 @@ COMMENT ON FUNCTION public.fn_commander_desk_patch(bigint, text[], jsonb, timest
 
 REVOKE ALL ON FUNCTION public.fn_commander_desk_patch(bigint, text[], jsonb, timestamptz, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_commander_desk_patch(bigint, text[], jsonb, timestamptz, uuid) TO service_role;
+
+-- Probes (scripts/ci/templates/function-probe.sql): each body runs once before
+-- COMMIT inside a subtransaction that is always undone, with arguments that
+-- reach the changed code; anything but the expected answer rolls the whole
+-- migration back.
+
+-- @probe-for: public.fn_commander_desk_patch
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  -- A room id no room uses: the patch creates its row, locks it, sets one key
+  -- and stamps it. Undone with the block.
+  v := public.fn_commander_desk_patch(-20261210071232, ARRAY['probe', 'key'], '1'::jsonb);
+  IF (v->>'ok') IS DISTINCT FROM 'true' OR NOT EXISTS (
+       SELECT 1 FROM public.commander_venue_settings
+        WHERE venue_id = -20261210071232 AND desk_customization #>> '{probe,key}' = '1') THEN
+    RAISE EXCEPTION 'fn_commander_desk_patch probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

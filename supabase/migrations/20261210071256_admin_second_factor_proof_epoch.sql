@@ -27,7 +27,7 @@
 -- 2026-12-10; no rows read) and no game path touches it. ADD COLUMN with a
 -- constant default is a catalog change (no rewrite); its ACCESS EXCLUSIVE lock
 -- on this cold table is taken once under a 2 s lock_timeout.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';

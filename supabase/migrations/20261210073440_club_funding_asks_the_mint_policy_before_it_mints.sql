@@ -46,7 +46,7 @@
 --
 -- WHY NOT THE WINDOW: one function body. The function already locks one clubs
 -- row while it runs; this migration takes no table lock.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -93,5 +93,26 @@ BEGIN
   END IF;
   EXECUTE replace(replace(s, a1, r1), a2, r2);
 END $fund$;
+
+-- Probes (scripts/ci/templates/function-probe.sql): each body runs once before
+-- COMMIT inside a subtransaction that is always undone, with arguments that
+-- reach the changed code; anything but the expected answer rolls the whole
+-- migration back.
+
+-- @probe-for: public.fn_ca_fund_club
+DO $probe$
+BEGIN
+  -- A club id no club uses: the edited body takes the mint lock, finds no
+  -- club and refuses before any write. Undone with the block (the lock too).
+  BEGIN
+    PERFORM public.fn_ca_fund_club(gen_random_uuid(), 1, 'migration probe, never committed', NULL);
+    RAISE EXCEPTION 'fn_ca_fund_club probe funded a club that does not exist';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM NOT LIKE 'fund_club refused: unknown club %' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

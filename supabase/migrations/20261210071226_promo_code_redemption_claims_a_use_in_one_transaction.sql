@@ -45,7 +45,7 @@
 --
 -- WHY NOT THE WINDOW: two new functions. No table is altered and no policy
 -- changes; promo_codes and promo_code_redemptions are not tables play holds.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -176,5 +176,40 @@ REVOKE ALL ON FUNCTION public.fn_promo_code_claim(text, uuid) FROM PUBLIC, anon,
 REVOKE ALL ON FUNCTION public.fn_promo_code_release(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_promo_code_claim(text, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_promo_code_release(uuid, uuid) TO service_role;
+
+-- Probes (scripts/ci/templates/function-probe.sql): each body runs once before
+-- COMMIT inside a subtransaction that is always undone, with arguments that
+-- reach the changed code; anything but the expected answer rolls the whole
+-- migration back.
+
+-- @probe-for: public.fn_promo_code_claim
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  -- A used-up code: the claim locks the row, reads the counter and refuses
+  -- without writing. The fixture row is undone with the block.
+  INSERT INTO public.promo_codes (code, reward_type, reward_value, max_uses, times_used, is_active)
+  VALUES ('__CA_DB2_PROBE__', 'diamonds', 0, 0, 0, true);
+  v := public.fn_promo_code_claim('__ca_db2_probe__', gen_random_uuid());
+  IF v->>'reason' IS DISTINCT FROM 'cap_reached' THEN
+    RAISE EXCEPTION 'fn_promo_code_claim probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_promo_code_release
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  v := public.fn_promo_code_release(gen_random_uuid(), gen_random_uuid());
+  IF v->>'reason' IS DISTINCT FROM 'not_found' THEN
+    RAISE EXCEPTION 'fn_promo_code_release probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;

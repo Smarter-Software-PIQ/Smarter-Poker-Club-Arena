@@ -49,7 +49,7 @@
 --
 -- WHY NOT THE WINDOW: one new function. Neither Commander table is held by
 -- play, and no table is altered.
--- Nothing here writes a row. periodic-work: none added.
+-- Nothing here writes a row that outlives its probe. periodic-work: none added.
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -177,5 +177,26 @@ COMMENT ON FUNCTION public.fn_commander_record_tournament_payouts(uuid, jsonb, n
 
 REVOKE ALL ON FUNCTION public.fn_commander_record_tournament_payouts(uuid, jsonb, numeric) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_commander_record_tournament_payouts(uuid, jsonb, numeric) TO service_role;
+
+-- Probes (scripts/ci/templates/function-probe.sql): each body runs once before
+-- COMMIT inside a subtransaction that is always undone, with arguments that
+-- reach the changed code; anything but the expected answer rolls the whole
+-- migration back.
+
+-- @probe-for: public.fn_commander_record_tournament_payouts
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  -- A well-formed save for a tournament that does not exist: validation, the
+  -- advisory lock and the existence check run; nothing is written.
+  v := public.fn_commander_record_tournament_payouts(gen_random_uuid(),
+         jsonb_build_array(jsonb_build_object('entry_id', gen_random_uuid(), 'payout_amount', 1)), 1);
+  IF v->>'reason' IS DISTINCT FROM 'tournament_not_found' THEN
+    RAISE EXCEPTION 'fn_commander_record_tournament_payouts probe answered %', v;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
