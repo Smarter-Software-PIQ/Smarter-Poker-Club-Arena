@@ -67,9 +67,29 @@
     "club-arena-client": {
       "description": "The Club Arena web client.",
       "sources": ["CLAUDE.md"]
+    },
+    "signup-notifications": {
+      "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
+      "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
     }
   },
   "areas": [
+    {
+      "lane": "signup-notifications",
+      "paths": [
+        "supabase/migrations/*_club_invite_join_notification_receipts.sql",
+        "scripts/ci/fixtures/signup-notification/**",
+        "tests/a-club-join-has-a-notification-receipt.law.test.ts",
+        "docs/checkpoints/2026-12-10-signup-notifications.md",
+        "scripts/ops/recover-kingfish-join-notices-20261210.sql",
+        "docs/laws.d/a-club-join-has-a-notification-receipt.md"
+      ],
+      "functions": [
+        "fn_club_invite_emit_joined",
+        "fn_club_invite_notify",
+        "club_invite_join_notification_recipient"
+      ]
+    },
     {
       "lane": "release-custody",
       "locked": true,
