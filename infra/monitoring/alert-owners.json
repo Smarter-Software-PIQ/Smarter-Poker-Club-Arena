@@ -906,6 +906,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "monitoring_pipeline"
     },
+    "WorldHubUnreachableFromMonitoring": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/scripts/collect-monitoring-health.sh",
+        "infra/monitoring/alert-rules.yml",
+        "docs/runbooks/operational-alert-intake.md"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "monitoring_pipeline"
+    },
     "VercelDeploymentFailed": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-World-Hub",
       "sourcePaths": [
