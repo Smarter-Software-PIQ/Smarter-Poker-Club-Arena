@@ -1397,6 +1397,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'plo6RiverFacingBetIsCompositionPriced',
+    "PLO lead-16 worker plo6-river-v2 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully; lead ruling: river only). Successor to plo6FacingBetIsLinePriced. PLO6 cash (one board, no bomb pot, not a tournament), the river, heads-up, facing a bet or a raise; default off (read === true); every other game and street untouched. The bettor's range is a MEASURED composition: the strength histogram of people's shown river wagers by kind, line and size, each player counted once, cells merged until one passes the dominance rule (top1 <= 1/3, top3 <= 2/3, >= 5 players), sources PLO6 -> PLO4+PLO5 -> PLO4 -> PLO5; exact six-card card removal; a fold becomes the call or a call the fold only when P(the alternative is better) >= 0.75 after the equity error (the spread over players). Never makes or removes a raise; where the call is priced the paired-board fold stands aside. HorsePlo6RiverFacingComposition.ts",
+    'V94'
+  ),
+  flag(
     'plo6EquityBudgetIsMeasured',
     "PLO lead-16 worker plo6-bluff 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully). PLO6 high cash (one board, no bomb pot, not a tournament); default off (read === true); PLO4, PLO5, hold'em and every other game untouched. A postflop decision runs every Monte Carlo estimate at equity depth 2.5 (300 samples instead of 120) through the second look's depth bracket; the load governor still applies after it. Budget only: no rule, bar or range changes. HorsePlo6EquityBudget.ts",
     'V94'
@@ -3823,6 +3828,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentShortStackAndBountyIsPriced',
     '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+    "PLO lead-17 worker nlh-icm 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). AUDIT2: at pay jumps Horses called jams at about the chip frequency (BB vs jam last 15% before the money 30.6% vs Malmuth-Harville 18.1%, n 134; covered BB on the bubble 26.8% vs 8.1%, n 41). On: within 1.4x the paid places, in the money or at a final table (not satellites) the call against a lone jam, the priced all-in call and the ante-aware open jam read the bubble factor between the Horse and the opponent in the hand (IcmModel.pairwiseBubbleFactor on the real stacks and payouts, moved toward 1 by the prize share; a covered bounty enters the call price); the open jam values its fold after one orbit of forced bets; icmRisk risks against the deepest player in the hand. Under 1.05 nothing changes.",
     "Hold'em Strategy"
   ),
   flag(
@@ -9528,6 +9538,24 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Hold em premium aggression'
   ),
   receipt(
+    'plo6_river_facing_composition_called',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: a PLO6 heads-up river fold became the call',
+    'V89'
+  ),
+  receipt(
+    'plo6_river_facing_composition_folded',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: a PLO6 heads-up river call became the fold',
+    'V89'
+  ),
+  receipt(
+    'plo6_river_facing_composition_paired_fold_not_run',
+    'HorseLogic.pairedBoardFold (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: the PLO6 paired-board fold stood aside where the call is priced',
+    'V89'
+  ),
+  receipt(
     'plo6_equity_budget_measured',
     'HorseLogic.decideCaptured (HorsePlo6EquityBudget, plo6EquityBudgetIsMeasured)',
     'default-off plo6EquityBudgetIsMeasured: a PLO6 high cash postflop decision ran its Monte Carlo estimates at the measured equity depth 2.5x',
@@ -11135,6 +11163,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_opponent_prize_equity_call_seen',
+    'HorseLogic nash call vs jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
+    'the call against a lone jam at a pay jump read the bubble factor between the Horse and the jammer (Malmuth-Harville on the real stacks and payouts) instead of the chip table; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_opponent_prize_equity_jam_seen',
+    'HorseLogic V71 open jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
+    'the ante-aware open jam at a pay jump read the bubble factor against the deepest stack behind (fold valued after one orbit of forced bets) instead of the chip table; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(
@@ -13059,6 +13099,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
   // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
   plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
+  // plo6-river-v2: the measured-composition PLO6 river facing-bet price names its own receipts; declared by prefix
+  plo6RiverFacingBetIsCompositionPriced: { prefixes: ['plo6_river_facing_composition'] },
   // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
   plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix

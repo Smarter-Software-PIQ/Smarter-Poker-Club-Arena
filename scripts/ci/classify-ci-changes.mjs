@@ -214,7 +214,7 @@ const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$|\.test\.py$/;
 // joined path is an existing file (a name built at run time still admits
 // nothing).
 const QUOTED_NAME = /(['"`])([A-Za-z0-9_][\w.\/-]*\.[A-Za-z0-9]{1,8})\1/g;
-const HARNESS_LITERAL = /\b(?:scripts|tests|server\/scripts|operations|supabase)\/[\w./-]+/g;
+const HARNESS_LITERAL = /\b(?:scripts|tests|src|server\/scripts|operations|supabase)\/[\w./-]+/g;
 export function accountingHarnessReads(root, named) {
   const files = new Set();
   const queue = [...named];
@@ -419,8 +419,10 @@ const certificationPlayerIndex =
 // loaded fixtures, durable marker and service-role sealer are one qualification
 // unit with both migrations; changing any one of them must admit the existing
 // PostgreSQL accounting lane even when no application source changed.
+// Current settings keys are native RPC inputs too: a UI-only key addition must
+// qualify its database contract through this same lane and its source tests.
 const phase1CustomizationPostgres =
-  /^(scripts\/ci\/(?:test-phase1-customization-postgres\.py$|fixtures\/phase1-customization\/|phase1-customization-cutover-v1\.json$|seal-phase1-customization-cutover\.mjs$|schema-manifest\.d\/(?:phase-one-customization|final-table-cleanup)\.json$)|supabase\/migrations\/20261005(?:11(?:1453_phase_one_customization_ownership_face_decks_and_avatar_styl|1523_short_formats_never_reach_final_table)|230204_the_final_table_cleanup_advances_in_bounded_transactions|230230_the_final_table_cleanup_seals_its_completed_transition)\.sql$)/;
+  /^(scripts\/ci\/(?:test-phase1-customization-postgres\.py$|test-account-settings-contract\.mjs$|fixtures\/phase1-customization\/|phase1-customization-cutover-v1\.json$|seal-phase1-customization-cutover\.mjs$|schema-manifest\.d\/(?:phase-one-customization|final-table-cleanup)\.json$)|src\/lib\/settingsBridge\.ts$|supabase\/migrations\/20261005(?:11(?:1453_phase_one_customization_ownership_face_decks_and_avatar_styl|1523_short_formats_never_reach_final_table)|230204_the_final_table_cleanup_advances_in_bounded_transactions|230230_the_final_table_cleanup_seals_its_completed_transition)\.sql$)/;
 
 export function gitEnvironmentForCwd() {
   // Hooks export repository context that overrides cwd. These local-only Git
@@ -532,7 +534,8 @@ export function serverTestsClientInputs(root = REPO_ROOT) {
   try {
     const value = JSON.parse(readFileSync(resolve(root, SERVER_TESTS_CLIENT_INPUTS), 'utf8'));
     const files = value?.files;
-    if (!files || typeof files !== 'object' || Array.isArray(files)) return { readable: false, files: {} };
+    if (!files || typeof files !== 'object' || Array.isArray(files))
+      return { readable: false, files: {} };
     return { readable: true, files };
   } catch {
     return { readable: false, files: {} };

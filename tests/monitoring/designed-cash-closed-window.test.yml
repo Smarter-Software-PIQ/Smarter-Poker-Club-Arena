@@ -1,0 +1,222 @@
+{
+  "rule_files": [
+    "../../infra/monitoring/alert-rules.yml"
+  ],
+  "evaluation_interval": "1m",
+  "tests": [
+    {
+      "name": "Inside the designed closed window (table_cap 0) no fleet-floor rule fires",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "poker_actions_fleet_total{audience=\"horse\",format=\"cash\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+5x59 300+0x70"
+        },
+        {
+          "series": "poker_lightning_hands_total{outcome=\"settled\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_dealable_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x70"
+        },
+        {
+          "series": "poker_active_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x70"
+        },
+        {
+          "series": "poker_horses_seated{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "8+0x59 0+0x70"
+        },
+        {
+          "series": "poker_fleet_floor_target_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x70"
+        },
+        {
+          "series": "poker_maintenance_break_active{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_operator_floor_park_share{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_settlement_window_hands{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "5+0x59 0+0x70"
+        },
+        {
+          "series": "poker_settlement_metrics_stale_seconds{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "10+0x130"
+        },
+        {
+          "series": "poker_cash_designed_closed_window{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x59 1+0x70"
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "count by (alertname) (ALERTS{alertstate=\"firing\",alertname=~\"HorseCashActionsStopped|ClassicCashFloorDark|HorseFleetCollapsed|HorseFleetNotSeated|EngineTableCountAnomaly|NoHandsAreSettling\"})",
+          "eval_time": "115m",
+          "exp_samples": []
+        }
+      ]
+    },
+    {
+      "name": "The same stop with no closed-window read (failed, stale or absent: 0) pages as before",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "poker_actions_fleet_total{audience=\"horse\",format=\"cash\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+5x59 300+0x70"
+        },
+        {
+          "series": "poker_lightning_hands_total{outcome=\"settled\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_dealable_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x70"
+        },
+        {
+          "series": "poker_active_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x70"
+        },
+        {
+          "series": "poker_horses_seated{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "8+0x59 0+0x70"
+        },
+        {
+          "series": "poker_fleet_floor_target_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 2+0x70"
+        },
+        {
+          "series": "poker_maintenance_break_active{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_operator_floor_park_share{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x130"
+        },
+        {
+          "series": "poker_settlement_window_hands{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "5+0x59 0+0x70"
+        },
+        {
+          "series": "poker_settlement_metrics_stale_seconds{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "10+0x130"
+        },
+        {
+          "series": "poker_cash_designed_closed_window{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x129"
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "count by (alertname) (ALERTS{alertstate=\"firing\",alertname=~\"HorseCashActionsStopped|ClassicCashFloorDark|HorseFleetCollapsed|HorseFleetNotSeated|EngineTableCountAnomaly|NoHandsAreSettling\"})",
+          "eval_time": "115m",
+          "exp_samples": [
+            {
+              "labels": "{alertname=\"ClassicCashFloorDark\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"EngineTableCountAnomaly\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"HorseCashActionsStopped\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"HorseFleetCollapsed\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"HorseFleetNotSeated\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"NoHandsAreSettling\"}",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "After the window the floor has 30 minutes to refill, then a dark floor pages",
+      "interval": "1m",
+      "input_series": [
+        {
+          "series": "poker_actions_fleet_total{audience=\"horse\",format=\"cash\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+5x59 300+0x130"
+        },
+        {
+          "series": "poker_lightning_hands_total{outcome=\"settled\",job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x190"
+        },
+        {
+          "series": "poker_dealable_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x130"
+        },
+        {
+          "series": "poker_active_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 0+0x130"
+        },
+        {
+          "series": "poker_horses_seated{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "8+0x59 0+0x130"
+        },
+        {
+          "series": "poker_fleet_floor_target_tables{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "2+0x59 2+0x130"
+        },
+        {
+          "series": "poker_maintenance_break_active{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x190"
+        },
+        {
+          "series": "poker_operator_floor_park_share{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x190"
+        },
+        {
+          "series": "poker_settlement_window_hands{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "5+0x59 0+0x130"
+        },
+        {
+          "series": "poker_settlement_metrics_stale_seconds{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "10+0x190"
+        },
+        {
+          "series": "poker_cash_designed_closed_window{job=\"engine_game_server\",instance=\"engine\",app=\"club-arena-engine\",host=\"engine-01\",role=\"engine\"}",
+          "values": "0+0x59 1+0x59 0+0x70"
+        }
+      ],
+      "promql_expr_test": [
+        {
+          "expr": "count(ALERTS{alertstate=\"firing\",alertname=~\"HorseCashActionsStopped|ClassicCashFloorDark|HorseFleetCollapsed\"})",
+          "eval_time": "140m",
+          "exp_samples": []
+        },
+        {
+          "expr": "count by (alertname) (ALERTS{alertstate=\"firing\",alertname=~\"HorseCashActionsStopped|ClassicCashFloorDark|HorseFleetCollapsed\"})",
+          "eval_time": "175m",
+          "exp_samples": [
+            {
+              "labels": "{alertname=\"ClassicCashFloorDark\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"HorseCashActionsStopped\"}",
+              "value": 1
+            },
+            {
+              "labels": "{alertname=\"HorseFleetCollapsed\"}",
+              "value": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
