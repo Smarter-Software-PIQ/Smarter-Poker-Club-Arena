@@ -665,6 +665,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'plo6FacingBetIsLinePriced',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (owner order 2026-12-08 2:44 PM CST): PLO6 heads-up river facing a wager,
+  // fold <-> call priced on the measured composition of people's shown river wagers (ships dark)
+  'plo6RiverFacingBetIsCompositionPriced',
   // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): PLO6
   // high cash postflop decisions run every Monte Carlo estimate at the measured depth 2.5x (ships dark)
   'plo6EquityBudgetIsMeasured',
@@ -1615,6 +1618,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'PLO6',
     'PLO6 cash facing a bet (table and Lightning)',
     'six-card native facing-bet pricing model fixing V1 valueShare blowup, low-SPR jams, six-card bluff priors, paired-board guard, and river call->fold',
+  ],
+  plo6RiverFacingBetIsCompositionPriced: [
+    'PLO6',
+    'PLO6 cash heads-up river facing a bet or raise (table and Lightning, one board)',
+    'fold or call priced on the measured composition of people river wagers (players counted once), only when P(better) >= 0.75',
   ],
   plo6EquityBudgetIsMeasured: [
     'PLO6',

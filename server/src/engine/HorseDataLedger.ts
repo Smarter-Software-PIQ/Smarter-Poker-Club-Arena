@@ -1397,6 +1397,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'plo6RiverFacingBetIsCompositionPriced',
+    "PLO lead-16 worker plo6-river-v2 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully; lead ruling: river only). Successor to plo6FacingBetIsLinePriced. PLO6 cash (one board, no bomb pot, not a tournament), the river, heads-up, facing a bet or a raise; default off (read === true); every other game and street untouched. The bettor's range is a MEASURED composition: the strength histogram of people's shown river wagers by kind, line and size, each player counted once, cells merged until one passes the dominance rule (top1 <= 1/3, top3 <= 2/3, >= 5 players), sources PLO6 -> PLO4+PLO5 -> PLO4 -> PLO5; exact six-card card removal; a fold becomes the call or a call the fold only when P(the alternative is better) >= 0.75 after the equity error (the spread over players). Never makes or removes a raise; where the call is priced the paired-board fold stands aside. HorsePlo6RiverFacingComposition.ts",
+    'V94'
+  ),
+  flag(
     'plo6EquityBudgetIsMeasured',
     "PLO lead-16 worker plo6-bluff 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully). PLO6 high cash (one board, no bomb pot, not a tournament); default off (read === true); PLO4, PLO5, hold'em and every other game untouched. A postflop decision runs every Monte Carlo estimate at equity depth 2.5 (300 samples instead of 120) through the second look's depth bracket; the load governor still applies after it. Budget only: no rule, bar or range changes. HorsePlo6EquityBudget.ts",
     'V94'
@@ -9458,6 +9463,24 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Hold em premium aggression'
   ),
   receipt(
+    'plo6_river_facing_composition_called',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: a PLO6 heads-up river fold became the call',
+    'V89'
+  ),
+  receipt(
+    'plo6_river_facing_composition_folded',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: a PLO6 heads-up river call became the fold',
+    'V89'
+  ),
+  receipt(
+    'plo6_river_facing_composition_paired_fold_not_run',
+    'HorseLogic.pairedBoardFold (HorsePlo6RiverFacingComposition, plo6RiverFacingBetIsCompositionPriced)',
+    'default-off plo6RiverFacingBetIsCompositionPriced: the PLO6 paired-board fold stood aside where the call is priced',
+    'V89'
+  ),
+  receipt(
     'plo6_equity_budget_measured',
     'HorseLogic.decideCaptured (HorsePlo6EquityBudget, plo6EquityBudgetIsMeasured)',
     'default-off plo6EquityBudgetIsMeasured: a PLO6 high cash postflop decision ran its Monte Carlo estimates at the measured equity depth 2.5x',
@@ -12985,6 +13008,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
   // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
   plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
+  // plo6-river-v2: the measured-composition PLO6 river facing-bet price names its own receipts; declared by prefix
+  plo6RiverFacingBetIsCompositionPriced: { prefixes: ['plo6_river_facing_composition'] },
   // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
   plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
