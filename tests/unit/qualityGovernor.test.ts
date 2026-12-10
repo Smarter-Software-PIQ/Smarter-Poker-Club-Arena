@@ -12,7 +12,12 @@ import {
   WINDOW_FRAMES,
   RESUME_GAP_MS,
 } from '../../src/components/games/qualityGovernor';
-import { applyQualityTier, COMPILE_WAIT_MS, warmUp } from '../../src/components/games/sceneKit';
+import {
+  applyQualityTier,
+  compileAhead,
+  COMPILE_WAIT_MS,
+  warmUp,
+} from '../../src/components/games/sceneKit';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -251,5 +256,90 @@ describe('the programs are compiled before the first frame', () => {
       expect(none).toHaveBeenCalledTimes(1);
       vi.useRealTimers();
     });
+  });
+});
+
+/**
+ * 2026-12-07: three's compileAsync poll read currentProgram.isReady() on a
+ * material disposed while the player left the Wheel, and threw from inside
+ * three 188 times. compileAhead owns the poll, so it can be stopped and a
+ * missing program is treated as nothing left to wait for.
+ */
+describe('compiling ahead never outlives the scene', () => {
+  const scene = new THREE.Scene(),
+    camera = new THREE.PerspectiveCamera();
+  const fakeRenderer = (materials: THREE.Material[], programs: Map<THREE.Material, unknown>) => {
+    const compileAsync = vi.fn(() => Promise.resolve(scene));
+    return {
+      compileAsync,
+      compile: vi.fn(() => new Set(materials)),
+      properties: { get: (m: THREE.Material) => ({ currentProgram: programs.get(m) }) },
+    } as unknown as Parameters<typeof compileAhead>[0] & { compileAsync: typeof compileAsync };
+  };
+
+  it("waits for linking programs and answers once they are ready, without three's own poll", () => {
+    vi.useFakeTimers();
+    const m = new THREE.MeshBasicMaterial();
+    let linked = false;
+    const programs = new Map<THREE.Material, unknown>([[m, { isReady: () => linked }]]);
+    const renderer = fakeRenderer([m], programs);
+    const ready = vi.fn();
+    compileAhead(renderer, scene, camera, ready);
+    vi.advanceTimersByTime(50);
+    expect(ready).not.toHaveBeenCalled();
+    linked = true;
+    vi.advanceTimersByTime(10);
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(renderer.compileAsync).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it('does not throw when a material is disposed mid-compile; there is nothing left to wait for', () => {
+    vi.useFakeTimers();
+    const m = new THREE.MeshBasicMaterial();
+    const programs = new Map<THREE.Material, unknown>([[m, { isReady: () => false }]]);
+    const ready = vi.fn();
+    compileAhead(fakeRenderer([m], programs), scene, camera, ready);
+    vi.advanceTimersByTime(30);
+    programs.delete(m); // disposed: three's properties now hold no currentProgram
+    expect(() => vi.advanceTimersByTime(10)).not.toThrow();
+    expect(ready).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('stops polling the moment the scene cancels, so cleanup can dispose', () => {
+    vi.useFakeTimers();
+    const m = new THREE.MeshBasicMaterial();
+    const isReady = vi.fn(() => false);
+    const programs = new Map<THREE.Material, unknown>([[m, { isReady }]]);
+    const ready = vi.fn();
+    const stop = compileAhead(fakeRenderer([m], programs), scene, camera, ready);
+    vi.advanceTimersByTime(30);
+    const calls = isReady.mock.calls.length;
+    stop();
+    vi.advanceTimersByTime(1000);
+    expect(isReady.mock.calls.length).toBe(calls);
+    expect(ready).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("warmUp's stop also stops the compile poll", () => {
+    vi.useFakeTimers();
+    const m = new THREE.MeshBasicMaterial();
+    const isReady = vi.fn(() => false);
+    const ready = vi.fn();
+    const stop = warmUp(
+      fakeRenderer([m], new Map<THREE.Material, unknown>([[m, { isReady }]])),
+      scene,
+      camera,
+      ready
+    );
+    vi.advanceTimersByTime(30);
+    stop();
+    const calls = isReady.mock.calls.length;
+    vi.advanceTimersByTime(COMPILE_WAIT_MS * 2);
+    expect(isReady.mock.calls.length).toBe(calls);
+    expect(ready).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });
