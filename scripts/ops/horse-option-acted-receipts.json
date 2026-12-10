@@ -1355,6 +1355,13 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
+      "unlessOn": []
+    },
     "omahaPeoplePriorCountsHiddenBets": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1824,6 +1831,13 @@
       "releaseDefault": "off",
       "source": "ledger",
       "keys": ["omaha_river_first_to_act_bet_priced"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaPresumptionReadsHisRecord": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
       "unlessOn": []
     },
