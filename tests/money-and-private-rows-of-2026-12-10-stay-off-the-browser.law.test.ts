@@ -89,6 +89,7 @@ describe('money and private rows of 2026-12-10 stay off the browser roles', () =
     expect(G).toMatch(
       /CREATE OR REPLACE FUNCTION public\.fn_spin_tier_availability\(\) RETURNS TABLE\(club_id uuid, can_draw_100x boolean\) LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'/
     );
+    expect(G).toMatch(/fn_spin_reserve_owner\(c\.id\) WHERE \(SELECT auth\.uid\(\)\) IS NOT NULL;/);
     expect(G).toContain(
       'REVOKE ALL ON FUNCTION public.fn_spin_tier_availability() FROM PUBLIC, anon, authenticated;'
     );
@@ -101,7 +102,7 @@ describe('money and private rows of 2026-12-10 stay off the browser roles', () =
     // The view's pre-image is pinned, and the post-image is declared.
     expect(G).toContain("'de10d909a6ba3402ffbd7628b1d48b30'");
     expect(read(GRANTS)).toMatch(
-      /^-- @live-proof: md5\(pg_get_functiondef\('public\.fn_spin_tier_availability\(\)'::regprocedure\)\) = 'f2c233b449fcabc4150f420593df0f98'/m
+      /^-- @live-proof: md5\(pg_get_functiondef\('public\.fn_spin_tier_availability\(\)'::regprocedure\)\) = '14e66ca76ab442d0cd0fe08dd8817150'/m
     );
   });
 

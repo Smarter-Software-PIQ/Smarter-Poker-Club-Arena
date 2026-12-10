@@ -1,4 +1,4 @@
--- @live-proof: md5(pg_get_functiondef('public.fn_spin_tier_availability()'::regprocedure)) = 'f2c233b449fcabc4150f420593df0f98' AND md5(pg_get_functiondef('public.fn_spin_reserve_owner(uuid)'::regprocedure)) = '6c28a9dbb936d147b30ca543c573d5eb' AND NOT has_table_privilege('anon', 'public.spin_bonus_pools', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.spin_bonus_pools', 'SELECT') AND NOT has_table_privilege('anon', 'public.union_announcements', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.daily_spins', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.table_activity', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.flash_pool_players', 'SELECT') AND NOT has_function_privilege('authenticated', 'public.fn_check_anti_farming_gift_cap(uuid,uuid,integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_player_rakeback_rate(uuid,uuid,numeric)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.get_unique_players_24h(uuid)', 'EXECUTE') AND has_table_privilege('authenticated', 'public.v_spin_tier_availability', 'SELECT')
+-- @live-proof: md5(pg_get_functiondef('public.fn_spin_tier_availability()'::regprocedure)) = '14e66ca76ab442d0cd0fe08dd8817150' AND md5(pg_get_functiondef('public.fn_spin_reserve_owner(uuid)'::regprocedure)) = '6c28a9dbb936d147b30ca543c573d5eb' AND NOT has_table_privilege('anon', 'public.spin_bonus_pools', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.spin_bonus_pools', 'SELECT') AND NOT has_table_privilege('anon', 'public.union_announcements', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.daily_spins', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.table_activity', 'SELECT') AND NOT has_table_privilege('authenticated', 'public.flash_pool_players', 'SELECT') AND NOT has_function_privilege('authenticated', 'public.fn_check_anti_farming_gift_cap(uuid,uuid,integer)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_player_rakeback_rate(uuid,uuid,numeric)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.get_unique_players_24h(uuid)', 'EXECUTE') AND has_table_privilege('authenticated', 'public.v_spin_tier_availability', 'SELECT')
 --
 -- 20261210154224_money_and_private_rows_leave_the_browser_roles.sql
 --
@@ -55,8 +55,11 @@
 --
 -- THE FIX:
 --   1. fn_spin_tier_availability() answers the view's one question as its
---      owner: (club_id, can_draw_100x), the same rows the view returned (the
---      clubs policy is USING (true), so the owner sees the same clubs).
+--      owner: (club_id, can_draw_100x), the same rows the view returned to a
+--      signed-in caller (the clubs policy is USING (true), so the owner sees
+--      the same clubs). It answers only a caller with an account (auth.uid()
+--      present): it is the signed-in lobby's badge, and no caller without one
+--      could read the view before either.
 --      v_spin_tier_availability keeps its two columns and security_invoker
 --      and now selects from the function. Browser roles lose every privilege
 --      on spin_bonus_pools; the open policy is dropped by 20261210154229 in
@@ -123,7 +126,8 @@ AS $function$
   SELECT c.id AS club_id,
          p.balance >= (p.highest_stake * 100::numeric * 1.5) AS can_draw_100x
     FROM public.clubs c
-    JOIN public.spin_bonus_pools p ON p.club_id = public.fn_spin_reserve_owner(c.id);
+    JOIN public.spin_bonus_pools p ON p.club_id = public.fn_spin_reserve_owner(c.id)
+   WHERE (SELECT auth.uid()) IS NOT NULL;
 $function$;
 
 REVOKE ALL ON FUNCTION public.fn_spin_tier_availability() FROM PUBLIC, anon, authenticated;
