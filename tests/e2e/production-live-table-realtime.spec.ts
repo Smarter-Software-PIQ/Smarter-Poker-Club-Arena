@@ -2768,6 +2768,33 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
                 });
               }
               if (!capacity || !['6', '9'].includes(capacity) || capacities.has(capacity)) continue;
+              /* A TABLE RETIRED AFTER SELECTION IS NOT A LAYOUT (2026-12-10). Run
+                 48661334986 selected an occupied six-seat table; by the time the
+                 430px page opened it, the cluster had retired it: all six seats
+                 open and the app's own "This Table Moved" notice. The case then
+                 demanded avatars from an empty table. Only that pairing, no
+                 occupied seat AND the app declaring the table moved or closed,
+                 moves on to the next candidate. An occupied seat without an
+                 avatar, or an empty table the app still calls live, stays red. */
+              if ((await table.locator('.seat:not(.seat--empty)').count()) === 0) {
+                const retired = await page
+                  .getByText(
+                    /^(This Table Moved, Opening The Live One|This Table Is No Longer Running)$/
+                  )
+                  .first()
+                  .waitFor({ state: 'visible', timeout: 10_000 })
+                  .then(
+                    () => true,
+                    () => false
+                  );
+                if (retired) {
+                  await testInfo.attach(`${phoneWidth}px-retired-after-selection-${candidate.id}`, {
+                    contentType: 'application/json',
+                    body: JSON.stringify({ tableId: candidate.id, capacity, phoneWidth }),
+                  });
+                  continue;
+                }
+              }
               await expect(table.locator('.seat__avatar-img')).not.toHaveCount(0);
               await certifyMobileLiveTableLayout(page, testInfo, {
                 requireAvatarGrowth: true,
