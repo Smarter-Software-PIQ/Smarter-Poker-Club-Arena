@@ -79,9 +79,18 @@ inputs, and unreviewed later writers fail explicitly.
   only the intended notification changes.
 
 Qualified migration SHA-256:
-`674b7c9f734630034ec2a4ab2b1b367313eb1a711477565d7f769ef86531572c`.
+`50d0b92c3dc9d5985507f98b5591583d44884178d4dc0a1d8890d241a54e1d38`.
 Qualified recovery SHA-256:
 `4d1f332dcdf68be5c07f9fe0972cf75d7152e156aeba04b523116799dfb1f445`.
+
+Initial submission: PR #13109, head `09fcb8bafb9bea980ad255da50f2897f32298871`.
+The hosted native referral proof and incident-class proof passed. Two concrete
+integration defects were corrected before resubmission: the alert producer now
+literally names the existing Production Alerts task destination, and the
+ownership workflow checks out the checkpoint directory its source references.
+The corrected producer passed all 154 native cases again. The maintained sender
+addressing reader reports no unaddressed or unknown sender, and all fifteen
+ownership-map tests passed. Complete required CI remains pending.
 
 The phone-offer law had pinned the latest bonus definition to its original
 migration filename. Its current-body assertions still enforce phone verification

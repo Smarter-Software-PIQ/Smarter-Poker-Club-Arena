@@ -31,6 +31,7 @@ jobs:
             scripts/ci
             supabase/migrations
             docs/reliability-controller
+            docs/checkpoints
             .github/workflows
       - name: Ownership map and check contracts
         run: node --test scripts/ci/ownership-check.test.mjs

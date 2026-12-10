@@ -306,7 +306,8 @@ BEGIN
       PERFORM public.fn_record_operational_alert(
         'club-invite-notifications', 'club-invite-joined:' || v_notification::text,
         'ClubInviteJoinNotificationFailed', 'firing', 'warning',
-        jsonb_build_object('club_id',p_club_id,'member_user_id',p_user_id,
+        jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca',
+          'club_id',p_club_id,'member_user_id',p_user_id,
           'recipient_user_id',v_recipient,'notification_id',v_notification,
           'sqlstate',v_sqlstate,'error',left(v_error,1000),
           'summary','A club join committed but its inviter notification needs the original event retried.'));
