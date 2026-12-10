@@ -1387,7 +1387,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemStyleReadsStayInBountyEvents: [
     HOLDEM,
     "No Limit Hold'em bounty, PKO and mystery-bounty tournaments, every street",
-    'the per-player style reads stay available instead of standing down for the whole event; they stand down only where the Horse covers an all-in opponent (the knockout price decides) and a read-widened bluff is discounted when the opponent covers the Horse',
+    'per-player style reads stay available in bounty events; they stand down only where the Horse covers an all-in opponent (the knockout price decides)',
   ],
   holdemTournamentShortStackAndBountyIsPriced: [
     HOLDEM,
