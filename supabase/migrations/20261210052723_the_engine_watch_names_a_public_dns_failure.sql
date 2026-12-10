@@ -545,6 +545,10 @@ DECLARE
   v_event bigint;
 BEGIN
   BEGIN
+    -- A schema-only rehearsal copy has no watch rows; the probe brings its own.
+    IF NOT EXISTS (SELECT 1 FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill') THEN
+      INSERT INTO smarter_private.ca_engine_crash_watch_state (watch_key) VALUES ('drill');
+    END IF;
     UPDATE smarter_private.ca_engine_crash_watch_state
        SET down_since = NULL, down_failures = 0, down_event_id = NULL, down_alert_id = NULL,
            pending_resolves = '[]'::jsonb, last_ok_at = v_now - interval '20 seconds'
