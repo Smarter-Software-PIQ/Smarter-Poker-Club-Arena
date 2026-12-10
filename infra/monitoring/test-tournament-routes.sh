@@ -19,10 +19,11 @@ done
 # Preserve the unrelated infrastructure escalation policy.
 "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-critical \
   alertname=EngineDiscoveryStalled component=engine severity=critical
-# 2026-12-03: an engine crash also emails the owner directly (owner order),
-# then keeps the inbox and the critical email.
+# 2026-12-10: an engine crash no longer emails the owner (owner decision
+# "NARROW", the owner hears only money); it keeps the inbox and the critical
+# email to admin@smarter.poker.
 for name in EngineScrapeDown EngineDown EngineRestartedOutsideTheBreak; do
-  "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-engine-crash,email-critical \
+  "$@" config routes test --config.file="$config" --verify.receivers=codex-inbox,email-critical \
     alertname="$name" component=engine severity=critical
 done
 # 2026-11-11: routine warnings send no email (owner decision). Critical keeps

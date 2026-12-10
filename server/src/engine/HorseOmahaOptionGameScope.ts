@@ -131,6 +131,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaFacingBetMinimumDefencePrior',
   // PLO-OWNER lead-7 2026-11-26: PLO4/PLO5 cash, default OFF
   'omahaFacingBetPriorIsPeopleMeasured',
+  // PLO lead-17 defend-v1 2026-12-10: PLO4/PLO5 cash, turn and river, default OFF
+  'omahaFacingBetIsDefendedAtIndifference',
   'omahaMultiwayFieldIsPeopleMeasured',
   'omahaPeoplePriorCountsHiddenBets',
   // PLO-OWNER lead-9 lane RV 2026-11-27: PLO4/PLO5 cash, default OFF

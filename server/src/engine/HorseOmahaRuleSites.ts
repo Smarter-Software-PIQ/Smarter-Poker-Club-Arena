@@ -549,6 +549,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaFlopFacingBetEquityIsPeoplePriced: priced(
     "heads-up on the flop facing one bet in a single-raised pot, the bet made heads-up, where the priced flop pressure cap prices the call: the call-or-fold check reads the Horse's equity against the bettor's people-priced flop range (his own record, then PEOPLE-ONLY measured flop bets of this size, then the balanced share behind a thin cell) instead of the lower of that and the sampler's equity; expected value is still computed per hand, it only turns a fold into a call and never adds a raise (default OFF; PLO-OWNER lead-10 2026-11-28)"
   ),
+  omahaFacingBetIsDefendedAtIndifference: priced(
+    "a heads-up turn or river call or fold facing a person's bet or raise is the facing-bet verdict (the Horse's exact equity against the bettor's range, against the price) counted at both edges of the band of people's each-player-once non-value share of the street, line and size (his own lifetime shown record only beyond 2 standard errors); where the band straddles break-even the hand continues when its rank within the Horses' measured range at the node is inside the price-indifference frequency"
+  ),
   omahaFacingBetPriorIsPeopleMeasured: priced(
     'a heads-up turn or river bettor (a bet or a raise) is priced on the PEOPLE-ONLY measured non-value share for the street and size (river: three measured regions, core / middle / weakest half), the balanced share weighting only a thin cell, moved by his own shown bets; Horse play never enters (default OFF; PLO-OWNER lead-7 2026-11-26)'
   ),
@@ -904,6 +907,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaTournamentFirstIn: outside('tournaments'),
   omahaHiLoTournamentFirstIn: outside('hi-lo tournaments'),
   plo6ManiacPriceRefusalToRangePlay: outside('PLO6'),
+  plo6RiverFacingBetIsCompositionPriced: outside(
+    'PLO6 (heads-up river facing a wager priced on the measured composition; default off)'
+  ),
   plo6RiverBluffIsPricedOnPeopleFoldsV2: outside(
     'PLO6 (v2 heads-up river bluff: legal amounts priced, players counted once, his record with its uncertainty; default off)'
   ),

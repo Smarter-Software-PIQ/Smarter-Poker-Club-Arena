@@ -51,6 +51,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the people-measured bettor prior inside the facing-bet price (#12116, 2026-11-26): its cell lookup and, with
   // telemetry on, the second verdict that names omaha_people_prior_changed; on against off where it prices
   omahaFacingBetPriorIsPeopleMeasured: 'engine/anOmahaPeoplePriorIsFast.law.test.ts',
+  // the defended facing-bet price (2026-12-10): one cell lookup, one packet read, three verdicts on counts the
+  // decision already holds and one range-row lookup, only heads-up facing a person's turn or river wager
+  omahaFacingBetIsDefendedAtIndifference: 'engine/anOmahaDefendedFacingBetIsFast.law.test.ts',
   // the people-measured multiway field inside the facing-bet price (2026-11-27): two cell lookups, one more top-share
   // count and, with telemetry on, the second verdict that names omaha_mw_people_field_changed
   omahaMultiwayFieldIsPeopleMeasured: 'engine/anOmahaMultiwayPeopleFieldIsFast.law.test.ts',
@@ -111,6 +114,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
   // 2026-12-08 plo6-bluff: the PLO6 postflop decision at the measured equity depth 2.5x (on against off, same node)
   plo6EquityBudgetIsMeasured: 'engine/aPlo6EquityBudgetIsMeasured.law.test.ts',
+  // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverFacingBetIsCompositionPriced, its law measures on/off relative cost (< 3x)
+  plo6RiverFacingBetIsCompositionPriced:
+    'engine/aPlo6RiverFacingBetIsPricedOnAMeasuredComposition.law.test.ts',
   // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverBluffIsPricedOnPeopleFoldsV2, its law measures on/off relative cost (< 3x)
   plo6RiverBluffIsPricedOnPeopleFoldsV2: 'engine/aPlo6RiverBluffV2PricesWhatItBets.law.test.ts',
   // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read

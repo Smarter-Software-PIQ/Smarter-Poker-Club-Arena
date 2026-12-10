@@ -200,8 +200,17 @@ export function isTimeBankTurnGone(error: unknown): boolean {
  * Scoped to /timebank (400 turn race) and /heartbeat (404 table not yet spun
  * up or just closed — callers already classify HEARTBEAT_TABLE_NOT_RUNNING).
  */
-function isExpectedEngineRefusal(path: string, status: number, error: unknown): boolean {
+function isExpectedEngineRefusal(
+  path: string,
+  status: number,
+  error: unknown,
+  code?: unknown
+): boolean {
   if (path.endsWith('/heartbeat') && status === 404) return true;
+  // A Sit Out / I'm Back from a view that still shows a chair the player no
+  // longer holds (busted, moved on): a true answer about the table, which
+  // the page refreshes from, not a client error (2026-12-10).
+  if (path.endsWith('/sitout') && status === 400 && code === 'NOT_SEATED') return true;
   return path.endsWith('/timebank') && status === 400 && isTimeBankRaceRefusal(error);
 }
 
@@ -218,7 +227,7 @@ function noteEngineRefusal(url: string, resp: Response): void {
     const status = resp.status;
     const record = (body?: unknown) => {
       const b = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
-      if (isExpectedEngineRefusal(path, status, b.error)) return;
+      if (isExpectedEngineRefusal(path, status, b.error, b.code)) return;
       const code = typeof b.code === 'string' && b.code ? b.code : `HTTP_${status}`;
       const message =
         typeof b.error === 'string' && b.error ? b.error : `Engine refused ${path} (${status})`;

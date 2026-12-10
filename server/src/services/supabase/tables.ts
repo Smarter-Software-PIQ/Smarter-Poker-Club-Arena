@@ -599,3 +599,26 @@ export async function reconcileTableSeatCount(
   }
   return count;
 }
+
+/**
+ * The occupancy of the player's committed, open seat at this table, or null
+ * when the database holds none. Used for a chair the engine roster has not
+ * adopted yet (ArrivalSitOutIntents); never a substitute for the roster.
+ */
+export async function readCommittedSeatOccupancy(
+  tableId: string,
+  userId: string
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('table_seats')
+    .select('occupancy_id')
+    .eq('table_id', tableId)
+    .eq('user_id', userId)
+    .is('left_at', null)
+    .limit(1)
+    .maybeSingle();
+  if (error)
+    throw new Error('readCommittedSeatOccupancy failed for ' + tableId + ': ' + error.message);
+  const occupancy = (data as { occupancy_id?: unknown } | null)?.occupancy_id;
+  return typeof occupancy === 'string' && occupancy.length > 0 ? occupancy : null;
+}
