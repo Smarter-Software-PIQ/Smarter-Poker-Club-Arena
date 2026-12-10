@@ -1,0 +1,131 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import signal
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location('heartbeat_snapshot', HERE / 'heartbeat_snapshot.py')
+snapshot = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(snapshot)
+
+
+class HeartbeatSnapshotTests(unittest.TestCase):
+    def test_blocked_filesystem_probe_has_a_deadline(self):
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / 'blocked_disk.py'
+            script.write_text('import time\ntime.sleep(30)\n')
+            start = time.monotonic()
+            result = snapshot.disk_snapshot(script, timeout=0.1)
+            self.assertLess(time.monotonic() - start, 3)
+            self.assertEqual(result, {'error': 'disk_report.py timed out', 'timeout_s': 0.1})
+            self.assertNotIn('free_pct', result)
+
+    def test_success_preserves_disk_identity_and_missing_mount(self):
+        expected = {'work': {'mounted': False}, 'root': {'path': '/', 'mounted': True, 'free_pct': 20}}
+        with patch.object(snapshot, 'command', return_value=subprocess.CompletedProcess([], 0, json.dumps(expected))):
+            self.assertEqual(snapshot.disk_snapshot('disk_report.py'), expected)
+
+    def test_missing_corrupt_or_failed_report_is_unknown(self):
+        for result in [subprocess.CompletedProcess([], 1, ''), subprocess.CompletedProcess([], 0, 'bad'), subprocess.CompletedProcess([], 0, '[]')]:
+            with self.subTest(result=result), patch.object(snapshot, 'command', return_value=result):
+                self.assertIn('error', snapshot.disk_snapshot('disk_report.py'))
+        with patch.object(snapshot, 'command', side_effect=FileNotFoundError('missing')):
+            self.assertIn('error', snapshot.disk_snapshot('missing'))
+
+    def test_optional_commands_cannot_silence_snapshot(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(snapshot, 'command', side_effect=subprocess.TimeoutExpired('probe', 3)):
+            result = snapshot.snapshot(folder, folder)
+        self.assertIsNone(result['uptime_s'])
+        self.assertIsNone(result['install_queue']['service_alive'])
+        self.assertIsNone(result['claude_app_running'])
+        self.assertIn('error', result['disks'])
+        self.assertIn('load', result)
+        self.assertIsNone(result['install_queue']['pending'])
+        self.assertIsNone(result['install_queue']['running'])
+
+    def test_real_queue_counts_and_invalid_counts_stay_distinct(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'pending').mkdir()
+            (Path(folder) / 'pending/a.job').write_text('fixture')
+            self.assertEqual(snapshot.queue_snapshot(folder), {'pending': 1, 'running': 0})
+        with patch.object(snapshot, 'command', return_value=subprocess.CompletedProcess([], 0, '{}')):
+            self.assertEqual(snapshot.queue_snapshot('unknown'), {'pending': None, 'running': None})
+
+    def test_whole_job_timeout_kills_a_stalled_child_and_preserves_normal_exit(self):
+        started = time.monotonic()
+        result = snapshot.run_job([sys.executable, '-c',
+            'import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(30)'], timeout=0.1, grace=0.1)
+        self.assertEqual(result, 124)
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual(snapshot.run_job([sys.executable, '-c', 'raise SystemExit(7)']), 7)
+
+    def assert_process_stopped(self, pid):
+        # An orphan may briefly remain a reaped-by-init zombie in containers.
+        for _ in range(100):
+            result = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, text=True, timeout=2)
+            if result.returncode or result.stdout.strip().startswith('Z'):
+                return
+            time.sleep(0.01)
+        self.fail('heartbeat descendant remained running after its owner stopped')
+
+    def test_timeout_also_kills_descendant_when_shell_leader_exits_first(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pid_file = Path(folder) / 'child-pid'
+            child = 'import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(30)'
+            script = ('import subprocess,sys,time; from pathlib import Path; '
+                      f'p=subprocess.Popen([sys.executable,"-c",{child!r}]); '
+                      f'Path({str(pid_file)!r}).write_text(str(p.pid)); time.sleep(30)')
+            self.assertEqual(snapshot.run_job([sys.executable, '-c', script], timeout=0.3, grace=0.1), 124)
+            self.assert_process_stopped(int(pid_file.read_text()))
+
+    def test_stopping_wrapper_also_stops_its_owned_job(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pid_file = Path(folder) / 'child-pid'
+            child = ('import os,time; from pathlib import Path; '
+                     f'Path({str(pid_file)!r}).write_text(str(os.getpid())); time.sleep(30)')
+            outer = ('import importlib.util,sys; '
+                     f's=importlib.util.spec_from_file_location("hb",{str(HERE / "heartbeat_snapshot.py")!r}); '
+                     'm=importlib.util.module_from_spec(s);s.loader.exec_module(m); '
+                     f'raise SystemExit(m.run_job([sys.executable,"-c",{child!r}],grace=0.1))')
+            process = subprocess.Popen([sys.executable, '-c', outer])
+            try:
+                for _ in range(200):
+                    if pid_file.exists():
+                        break
+                    time.sleep(0.01)
+                self.assertTrue(pid_file.exists(), 'fixture job did not start')
+                process.send_signal(signal.SIGTERM)
+                self.assertEqual(process.wait(timeout=3), 143)
+                self.assert_process_stopped(int(pid_file.read_text()))
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=3)
+                if pid_file.exists():
+                    try:
+                        os.kill(int(pid_file.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_pgrep_distinguishes_absent_from_unknown(self):
+        for code, expected in [(0, True), (1, False), (2, None)]:
+            with patch.object(snapshot, 'command', return_value=subprocess.CompletedProcess([], code, '')):
+                self.assertIs(snapshot.process_running(['pgrep', 'test']), expected)
+
+    def test_running_script_and_installer_use_the_bounded_collector(self):
+        shell = (HERE / 'heartbeat.sh').read_text()
+        self.assertIn('python3 -B "$O/heartbeat_snapshot.py"', shell)
+        self.assertNotIn('m.report()', shell)
+        self.assertIn('cp $SRC/heartbeat_snapshot.py $O/', (HERE / 'setup.sh').read_text())
+        self.assertIn('--run-job "$0"', shell)
+
+
+if __name__ == '__main__':
+    unittest.main()

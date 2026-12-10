@@ -6,7 +6,8 @@
 
 Loads the production preimages (fn_ca_engine_runtime_settings_publish as production
 holds it, md5 7fbc211cf3b929545bac92b3c4517a6e; fn_sp_digest_cost_watch verbatim from
-20261207170249, md5 81009bb24298e38e9f6d94a640b2c7fc), applies both files verbatim
+20261207170249 plus the tournament rows 20261210073731 added, md5
+1fc608742dec51f8d5b86c8f087949c2), applies both files verbatim
 (their own rolled-back probes run) and proves:
   * a version that leaves out the live retirement pace is refused, by publish and by
     rollback; publishing it again, or "unpin <key>" in the note, passes;
@@ -14,7 +15,8 @@ holds it, md5 7fbc211cf3b929545bac92b3c4517a6e; fn_sp_digest_cost_watch verbatim
     figures, a gap or a counter reset never becomes a figure, and a day with no
     samples says so;
   * the Cost Watch block carries the seven infrastructure rows and the live pace
-    row, red when the pace is not published;
+    row, red when the pace is not published, plus every row from the actual
+    tournament reader for both unrecorded and recorded days;
   * the recorder takes one sample a minute, keeps 35 days and stores yesterday once;
   * a replay of either file refuses (preimage pins fail closed).
 
@@ -138,7 +140,23 @@ def run_all(sock):
     start = cost.index('CREATE OR REPLACE FUNCTION public.fn_sp_digest_cost_watch(p_day date)')
     psql(sock, cost[start:cost.index('$function$;', start) + len('$function$;')])
     assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
-        == '81009bb24298e38e9f6d94a640b2c7fc', 'cost watch preimage is not production'
+        == '81009bb24298e38e9f6d94a640b2c7fc', 'cost watch before 20261210073731 is not what production held'
+    # 20261210073731 (installed first, 2026-12-10) added the tournament rows to
+    # the Cost Watch with one anchored edit; production holds that body now.
+    # Use the actual installed reader. It returns one unavailable/not-recorded
+    # row or eight recorded rows; an empty stub hides the migration's probe.
+    tournament = (MIG / '20261210073731_the_cost_watch_carries_a_tournament_section.sql').read_text()
+    for name in ('fn_sp_digest_pct_change', 'fn_sp_digest_tournament_watch'):
+        start = tournament.index('CREATE OR REPLACE FUNCTION public.' + name + '(')
+        psql(sock, tournament[start:tournament.index('$function$;', start) + len('$function$;')])
+    psql(sock, """DO $t$
+      DECLARE v_def text := pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure);
+      BEGIN
+        EXECUTE replace(v_def, E'    ''rows'', v_rows,\\n',
+                        E'    ''rows'', v_rows || public.fn_sp_digest_tournament_watch(p_day),\\n');
+      END $t$;""")
+    assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
+        == '1fc608742dec51f8d5b86c8f087949c2', 'cost watch preimage is not production'
     ok = []
 
     gap = 'horseAdaptiveJournal.minRetirementPassGapMs'
@@ -160,6 +178,7 @@ def run_all(sock):
     q("INSERT INTO public.sp_daily_metrics (day, metrics) VALUES "
       "((now() AT TIME ZONE 'America/Chicago')::date - 1, '{\"play\":{\"hands\":10,\"hands_with_human\":2}}')")
     psql(sock, file=INFRA)
+    assert q("SELECT strpos(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure), 'fn_sp_digest_tournament_watch(p_day)') > 0") == 't', 'the tournament rows were lost'
     ok.append('the infrastructure file installs over the production preimage and its probe passes')
 
     y = q("SELECT (now() AT TIME ZONE 'America/Chicago')::date - 1")
@@ -182,7 +201,7 @@ def run_all(sock):
     watch = json.loads(q(f"SELECT public.fn_sp_digest_cost_watch('{y}')"))
     rows = {r['label']: r for r in watch['rows']}
     labels = [r['label'] for r in watch['rows']]
-    assert labels[10:] == ['Database CPU Busy', 'Database Memory Used', 'Disk Reads Per Second', 'Disk Writes Per Second',
+    assert labels[10:19] == ['Database CPU Busy', 'Database Memory Used', 'Disk Reads Per Second', 'Disk Writes Per Second',
                            'Database Disk Free', 'Database Connections Peak', 'Realtime Requests',
                            'Horse Journal Retirement Gap', 'Largest Change For The Worse'], labels
     assert rows['Database CPU Busy']['value'] == '45.0%', rows['Database CPU Busy']
@@ -194,6 +213,20 @@ def run_all(sock):
     assert not any(r['worse'] for r in watch['rows'] if r['label'] != 'Largest Change For The Worse' and r['label'] in labels[10:17])
     assert '\u2014' not in json.dumps(watch, ensure_ascii=False) and '\u2013' not in json.dumps(watch, ensure_ascii=False)
     ok.append('the Cost Watch carries the seven infrastructure rows and the live pace row')
+    tournament_rows = json.loads(q(f"SELECT public.fn_sp_digest_tournament_watch('{y}')"))
+    assert len(tournament_rows) == 1 and tournament_rows[0]['label'] == 'Tournament Figures', tournament_rows
+    assert tournament_rows[0]['value'] == 'Not Recorded Yet', tournament_rows
+    assert len(watch['rows']) == 20 and watch['rows'][19:] == tournament_rows, watch
+    buckets = {key: {'hands': 10, 'hands_person': 4, 'short3': 2, 'dealt_in': 50,
+                     'started': 2, 'completed': 1, 'cancelled': 1, 'no_person_entered': 1}
+               for key in ('free_buy', 'kept_mtt', 'retired_series', 'satellite', 'spin', 'sng')}
+    recorded = json.dumps({'hands': 60, 'hands_person': 24, 'no_person_entered': 6, 'buckets': buckets})
+    q(f"UPDATE public.sp_daily_metrics SET metrics = metrics || jsonb_build_object('tournaments', '{recorded}'::jsonb) WHERE day = '{y}'")
+    tournament_rows = json.loads(q(f"SELECT public.fn_sp_digest_tournament_watch('{y}')"))
+    watch = json.loads(q(f"SELECT public.fn_sp_digest_cost_watch('{y}')"))
+    assert len(tournament_rows) == 8 and len(watch['rows']) == 27, watch
+    assert watch['rows'][19:] == tournament_rows, watch
+    ok.append('actual tournament reader rows survive exactly: one not-recorded row and all eight recorded rows')
 
     q("SELECT public.fn_ca_engine_runtime_settings_publish('{\"lightning.fastFoldMaxMs\":2000}', 'unpin %s for the test', 't')" % gap)
     pace = {r['label']: r for r in json.loads(q(f"SELECT public.fn_sp_digest_cost_watch('{y}')"))['rows']}['Horse Journal Retirement Gap']

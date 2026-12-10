@@ -11,13 +11,13 @@ sent with SUPABASE_ACCESS_TOKEN from the environment over the Supabase Managemen
 ~/.smarter-poker/ops/db.sh when that token is absent.
 
 Usage:  ssd-watch.py [--dry-run] [--input FILE] [--state FILE] [--min-free-gib N]
-  --dry-run   print the SQL it would send; send nothing (state is still updated, use a temp --state for tests)
+  --dry-run   print the SQL it would send; send nothing and do not change saved state
   --input     read the ssd-paths json from FILE instead of running ssd-paths.py (tests)
 Exit 0 = all volumes usable and SSD2 above the floor; 1 = at least one condition firing; 2 = the check itself failed.
 A send that fails is kept in the state file and resent under the same event key on the next run.
 Manual or scheduled use only: this file installs nothing. To schedule, see the README block at the end of this file.
 """
-import json, os, subprocess, sys, urllib.request, urllib.error
+import contextlib, fcntl, json, math, os, subprocess, sys, urllib.request, urllib.error
 from datetime import datetime, timezone
 
 REF = "kuklfnapbkmacvwxktbh"
@@ -48,35 +48,113 @@ def probe_diskutil():
             if d.get("Internal") is not False: raise ValueError("not external media")
             if not d.get("MountPoint"): raise ValueError("volume not mounted")
             if not d.get("WritableVolume", d.get("Writable", False)): raise ValueError("volume not writable")
-            free = d.get("APFSContainerFree") or d.get("FreeSpace") or 0
+            # Zero is a real observation; a missing value is unknown. Neither
+            # a fallback to another field nor a made-up zero proves capacity.
+            free = d.get("APFSContainerFree", d.get("FreeSpace"))
+            free = int(free) if isinstance(free, (int, float)) and not isinstance(free, bool) and math.isfinite(free) and free >= 0 else None
             vols[key] = {"usable": True, "uuid": uuid, "identity": identity, "mount": d.get("MountPoint"),
-                         "device": d.get("DeviceNode"), "freeBytes": int(free)}
+                         "device": d.get("DeviceNode"), "freeBytes": free}
         except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
             vols[key] = {"usable": False, "uuid": uuid, "error": str(exc)}
     return {"volumes": vols}
 
 def read_paths(input_file):
     if input_file:
-        return json.load(open(input_file))
+        with open(input_file) as observation:
+            return json.load(observation)
     return probe_diskutil()
 
 def conditions(paths, min_free_gib):
     """{condition_key: (alertname, payload)} for everything wrong right now."""
+    if not isinstance(paths, dict) or not isinstance(paths.get('volumes'), dict) or not paths['volumes']:
+        raise ValueError('volume observation is missing or invalid; retain all open episodes')
     out = {}
     for name, v in sorted((paths.get("volumes") or {}).items()):
+        if not isinstance(v, dict) or not isinstance(v.get('usable'), bool):
+            raise ValueError('volume observation has no known usability: ' + name)
         if not v.get("usable"):
             out["volume:" + name] = ("SsdVolumeUnusable", {"volume": name, "uuid": v.get("uuid"), "error": (v.get("error") or "")[:300]})
     w = (paths.get("volumes") or {}).get("ssd2_work") or {}
-    if w.get("usable") and isinstance(w.get("freeBytes"), (int, float)) and w["freeBytes"] < min_free_gib * 2**30:
+    free = w.get('freeBytes')
+    if (w.get("usable") and isinstance(free, (int, float)) and not isinstance(free, bool)
+            and math.isfinite(free) and 0 <= free < min_free_gib * 2**30):
         out["ssd2-free"] = ("Ssd2LowFreeSpace", {"volume": "ssd2_work", "path": w.get("path"),
                             "free_gib": round(w["freeBytes"] / 2**30, 1), "floor_gib": min_free_gib})
     return out
 
+def is_cleared(key, paths, floor):
+    """A missing measurement never proves recovery of an existing episode."""
+    volumes = paths['volumes']
+    if key.startswith('volume:'):
+        return volumes.get(key[len('volume:'):], {}).get('usable') is True
+    if key == 'ssd2-free':
+        work = volumes.get('ssd2_work', {})
+        free = work.get('freeBytes')
+        return (work.get('usable') is True and isinstance(free, (int, float))
+                and not isinstance(free, bool) and math.isfinite(free)
+                and free >= floor * 2**30)
+    return False
+
 def sql_for(alertname, key, status, severity, payload):
     payload = dict(payload, target_task_id=TARGET_TASK, host="smarterpokers-mac-studio-local",
                    guide="/Users/smarter.poker/Documents/MAC-STORAGE.md")
-    return ("select public.fn_record_operational_alert(" + ", ".join(
-        [lit(SOURCE), lit(key), lit(alertname), lit(status), lit(severity), lit(json.dumps(payload)) + "::jsonb"]) + ") id")
+    if status == 'resolved':
+        # Non-Alertmanager intake identifies an episode by its original inbox
+        # row. Appending ':resolved' creates a different row and cannot prove
+        # the firing resolved (incident 126cb728). End that exact original row
+        # atomically; retain its source evidence and investigation status.
+        if not key.endswith(':resolved') or not payload.get('since') or not payload.get('cleared_at'):
+            raise ValueError('a resolve requires the original key and observed recovery time')
+        original_key = key[:-len(':resolved')] + ':firing'
+        condition = payload.get('condition', '')
+        volume = condition[len('volume:'):] if condition.startswith('volume:') else 'ssd2_work' if condition == 'ssd2-free' else None
+        if not volume:
+            raise ValueError('resolve condition is not a known volume condition')
+        if key != condition + ':' + payload['since'] + ':resolved':
+            raise ValueError('resolve key does not identify this original condition and episode')
+        started = datetime.fromisoformat(payload['since'].replace('Z', '+00:00'))
+        cleared = datetime.fromisoformat(payload['cleared_at'].replace('Z', '+00:00'))
+        if started.tzinfo is None or cleared.tzinfo is None or cleared < started:
+            raise ValueError('recovery time must be zoned and cannot precede the firing')
+        evidence = json.dumps({'resolved_at': payload['cleared_at'],
+                               'resolution': 'ssd-watch measured this condition clear',
+                               'resolution_evidence': {'condition': condition, 'since': payload['since']}})
+        # Exact equality, row lock and original since/volume checks prevent a
+        # late recovery from clearing a later fault or another drive. A lost
+        # acknowledgement can retry this same transition without new effects.
+        body = ("DECLARE original public.operational_alert_events%ROWTYPE; BEGIN "
+                "SELECT * INTO STRICT original FROM public.operational_alert_events WHERE source=" + lit(SOURCE) +
+                " AND event_key=" + lit(original_key) + " AND alertname=" + lit(alertname) + " FOR UPDATE; "
+                "IF original.payload->>'since' IS DISTINCT FROM " + lit(payload['since']) +
+                " OR original.payload->>'volume' IS DISTINCT FROM " + lit(volume) +
+                " THEN RAISE EXCEPTION 'SSD_RECOVERY_IDENTITY_MISMATCH'; END IF; "
+                "IF original.status NOT IN ('firing','resolved') THEN RAISE EXCEPTION 'SSD_RECOVERY_STATE_MISMATCH'; END IF; "
+                "IF original.status='firing' THEN UPDATE public.operational_alert_events SET status='resolved', "
+                "payload=payload || " + lit(evidence) + "::jsonb WHERE id=original.id; END IF; "
+                "END;")
+        return 'DO ' + lit(body)
+    payload['labels'] = {'host': 'ops-mac-studio', 'scope_id': 'ssd:' + payload['volume']}
+    payload['detected_at'] = payload['since']
+    payload['alert'] = {'annotations': {'summary': (payload['volume'] + ': ' +
+                        (payload.get('error') or 'free space below the configured floor'))[:300]}}
+    # A retry is delivery of the original observation, not proof that the fault
+    # is still happening now. The generic writer bumps delivery_count and the
+    # controller treats that as a new firing at receipt time. If a prior send
+    # committed but lost its acknowledgement, that bump would make the queued
+    # recovery look older than the firing and reject it. Reuse the original row
+    # without a new delivery; serialize same-key attempts even across timeouts.
+    record = "public.fn_record_operational_alert(" + ", ".join(
+        [lit(SOURCE), lit(key), lit(alertname), lit(status), lit(severity), lit(json.dumps(payload)) + "::jsonb"]) + ")"
+    body = ("DECLARE original public.operational_alert_events%ROWTYPE; BEGIN "
+            "PERFORM pg_advisory_xact_lock(hashtextextended(" + lit(SOURCE + ':' + key) + ",0)); "
+            "SELECT * INTO original FROM public.operational_alert_events WHERE source=" + lit(SOURCE) +
+            " AND event_key=" + lit(key) + " FOR UPDATE; "
+            "IF FOUND THEN IF original.alertname IS DISTINCT FROM " + lit(alertname) +
+            " OR original.payload->>'since' IS DISTINCT FROM " + lit(payload['since']) +
+            " OR original.payload->>'volume' IS DISTINCT FROM " + lit(payload['volume']) +
+            " THEN RAISE EXCEPTION 'SSD_FIRING_IDENTITY_MISMATCH'; END IF; "
+            "ELSE PERFORM " + record + "; END IF; END;")
+    return 'DO ' + lit(body)
 
 def send(sql):
     tok = os.environ.get("SUPABASE_ACCESS_TOKEN")
@@ -98,7 +176,28 @@ def save_state(state_file, opened, pending, now):
     tmp = state_file + ".new"
     with open(tmp, "w") as f:
         json.dump({"open": opened, "pending": pending, "checked_at": now}, f)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, state_file)
+    # A rename must be durable before delivery too, not only its file contents.
+    directory = os.open(os.path.dirname(os.path.abspath(state_file)), os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+@contextlib.contextmanager
+def locked_state(state_file, dry):
+    if dry:
+        yield
+        return
+    os.makedirs(os.path.dirname(state_file) or '.', exist_ok=True)
+    with open(state_file + '.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError('another ssd-watch run owns this state') from None
+        yield
 
 def main(argv):
     dry, input_file, state_file, floor = False, None, DEFAULT_STATE, 20.0
@@ -111,12 +210,25 @@ def main(argv):
         elif a == "--min-free-gib": i += 1; floor = float(argv[i])
         else: raise SystemExit("unknown argument " + a)
         i += 1
-    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    if not math.isfinite(floor) or floor <= 0:
+        raise ValueError('the free-space floor must be a positive finite number')
+    with locked_state(state_file, dry):
+        return run_once(dry, input_file, state_file, floor)
+
+def run_once(dry, input_file, state_file, floor):
     try:
-        state = json.load(open(state_file))
-    except (OSError, ValueError):
+        with open(state_file) as f:
+            state = json.load(f)
+    except FileNotFoundError:
         state = {"open": {}}
-    current = conditions(read_paths(input_file), floor)
+    # Corrupt/unreadable state is an error. Resetting it would discard the
+    # only durable event identities and recreate the original lost-alert bug.
+    if not isinstance(state, dict) or not isinstance(state.get('open'), dict) or not isinstance(state.get('pending', []), list):
+        raise ValueError('invalid saved SSD state; retain it for recovery')
+    paths = read_paths(input_file)
+    current = conditions(paths, floor)
+    observed_at = datetime.now(timezone.utc)
+    now = observed_at.isoformat()
     opened = state.get("open", {})
     # Events whose send did not finish on an earlier run, oldest first, each with the event key it was
     # first given. 2026-12-10: under load 71 a db.sh send timed out after the row had already landed;
@@ -130,12 +242,24 @@ def main(argv):
             opened[key] = {"since": now, "alertname": alertname}
             pending.append([alertname, f"{key}:{now}:firing", "firing", "critical" if alertname == "SsdVolumeUnusable" else "warning",
                             dict(payload, since=now)])
-    for key in [k for k in opened if k not in current]:
-        ep = opened.pop(key)
+    for key in [k for k in opened if k not in current and is_cleared(k, paths, floor)]:
+        ep = opened[key]
+        started = datetime.fromisoformat(ep['since'].replace('Z', '+00:00'))
+        if started.tzinfo is None:
+            raise ValueError('saved SSD episode start has no timezone; retain it for recovery')
+        # A backwards wall-clock correction does not prove an orderable
+        # recovery. Keep this episode open until a later observation can end
+        # it; persisting an invalid recovery would poison the FIFO forever.
+        # Other valid volume events can still be delivered by this invocation.
+        if observed_at < started:
+            print(f"{now} ssd-watch: recovery deferred for {key}; observation precedes episode {ep['since']}")
+            continue
+        opened.pop(key)
         pending.append([ep["alertname"], f"{key}:{ep['since']}:resolved", "resolved",
                         "critical" if ep["alertname"] == "SsdVolumeUnusable" else "warning",
                         {"condition": key, "since": ep["since"], "cleared_at": now}])
-    save_state(state_file, opened, pending, now)
+    if not dry:
+        save_state(state_file, opened, pending, now)
     while pending:
         ev = pending[0]
         sql = sql_for(*ev)
@@ -144,9 +268,15 @@ def main(argv):
         else:
             print("sent:", ev[0], ev[2], ev[1], send(sql)[:120])
         pending.pop(0)
-        save_state(state_file, opened, pending, now)
-    print(f"{now} ssd-watch: {len(current)} condition(s) firing: {', '.join(sorted(current)) or 'none'}")
-    return 1 if current else 0
+        if not dry:
+            save_state(state_file, opened, pending, now)
+    work = paths['volumes'].get('ssd2_work', {})
+    free = work.get('freeBytes')
+    capacity_unknown = (work.get('usable') is True and
+        (not isinstance(free, (int, float)) or isinstance(free, bool) or not math.isfinite(free) or free < 0))
+    print(f"{now} ssd-watch: {len(opened)} condition(s) firing or unverified: {', '.join(sorted(opened)) or 'none'}" +
+          ('; SSD2 capacity unknown' if capacity_unknown else ''))
+    return 1 if opened else 2 if capacity_unknown else 0
 
 if __name__ == "__main__":
     try:
