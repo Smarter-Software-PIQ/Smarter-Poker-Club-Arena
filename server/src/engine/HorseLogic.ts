@@ -22636,12 +22636,22 @@ export class HorseLogic {
             ? satelliteSeatField(player, gs)
             : undefined;
         if (field === null && tele) noteFire('satellite_seat_equity_declined_seen');
-        // The successor's think time is the final action's own (the graded frame took the inner decision's, whose
-        // action the verdict may have replaced: a timing tell).
-        const timed = (final: HorseDecision): HorseDecision => ({
-          ...final,
-          thinkTime: HorseLogic.satelliteFinalThinkTime(player, gs, style, opts, vi, final),
-        });
+        // The successor's think time is the final action's own, by the one timing step (the graded frame took the inner
+        // decision's, whose action the verdict may have replaced: a timing tell).
+        const timed = (final: HorseDecision): HorseDecision => {
+          difficultyHint = 0;
+          v87HollywoodEligible = false;
+          HorseLogic.timingStep(
+            final,
+            player,
+            gs,
+            STYLE_PARAMS[Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced'],
+            vi,
+            opts,
+            Math.max(0, gs.currentBet - player.bet)
+          );
+          return final;
+        };
         const decided = (final: HorseDecision): void =>
           satOnce
             ? noteSatelliteSeatOnceDecided(opts, final)
@@ -22684,11 +22694,15 @@ export class HorseLogic {
               if (v.kind === 'open' && !v.keep) {
                 const toCall = Math.max(0, gs.currentBet - player.bet);
                 const legal = gs.legalActions;
-                const fallback: HorseDecision =
-                  toCall <= 0.005 && (!Array.isArray(legal) || legal.includes('check'))
+                const checks =
+                  toCall <= 0.005 && (!Array.isArray(legal) || legal.includes('check'));
+                const final: HorseDecision = satOnce
+                  ? timed(
+                      checks ? { action: 'check', thinkTime: 0 } : { action: 'fold', thinkTime: 0 }
+                    )
+                  : checks
                     ? { action: 'check', thinkTime: inner.thinkTime }
                     : { action: 'fold', thinkTime: inner.thinkTime };
-                const final = satOnce ? timed(fallback) : fallback;
                 if (tele) noteFire('satellite_seat_equity_open_folded_seen');
                 decided(final);
                 return final;
@@ -26367,68 +26381,7 @@ export class HorseLogic {
         )
           v87HollywoodEligible = true;
       }
-      const rawDeadlineMs = opts.turnDeadlineMs;
-      const explicitDecisionClock =
-        typeof opts.decisionTimeMs === 'number' && Number.isFinite(opts.decisionTimeMs)
-          ? opts.decisionTimeMs
-          : undefined;
-      const nowRefMs = explicitDecisionClock ?? Date.now();
-      const deadlineRemainingMs =
-        typeof rawDeadlineMs === 'number' && Number.isFinite(rawDeadlineMs)
-          ? explicitDecisionClock !== undefined &&
-            rawDeadlineMs >= explicitDecisionClock &&
-            rawDeadlineMs - explicitDecisionClock <= 300_000
-            ? Math.max(0, rawDeadlineMs - explicitDecisionClock)
-            : rawDeadlineMs > 1_000_000_000_000
-              ? Math.max(0, rawDeadlineMs - nowRefMs)
-              : Math.max(0, rawDeadlineMs)
-          : undefined;
-      if (opts.horseActionTimeIsPublicOnly === true) {
-        // PUBLIC-ONLY ACTION TIME: the one producer is horsePublicActionTimeMs.
-        // The private stashes are cleared unread, and the strategy stream is
-        // advanced by exactly the draws computeThinkTime would have taken, so
-        // every later strategy decision is the one it would have been.
-        difficultyHint = 0;
-        v87HollywoodEligible = false;
-        const useTiming87 = (opts.v9Timing ?? opts.v9) !== false;
-        fastRandom();
-        if (useTiming87) fastRandom();
-        decision.thinkTime = horsePublicActionTimeMs(
-          HorseLogic.publicTimingSpot(
-            gs,
-            player.user_id,
-            decision.action,
-            decision.amount,
-            params.thinkRange,
-            {
-              useTiming: useTiming87,
-              useGravity: opts.decisionGravityTiming !== false,
-              hollywoodRaise:
-                opts.v86PloOverhaul !== false &&
-                (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
-              holdemHollywood:
-                opts.v87HoldemOverhaul !== false &&
-                opts.v87HollywoodTank !== false &&
-                !vi.isOmaha &&
-                !vi.isShortDeck &&
-                vi.holeCount === 2,
-            },
-            deadlineRemainingMs
-          )
-        );
-        return { decision };
-      }
-      decision.thinkTime = this.computeThinkTime(
-        decision,
-        gs,
-        params,
-        toCall,
-        (opts.v9Timing ?? opts.v9) !== false,
-        player.user_id,
-        opts.decisionGravityTiming !== false,
-        opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
-        deadlineRemainingMs
-      );
+      HorseLogic.timingStep(decision, player, gs, params, vi, opts, toCall);
       return { decision };
     }).decision;
     decision.policyOwnership = horsePolicyOwnership(
@@ -46682,79 +46635,6 @@ export class HorseLogic {
    * class, no equity and no receipt of which rule decided (the law test reads
    * this function's source).
    */
-  /**
-   * satelliteSeatEquityDecidesOnce: the think time of a decision the satellite seat frame made itself, by the same
-   * producer and the same inputs the end of decide uses (public-only action time where that option is on, else
-   * computeThinkTime), for the FINAL action: the rest of the decision is not asked again for it.
-   */
-  private static satelliteFinalThinkTime(
-    player: SeatPlayer,
-    gs: HorseGameStateV2,
-    style: HorseStyle,
-    opts: HorseDecideOpts,
-    vi: VariantInfo,
-    final: HorseDecision
-  ): number {
-    const styleName: HorseStyle = Object.hasOwn(STYLE_PARAMS, style) ? style : 'balanced';
-    const params = STYLE_PARAMS[styleName];
-    const rawDeadlineMs = opts.turnDeadlineMs;
-    const explicitDecisionClock =
-      typeof opts.decisionTimeMs === 'number' && Number.isFinite(opts.decisionTimeMs)
-        ? opts.decisionTimeMs
-        : undefined;
-    const nowRefMs = explicitDecisionClock ?? Date.now();
-    const deadlineRemainingMs =
-      typeof rawDeadlineMs === 'number' && Number.isFinite(rawDeadlineMs)
-        ? explicitDecisionClock !== undefined &&
-          rawDeadlineMs >= explicitDecisionClock &&
-          rawDeadlineMs - explicitDecisionClock <= 300_000
-          ? Math.max(0, rawDeadlineMs - explicitDecisionClock)
-          : rawDeadlineMs > 1_000_000_000_000
-            ? Math.max(0, rawDeadlineMs - nowRefMs)
-            : Math.max(0, rawDeadlineMs)
-        : undefined;
-    difficultyHint = 0;
-    v87HollywoodEligible = false;
-    const useTiming = (opts.v9Timing ?? opts.v9) !== false;
-    if (opts.horseActionTimeIsPublicOnly === true) {
-      fastRandom();
-      if (useTiming) fastRandom();
-      return horsePublicActionTimeMs(
-        HorseLogic.publicTimingSpot(
-          gs,
-          player.user_id,
-          final.action,
-          final.amount,
-          params.thinkRange,
-          {
-            useTiming,
-            useGravity: opts.decisionGravityTiming !== false,
-            hollywoodRaise:
-              opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
-            holdemHollywood:
-              opts.v87HoldemOverhaul !== false &&
-              opts.v87HollywoodTank !== false &&
-              !vi.isOmaha &&
-              !vi.isShortDeck &&
-              vi.holeCount === 2,
-          },
-          deadlineRemainingMs
-        )
-      );
-    }
-    return HorseLogic.computeThinkTime(
-      final,
-      gs,
-      params,
-      Math.max(0, gs.currentBet - player.bet),
-      useTiming,
-      player.user_id,
-      opts.decisionGravityTiming !== false,
-      opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
-      deadlineRemainingMs
-    );
-  }
-
   static publicTimingSpot(
     gs: HorseGameStateV2,
     seatUserId: string,
@@ -46841,6 +46721,85 @@ export class HorseLogic {
    * bank the engine auto-grants".
    */
   static readonly THINK_TIMEBANK_SENTINEL = 90_000;
+
+  /**
+   * THE TIMING STEP: the one producer of a decision's think time (horsePublicActionTimeMs on the public spot where
+   * horseActionTimeIsPublicOnly is on, else computeThinkTime). Called by decide's timing step for every decision and,
+   * for a decision it makes itself, by the satellite seat frame (satelliteSeatEquityDecidesOnce: the FINAL action is
+   * timed, the rest of the decision is not asked again). Moved here unchanged from the timing step (nlh-sat2,
+   * 2026-12-10).
+   */
+  private static timingStep(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    params: StyleParams,
+    vi: VariantInfo,
+    opts: HorseDecideOpts,
+    toCall: number
+  ): void {
+    const rawDeadlineMs = opts.turnDeadlineMs;
+    const explicitDecisionClock =
+      typeof opts.decisionTimeMs === 'number' && Number.isFinite(opts.decisionTimeMs)
+        ? opts.decisionTimeMs
+        : undefined;
+    const nowRefMs = explicitDecisionClock ?? Date.now();
+    const deadlineRemainingMs =
+      typeof rawDeadlineMs === 'number' && Number.isFinite(rawDeadlineMs)
+        ? explicitDecisionClock !== undefined &&
+          rawDeadlineMs >= explicitDecisionClock &&
+          rawDeadlineMs - explicitDecisionClock <= 300_000
+          ? Math.max(0, rawDeadlineMs - explicitDecisionClock)
+          : rawDeadlineMs > 1_000_000_000_000
+            ? Math.max(0, rawDeadlineMs - nowRefMs)
+            : Math.max(0, rawDeadlineMs)
+        : undefined;
+    if (opts.horseActionTimeIsPublicOnly === true) {
+      // PUBLIC-ONLY ACTION TIME: the one producer is horsePublicActionTimeMs.
+      // The private stashes are cleared unread, and the strategy stream is
+      // advanced by exactly the draws computeThinkTime would have taken, so
+      // every later strategy decision is the one it would have been.
+      difficultyHint = 0;
+      v87HollywoodEligible = false;
+      const useTiming87 = (opts.v9Timing ?? opts.v9) !== false;
+      fastRandom();
+      if (useTiming87) fastRandom();
+      decision.thinkTime = horsePublicActionTimeMs(
+        HorseLogic.publicTimingSpot(
+          gs,
+          player.user_id,
+          decision.action,
+          decision.amount,
+          params.thinkRange,
+          {
+            useTiming: useTiming87,
+            useGravity: opts.decisionGravityTiming !== false,
+            hollywoodRaise:
+              opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
+            holdemHollywood:
+              opts.v87HoldemOverhaul !== false &&
+              opts.v87HollywoodTank !== false &&
+              !vi.isOmaha &&
+              !vi.isShortDeck &&
+              vi.holeCount === 2,
+          },
+          deadlineRemainingMs
+        )
+      );
+      return;
+    }
+    decision.thinkTime = this.computeThinkTime(
+      decision,
+      gs,
+      params,
+      toCall,
+      (opts.v9Timing ?? opts.v9) !== false,
+      player.user_id,
+      opts.decisionGravityTiming !== false,
+      opts.v86PloOverhaul !== false && (vi.isOmaha || vi.isShortDeck || vi.holeCount !== 2),
+      deadlineRemainingMs
+    );
+  }
 
   private static computeThinkTime(
     d: HorseDecision,

@@ -57,4 +57,4 @@ Successor: `satelliteSeatEquityDecidesOnce` (nlh-sat2, `docs/horse-option-author
 
 ## Tests
 
-`server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesBeforeChipsIsFast.law.test.ts`.
+`server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`. Its cost law (written by nlh-sat before the grade, ratio 2) measured 2.25 and is carried, same spots and ratio, by `server/src/engine/aSatelliteSeatEquityDecidesOnceIsFast.law.test.ts`, which now holds the successor (an off-only option needs no cost law).

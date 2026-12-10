@@ -1410,7 +1410,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   satelliteSeatEquityDecidesOnce: [
     HOLDEM,
     "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
-    'the decisions of satelliteSeatEquityDecidesBeforeChips (seat equity before any chip path; the context completed from the provisional award plan), decided once, the equity estimates stopped when the verdict is settled',
+    'the graded seat-equity decisions of satelliteSeatEquityDecidesBeforeChips, decided once; each equity estimate stops when the verdict is settled',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,
