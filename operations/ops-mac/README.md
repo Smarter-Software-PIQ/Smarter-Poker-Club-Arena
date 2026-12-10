@@ -6,10 +6,10 @@ Claude desktop app crashed and every watcher it had started died with it.
 
 ## Services
 
-| Label                           | What it does                                                                                                                                                                                                                                                                                                                                                               | Schedule                                                |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| com.smarter-poker.install-queue | Shared install queue for every agent: waits for each PR to merge, installs its migration through the protected apply-merged-migration workflow (dry then real, outside :44 to :04 UTC), then proves it: readback (every function in the merged file re-executed in a rolled-back transaction; unchanged = production equals the file) plus the migration's own @live-proof | Always on (KeepAlive; restarted within 30 s if it dies) |
-| com.smarter-poker.ops-heartbeat | Reports uptime, disk space, queue health and whether the Claude app runs to smarter_private.record_host_heartbeat('ops-mac-studio', ...). Silence over 15 minutes raises a critical Production Alert; a volume under 5% free warns daily                                                                                                                                   | Every 5 minutes                                         |
+| Label                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Schedule                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| com.smarter-poker.install-queue | Shared install queue for every agent: waits for each PR to merge, installs its migration through the protected apply-merged-migration workflow (dry then real, outside :44 to :04 UTC), then proves it: readback (every function in the merged file re-executed in a rolled-back transaction; unchanged = production equals the file) plus the migration's own @live-proof                                                                                                           | Always on (KeepAlive; restarted within 30 s if it dies) |
+| com.smarter-poker.ops-heartbeat | Reports uptime, disk space, queue health and whether the Claude app runs to smarter_private.record_host_heartbeat('ops-mac-studio', ...). Silence over 15 minutes raises a critical Production Alert; a volume under 5% free warns daily. Last, one database infrastructure sample (infra_metrics.py: CPU, memory, swap, disk, connections, realtime; hourly the compute tier and provisioned disk) to smarter_private.record_infra_metrics_sample for the daily digest's Cost Watch | Every 5 minutes                                         |
 
 ## Queue an install (every agent uses this, nothing else)
 
@@ -156,9 +156,10 @@ suppress later scheduled reports. This addresses a demonstrated blocking path re
 Install only from a protected merged revision. On the Mac, read the current owner storage
 policy, select a verified external SSD task directory, preserve the existing SSD state/outbox,
 and capture installed file identities and LaunchAgent state first. Copy
-`heartbeat_snapshot.py` before replacing `heartbeat.sh`; `setup.sh` includes both for a full
-rebuild. For a scoped refresh, atomically replace only those two installed Ops files and the
-two SSD scripts at their existing paths. Do not run the full rebuild merely to refresh these
+`heartbeat_snapshot.py` and the maintained `infra_metrics.py` dependency before replacing
+`heartbeat.sh`; `setup.sh` includes all three for a full rebuild. For a scoped refresh,
+atomically replace those three installed Ops files and the two SSD scripts at their existing
+paths. Do not run the full rebuild merely to refresh these
 files: it also reloads the unrelated install queue and housekeeping jobs.
 
 After installation, verify exact protected source bytes, run the existing one-shot checks,
