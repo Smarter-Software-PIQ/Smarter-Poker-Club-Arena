@@ -1062,6 +1062,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'two-way EV(call) and river EV(raise) against the pot after projected rake and jackpot deduction',
   },
+  plo6RiverFacingBetIsCompositionPriced: {
+    kind: 'priced',
+    range:
+      "the bettor's measured composition: strength histogram of people's shown river wagers by kind, line and size, each player counted once, merged until the cell passes the dominance rule (PLO6, then PLO4+PLO5, PLO4, PLO5)",
+    equity:
+      'exact six-card card removal over his holdings (omahaOpeningBinsOnBoard six); standard error = spread over the per-player histograms / sqrt(players) (HorsePlo6RiverFacingComposition.ts)',
+    realization:
+      'river showdown against his whole composition (no later street, no realization factor)',
+    price:
+      'call / (pot including his wager + call); fold <-> call only when the alternative is better by >= 0.674 standard errors (P >= 0.75)',
+  },
   plo6RiverBluffIsPricedOnPeopleFoldsV2: {
     kind: 'priced',
     range:

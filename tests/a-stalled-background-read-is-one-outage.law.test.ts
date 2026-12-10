@@ -71,14 +71,21 @@ describe('one report per outage, backoff while it lasts', () => {
     expect(reportError.mock.calls[0][2]).toEqual({ stalls: 1 });
   });
 
-  it('a successful read ends the outage, so the next stall is new and reported', () => {
+  it('a successful read ends the backoff at once, but a flapping network is one report per ceiling', () => {
     const o = backgroundReadOutage('Surface.read', { baseMs: 30_000, capMs: 120_000 });
     o.fail(stall(), undefined, 0);
     o.fail(stall(), undefined, 30_000);
     o.succeed();
     expect(o.stalls()).toBe(0);
     expect(o.ready(30_001)).toBe(true);
-    o.fail(stall(), undefined, 60_000);
+    // Production 2026-12-10 04:15-04:40 Chicago: stall, answer, stall ... every
+    // 2 to 3 minutes for 25 minutes filed a row per flap. Now: one.
+    for (let t = 60_000; t < BACKGROUND_READ_REPORT_CEILING_MS; t += 150_000) {
+      o.fail(stall(), undefined, t);
+      o.succeed();
+    }
+    expect(reportError).toHaveBeenCalledTimes(1);
+    o.fail(stall(), undefined, BACKGROUND_READ_REPORT_CEILING_MS);
     expect(reportError).toHaveBeenCalledTimes(2);
   });
 
