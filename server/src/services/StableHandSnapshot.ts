@@ -47,6 +47,7 @@
 
 import { withinHumanDepartureDwellFor } from './HorseUnionCashPlan.js';
 import { supabase } from './supabase.js';
+import { classifyDesignedCashRange, noteDesignedCashRange } from './cashDesignedClosedWindow.js';
 import { fetchAllRows } from './supabase/pagination.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
 import {
@@ -217,6 +218,40 @@ export async function enabledGamesFor(hostId: string): Promise<EnabledGame[] | n
 }
 
 /**
+ * Read the active America/Chicago hour's designed cash floor from
+ * `public.fn_cash_hourly_table_range` in one call: `designedMinTables` is the
+ * `target_min` (null when the RPC is unavailable, errors, or yields a value
+ * under 1; `nightTablesNeeded` then clamps and falls back to
+ * `NIGHT_MIN_OPEN_TABLES` via `resolveDesignedFleetFloorTables`), and
+ * `designedClosedWindow` is true only for a good answer with table_cap 0 and
+ * target_min 0 (the 04:00-05:59 Chicago closed window, owner order
+ * 2026-12-10; cashDesignedClosedWindow.ts). A failed read is never closed.
+ */
+export async function readDesignedCashFloor(): Promise<{
+  designedMinTables: number | null;
+  designedClosedWindow: boolean;
+}> {
+  try {
+    if (typeof supabase?.rpc !== 'function')
+      return { designedMinTables: null, designedClosedWindow: false };
+    const { data, error } = await supabase.rpc('fn_cash_hourly_table_range');
+    const designed = classifyDesignedCashRange(data, error);
+    noteDesignedCashRange(designed);
+    if (error) return { designedMinTables: null, designedClosedWindow: false };
+    const row = Array.isArray(data) ? data[0] : data;
+    const rawMin =
+      row && typeof row === 'object' ? Number((row as { target_min?: unknown }).target_min) : NaN;
+    return {
+      designedMinTables: Number.isInteger(rawMin) && rawMin >= 1 ? rawMin : null,
+      designedClosedWindow: designed.status === 'closed',
+    };
+  } catch {
+    noteDesignedCashRange({ status: 'unknown' });
+    return { designedMinTables: null, designedClosedWindow: false };
+  }
+}
+
+/**
  * Read the active America/Chicago hour's designed `target_min` from
  * `public.fn_cash_hourly_table_range`, failing closed to `null` when the RPC
  * is unavailable, errors, or yields an invalid value. `nightTablesNeeded`
@@ -224,17 +259,7 @@ export async function enabledGamesFor(hostId: string): Promise<EnabledGame[] | n
  * `resolveDesignedFleetFloorTables`.
  */
 export async function readDesignedMinTables(): Promise<number | null> {
-  try {
-    if (typeof supabase?.rpc !== 'function') return null;
-    const { data, error } = await supabase.rpc('fn_cash_hourly_table_range');
-    if (error) return null;
-    const row = Array.isArray(data) ? data[0] : data;
-    const rawMin =
-      row && typeof row === 'object' ? Number((row as { target_min?: unknown }).target_min) : NaN;
-    return Number.isInteger(rawMin) && rawMin >= 1 ? rawMin : null;
-  } catch {
-    return null;
-  }
+  return (await readDesignedCashFloor()).designedMinTables;
 }
 
 export async function buildFloorSnapshot(): Promise<FloorSnapshot> {
@@ -415,7 +440,7 @@ export async function buildFloorSnapshot(): Promise<FloorSnapshot> {
     });
   }
 
-  const designedMinTables = await readDesignedMinTables();
+  const { designedMinTables, designedClosedWindow } = await readDesignedCashFloor();
 
   return {
     cashActivityScale: now.cashActivityScale,
@@ -424,6 +449,7 @@ export async function buildFloorSnapshot(): Promise<FloorSnapshot> {
     hosts,
     killed: killed(),
     designedMinTables,
+    designedClosedWindow,
     unreadableHosts,
   };
 }
