@@ -85,6 +85,38 @@ inputs, and unreviewed later writers fail explicitly.
   seven existing admission, placement, reward, and financial implementations have
   only the intended notification changes.
 
+### Required Native CI Enforcement
+
+The second enforcement review found that the standalone referral workflow was
+not a required check in the active ruleset. A passing optional workflow did not
+prevent a later failing native proof from merging. The unchanged 161-check
+native harness now runs once on accounting_postgres shard 8 in ci.yml, after
+the existing PostgreSQL 17 setup. Its failure reaches the unchanged required
+Server Engine (typecheck + tests) aggregate. The duplicate standalone workflow
+is removed; no other runtime suite, classification boundary, or aggregate is
+weakened.
+
+The maintained dependency reader derives thirteen additional literal inputs
+from this harness. Its generated manifest retains all 2,443 prior entries.
+Four replacement-boarding fixture names are computed as name + '.sql', which
+that reader deliberately cannot discover. A narrow classifier rule therefore
+admits SQL files in that existing fixture directory. All four current files
+and a future SQL fixture now select required server qualification; documentation
+and unrelated fixture controls retain their prior classification. Future
+migrations, signup fixtures, the harness and finite recovery source also select
+the required proof.
+
+The existing notification-receipt wiring law now checks the actual required
+job, its PostgreSQL prerequisites and original aggregate. All six focused
+assertions pass. Against exact pre-correction CI, classifier and manifest bytes,
+the three new enforcement assertions fail while the three existing source
+assertions pass. A synthetic native-process refusal exits 41 from the actual
+step command; the unchanged aggregate rejects failure, cancellation, missing
+results and unexplained skips, accepting only success. This bounded wiring
+proof does not repeat or replace the retained native PostgreSQL qualification.
+Complete-corpus manifest regeneration and required hosted CI remain provider
+checks on the final integrated candidate.
+
 Qualified migration SHA-256:
 `ca17452416a77278270c590a9060dffce02ff07aca8ea8002558966ca8c83270`.
 Qualified recovery SHA-256:
@@ -149,7 +181,7 @@ explicitly, so a later compatible owning definition can be tested honestly.
 | The generic push cap dropped an otherwise valid join event               | The canonical event writes its own durable intent to the existing push outbox; dispatcher consent and preferences remain authoritative.                                                            | Join intent survives the generic cap; ordinary notification cap behavior remains unchanged.                                           |
 | Recovery could leave an obsolete firing alert                            | Successful retry resolves only its original matching operational event and retains original error evidence.                                                                                        | Original event identity, resolved state, and original error survive recovery.                                                         |
 | Old joined labels outlived push delivery evidence                        | A receipt-less historical membership must be within the observed 30-day push retention horizon; recorded events retain their identity indefinitely.                                                | No expired legacy replay; existing receipt retries remain valid.                                                                      |
-| Tests used a simplified notifier and a fixed list of migration triggers  | The retained native workflow uses actual notification schema, guards, mirror, and current function preimages. Future delivery writers and DDL require inclusion in its executable migration chain. | All migration/fixture inputs trigger the existing workflow; unreviewed successor definitions fail visibly.                            |
+| Tests used a simplified notifier and a non-required workflow              | The required accounting shard uses actual notification schema, guards, mirror, and current function preimages. Future delivery writers and DDL require inclusion in its executable migration chain. | Migration, fixture and recovery inputs admit required qualification; native failures reach the protected Server Engine verdict.         |
 
 The retained lowlevel `ClubsService.join` wrapper has no observed current product
 caller. It creates membership before a separate explicit redemption. Current
@@ -174,9 +206,9 @@ investigation was read-only. Migration installation follows protected main and
 the existing Apply Merged Migration route. No local database credentials were
 copied. Repository policy version 2.9 and its four maintained policy hashes were
 verified by `agent-policy.mjs read` at 2026-12-10T19:22:55Z and reread after resumption
-at 2026-12-10T19:31:33Z and 2026-12-10T19:54:16Z (manifest SHA-256
+at 2026-12-10T19:31:33Z, 2026-12-10T19:54:16Z, and 2026-12-10T20:21:53Z (manifest SHA-256
 `dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`,
-current submitted head `43258a688403c3bb28ee54bec6d89ed723995b9c`). Applicable source,
+current submitted head `06b997d60e69dad50d35eebf67b97638383454d2`). Applicable source,
 publication, database, and hardening instructions were read before edits.
 
 The cloud checkout's direct Git blob fetch stalled; exact-base files were read
@@ -208,7 +240,16 @@ These records do not reproduce the signup event loss in ordinary messaging.
 
 The API does have a separate failure boundary: it commits the message before
 notification fan-out and skips fan-out on request replay. That connected source
-reliability risk is under review. The phone's Notification Center versus
-banner/sound behavior remains unconfirmed. The connected browser could not
+reliability defect was reproduced with the actual route: after a committed
+message's notification attempt fails, replay returns success without trying
+notification again. A separate database-first repair is being qualified; the
+signup candidate remains unchanged.
+
+The owner confirmed that message notifications are present in iPhone Notification
+Center but have no banner or sound. That is a presentation failure, distinct from
+the demonstrated server durability defect. The owner was given Apple's supported
+Unmute, Banners, Sounds, Immediate Delivery, and Focus checks, then asked whether
+the existing phone Send Test produces a banner and sound. That device result is
+still pending. The connected browser could not
 initialize because the originating extension context was unavailable; no
 self-test push or preference/subscription change was performed.

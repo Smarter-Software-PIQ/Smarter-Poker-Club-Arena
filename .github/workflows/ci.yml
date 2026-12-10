@@ -4171,6 +4171,14 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: bash scripts/ci/test-horse-option-switch-evidence-postgres.sh
 
+      - name: A club join persists its inviter notification receipt
+        if: matrix.shard == 8
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-recorded-referral-placement.py
+
       - name: Certified V31 PostgreSQL 17 behavior gate
         if: >-
           matrix.shard == 7 &&
