@@ -375,6 +375,7 @@ import {
   omahaPeopleNonTop20Reference,
   omahaPeopleNonTop20 as omahaOwnRecordPeopleShareOf,
   omahaPeoplePriorShare,
+  omahaRiverOnlyPeoplePriorActs,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
 import {
@@ -5411,6 +5412,15 @@ export interface HorseDecideOpts {
    *  non-value share is the balanced share for the price (HorseOmahaEquilibriumAnchor), moved only by his own
    *  shown bets; OMAHA_EV_PRIOR_BLUFF and the public field reads do not act. Default OFF, read `=== true`. */
   omahaFacingBetPriorIsPeopleMeasured?: boolean;
+  /** PLO lead-17 worker river-restore 2026-12-09. PLO4/PLO5 cash, RIVER only, heads-up, inside omahaFacingBetEv, with
+   *  omahaFacingBetPriorIsPeopleMeasured off: the river bettor (a bet or a raise) is priced exactly as that option
+   *  prices him (the same code path, gated by street at its source: the people-only river regions, his own shown
+   *  bets, and every river option stacked on it), EXCEPT where he raised on the flop or the turn of this hand (a
+   *  check-raise included): people's shown river bets after their own earlier raise do not support more calls
+   *  (HorseOmahaFacingBetPeoplePrior.omahaRiverOnlyPeoplePriorActs), so that line keeps today's price. Flop and turn
+   *  decisions are untouched. With the parent option on, the parent decides everywhere and this adds nothing.
+   *  Default OFF, read `=== true`. */
+  omahaRiverFacingBetPriorIsPeopleMeasured?: boolean;
   /** PLO-OWNER lead-7 2026-11-27. PLO4/PLO5 cash, turn and river, inside omahaFacingBetEv, a caller or a player
    *  still to act: a caller holds the people-measured caller width and a player behind continues at the people
    *  multiway continue rate (HorseOmahaMultiwayPeopleField), each anchored to equilibrium; heads-up untouched.
@@ -16940,7 +16950,11 @@ function omahaFacingBetEvRule(
       );
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
-      if (ev.anchored) {
+      if (ev.anchored?.riverOnly) {
+        // omahaRiverFacingBetPriorIsPeopleMeasured: its own receipts (the parent is off and fires none)
+        noteFire('omaha_river_only_people_prior_priced');
+        if (ev.anchored.changed) noteFire('omaha_river_only_people_prior_changed');
+      } else if (ev.anchored) {
         noteFire('omaha_people_prior_priced');
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
@@ -17113,7 +17127,9 @@ function omahaFacingBetEvRule(
                 : ev.verdict.giveUp !== undefined && evCall
                   ? 'omaha_hidden_give_up_priced_call'
                   : ev.anchored?.changed
-                    ? 'omaha_people_prior_changed'
+                    ? ev.anchored.riverOnly
+                      ? 'omaha_river_only_people_prior_changed'
+                      : 'omaha_people_prior_changed'
                     : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
@@ -17136,7 +17152,7 @@ type OmahaFacingBetEvAnswer = {
   pricedChanged?: boolean;
   /** omahaFacingBetPriorIsPeopleMeasured: the balanced share priced the bettor (his own shown bets read:
    *  shown), and whether the verdict differs from the one the population prior gives */
-  anchored?: { shown: number; changed: boolean };
+  anchored?: { shown: number; changed: boolean; riverOnly?: true };
   /** omahaMultiwayFieldIsPeopleMeasured: the people-measured field priced the call, and whether the verdict differs
    *  from the one the stated field constants give */
   peopleField?: { changed: boolean };
@@ -17345,6 +17361,8 @@ let omahaFacingBetEvCountMemo: {
   valueShareMeasured: boolean;
   /** omahaFacingBetPriorIsPeopleMeasured */
   equilibriumAnchor: boolean;
+  /** omahaRiverFacingBetPriorIsPeopleMeasured: the river-only gate opened the people price for this decision */
+  riverOnlyPeoplePrior: boolean;
   /** omahaMultiwayRiverBetPriorIsPeopleMeasured */
   riverMultiwayPeople: boolean;
   /** omahaMultiwayFieldIsPeopleMeasured */
@@ -17631,9 +17649,17 @@ function omahaFacingBetEvCount(
     jointField: opts.omahaFacingBetFieldIsJoint === true,
     nutShare: opts.omahaMultiwayCallNeedsNutShare === true,
   };
+  // omahaRiverFacingBetPriorIsPeopleMeasured (default off; lead-17 river-restore 2026-12-09): THE STREET GATE AT THE
+  // SOURCE. With the parent off, a river decision against a bettor who did not raise the flop or the turn reads the
+  // parent's price (and every river option stacked on it) through the one flag below; no other street, no other line.
+  const riverOnlyPeoplePrior =
+    opts.omahaRiverFacingBetPriorIsPeopleMeasured === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured !== true &&
+    omahaRiverOnlyPeoplePriorActs(gs.stage, gs.actionHistory);
+  const peoplePriorOn = opts.omahaFacingBetPriorIsPeopleMeasured === true || riverOnlyPeoplePrior;
   // omahaFacingBetPriorIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const equilibriumAnchor =
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaTurnFacingBetPriorIsLineSplit (default off): PLO4/PLO5 cash only. PAIR (PLO-OWNER lead-12 ruling
@@ -17662,13 +17688,13 @@ function omahaFacingBetEvCount(
   // multiway price (each part acts only where its parent prices the bet)
   const turnPotSplit =
     opts.omahaTurnBetPriorIsPotTypeSplit === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverBetPriorReadsHisFrequency (default off): his river frequency inside #12116's heads-up river price
   const riverFreq =
     opts.omahaRiverBetPriorReadsHisFrequency === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaOwnRecordIsRecencyWeighted (default off): two-window regime-shift blend on HorseOmahaBetRead
@@ -17679,31 +17705,31 @@ function omahaFacingBetEvCount(
   // omahaFacingBetOwnRecordPricesBothWays (default off): PLO4/PLO5 cash, inside #12116's heads-up people price
   const ownRecordBothWays =
     opts.omahaFacingBetOwnRecordPricesBothWays === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaFacingBetOwnRecordPosteriorPrices (default off): PLO4/PLO5 cash, inside #12116's heads-up people price
   const ownRecordPosterior =
     opts.omahaFacingBetOwnRecordPosteriorPrices === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverFreqIsRecencyBlended (default off): 7d recency two-way river frequency inside #12116's heads-up price
   const riverFreqRecency =
     opts.omahaRiverFreqIsRecencyBlended === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): his checked-turn river line record inside #12116's price
   const riverLineFreq =
     opts.omahaRiverCheckedTurnBetReadsHisLineFrequency === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // opponentWagerFrequencyPricesTheCall (default off): his HUD wager frequency, two-sided, inside #12116's people price
   const owfOn =
     opts.opponentWagerFrequencyPricesTheCall === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
+    peoplePriorOn &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   const recordId = owfOn ? decisionRecordIdentity() : null;
@@ -17766,6 +17792,7 @@ function omahaFacingBetEvCount(
     memo.stabDefence === stabDefence &&
     memo.valueShareMeasured === valueShareMeasured &&
     memo.equilibriumAnchor === equilibriumAnchor &&
+    memo.riverOnlyPeoplePrior === riverOnlyPeoplePrior &&
     memo.riverMultiwayPeople === riverMultiwayPeople &&
     memo.multiwayFieldPeople === multiwayFieldPeople &&
     memo.turnLineSplit === turnLineSplit &&
@@ -18840,7 +18867,9 @@ function omahaFacingBetEvCount(
           if (answer && equilibriumAnchored)
             answer = {
               ...answer,
-              anchored: { shown: equilibriumAnchored.shown, changed: anchorChanged },
+              anchored: riverOnlyPeoplePrior
+                ? { shown: equilibriumAnchored.shown, changed: anchorChanged, riverOnly: true }
+                : { shown: equilibriumAnchored.shown, changed: anchorChanged },
             };
           if (answer && peopleFieldPriced)
             answer = { ...answer, peopleField: { changed: peopleFieldChanged } };
@@ -19087,6 +19116,7 @@ function omahaFacingBetEvCount(
     stabDefence,
     valueShareMeasured,
     equilibriumAnchor,
+    riverOnlyPeoplePrior,
     riverMultiwayPeople,
     multiwayFieldPeople,
     turnLineSplit,

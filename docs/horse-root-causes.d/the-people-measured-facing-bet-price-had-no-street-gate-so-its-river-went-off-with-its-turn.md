@@ -1,0 +1,17 @@
+---
+group: Over-Folding In PLO
+options: [omahaRiverFacingBetPriorIsPeopleMeasured]
+guards:
+  [
+    server/src/engine/theRiverOnlyPeoplePriorActsOnlyOnTheRiver.law.test.ts,
+    server/src/engine/theRiverOnlyPeoplePriorIsFast.law.test.ts,
+  ]
+---
+
+### omahaRiverFacingBetPriorIsPeopleMeasured (PLO lead-17 worker river-restore, 2026-12-09)
+
+- Symptom: after omahaFacingBetPriorIsPeopleMeasured was switched off (2026-12-08 7:34 PM Chicago) the Horses folded 66% of the most frequent person's river bets (25 of 38) against a break-even near 41%, and two river folds were wrong on price alone: two pair folded needing 8.5% (hand 7338e547) and a full house beaten only by quads folded needing 28% (66675616). A replay of the same decisions with the option on called both.
+- Why and how: the option priced the turn and the river through one flag with no street scope (only a game scope). It was switched off for its TURN calls: once the most frequent person's turn bets turned value-heavy (Dec 4), its added calls against people lost 68.9 bb each (n 23, turn 95.0 n 16), and a 24-hour re-measure found its one-pair turn calls negative under every mix that person has shown. Its river part was positive under all three of his mixes and went off with it, because the switch could not separate the streets. A second fault sat inside the river part: on 2026-12-08 it called a river all-in with a pair of aces after the bettor had raised the turn and was shown a straight. People's river bets that a Horse called and saw (Oct 27 to Dec 8): one pair or less in 96 of 684 when the bettor had not raised an earlier street, 9 of 82 when he had raised the flop or the turn, and 1 of 26 among every person but the most frequent one (81% a straight or better against 57%). The river bet cell is line-blind, so it priced that line with the bluff share of ordinary river bets.
+- Fix (default OFF, PLO4/PLO5 cash, river decisions): one gate at the source. `omahaFacingBetEvCount` (HorseLogic) derives the people price's flag from the parent option OR from this option when `omahaRiverOnlyPeoplePriorActs` (HorseOmahaFacingBetPeoplePrior.ts) is true: the decision is on the river and the river bettor raised neither the flop nor the turn. Every reader of the parent's flag in that function reads the derived flag, so the river decision is the parent's own code path (its regions, his shown record and the river options stacked on it), not a copy. A cell for the earlier-raise line is refused (68% of it is one person), so that line keeps today's price. Own receipts `omaha_river_only_people_prior_priced` and `omaha_river_only_people_prior_changed`; the parent's receipts do not fire while it is off.
+- Guard: `theRiverOnlyPeoplePriorActsOnlyOnTheRiver.law.test.ts` (on real PLO4/PLO5 nodes: no non-river decision changes, the open gate decides exactly what the parent decides, the earlier-raise line decides as off, the parent on makes it inert) and `theRiverOnlyPeoplePriorIsFast.law.test.ts`. The guard was run failing with the street test removed and with the earlier-raise test removed (2026-12-10, lane folder river-restore/mut/mut.log).
+- Gap (open): the people tables it reads are the live pooled ones, in which one PLO5 person is most of every PLO5 cell; a table with each person capped does not exist on main. The earlier-raise line and every turn decision stay on the fixed population model. Grade status: docs/horse-option-authority.d/omahaRiverFacingBetPriorIsPeopleMeasured.md.

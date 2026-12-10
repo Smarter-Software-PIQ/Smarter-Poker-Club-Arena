@@ -1,0 +1,3 @@
+# server/src/engine/theRiverOnlyPeoplePriorActsOnlyOnTheRiver.law.test.ts
+
+omahaRiverFacingBetPriorIsPeopleMeasured, decided by the engine's own decide on real PLO4/PLO5 cash nodes with the parent option omahaFacingBetPriorIsPeopleMeasured off, never changes a decision that is not on the river (action and amount identical, no receipt), changes real river decisions each with its receipt, decides exactly what the parent option decides wherever its gate is open (the same code path), decides exactly as off where the river bettor raised the flop or the turn, adds nothing when the parent is on, and absent decides as off.

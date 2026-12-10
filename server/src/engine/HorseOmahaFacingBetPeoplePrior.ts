@@ -587,3 +587,65 @@ export function omahaFlopPeoplePriorShare(
     ...(ownCellRead ? { ownCellRead: true } : {}),
   };
 }
+
+/**
+ * THE RIVER-ONLY GATE (omahaRiverFacingBetPriorIsPeopleMeasured, default OFF; PLO lead-17 worker river-restore
+ * 2026-12-09; docs/horse-option-authority.d/omahaRiverFacingBetPriorIsPeopleMeasured.md).
+ *
+ * WHY. omahaFacingBetPriorIsPeopleMeasured was switched off on 2026-12-08: its added TURN calls lost once the most
+ * frequent person's turn bets turned value-heavy. With it off the Horses fold two thirds of people's river bets
+ * against a break-even near 41%. This gate lets the same price act on the RIVER only.
+ *
+ * THE LINE IT LEAVES ALONE. People's river bets that a Horse called and saw, Oct 27 to Dec 8 (PLO4/PLO5 cash): when
+ * the bettor had NOT raised an earlier postflop street, 14% were one pair or less (96 of 684); when he HAD raised the
+ * flop or the turn (a check-raise included) 11% were (9 of 82), and among every person but the most frequent one 4%
+ * (1 of 26) with 81% a straight or better against 57%. A cell of that line would be one person's (68% of it), so it
+ * is refused and the line keeps today's price: the gate is closed when the river bettor raised the flop or the turn.
+ *
+ * Public action log only: the seat of the last river wager, and whether that seat made a wager over a standing wager
+ * (a raise) on the flop or the turn. No identity, no draw, no clock.
+ */
+export function omahaRiverBettorRaisedEarlier(
+  history:
+    | ReadonlyArray<{ stage?: unknown; seat?: number; action?: string; amount?: number }>
+    | null
+    | undefined
+): boolean {
+  if (!Array.isArray(history)) return false;
+  const lifts = (a: { action?: string; amount?: number }): boolean =>
+    (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in') && Number(a.amount) > 0;
+  let bettor: number | undefined;
+  let riverLevel = 0;
+  for (const a of history) {
+    if (String(a?.stage) !== 'river' || a.seat === undefined || !lifts(a)) continue;
+    const to = Number(a.amount);
+    if (to > riverLevel + 0.005) {
+      riverLevel = to;
+      bettor = a.seat;
+    }
+  }
+  if (bettor === undefined) return false;
+  for (const street of ['flop', 'turn']) {
+    let level = 0;
+    for (const a of history) {
+      if (String(a?.stage) !== street || a.seat === undefined || !lifts(a)) continue;
+      const to = Number(a.amount);
+      if (!(to > level + 0.005)) continue;
+      if (level > 0 && a.seat === bettor) return true;
+      level = to;
+    }
+  }
+  return false;
+}
+
+/** Whether omahaRiverFacingBetPriorIsPeopleMeasured opens the people price for this decision: the river, and a river
+ *  bettor who raised neither the flop nor the turn. */
+export function omahaRiverOnlyPeoplePriorActs(
+  stage: unknown,
+  history:
+    | ReadonlyArray<{ stage?: unknown; seat?: number; action?: string; amount?: number }>
+    | null
+    | undefined
+): boolean {
+  return String(stage) === 'river' && !omahaRiverBettorRaisedEarlier(history);
+}
