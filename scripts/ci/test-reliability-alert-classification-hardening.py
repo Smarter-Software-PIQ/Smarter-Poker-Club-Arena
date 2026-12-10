@@ -113,6 +113,15 @@ def scratch_root() -> str | None:
     return None
 
 
+# Domain registration alerts (2026-12-10, incident 567fc8dd) are classified by a
+# later data-only insert-if-absent migration. It is installed on this chain
+# just before TARGET (after the RED-before checks, which do not name it), so
+# the 100%-classified assertion below covers the three new Prometheus alerts.
+DOMAIN_REGISTRATION_CLASSIFICATION = (
+    MIGRATIONS / '20261210074614_domain_registration_alerts_are_monitoring_self_incidents.sql'
+)
+
+
 def main() -> None:
     os.environ.setdefault('LC_ALL', 'C')
     os.environ.setdefault('LANG', 'C')
@@ -292,6 +301,10 @@ def main() -> None:
                 f"SELECT (smarter_private.reliability_classify({src!r}, {name!r}, 'warning', false)).incident_class"
             )
             assert got == 'unclassified', f'RED-before expected unclassified for {src}/{name}, got {got}'
+
+        r = psql(['-f', str(DOMAIN_REGISTRATION_CLASSIFICATION)])
+        assert r.returncode == 0, f'Domain registration classification failed:\n{r.stderr}'
+        ok('domain registration classification 20261210074614 installed cleanly on PG17')
 
         unclass_before = int(sql(
             "SELECT count(*) FROM smarter_private.reliability_incidents WHERE status NOT IN ('recovered','closed') AND incident_class = 'unclassified'"

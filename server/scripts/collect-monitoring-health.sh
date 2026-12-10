@@ -279,6 +279,116 @@ else
   fi
 fi
 
+# THE NAMES THE PLATFORM STANDS ON ARE WATCHED BEFORE THEY LAPSE (2026-12-10,
+# incident 567fc8dd). The smarter.poker registration (registrar NameCheap, not
+# Vercel: Vercel only hosts the DNS zone, so its "renew" flag means nothing
+# here) expired at 09:58:59 Chicago on 2026-12-09; the registrar parked the
+# name and every web page, API call and Alertmanager delivery failed until it
+# was renewed (now to 2027-12-09). Nothing had said a word about the date in
+# the year before. This reads each production domain's expiration from public
+# RDAP (the IANA bootstrap names each TLD's server) at most every six hours
+# into its own textfile; DomainRegistrationExpiresWithin30Days and
+# DomainRegistrationExpiresWithin7Days alert on it, and
+# DomainRegistrationExpiryUnreadable says when the date cannot be read.
+# bekavactrading.com is on the list because the delivery-loss email goes
+# there (alertmanager.yml, email-delivery-loss); the PepNationLab names share
+# the Vercel team. A failed lookup keeps the last expiration it read and says
+# check_ok 0: it never invents a date and never drops a known one.
+DOMAIN_EXPIRY_OUT="${DOMAIN_EXPIRY_OUT:-$TEXTFILE_DIR/smarter_poker_domain_expiry.prom}"
+DOMAIN_EXPIRY_DOMAINS="${DOMAIN_EXPIRY_DOMAINS:-smarter.poker bekavactrading.com pepnationlab.com pepnationlabs.com pepnationrx.com}"
+DOMAIN_EXPIRY_REFRESH_MIN="${DOMAIN_EXPIRY_REFRESH_MIN:-360}"
+if [ -n "${DRY_RUN:-}" ] || [ ! -f "$DOMAIN_EXPIRY_OUT" ] \
+   || [ -z "$(find "$DOMAIN_EXPIRY_OUT" -mmin "-$DOMAIN_EXPIRY_REFRESH_MIN" 2>/dev/null)" ]; then
+  DOMAIN_TMPDIR=$(mktemp -d "${TMPDIR:-/tmp}/sp-domain-expiry.XXXXXX" 2>/dev/null || echo "/tmp/sp-domain-expiry.$$")
+  mkdir -p "$DOMAIN_TMPDIR"
+  curl -sS --max-time 20 -o "$DOMAIN_TMPDIR/bootstrap.json" 'https://data.iana.org/rdap/dns.json' 2>/dev/null \
+    || rm -f "$DOMAIN_TMPDIR/bootstrap.json"
+  for domain in $DOMAIN_EXPIRY_DOMAINS; do
+    base=""
+    if [ -s "$DOMAIN_TMPDIR/bootstrap.json" ]; then
+      base=$(DOMAIN="$domain" BOOT="$DOMAIN_TMPDIR/bootstrap.json" python3 -c '
+import json, os
+tld = os.environ["DOMAIN"].rsplit(".", 1)[-1].lower()
+try:
+    services = json.load(open(os.environ["BOOT"])).get("services", [])
+except Exception:
+    services = []
+for tlds, urls in services:
+    if tld in [t.lower() for t in tlds] and urls:
+        print(next((u for u in urls if u.startswith("https://")), urls[0]))
+        break
+' 2>/dev/null)
+    fi
+    if [ -n "$base" ]; then
+      curl -sS --max-time 20 -H 'Accept: application/rdap+json' \
+        -o "$DOMAIN_TMPDIR/$domain.json" "${base%/}/domain/$domain" 2>/dev/null \
+        || rm -f "$DOMAIN_TMPDIR/$domain.json"
+    fi
+  done
+  DOMAIN_EXPIRY_RENDERED=$(DOMAINS="$DOMAIN_EXPIRY_DOMAINS" DIR="$DOMAIN_TMPDIR" PREVIOUS="$DOMAIN_EXPIRY_OUT" python3 - <<'PY'
+import json, os, re, time
+from datetime import datetime
+
+previous = {}
+try:
+    for line in open(os.environ["PREVIOUS"]):
+        m = re.match(r'smarter_poker_domain_expiry_timestamp_seconds\{domain="([^"]+)"\} (\d+)', line)
+        if m:
+            previous[m.group(1)] = int(m.group(2))
+except OSError:
+    pass
+
+def expiry(path):
+    try:
+        doc = json.load(open(path))
+    except Exception:
+        return None
+    for event in doc.get("events") or []:
+        if str(event.get("eventAction", "")).lower() == "expiration":
+            raw = str(event.get("eventDate", "")).replace("Z", "+00:00")
+            try:
+                return int(datetime.fromisoformat(raw).timestamp())
+            except ValueError:
+                return None
+    return None
+
+lines = [
+    "# HELP smarter_poker_domain_expiry_timestamp_seconds Registration expiration of a production domain, from public RDAP.",
+    "# TYPE smarter_poker_domain_expiry_timestamp_seconds gauge",
+]
+ok_lines = [
+    "# HELP smarter_poker_domain_expiry_check_ok 1 when the last RDAP lookup of the domain returned an expiration date, else 0.",
+    "# TYPE smarter_poker_domain_expiry_check_ok gauge",
+]
+for domain in os.environ["DOMAINS"].split():
+    value = expiry(os.path.join(os.environ["DIR"], domain + ".json"))
+    ok_lines.append(f'smarter_poker_domain_expiry_check_ok{{domain="{domain}"}} {1 if value else 0}')
+    value = value or previous.get(domain)
+    if value:
+        lines.append(f'smarter_poker_domain_expiry_timestamp_seconds{{domain="{domain}"}} {value}')
+lines += ok_lines
+lines += [
+    "# HELP smarter_poker_domain_expiry_collected_timestamp_seconds When the domain expirations were last looked up.",
+    "# TYPE smarter_poker_domain_expiry_collected_timestamp_seconds gauge",
+    f"smarter_poker_domain_expiry_collected_timestamp_seconds {int(time.time())}",
+]
+print("\n".join(lines))
+PY
+  ) || DOMAIN_EXPIRY_RENDERED=""
+  rm -rf "$DOMAIN_TMPDIR"
+  if [ -n "${DRY_RUN:-}" ]; then
+    printf '%s\n' "$DOMAIN_EXPIRY_RENDERED"
+  elif [ -n "$DOMAIN_EXPIRY_RENDERED" ]; then
+    mkdir -p "$TEXTFILE_DIR" || die "cannot create $TEXTFILE_DIR"
+    DOMAIN_TMP="$DOMAIN_EXPIRY_OUT.$$"
+    if printf '%s\n' "$DOMAIN_EXPIRY_RENDERED" > "$DOMAIN_TMP"; then
+      mv -f "$DOMAIN_TMP" "$DOMAIN_EXPIRY_OUT" || rm -f "$DOMAIN_TMP"
+    else
+      rm -f "$DOMAIN_TMP"
+    fi
+  fi
+fi
+
 BODY=$(curl -sS --max-time "$TIMEOUT_SEC" \
   -X POST "$SUPABASE_URL/rest/v1/rpc/fn_monitoring_health_snapshot" \
   -H "apikey: $SERVICE_KEY" \
