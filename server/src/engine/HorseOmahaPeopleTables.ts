@@ -15,6 +15,16 @@
  * before. Law thePeopleTablesAreFittedPerPlayer: no engine file but this one imports a table; inside the frame no read
  * returns a pooled table; every served per-player row has its top player <= 1/3 and top three <= 2/3 of its weight.
  * Pure data selection: no identity, no draw, no clock.
+ *
+ * THE FACING-BET FRAME (option omahaFacingBetTablesArePerPlayer, default OFF; PLO lead-16 worker people-calls
+ * 2026-12-08; docs/horse-option-authority.d/omahaFacingBetTablesArePerPlayer.md). omahaPeopleTablesArePerPlayer's one
+ * grade (#12996) failed in PLO5 because the per-player FOLD tables are lower than the pooled ones (river 0.7-1.1 pot
+ * .636 vs .748) and the Horses stopped river bets that were profitable. This second frame kind serves the per-player
+ * table ONLY on the call-pricing side: the tables the bettor-range and bluff-share reads use when a Horse faces a bet
+ * (facing-bet bettor cells with their hidden, river pot type, turn pot type and turn line splits, the caller width and
+ * the multiway continue cells). Every fold table that prices a HORSE bet (people's heads-up fold to an opening bet,
+ * multiway river fold, fold to a raise) stays the live table inside it. HorseLogic.decide opens it only for a
+ * PLO4/PLO5 cash postflop decision that faces a bet. Law theFacingBetTablesArePerPlayerOnlyWhenFacing.
  */
 import { OMAHA_FACING_BET_PEOPLE_PRIOR_DATA } from './HorseOmahaFacingBetPeoplePrior.data.js';
 import { OMAHA_FACING_BET_PEOPLE_PRIOR_PER_PLAYER } from './HorseOmahaFacingBetPeoplePrior.perPlayer.data.js';
@@ -47,41 +57,91 @@ export interface OmahaPeopleAnswerCell {
   eq: number;
 }
 
-let perPlayerFrame = false;
+/**
+ * The frame of the decision being made: 'off' (every table live), 'all' (omahaPeopleTablesArePerPlayer: every table
+ * per player) or 'facing' (omahaFacingBetTablesArePerPlayer: the call-pricing tables per player, the fold tables live).
+ */
+export type OmahaPeopleTablesFrame = 'off' | 'all' | 'facing';
+let frame: OmahaPeopleTablesFrame = 'off';
 /** Reads counted by kind while a probe is armed (the behaviour law's instrument; nothing else arms it). */
-let probe: { pooled: number; perPlayer: number } | null = null;
-const mark = (): boolean => {
+type Probe = { pooled: number; perPlayer: number; perPlayerFold: number; facingFrames: number };
+let probe: Probe | null = null;
+const count = (perPlayer: boolean, fold: boolean): boolean => {
   if (probe) {
-    if (perPlayerFrame) probe.perPlayer++;
+    if (perPlayer) probe.perPlayer++;
     else probe.pooled++;
+    if (perPlayer && fold) probe.perPlayerFold++;
   }
-  return perPlayerFrame;
+  return perPlayer;
 };
+/** A call-pricing table (the bettor's range and bluff share): per player in either frame. */
+const mark = (): boolean => count(frame !== 'off', false);
+/** A fold table that prices a Horse bet: per player only in the 'all' frame. */
+const markFold = (): boolean => count(frame === 'all', true);
 
-/** Whether the decision being made reads the per-player tables (the frame is open). */
+/** Whether the decision being made reads EVERY per-player table (omahaPeopleTablesArePerPlayer's frame is open). */
 export function omahaPeopleTablesArePerPlayerNow(): boolean {
-  return perPlayerFrame;
+  return frame === 'all';
 }
 
-/** Run `fn` with the per-player frame open (on) or closed (off); the previous state is put back. */
-export function withOmahaPeopleTablesPerPlayer<T>(on: boolean, fn: () => T): T {
-  const previous = perPlayerFrame;
-  perPlayerFrame = on;
+/** Whether the decision being made reads the per-player call-pricing tables only (the facing-bet frame is open). */
+export function omahaFacingBetTablesArePerPlayerNow(): boolean {
+  return frame === 'facing';
+}
+
+/** The frame of the decision being made. */
+export function omahaPeopleTablesFrameNow(): OmahaPeopleTablesFrame {
+  return frame;
+}
+
+/**
+ * The decision faces a bet: a postflop street (flop, turn, river) with chips to call (the table's current bet over the
+ * Horse's own bet this street). Public state only. The facing-bet frame opens only where this is true.
+ */
+export function omahaDecisionFacesABet(
+  player: { bet?: unknown },
+  gs: { stage?: unknown; currentBet?: unknown }
+): boolean {
+  const stage = String(gs.stage ?? '');
+  if (stage !== 'flop' && stage !== 'turn' && stage !== 'river') return false;
+  const toCall = Number(gs.currentBet ?? 0) - Number(player.bet ?? 0);
+  return Number.isFinite(toCall) && toCall > 0;
+}
+
+const withFrame = <T>(next: OmahaPeopleTablesFrame, fn: () => T): T => {
+  const previous = frame;
+  frame = next;
   try {
     return fn();
   } finally {
-    perPlayerFrame = previous;
+    frame = previous;
   }
+};
+
+/** Run `fn` with the per-player frame open (on) or closed (off); the previous state is put back. */
+export function withOmahaPeopleTablesPerPlayer<T>(on: boolean, fn: () => T): T {
+  return withFrame(on ? 'all' : 'off', fn);
 }
 
-/** The law's instrument: count every table read made inside `fn`, by kind (pooled / per player). */
+/** Run `fn` with the facing-bet frame open (on) or closed (off); the previous state is put back. */
+export function withOmahaFacingBetTablesPerPlayer<T>(on: boolean, fn: () => T): T {
+  if (on && probe) probe.facingFrames++;
+  return withFrame(on ? 'facing' : 'off', fn);
+}
+
+/**
+ * The law's instrument: count every table read made inside `fn`, by kind (pooled / per player; per-player reads of a
+ * fold table that prices a Horse bet; facing-bet frames opened).
+ */
 export function countOmahaPeopleTableReads<T>(fn: () => T): {
   result: T;
   pooled: number;
   perPlayer: number;
+  perPlayerFold: number;
+  facingFrames: number;
 } {
   const previous = probe;
-  const counts = { pooled: 0, perPlayer: 0 };
+  const counts: Probe = { pooled: 0, perPlayer: 0, perPlayerFold: 0, facingFrames: 0 };
   probe = counts;
   try {
     const result = fn();
@@ -122,18 +182,18 @@ export const omahaTurnLinePeopleTable = (): OmahaTurnLinePeopleTable =>
     : OMAHA_TURN_LINE_PEOPLE_PRIOR_DATA;
 const FOLD_LIVE = (peopleFoldTables as unknown as { cells: Record<string, OmahaPeopleAnswerCell> })
   .cells;
-/** People's heads-up fold to an opening turn / river bet (HorseOmahaPeopleFold, V38's river cells). */
+/** People's heads-up fold to an opening turn / river bet (HorseOmahaPeopleFold, V38's river cells): prices a Horse bet. */
 export const omahaPeopleFoldCells = (): Readonly<Record<string, OmahaPeopleAnswerCell>> =>
-  mark() ? OMAHA_PEOPLE_FOLD_PER_PLAYER.cells : FOLD_LIVE;
+  markFold() ? OMAHA_PEOPLE_FOLD_PER_PLAYER.cells : FOLD_LIVE;
 const MW_LIVE = (
   multiwayRiverFoldTables as unknown as { cells: Record<string, OmahaPeopleAnswerCell> }
 ).cells;
-/** People's multiway fold to an opening river bet (HorseOmahaMultiwayRiverBluff). */
+/** People's multiway fold to an opening river bet (HorseOmahaMultiwayRiverBluff): prices a Horse bet. */
 export const omahaMultiwayRiverFoldCells = (): Readonly<Record<string, OmahaPeopleAnswerCell>> =>
-  mark() ? OMAHA_MULTIWAY_RIVER_FOLD_PER_PLAYER.cells : MW_LIVE;
-/** People's fold to a postflop raise (HorseOmahaPeopleRaiseFold). */
+  markFold() ? OMAHA_MULTIWAY_RIVER_FOLD_PER_PLAYER.cells : MW_LIVE;
+/** People's fold to a postflop raise (HorseOmahaPeopleRaiseFold): prices a Horse raise. */
 export const omahaPeopleRaiseFoldCells = (): Readonly<Record<string, readonly [number, number]>> =>
-  mark() ? OMAHA_PEOPLE_RAISE_FOLD_PER_PLAYER_CELLS : OMAHA_PEOPLE_RAISE_FOLD_CELLS;
+  markFold() ? OMAHA_PEOPLE_RAISE_FOLD_PER_PLAYER_CELLS : OMAHA_PEOPLE_RAISE_FOLD_CELLS;
 
 /** The live table versions (unchanged readers report them). */
 export const OMAHA_PEOPLE_FOLD_LIVE_VERSION: string = (peopleFoldTables as { version: string })
