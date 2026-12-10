@@ -234,6 +234,26 @@ export function hopsToBigBlind(ringSeats: readonly number[], bbSeat: number, sea
 export const SHORT_TABLE_PLAYERS = 3;
 
 /**
+ * WHEN A TABLE BREAKS (2026-12-10).
+ *
+ * 'fill' is the tournament room standard: a table breaks as soon as the whole
+ * field fits on one fewer table, counting every chair. Production, December 9
+ * Chicago day: paid 9-max MTT tables dealt 7.78 players a hand while more than
+ * one table ran, against 8.33 had every overdue table broken, and 45% of the
+ * hands dealt three or more seats short came while the field already fitted on
+ * one fewer table. All of that slack was the one-spare-chair-per-survivor
+ * reserve below, which held a 9-max field on N tables until it fitted on N - 1
+ * tables of EIGHT.
+ *
+ * 'reserve_spare_seat' is that reserve (B1, 2026-08-27), kept exactly for the
+ * events the owner has ruled are not to change: Free Buys, the Nightly 20K
+ * schedule, the Sunday 200 Deep Stack and the satellites into it (see
+ * server/src/tournament/tableBreakPolicy.ts). It is also the default, so a
+ * caller that has not resolved the event never changes a protected event.
+ */
+export type TableBreakPolicy = 'fill' | 'reserve_spare_seat';
+
+/**
  * The chair a moving player takes at `table`, by blind position (see
  * TableBalancer.findOpenSeat for the rule). A pure function of the table, so
  * the planner and the move itself choose by exactly the same rule.
@@ -520,12 +540,32 @@ export class TableBalancer {
    * somewhere to put players: a table with nobody on it is itself waiting to be
    * closed, so filling one makes no progress at all.
    */
-  shouldBreakTable(table: BalancerTable, allTables: BalancerTable[]): boolean {
+  shouldBreakTable(
+    table: BalancerTable,
+    allTables: BalancerTable[],
+    policy: TableBreakPolicy = 'reserve_spare_seat'
+  ): boolean {
     if (allTables.length <= 1) return false;
     if (table.playerCount === 0) return true;
 
     const targets = allTables.filter((t) => t.tableId !== table.tableId && t.playerCount > 0);
     if (targets.length === 0) return false;
+
+    if (policy === 'fill') {
+      // A FULL TABLE IS THE ROOM STANDARD (2026-12-10, see TableBreakPolicy).
+      // The table breaks the moment its players fit in the chairs the other
+      // tables really have free: every seat counts, less any chair a roster
+      // row still holds (the move door refuses those). Only the emptiest
+      // table is the candidate, so the answer is stable across passes, and a
+      // short table keeps its own pre-existing rule.
+      const fillCapacity = targets.reduce(
+        (s, t) => s + Math.max(0, t.maxSeats - t.playerCount - (t.reservedSeats?.length ?? 0)),
+        0
+      );
+      if (fillCapacity < table.playerCount) return false;
+      if (this.isEmptiestTable(table, allTables)) return true;
+      return table.playerCount <= SHORT_TABLE_PLAYERS;
+    }
 
     const seatsFree = (t: BalancerTable, reserve: number) =>
       Math.max(0, t.maxSeats - reserve - t.playerCount);
