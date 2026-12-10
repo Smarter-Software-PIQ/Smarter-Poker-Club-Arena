@@ -15,6 +15,7 @@ import {
 } from '../engine/HorseOptionSwitch.js';
 import {
   audit2Decisions,
+  harnessRefusals,
   judgeAudit2,
   nodeKey,
   parseCsv,
@@ -1635,5 +1636,107 @@ describe('audited decision replay: the PRICED judgement of placed nodes that car
     );
     expect(bad.decisions).toEqual([]);
     expect(bad.unplaced.map((u) => u.reason)).toEqual(['prices.tol must be a positive number']);
+  });
+});
+
+describe('a node the harness refused (bounty figures missing) is counted, never scored, and never stops the scorer', () => {
+  // The harness (scripts/audited-node-option-replay.ts, #13069) writes {hand, seat, street, k, refused} with no arms for
+  // a bounty-event node it cannot replay with the event's bounty figures. Before 2026-12-10 one such line stopped
+  // parseReplayFile ("needs hand, seat, street, k and arms"), so no Hold'em tournament replay that touched a bounty
+  // event could be scored. Synthetic, anonymized rows (hand ids 9009xx).
+  const placedNode = (hand: string, cls: string, action: string, better?: string[]) =>
+    JSON.stringify({
+      hand,
+      seat: 2,
+      street: 'preflop',
+      k: 0,
+      recorded: { action, amount: 0 },
+      verdict: cls === 'bad' ? 'CLEAR' : 'OK',
+      cls,
+      ...(better ? { better } : {}),
+    });
+  const row = (hand: string, off: string, on: string) =>
+    JSON.stringify({
+      hand,
+      seat: 2,
+      street: 'preflop',
+      k: 0,
+      arms: { off: { action: off }, on: { action: on } },
+    });
+  const refusedLine = (hand: string, reason = 'bounty_figures_missing') =>
+    JSON.stringify({ hand, seat: 2, street: 'preflop', k: 0, bounty: 'missing', refused: reason });
+
+  it('reads a refused line apart from the rows, and scores only the replayed nodes', () => {
+    const placed = placedDecisions(
+      [
+        placedNode('900901', 'bad', 'fold', ['call']),
+        placedNode('900902', 'ok', 'fold'),
+        placedNode('900903', 'bad', 'fold', ['call']),
+      ].join('\n')
+    );
+    const file = parseReplayFile(
+      [
+        row('900901', 'fold', 'call'),
+        refusedLine('900902'),
+        refusedLine('900999'),
+        row('900903', 'fold', 'fold'),
+      ].join('\n')
+    );
+    expect(file.rows.map((r) => r.hand)).toEqual(['900901', '900903']);
+    expect(file.refused).toEqual([
+      { hand: '900902', seat: 2, street: 'preflop', k: 0, reason: 'bounty_figures_missing' },
+      { hand: '900999', seat: 2, street: 'preflop', k: 0, reason: 'bounty_figures_missing' },
+    ]);
+    const audits = [{ source: 'placed' as const, decisions: placed.decisions }];
+    const s = scoreReplay(audits, file.rows).sources[0];
+    // the refused audited node is not replayed: it can be neither fixed nor newly wrong
+    expect([s.audited, s.replayed, s.notReplayed]).toEqual([3, 2, 1]);
+    const on = s.arms.find((a) => a.arm === 'on')!;
+    expect([on.changed, on.fixed, on.newlyWrong]).toEqual([1, 1, 0]);
+    expect(harnessRefusals(audits, file)).toEqual({
+      byReason: { bounty_figures_missing: { nodes: 2, audited: 1 } },
+      alsoReplayed: [],
+    });
+  });
+
+  it('names a node that is both refused and replayed', () => {
+    const file = parseReplayFile([row('900911', 'fold', 'call'), refusedLine('900911')].join('\n'));
+    expect(harnessRefusals([{ decisions: [] }], file).alsoReplayed).toEqual(['900911:2:preflop:0']);
+  });
+
+  it('refuses a malformed refusal: no reason, arms beside it, or no node', () => {
+    const bad = [
+      JSON.stringify({ hand: '900921', seat: 2, street: 'preflop', k: 0, refused: '' }),
+      JSON.stringify({ hand: '900922', seat: 2, street: 'preflop', k: 0, refused: true }),
+      JSON.stringify({
+        hand: '900923',
+        seat: 2,
+        street: 'preflop',
+        k: 0,
+        refused: 'bounty_figures_missing',
+        arms: { off: { action: 'fold' } },
+      }),
+      JSON.stringify({
+        hand: '900924',
+        street: 'preflop',
+        k: 0,
+        refused: 'bounty_figures_missing',
+      }),
+      JSON.stringify({
+        hand: '900925',
+        seat: 2,
+        street: 'showdown',
+        k: 0,
+        refused: 'bounty_figures_missing',
+      }),
+    ];
+    for (const line of bad)
+      expect(() => parseReplayFile(line)).toThrow(
+        /a refused node needs hand, seat, street, k and a refused reason, and no arms/
+      );
+    // a line with neither arms nor a refusal is still malformed as before
+    expect(() =>
+      parseReplayFile(JSON.stringify({ hand: '900926', seat: 2, street: 'preflop', k: 0 }))
+    ).toThrow(/needs hand, seat, street, k and arms/);
   });
 });

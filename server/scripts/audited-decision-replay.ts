@@ -20,7 +20,9 @@
  * --plo6 reads the PLO6 audit set (HVH48 auditor C: decisions.csv, meta.jsonl, hands.jsonl; plo6Decisions has
  * the layout and the verdict mapping); it is scored verdict-only, reads no card, and its emitted nodes also carry
  * the audit's decision id and the action's index in the hand's actions array (id, actionIndex) for the harness.
- * Exit 1 when an audit2 or plo6 row cannot be placed at a node or a replay node repeats. A base arm that does not
+ * A replay line {hand, seat, street, k, refused: <reason>} with no arms is a node the harness refused (bounty figures
+ * missing): counted per reason, never scored. Exit 1 when an audit2 or plo6 row cannot be placed at a node, a replay
+ * node repeats, or a node is both refused and replayed. A base arm that does not
  * reproduce the recorded action is counted and listed (never matched to a neighbour).
  *
  * THE REPLAY MUST BE THE ARMS IT NAMES (2026-11-19). The harness declares the option-switch set it handed the brain,
@@ -40,6 +42,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   audit2Decisions,
+  harnessRefusals,
   nodeKey,
   parseReplayFile,
   placedDecisions,
@@ -171,6 +174,18 @@ if (emit) {
     `replay ${rp}: ${report.replayRows} rows, ${report.replayRowsWithoutAudit} without an audited decision, ${report.duplicateReplayNodes.length} duplicate nodes; base arm "${report.base}"`
   );
   if (report.duplicateReplayNodes.length) problems++;
+  // Nodes the harness refused (no arms): not replayed, never scored, counted per reason.
+  const harnessRefused = harnessRefusals(audits, file);
+  for (const [reason, c] of Object.entries(harnessRefused.byReason))
+    console.log(
+      `refused by the harness (${reason}): ${c.nodes} nodes, ${c.audited} with an audited decision; not replayed, not scored`
+    );
+  if (harnessRefused.alsoReplayed.length) {
+    console.log(
+      `refused AND replayed (a node is one or the other): ${harnessRefused.alsoReplayed.length}, first: ${harnessRefused.alsoReplayed.slice(0, 10).join(' ')}`
+    );
+    problems++;
+  }
   const unaudited = Object.entries(report.changedWithoutAudit).filter(([, n]) => n > 0);
   if (unaudited.length)
     console.log(
