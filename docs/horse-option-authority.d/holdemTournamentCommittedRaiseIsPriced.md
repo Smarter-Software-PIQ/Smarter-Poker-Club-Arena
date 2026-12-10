@@ -75,7 +75,9 @@ The options win chips back against the min-raiser and do not bleed to the correc
 
 ## Replay
 
-- Replay: NOT RUN (the audited-decision scorer was not run for this option; its grades are the raise-defence grid replay, the duplicate league and the exploit probe above)
+- Replay: NOT RUN (the committed audited-decision scorer was not run for this option: it has no tournament adapter; the lane real-hand replay of 2026-12-09 is the paragraph below)
+
+Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed before, sha256 ab0f21b7149f0a102ab548682970bed2f322fb11a7e03c77bb3959715feb7982; origin/main 1cc72a366f; 43,879 recorded Horse decisions of has_human NLH tournament hands 2026-11-20..12-09, own cards known, opponent memory as of each decision; chips from the changed decision on with both real hands, 70% realisation for a call with play left, measured call frequency of the raiser's real hand tier against a jam; chip EV only, the replayed node carries no stacks or payouts). This option alone: 880 changed decisions, all preflop; the lane grade FAILED: -0.294 +/- 0.181 bb per graded change (n 688), fixed 210 / newly wrong 274; fold -> call -0.480 +/- 0.156 (n 404), a jam turned into a call -2.198 +/- 0.727 (n 45). 192 changes (non-all-in re-raises) were not gradable.
 
 ## Receipts
 
