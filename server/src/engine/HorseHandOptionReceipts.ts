@@ -37,6 +37,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
   // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
   omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
+  // lead-17 defend-v2 2026-12-10: the shown-strength price's call or fold differs from the served verdict's
+  omaha_shown_defence_changed: 'omahaFacingBetDefenceIsShownStrengthPriced',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
@@ -156,6 +158,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetIsDefendedAtIndifference',
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   'omahaPeopleTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',

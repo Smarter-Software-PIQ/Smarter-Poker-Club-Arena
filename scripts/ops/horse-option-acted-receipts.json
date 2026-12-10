@@ -1348,6 +1348,13 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
+    "omahaFacingBetDefenceIsShownStrengthPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_shown_defence_"],
+      "unlessOn": []
+    },
     "omahaFacingBetIsDefendedAtIndifference": {
       "releaseDefault": "off",
       "source": "declared",

@@ -54,6 +54,10 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the defended facing-bet price (2026-12-10): one cell lookup, one packet read, three verdicts on counts the
   // decision already holds and one range-row lookup, only heads-up facing a person's turn or river wager
   omahaFacingBetIsDefendedAtIndifference: 'engine/anOmahaDefendedFacingBetIsFast.law.test.ts',
+  // the shown-strength facing-bet defence (2026-12-10): one cell lookup, one packet read, the per-bin shares (river:
+  // from the counts the decision already holds; turn: the exact per-bin counts) and one row lookup, only heads-up
+  // facing a turn or river wager
+  omahaFacingBetDefenceIsShownStrengthPriced: 'engine/anOmahaShownDefenceIsFast.law.test.ts',
   // the people-measured multiway field inside the facing-bet price (2026-11-27): two cell lookups, one more top-share
   // count and, with telemetry on, the second verdict that names omaha_mw_people_field_changed
   omahaMultiwayFieldIsPeopleMeasured: 'engine/anOmahaMultiwayPeopleFieldIsFast.law.test.ts',
