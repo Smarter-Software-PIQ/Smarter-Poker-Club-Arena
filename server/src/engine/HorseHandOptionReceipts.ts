@@ -218,7 +218,6 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
-  'satelliteSeatEquityDecidesOnce',
   'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
