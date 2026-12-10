@@ -375,6 +375,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaOpponentLifetimeHud: priced(
     'the per-opponent lifetime public HUD provider every priced comparison may read; it decides nothing by itself (an input, not a rule site)'
   ),
+  omahaPresumptionReadsHisRecord: priced(
+    "the presumed maniac raise read stands only where his own preflop raise record (lifetime packet or the worker's counters over every table size) makes it more likely than not under people's per-player prior (an input to the opponent read, not a rule site)"
+  ),
   omahaOpponentLifetimeHudDecides: priced(
     'the opponent read takes his counters from the lifetime HUD postflop, the one shrunk n/(n+k) mechanism every priced comparison reads (an input, not a rule site)'
   ),
