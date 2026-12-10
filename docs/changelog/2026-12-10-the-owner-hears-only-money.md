@@ -24,7 +24,11 @@ Incidents, observations, rendered handoffs, claims (`fn_claim_reliability_incide
 ## Not Changed
 
 - Business messages from the same sender (invoice reminders, weekly close posts, satellite award receipts) are not reliability alerts.
-- The separate owner bell page path (`fn_ca_a_real_alert_reaches_the_owner`, `system` notifications such as "Merged Migration Not Installed") and the Alertmanager engine-crash email are not SmarterPokerOfficial messages and are outside this decision.
+- The separate owner bell page path (`fn_ca_a_real_alert_reaches_the_owner`, `system` notifications such as "Merged Migration Not Installed") is not a SmarterPokerOfficial message and is outside this decision.
+
+## Follow-Up: The Engine Crash Email (Same Decision)
+
+The 2026-12-03 Alertmanager route that emailed the owner for EngineDown, EngineScrapeDown and EngineRestartedOutsideTheBreak (`email-engine-crash`) is retired. Those alerts still reach the operational inbox (`codex-inbox`) and the critical email to admin@smarter.poker. The receiver name stays, empty, because deploy-monitoring.yml refuses to drop a live receiver name. The only route that still emails the owner is `email-delivery-loss` (the inbox road itself is down, at most once a day). `tests/the-owner-hears-only-money.law.test.ts` pins that no other receiver carries the owner's address.
 
 ## Laws
 

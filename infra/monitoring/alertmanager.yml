@@ -113,22 +113,15 @@ route:
       repeat_interval: 4h
       continue: true
 
-    # ENGINE CRASH EMAIL (2026-12-03, owner order). The three alerts that say
-    # the engine stopped or restarted with no break running also email the
-    # owner directly, then continue to the usual critical email. The cause,
-    # what was running and whether it is back reach the owner in Club Arena
-    # Messenger from the outside watcher (supabase migration 20261203042144),
-    # which also covers a host that dies with this Alertmanager on it. Every
-    # one of these rules carries the maintenance-break guard, so the planned
-    # restarts (the 4 AM Chicago reset included) never send this email.
-    - matchers:
-        - component="engine"
-        - alertname=~"EngineDown|EngineScrapeDown|EngineRestartedOutsideTheBreak"
-      receiver: email-engine-crash
-      group_wait: 10s
-      group_interval: 1m
-      repeat_interval: 1h
-      continue: true
+    # ENGINE CRASH EMAIL RETIRED (2026-12-10, owner decision "NARROW",
+    # Club Arena migration 20261210073140, the owner hears only money). The
+    # 2026-12-03 route that emailed the owner for EngineDown,
+    # EngineScrapeDown and EngineRestartedOutsideTheBreak is removed: an
+    # engine crash is still recorded in the operational inbox (codex-inbox
+    # above) and still reaches admin@smarter.poker through email-critical
+    # below, and agents work it from there. No engine, drill, cutover or
+    # non-critical alert emails the owner. Pinned by
+    # tests/the-owner-hears-only-money.law.test.ts.
 
     # DELIVERY-LOSS EMAIL (2026-12-10, incident 567fc8dd). When smarter.poker
     # itself stops answering, the inbox webhook above cannot deliver and the
@@ -226,24 +219,11 @@ receivers:
             </p>
           </div>
 
-  # The owner's own inbox for an engine crash (see the route above).
+  # Retired 2026-12-10 (the owner hears only money): no route reaches this
+  # receiver and it sends nothing. The name stays only because
+  # deploy-monitoring.yml refuses a deploy that removes a receiver name
+  # present in the live file.
   - name: email-engine-crash
-    email_configs:
-      - to: 'daniel@bekavactrading.com'
-        send_resolved: true
-        headers:
-          Subject: '{{ if eq .Status "firing" }}[ENGINE CRASH]{{ else }}[ENGINE BACK]{{ end }} {{ .CommonLabels.alertname }}, Club Arena engine'
-        html: |
-          <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:640px">
-            <h2 style="color:#c0392b;margin-bottom:4px">{{ if eq .Status "firing" }}The Club Arena engine stopped{{ else }}The Club Arena engine is answering again{{ end }}</h2>
-            {{ range .Alerts }}
-              <p><strong>{{ .Annotations.summary }}</strong></p>
-            {{ end }}
-            <p>The cause (the engine's own exit record), what was running and whether it is back are in your Club Arena Messenger, in the message from the Reliability Controller.</p>
-            <p style="color:#888;font-size:12px;margin-top:16px">
-              Engine health: <a href="https://engine.smarter.poker/health">engine.smarter.poker/health</a>
-            </p>
-          </div>
 
   # The pager's road is down (see the DELIVERY-LOSS route). Sent to a domain
   # that is not smarter.poker, so a lapsed or parked smarter.poker cannot
