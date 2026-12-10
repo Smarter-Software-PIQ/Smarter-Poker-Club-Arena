@@ -406,3 +406,8 @@ INSERT INTO operational_alert_events(id,alertname,severity,received_at,investiga
         print('PASS: funded tracking statement no longer cries borrowed credit; original amount/period/policy/missing evidence still warn; invoices and function authority unchanged; migration replay safe')
     finally:
         run('pg_ctl', '-D', str(scratch/'data'), '-m', 'immediate', 'stop')
+
+# Same required PostgreSQL shard qualifies the current synthetic/real boundary.
+# This is a finite child proof with its own disposable PostgreSQL cluster.
+subprocess.run(['node', str(root/'scripts/ci/test-digest-synthetic-drills.mjs')],
+               check=True, timeout=120)
