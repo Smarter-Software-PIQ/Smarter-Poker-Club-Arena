@@ -471,6 +471,12 @@
       "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/hud-decides-v2/grade/out/V1-V2.txt",
       "status": "found",
       "verifiedOn": "2026-12-09"
+    },
+    {
+      "doc": "omahaFacingBetIsDefendedAtIndifference.md",
+      "path": "/Volumes/SmarterWork/agent-work/extreme-capacity/plo-lead16-01BNteGa/",
+      "status": "found",
+      "verifiedOn": "2026-12-10"
     }
   ]
 }
