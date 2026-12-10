@@ -536,6 +536,8 @@ jobs:
                     | if $c then "IN_FLIGHT " + ($c.sha | short) + " (" + ($c.reason | flat) + ")" else "IN_FLIGHT (" + $summary + ")" end
                   elif (.git.totalCommitsSinceServing? // null) == 0 then
                     "NO CHANGE: protected main is the serving engine " + (.git.servingSha | short)
+                  elif (.git.engineRuntimeChangedSinceServing? // null) == false then
+                    "NO CHANGE: protected main carries no engine change past the serving engine " + (.git.servingSha | short)
                   else
                     (([.candidates[]? | select(.status == "DISQUALIFIED")][0]) // (.candidates[0]? // null)) as $c
                     | "AT RISK: no certified candidate; newest refusal: " + (if $c then ($c.sha | short) + " " + ($c.reason | flat) else $summary end)
