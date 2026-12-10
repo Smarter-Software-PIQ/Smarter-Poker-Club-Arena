@@ -6,6 +6,7 @@ join, redeem, claim, referral and signup-chip functions in a throwaway
 PostgreSQL. Production is never touched. Commerce admission, diamond settlement
 and chip payment are boundary stand-ins. Notifications use the captured real
 schema, notifier, ordinary push mirror and recipient/classification guards.
+Installation also runs with the real money DDL guard and registry metadata.
 No push provider or real device is contacted.
 
 First it proves the defect on the functions as they were (John745: an agent's
@@ -13,7 +14,7 @@ invite on record, joined by the welcome chips code with no referral code, placed
 under the club owner). Then it installs the migration and proves every door and
 both orders of the race between the claim and the join.
 """
-import json, os, pathlib, re, shutil, subprocess, tempfile, time
+import json, os, pathlib, re, shutil, socket, subprocess, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
@@ -32,9 +33,10 @@ NOTIFICATION_FUNCTIONS = (
     'fn_mirror_notification_to_push_outbox', 'fn_notification_delivery_guard',
     'fn_platform_push_recipient_guard', 'fn_is_owner_operational_notification',
     'fn_is_platform_operational_alert', 'fn_is_platform_alert_recipient',
+    'fn_ca_money_rpc_registry_guard', 'fn_ca_money_rpc_writes_balances',
+    'fn_ca_money_rpc_balance_columns',
 )
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
-PORT = '55871'
 cluster = pathlib.Path(tempfile.mkdtemp(prefix='refp-'))
 sock = cluster / 's'
 sock.mkdir()
@@ -42,6 +44,13 @@ sock.mkdir()
 # and destroys our own local database; it never uses a caller's PGURL.
 use_tcp = os.environ.get('PGHOST') == '127.0.0.1'
 host = '127.0.0.1' if use_tcp else str(sock)
+if use_tcp:
+    # TCP runners share a network namespace: the kernel assigns our port.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        PORT = str(reservation.getsockname()[1])
+else:
+    PORT = '5432'  # This socket lives only in our private cluster directory.
 owner = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
 if owner:
     shutil.chown(cluster, 'postgres'); shutil.chown(sock, 'postgres')
@@ -216,7 +225,7 @@ def notification_writer_coverage():
     definition = re.compile(
         r'\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)FUNCTION\s+'
         r'(?:IF\s+EXISTS\s+)?' + schema + r'"?(?:' + names + r')"?\s*\(', re.I)
-    relations = schema + r'"?(?:notifications|push_outbox|club_invite_join_notifications)\b"?'
+    relations = schema + r'"?(?:notifications|push_outbox|club_invite_join_notifications|ca_money_rpc_registry)\b"?'
     table_ddl = re.compile(
         r'\b(?:CREATE\s+(?:(?:UNLOGGED|TEMPORARY|TEMP)\s+)?|ALTER\s+|DROP\s+)TABLE\s+'
         r'(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:ONLY\s+)?' + relations, re.I)
@@ -245,7 +254,11 @@ def notification_writer_coverage():
 try:
     run(owner + [PG / 'initdb', '-D', cluster / 'd', '-U', 'postgres', '--auth-local=trust', '--auth-host=' + ('trust' if use_tcp else 'reject'), '--no-locale', '--encoding=UTF8'])
     server_options = f"-k '' -p {PORT} -c listen_addresses='127.0.0.1'" if use_tcp else f"-k {sock} -p {PORT} -c listen_addresses=''"
-    run(owner + [PG / 'pg_ctl', '-D', cluster / 'd', '-l', cluster / 'log', '-o', server_options, '-w', 'start'])
+    try:
+        run(owner + [PG / 'pg_ctl', '-D', cluster / 'd', '-l', cluster / 'log', '-o', server_options, '-w', 'start'])
+    except RuntimeError as error:
+        server_log = (cluster / 'log').read_text() if (cluster / 'log').exists() else 'PostgreSQL produced no server log.'
+        raise RuntimeError(str(error) + '\n' + server_log) from error
     q(SCHEMA)
     q((ROOT / 'scripts/ci/fixtures/signup-notification/delivery.sql').read_text())
     fixtures = ROOT / 'scripts/ci/fixtures/replacement-boarding'
@@ -549,10 +562,55 @@ try:
     # Load its exact maintained definition; today's migration verifies the
     # complete production preimage before it adds notification delivery.
     q(body('20261208223000_the_signup_bonus_is_earned_by_the_phone_not_the_email.sql', 'fn_ca_signup_bonus'))
+    print('-- production money DDL admission remains enforced during installation')
+    q((ROOT / 'scripts/ci/fixtures/signup-notification/money-ddl.sql').read_text())
+    money_guard_pins = {
+        'fn_ca_money_rpc_balance_columns': '53e86c9945bde2a5830232f59a365fdd',
+        'fn_ca_money_rpc_writes_balances': '1b13d12e02c7f7b719fcfae4153dcb1f',
+        'fn_ca_money_rpc_registry_guard': '03928ac3da782be33306c2e07b0b8977',
+        'fn_ca_undeclared_money_paths': '86cf4170398c88a22f012c0748998fe7',
+    }
+    check('money admission guard and detectors are the exact production bodies', all(
+        q(f"SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+          f"WHERE n.nspname='public' AND p.proname='{name}'") == expected
+        for name, expected in money_guard_pins.items()))
+    expected_balance_columns = [
+        'agent_wallet_balance', 'backup_balance', 'backup_bbj_balance', 'balance', 'bbj_wallet',
+        'bounty_winnings', 'chip_balance', 'chip_pool', 'chip_treasury', 'chips', 'credit_used',
+        'held_chips', 'insurance_balance', 'insurance_wallet', 'locked_chips', 'main_balance',
+        'main_bbj_balance', 'prize', 'promo_balance', 'promo_fund_balance', 'promo_wallet',
+        'promo_wallet_balance', 'rake_wallet', 'spin_reserve_wallet', 'stack',
+    ]
+    check('money classifier sees all twenty-five production balance columns',
+          json.loads(q("SELECT json_agg(c ORDER BY c) FROM unnest(fn_ca_money_rpc_balance_columns()) c")) == expected_balance_columns)
+    existing_trigger = q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)")
+    corrected_trigger = body(NOTICES.name, 'tr_referral_recorded_settles_referral')
+    prior_comment = corrected_trigger.replace('without changing placement or financial state', 'without moving chips or upline')
+    check('the old comment reproduction differs only at the observed balance token', prior_comment != corrected_trigger)
+    refused = False
+    try:
+        q(prior_comment)
+    except RuntimeError as error:
+        refused = 'REFUSED: tr_referral_recorded_settles_referral writes balance columns and is not in ca_money_rpc_registry' in str(error)
+    check('BEFORE: the real DDL guard refuses the old comment token and rolls the replacement back',
+          refused and q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)") == existing_trigger)
+    refused = False
+    try:
+        q("CREATE OR REPLACE FUNCTION public.tr_referral_recorded_settles_referral() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+          "BEGIN UPDATE public.club_members SET chip_balance=chip_balance+1 WHERE user_id=NEW.referee_id; RETURN NULL; END $f$")
+    except RuntimeError as error:
+        refused = 'REFUSED: tr_referral_recorded_settles_referral writes balance columns and is not in ca_money_rpc_registry' in str(error)
+    check('an actual undeclared balance assignment is still refused without replacing the installed trigger',
+          refused and q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)") == existing_trigger)
     notification_writer_coverage()
     q(NOTICES.read_text())
     for successor in NOTIFICATION_SUCCESSORS:
         q((MIG / successor).read_text())
+    check('the corrected trigger installs with the production guard enabled and no registry exemption',
+          q("SELECT evtenabled FROM pg_event_trigger WHERE evtname='ab_ca_money_rpc_registered'") == 'O'
+          and q("SELECT count(*) FROM ca_money_rpc_registry WHERE proname='tr_referral_recorded_settles_referral'") == '0'
+          and q("SELECT fn_ca_money_rpc_writes_balances(prosrc) FROM pg_proc WHERE oid='public.tr_referral_recorded_settles_referral()'::regprocedure") == 'f'
+          and q("SELECT count(*) FROM fn_ca_undeclared_money_paths() WHERE proname='tr_referral_recorded_settles_referral'") == '0')
     emitted = emit(muffs)
     receipt_row = notification_receipt(muffs)
     check('AFTER: the same joined evidence creates one durable notice and one push',
@@ -869,6 +927,11 @@ try:
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')
+    metadata_tables = q("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                        "WHERE n.nspname='signup_notification_money_metadata' AND c.relkind='r'").splitlines()
+    check('journal metadata tables remain empty throughout notification qualification',
+          len(metadata_tables) == 8 and all(q('SELECT count(*) FROM signup_notification_money_metadata.' + table) == '0'
+                                           for table in metadata_tables))
     print(f'recorded referral placement: {passed} checks passed')
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(cluster / 'd'), '-m', 'immediate', 'stop'], capture_output=True)

@@ -1622,7 +1622,7 @@ BEGIN
         RAISE WARNING 'referral placement for % failed: % (%)', NEW.referee_id, SQLERRM, SQLSTATE;
     END;
     -- A recorded referral can arrive after automatic membership. This original
-    -- event completes its notification intent without moving chips or upline.
+    -- event completes its notification intent without changing placement or financial state.
     PERFORM public.fn_club_invite_emit_joined(cm.club_id,NEW.referee_id)
       FROM public.club_members cm
      WHERE cm.user_id=NEW.referee_id

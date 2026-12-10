@@ -25,7 +25,9 @@ The existing membership then suppressed the browser's pending-invite redirect.
 The last KingFish joined notice was December 3 at 06:09:17 America/Chicago.
 Read-only production reconciliation on December 10 identified twelve subsequent
 KingFish-attributed human joins and zero matching joined notices. Both owner push
-subscriptions remain active, and device delivery receipts were present that day.
+subscriptions remain active, and device delivery receipts for other supported
+event types were present that day. Joined notices are outside the existing
+device-receipt allowlist.
 
 The December 7 placement repair handles recorded invites during no-code joins.
 Its companion [#12886](https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/pull/12886)
@@ -54,8 +56,13 @@ admission work. No cron, watcher, or second delivery service is introduced.
 
 ## Verification And Delivery Status
 
-Local qualification is complete. Protected CI, merge, migration installation, and live push/device proof
-remain pending. A source change is not a claim of production restoration.
+The current local candidate passed 161 native PostgreSQL checks and 63 related
+source-law assertions. Hosted CI exposed integration defects, corrected below.
+The current correction still requires protected CI, merge, installation, live
+notification/outbox recovery, and provider acceptance verification. The current device receipt
+service does not instrument `club_invite_joined`; provider acceptance will not
+be reported as proof of device display. A source change is not a claim of
+production restoration.
 
 The native PostgreSQL test exercises the actual notification and push schema,
 mirror, recipient guards, and composed join functions. It covers the historical
@@ -64,7 +71,7 @@ pending memberships, blocked referrals, delivery insertion failures, and recover
 without changes to membership or money. Existing CI is widened to future migration
 inputs, and unreviewed later writers fail explicitly.
 
-- The final native PostgreSQL 17.12 run passed all 154 checks. It exercises
+- The final native PostgreSQL 17.12 run passed all 161 checks. It exercises
   historical recovery, retention, original-alert resolution, receipt transition
   suppression, and the final ACL/probe changes. Ten additional future-writer
   guard scenarios passed.
@@ -79,7 +86,7 @@ inputs, and unreviewed later writers fail explicitly.
   only the intended notification changes.
 
 Qualified migration SHA-256:
-`50d0b92c3dc9d5985507f98b5591583d44884178d4dc0a1d8890d241a54e1d38`.
+`ca17452416a77278270c590a9060dffce02ff07aca8ea8002558966ca8c83270`.
 Qualified recovery SHA-256:
 `4d1f332dcdf68be5c07f9fe0972cf75d7152e156aeba04b523116799dfb1f445`.
 
@@ -91,6 +98,41 @@ ownership workflow checks out the checkpoint directory its source references.
 The corrected producer passed all 154 native cases again. The maintained sender
 addressing reader reports no unaddressed or unknown sender, and all fifteen
 ownership-map tests passed. Complete required CI remains pending.
+
+The second hosted run at head `43258a688403c3bb28ee54bec6d89ed723995b9c`
+identified three more integration requirements and one runner failure:
+
+- The real production DDL detector scans comments as well as SQL. The newly
+  added word `chips` made an existing placement-only trigger look like a balance
+  writer. The comment now accurately says placement and financial state. No
+  money-registry exemption was added. The native fixture now loads the exact
+  live guard, detectors, registry schema, and all 25 protected balance-column
+  names. It rejects the old comment and a real undeclared balance write, then
+  installs the corrected definition with the guard enabled. All 161 checks pass.
+- The TCP test harness now obtains its loopback port from the kernel. Its
+  native run and the selected maintained port-allocation law pass.
+- The existing alert-resolution registry now declares the canonical join
+  notifier and its original-event resolution path. Both relevant declaration
+  assertions pass locally; full historical corpus checks remain hosted.
+- The schema admission checker incorrectly refused a new migration when it also
+  redefined a live function known through an older manifest fragment. It now
+  retains per-object promise verification while reporting the new migration as
+  pending installation. All 76 direct checker tests pass, including five cases
+  that failed before the repair. Missing promised objects and unreadable
+  configured databases still fail. Existing-version edits still cannot claim
+  pending status. No installed-schema manifest was falsified or hand edited.
+- Accounting shard 3 failed before application tests because its runner did not
+  load Ubuntu package indexes. The identical installer and package tuple
+  succeeded on the previous head. No shared installer or test assertion was
+  changed; the corrected head receives a fresh required run.
+- One unchanged engine performance assertion also failed: telemetry-on tail
+  cost ratio 2.03 versus the limit of 2. Its source and threshold are unchanged;
+  the next required run must qualify it. No performance assertion was weakened.
+
+The repository migration merge gate reports the next eligible window beginning
+December 10 at 16:10 America/Chicago. This is the existing database installation
+safeguard, not an engine activation prerequisite. No bypass, production DDL,
+notification replay, or new release watcher has been used.
 
 The phone-offer law had pinned the latest bonus definition to its original
 migration filename. Its current-body assertions still enforce phone verification
@@ -132,10 +174,41 @@ investigation was read-only. Migration installation follows protected main and
 the existing Apply Merged Migration route. No local database credentials were
 copied. Repository policy version 2.9 and its four maintained policy hashes were
 verified by `agent-policy.mjs read` at 2026-12-10T19:22:55Z and reread after resumption
-at 2026-12-10T19:31:33Z. Applicable source,
+at 2026-12-10T19:31:33Z and 2026-12-10T19:54:16Z (manifest SHA-256
+`dc5f397ae48569c86bcdfd7597f51705d5f42af82e903aa4c712f5371e14d038`,
+current submitted head `43258a688403c3bb28ee54bec6d89ed723995b9c`). Applicable source,
 publication, database, and hardening instructions were read before edits.
 
 The cloud checkout's direct Git blob fetch stalled; exact-base files were read
 through the GitHub connector and restored with their original blob identities.
 Only explicitly reviewed changed files are submitted. Native PostgreSQL 17.12
 tests run on a disposable loopback database, never on production players.
+
+## Additional Report: Message Push On The Owner Phone
+
+The owner subsequently reported missing phone push notifications for messages.
+Read-only reconciliation at 2026-12-10T20:05:03Z found 21 substantive incoming
+social messages in the previous 14 days: 20 direct and one group. Every message
+had exactly one same-recipient, same-conversation notification and push within
+three seconds. All 21 outbox rows were sent; none was missing or ambiguous.
+The other legacy message tables had no incoming owner traffic in 90 days.
+
+The latest isolated message at 19:48:05.024871Z had a notification at
+19:48:05.350158Z, outbox at 19:48:05.436841Z, and successful provider outcome at
+19:48:05.884Z. The Apple mobile subscription acknowledged at 19:48:07.530827Z;
+the desktop acknowledged at 19:48:06.042760Z. That was the only owner outbox
+event within the surrounding minute. Both subscriptions are active without
+failure counters, and all relevant message preferences are enabled.
+
+The current workers call the generic receipt after showNotification resolves.
+Only the receipt RPC assigns last_receipt_at in the live database. This supports
+worker/OS acceptance for the latest message. It is not a cryptographic
+per-message receipt or proof that the owner saw a banner or heard a sound.
+These records do not reproduce the signup event loss in ordinary messaging.
+
+The API does have a separate failure boundary: it commits the message before
+notification fan-out and skips fan-out on request replay. That connected source
+reliability risk is under review. The phone's Notification Center versus
+banner/sound behavior remains unconfirmed. The connected browser could not
+initialize because the originating extension context was unavailable; no
+self-test push or preference/subscription change was performed.
