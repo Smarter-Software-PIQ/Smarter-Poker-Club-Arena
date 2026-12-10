@@ -7135,6 +7135,12 @@ export interface HorseDecideOpts {
    *  neutral read (no presumed aggressive raise width) instead of
    *  presumedAggressorRead. Default OFF; true enables it. */
   omahaNeutralUnknown?: boolean;
+  /** omahaPresumptionReadsHisRecord (2026-12-08, PLO lead-16 worker stackoff; owner ruling 6:33 PM CST "WHY ARE THEY
+   *  USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"; default OFF, read === true): PLO4/PLO5 cash,
+   *  flop/turn/river, the shared aggressive raise presumption stands only where his own preflop raise evidence (lifetime
+   *  record in the decision packet, else this worker's counters over every table size) makes the maniac width more
+   *  likely than not under people's per-player prior (HorseOmahaPresumptionMeasured.ts, HorseMind.opponentRead). */
+  omahaPresumptionReadsHisRecord?: boolean;
   /** Owner order 2026-11-13 (tight adjustment mandatory): in pot-limit Omaha
    *  high, the preflop adjustment against a PROVEN tight opponent
    *  (HorseOmahaTightOpponent): respect a proven tight raiser's open or
@@ -15435,6 +15441,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
   }
+  // omahaPresumptionReadsHisRecord PER-HAND RECEIPT (PLO lead-16 stackoff 2026-12-08, telemetry only): where the option
+  // withheld the presumption from an opponent read of the OUTERMOST decision, the receipt names the action the decision
+  // left (before: none; its off answer is not computed). The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takePresumptionWithheld() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('omaha_presumption_measured_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -21868,6 +21880,15 @@ export class HorseLogic {
       // it is true, so with it off the read options are exactly what they were (HorseMindReadCalibration).
       ...(opts.omahaEvFoldModelSkipsPlo45 === true ? { omahaEvFoldModelSkipsPlo45: true } : {}),
       omahaNeutralUnknown: opts.omahaNeutralUnknown === true,
+      // omahaPresumptionReadsHisRecord (2026-12-08, default off): PLO4/PLO5 cash, flop/turn/river only (never preflop,
+      // a tournament or PLO6); the key exists only when it is on, so with it off the read options are exactly what they were.
+      ...(opts.omahaPresumptionReadsHisRecord === true &&
+      String((gameState as { stage?: unknown }).stage ?? 'preflop') !== 'preflop' &&
+      (String(gameState.gameVariant).toLowerCase() === 'plo4' ||
+        String(gameState.gameVariant).toLowerCase() === 'plo5') &&
+      !(gameState.gameMode === 'tournament' || gameState.tournament)
+        ? { omahaPresumptionReadsHisRecord: true }
+        : {}),
       ...(opts.omahaManiacReRaiseWidthMeasured === true &&
       omahaStrategyGameInScope(OMAHA_STRATEGY_PLO45, gameState, opts) &&
       (!(gameState.gameMode === 'tournament' || gameState.tournament) ||

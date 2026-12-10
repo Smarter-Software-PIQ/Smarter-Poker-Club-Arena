@@ -464,6 +464,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaOpponentLifetimeHud',
   // 2026-11-21 PLO-OWNER lane OPPONENT-HUD-9: the decision reads that profile only with this on too (ships dark)
   'omahaOpponentLifetimeHudDecides',
+  // 2026-12-08 PLO lead-16 stackoff: the Omaha presumption is kept only where his own preflop raise record makes the
+  // maniac width more likely than not under people's per-player prior (ships dark)
+  'omahaPresumptionReadsHisRecord',
   // 2026-11-21 PLO-OWNER lead-4 B4: priced six-max preflop read on lifetime HUD cells (ships dark)
   'omahaPreflopReadIsPricedFromLifetime',
   // 2026-11-21 PLO-OWNER lane REPLACEMENTS-5: R2 flop bet-or-check + flop facing raise/stab HUD response (ships dark)

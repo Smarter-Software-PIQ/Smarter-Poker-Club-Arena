@@ -125,6 +125,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the re-raised flop fold at its realised price (2026-12-03): one class key and one table lookup, only on a
   // re-raised-pot flop fold
   omahaReraisedFlopFoldIsRealisedPrice: 'engine/anOmahaReraisedFlopRealisedPriceIsFast.law.test.ts',
+  // the presumption on his record (2026-12-08): one packet lookup, three counter rows and one Beta tail per presumed read
+  omahaPresumptionReadsHisRecord: 'engine/anOmahaPresumptionReadsHisRecordIsFast.law.test.ts',
   // the turn range protection (2026-11-29, lane l11-river): one card-impact turn read with two amounts' worth of
   // closed-form river terms, only where the final turn answer is a heads-up single-raised bet with nothing to call
   omahaStrongHandCheckIsPriced: 'engine/anOmahaStrongHandCheckRangeIsFast.law.test.ts',

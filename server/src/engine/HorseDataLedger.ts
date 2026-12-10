@@ -2093,6 +2093,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaPresumptionReadsHisRecord',
+    "PLO lead-16 worker stackoff 2026-12-08 (owner ruling 6:33 PM CST: 'WHY ARE THEY USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!', superseding the 2026-10-27 'tag them all aggressive' directive for this lane). PLO4/PLO5 cash, flop/turn/river; default off (read === true). Where the shared Omaha presumption would supply the maniac raise read, his own preflop raise evidence (lifetime pf.pfr in the decision's HUD packet, else the worker's counters over every table size) decides it: kept only when P(pfr >= 0.35) >= 0.5 under people's per-player prior (PLO4 0.239 sd 0.160, PLO5 0.268 sd 0.197). HorseOmahaPresumptionMeasured.ts, HorseMind.opponentRead.",
+    'OPPX'
+  ),
+  flag(
     'omahaOpponentLifetimeHudDecides',
     "PLO-OWNER lane OPPONENT-HUD-9 2026-11-21 (lead rulings 12:58 PM Chicago item 4: the consumer rebuilt on the list train). PLO4/PLO5 cash, postflop; default off (read === true); acts only together with omahaOpponentLifetimeHud (the store and packet). HorseMind.opponentRead takes the opponent's counters from his lifetime public profile (shrunk n/(n+k)) in place of the shared presumption, plus the measured fold calibration; graded record 2 (seed 20261124) as omahaOpponentLifetimeHud on lifetime-hud3.",
     'V94'
@@ -5591,6 +5596,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'plo_opponent_presumed_aggressive',
     'HorseMind (PLO presumption)',
     'an Omaha opponent received the shared aggressive raise prior before their own public hands proved otherwise (owner update 2026-10-27)',
+    'OPPX'
+  ),
+  receipt(
+    'omaha_presumption_measured_withheld',
+    'HorseMind (omahaPresumptionReadsHisRecord)',
+    "the shared Omaha raise presumption would have applied, but his own preflop raise evidence under people's per-player prior makes the maniac width less likely than not: his measured read stands (default off)",
+    'OPPX'
+  ),
+  receipt(
+    'omaha_presumption_measured_kept',
+    'HorseMind (omahaPresumptionReadsHisRecord)',
+    "the shared Omaha raise presumption would have applied and his own preflop raise evidence under people's per-player prior makes the maniac width at least as likely as not: the presumed raise read stands (default off)",
     'OPPX'
   ),
   receipt(

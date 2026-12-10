@@ -209,6 +209,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['flop', 'turn', 'river']),
     companions: Object.freeze(['omahaOpponentLifetimeHud']),
   }),
+  // PLO lead-16 stackoff 2026-12-08: the presumption reads his own preflop raise record (postflop only; the lifetime
+  // packet is read when the store option has attached it, else the worker's counters)
+  omahaPresumptionReadsHisRecord: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells
   omahaPreflopReadIsPricedFromLifetime: Object.freeze({
     games: Object.freeze([4, 5] as const),

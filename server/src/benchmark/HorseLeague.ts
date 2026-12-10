@@ -5345,6 +5345,24 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       b: { omahaRiverBluffIsPricedOnBlockers: true, omahaRiverBluffIsPricedOnRangeAdvantage: true },
     }))
   ),
+  // 2026-12-08 PLO lead-16 stackoff (default OFF, PLO4/PLO5 cash postflop): the Omaha maniac presumption stands only
+  // where his own preflop raise record makes it more likely than not (HorseOmahaPresumptionMeasured).
+  {
+    name: 'plo4_omaha_presumption_reads_his_record',
+    variant: 'plo4' as const,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaPresumptionReadsHisRecord: true },
+    b: {},
+  },
+  {
+    name: 'plo5_omaha_presumption_reads_his_record',
+    variant: 'plo5' as const,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaPresumptionReadsHisRecord: true },
+    b: {},
+  },
   // 2026-12-03 PLO-OWNER lead-13 FLOP3B (default OFF, PLO5 table only): a re-raised flop fold becomes a call where the
   // hand's class realised above 0 by more than its SE (HorseOmahaReraisedFlopRealisedPrice).
   {

@@ -116,6 +116,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaOpponentLifetimeHud',
   // PLO-OWNER lane OPPONENT-HUD-9 2026-11-21: the lifetime-HUD consumer, PLO4/PLO5 cash, default OFF
   'omahaOpponentLifetimeHudDecides',
+  // PLO lead-16 stackoff 2026-12-08: PLO4/PLO5 cash postflop, default OFF
+  'omahaPresumptionReadsHisRecord',
   // PLO-OWNER lead-4 B4 2026-11-21: priced six-max preflop read on lifetime HUD cells, PLO4/PLO5 cash, default OFF
   'omahaPreflopReadIsPricedFromLifetime',
   // PLO-OWNER lane REPLACEMENTS-5 2026-11-21: R2 PLO4/PLO5 cash, default OFF
