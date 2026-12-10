@@ -2896,10 +2896,21 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
             ? health.tableLiveness.map((row) => row.tableId)
             : [];
         };
+        // The MTT selector also refuses whole tournaments by their HUD clock;
+        // those tables were considered too (tournamentHudWitness.refusedTableIds).
+        const hudRefused = (
+          error.evidence.hudQualification as { refusedTableIds?: unknown } | null | undefined
+        )?.refusedTableIds;
         const { proof } = await proveMissingFixture(
           request,
           { format: gameFormat, minSeated: minimumStableSeats, clubIds: [CLUB_ID, UNION_ID] },
-          [...scopedRows('lastScopedHealth'), ...scopedRows('lastCandidateHealth')]
+          [
+            ...scopedRows('lastScopedHealth'),
+            ...scopedRows('lastCandidateHealth'),
+            ...(Array.isArray(hudRefused)
+              ? hudRefused.filter((id): id is string => typeof id === 'string')
+              : []),
+          ]
         );
         if (proof.verdict !== 'absent') throw missingFixtureError(proof, error.evidence);
         /* Nothing was observed, so nothing is certified AND nothing is
