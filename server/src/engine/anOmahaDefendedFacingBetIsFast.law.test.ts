@@ -2,12 +2,12 @@
  * LAW: THE DEFENDED FACING-BET PRICE IS CHEAP WHERE IT ACTS, AND IT ACTS (2026-12-10, PLO lead-17 worker defend-v1;
  * option omahaFacingBetIsDefendedAtIndifference, default OFF).
  *
- * Inside omahaFacingBetEv (PLO4/PLO5 cash, heads-up, a PERSON's turn or river bet or raise) the option adds one cell
+ * Inside omahaFacingBetEv (PLO4/PLO5 cash, heads-up, a turn or river bet or raise) the option adds one cell
  * lookup, one packet read, three verdicts on exact counts the decision already holds (the counts of a hand are
  * memoised) and one range-row lookup. So it has a decision cost, and this law measures it:
  *  - only the committed real facing-bet states (HorseOmahaFacingBetPriced.states.ndjson.gz, heads-up turn and river)
- *    where the option actually priced the decision (omaha_defend_priced fired) are measured, the bettor marked a
- *    person (the fixture records no player kind);
+ *    where the option actually priced the decision (omaha_defend_priced fired) are measured, with every opponent
+ *    marked a person (the option prices every bettor alike; the mark only makes the states read as the live ones);
  *  - the engine's own decide with the live switch rows of the flop raise fixture, the option on against off, with
  *    telemetry off and on: on costs under 3 times off (the lane's bar, BARS.md B2).
  * It also pins that the option is a deterministic function of the state: two random seeds give one action.
@@ -27,7 +27,7 @@ const RATIO = 3;
 const OPTION = 'omahaFacingBetIsDefendedAtIndifference';
 const MODS = { tightness: 0.98, aggression: 1.18, bluffFreq: 0.91, sizingMultiplier: 0.94 };
 
-/** the state with every opponent marked a person (the option prices a PERSON's wager only) */
+/** the state with every opponent marked a person (the option itself never asks) */
 function facingAPerson(player: SeatPlayer, gs: HorseGameStateV2): HorseGameStateV2 {
   const out = structuredClone(gs) as HorseGameStateV2 & { humanUserIds?: string[] };
   out.humanUserIds = (out.players ?? [])

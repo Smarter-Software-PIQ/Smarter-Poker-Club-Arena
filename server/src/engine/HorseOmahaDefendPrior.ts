@@ -1,7 +1,9 @@
 /**
  * THE DEFENDED FACING-BET PRICE (omahaFacingBetIsDefendedAtIndifference; PLO lead-17 worker defend-v1, 2026-12-10).
  * Pure arithmetic: no telemetry, no opponent memory of its own (the caller passes the bettor's lifetime counts), no
- * draw and no clock. PLO4/PLO5 cash, turn and river, heads-up, facing a PERSON's bet or raise. Default OFF.
+ * draw and no clock. PLO4/PLO5 cash, turn and river, heads-up, facing a bet or raise. Default OFF. The cells are
+ * measured on PEOPLE's shown wagers; the rule itself never asks whether the bettor is a person or a Horse (owner
+ * rule 8, law anOmahaRuleNeverKeysOnPersonVsHorse).
  *
  * WHY. The call-or-fold facing a person's turn or river wager is priced on a guess of how much of his betting range
  * is value. Both guesses in service failed on evidence: the pooled people tables are 60 to 74% one player's old

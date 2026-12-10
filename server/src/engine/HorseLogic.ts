@@ -5426,7 +5426,7 @@ export interface HorseDecideOpts {
    *  shown bets; OMAHA_EV_PRIOR_BLUFF and the public field reads do not act. Default OFF, read `=== true`. */
   omahaFacingBetPriorIsPeopleMeasured?: boolean;
   /** PLO lead-17 worker defend-v1 2026-12-10. PLO4/PLO5 cash, turn and river, heads-up, inside omahaFacingBetEv,
-   *  facing a PERSON's bet or raise: the bettor's non-value share is people's each-player-once share of this street,
+   *  facing a bet or raise (every bettor alike): the bettor's non-value share is people's each-player-once share of this street,
    *  line and size (HorseOmahaDefendPrior; no player above 30% of a cell, no per-player shrinkage), moved by his own
    *  lifetime shown record only past 2 standard errors; where the estimate's band straddles break-even the Horse
    *  defends at the price-indifference frequency, the continuing hands chosen from the top of its own measured range
@@ -19180,7 +19180,7 @@ function omahaFacingBetEvCount(
  */
 /**
  * omahaFacingBetIsDefendedAtIndifference (default off; HorseOmahaDefendPrior.ts): PLO4/PLO5 cash, turn or river,
- * heads-up, a PERSON's bet or raise. The verdict is counted at the two edges of the estimate's band: both call, call;
+ * heads-up, a bet or raise by any opponent (never keyed on person against Horse). The verdict is counted at the two edges of the estimate's band: both call, call;
  * both fold, fold; a straddle is defended at the price-indifference frequency by the hand's rank within the Horses'
  * measured range of the node. The answer is returned with its call replaced and the receipt data; outside the scope,
  * with no served cell, or where a straddle cannot be ranked, the answer is returned untouched. No draw.
@@ -19199,7 +19199,8 @@ function omahaDefendOver(
   const spot = omahaFacingBetEvSpot(player, gs);
   if (!spot || spot.callers + spot.allIns + spot.behind !== 0) return answer;
   const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
-  if (!bettor || omahaOpponentKindOf(gs, bettor.user_id) !== 'person') return answer;
+  // every bettor alike (owner rule 8: no rule keys on person against Horse); the cells are measured on people
+  if (!bettor) return answer;
   const line = omahaDefendLineOf(
     gs.actionHistory,
     spot.street,
