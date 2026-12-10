@@ -131,9 +131,6 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
-  // nlh-icm 2026-12-10: the action of each decision that read the opponent bubble factor (before none)
-  holdem_tournament_opponent_prize_equity_decided:
-    'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
@@ -218,7 +215,6 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
-  'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
   'omahaRiverRecordCountsMuckedBets',

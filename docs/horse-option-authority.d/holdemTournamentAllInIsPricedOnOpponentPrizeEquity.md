@@ -12,7 +12,7 @@ AUDIT2 (lane worker nlh-phase2, Horse-only tables Dec 1 to 9): at pay-jump stage
 
 At a pay jump (in the money, final table, hand for hand, the near-bubble flag, or within 1.4 times the paid places; never a satellite) `opponentPayJumpFactor` (HorseLogic.ts) returns the Malmuth-Harville bubble factor between the Horse and the opponent in the hand (`IcmModel.pairwiseBubbleFactor` on the context's stacks and payouts, both players placed by identity, each at the chips held now), moved toward 1 by the prize share of a bounty event (`payoutWeightOfPools`), memoised for the decision. Readers: the Nash call against a lone jam (against the jammer; a covered bounty hands the call to the all-in call price), the priced all-in call before and after the flop (against the deepest player in the pot, with the covered bounty's chip value in the price), the ante-aware open jam (against the deepest stack behind, the fold valued after one orbit of forced bets: `pairwiseBubbleFactor` `foldCostChips`, default 0), and `icmRisk` (against the deepest player in the hand instead of the field's largest stack). Under 1.05 every reader keeps the price it had.
 
-Receipts: `holdem_tournament_opponent_prize_equity_call_seen`, `holdem_tournament_opponent_prize_equity_jam_seen`, per hand `holdem_tournament_opponent_prize_equity_decided`.
+Receipts: `holdem_tournament_opponent_prize_equity_call_seen`, `holdem_tournament_opponent_prize_equity_jam_seen` (no per-hand rule receipt: an off-only option may not name one, aLaneOptionNamesItsChangesPerHand.law).
 
 ## Evidence (one grade, bars written and hashed before the replay)
 

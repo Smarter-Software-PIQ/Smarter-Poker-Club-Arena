@@ -19,6 +19,7 @@ import {
 } from './AShortStackJamPricesThePayJump.test-support.js';
 
 const RATIO = 1.5;
+const PASSES = 8;
 const OPT = 'holdemTournamentAllInIsPricedOnOpponentPrizeEquity';
 const BASE = { holdemTournamentAllInCallIsPriced: true, icmBustPaysPlace: true } as const;
 function payJump(stacks: Record<number, number>, remote: number[], paid: number) {
@@ -51,16 +52,19 @@ const SPOTS: SpotSpec[] = [
 
 describe('LAW: the opponent prize-equity price is bounded in cost where it applies', () => {
   it('on costs a bounded multiple of off on pay-jump all-in decisions', () => {
+    // each pass decides every spot PASSES times: one decision is about 0.5 ms, so a pass of 8 decisions sat near the
+    // clock and scheduler resolution and a hosted runner read 1.53 where the Mac read 0.98 (CI, PR #13072)
     const pass = (opts: Record<string, unknown>) => {
-      for (const spot of SPOTS) decideSeeds(spot, 1, opts);
+      for (let k = 0; k < PASSES; k++) for (const spot of SPOTS) decideSeeds(spot, 1, opts);
     };
     const cost = measureRelativeCost(
       () => pass({ ...BASE, [OPT]: true }),
       () => pass(BASE),
-      { warmupRounds: 1, rounds: 5 }
+      { warmupRounds: 3, rounds: 15 }
     );
+    const n = SPOTS.length * PASSES;
     console.info(
-      `[opponent prize equity] ${SPOTS.length} decisions: on ${(cost.subjectMs / SPOTS.length).toFixed(2)} ms, off ${(cost.referenceMs / SPOTS.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
+      `[opponent prize equity] ${n} decisions: on ${(cost.subjectMs / n).toFixed(2)} ms, off ${(cost.referenceMs / n).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} (limit ${RATIO})`
     );
     expect(cost.ratio).toBeLessThan(RATIO);
   }, 300_000);

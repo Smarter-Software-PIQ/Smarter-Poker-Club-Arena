@@ -3420,8 +3420,6 @@ export function opponentPrizeEquityReadCount(): number {
 }
 /** The effective factor of the last opponentPayJumpFactor that priced (receipts and tests; read by nothing that decides). */
 let opponentPrizeEquityLast: number | null = null;
-/** Telemetry only: a factor was read in this decision (the outermost decision's per-hand receipt names its action). */
-let opponentPrizeEquityPricedPending = false;
 export function opponentPrizeEquityFactorOfLastRead(): number | null {
   return opponentPrizeEquityLast;
 }
@@ -3444,7 +3442,6 @@ export function opponentPayJumpFactor(
   const memoKey = `${heroUserId}|${heroChips}|${opponent.userId}|${opponent.chips}|${riskChips}|${foldCostChips}|${icmBustPaysPlaceOn() ? 1 : 0}`;
   if (opponentPrizeEquityMemo.has(memoKey)) {
     const known = opponentPrizeEquityMemo.get(memoKey)!;
-    if (known !== null) opponentPrizeEquityPricedPending = true;
     return known;
   }
   opponentPrizeEquityReads++;
@@ -3510,7 +3507,6 @@ function opponentPayJumpFactorUncached(
   const effective = 1 + (Math.max(1, bf) - 1) * weight;
   if (!(effective >= OPPONENT_PRIZE_EQUITY_MIN_FACTOR)) return null;
   opponentPrizeEquityLast = effective;
-  opponentPrizeEquityPricedPending = true;
   return effective;
 }
 
@@ -15624,13 +15620,6 @@ function omahaProposeReceipt(
  * off answer is not computed). The decision is returned untouched.
  */
 function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts): HorseDecision {
-  // holdemTournamentAllInIsPricedOnOpponentPrizeEquity PER-HAND RECEIPT (2026-12-10, telemetry only): where the
-  // OUTERMOST decision read the opponent bubble factor, the receipt names the action it left.
-  if (omahaDecideDepth === 1 && opponentPrizeEquityPricedPending) {
-    opponentPrizeEquityPricedPending = false;
-    if (telemetryOn(opts))
-      noteDecisionRuleReceipt('holdem_tournament_opponent_prize_equity_decided', null, final);
-  }
   if (omahaDecideDepth === 1 && horseSlowplayPricedPending !== null) {
     const spAction = horseSlowplayPricedPending;
     horseSlowplayPricedPending = null;
