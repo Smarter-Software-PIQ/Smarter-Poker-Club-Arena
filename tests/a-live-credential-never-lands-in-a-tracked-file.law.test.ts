@@ -24,6 +24,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 
 type Finding = { rule: string; line: number; path?: string; why?: string };
 type Scanner = {
@@ -37,6 +38,17 @@ const ROOT = resolve(process.cwd());
 const SCANNER = join(ROOT, 'scripts/ci/live-credential-scan.mjs');
 const load = async (): Promise<Scanner> =>
   (await import(pathToFileURL(SCANNER).href)) as unknown as Scanner;
+
+// GitHub reads the dependency list as YAML; inline and wrapped forms must
+// retain the same credential prerequisite. A missing or lookalike job fails.
+function expectTypecheckWaitsForCredentialScan(workflow: string) {
+  const parsed = parse(workflow) as {
+    jobs?: { typecheck?: { needs?: unknown } };
+  };
+  const needs = parsed.jobs?.typecheck?.needs;
+  expect(Array.isArray(needs)).toBe(true);
+  expect(needs).toContain('credential_gate');
+}
 
 // Opaque, production-shaped values (no fixture words), built at runtime.
 const opaque = (n: number) => {
@@ -201,13 +213,34 @@ describe('a live credential never lands in this public repository', () => {
 
     const typecheck = ci.slice(ci.indexOf('\n  typecheck:'), ci.indexOf('\n  typecheck_compile:'));
     expect(typecheck).toContain('name: TypeScript Check');
-    expect(typecheck).toMatch(/needs: \[[^\]]*\bcredential_gate\b[^\]]*\]/);
+    expectTypecheckWaitsForCredentialScan(ci);
     expect(typecheck).toContain('CREDENTIAL_RESULT: ${{ needs.credential_gate.result }}');
     expect(typecheck).toContain('run: node scripts/ci/fixture-native-gate.mjs');
     const gateScript = readFileSync(join(ROOT, 'scripts/ci/fixture-native-gate.mjs'), 'utf8');
     expect(gateScript).toContain(
       "assert.equal(credentialResult, 'success', 'FIXTURE_GATE_CREDENTIAL_SCAN_REQUIRED')"
     );
+  });
+
+  it.each([
+    ['inline', '    needs: [typecheck_compile, credential_gate]'],
+    [
+      'wrapped flow',
+      '    needs:\n      [\n        typecheck_compile,\n        credential_gate,\n      ]',
+    ],
+    ['block', '    needs:\n      - typecheck_compile\n      - credential_gate'],
+  ])('reads the credential prerequisite in %s YAML', (_layout, needs) => {
+    expectTypecheckWaitsForCredentialScan(`jobs:\n  typecheck:\n${needs}\n`);
+  });
+
+  it.each([
+    ['omitted prerequisite', '    needs: [typecheck_compile]'],
+    ['lookalike prerequisite', '    needs: [typecheck_compile, credential_gate_optional]'],
+    ['missing dependencies', '    name: TypeScript Check'],
+  ])('refuses a typecheck job with %s', (_mutation, needs) => {
+    expect(() =>
+      expectTypecheckWaitsForCredentialScan(`jobs:\n  typecheck:\n${needs}\n`)
+    ).toThrow();
   });
 
   it('keeps the August workflow gone', () => {

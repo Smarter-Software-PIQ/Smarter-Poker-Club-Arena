@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { payoutSharePercent } from '../../utils/tournamentPrizeFunding';
 import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
 /**
@@ -64,6 +65,13 @@ import {
   tournamentRowUnitCents,
 } from '../tournament/details/types';
 import type { PayoutPlace } from '../tournament/details/types';
+import {
+  satelliteLeftOverLine,
+  satelliteNextSeatLine,
+  satellitePlanMoney,
+  satelliteSeatsLine,
+  useSatellitePlanFor,
+} from '../tournament/details/useSatelliteAwardPlan';
 import { staffTickLine, tickIsStale } from './cashGameTick';
 import { lobbyDayStart } from './lobbyDay';
 import { titleCase } from '../../utils/titleCase';
@@ -462,8 +470,12 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
   //    entry.players so a realtime seat change refreshes the map without
   //    refetching the waitlist or the average pot. Read-only enrichment:
   //    nothing below ever depends on it. ──
+  /* No seat map at an anonymous table (2026-12-08): it drew each seated
+     player's picture, which says who the seat is, and the database now
+     returns another seat's row there only to the club's staff. */
+  const seatMapAnonymous = entry.rules.some((rule) => rule.key === 'anonymous');
   useEffect(() => {
-    if (!isCash || entry.capacity <= 0) {
+    if (!isCash || entry.capacity <= 0 || seatMapAnonymous) {
       setSeatMap(null);
       return;
     }
@@ -513,7 +525,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
       cancelled = true;
       stop();
     };
-  }, [entry.id, isCash, entry.capacity, entry.players]);
+  }, [entry.id, isCash, entry.capacity, entry.players, seatMapAnonymous]);
 
   // ── THE TICK FOR STAFF (Dan 2026-09-05). Staff only, must-move games only:
   //    the controller's last pass, read straight off cash_games (its columns;
@@ -871,10 +883,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
     () => resolvePayoutStructure(tournament) ?? [],
     [tournament]
   );
-  const panelIsSatellite =
-    String(tournament?.variant ?? '').toLowerCase() === 'satellite' ||
-    String(tournament?.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(tournament?.satellite_target_id || tournament?.satellite_target);
+  const panelIsSatellite = isSatelliteEvent(tournament);
   const satelliteDestination = useSatelliteDestination(
     tournament?.satellite_target_id || tournament?.satellite_target
   );
@@ -921,6 +930,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
    * then corrected.
    */
   const panelUnitCents = useMemo(() => tournamentRowUnitCents(tournament), [tournament]);
+  /* The plan the satellite pays (frozen) or the current pool would pay
+     (provisional), the same read Rewards prints (2026-12-09). */
+  const panelSatellitePlan = useSatellitePlanFor(panelIsSatellite ? tournament : null).plan;
+  const panelPlanMoney = satellitePlanMoney(panelUnitCents);
 
   const cashRaw = isCash ? (entry.raw as LobbyTableRow) : null;
   /* One helper, so the panel and the card behind it cannot quote different
@@ -1565,12 +1578,27 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                   {tournament && panelIsSatellite ? (
                     <div className="glp__satellite-payouts">
                       <p>
-                        <strong>
-                          {guaranteedTickets > 0
-                            ? `${guaranteedTickets} ${guaranteedTickets === 1 ? 'Ticket' : 'Tickets'} Guaranteed`
-                            : 'Tournament Entry Tickets'}
+                        <strong data-testid="glp-satellite-seats">
+                          {panelSatellitePlan
+                            ? satelliteSeatsLine(panelSatellitePlan)
+                            : guaranteedTickets > 0
+                              ? `${guaranteedTickets} ${guaranteedTickets === 1 ? 'Ticket' : 'Tickets'} Guaranteed`
+                              : 'Tournament Entry Tickets'}
                         </strong>
                       </p>
+                      {panelSatellitePlan &&
+                        satelliteLeftOverLine(panelSatellitePlan, panelPlanMoney) && (
+                          <p>{satelliteLeftOverLine(panelSatellitePlan, panelPlanMoney)}</p>
+                        )}
+                      {panelSatellitePlan &&
+                        satelliteNextSeatLine(panelSatellitePlan, panelPlanMoney) && (
+                          <p>{satelliteNextSeatLine(panelSatellitePlan, panelPlanMoney)}</p>
+                        )}
+                      {panelSatellitePlan?.provisional && (
+                        <p className="glp__note">
+                          Provisional. The Plan Is Fixed When Late Registration And Rebuys Close.
+                        </p>
+                      )}
                       <p>{satelliteDestination || 'Loading Satellite Destination...'}</p>
                       <p>
                         Each Qualifier Receives A Target Tournament Entry. Additional Tickets Are

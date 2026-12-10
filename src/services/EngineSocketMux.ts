@@ -242,11 +242,17 @@ export class MuxTableSocket {
 
   private initialStateAt: number | null = null;
   private preparedForEntry = false;
+  private preparedEntryOwners = new Set<() => void>();
   private entryWaiters = new Set<() => void>();
 
   /** Entry is ready only after the engine acknowledges and supplies real state. */
-  waitForInitialState(): Promise<void> {
+  waitForInitialState(signal?: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
+      const abort = () => {
+        this.preparedEntryOwners.delete(abort);
+        cleanup();
+        reject(signal?.reason ?? new Error('Table Preparation Cancelled'));
+      };
       const finish = () => {
         if (this.readyState === 3) {
           cleanup();
@@ -258,27 +264,35 @@ export class MuxTableSocket {
           (this.warmFrames === null ||
             (this.warmFrames.length > 0 && Date.now() - this.warmStateAt <= 15_000))
         ) {
-          // Keep the selected warm slot until the felt adopts it (or TTL closes it).
-          this.preparedForEntry = true;
-          cleanup();
+          // State can arrive before the roster. Keep this owner's pin while
+          // preparation continues, but let its cancellation release only itself.
+          if (signal) this.preparedEntryOwners.add(abort);
+          else this.preparedForEntry = true;
+          cleanup(!!signal);
           resolve();
         }
       };
-      const cleanup = () => {
+      const cleanup = (retainPreparedOwner = false) => {
         clearTimeout(timer);
         this.entryWaiters.delete(finish);
+        if (!retainPreparedOwner) signal?.removeEventListener('abort', abort);
       };
       const timer = setTimeout(() => {
         cleanup();
         reject(new Error('Table Preparation Timed Out'));
       }, SUBSCRIBE_TIMEOUT_MS);
+      signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) {
+        abort();
+        return;
+      }
       this.entryWaiters.add(finish);
       finish();
     });
   }
 
   isPreparingEntry(): boolean {
-    return this.preparedForEntry || this.entryWaiters.size > 0;
+    return this.preparedForEntry || this.preparedEntryOwners.size > 0 || this.entryWaiters.size > 0;
   }
 
   private warmFrames: string[] | null = null;
@@ -428,6 +442,8 @@ export class MuxTableSocket {
     if (this.readyState === 3) return;
     this.readyState = 3;
     for (const finish of this.entryWaiters) finish();
+    for (const release of this.preparedEntryOwners) release();
+    this.preparedForEntry = false;
     this.warmFrames = null;
     this.onclose?.({ code, reason });
   }
@@ -627,11 +643,12 @@ class EngineSocketMuxImpl {
   }
 
   /** The lobby awaits the same subscription the felt will adopt. */
-  waitForTableEntry(tableId: string): Promise<void> {
+  waitForTableEntry(tableId: string, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const facade = this.facades.get(tableId);
     if (!facade) return Promise.reject(new Error('Table Preparation Could Not Start'));
     if (facade.readyState === 1) facade.send(JSON.stringify({ type: 'RESYNC' }));
-    return facade.waitForInitialState();
+    return facade.waitForInitialState(signal);
   }
 
   /** A socket is authenticated at its handshake, not by changing these fields. */

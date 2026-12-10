@@ -4,8 +4,6 @@
 
 Built 2026-12-08 by PLO lead-16 worker people-tables (build 2 of the adapt-audit programme; Claude session 01BNteGaom7BMrGxsikVsRt3; lane record: worker folder people-tables-b2, LOG.md and GRADE.md). Default OFF (read `=== true`), switchable `off / shadow / on_shadow / on`, scopable per game. Ported, not merged, from lead-15's peopleCellsArePerBettor (branch agent/plo-lead15-01Gw7aDs/people-cell-per-bettor, head fe52c2e67770, graded NOT MET 2026-12-06): the estimator (a57d35fc), the per-person grouping of the fold and facing-bet fits (75103270, 8c03cfac and the river regions refit of fe52c2e6), the receipt frame and the law shapes (fe52c2e6). New here: the top-three rule, real per-player refits of the hidden, river pot type, turn pot type and turn line splits, the multiway river fold and the raise-fold tables, the caller width and the flop cells, and the one door (HorseOmahaPeopleTables.ts) instead of a flag threaded to each reader.
 
-- Replay: NOT RUN (server/scripts/audited-decision-replay.ts was not run for this option; its one grade audited every changed decision of a memory-ON replay with the repository PLO hand audit instead (fixed 221 / newly wrong 39 PLO4, 123 / 219 PLO5), see What Was Measured)
-
 ## The Defect It Answers
 
 Every live Omaha people table tallied spots into a cell, so a person counted in proportion to how often he plays. In the fit window (people export Oct 27 - Dec 1 2026) one person made 73.2% of the PLO5 people contributions (top three 85.8%; PLO4 23.6% / 47.3%), and every PLO5 cell was his price: river fold to a 0.7-1.1 pot opening bet heads-up pooled .727 (both games) against .648 over players; the PLO5 people fold table's river all-lines 0.7-1.1 cell .748 pooled against .636 over players; multiway river fold to a big bet .898 against .809. Root cause: docs/horse-root-causes.d/every-omaha-people-table-was-one-player-because-the-fits-counted-spots.md.
@@ -40,3 +38,7 @@ Graded once, 2026-12-08, on head 13caf3cef9b6 against the pre-registered bars (s
 | P1 receipt on every change                     | PASS 320 / 320                                                | PASS 440 / 440                                                       |
 
 What failed in PLO5: river opening bets removed (bet to check). Against the top player 150 audited, 8 fixed and 113 newly wrong (audit -5.32 bb each, realised -20.14 bb, n 51); against everyone else 60 audited, audit -9.32 bb, realised -10.84 bb, n 9. The per-player fold table is lower than the pooled one (river 0.7-1.1 pot, all lines: .636 against .748), so the bluff prices give up river bets both the audit and the results say were profitable. PLO4 fails on sample alone (28 valued changes against everyone else, 30 needed).
+
+## Replay
+
+- Replay: NOT RUN (the audited-decision scorer was not run for this option; its grade replayed every postflop PLO4/PLO5 cash Horse decision with a person live and judged the changes with the repository PLO hand audit, in the table above)

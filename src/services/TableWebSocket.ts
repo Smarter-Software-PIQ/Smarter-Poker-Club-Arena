@@ -17,6 +17,7 @@ import { reportError } from '../utils/errorReporter';
 import { roomService } from './RoomService';
 import GameServerAPI from './GameServerAPI';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { randomPresenceKey } from '../lib/presenceKey';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -108,7 +109,7 @@ export class TableWebSocket {
   /** false: the engine said this table is not anonymous. true or null: publish no identity. */
   private anonymity: boolean | null;
   /** Random per connection; never the account id (2026-12-08). */
-  private readonly presenceKey: string = TableWebSocket.newPresenceKey();
+  private readonly presenceKey: string = randomPresenceKey('viewer');
   private presenceSeat: number | undefined = undefined;
   private presenceStatus: PlayerPresence['status'] = 'watching';
 
@@ -146,12 +147,6 @@ export class TableWebSocket {
     this.username = username;
     this.anonymity = anonymity;
     this.attachWakeListeners();
-  }
-
-  private static newPresenceKey(): string {
-    const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
-    if (c && typeof c.randomUUID === 'function') return 'viewer-' + c.randomUUID();
-    return 'viewer-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
   /** True only when the engine has said this table is not anonymous. */
@@ -368,11 +363,17 @@ export class TableWebSocket {
           import('../core/MasterBus').then(
             ({ masterBus }) => {
               masterBus.emit('TIME_BANK_ACTIVATED', {
-                playerId: payload.player_id,
+                // At an anonymous table the engine sends the seat's per-table
+                // alias (never an account id), the seat and `anonymous: true`
+                // (review E2, 2026-12-09); the player's own client knows its
+                // activation by that seat.
+                playerId: typeof payload.player_id === 'string' ? payload.player_id : '',
                 tableId: payload.table_id,
                 secondsGranted: payload.additional_seconds,
                 usesRemaining: payload.uses_remaining ?? 0,
                 totalRemaining: payload.total_remaining ?? 0,
+                ...(typeof payload.seat === 'number' ? { seat: payload.seat } : {}),
+                ...(payload.anonymous === true ? { anonymous: true } : {}),
               });
             },
             (err) => console.warn('[TableWS] Failed to import MasterBus:', err)
