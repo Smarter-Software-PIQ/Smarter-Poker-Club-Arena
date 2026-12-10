@@ -64,6 +64,10 @@
       "description": "The poker engine on the Hetzner host: table engines, dealing, settlement, GameServer.",
       "sources": ["CLAUDE.md", "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"]
     },
+    "message-notifications": {
+      "description": "Ordinary messenger send transactions, durable notification intent, receipt-bound push claims and their regression proof.",
+      "sources": ["docs/changelog/2026-12-10-message-notification-intent.md"]
+    },
     "club-arena-client": {
       "description": "The Club Arena web client.",
       "sources": ["CLAUDE.md"]
@@ -182,6 +186,18 @@
         "fn_active_maintenance_release_boundary",
         "fn_engine_maintenance_promise_proof"
       ]
+    },
+    {
+      "lane": "message-notifications",
+      "paths": [
+        "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
+        "scripts/ci/test-message-notification-intent.py",
+        "scripts/ci/fixtures/messenger-notification/**",
+        ".github/workflows/a-message-commits-its-notification-intent.yml",
+        "scripts/ops/verify-message-notification-intent.sql",
+        "docs/changelog/2026-12-10-message-notification-intent.md"
+      ],
+      "functions": ["fn_send_message_once", "fn_claim_message_push"]
     },
     {
       "lane": "ci-and-agent-tooling",

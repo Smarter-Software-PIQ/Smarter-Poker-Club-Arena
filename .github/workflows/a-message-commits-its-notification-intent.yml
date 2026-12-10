@@ -1,0 +1,38 @@
+name: A message commits its notification intent
+
+# Real original send, visibility, notification mirror and queue claimant in a
+# private PostgreSQL. No timer, production connection or provider sends.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - scripts/ci/test-message-notification-intent.py
+      - scripts/ci/fixtures/messenger-notification/**
+      - scripts/ops/verify-message-notification-intent.sql
+      - .github/workflows/a-message-commits-its-notification-intent.yml
+      - .github/actions/install-postgres-17/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a-message-commits-its-notification-intent-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  message-notification-intent:
+    name: A message commits its notification intent
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: Message transaction, replay, failures, claim races and group fanout
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: |
+          export TMPDIR="$GITHUB_WORKSPACE/tmp-message-notification-intent"
+          mkdir -p "$TMPDIR"
+          python3 scripts/ci/test-message-notification-intent.py
