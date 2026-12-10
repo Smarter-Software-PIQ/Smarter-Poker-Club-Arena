@@ -299,11 +299,11 @@ jobs:
           ENGINE_URL: https://engine.smarter.poker
         run: bash .github/scripts/audit-engine-provenance.sh
 
-      # The origin's Caddyfile lives in infra/ca-origin/ but NOTHING deploys
-      # it: writing /etc/caddy and reloading Caddy needs root, and there is
-      # deliberately no root key in CI. So the box and the repo can drift the
-      # moment either is edited, and until 2026-09-03 nothing would have
-      # noticed - the 404-cached-for-a-year bug lived there unseen.
+      # The origin's config lives in infra/ca-origin/. Since 2026-12-10 the
+      # publisher installs it as a compare-and-swap that refuses a host file it
+      # does not recognise, so the box and the repo can still drift, and until
+      # 2026-09-03 nothing would have noticed - the 404-cached-for-a-year bug
+      # lived there unseen. This audit only reads; it never installs.
       #
       # Comparing the file byte-for-byte would need that same root access and
       # would fail on a comment while passing a config that serves the wrong

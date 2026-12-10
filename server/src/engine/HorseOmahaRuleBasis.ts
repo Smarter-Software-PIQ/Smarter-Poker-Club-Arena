@@ -339,6 +339,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaPeopleTablesArePerPlayer: FACING_BET_EV,
+  omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
   omahaCheapCallEquityIsNodeKeyed: {
     kind: 'priced',
     range: 'no new range: the token-call bar keeps the range model it already prices against',
@@ -1060,6 +1061,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'two-way EV(call) and river EV(raise) against the pot after projected rake and jackpot deduction',
   },
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: {
+    kind: 'priced',
+    range:
+      "his river range: v1's PLO6 people range cell unless one person dominates it, then the PLO5 people cell; exact six-card card removal over his holdings",
+    equity:
+      'omahaRiverOpeningPrice on the legal amounts: his fold share = the first dominance-passing per-player people fold cell (PLO6, PLO4+PLO5, PLO4, PLO5) times his relative river record, at the lower 0.75 bound of its uncertainty (HorsePlo6RiverBluffV2.ts)',
+    realization:
+      'river showdown against the hands that continue (no later street, no realization factor)',
+    price:
+      'EV of each legal bet against the check; bet only when it beats the check at the lower 0.75 bound of his fold multiplier',
+  },
   plo6FacingBetIsLinePriced: {
     kind: 'priced',
     range:
@@ -1291,6 +1303,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_pot_prior_call: FACING_BET_EV,
   // omahaPeopleTablesArePerPlayer (2026-12-08): the per-hand receipt of the decision frame (the per-player tables changed it)
   omaha_people_tables_per_player_changed: FACING_BET_EV,
+  // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
+  omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,

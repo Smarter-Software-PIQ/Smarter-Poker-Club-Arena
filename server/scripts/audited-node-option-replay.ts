@@ -7,7 +7,7 @@
  * Run from server/ (local files only; nothing is read from or written to a database):
  *   npx tsx scripts/audited-node-option-replay.ts --job <job.json> --switch <switch-rows.json> \
  *     --arms <arm>=<option>[+<option>][,<arm>=...] --out <replay.jsonl> [--seeds 1,7,42] [--shard <i>/<n>]
- *     [--history <dir of part*.jsonl.gz>]
+ *     [--history <dir of part*.jsonl.gz>] [--bounty-asof <bounty-events.json>]
  *
  * job.json (scripts/hvh48-audit-nodes.py writes it): {set, hands: [{hand: <ExtractedHand of
  * engine/HorseComplaintReplay>, nodes: [{ord, seat, street, k}]}]}. switch-rows.json: the rows of
@@ -31,6 +31,10 @@
  *    style options, a registered option row to the option set, an off-only option that a row holds on is set off
  *    (sanitized, counted), a row the registry does not know is dropped (sanitized, counted).
  *  - An arm option that the registry refuses is an error here, before anything runs.
+ *  - Bounty events (2026-12-10): a node recorded in a PKO, bounty or mystery event replays with the bounty figures the
+ *    live decision read: recorded on the node from 2026-12-10, rebuilt as of the decision for older nodes with
+ *    --bounty-asof (src/benchmark/ReplayBountyAsOf.ts). With neither, the node is REFUSED (line.refused
+ *    'bounty_figures_missing'): replayed without them it would run as a regular event. Every line says which (bounty).
  */
 import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -65,6 +69,8 @@ import {
   type StyleSwitchStates,
 } from '../src/engine/HorseStyleSwitch.js';
 import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
+import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { bountyOptsAt } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -189,6 +195,9 @@ out.write(
             rule: 'as of the decision action time; settled hands only; never the hand itself',
           }
         : { on: false },
+      // what bounty-event nodes ran with: recorded figures always; 'asof' = rebuilt for older nodes (--bounty-asof);
+      // a bounty node with neither is refused (line.refused), never run as a regular event
+      bounty: opt('bounty-asof') ? 'asof' : 'recorded-only',
     },
   }) + '\n'
 );
@@ -210,6 +219,13 @@ job.hands.forEach((item, hi) => {
   }
 });
 if (memory) work.sort((a, b) => (a.t ?? Infinity) - (b.t ?? Infinity));
+// --bounty-asof <file>: the bounty-event records (ReplayBountyAsOf) that rebuild, as of each decision, the bounty
+// figures of nodes recorded without them. A node in a bounty event that has neither is refused, never replayed as a
+// regular event (line.refused = 'bounty_figures_missing').
+const bountySource = opt('bounty-asof')
+  ? new ReplayBountyAsOf(JSON.parse(readFileSync(opt('bounty-asof')!, 'utf8')))
+  : null;
+let bountyRefused = 0;
 for (const { hand, n, node, t } of work) {
   {
     const line: Record<string, unknown> = {
@@ -237,12 +253,31 @@ for (const { hand, n, node, t } of work) {
           ...(memory ? { recordHands: memory.handsOf.get(o.userId) ?? 0 } : {}),
         })),
       };
+    const bountyOpts = node?.publicNode
+      ? bountyOptsAt(bountySource, hand, node, t ?? decisionTimeMs(node))
+      : {};
+    let bountyState: string | null = null;
+    if (node?.publicNode) {
+      try {
+        bountyState = stateAt(hand, node, bountyOpts).bounty;
+      } catch {
+        bountyState = null;
+      }
+    }
+    if (bountyState) line.bounty = bountyState;
+    if (bountyState === 'missing') {
+      line.refused = 'bounty_figures_missing';
+      bountyRefused++;
+      out.write(JSON.stringify(line) + '\n');
+      done++;
+      continue;
+    }
     for (const [arm, set] of Object.entries(arms)) {
       try {
         if (!node?.publicNode) throw new Error('no recorded public snapshot at this node');
         if (memory && t === null)
           throw new Error('no recorded action time at this node (memory on)');
-        const st0 = stateAt(hand, node);
+        const st0 = stateAt(hand, node, bountyOpts);
         const st = memory ? withSeatIds(st0, hand) : st0;
         const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;
         const run = (s: readonly number[]) =>
@@ -283,6 +318,6 @@ for (const { hand, n, node, t } of work) {
 }
 out.end(() =>
   console.error(
-    `done: ${done} nodes, ${errors} arm errors, ${Math.round((Date.now() - started) / 1000)} s`
+    `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${Math.round((Date.now() - started) / 1000)} s`
   )
 );

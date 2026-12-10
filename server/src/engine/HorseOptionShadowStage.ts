@@ -458,6 +458,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),
   }),
+  omahaFacingBetTablesArePerPlayer: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
   omahaTurnBetPriorIsPotTypeSplit: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn']),
@@ -749,6 +753,7 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   plo6RiverBluffIsPricedOnPeopleFolds: PLO6,
   plo6FacingBetIsPricedV2: PLO6,
   plo6FacingBetIsLinePriced: PLO6,
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: PLO6,
   holdemRiverFullHouseValueIsPriced: PREDATES,
   huBbDefendsUnreadToPrice: PREDATES,
 });

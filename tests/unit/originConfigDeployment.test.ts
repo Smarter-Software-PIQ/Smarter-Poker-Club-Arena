@@ -49,7 +49,7 @@ describe('the origin Caddyfile is a reviewed disaster-recovery declaration', () 
     expect(active).not.toMatch(/^\s*encode\b.*\bbr\b/m);
     expect(active).toContain('header X-Robots-Tag "noindex, nofollow"');
     expect(active).toContain(
-      'header Strict-Transport-Security "max-age=31536000; includeSubDomains"'
+      'header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"'
     );
     expect(active).toContain('header X-Content-Type-Options "nosniff"');
     expect(active).toContain('header Referrer-Policy "strict-origin-when-cross-origin"');
