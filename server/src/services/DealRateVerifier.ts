@@ -66,6 +66,11 @@ import { IN_LIST_CHUNK } from './supabase/chunkedIn.js';
 import { raiseEngineAlert, resolveEngineAlert } from './engineAlerts.js';
 import { fleetIsParkedByOwner, startFloorParkWatch, stopFloorParkWatch } from './FloorParkWatch.js';
 import { resolveDesignedFleetFloorTables } from './StableHand.js';
+import {
+  CASH_CLOSED_WINDOW_REOPEN_GRACE_MS,
+  classifyDesignedCashRange,
+  noteDesignedCashRange,
+} from './cashDesignedClosedWindow.js';
 
 /** How often to ask the database. */
 const CHECK_INTERVAL_MS = 60_000;
@@ -232,6 +237,13 @@ export interface DealRateSnapshot {
   fleetFloorTargetTables: number;
   /** Engine kills seen in the kill window; null when it could not be asked. */
   killsInWindow: number | null;
+  /**
+   * What the last read of fn_cash_hourly_table_range said about the designed
+   * cash window (owner order 2026-12-10): 'closed' (table_cap 0: the floor
+   * target is 0), 'reopening' (open now, closed within the reopen grace, and
+   * the floor is still filling), 'open', or 'unknown' (the read failed: floor 2).
+   */
+  designedCashWindow: 'closed' | 'reopening' | 'open' | 'unknown';
 }
 
 export class DealRateVerifier {
@@ -256,6 +268,7 @@ export class DealRateVerifier {
   private belowFloorChecks = 0;
   private fleetFloorTargetTables = FLEET_FLOOR_TABLES;
   private killsInWindow: number | null = null;
+  private designedCashWindow: DealRateSnapshot['designedCashWindow'] = 'unknown';
 
   /**
    * @param dealingTableIds returns the tables this process believes it owns
@@ -372,6 +385,7 @@ export class DealRateVerifier {
       belowFloorChecks: this.belowFloorChecks,
       fleetFloorTargetTables: this.fleetFloorTargetTables,
       killsInWindow: this.killsInWindow,
+      designedCashWindow: this.designedCashWindow,
     };
   }
 
@@ -683,18 +697,58 @@ export class DealRateVerifier {
    * `ClubArenaFleetFloorLost` instead of bypassing Guard 2 into the deal-rate
    * silence restart path, and failing closed to `FLEET_FLOOR_TABLES` if the
    * RPC is unavailable, returns an error, or yields an invalid value.
+   *
+   * A DESIGNED CLOSED WINDOW IS NOT A LOST FLOOR (owner order 2026-12-10).
+   * The one exception to the clamp: a successful, well-formed answer with
+   * `table_cap = 0` and `target_min = 0` is the daily 04:00-05:59 Chicago
+   * closed window for horse-only cash, and the floor target is 0. Only that
+   * answer: an error, a throw or a malformed row is never a closed window and
+   * keeps the floor of 2 (cashDesignedClosedWindow.ts).
    */
   private async resolveFleetFloorTables(generation: number | null): Promise<number> {
     try {
-      if (typeof supabase?.rpc !== 'function') return FLEET_FLOOR_TABLES;
+      if (typeof supabase?.rpc !== 'function') {
+        noteDesignedCashRange({ status: 'unknown' });
+        this.designedCashWindow = 'unknown';
+        return FLEET_FLOOR_TABLES;
+      }
       const { data, error } = await supabase.rpc('fn_cash_hourly_table_range');
-      if (this.lifecycleEnded(generation) || error) return FLEET_FLOOR_TABLES;
+      if (this.lifecycleEnded(generation)) return FLEET_FLOOR_TABLES;
+      const designed = classifyDesignedCashRange(data, error);
+      noteDesignedCashRange(designed);
+      this.designedCashWindow = designed.status;
+      if (error) return FLEET_FLOOR_TABLES;
+      if (designed.status === 'closed') return 0;
       const row = Array.isArray(data) ? data[0] : data;
       const rawMin =
         row && typeof row === 'object' ? Number((row as { target_min?: unknown }).target_min) : NaN;
       return Math.max(FLEET_FLOOR_TABLES, resolveDesignedFleetFloorTables(rawMin));
     } catch {
+      noteDesignedCashRange({ status: 'unknown' });
+      this.designedCashWindow = 'unknown';
       return FLEET_FLOOR_TABLES;
+    }
+  }
+
+  /**
+   * THE FLOOR IS STILL FILLING AFTER A DESIGNED CLOSED WINDOW (2026-12-10).
+   * At 06:00 Chicago the cap rises from 0 to 2 and the horse-only tables open
+   * one Horse at a time, so for a while the floor is below 2 by design. Asked
+   * of the database, not of this process's memory, so a process started at
+   * 06:05 answers the same: was `fn_cash_hourly_table_range` closed
+   * CASH_CLOSED_WINDOW_REOPEN_GRACE_MS ago? Only after a good read that says
+   * the present is open; any failure answers false, and the floor pages.
+   */
+  private async reopeningAfterDesignedClosedWindow(generation: number | null): Promise<boolean> {
+    if (this.designedCashWindow !== 'open') return false;
+    try {
+      if (typeof supabase?.rpc !== 'function') return false;
+      const pAt = new Date(Date.now() - CASH_CLOSED_WINDOW_REOPEN_GRACE_MS).toISOString();
+      const { data, error } = await supabase.rpc('fn_cash_hourly_table_range', { p_at: pAt });
+      if (this.lifecycleEnded(generation)) return false;
+      return classifyDesignedCashRange(data, error).status === 'closed';
+    } catch {
+      return false;
     }
   }
 
@@ -822,6 +876,24 @@ export class DealRateVerifier {
            * longer than a lease. See FloorParkWatch.ts.
            */
           if (fleetIsParkedByOwner()) {
+            this.belowFloorChecks = 0;
+            this.silentChecks = 0;
+            this.handsInWindow = null;
+            this.lastCheckedAt = Date.now();
+            return;
+          }
+          /**
+           * A FLOOR STILL FILLING AFTER THE DESIGNED CLOSED WINDOW IS NOT A
+           * LOST FLOOR (owner order 2026-12-10). Inside the window the target
+           * is 0 and this branch is never reached. For
+           * CASH_CLOSED_WINDOW_REOPEN_GRACE_MS after it the tables are opening
+           * by design: stand down exactly as for a park, counters reset. A
+           * floor still short after the grace pages as before.
+           */
+          const reopening = await this.reopeningAfterDesignedClosedWindow(generation);
+          if (this.lifecycleEnded(generation)) return;
+          if (reopening) {
+            this.designedCashWindow = 'reopening';
             this.belowFloorChecks = 0;
             this.silentChecks = 0;
             this.handsInWindow = null;
