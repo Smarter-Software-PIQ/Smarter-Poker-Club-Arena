@@ -29,3 +29,8 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 - `server/src/engine/aHoldemTournamentParityIsPriced.law.test.ts`
 - `server/src/engine/aHoldemTournamentParityIsFast.law.test.ts`
 - `docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md`
+
+## 2026-12-10 Corrections (PLO lead-17 worker nlh-phase2)
+
+- The turn facing-bet price and the small-bet protection no longer assume an equity of 50%, a made-hand category of 1 or a wetness of 0.35 when the decision's own figures were not captured: the branch declines to act (`aHoldemStyleReadsStayInBountyEvents.law.test.ts`). The option stays OFF and ungraded.
+- The bounty style unblock (item 3) now also exists as its own option, `holdemStyleReadsStayInBountyEvents` (graded once, Evidence NOT MET on reach: 3 changes in 37,478 bounty-event decisions).

@@ -20,6 +20,8 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { withDecisionFireScope } from './BrainTelemetry.js';
+import { handOptionReceiptsOf } from './HorseHandOptionReceipts.js';
 import type { Card } from '../types.js';
 import {
   HERO,
@@ -188,6 +190,31 @@ describe('LAW: a bounty event keeps the per-player style read except where the H
       expect(on.digest, f.id).toBe(off.digest);
       expect(on.fires[KEPT] ?? 0, f.id).toBe(0);
     }
+  });
+
+  it('per hand: a decision in which a read was kept names the option and the action it left; no other decision does', () => {
+    const receiptsOf = (c: Case, spot: Spot, opts: Record<string, unknown>) => {
+      c.arm();
+      const scoped = withDecisionFireScope(() => decide(spot, opts));
+      return {
+        action: scoped.value.decision.action,
+        named: (handOptionReceiptsOf(scoped.ruleReceipts) ?? []).filter((r) => r.option === OPTION),
+      };
+    };
+    let kept = 0;
+    for (const r of rows) {
+      const on = receiptsOf(r.c, asBounty(r.c.spot()), { ...STYLE, [OPTION]: true });
+      const off = receiptsOf(r.c, asBounty(r.c.spot()), STYLE);
+      const regular = receiptsOf(r.c, r.c.spot(), { ...STYLE, [OPTION]: true });
+      expect(off.named, r.c.name).toEqual([]);
+      expect(regular.named, r.c.name).toEqual([]);
+      if ((r.bountyOn.fires[KEPT] ?? 0) > 0) {
+        kept++;
+        expect(on.named.length, r.c.name).toBe(1);
+        expect(on.named[0]!.after, r.c.name).toBe(on.action);
+      } else expect(on.named, r.c.name).toEqual([]);
+    }
+    expect(kept).toBeGreaterThanOrEqual(8);
   });
 
   it('with no style option on, the option changes nothing in a bounty event (it adds no read of its own)', () => {

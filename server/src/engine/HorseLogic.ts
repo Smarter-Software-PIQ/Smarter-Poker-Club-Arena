@@ -944,14 +944,22 @@ function styleBountyStandsDown(
   return styleBountyKnockoutLive(gs, player);
 }
 
-/** Telemetry only: a style read engaged in a bounty event because holdemStyleReadsStayInBountyEvents kept it. */
+/**
+ * holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (telemetry only): set where a style read engaged in a bounty
+ * event because the option kept it; read and cleared once by the outermost decision, which names the action the
+ * decision left (before: none; its off answer is not computed). Never a decision input.
+ */
+let styleReadKeptInBountyPending = false;
+
+/** Evidence only: a style read engaged in a bounty event because holdemStyleReadsStayInBountyEvents kept it. */
 function noteStyleReadKeptInBounty(gs: HorseGameStateV2, opts: HorseDecideOpts): void {
   if (
-    opts.holdemStyleReadsStayInBountyEvents === true &&
-    telemetryOn(opts) &&
-    styleBountyContext(trustedTournamentContext(gs))
+    opts.holdemStyleReadsStayInBountyEvents !== true ||
+    !styleBountyContext(trustedTournamentContext(gs))
   )
-    noteFire('holdem_style_read_kept_in_bounty_seen');
+    return;
+  styleReadKeptInBountyPending = true;
+  if (telemetryOn(opts)) noteFire('holdem_style_read_kept_in_bounty_seen');
 }
 
 /**
@@ -15492,6 +15500,13 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
   }
+  // holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (2026-12-10, telemetry only): where a style read engaged in a
+  // bounty event because the option kept it, the receipt names the action the OUTERMOST decision left.
+  if (omahaDecideDepth === 1 && styleReadKeptInBountyPending) {
+    styleReadKeptInBountyPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt('holdem_style_read_kept_in_bounty_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -22857,6 +22872,7 @@ export class HorseLogic {
       if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       holdemTourneyFirstBetEquityPending = null;
       holdemTourneyPostflopParityPending = null;
+      if (omahaDecideDepth === 0) styleReadKeptInBountyPending = false;
       holdemShortStackAllSeatPending = null;
       holdemShortStackPreflopCache = null;
       icmTableSharedSnapshotUsedPending = false;
