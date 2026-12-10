@@ -1334,6 +1334,13 @@
       "prefixes": ["omaha_token_call_equity_node_keyed"],
       "unlessOn": []
     },
+    "plo6RiverBluffIsPricedOnPeopleFolds": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_on_people_folds"],
+      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
+      "unlessOn": []
+    },
     "omahaFlopPressureCapIsPriced": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1538,13 +1545,6 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_turn_pot_"],
-      "unlessOn": []
-    },
-    "plo6RiverBluffIsPricedOnPeopleFolds": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": ["plo6_river_bluff_priced_on_people_folds"],
-      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
       "unlessOn": []
     },
     "omahaRecordReadsItsOwnCell": {
@@ -3328,6 +3328,13 @@
         "holdem_tourney_postflop_parity_small_bet_trapped_seen",
         "holdem_tourney_postflop_parity_small_bet_upsized_seen"
       ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemStyleReadsStayInBountyEvents": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["holdem_style_read_kept_in_bounty_seen"],
       "prefixes": [],
       "unlessOn": []
     },

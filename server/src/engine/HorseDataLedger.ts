@@ -3796,6 +3796,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemStyleReadsStayInBountyEvents',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em bounty, PKO and mystery-bounty events: the per-player style reads (styleValueBettorNotManiac, styleTightReRaiserRespect, styleTightPlayerExploit, styleStealTightBlinds, styleFoldBluff, styleValueExtraction, styleBigBetHonesty) stood down for the whole event (styleBountyContext), 55% of people's tournament hands. On: they stand down only where the bounty arithmetic replaces them, an all-in opponent the Horse covers (styleBountyStandsDown, styleBountyKnockoutLive); a bluff the read widens is discounted when the opponent covers the Horse (holdemTourneyBountyBluffDiscount). Split out of holdemTournamentPostflopParityIsPriced, which bundled this unblock with ungraded pricing.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentShortStackAndBountyIsPriced',
     '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -11026,6 +11031,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_style_read_kept_in_bounty_seen',
+    'HorseLogic.noteStyleReadKeptInBounty (holdemStyleReadsStayInBountyEvents)',
+    "a per-player style read engaged in a No Limit Hold'em bounty, PKO or mystery-bounty event where no all-in opponent the Horse covers was in the hand (with the option off every style read stands down for the whole event); occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(
