@@ -40,7 +40,7 @@
 --   A member of the club, a union member who may read its games, the owner,
 --   anyone for a platform tournament and the engine see exactly what they saw.
 --   Horses are players: no rule here reads is_horse.
---   Grants are unchanged (CREATE OR REPLACE keeps them).
+--   Grants are unchanged and stated at the end: authenticated and service_role.
 --
 -- WHY NOT THE WINDOW: six function bodies, no table altered and no table lock.
 -- Nothing here writes a row. periodic-work: none added.
@@ -389,5 +389,21 @@ AS $function$
         ) r
     ), '[]'::jsonb));
 $function$;
+
+-- The grants production holds, stated (CREATE OR REPLACE keeps them; this
+-- names them so no reader of this file has to assume): signed-in callers and
+-- the server, never the public key.
+REVOKE ALL ON FUNCTION public.fn_nit_check(uuid, uuid, timestamptz) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_mystery_bounty_awards(uuid, integer, integer) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_mystery_bounty_inventory(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_mystery_bounty_leaderboard(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_mystery_bounty_offer(uuid) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.fn_mystery_bounty_table_state(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_nit_check(uuid, uuid, timestamptz) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_awards(uuid, integer, integer) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_inventory(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_leaderboard(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_offer(uuid) TO authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_mystery_bounty_table_state(uuid) TO authenticated, service_role;
 
 COMMIT;
