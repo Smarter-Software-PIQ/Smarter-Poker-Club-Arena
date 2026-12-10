@@ -3,8 +3,8 @@
  * Tables. The same inline roster appears wherever an agent has entrants in the event.
  *
  * Rendered only when `useMyPlayers` says the read settled and the viewer
- * carries a downline. Styling follows Ranking's legend (cyan rail, same type
- * sizes, same panel tokens); see MyPlayersCard.css.
+ * carries a downline. Player names, details and portraits share Ranking's
+ * readable sizing; see MyPlayersCard.css and tournament-lobby-3d.css.
  */
 
 import { useId, useState, type ReactNode } from 'react';
@@ -82,25 +82,34 @@ export default function MyPlayersCard({
           <span className="mp-card__line">{line}</span>
           {sub && <span className="mp-card__sub">{sub}</span>}
         </span>
-        {hasList && !defaultOpen && (
-          <button
-            type="button"
-            className="mp-card__toggle"
-            aria-expanded={open}
-            aria-controls={listId}
-            onClick={() => setToggled(!open)}
-          >
-            {open ? 'Hide Players' : 'Show Players'}
-          </button>
+        {((hasList && !defaultOpen) || action != null) && (
+          <div className="mp-card__actions">
+            {hasList && !defaultOpen && (
+              <button
+                type="button"
+                className="mp-card__toggle"
+                aria-expanded={open}
+                aria-controls={listId}
+                onClick={() => setToggled(!open)}
+              >
+                {open ? 'Hide Players' : 'Show Players'}
+              </button>
+            )}
+            {action}
+          </div>
         )}
-        {action}
       </div>
       {open && (
         <ul id={listId} className="mp-card__list tl-scroll">
           {summary.players.map((p) => (
             <li key={p.userId} className={`mp-card__row mp-card__row--${p.state}`}>
               <span className="mp-card__player">
-                <PlayerAvatar src={p.avatarUrl ?? undefined} name={p.username} size="xs" />
+                <PlayerAvatar
+                  src={p.avatarUrl ?? undefined}
+                  name={p.username}
+                  size="sm"
+                  showLevelBadge={false}
+                />
                 <span className="mp-card__name">
                   {noteColorFor(p.userId) !== null && (
                     <PlayerNoteMarker color={noteColorFor(p.userId)} size={12} />
