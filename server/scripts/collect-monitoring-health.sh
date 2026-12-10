@@ -178,12 +178,26 @@ fi
 # This probe runs independently into its own textfile before the DB snapshot so
 # neither DB slowness nor Vercel pause can hide it, and a network error never
 # publishes a fake healthy 0 (fail closed: omit paused/status gauges when collect_ok=0).
+#
+# WHY A FAILED PROBE NAMES ITS KIND (2026-12-09, incident 567fc8dd
+# PagerDeliveryFailing). From 09:58:59 to about 12:06 Chicago the smarter.poker
+# registration had lapsed and the registrar parked it: the name resolved to
+# parking addresses that could not complete TLS for smarter.poker, so every
+# Alertmanager POST to https://smarter.poker/api/internal/alertmanager-page died
+# in the handshake (48 failed attempts in fifteen minutes) and the inbox heard
+# nothing from Alertmanager between 15:51:48Z and 18:06:10Z. Vercel and the
+# database were healthy the whole time, so the 402 and 503 diagnoses in
+# PagerDeliveryFailing's description both pointed the wrong way. A transport
+# failure now records curl's exit code and its kind (dns, connect, tls,
+# timeout, other) beside collect_ok=0, and WorldHubUnreachableFromMonitoring
+# alerts on it, so the next time the cause is named by the alarm itself.
 WEB_HEALTH_OUT="${WEB_HEALTH_OUT:-$TEXTFILE_DIR/smarter_poker_web_health.prom}"
 WORLD_HUB_HEALTH_URL="${WORLD_HUB_HEALTH_URL:-https://smarter.poker/api/health}"
 WEB_HEALTH_TIMEOUT_SEC="${WEB_HEALTH_TIMEOUT_SEC:-10}"
 WEB_HDR_TMP=$(mktemp "${TMPDIR:-/tmp}/sp-web-health-hdr.XXXXXX" 2>/dev/null || echo "/tmp/sp-web-health-hdr.$$")
-WEB_HTTP_CODE=$(curl -sS -D "$WEB_HDR_TMP" -o /dev/null -w '%{http_code}' --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || WEB_HTTP_CODE='000'
-WEB_HEALTH_RENDERED=$(WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
+WEB_CURL_EXIT=0
+WEB_HTTP_CODE=$(curl -sS -D "$WEB_HDR_TMP" -o /dev/null -w '%{http_code}' --max-time "$WEB_HEALTH_TIMEOUT_SEC" "$WORLD_HUB_HEALTH_URL" 2>/dev/null) || { WEB_CURL_EXIT=$?; WEB_HTTP_CODE='000'; }
+WEB_HEALTH_RENDERED=$(WEB_COLLECTED_AT="$(date +%s)" WEB_HTTP_CODE="$WEB_HTTP_CODE" WEB_CURL_EXIT="$WEB_CURL_EXIT" WEB_HDR_TMP="$WEB_HDR_TMP" python3 - <<'PY'
 import os, re
 
 ts = int(os.environ["WEB_COLLECTED_AT"])
@@ -199,6 +213,24 @@ if hdr_path and os.path.exists(hdr_path):
 
 code = int(code_raw) if code_raw.isdigit() else 0
 collect_ok = 1 if 100 <= code <= 599 else 0
+exit_raw = (os.environ.get("WEB_CURL_EXIT") or "0").strip()
+curl_exit = int(exit_raw) if exit_raw.isdigit() else 0
+# curl exit codes: 6 could not resolve host; 7 could not connect; 28 timed out;
+# 35/51/53/54/58/59/60/64/66/77/80/82/83/90/91 are TLS handshake, certificate
+# or pinning failures (a parked or hijacked name lands here).
+TLS_EXITS = {35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91}
+if collect_ok:
+    kind = "none"
+elif curl_exit == 6:
+    kind = "dns"
+elif curl_exit == 7:
+    kind = "connect"
+elif curl_exit == 28:
+    kind = "timeout"
+elif curl_exit in TLS_EXITS:
+    kind = "tls"
+else:
+    kind = "other"
 lines = []
 if collect_ok:
     vercel_err = ""
@@ -222,7 +254,14 @@ lines += [
     "# HELP smarter_poker_web_health_collect_ok 1 when smarter.poker answered with an HTTP status code, else 0.",
     "# TYPE smarter_poker_web_health_collect_ok gauge",
     f"smarter_poker_web_health_collect_ok {collect_ok}",
+    "# HELP smarter_poker_web_probe_curl_exit_code curl exit code of the last smarter.poker/api/health probe (0 when it answered).",
+    "# TYPE smarter_poker_web_probe_curl_exit_code gauge",
+    f"smarter_poker_web_probe_curl_exit_code {0 if collect_ok else curl_exit}",
+    "# HELP smarter_poker_web_probe_failure 1 for the kind of transport failure of the last smarter.poker probe (dns, connect, tls, timeout, other); all 0 when it answered.",
+    "# TYPE smarter_poker_web_probe_failure gauge",
 ]
+lines += [f'smarter_poker_web_probe_failure{{kind="{k}"}} {1 if kind == k else 0}'
+          for k in ("dns", "connect", "tls", "timeout", "other")]
 print("\n".join(lines))
 PY
 ) || WEB_HEALTH_RENDERED="smarter_poker_web_health_collected_timestamp_seconds $(date +%s)
