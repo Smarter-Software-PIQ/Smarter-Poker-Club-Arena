@@ -29,6 +29,42 @@ const WF = join(ROOT, '.github/workflows');
 const ACTION = join(ROOT, '.github/actions/install-postgres-17');
 const SH = readFileSync(join(ACTION, 'install.sh'), 'utf8');
 
+const UBUNTU_KEY = '/usr/share/keyrings/ubuntu-archive-keyring.gpg';
+const ubuntuSource = (extra = '', uri = 'https://archive.ubuntu.com/ubuntu') =>
+  `Types: deb\nURIs: ${uri}\nSuites: resolute resolute-updates\nComponents: main universe\nSigned-By: ${UBUNTU_KEY}\n${extra}`;
+
+function withSelectedSources(
+  files: Record<string, string>,
+  inspect: (result: {
+    status: number | null;
+    stdout: string;
+    stderr: string;
+    output: string;
+  }) => void
+) {
+  const box = mkdtempSync(join(tmpdir(), 'pg-signed-sources-'));
+  const output = join(box, 'private');
+  try {
+    mkdirSync(join(box, 'sources.list.d'));
+    mkdirSync(output);
+    for (const [file, contents] of Object.entries(files)) writeFileSync(join(box, file), contents);
+    const start = SH.indexOf('pg_select_ubuntu_sources() {');
+    expect(start).toBeGreaterThan(0);
+    const selector = SH.slice(start, SH.indexOf('\n}\n', start) + 3);
+    const result = spawnSync(
+      'bash',
+      ['-c', `${selector}\npg_select_ubuntu_sources "$SOURCE_ROOT" "$SELECTED_SOURCES"`],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, SOURCE_ROOT: box, SELECTED_SOURCES: output },
+      }
+    );
+    inspect({ ...result, output });
+  } finally {
+    rmSync(box, { recursive: true, force: true });
+  }
+}
+
 describe('one shared PostgreSQL installer', () => {
   it('no workflow inlines its own PGDG install', () => {
     const inline: string[] = [];
@@ -59,7 +95,7 @@ describe('one shared PostgreSQL installer', () => {
   it('keeps apt to the signed Ubuntu and PGDG sources, the checkout key and no default cluster', () => {
     expect(SH).toContain('-o "Dir::Etc::sourcelist=/dev/null"');
     expect(SH).toContain('-o "Dir::Etc::sourceparts=$pg_sources"');
-    expect(SH).toContain('cp /etc/apt/sources.list.d/ubuntu.sources "$pg_sources/ubuntu.sources"');
+    expect(SH).toContain('pg_select_ubuntu_sources /etc/apt "$pg_sources"');
     expect(SH).toContain('sudo install -m 0644 "$PG_KEY_SRC" "$PG_KEY_DST"');
     expect(SH).toContain(
       "printf 'create_main_cluster = false\\n' | sudo tee /etc/postgresql-common/createcluster.conf"
@@ -67,6 +103,202 @@ describe('one shared PostgreSQL installer', () => {
     expect(SH.indexOf('create_main_cluster')).toBeLessThan(SH.lastIndexOf('"${pg_packages[@]}"'));
     expect(SH).not.toMatch(
       /--insecure|--allow-unauthenticated|trusted=yes|AllowInsecureRepositories/
+    );
+  });
+
+  it.each(['', 'Enabled: no\n' + ubuntuSource()])(
+    'finds active signed Ubuntu entries outside an empty or disabled conventional file: %j',
+    (conventional) => {
+      withSelectedSources(
+        {
+          'sources.list.d/ubuntu.sources': conventional,
+          'sources.list.d/provider.sources': ubuntuSource('Architectures: amd64\n'),
+          'sources.list.d/browser.sources':
+            'Types: deb\nURIs: https://example.com/browser\nSuites: stable\nComponents: main\n',
+        },
+        ({ status, stderr, stdout, output }) => {
+          expect(status, stderr).toBe(0);
+          expect(stdout).toContain('1 active entries from provider.sources');
+          expect(readdirSync(output)).toEqual(['ubuntu.sources']);
+          expect(readFileSync(join(output, 'ubuntu.sources'), 'utf8')).toBe(
+            ubuntuSource('Architectures: amd64\n')
+          );
+        }
+      );
+    }
+  );
+
+  it('selects individual signed Ubuntu stanzas while excluding third-party stanzas in the same file', () => {
+    withSelectedSources(
+      {
+        'sources.list.d/provider.sources':
+          ubuntuSource() +
+          '\nTypes: deb\nURIs: https://example.com/vendor\nSuites: stable\nComponents: main\n' +
+          '\n' +
+          ubuntuSource('', 'https://security.ubuntu.com/ubuntu'),
+      },
+      ({ status, stderr, output }) => {
+        expect(status, stderr).toBe(0);
+        const selected = readFileSync(join(output, 'ubuntu.sources'), 'utf8');
+        expect(selected).toContain('https://archive.ubuntu.com/ubuntu');
+        expect(selected).toContain('https://security.ubuntu.com/ubuntu');
+        expect(selected).not.toContain('example.com');
+      }
+    );
+  });
+
+  it.each(['sources.list', 'sources.list.d/provider.list'])(
+    'reads active signed legacy entries from %s without importing unrelated repositories',
+    (file) => {
+      const entry = `deb [arch=amd64 signed-by=${UBUNTU_KEY}] https://archive.ubuntu.com/ubuntu resolute main universe`;
+      withSelectedSources(
+        {
+          [file]: `# ${entry}\n${entry}\ndeb https://example.com/vendor stable main\n`,
+        },
+        ({ status, stderr, output }) => {
+          expect(status, stderr).toBe(0);
+          expect(readdirSync(output)).toEqual(['ubuntu.list']);
+          expect(readFileSync(join(output, 'ubuntu.list'), 'utf8')).toBe(entry + '\n');
+        }
+      );
+    }
+  );
+
+  it.each(['deb822', 'legacy'])(
+    'narrows an implicit Ubuntu signing authority to the archive key: %s',
+    (format) => {
+      const file = format === 'deb822' ? 'sources.list.d/provider.sources' : 'sources.list';
+      const source =
+        format === 'deb822'
+          ? ubuntuSource().replace(`Signed-By: ${UBUNTU_KEY}\n`, '')
+          : 'deb [arch=amd64] https://archive.ubuntu.com/ubuntu resolute main universe\n';
+      withSelectedSources({ [file]: source }, ({ status, stderr, output }) => {
+        expect(status, stderr).toBe(0);
+        const selected = readFileSync(join(output, readdirSync(output)[0]), 'utf8');
+        expect(selected).toContain(UBUNTU_KEY);
+        expect(selected).toContain('resolute');
+        expect(selected).toContain('main universe');
+      });
+    }
+  );
+
+  it.each([
+    ['no files', {}],
+    ['empty', { 'sources.list.d/ubuntu.sources': '' }],
+    ['disabled', { 'sources.list.d/ubuntu.sources': ubuntuSource('Enabled: no\n') }],
+    [
+      'comments',
+      {
+        'sources.list': '# deb https://archive.ubuntu.com/ubuntu resolute main\n',
+      },
+    ],
+    [
+      'source only',
+      {
+        'sources.list.d/ubuntu.sources': ubuntuSource().replace('Types: deb', 'Types: deb-src'),
+      },
+    ],
+    [
+      'look-alike host',
+      {
+        'sources.list.d/ubuntu.sources': ubuntuSource(
+          '',
+          'https://archive.ubuntu.com.example/ubuntu'
+        ),
+      },
+    ],
+    [
+      'look-alike path',
+      {
+        'sources.list.d/ubuntu.sources': ubuntuSource(
+          '',
+          'https://archive.ubuntu.com/ubuntu-extra'
+        ),
+      },
+    ],
+    ['disabled file extension', { 'sources.list.d/ubuntu.sources.disabled': ubuntuSource() }],
+  ])('refuses %s before publishing an empty or unrelated apt view', (_name, files) => {
+    withSelectedSources(files as Record<string, string>, ({ status, stderr, output }) => {
+      expect(status).toBe(1);
+      expect(stderr).toContain('No active Ubuntu binary repository');
+      expect(readdirSync(output)).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['wrong signing key', ubuntuSource().replace(UBUNTU_KEY, '/vendor/key.gpg')],
+    ['empty signing key', ubuntuSource().replace(UBUNTU_KEY, '')],
+    ['multiple signing keys', ubuntuSource().replace(UBUNTU_KEY, UBUNTU_KEY + ' /vendor/key.gpg')],
+    ['trusted', ubuntuSource('Trusted: yes\n')],
+    ['insecure', ubuntuSource('Allow-Insecure: yes\n')],
+    ['weak signatures', ubuntuSource('Allow-Weak: yes\n')],
+    ['insecure downgrade', ubuntuSource('Allow-Downgrade-To-Insecure: yes\n')],
+    ['expired metadata', ubuntuSource('Check-Valid-Until: no\n')],
+    ['unchecked date', ubuntuSource('Check-Date: no\n')],
+    [
+      'mixed repositories',
+      ubuntuSource('', 'https://archive.ubuntu.com/ubuntu https://example.com/vendor'),
+    ],
+    ['unknown enablement', ubuntuSource('Enabled: perhaps\n')],
+  ])('refuses Ubuntu %s without writing a partial source view', (_name, source) => {
+    withSelectedSources(
+      { 'sources.list.d/provider.sources': source },
+      ({ status, stderr, output }) => {
+        expect(status).toBe(1);
+        expect(stderr).toContain('Cannot assemble signed Ubuntu sources');
+        expect(readdirSync(output)).toEqual([]);
+      }
+    );
+  });
+
+  it.each([
+    `signed-by=/vendor/key.gpg`,
+    `signed-by=${UBUNTU_KEY} trusted=yes`,
+    `signed-by=${UBUNTU_KEY} allow-insecure=yes`,
+    `signed-by=${UBUNTU_KEY} signed-by=/vendor/key.gpg`,
+  ])('refuses an unsafe legacy Ubuntu source: %s', (options) => {
+    withSelectedSources(
+      {
+        'sources.list': `deb [${options}] https://archive.ubuntu.com/ubuntu resolute main\n`,
+      },
+      ({ status, stderr, output }) => {
+        expect(status).toBe(1);
+        expect(stderr).toContain('Cannot assemble signed Ubuntu sources');
+        expect(readdirSync(output)).toEqual([]);
+      }
+    );
+  });
+
+  it('preserves the shared hosted mirrorlist and its explicit signing key', () => {
+    withSelectedSources(
+      {
+        'sources.list.d/provider.sources': ubuntuSource('', 'mirror+file:/etc/apt/apt-mirrors.txt'),
+        'apt-mirrors.txt':
+          'https://archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://us-west-2.ec2.archive.ubuntu.com/ubuntu/\tpriority:2\n',
+      },
+      ({ status, stderr, output }) => {
+        expect(status, stderr).toBe(0);
+        expect(readFileSync(join(output, 'ubuntu.sources'), 'utf8')).toBe(
+          ubuntuSource('', 'mirror+file:/etc/apt/apt-mirrors.txt')
+        );
+      }
+    );
+  });
+
+  it.each([
+    ['empty', ''],
+    ['mixed', 'https://archive.ubuntu.com/ubuntu\nhttps://example.com/vendor\n'],
+  ])('refuses an %s Ubuntu mirrorlist', (_name, mirrors) => {
+    withSelectedSources(
+      {
+        'sources.list.d/provider.sources': ubuntuSource('', 'mirror+file:/etc/apt/apt-mirrors.txt'),
+        'apt-mirrors.txt': mirrors,
+      },
+      ({ status, stderr, output }) => {
+        expect(status).toBe(1);
+        expect(stderr).toContain('Cannot assemble signed Ubuntu sources');
+        expect(readdirSync(output)).toEqual([]);
+      }
     );
   });
 

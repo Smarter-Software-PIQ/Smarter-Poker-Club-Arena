@@ -105,8 +105,8 @@ send receipt table had 915 rows, the oldest from October 21; its only observed
 database function reference was the original send RPC, with no table triggers
 or direct cron references that delete those receipts.
 
-The maintained pull-request workflow runs this native proof for every migration
-and relevant test, fixture, readback or workflow change. A tested future-writer
+The required accounting_postgres shard in ci.yml runs this native proof for
+every migration and relevant harness, fixture, readback or workflow change. A tested future-writer
 guard refuses later function, delivery-table/trigger/index, event-producer,
 receipt-retention or permission changes until their source and dependencies
 join the executable migration chain. Ten hostile writer forms and two
@@ -116,6 +116,54 @@ Applicable maintained static scans reported no missing probes, banned dashes,
 cost/budget violations, hot-row locks, breaking N-1 DDL, definer authorization
 gaps, anonymous reads/writes or unrevoked clones. The new array CHECK is added
 NOT VALID then validated, with the existing short lock and statement budgets.
+
+## Second-pass verifier and hosted-startup correction
+
+The independent second pass found that the readback initially accepted any
+validated CHECK with the expected name. It now also requires the exact
+PostgreSQL 17 catalog definition. The native proof locally replaces that rule
+with a same-name validated CHECK(true), requires receipt_contract=false, then
+restores the original rule and requires true. This proof runs in the ordinary
+full CI invocation. An explicit --readback-only selector permits focused local
+verification; unknown selectors fail before PostgreSQL starts. The focused
+run passed all 10 checks without repeating the unrelated delivery/race suite.
+
+The first hosted native run failed before any database behavior was tested:
+its task-owned workspace made the Unix socket pathname exceed Linux's
+107-byte limit. The failure was reproduced with PostgreSQL 17.12 at a 122-byte
+local pathname. The harness now detects that limit before startup and selects
+its existing isolated localhost connection with a kernel-assigned port. It
+never falls back to a caller database. Startup errors now include the owning
+server log before private-cluster cleanup. The same long-path environment,
+without a PGHOST override, passed the focused qualification. Logs are retained
+as message-unix-startup-reproduced.log and message-readback-exact-negative.log
+in the parent task's notification evidence. The migration bytes are unchanged.
+
+## Required native CI enforcement
+
+The active ruleset requires Server Engine (typecheck + tests), but did not
+require the new standalone message workflow. The ordinary full native command
+now runs once on accounting_postgres shard 8 after its existing PostgreSQL 17
+setup, with the same fifteen-minute bound. The unchanged required aggregate
+reads that matrix result and refuses a native failure. The duplicate standalone
+workflow is removed. Existing suites, matrix membership, job admission and the
+aggregate remain unchanged.
+
+The maintained dependency reader derives six additional literal inputs: all
+four message fixtures, the maintained readback and the owning migration. Its
+generated manifest preserves all 2,443 prior entries. The harness is admitted
+directly from its actual workflow command; future migration files already
+admit required server qualification. The new focused source test checks these
+actual inputs, setup ordering, the single native invocation and the required
+aggregate connection.
+
+All three wiring checks pass. Against exact pre-correction workflow and
+manifest bytes, all three fail. An executable refusal at the native-command
+boundary exits 41; the unchanged aggregate rejects failure, cancellation,
+missing results and unexplained skips, and accepts success. These checks are
+separate from the retained native database proof and do not repeat it. Full
+generated-manifest comparison on the complete repository and required hosted
+checks remain final-candidate provider qualification.
 
 ## Qualification identity and rollout
 

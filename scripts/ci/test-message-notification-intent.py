@@ -15,10 +15,14 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+if sys.argv[1:] not in ([], ["--readback-only"]):
+    raise SystemExit("usage: test-message-notification-intent.py [--readback-only]")
+READBACK_ONLY = sys.argv[1:] == ["--readback-only"]
 MIG = ROOT / "supabase/migrations"
 SELF = MIG / "20261210202312_messenger_send_commits_notification_intent.sql"
 FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
@@ -40,7 +44,12 @@ PG = pathlib.Path(os.environ.get("PG_BIN", "/usr/lib/postgresql/17/bin"))
 cluster = pathlib.Path(tempfile.mkdtemp(prefix="message-intent-"))
 sock = cluster / "s"
 sock.mkdir()
-use_tcp = os.environ.get("PGHOST") == "127.0.0.1"
+# A task-owned TMPDIR in a GitHub workspace is longer than a Unix socket's
+# pathname limit (107 bytes on Linux, 103 on macOS). Decide before startup;
+# never retry a failed server or fall back to a caller's database connection.
+unix_socket_bytes = len(os.fsencode(str(sock / ".s.PGSQL.5432")))
+unix_socket_limit = 103 if sys.platform == "darwin" else 107
+use_tcp = os.environ.get("PGHOST") == "127.0.0.1" or unix_socket_bytes > unix_socket_limit
 host = "127.0.0.1" if use_tcp else str(sock)
 if use_tcp:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
@@ -259,7 +268,17 @@ try:
                  "--auth-local=trust", "--auth-host=" + ("trust" if use_tcp else "reject"),
                  "--no-locale", "--encoding=UTF8"])
     opts = f"-k '' -p {PORT} -c listen_addresses='127.0.0.1'" if use_tcp else f"-k {sock} -p {PORT} -c listen_addresses=''"
-    run(owner + [PG / "pg_ctl", "-D", cluster / "d", "-l", cluster / "log", "-o", opts, "-w", "start"])
+    try:
+        run(owner + [PG / "pg_ctl", "-D", cluster / "d", "-l", cluster / "log", "-o", opts, "-w", "start"])
+    except RuntimeError as error:
+        # Capture the owning server's reason before finally removes this
+        # private fixture. pg_ctl's generic refusal alone cannot diagnose CI.
+        server_log = (cluster / "log").read_text() if (cluster / "log").exists() else "PostgreSQL produced no server log."
+        raise RuntimeError(str(error) + "\nPostgreSQL startup log:\n" + server_log) from error
+    expected_listen = "127.0.0.1" if use_tcp else ""
+    check("private PostgreSQL uses only its own socket or isolated localhost port",
+          q(f"SELECT current_setting('listen_addresses')={lit(expected_listen)} AND current_setting('port')='{PORT}';") == "t")
+    print(f"POSTGRES_RUNTIME: {'isolated localhost' if use_tcp else 'private Unix socket'}; Unix pathname would be {unix_socket_bytes} bytes", flush=True)
     q(SCHEMA)
     q((FIX / "delivery.sql").read_text())
     q(VISIBILITY_SCHEMA)
@@ -289,6 +308,27 @@ try:
     check("maintained readback proves installed bodies, ACLs, nullable receipt and history",
           all(proof[key] is True for key in ["migration_recorded", "all_three_bodies_exact",
               "arguments_compatible", "function_configuration_exact", "service_only_acls", "receipt_contract"]))
+    original_constraint = next(c["definition"] for c in proof["receipt_table"]["constraints"]
+                               if c["name"] == "messenger_send_notification_ids_one_dimension")
+    print("READBACK_CONSTRAINT: " + original_constraint, flush=True)
+    # A matching name and validated flag do not prove the intended rule. This
+    # corruption lives only in our private fixture and runs in normal CI too.
+    q("ALTER TABLE messenger_send_requests DROP CONSTRAINT messenger_send_notification_ids_one_dimension;"
+      "ALTER TABLE messenger_send_requests ADD CONSTRAINT messenger_send_notification_ids_one_dimension CHECK(true);")
+    corrupt = json.loads(q((ROOT / "scripts/ops/verify-message-notification-intent.sql").read_text()))
+    check("readback refuses a same-name validated CHECK(true)",
+          corrupt["receipt_table"]["delivery_ids_constraint_validated"] is True
+          and corrupt["receipt_table"]["delivery_ids_constraint_exact"] is False
+          and corrupt["receipt_contract"] is False)
+    q("ALTER TABLE messenger_send_requests DROP CONSTRAINT messenger_send_notification_ids_one_dimension;"
+      "ALTER TABLE messenger_send_requests ADD CONSTRAINT messenger_send_notification_ids_one_dimension " + original_constraint + ";")
+    restored = json.loads(q((ROOT / "scripts/ops/verify-message-notification-intent.sql").read_text()))
+    check("readback accepts the exact original constraint restored locally",
+          restored["receipt_contract"] is True
+          and restored["receipt_table"]["delivery_ids_constraint_exact"] is True)
+    if READBACK_ONLY:
+        print(f"PASS: {passed} focused readback checks", flush=True)
+        raise SystemExit(0)
     for successor in SUCCESSORS:
         q((MIG / successor).read_text())
     writer_coverage()

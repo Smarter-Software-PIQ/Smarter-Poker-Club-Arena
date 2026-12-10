@@ -193,7 +193,7 @@
         "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
         "scripts/ci/test-message-notification-intent.py",
         "scripts/ci/fixtures/messenger-notification/**",
-        ".github/workflows/a-message-commits-its-notification-intent.yml",
+        "tests/message-notification-required-ci.test.ts",
         "scripts/ops/verify-message-notification-intent.sql",
         "docs/changelog/2026-12-10-message-notification-intent.md"
       ],

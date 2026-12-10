@@ -23,7 +23,7 @@ describe('Ubuntu package installs go through one entry point and one mirror list
     expect(shared).toContain('PG_UBUNTU_APT="$GITHUB_WORKSPACE/scripts/ci/ubuntu-apt.sh"');
     const setup = shared.indexOf('bash "$PG_UBUNTU_APT" setup');
     expect(setup).toBeGreaterThan(0);
-    expect(setup).toBeLessThan(shared.indexOf('cp /etc/apt/sources.list.d/ubuntu.sources'));
+    expect(setup).toBeLessThan(shared.indexOf('pg_select_ubuntu_sources /etc/apt "$pg_sources"'));
     expect(setup).toBeLessThan(shared.indexOf('pg_attempt sudo apt-get'));
     // Every attempt is bounded and a retry starts on a different mirror.
     expect(shared).toContain('until timeout --kill-after=15 "$bound" "$@"; do');

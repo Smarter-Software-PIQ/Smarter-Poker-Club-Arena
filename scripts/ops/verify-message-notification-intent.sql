@@ -25,6 +25,11 @@ WITH expected(signature,body_md5,argument_defaults,expected_config) AS (
     EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid
       AND k.conname='messenger_send_notification_ids_one_dimension'
       AND k.contype='c' AND k.convalidated) AS delivery_ids_constraint_validated,
+    EXISTS(SELECT 1 FROM pg_constraint k WHERE k.conrelid=c.oid
+      AND k.conname='messenger_send_notification_ids_one_dimension'
+      AND k.contype='c' AND k.convalidated
+      AND pg_get_constraintdef(k.oid)='CHECK (((notification_ids IS NULL) OR ((COALESCE(array_ndims(notification_ids), 1) = 1) AND (array_position(notification_ids, NULL::uuid) IS NULL))))'
+    ) AS delivery_ids_constraint_exact,
     (SELECT jsonb_agg(jsonb_build_object('name',k.conname,'definition',pg_get_constraintdef(k.oid),'validated',k.convalidated)
       ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid=c.oid) AS constraints
   FROM pg_class c WHERE c.oid=to_regclass('public.messenger_send_requests')
@@ -39,7 +44,8 @@ SELECT jsonb_build_object(
   'service_only_acls',(SELECT bool_and(anon_execute IS FALSE AND authenticated_execute IS FALSE
     AND service_execute IS TRUE AND public_execute_revoked) FROM functions),
   'receipt_contract',(SELECT relrowsecurity AND anon_revoked AND authenticated_revoked
-    AND nullable_uuid_array_no_default AND delivery_ids_constraint_validated FROM receipt),
+    AND nullable_uuid_array_no_default AND delivery_ids_constraint_validated
+    AND delivery_ids_constraint_exact FROM receipt),
   'functions',(SELECT jsonb_agg(to_jsonb(f) ORDER BY signature) FROM functions f),
   'receipt_table',(SELECT to_jsonb(r) FROM receipt r)
 ) AS installation_proof;

@@ -138,12 +138,160 @@ pg_resolve_cron_build() {
   return 1
 }
 
+# Source filenames differ across hosted providers. A present ubuntu.sources can
+# be empty/disabled while the active Ubuntu entries live in another .sources
+# or .list file. apt update succeeds even when that leaves no Ubuntu indexes.
+# Select active Ubuntu entries by their URI and pin the archive signing key,
+# never by filename and never by copying an unrelated repository into apt.
+# This stays inline so every existing sparse checkout has the complete owner.
+pg_select_ubuntu_sources() {
+  python3 - "$1" "$2" <<'PY'
+from pathlib import Path
+import re
+import shlex
+import sys
+from urllib.parse import urlsplit
+
+root, target = map(Path, sys.argv[1:])
+key = "/usr/share/keyrings/ubuntu-archive-keyring.gpg"
+
+
+def archive_uri(uri):
+    parsed = urlsplit(uri)
+    host = parsed.hostname or ""
+    return (
+        parsed.scheme in ("http", "https")
+        and parsed.netloc == host
+        and not parsed.query and not parsed.fragment
+        and (
+            (re.fullmatch(r"(?:[a-z0-9-]+\.)*archive\.ubuntu\.com", host)
+             or host == "security.ubuntu.com")
+            and parsed.path.rstrip("/") == "/ubuntu"
+            or host == "ports.ubuntu.com"
+            and parsed.path.rstrip("/") == "/ubuntu-ports"
+        )
+    )
+
+
+def ubuntu_uri(uri):
+    if archive_uri(uri):
+        return True
+    if not uri.startswith("mirror+file:/etc/apt/"):
+        return False
+    mirror = (root / uri.removeprefix("mirror+file:/etc/apt/")).resolve()
+    if not mirror.is_relative_to(root.resolve()):
+        raise ValueError("Ubuntu mirror list escapes the apt directory")
+    entries = [line.split("#", 1)[0].split() for line in mirror.read_text().splitlines()]
+    uris = [entry[0] for entry in entries if entry]
+    if not uris:
+        raise ValueError("Referenced apt mirror list is empty")
+    approved = [archive_uri(entry) for entry in uris]
+    if any(approved) and not all(approved):
+        raise ValueError("Ubuntu mirror list also names a non-Ubuntu repository")
+    return all(approved)
+
+
+def validate(fields, label):
+    if fields.get("signed-by", key) != key:
+        raise ValueError(f"{label}: Ubuntu source requires Signed-By: {key}")
+    for option in ("trusted", "allow-insecure", "allow-weak", "allow-downgrade-to-insecure"):
+        if option in fields and fields[option].lower() not in ("no", "false", "0"):
+            raise ValueError(f"{label}: unsafe Ubuntu source option {option}")
+    for option in ("check-valid-until", "check-date"):
+        if option in fields and fields[option].lower() not in ("yes", "true", "1"):
+            raise ValueError(f"{label}: unsafe Ubuntu source option {option}")
+
+
+def deb822_fields(block):
+    fields, previous = {}, None
+    for line in block.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line[0].isspace() and previous:
+            fields[previous] += " " + line.strip()
+            continue
+        name, separator, value = line.partition(":")
+        name = name.lower()
+        if not separator or not re.fullmatch(r"[a-z0-9-]+", name) or name in fields:
+            raise ValueError("Malformed or duplicate deb822 field")
+        fields[name], previous = value.strip(), name
+    return fields
+
+
+def select():
+    modern, legacy, selected = [], [], []
+    paths = [root / "sources.list"] + sorted((root / "sources.list.d").glob("*.list"))
+    paths += sorted((root / "sources.list.d").glob("*.sources"))
+    for path in paths:
+        if not path.is_file() or not re.fullmatch(r"[A-Za-z0-9_.-]+", path.name):
+            continue
+        if path.suffix == ".sources":
+            for block in re.split(r"\n\s*\n", path.read_text()):
+                fields = deb822_fields(block)
+                if fields.get("enabled", "yes").lower() == "no":
+                    continue
+                if "deb" not in fields.get("types", "").split():
+                    continue
+                uris = fields.get("uris", "").split()
+                approved = [ubuntu_uri(uri) for uri in uris]
+                if not any(approved):
+                    continue
+                if not all(approved):
+                    raise ValueError(f"{path.name}: mixed Ubuntu and non-Ubuntu URIs")
+                if fields.get("enabled", "yes").lower() != "yes":
+                    raise ValueError(f"{path.name}: unknown Enabled value")
+                validate(fields, path.name)
+                if not fields.get("suites") or not fields.get("components"):
+                    raise ValueError(f"{path.name}: Ubuntu suites/components are missing")
+                definition = block.strip()
+                if "signed-by" not in fields:
+                    definition += "\nSigned-By: " + key
+                modern.append(definition)
+                selected.append(path.name)
+        else:
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                code = line.split("#", 1)[0].strip()
+                match = re.fullmatch(r"deb\s+(?:\[([^]]*)\]\s+)?(\S+)\s+(\S+)\s+(.+)", code)
+                if not match or not ubuntu_uri(match[2]):
+                    continue
+                fields = {}
+                for option in shlex.split(match[1] or ""):
+                    name, separator, value = option.partition("=")
+                    name = name.lower()
+                    if not separator or name in fields:
+                        raise ValueError(f"{path.name}:{number}: malformed Ubuntu source option")
+                    fields[name] = value
+                validate(fields, f"{path.name}:{number}")
+                if "signed-by" not in fields:
+                    options = ((match[1] or "") + " signed-by=" + key).strip()
+                    code = f"deb [{options}] {match[2]} {match[3]} {match[4]}"
+                legacy.append(code)
+                selected.append(f"{path.name}:{number}")
+    if not selected:
+        raise ValueError("No active Ubuntu binary repository with its explicit archive signing key")
+    if any(target.iterdir()):
+        raise ValueError("Private PostgreSQL apt source directory must start empty")
+    for name, blocks in (("ubuntu.sources", modern), ("ubuntu.list", legacy)):
+        if blocks:
+            output = target / name
+            output.write_text("\n\n".join(blocks) + "\n")
+            output.chmod(0o644)
+    print(f"PostgreSQL signed Ubuntu sources: {len(selected)} active entries from "
+          + ", ".join(dict.fromkeys(selected)))
+
+
+try:
+    select()
+except (OSError, ValueError) as error:
+    sys.exit(f"::error::Cannot assemble signed Ubuntu sources: {error}")
+PY
+}
+
 bash "$PG_UBUNTU_APT" setup
 
 pg_sources="$(mktemp -d "$RUNNER_TEMP/ca-postgres-apt.XXXXXX")"
 chmod 755 "$pg_sources"
-test -f /etc/apt/sources.list.d/ubuntu.sources
-cp /etc/apt/sources.list.d/ubuntu.sources "$pg_sources/ubuntu.sources"
+pg_select_ubuntu_sources /etc/apt "$pg_sources"
 pg_apt=(
   -o "Dir::Etc::sourcelist=/dev/null"
   -o "Dir::Etc::sourceparts=$pg_sources"
