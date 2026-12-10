@@ -1,6 +1,6 @@
 # holdemTournamentShortHandedBlindsArePriced: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261210111644_horse_option_register_short_handed_blinds_priced`. **Evidence NOT MET** for switch-on (grade pending at build time; the result is recorded below).
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261210111644_horse_option_register_short_handed_blinds_priced`. **Evidence NOT MET** for switch-on: its one grade failed four bars (below).
 
 Built 2026-12-10 by PLO lead-17 worker nlh-hu (branch `agent/plo-lead17/nlh-hu`, stacked on `agent/plo-lead17/nlh-rejam2`, PR #13073) from AUDIT2 section D (nlh-phase2): heads-up, the Horse big blind facing a raise folded 53% at 12bb and deeper (n 62) and 81% under 12bb (n 32) where the price asks about 25-30% equity; three-handed, the small blind first in folded 57% at 12-20bb (n 93) against chip Nash about 35%.
 
@@ -21,9 +21,30 @@ Inside `HorseHoldemTournamentRaiseDefenceWiring` and after it (the heads-up opti
 
 Pure arithmetic, public actions and the Horse's own cards only, no random draw. Receipts `holdem_tournament_short_handed_*`. Off: byte-identical in every state of the other options.
 
-## Evidence
+## Evidence (one grade, bars hashed before any replay of the option)
 
-Pending: one grade against the bars hashed before any replay of the option (`plo-lead16-01BNteGa/nlh-hu/BARS.md`, sha256 `582ba046...3f0eb73c02`).
+Lane record `plo-lead16-01BNteGa/nlh-hu/`: `BARS.md` (sha256 `582ba046...3f0eb73c02`), `GRADE.md`, `LOG.md`. Build `f098bd48be`. Grade slice G: every NLH tournament hand dealt to three or fewer, 2026-12-10 00:00-05:34 Chicago (274 hands, 72 heads-up big-blind and 62 three-handed small-blind nodes, no person). Both arms play blind defence and the re-jam successor.
+
+| bar                                       | result                                                                                                                                                     |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B0 flag-off                               | 0 differences on 14,206 replay nodes x 6 option states; repo flag-off check 0 of 7,136 PASS                                                                |
+| B1 scope                                  | 40 changes, all preflop, all in scope, 0 errors PASS                                                                                                       |
+| B2 heads-up big blind <= 12bb fold        | 73.1% -> 23.1% (n 26), band 15-45% PASS                                                                                                                    |
+| B2b three-handed small blind 12-20bb fold | 33.3% -> 8.3% (n 12), band 25-45% FAIL                                                                                                                     |
+| B3 chips, all changes                     | +0.915 +/- 0.343 bb (n 40) PASS                                                                                                                            |
+| B3h heads-up big blind                    | +0.468 +/- 0.345 (n 33) FAIL                                                                                                                               |
+| B3s three-handed small blind              | +3.03 +/- 0.69 (n 7) thin                                                                                                                                  |
+| B3p people (earlier has_human window)     | +1.28 +/- 0.78 (n 12, 4 people) NOT MET, thin                                                                                                              |
+| B4 fixed vs newly wrong                   | 15 vs 2 PASS                                                                                                                                               |
+| B5 simulated openers (2,000 pairs)        | every-button min-raiser +9.95 / +21.31 / -7.03 +/- 11.56 at 10 / 18 / 30bb PASS; top-10% raiser -0.18, -9.02 +/- 2.73, -11.62 +/- 4.60 FAIL at 18 and 30bb |
+| B6 sparring mirror (2,000 pairs)          | heads-up 10bb inert, 18bb +13.44 +/- 6.16, 30bb +14.91 +/- 9.66; three-handed 15bb -0.19 +/- 0.87, 25bb +1.20 +/- 4.21 PASS                                |
+| B7 speed                                  | p95 0.21 ms, max 0.71 ms; over base median 1.29, p99 1.50 PASS                                                                                             |
+| B8 laws                                   | 14/14; mutation fails the best-response law PASS                                                                                                           |
+| B9 bounty (reported)                      | 45 bounty-event nodes with figures as of the decision, 0 refused: +0.863 +/- 0.302 (n 13)                                                                  |
+
+What is proven: the source of the heads-up big blind's over-fold (the short-stack node has no call branch) and that this price removes it (73% -> 23% at 12bb or less) with chips per changed decision positive overall. What is not proven: the heads-up big blind's own chip gain past two standard errors on the out-of-sample slice (n 33), the three-handed small blind's fold band (it jams more than chip Nash on 12 nodes), any people result, and safety against a tight opener: against a raiser of the top 10% the Horse loses 9-12 bb/100 at 18-30bb (the own-record width scaling leaves his range far wider than 10%; likely, not verified).
+
+- Graded-Code: sha256 d64b2f6b76cb37aa7febda051ae682a53a7113b8c54011d5ceae49d76333b37f; files server/src/engine/HorseHoldemTournamentShortHanded.ts, server/src/engine/HorseHoldemTournamentRaiseDefenceWiring.ts; graded 2026-12-10 on f098bd48be08
 
 ## Replay
 
