@@ -370,8 +370,8 @@ export function registerCompactLobbyRowsCases() {
     }
   });
   // Each profile mounts a fresh real-font fixture and captures its own proof.
-  // Eight such renders cannot share one browser test's 30-second deadline.
-  for (const width of [320, 393, 616, 1024]) {
+  // These renders cannot share one browser test's 30-second deadline.
+  for (const width of [320, 390, 393, 616, 1024]) {
     for (const dense of [false, true]) {
       test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
         page,
@@ -391,18 +391,23 @@ export function registerCompactLobbyRowsCases() {
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
         await page.setViewportSize({ width, height: 1600 });
+        // The live 390px phone leaves a 378px card after its two 6px insets.
+        const inset = width === 390 ? 6 : 0;
         await page.setContent(
-          `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
+          `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}body{padding-inline:${inset}px}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
         );
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
-        await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(7);
+        await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
         await expect(table.locator('.lt-mine,.lt-flag--new')).toHaveCount(0);
         await expect(table.locator('tr[data-id="free-buy"] .lt-flags')).toHaveCount(0);
-        await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 7 : 1);
+        await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 8 : 1);
         await expect(
           table.locator('tr[data-tournament-heading="free-buy"] .premium-lobby-title-fit')
         ).toHaveText('Midway Free Buy');
+        await expect(
+          table.locator('tr[data-tournament-heading="satellite-nightly"] .premium-lobby-title-fit')
+        ).toHaveText('Satellite Into Nightly 20K');
         await page.evaluate(async () => {
           for (const weight of [400, 500, 600, 700, 800]) {
             const loaded = await document.fonts.load(`${weight} 20px "Roboto Condensed"`);
@@ -478,6 +483,9 @@ export function registerCompactLobbyRowsCases() {
               return {
                 id: row.getAttribute('data-tournament-heading'),
                 size: parseFloat(getComputedStyle(title).fontSize),
+                contentWidth,
+                fit: Number(getComputedStyle(title).getPropertyValue('--fit') || 1),
+                wrapped: title.getAttribute('data-fit-wrap') === 'true',
                 targetSize: Math.min(36, Math.max(15, contentWidth * 0.049)),
                 lines: text.lines,
                 chip: iconElement.hasAttribute('data-chip-icon')
@@ -554,6 +562,10 @@ export function registerCompactLobbyRowsCases() {
             });
             expect(field.lines, label).toBeLessThanOrEqual(2);
             expect(field.size, label).toBeCloseTo(field.targetSize, 1);
+            if (width === 390 && field.id === 'satellite-nightly') {
+              expect(field.contentWidth, label).toBe(378);
+              expect(field.fit, label).toBe(1);
+            }
             if (['sng', 'spin', 'heads-up'].includes(field.id!)) {
               expect(field.chip, label).not.toBeNull();
             }
