@@ -1,0 +1,1 @@
+{"n": 300, "verdict_agree": 290, "verdict_agree_pct": 96.7, "best_action_agree": 294, "mean_abs_dEV_bb": 0.1611, "p95_abs_dEV_bb": 0.6512, "mean_abs_d_evloss_bb": 0.1007, "flips_bad_to_ok": 2, "flips_ok_to_bad": 8}
