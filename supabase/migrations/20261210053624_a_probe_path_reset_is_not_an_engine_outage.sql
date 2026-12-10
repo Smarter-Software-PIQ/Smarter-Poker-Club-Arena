@@ -46,13 +46,17 @@
 --      reference (path_rtt_ref_ms). Without a reference read in the last two
 --      hours no failure is attributed to the path.
 --   3. The step marks each failure sample near_prober true or false. While
---      every failure of the episode is near-prober AND the engine's own table
---      leases are fresh (under 30 seconds, read on every failed tick), no
---      outage is declared and nothing is paged: the result says
---      probe_path_blind. The first failure of any other kind, or a lease
---      older than 30 seconds, declares the outage on that tick from the same
---      down_since, exactly as before. A real engine stop therefore still pages
---      within one tick of its leases going stale.
+--      the episode has a near-prober reset, has never had two unattributed
+--      failures in a row, AND the engine's own table leases are fresh (under
+--      30 seconds, read on every failed tick), no outage is declared and
+--      nothing is paged: the result says probe_path_blind. (A single slow
+--      sample does not decide: the first read of four December 9 episodes
+--      took 195 to 1136 ms, then every later one 76 to 98 ms.) Two
+--      unattributed failures in a row, or a lease older than 30 seconds,
+--      declare the outage on that tick from the same down_since, exactly as
+--      before. A real engine stop therefore still pages within one tick of
+--      its leases going stale, and a refusal or reset at engine-01 pages on
+--      its second consecutive failure, as it does today.
 --   4. On recovery the blind episode is kept in the append-only
 --      smarter_private.ca_engine_probe_path_events with its samples.
 --
@@ -73,12 +77,13 @@ ALTER TABLE smarter_private.ca_engine_crash_watch_state
   ADD COLUMN IF NOT EXISTS path_rtt_ref_ms numeric,
   ADD COLUMN IF NOT EXISTS path_rtt_ref_since timestamptz,
   ADD COLUMN IF NOT EXISTS path_rtt_sampled_at timestamptz,
-  ADD COLUMN IF NOT EXISTS down_near_prober boolean;
+  ADD COLUMN IF NOT EXISTS down_near_prober boolean,
+  ADD COLUMN IF NOT EXISTS down_far_streak integer NOT NULL DEFAULT 0;
 
 COMMENT ON COLUMN smarter_private.ca_engine_crash_watch_state.path_rtt_ref_ms IS
   'Lowest elapsed ms of a Caddy-answered OPTIONS to engine.smarter.poker within the hour (DNS, TCP, TLS, one request). A TLS reset faster than half of it cannot come from engine-01 (20261210053624).';
 COMMENT ON COLUMN smarter_private.ca_engine_crash_watch_state.down_near_prober IS
-  'True while every failure of the current episode was a near-prober TLS reset (20261210053624).';
+  'True while the current episode has at least one near-prober TLS reset and never two unattributed failures in a row (20261210053624).';
 
 -- No foreign key (DDL policy rule 7).
 CREATE TABLE IF NOT EXISTS smarter_private.ca_engine_probe_path_events (
@@ -354,7 +359,7 @@ BEGIN
 
     UPDATE smarter_private.ca_engine_crash_watch_state
        SET path_rtt_ref_ms = st.path_rtt_ref_ms, path_rtt_ref_since = st.path_rtt_ref_since,
-           path_rtt_sampled_at = st.path_rtt_sampled_at, down_near_prober = NULL,
+           path_rtt_sampled_at = st.path_rtt_sampled_at, down_near_prober = NULL, down_far_streak = 0,
            last_run_at = clock_timestamp(), last_ok_at = p_now, instance_id = v_instance,
            release = v_snapshot->>'release', uptime_s = round(v_uptime), snapshot = v_snapshot,
            down_since = NULL, down_failures = 0, down_http_status = NULL, down_error = NULL,
@@ -375,8 +380,17 @@ BEGIN
   v_near := coalesce(smarter_private.ca_engine_probe_reset_near_prober(v_status, p_probe->>'error',
               nullif(v_timing->>'elapsed_ms', '')::numeric, st.path_rtt_ref_ms)
             AND st.path_rtt_sampled_at > p_now - interval '2 hours', false);
-  st.down_near_prober := CASE WHEN st.down_failures = 1 THEN v_near
-                              ELSE coalesce(st.down_near_prober, false) AND v_near END;
+  -- One unattributed sample (a cold DNS lookup can make a path reset slow)
+  -- does not decide; two in a row do, and stay decided for the episode.
+  st.down_far_streak := CASE WHEN v_near THEN 0
+                             WHEN st.down_failures = 1 THEN 1
+                             ELSE coalesce(st.down_far_streak, 0) + 1 END;
+  st.down_near_prober := CASE
+    WHEN st.down_far_streak >= 2 THEN false
+    WHEN st.down_failures = 1 THEN CASE WHEN v_near THEN true END
+    WHEN st.down_near_prober IS FALSE THEN false
+    WHEN v_near THEN true
+    ELSE st.down_near_prober END;
   IF jsonb_array_length(v_samples) >= 4 THEN v_samples := v_samples - 2; END IF;
   v_samples := v_samples || jsonb_build_array(v_timing || jsonb_strip_nulls(jsonb_build_object(
     'attempt', st.down_failures, 'at', p_now, 'http_status', v_status,
@@ -438,7 +452,7 @@ BEGIN
 
   UPDATE smarter_private.ca_engine_crash_watch_state
      SET last_run_at = clock_timestamp(), down_since = st.down_since, down_failures = st.down_failures,
-         down_near_prober = st.down_near_prober,
+         down_near_prober = st.down_near_prober, down_far_streak = st.down_far_streak,
          down_http_status = v_status, down_error = left(p_probe->>'error', 300),
          down_event_id = st.down_event_id, down_alert_id = st.down_alert_id,
          pending_resolves = st.pending_resolves, ticks = ticks + 1,
@@ -629,15 +643,38 @@ BEGIN
      OR (SELECT down_near_prober FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill') IS NOT NULL THEN
     RAISE EXCEPTION 'the blind episode was not recorded on recovery: %', r;
   END IF;
-  -- The same resets with stale leases are not blind: the step goes on to
-  -- declare the outage. Stop it before it can emit by checking the decision
-  -- one tick early (one failure is below the two-failure threshold).
+  -- A slow first sample (cold lookup) followed by near-prober resets is still blind.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    jsonb_build_object('error', e, 'elapsed_ms', 1136, 'heartbeat_age_s', 3), v_t + interval '190 seconds');
+  FOR i IN 1..3 LOOP
+    r := public.fn_ca_engine_crash_watch_step('drill',
+      jsonb_build_object('error', e, 'elapsed_ms', 81, 'heartbeat_age_s', 3), v_t + interval '190 seconds' + i * interval '15 seconds');
+  END LOOP;
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF NOT (r ? 'probe_path_blind') OR st.down_event_id IS NOT NULL
+     OR (SELECT count(*) FROM smarter_private.ca_engine_crash_events) <> v_events THEN
+    RAISE EXCEPTION 'one slow sample decided the episode: %', r;
+  END IF;
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    '{"health":{"instanceId":"probe-path","uptime":740},"http_status":200,"elapsed_ms":500}', v_t + interval '250 seconds');
+  -- A refused connection is never attributed, and a second unattributed
+  -- failure in a row ends the blindness for the episode. Checked one tick
+  -- before the two-failure threshold, so nothing can emit.
   r := public.fn_ca_engine_crash_watch_step('drill',
     jsonb_build_object('error', 'Failed to connect to engine.smarter.poker port 443: Connection refused', 'elapsed_ms', 70, 'heartbeat_age_s', 3),
-    v_t + interval '190 seconds');
+    v_t + interval '265 seconds');
   SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
-  IF st.down_near_prober IS NOT FALSE OR st.last_result #>> '{failure_samples,0,near_prober}' IS DISTINCT FROM 'false' THEN
+  IF st.down_near_prober IS NOT NULL OR st.down_far_streak <> 1
+     OR st.last_result #>> '{failure_samples,0,near_prober}' IS DISTINCT FROM 'false' THEN
     RAISE EXCEPTION 'a refused connection was attributed to the prober path';
+  END IF;
+  -- Two far failures within under 25 seconds: still below the outage threshold,
+  -- and no longer blind.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    jsonb_build_object('error', e, 'elapsed_ms', 160, 'heartbeat_age_s', 3), v_t + interval '275 seconds');
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF st.down_near_prober IS NOT FALSE OR st.down_far_streak <> 2 OR st.down_event_id IS NOT NULL THEN
+    RAISE EXCEPTION 'two unattributed failures in a row did not end the blindness';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

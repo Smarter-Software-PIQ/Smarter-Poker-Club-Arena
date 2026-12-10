@@ -97,8 +97,9 @@ describe('LAW: a probe path reset is not an engine outage', () => {
     const step = latest(STEP);
     expect(step).toContain(`${NEAR}(v_status, p_probe->>'error'`);
     expect(step).toContain("st.path_rtt_sampled_at > p_now - interval '2 hours'");
-    // One non-attributed failure ends the blindness for the whole episode.
-    expect(step).toContain('coalesce(st.down_near_prober, false) AND v_near');
+    // Two unattributed failures in a row end the blindness for the episode.
+    expect(step).toContain('WHEN st.down_far_streak >= 2 THEN false');
+    expect(step).toContain('WHEN st.down_near_prober IS FALSE THEN false');
     // The lease heartbeat is read on every failed tick, before the decision.
     const hb = step.indexOf('FROM public.engine_table_leases l');
     const decide = step.indexOf(

@@ -46,10 +46,12 @@ path_rtt_ref_ms)`: true only for a TLS-phase failure (curl reached
    SSL_connect) with no HTTP status, faster than half the reference round trip.
 2. The tick times one Caddy-answered `OPTIONS https://engine.smarter.poker/health`
    every five minutes after a healthy read; the step keeps the lowest of the hour.
-3. While every failure of an episode is near-prober and the engine's leases are
-   under 30 seconds old (read on every failed tick), no outage is declared. Any
-   other failure, or a stale lease, declares it on that tick from the same
-   `down_since`, exactly as before.
+3. While an episode has a near-prober reset, has never had two unattributed
+   failures in a row, and the engine's leases are under 30 seconds old (read on
+   every failed tick), no outage is declared. Two unattributed failures in a
+   row, or a stale lease, declare it on that tick from the same `down_since`,
+   exactly as before. (One slow sample does not decide: four December 9
+   episodes opened with a 195 to 1136 ms read, then only 76 to 98 ms resets.)
 4. Blind episodes are kept in the append-only
    `smarter_private.ca_engine_probe_path_events`.
 
