@@ -38,6 +38,7 @@ import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
 import { omahaCallClass } from './HorseOmahaBigBetCalls.js';
 import type { ActionType, Card, CardRank, CardSuit, HorseStyle, SeatPlayer } from '../types.js';
+import { RANKS as DECK_RANKS, SUITS as DECK_SUITS } from './PokerEngine.js';
 import type { HorsePublicDeductions } from './HorsePublicDeductions.js';
 import {
   publicMemoryDomainIsValid,
@@ -179,6 +180,47 @@ export function replayProfiles(mode: 'cash' | 'tournament'): ReplayProfile[] {
 
 const SUIT: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
 
+/**
+ * A REPLAYED CARD IS SPELLED AS THE LIVE DECK SPELLS IT (2026-12-10). Live hole cards and boards come only from
+ * PokerEngine's Deck: rank one of '2'..'9','T','J','Q','K','A' and a full lower-case suit name (a recovered deck holding
+ * anything else is refused there). Replay jobs are built by scripts that may spell the ten '10' (a re-dealt deck did,
+ * and the Hold'em all-in call price's cardId cannot place '10', so the spot came back "unpriced" in every arm while
+ * live would have priced it). Every card a replayed node carries passes through here once, when the node is built:
+ * '10' / 't' become 'T', a suit letter becomes its name, and a card the evaluator still cannot place is REFUSED
+ * (thrown, the arm records an error), never handed to the brain to come back silently unpriced.
+ */
+export function replayCard(c: unknown): Card {
+  const o = (c ?? {}) as { rank?: unknown; suit?: unknown };
+  let rank = String(o.rank ?? '')
+    .trim()
+    .toUpperCase();
+  if (rank === '10') rank = 'T';
+  const rawSuit = String(o.suit ?? '')
+    .trim()
+    .toLowerCase();
+  const suit = (SUIT[rawSuit] ?? rawSuit) as CardSuit;
+  if (
+    !(DECK_RANKS as readonly string[]).includes(rank) ||
+    !(DECK_SUITS as readonly string[]).includes(suit)
+  )
+    throw new Error(
+      `unplaceable replay card ${JSON.stringify(c)}: refused (the evaluator cannot place it)`
+    );
+  return { rank: rank as CardRank, suit };
+}
+
+/** Every card once, in the live deck's spelling; a repeated card is refused. */
+export function replayCards(cards: readonly unknown[], what: string): Card[] {
+  const out = cards.map(replayCard);
+  const seen = new Set<string>();
+  for (const c of out) {
+    const key = `${c.rank}${c.suit}`;
+    if (seen.has(key)) throw new Error(`${what}: card ${c.rank}${c.suit} appears twice: refused`);
+    seen.add(key);
+  }
+  return out;
+}
+
 /** "Td6cJc" -> cards (the publicNode board encoding). */
 export function parseBoard(s: string | null | undefined): Card[] {
   const out: Card[] = [];
@@ -186,7 +228,7 @@ export function parseBoard(s: string | null | undefined): Card[] {
   for (let i = 0; i + 1 < b.length; i += 2) {
     const suit = SUIT[b[i + 1]];
     if (!suit) throw new Error(`unreadable board card ${b.slice(i, i + 2)}`);
-    out.push({ rank: b[i] as CardRank, suit });
+    out.push(replayCard({ rank: b[i], suit }));
   }
   return out;
 }
@@ -238,9 +280,10 @@ export function horseNodes(hand: {
 }
 
 function heroCards(hand: ExtractedHand | ComplaintFixture, seat: number): Card[] {
-  if ('hole' in hand) return hand.hole[String(seat)] ?? [];
+  if ('hole' in hand)
+    return replayCards(hand.hole[String(seat)] ?? [], `hole cards of seat ${seat}`);
   const uid = hand.players.find((p) => p.seat === seat)?.userId;
-  return (uid && hand.horseHoleCards[uid]) || [];
+  return replayCards((uid && hand.horseHoleCards[uid]) || [], `hole cards of seat ${seat}`);
 }
 
 /** The seats that posted the live small and big blind, read from the posts. */
@@ -434,12 +477,17 @@ export function stateAt(
     bounty = 'reconstructed';
   }
   const humans = hand.players.filter((p) => !p.isHorse).map((p) => `p${p.seat}`);
+  // A hole card on the board is a card the evaluator cannot place (holdemRangeEquity returns null): refused here.
+  const replayBoard = parseBoard(pn.boards?.[0]);
+  for (const c of replayBoard)
+    if (hole.some((h) => h.rank === c.rank && h.suit === c.suit))
+      throw new Error(`hole card ${c.rank}${c.suit} of seat ${heroSeat} is on the board: refused`);
   const gs = {
     // The live engine stamps every decision state (ServerTableEngineTurns);
     // the final wager rules (riverNutsRaise, omahaCurrentNutsRaise) read it.
     stateSchemaVersion: 1,
     players,
-    communityCards: parseBoard(pn.boards?.[0]),
+    communityCards: replayBoard,
     ...(pn.boards?.[1] !== undefined ? { communityCards2: parseBoard(pn.boards[1]) } : {}),
     ...(pn.boards?.[2] !== undefined ? { communityCards3: parseBoard(pn.boards[2]) } : {}),
     ...(pn.boardCount !== undefined ? { boardCount: pn.boardCount } : {}),
