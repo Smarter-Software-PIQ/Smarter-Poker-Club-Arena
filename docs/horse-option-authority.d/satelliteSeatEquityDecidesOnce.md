@@ -1,6 +1,6 @@
 # satelliteSeatEquityDecidesOnce: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; shadow cap). Registered by migration `20261210094115_horse_option_register_satellite_seat_equity_decides_once`. **Evidence NOT MET**: its one pre-registered grade (2026-12-10, 3:45 to 3:49 AM Chicago) made decisions identical to the graded `satelliteSeatEquityDecidesBeforeChips` on every node (12,168 satellite replicas and 323 controls), so it passed every decision bar that option passed, and it passed the speed median (on/off 0.80, bar 1.5) and the max clause, but failed the speed tail: p99 3.61, bar 3. The grade is a simulation (real satellite end-games re-dealt), Horse-vs-Horse only, with no people evidence. This file does not authorize switching the option on.
+**State: OFF-ONLY (superseded 2026-12-10 by `satelliteSeatEquityDecidesExactly`, worker nlh-sat3: the same decisions on every node of the same grade set, the heads-up equity exact first, every bar passed including speed; migration `20261210115124` holds this option off-only).** Before that: OFF (ships dark; default OFF in source, read `=== true`; shadow cap). Registered by migration `20261210094115_horse_option_register_satellite_seat_equity_decides_once`. **Evidence NOT MET**: its one pre-registered grade (2026-12-10, 3:45 to 3:49 AM Chicago) made decisions identical to the graded `satelliteSeatEquityDecidesBeforeChips` on every node (12,168 satellite replicas and 323 controls), so it passed every decision bar that option passed, and it passed the speed median (on/off 0.80, bar 1.5) and the max clause, but failed the speed tail: p99 3.61, bar 3. The grade is a simulation (real satellite end-games re-dealt), Horse-vs-Horse only, with no people evidence. This file does not authorize switching the option on.
 
 Built 2026-12-10 by PLO lead-17 worker nlh-sat2 (branch `agent/plo-lead17/nlh-sat2-seat-equity-fast`, grade commit `e2e07990fa8`). It is the successor of `satelliteSeatEquityDecidesBeforeChips` (worker nlh-sat, graded the same night, Evidence NOT MET on speed), which stays registered as the record and is held OFF-ONLY (superseded): its commits are the three below this option's in the branch history.
 
@@ -44,7 +44,7 @@ The speed tail: the 67 decisions past the 99th percentile are 60 class A (40 fol
 
 ## What A Successor Needs
 
-The tail is the cost of any range-equity estimate where production makes none. A successor that keeps these decisions identical must price those spots without Monte Carlo where the verdict allows it (for example exact class-against-range equity tables bounding the estimate before it runs) or move the estimate off the decision path. Not built here: one build, one grade.
+The tail is the cost of any range-equity estimate where production makes none. A successor that keeps these decisions identical must price those spots without Monte Carlo where the verdict allows it (for example exact class-against-range equity tables bounding the estimate before it runs) or move the estimate off the decision path. Not built here: one build, one grade. Built as `satelliteSeatEquityDecidesExactly` (see its file).
 
 ## Prior anchor
 
@@ -59,4 +59,4 @@ The tail is the cost of any range-equity estimate where production makes none. A
 
 ## Tests
 
-`server/src/engine/aSatelliteSeatEquityDecidesOnce.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesOnceIsFast.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`.
+`server/src/engine/aSatelliteSeatEquityDecidesOnce.law.test.ts`, `server/src/engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts` (this option's cost law until it was held OFF-ONLY; it now names the successor), `server/src/engine/aSatelliteSeatEquityDecidesBeforeChips.law.test.ts`.
