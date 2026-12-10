@@ -32,6 +32,13 @@ Lane record `plo-lead16-01BNteGa/nlh-phase2/`: `BARS-S.md` (sha256 `c1a1bea492d9
 
 Why it failed: the Malmuth-Harville factor is above 1 for a stack under the seat line (it loses its whole equity by busting and gains less by doubling), and the model has no blinds, so it tells a short stack to fold while it blinds out.
 
+## Prior anchor
+
+- Baseline: the Malmuth-Harville prize equity of the event's own award ladder on the context's stack vector; a factor of 1 is the chip price of the equilibrium tables the three owners already read.
+- Population weight: none. No population rate is fitted and nothing measured on Horses or on people enters the price, so there is no weight to reduce when a population is on the exploitable side of the baseline.
+- Own record: not read by this price. An opponent's record enters only through the owners that already read it (the jam and call range tables), unchanged.
+- No unshown cards: none read. The price uses public stacks, the award ladder and the Horse's own cards; the grade used only cards shown at showdown.
+
 ## Replay
 
 - Replay: NOT RUN (no audited decision set holds satellite decisions; the lane replay above is 886 recorded satellite nodes, option on against off, 215 changed, and 4,118 control nodes, 0 changed)
