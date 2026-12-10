@@ -115,3 +115,12 @@ the production CA certificate; the password stays in ~/.zshenv.
 | HostVolumeNotMounted    | warning       | The work or archive drive has no mounted path (only a boot-disk folder), once a day per volume; its free space is then not reported at all rather than read off the boot disk |
 | InstallQueueJobFailed   | warning       | An install job ends failed (closed PR, failed install or failed verification)                                                                                                 |
 | InstallQueueServiceDown | critical      | The heartbeat finds the queue not running; it re-registers and restarts it first                                                                                              |
+
+## ssd-watch
+
+`ssd-watch/ssd-watch.py` is the five-minute LaunchAgent check (`com.smarterpoker.ssd-watch`) that
+records `SsdVolumeUnusable` and `Ssd2LowFreeSpace` in Production Alerts; it is installed at
+`~/Documents/ssd-tools/` with `ssd-paths.py`. It saves each firing/resolved transition with its event
+key before sending, and resends a failed send under the same key on its next run, so a timed-out send
+never leaves an episode firing after the volume recovers. Tests: `python3 test-ssd-watch.py`,
+`python3 test-ssd-paths.py`.
