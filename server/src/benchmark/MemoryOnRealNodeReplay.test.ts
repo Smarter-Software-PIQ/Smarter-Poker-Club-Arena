@@ -104,12 +104,14 @@ describe('the replay refuses to grade with memory off unless asked by name, and 
       betRead: 'production',
       hud: 'none',
       hudPriors: 'none',
+      bounty: 'none',
     });
     expect(memoryModeOf({ history: null, betRead: null, allowMemoryOff: true })).toEqual({
       memory: 'off',
       betRead: 'none',
       hud: 'none',
       hudPriors: 'none',
+      bounty: 'none',
     });
   });
 

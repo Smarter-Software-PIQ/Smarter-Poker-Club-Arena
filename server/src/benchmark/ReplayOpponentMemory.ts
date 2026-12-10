@@ -327,6 +327,22 @@ export function withSeatIds(
       ? { actionHistory: gs.actionHistory.map((a) => ({ ...a, userId: map(a.userId) })) }
       : {}),
     ...(gs.humanUserIds ? { humanUserIds: gs.humanUserIds.map((u) => map(u) as string) } : {}),
+    // Each seat's bounty head is keyed by the seat id stateAt gave it.
+    ...(gs.tournament &&
+    typeof gs.tournament === 'object' &&
+    (gs.tournament as { bountyByUser?: unknown }).bountyByUser &&
+    typeof (gs.tournament as { bountyByUser?: unknown }).bountyByUser === 'object'
+      ? {
+          tournament: {
+            ...(gs.tournament as Record<string, unknown>),
+            bountyByUser: Object.fromEntries(
+              Object.entries(
+                (gs.tournament as { bountyByUser: Record<string, number> }).bountyByUser
+              ).map(([u, v]) => [map(u) as string, v])
+            ),
+          },
+        }
+      : {}),
   } as unknown as HorseGameStateV2;
   const hero = {
     ...st.hero,

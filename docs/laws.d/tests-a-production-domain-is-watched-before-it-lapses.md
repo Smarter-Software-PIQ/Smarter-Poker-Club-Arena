@@ -1,0 +1,3 @@
+# tests/a-production-domain-is-watched-before-it-lapses.law.test.ts
+
+`server/scripts/collect-monitoring-health.sh` reads each production domain's registration expiration from public RDAP at most every six hours (keeping the last known date, never inventing one), `DomainRegistrationExpiresWithin30Days` and `DomainRegistrationExpiresWithin7Days` alert critically on it with `DomainRegistrationExpiryUnreadable` naming blindness, and the delivery-loss email goes to an address not on smarter.poker and carries only `PagerDeliveryFailing`, `WorldHubUnreachableFromMonitoring` and the 7-day domain alert (2026-12-10, incident `567fc8dd`).

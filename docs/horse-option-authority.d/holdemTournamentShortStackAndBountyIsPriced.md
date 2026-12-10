@@ -21,7 +21,9 @@ Zero `Math.random()`, zero `Date.now()`, zero unshown opponent hole cards, zero 
 
 ## Replay
 
-- Replay: NOT RUN (default OFF dark registration; real-card audited-decision replay waits for offline league grade)
+- Replay: NOT RUN (the committed audited-decision scorer was not run for this option; the lane real-hand replay of 2026-12-09 is the paragraph below)
+
+Lane real-hand replay 2026-12-09 (PLO lead-17 worker nlh-decisions; bars hashed before, sha256 ab0f21b7149f0a102ab548682970bed2f322fb11a7e03c77bb3959715feb7982; origin/main 1cc72a366f; 43,879 recorded Horse decisions of has_human NLH tournament hands 2026-11-20..12-09, own cards known, opponent memory as of each decision; chips from the changed decision on with both real hands, 70% realisation for a call with play left, measured call frequency of the raiser's real hand tier against a jam; chip EV only, the replayed node carries no stacks or payouts). 6,370 changed decisions, all preflop; +0.200 +/- 0.052 bb per graded change overall (n 4,223) but the lane grade FAILED against people: -0.612 +/- 0.211 bb (n 284, 29 people), -1.688 +/- 0.238 if a person always calls a jam; the big blind at 12-22bb jams 71% of hands with it on; decide-time p99 5.4x off.
 
 ## Guards
 
