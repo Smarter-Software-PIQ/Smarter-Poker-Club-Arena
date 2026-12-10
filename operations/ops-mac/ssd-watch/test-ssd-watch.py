@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real state machine with an isolated transport and state file."""
 import contextlib
+from datetime import datetime
 import importlib.util
 import io
 import json
@@ -111,6 +112,43 @@ class WatchTests(unittest.TestCase):
         self.sent.clear()
         self.assertEqual(self.run_watch(volumes()), 0)
         self.assertEqual(self.sent, expected)
+
+    def test_clock_rollback_defers_only_unorderable_recovery_then_drains(self):
+        def at(instant, observation):
+            with patch.object(watch, 'datetime') as clock:
+                clock.now.return_value = datetime.fromisoformat(instant)
+                clock.fromisoformat.side_effect = datetime.fromisoformat
+                return self.run_watch(observation)
+
+        failed = volumes()
+        failed['volumes']['ssd1_work']['usable'] = False
+        self.assertEqual(at('2026-12-10T08:00:00+00:00', failed), 1)
+        original = self.saved()['open']['volume:ssd1_work'].copy()
+
+        # The first drive recovers while the clock is behind its firing. A
+        # separate, valid new failure must still reach the transport now.
+        another_failed = volumes()
+        another_failed['volumes']['ssd2_archives']['usable'] = False
+        self.assertEqual(at('2026-12-10T07:59:00+00:00', another_failed), 1)
+        saved = self.saved()
+        self.assertEqual(saved['open']['volume:ssd1_work'], original)
+        self.assertIn('volume:ssd2_archives', saved['open'])
+        self.assertEqual(saved['pending'], [])
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn('volume:ssd2_archives:2026-12-10T07:59:00+00:00:firing', self.sent[1])
+        self.assertFalse(any('UPDATE public.operational_alert_events' in sql for sql in self.sent))
+
+        # The next orderable observation resolves both original identities;
+        # no fabricated timestamp or permanently invalid outbox item remains.
+        self.assertEqual(at('2026-12-10T08:02:00+00:00', volumes()), 0)
+        self.assertEqual(self.saved()['open'], {})
+        self.assertEqual(self.saved()['pending'], [])
+        self.assertEqual(len(self.sent), 4)
+        for volume, since in [('ssd1_work', original['since']),
+                              ('ssd2_archives', '2026-12-10T07:59:00+00:00')]:
+            sql = next(sql for sql in self.sent[2:] if f'volume:{volume}:{since}:firing' in sql)
+            self.assertIn('UPDATE public.operational_alert_events', sql)
+            self.assertIn('2026-12-10T08:02:00+00:00', sql)
 
     def test_dry_run_cannot_acknowledge_pending_or_change_state(self):
         with self.assertRaises(subprocess.TimeoutExpired):

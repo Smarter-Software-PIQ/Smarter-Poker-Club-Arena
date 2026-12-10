@@ -134,6 +134,10 @@ The original evidence and investigation remain intact. Duplicate firing delivery
 record without manufacturing a newer observation; duplicate recovery has no additional effect.
 New events carry the host and individual volume scope expected by the controller.
 
+If the Mac clock moves behind an episode's firing time, the watcher retains that open episode
+until an orderable recovery observation arrives. Other valid volume events still flow. An
+unorderable recovery is never saved into the outbox, where it would otherwise block every later send.
+
 A missing volume measurement or missing/invalid capacity cannot clear an open condition. A
 healthy-volume report with unknown SSD2 capacity returns exit 2, not a fabricated low-space
 alert or a successful capacity check. Zero capacity remains a measured zero.

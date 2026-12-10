@@ -227,7 +227,8 @@ def run_once(dry, input_file, state_file, floor):
         raise ValueError('invalid saved SSD state; retain it for recovery')
     paths = read_paths(input_file)
     current = conditions(paths, floor)
-    now = datetime.now(timezone.utc).isoformat()
+    observed_at = datetime.now(timezone.utc)
+    now = observed_at.isoformat()
     opened = state.get("open", {})
     # Events whose send did not finish on an earlier run, oldest first, each with the event key it was
     # first given. 2026-12-10: under load 71 a db.sh send timed out after the row had already landed;
@@ -242,7 +243,18 @@ def run_once(dry, input_file, state_file, floor):
             pending.append([alertname, f"{key}:{now}:firing", "firing", "critical" if alertname == "SsdVolumeUnusable" else "warning",
                             dict(payload, since=now)])
     for key in [k for k in opened if k not in current and is_cleared(k, paths, floor)]:
-        ep = opened.pop(key)
+        ep = opened[key]
+        started = datetime.fromisoformat(ep['since'].replace('Z', '+00:00'))
+        if started.tzinfo is None:
+            raise ValueError('saved SSD episode start has no timezone; retain it for recovery')
+        # A backwards wall-clock correction does not prove an orderable
+        # recovery. Keep this episode open until a later observation can end
+        # it; persisting an invalid recovery would poison the FIFO forever.
+        # Other valid volume events can still be delivered by this invocation.
+        if observed_at < started:
+            print(f"{now} ssd-watch: recovery deferred for {key}; observation precedes episode {ep['since']}")
+            continue
+        opened.pop(key)
         pending.append([ep["alertname"], f"{key}:{ep['since']}:resolved", "resolved",
                         "critical" if ep["alertname"] == "SsdVolumeUnusable" else "warning",
                         {"condition": key, "since": ep["since"], "cleared_at": now}])
