@@ -2,7 +2,7 @@
 """The measured re-jam range of holdemTournamentRejamCallReadsMeasuredRange (lane nlh-rejam, 2026-12-10): the fit.
 
 Run order, from a private work folder (the export rows hold hole cards; nothing here is committed but the table):
-  1. export.sql, keyset paged, into <pull>/hands-NNNN.jsonl.gz (one JSON row per line)
+  1. rejam-hands-export.sql, keyset paged, into <pull>/hands-NNNN.jsonl.gz (one JSON row per line)
   2. python3 spots.py <pull> <prefix>        -> <prefix>spots.jsonl, <prefix>handsum.jsonl (one row per decision)
   3. npx tsx dump_order.mts <repo> > ../ref/strength_pct.json   (the engine's STRENGTH_ORDER place of each class)
   4. python3 fit.py <prefix>[,<prefix2>...]  -> runs/rejam-prior.json (shares and counts only, no cards)
