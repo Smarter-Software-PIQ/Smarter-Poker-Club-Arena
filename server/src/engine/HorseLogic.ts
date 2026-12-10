@@ -17618,6 +17618,15 @@ function omahaFacingBetEvCount(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): OmahaFacingBetEvAnswer | null {
+  // omahaRiverFacingBetPriorIsPeopleMeasured (default off; lead-17 river-restore 2026-12-09): THE STREET GATE AT THE
+  // SOURCE. With the parent option off, a river decision against a bettor who raised neither the flop nor the turn is
+  // counted with the parent's flag set for this count only, so every line below that reads the parent (its price and
+  // the river options stacked on it) is the parent's own code path; no other street and no other line is touched.
+  const riverOnlyPeoplePrior =
+    opts.omahaRiverFacingBetPriorIsPeopleMeasured === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured !== true &&
+    omahaRiverOnlyPeoplePriorActs(gs.stage, gs.actionHistory);
+  if (riverOnlyPeoplePrior) opts = { ...opts, omahaFacingBetPriorIsPeopleMeasured: true };
   const mind = opts.mind !== false;
   const plo6RiverNuts = opts.v58Plo6RiverNuts !== false;
   const plo6RiverUnpaired = opts.v59Plo6RiverUnpaired !== false;
@@ -17649,17 +17658,9 @@ function omahaFacingBetEvCount(
     jointField: opts.omahaFacingBetFieldIsJoint === true,
     nutShare: opts.omahaMultiwayCallNeedsNutShare === true,
   };
-  // omahaRiverFacingBetPriorIsPeopleMeasured (default off; lead-17 river-restore 2026-12-09): THE STREET GATE AT THE
-  // SOURCE. With the parent off, a river decision against a bettor who did not raise the flop or the turn reads the
-  // parent's price (and every river option stacked on it) through the one flag below; no other street, no other line.
-  const riverOnlyPeoplePrior =
-    opts.omahaRiverFacingBetPriorIsPeopleMeasured === true &&
-    opts.omahaFacingBetPriorIsPeopleMeasured !== true &&
-    omahaRiverOnlyPeoplePriorActs(gs.stage, gs.actionHistory);
-  const peoplePriorOn = opts.omahaFacingBetPriorIsPeopleMeasured === true || riverOnlyPeoplePrior;
   // omahaFacingBetPriorIsPeopleMeasured (default off): PLO4/PLO5 cash only.
   const equilibriumAnchor =
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaTurnFacingBetPriorIsLineSplit (default off): PLO4/PLO5 cash only. PAIR (PLO-OWNER lead-12 ruling
@@ -17688,13 +17689,13 @@ function omahaFacingBetEvCount(
   // multiway price (each part acts only where its parent prices the bet)
   const turnPotSplit =
     opts.omahaTurnBetPriorIsPotTypeSplit === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverBetPriorReadsHisFrequency (default off): his river frequency inside #12116's heads-up river price
   const riverFreq =
     opts.omahaRiverBetPriorReadsHisFrequency === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaOwnRecordIsRecencyWeighted (default off): two-window regime-shift blend on HorseOmahaBetRead
@@ -17705,31 +17706,31 @@ function omahaFacingBetEvCount(
   // omahaFacingBetOwnRecordPricesBothWays (default off): PLO4/PLO5 cash, inside #12116's heads-up people price
   const ownRecordBothWays =
     opts.omahaFacingBetOwnRecordPricesBothWays === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaFacingBetOwnRecordPosteriorPrices (default off): PLO4/PLO5 cash, inside #12116's heads-up people price
   const ownRecordPosterior =
     opts.omahaFacingBetOwnRecordPosteriorPrices === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverFreqIsRecencyBlended (default off): 7d recency two-way river frequency inside #12116's heads-up price
   const riverFreqRecency =
     opts.omahaRiverFreqIsRecencyBlended === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // omahaRiverCheckedTurnBetReadsHisLineFrequency (default off): his checked-turn river line record inside #12116's price
   const riverLineFreq =
     opts.omahaRiverCheckedTurnBetReadsHisLineFrequency === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   // opponentWagerFrequencyPricesTheCall (default off): his HUD wager frequency, two-sided, inside #12116's people price
   const owfOn =
     opts.opponentWagerFrequencyPricesTheCall === true &&
-    peoplePriorOn &&
+    opts.omahaFacingBetPriorIsPeopleMeasured === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
   const recordId = owfOn ? decisionRecordIdentity() : null;
