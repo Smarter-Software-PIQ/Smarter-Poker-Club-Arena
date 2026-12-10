@@ -78,8 +78,12 @@ describe('LAW: the engine watch names a public DNS failure', () => {
 
   it('the step records the verdict on every sample and names a moved delegation as the cause', () => {
     const step = body(sql, STEP);
-    expect(step).toContain("'dns', p_probe#>>'{dns,delegation}', 'resolved', p_probe#>>'{dns,a,0}'");
-    expect(step).toContain("WHEN p_probe#>>'{dns,delegation}' = 'changed' THEN 'public_dns_delegation_changed'");
+    expect(step).toContain(
+      "'dns', p_probe#>>'{dns,delegation}', 'resolved', p_probe#>>'{dns,a,0}'"
+    );
+    expect(step).toContain(
+      "WHEN p_probe#>>'{dns,delegation}' = 'changed' THEN 'public_dns_delegation_changed'"
+    );
     expect(step).toContain("'dns', p_probe->'dns',");
     expect(step).toContain("WHEN v_dns_seen = 'changed' THEN 'public_dns_delegation_changed'");
     // The outcome recording that earlier laws require is still there.
@@ -87,8 +91,39 @@ describe('LAW: the engine watch names a public DNS failure', () => {
     expect(step).toContain("'same_instance_kept_serving'");
   });
 
+  // 20261210053624 merged beside this one and installed second without the
+  // reading. 20261210104822 put the reading back over it. That is the only
+  // lapse allowed: the restoring file must exist, be later, and carry both.
+  const LAPSED: Record<string, string> = {
+    '20261210053624_a_probe_path_reset_is_not_an_engine_outage.sql':
+      '20261210104822_the_engine_watch_keeps_both_the_dns_reading_and_the_probe_pa.sql',
+  };
+
+  it('the one lapse is restored by a later migration that defines both functions with the reading', () => {
+    for (const [lapsed, restorer] of Object.entries(LAPSED)) {
+      expect(files.indexOf(restorer)).toBeGreaterThan(files.indexOf(lapsed));
+      const src = readFileSync(join(DIR, restorer), 'utf8');
+      expect(body(src, TICK).split(CALL).length - 1).toBe(2);
+      expect(body(src, STEP)).toContain(
+        "WHEN v_dns_seen = 'changed' THEN 'public_dns_delegation_changed'"
+      );
+      expect(body(src, STEP)).toContain("'dns', p_probe->'dns',");
+    }
+  });
+
+  it('the newest tick and step carry the DNS reading', () => {
+    const newest = (name: string) =>
+      files
+        .map((f) => readFileSync(join(DIR, f), 'utf8'))
+        .filter((t) => t.includes(`CREATE OR REPLACE FUNCTION ${name}(`))
+        .at(-1)!;
+    expect(body(newest(TICK), TICK)).toContain(CALL);
+    expect(body(newest(STEP), STEP)).toContain('public_dns_delegation_changed');
+  });
+
   it('no later migration redefines the tick or the step without the DNS reading', () => {
     for (const f of files.slice(files.indexOf(ROOT) + 1)) {
+      if (f in LAPSED) continue;
       const later = readFileSync(join(DIR, f), 'utf8');
       if (later.includes(`CREATE OR REPLACE FUNCTION ${TICK}(`)) {
         expect(later, `${f} redefines the tick without the DNS reading`).toContain(CALL);
@@ -98,7 +133,9 @@ describe('LAW: the engine watch names a public DNS failure', () => {
           'public_dns_delegation_changed'
         );
       }
-      expect(later, f).not.toMatch(new RegExp(`DROP FUNCTION[^;]*ca_engine_public_dns_reading`, 'i'));
+      expect(later, f).not.toMatch(
+        new RegExp(`DROP FUNCTION[^;]*ca_engine_public_dns_reading`, 'i')
+      );
     }
   });
 });
