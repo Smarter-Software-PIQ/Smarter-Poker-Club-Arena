@@ -522,4 +522,140 @@ BEGIN
 END
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_step(text, jsonb, timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_engine_crash_watch_step(text, jsonb, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_ca_engine_crash_watch_tick() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_engine_crash_watch_tick() TO service_role;
+
+-- @probe-exempt: public.fn_ca_engine_crash_watch_tick runs live HTTPS requests to engine-01 and dns.google and writes the live watch state; the step it feeds is probed below with both a probe-path episode and a moved DNS delegation
+
+-- The probes below run on the drill row and roll back: no alert is emitted,
+-- no event or episode row survives. The first is 20261210053624's, the second
+-- 20261210052723's, both run against the merged step.
+-- @probe-for: public.fn_ca_engine_crash_watch_step
+DO $probe$
+DECLARE
+  v_t timestamptz := clock_timestamp();
+  e text := 'OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to engine.smarter.poker:443';
+  r jsonb;
+  st smarter_private.ca_engine_crash_watch_state;
+  v_events bigint := (SELECT count(*) FROM smarter_private.ca_engine_crash_events);
+  i integer;
+BEGIN
+  INSERT INTO smarter_private.ca_engine_crash_watch_state(watch_key) VALUES ('drill') ON CONFLICT DO NOTHING;
+  UPDATE smarter_private.ca_engine_crash_watch_state
+     SET last_ok_at = v_t, instance_id = 'probe-path', uptime_s = 500, down_since = NULL, down_failures = 0,
+         down_event_id = NULL, down_alert_id = NULL, pending_resolves = '[]', last_result = '{}',
+         path_rtt_ref_ms = NULL, path_rtt_ref_since = NULL, path_rtt_sampled_at = NULL, down_near_prober = NULL
+   WHERE watch_key = 'drill';
+  -- A healthy read carrying a reference sample sets the reference.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    '{"health":{"instanceId":"probe-path","uptime":510},"http_status":200,"elapsed_ms":500,"path_rtt_sample_ms":251}', v_t + interval '10 seconds');
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF st.path_rtt_ref_ms IS DISTINCT FROM 251 OR st.path_rtt_sampled_at IS NULL THEN
+    RAISE EXCEPTION 'the reference round trip was not kept';
+  END IF;
+  -- Ten near-prober resets over 150 seconds with fresh leases: blind, no outage.
+  FOR i IN 1..10 LOOP
+    r := public.fn_ca_engine_crash_watch_step('drill',
+      jsonb_build_object('error', e, 'elapsed_ms', 80, 'heartbeat_age_s', 3), v_t + interval '10 seconds' + i * interval '15 seconds');
+  END LOOP;
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF st.down_event_id IS NOT NULL OR NOT (r ? 'probe_path_blind') OR st.down_near_prober IS NOT TRUE
+     OR (SELECT count(*) FROM smarter_private.ca_engine_crash_events) <> v_events
+     OR st.last_result #>> '{failure_samples,0,near_prober}' IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'a near-prober reset with fresh leases declared an outage: %', r;
+  END IF;
+  -- Recovery of the same instance keeps the episode as a probe path event.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    '{"health":{"instanceId":"probe-path","uptime":675},"http_status":200,"elapsed_ms":500}', v_t + interval '175 seconds');
+  IF NOT (r ? 'probe_path_recovered')
+     OR (SELECT failures FROM smarter_private.ca_engine_probe_path_events WHERE id = (r->>'probe_path_recovered')::bigint) <> 10
+     OR (SELECT down_near_prober FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill') IS NOT NULL THEN
+    RAISE EXCEPTION 'the blind episode was not recorded on recovery: %', r;
+  END IF;
+  -- A slow first sample (cold lookup) followed by near-prober resets is still blind.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    jsonb_build_object('error', e, 'elapsed_ms', 1136, 'heartbeat_age_s', 3), v_t + interval '190 seconds');
+  FOR i IN 1..3 LOOP
+    r := public.fn_ca_engine_crash_watch_step('drill',
+      jsonb_build_object('error', e, 'elapsed_ms', 81, 'heartbeat_age_s', 3), v_t + interval '190 seconds' + i * interval '15 seconds');
+  END LOOP;
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF NOT (r ? 'probe_path_blind') OR st.down_event_id IS NOT NULL
+     OR (SELECT count(*) FROM smarter_private.ca_engine_crash_events) <> v_events THEN
+    RAISE EXCEPTION 'one slow sample decided the episode: %', r;
+  END IF;
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    '{"health":{"instanceId":"probe-path","uptime":740},"http_status":200,"elapsed_ms":500}', v_t + interval '250 seconds');
+  -- A refused connection is never attributed, and a second unattributed
+  -- failure in a row ends the blindness for the episode. Checked one tick
+  -- before the two-failure threshold, so nothing can emit.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    jsonb_build_object('error', 'Failed to connect to engine.smarter.poker port 443: Connection refused', 'elapsed_ms', 70, 'heartbeat_age_s', 3),
+    v_t + interval '265 seconds');
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF st.down_near_prober IS NOT NULL OR st.down_far_streak <> 1
+     OR st.last_result #>> '{failure_samples,0,near_prober}' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'a refused connection was attributed to the prober path';
+  END IF;
+  -- Two far failures within under 25 seconds: still below the outage threshold,
+  -- and no longer blind.
+  r := public.fn_ca_engine_crash_watch_step('drill',
+    jsonb_build_object('error', e, 'elapsed_ms', 160, 'heartbeat_age_s', 3), v_t + interval '275 seconds');
+  SELECT * INTO st FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill';
+  IF st.down_near_prober IS NOT FALSE OR st.down_far_streak <> 2 OR st.down_event_id IS NOT NULL THEN
+    RAISE EXCEPTION 'two unattributed failures in a row did not end the blindness';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- The second step probe (from 20261210052723): a moved delegation names the DNS failure.
+-- Puts the drill stream into a clean healthy state, then feeds it two failed
+-- reads 30 s apart whose DNS reading says the delegation moved. The outage it
+-- records must be public_dns_delegation_changed and name the parked
+-- nameserver. Unwinds, so nothing persists.
+DO $probe$
+DECLARE
+  v_now timestamptz := clock_timestamp();
+  v_probe jsonb := jsonb_build_object('health', NULL, 'http_status', NULL,
+    'error', 'install probe: SSL_ERROR_SYSCALL',
+    'dns', jsonb_build_object('resolver', 'dns.google', 'delegation', 'changed',
+                              'ns', jsonb_build_array('dns1.registrar-servers.com'),
+                              'a', jsonb_build_array('192.0.2.7')));
+  v_out jsonb;
+  v_event bigint;
+BEGIN
+  BEGIN
+    -- A schema-only rehearsal copy has no watch rows; the probe brings its own.
+    IF NOT EXISTS (SELECT 1 FROM smarter_private.ca_engine_crash_watch_state WHERE watch_key = 'drill') THEN
+      INSERT INTO smarter_private.ca_engine_crash_watch_state (watch_key) VALUES ('drill');
+    END IF;
+    UPDATE smarter_private.ca_engine_crash_watch_state
+       SET down_since = NULL, down_failures = 0, down_event_id = NULL, down_alert_id = NULL,
+           pending_resolves = '[]'::jsonb, last_ok_at = v_now - interval '20 seconds'
+     WHERE watch_key = 'drill';
+    PERFORM public.fn_ca_engine_crash_watch_step('drill', v_probe, v_now);
+    v_out := public.fn_ca_engine_crash_watch_step('drill', v_probe, v_now + interval '30 seconds');
+    v_event := nullif(v_out->>'outage', '')::bigint;
+    IF v_event IS NULL THEN
+      RAISE EXCEPTION 'dns watch probe: no outage was recorded (%)', v_out;
+    END IF;
+    IF (SELECT cause->>'kind' FROM smarter_private.ca_engine_crash_events WHERE id = v_event)
+         IS DISTINCT FROM 'public_dns_delegation_changed'
+       OR strpos((SELECT probe->>'diagnosis' FROM smarter_private.ca_engine_crash_events WHERE id = v_event),
+                 'dns1.registrar-servers.com') = 0 THEN
+      RAISE EXCEPTION 'dns watch probe: the outage did not name the DNS failure (%)',
+        (SELECT row_to_json(e) FROM smarter_private.ca_engine_crash_events e WHERE id = v_event);
+    END IF;
+    RAISE EXCEPTION 'probe-unwind';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+  END;
+END
+$probe$;
+
+
 COMMIT;
