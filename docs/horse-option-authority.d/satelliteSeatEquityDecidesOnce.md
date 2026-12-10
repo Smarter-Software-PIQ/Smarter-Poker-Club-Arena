@@ -38,6 +38,8 @@ Lane record `plo-lead16-01BNteGa/nlh-sat2/`: `BARS.md` (sha256 `7d0ea13f4de446b8
 | B10 guard tests and cost law                          | law tests 18 of 18 (the successor's 6, the graded option's 9, the cost law's 3); cost law 1.18 telemetry off, 1.19 on (limit 2). PASS |
 | B11 identity with the graded option                   | 0 differences in 12,168 satellite and 323 control nodes (action, amount, per-seed actions over seeds 1, 7, 42), 0 errors. PASS        |
 
+After the grade, one change touching timing only (no decision), forced by the repository's timing laws (a Horse's think time has one producer): the graded commit timed the final action with its own copy of the timing step; the landed code moves decide's timing step body unchanged into `HorseLogic.timingStep` and the satellite frame calls it. Re-checked on the landed commit: flag-off 0 differences in 34,254 decisions (action, amount, full decision JSON, receipts), the law's identity on 588 spot decisions, and identity with the graded option on a 273-node probe of the grade set (0 differences). Speed was not re-measured (one grade).
+
 The speed tail: the 67 decisions past the 99th percentile are 60 class A (40 folds, 20 calls decided by the gate) and 7 class C. Off decides them in 0.76 ms (median, three seeds: the Nash chart answers with no equity at all), on in 3.1 ms: the seat equities and a range-equity estimate that runs to (or near) its end because it sits near the verdict's threshold, or a second multiway estimate. In the same replay the graded option measured median 1.63 and p99 5.26 (its own grade: 1.63 and 10.8).
 
 ## What A Successor Needs
