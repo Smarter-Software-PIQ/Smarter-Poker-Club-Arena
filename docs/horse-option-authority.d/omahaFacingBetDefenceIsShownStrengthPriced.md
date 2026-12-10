@@ -13,6 +13,13 @@ PLO4/PLO5 cash, turn and river, heads-up at the node, the Horse facing a bet or 
 3. Band: 2 standard errors of this hand's EV: the error of people's mean plus, on plain bets only, the spread between players; his own lifetime shown record moves the weak part only from 30 shown wagers and beyond 2 standard errors.
 4. Decision: whole band above the price calls, whole band below folds; a straddle is ranked within the measured row of straddling positions (development nodes only) and continues inside the price-indifference frequency. No draw.
 
+## Prior anchor
+
+- Baseline: break-even. The call is anchored to its own price: the Horse's exact share against each strength bin times people's shown-strength histogram, against the standing omahaFacingBetEv verdict's realization, rake and margin; a straddling band continues at the price-indifference frequency (1 - risk / (risk + reward) of his wager). Where no cell is served (refused to the root, or a bet after his own earlier check-raise whose size cell is refused) the rule does not price the node and the standing verdict stands.
+- Population weight: PEOPLE-ONLY shown wagers (no Horse play enters the fit, so a Horse population on the exploitable side cannot shape it), each player counted once and nobody above 30% of a cell, fitted on hands before 2026-11-28 00:00Z; the cell carries its jackknife error and, on plain bets, the spread between players, so the band, not a point fit, decides, and a raise line is never priced looser than what people showed.
+- Own record: the bettor's own lifetime shown record moves the histogram's weak part only from 30 shown wagers and beyond 2 standard errors; then his own sampling error is the band (HorseOmahaDefendPrior.omahaDefendRecordRead).
+- No unshown cards: the fit reads only hands people showed at showdown; at decision time the rule reads the public state, the bettor's public lifetime counts and the deciding Horse's own cards.
+
 ## Receipts
 
 `omaha_shown_defence_priced`, `omaha_shown_defence_band_call`, `omaha_shown_defence_band_fold`, `omaha_shown_defence_indifference_call`, `omaha_shown_defence_indifference_fold`, `omaha_shown_defence_parent_cell`, `omaha_shown_defence_record_read`, `omaha_shown_defence_changed`. With the option off none fires.
