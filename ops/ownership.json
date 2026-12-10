@@ -156,9 +156,20 @@
         ".github/workflows/estate-digest*.yml",
         ".github/workflows/digest-*.yml",
         ".github/scripts/domain-registration-readiness.mjs",
-        "tests/operations/domain-registration-readiness.test.mjs"
+        "tests/operations/domain-registration-readiness.test.mjs",
+        "scripts/ci/test-digest-synthetic-drills.mjs",
+        "tests/digest-explicit-synthetic-drills.law.test.ts",
+        "tests/fixtures/digest-explicit-synthetic-drill-preimages.sql",
+        "docs/laws.d/digest-explicit-synthetic-drills.md"
       ],
-      "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
+      "functions": [
+        "fn_sp_daily_digest*",
+        "fn_sp_digest_*",
+        "*_digest",
+        "*_digest_payload",
+        "fn_sp_daily_metrics_compute",
+        "fn_sp_original_alert_proof"
+      ]
     },
     {
       "lane": "engine-maintenance",
