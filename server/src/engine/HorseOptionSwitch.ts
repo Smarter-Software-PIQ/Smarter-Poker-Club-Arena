@@ -668,6 +668,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'plo6FacingBetIsLinePriced',
   'plo6FacingBetIsPriced',
   'plo6FacingBetIsPricedV2',
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (owner order 2026-12-08 2:44 PM CST): PLO6 heads-up river facing a wager,
+  // fold <-> call priced on the measured composition of people's shown river wagers (ships dark)
+  'plo6RiverFacingBetIsCompositionPriced',
   // 2026-12-08 PLO lead-16 plo6-bluff (owner order 2026-12-08 2:44 PM CST, PLO6 audited and improved fully): PLO6
   // high cash postflop decisions run every Monte Carlo estimate at the measured depth 2.5x (ships dark)
   'plo6EquityBudgetIsMeasured',
@@ -724,6 +727,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
+  // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
+  'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -843,6 +849,11 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     `${PREFLOP_HOLD_REASON}; also measured harm (-0.51 +/- 0.15, manifest section 4)`
   ),
   nashPushFoldIcm: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 PLO lead-17 nlh-icm: it moves the call against a jam and the open jam at pay jumps (preflop ranges)
+  holdemTournamentAllInIsPricedOnOpponentPrizeEquity: hold(
+    PREFLOP_HOLD_SOURCE,
+    PREFLOP_HOLD_REASON
+  ),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1406,6 +1417,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
     'retires jamCallThresh across all seats with EV(fold,call,jam), adds PKO bounty EV & tight-jammer shrinkage, and EV-priced light 3-bets vs tight openers',
   ],
+  holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
+    HOLDEM,
+    "No Limit Hold'em tournaments at a pay jump (in the money, final table, within 1.4x the paid places; not satellites): all-in calls and the open jam",
+    'priced at the Malmuth-Harville bubble factor against the opponent in the hand (bounty in the call price); icmRisk risk is that opponent',
+  ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,
     "Hold'em tournaments with live pay jumps (MTT, SNG, Spin)",
@@ -1626,6 +1642,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'PLO6',
     'PLO6 cash facing a bet (table and Lightning)',
     'six-card native facing-bet pricing model fixing V1 valueShare blowup, low-SPR jams, six-card bluff priors, paired-board guard, and river call->fold',
+  ],
+  plo6RiverFacingBetIsCompositionPriced: [
+    'PLO6',
+    'PLO6 cash heads-up river facing a bet or raise (table and Lightning, one board)',
+    'fold or call priced on the measured composition of people river wagers (players counted once), only when P(better) >= 0.75',
   ],
   plo6EquityBudgetIsMeasured: [
     'PLO6',

@@ -116,6 +116,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: warning
@@ -997,6 +1004,13 @@ groups:
           poker_settlement_window_hands == 0
           and poker_settlement_metrics_stale_seconds < 300
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 10m
         labels:
           severity: critical
@@ -2125,6 +2139,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2367,6 +2388,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 30m
         labels:
           severity: critical
@@ -2421,6 +2449,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2462,6 +2497,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2519,6 +2561,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 20m
         labels:
           severity: critical

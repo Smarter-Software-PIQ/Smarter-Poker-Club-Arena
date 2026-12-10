@@ -1320,6 +1320,17 @@
       "prefixes": ["omaha_flop_people_priced_equity"],
       "unlessOn": []
     },
+    "plo6RiverFacingBetIsCompositionPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "plo6_river_facing_composition_called",
+        "plo6_river_facing_composition_folded",
+        "plo6_river_facing_composition_paired_fold_not_run"
+      ],
+      "prefixes": ["plo6_river_facing_composition"],
+      "unlessOn": []
+    },
     "plo6EquityBudgetIsMeasured": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1360,13 +1371,6 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_people_prior_"],
-      "unlessOn": []
-    },
-    "omahaFacingBetIsDefendedAtIndifference": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": [],
-      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaPeoplePriorCountsHiddenBets": {
@@ -1853,6 +1857,13 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
