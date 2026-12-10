@@ -30,7 +30,6 @@ const files = readdirSync(DIR)
   .sort();
 const rootSql = readFileSync(join(DIR, ROOT), 'utf8');
 const AM = readFileSync(join(__dirname, '..', 'infra', 'monitoring', 'alertmanager.yml'), 'utf8');
-const OWNER_EMAIL = 'daniel@bekavactrading.com';
 
 function latest(fn: string): { file: string; body: string } {
   const head = new RegExp(
@@ -173,9 +172,13 @@ describe('the owner hears only money', () => {
     // is down, at most once a day).
     const receivers = AM.slice(AM.indexOf('\nreceivers:'));
     const blocks = receivers.split(/\n {2}- name: /).slice(1);
-    const owners = blocks
-      .filter((b) => b.includes(OWNER_EMAIL))
-      .map((b) => b.split('\n')[0].trim());
+    // The owner's address is read from the delivery-loss receiver itself, so
+    // no personal address is written in a source file.
+    const lossBlock = blocks.find((b) => b.startsWith('email-delivery-loss')) ?? '';
+    const ownerEmail = /- to: '([^']+)'/.exec(lossBlock)?.[1] ?? '';
+    expect(ownerEmail, 'email-delivery-loss names its recipient').toMatch(/@/);
+    expect(ownerEmail).not.toBe('admin@smarter.poker');
+    const owners = blocks.filter((b) => b.includes(ownerEmail)).map((b) => b.split('\n')[0].trim());
     expect(owners).toEqual(['email-delivery-loss']);
     expect(AM).not.toContain('receiver: email-engine-crash');
     const deliveryLoss = AM.slice(
