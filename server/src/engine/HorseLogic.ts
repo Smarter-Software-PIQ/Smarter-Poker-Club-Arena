@@ -1,6 +1,10 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
 import {
   omahaPeopleTablesArePerPlayerNow,
+  omahaFacingBetTablesArePerPlayerNow,
+  omahaPeopleTablesFrameNow,
+  omahaDecisionFacesABet,
+  withOmahaFacingBetTablesPerPlayer,
   withOmahaPeopleTablesPerPlayer,
 } from './HorseOmahaPeopleTables.js';
 import { potFraction, withRecordCensusSuspended } from './HorseRecordKey.js';
@@ -4468,6 +4472,17 @@ export interface HorseDecideOpts {
    * whatever the readers' prices do with the cell. Ported from lead-15 (peopleCellsArePerBettor, fe52c2e6).
    */
   omahaPeopleTablesArePerPlayer?: boolean;
+  /**
+   * omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08, default OFF, read `=== true`; game
+   * scope PLO4/PLO5 cash, tables and Lightning). The successor of omahaPeopleTablesArePerPlayer on the CALL side only: in
+   * a postflop decision that faces a bet, the tables the bettor-range and bluff-share reads use (facing-bet bettor
+   * cells with their hidden, river pot type, turn pot type and turn line splits, the caller width, the multiway continue
+   * cells) are read from their fit PER PLAYER, so the most frequent PLO5 person's bluffier bets no longer price every
+   * other person's bet. Every fold table that prices a Horse bet (people's fold to an opening bet heads-up and
+   * multiway, people's fold to a raise) stays live, and a decision that does not face a bet never opens the frame.
+   * HorseOmahaPeopleTables.ts is the one door. Expected value still decides, both directions.
+   */
+  omahaFacingBetTablesArePerPlayer?: boolean;
   /** omahaRecordReadsItsOwnCell (default OFF, PLO-OWNER lead-13 worker KEYTYPE 2026-12-03): every price reads a
    *  bettor's own record against people's share in the record's own cell (game, street, line, size band, field and
    *  hidden counting of the learner), never against a cell of another key (HorseRecordKey, findings L1-L8) */
@@ -22279,6 +22294,74 @@ export class HorseLogic {
         if (off && off.action !== on.action) {
           noteFire('omaha_people_tables_per_player_changed');
           noteDecisionRuleReceipt('omaha_people_tables_per_player_changed', off, on);
+        }
+      }
+      return on;
+    }
+    // omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08, default OFF; HorseOmahaPeopleTables.ts):
+    // with the option on (after the game scope above), no frame open, in a PLO4/PLO5 cash POSTFLOP decision that FACES A
+    // BET (chips to call > 0), the decision is made with the facing-bet frame open: the call-pricing tables are the
+    // per-player ones, every fold table that prices a Horse bet stays live. A nested decision whose options do not carry
+    // the option, or that does not face a bet, closes the frame again. PER-HAND OPTION RECEIPT (telemetry armed): the
+    // same decision again with the option off, on the same RNG position (rewound), telemetry suspended and the deep-dive
+    // collector detached; it decides nothing, and a different action records omaha_facing_bet_tables_per_player_changed.
+    // Off: nothing here runs.
+    if (
+      omahaFacingBetTablesArePerPlayerNow() &&
+      (opts.omahaFacingBetTablesArePerPlayer !== true || !omahaDecisionFacesABet(player, gameState))
+    )
+      return withOmahaFacingBetTablesPerPlayer(false, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+    if (
+      opts.omahaFacingBetTablesArePerPlayer === true &&
+      omahaPeopleTablesFrameNow() === 'off' &&
+      omahaDecisionFacesABet(player, gameState) &&
+      omahaOptionGameOf(player, gameState) !== null
+    ) {
+      const facingRng0 = saveFastRandom();
+      const on = withOmahaFacingBetTablesPerPlayer(true, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+      if (telemetryOn(opts)) {
+        const facingRng1 = saveFastRandom();
+        let off: HorseDecision | null = null;
+        try {
+          restoreFastRandom(facingRng0);
+          off = withHorseDeepDiveCapture(undefined, false, () =>
+            withBrainTelemetrySuspended(() =>
+              HorseLogic.decide(player, gameState, style, mods, {
+                ...opts,
+                omahaFacingBetTablesArePerPlayer: false,
+              })
+            )
+          );
+        } catch {
+          off = null;
+        } finally {
+          restoreFastRandom(facingRng1);
+        }
+        if (off && off.action !== on.action) {
+          noteFire('omaha_facing_bet_tables_per_player_changed');
+          noteDecisionRuleReceipt('omaha_facing_bet_tables_per_player_changed', off, on);
         }
       }
       return on;

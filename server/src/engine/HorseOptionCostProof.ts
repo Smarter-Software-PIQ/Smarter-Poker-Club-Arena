@@ -104,6 +104,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the per-player people tables (2026-12-08): the same reads through one door, one frame per decision; with telemetry
   // armed, one counterfactual decide with the option off for the per-hand receipt
   omahaPeopleTablesArePerPlayer: 'engine/theOmahaPeopleTablesPerPlayerAreFast.law.test.ts',
+  // the per-player call-pricing tables (2026-12-08): the same reads through one door, one frame per facing decision;
+  // with telemetry armed, one counterfactual decide with the option off for the per-hand receipt
+  omahaFacingBetTablesArePerPlayer: 'engine/theFacingBetTablesPerPlayerAreFast.law.test.ts',
   // 2026-12-05 lead-15 FIND15: the token-price equity at 3x budget on a node-keyed stream
   omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
   // 2026-12-08 plo6-bluff: the PLO6 postflop decision at the measured equity depth 2.5x (on against off, same node)

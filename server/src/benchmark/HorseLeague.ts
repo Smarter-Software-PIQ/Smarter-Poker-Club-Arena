@@ -5750,6 +5750,29 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       omahaReraisedPotFoldReraiseIsPriced: true,
     },
   })),
+  // omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08): the per-player tables on the call
+  // side only (facing a bet), every fold table that prices a Horse bet live
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_facing_bet_tables_are_per_player`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaFacingBetTablesArePerPlayer: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
+      omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+    },
+  })),
   // 2026-12-01 PLO-OWNER lead-12 worker RR-TURN (default OFF, PLO4/PLO5 cash): a re-raised pot's turn bet priced on
   // people's re-raised-pot turn bets of the bettor's flop line; fold -> call only.
   ...(['plo4', 'plo5'] as const).map((variant) => ({

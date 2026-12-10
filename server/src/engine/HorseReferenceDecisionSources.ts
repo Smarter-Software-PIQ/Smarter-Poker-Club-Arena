@@ -138,7 +138,7 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
     'src/engine/HorseOmahaRiverPotPrior.data.ts':
       'the generated pot-type river cells read by HorseOmahaRiverPotPrior.ts (people-only export, same fit as HorseOmahaFacingBetPeoplePrior.data.ts)',
     'src/engine/HorseOmahaPeopleTables.ts':
-      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape',
+      'the one door to the Omaha people tables (omahaPeopleTablesArePerPlayer, default OFF; PLO lead-16 2026-12-08): every reader gets the live table, or inside the option frame the per-player table of the same shape; inside the facing-bet frame (omahaFacingBetTablesArePerPlayer, default OFF; people-calls 2026-12-08) only the call-pricing tables are per player and every fold table stays live',
     'src/engine/HorseOmahaFacingBetPeoplePrior.perPlayer.data.ts':
       'the generated per-player facing-bet people cells (omahaPeopleTablesArePerPlayer; people-only export, same filters as HorseOmahaFacingBetPeoplePrior.data.ts, fitted per person by scripts/ops/people-per-player-fit-lib.mjs)',
     'src/engine/HorseOmahaPeoplePriorHidden.perPlayer.data.ts':
