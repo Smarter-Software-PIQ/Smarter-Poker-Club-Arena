@@ -11,6 +11,12 @@
  * shared cap while fewer than four of their stream went out in 30 minutes, and
  * first in the queue. Every other alarm keeps the cap exactly as it was.
  *
+ * SUPERSEDED IN PART (owner decision 2026-12-10, "NARROW", migration
+ * 20261210073140): the owner now hears only critical money-integrity
+ * incidents, in one daily summary. Engine watch messages are recorded for
+ * agents and never sent, which is stronger than any cap exemption; the
+ * later-migration check below accepts that policy in place of the exemption.
+ *
  * This law keeps that from silently regressing: the edits stay in the
  * delivery function, 'superseded' stays a state, observe mode still silences
  * the watch, and no later migration replaces the function without them.
@@ -29,6 +35,7 @@ const sql = readFileSync(join(DIR, ROOT), 'utf8');
 const fn = sliceDollarQuoted(sql, '$fn$');
 const SUPERSEDE = "last_error = 'superseded by newer engine alarm notification '";
 const BYPASS = 'IF v_engine_stream IS NULL OR v_engine_recent >= 4 THEN';
+const OWNER_HEARS_ONLY_MONEY = '20261210073140_the_owner_hears_only_money.sql';
 
 describe('an engine alarm never waits behind the hourly message cap', () => {
   it('is one transaction with a live proof, pinned to the production body it edits', () => {
@@ -95,8 +102,18 @@ describe('an engine alarm never waits behind the hourly message cap', () => {
     for (const f of files.filter((name) => name > ROOT)) {
       const later = readFileSync(join(DIR, f), 'utf8');
       if (/FUNCTION\s+smarter_private\.reliability_deliver_notifications\s*\(/.test(later) && /CREATE\s+(OR\s+REPLACE\s+)?FUNCTION\s+smarter_private\.reliability_deliver_notifications/.test(later)) {
-        expect(later, `${f} replaces the delivery function without the engine watch's supersede`).toContain(SUPERSEDE);
-        expect(later, `${f} replaces the delivery function without the engine watch's cap exemption`).toContain(BYPASS);
+        // THE OWNER HEARS ONLY MONEY (owner decision 2026-12-10, migration
+        // 20261210073140): engine watch messages are no longer sent at all,
+        // so there is nothing left to supersede or to exempt from a cap. A
+        // replacement must then keep that stronger rule (pinned by
+        // tests/the-owner-hears-only-money.law.test.ts) instead.
+        if (f >= OWNER_HEARS_ONLY_MONEY) {
+          expect(later, `${f} replaces the delivery function without the owner-hears-only-money policy`).toContain('smarter_private.reliability_owner_hears(n.incident_id)');
+          expect(later, `${f} lets the delivery function send by itself`).not.toMatch(/public\.fn_send_message_once\(\s*v_conversation/);
+        } else {
+          expect(later, `${f} replaces the delivery function without the engine watch's supersede`).toContain(SUPERSEDE);
+          expect(later, `${f} replaces the delivery function without the engine watch's cap exemption`).toContain(BYPASS);
+        }
       }
       expect(later, `${f} drops the delivery function`).not.toMatch(/DROP\s+FUNCTION[^;]*reliability_deliver_notifications/);
       if (/reliability_notifications_state_check/.test(later)) {
