@@ -328,6 +328,7 @@ import { omahaTurnRiverTablesClear, omahaTurnRiverTablesHeld } from './HorseOmah
 import {
   OMAHA_EV_UNKNOWN_READ,
   OMAHA_EV_BLUFF_POOL,
+  omahaEvHandCounts,
   omahaFacingBetEvSpot,
   omahaFacingBetEvVerdict,
   type OmahaFacingBetEvRead,
@@ -909,6 +910,60 @@ function styleBountyContext(
 }
 
 /**
+ * holdemStyleReadsStayInBountyEvents (2026-12-10, default OFF, read `=== true`): whether the bounty arithmetic owns
+ * this decision. True only when an opponent still in the hand is all-in for an amount the Horse covers: a call (or an
+ * all-in) that wins there collects his bounty, the knockout price decides (V23/V37 knockout credit, the tournament
+ * all-in call price, the bounty overlay), and a per-player style read that does not carry that bounty stands down.
+ * Every other decision of a bounty event wins no bounty by itself, so no bounty term replaces the read.
+ * Pure: public seat state only, no identity, no draw.
+ */
+function styleBountyKnockoutLive(gs: HorseGameStateV2, player: SeatPlayer): boolean {
+  const fin0 = (x: unknown): number => (typeof x === 'number' && isFinite(x) && x > 0 ? x : 0);
+  const heroChips = fin0(player.stack) + fin0(player.bet);
+  for (const p of gs.players ?? []) {
+    if (p.seat === player.seat || p.is_folded === true || p.is_all_in !== true) continue;
+    if (heroChips >= fin0(p.bet)) return true;
+  }
+  return false;
+}
+
+/**
+ * STYLE READ stand-down in a bounty event. With holdemStyleReadsStayInBountyEvents off (the release default) this is
+ * exactly styleBountyContext: every style consumer stands down in every bounty, PKO and mystery-bounty event. With it
+ * on (No Limit Hold'em only), the read stands down only where the bounty arithmetic genuinely replaces it
+ * (styleBountyKnockoutLive); elsewhere the measured read of the actual opponent stays available.
+ */
+function styleBountyStandsDown(
+  gs: HorseGameStateV2,
+  player: SeatPlayer,
+  t: Parameters<typeof styleBountyContext>[0],
+  opts: HorseDecideOpts
+): boolean {
+  if (!styleBountyContext(t)) return false;
+  if (opts.holdemStyleReadsStayInBountyEvents !== true) return true;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return true;
+  return styleBountyKnockoutLive(gs, player);
+}
+
+/**
+ * holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (telemetry only): set where a style read engaged in a bounty
+ * event because the option kept it; read and cleared once by the outermost decision, which names the action the
+ * decision left (before: none; its off answer is not computed). Never a decision input.
+ */
+let styleReadKeptInBountyPending = false;
+
+/** Evidence only: a style read engaged in a bounty event because holdemStyleReadsStayInBountyEvents kept it. */
+function noteStyleReadKeptInBounty(gs: HorseGameStateV2, opts: HorseDecideOpts): void {
+  if (
+    opts.holdemStyleReadsStayInBountyEvents !== true ||
+    !styleBountyContext(trustedTournamentContext(gs))
+  )
+    return;
+  styleReadKeptInBountyPending = true;
+  if (telemetryOn(opts)) noteFire('holdem_style_read_kept_in_bounty_seen');
+}
+
+/**
  * STYLE READ in bounty events (2026-11-13): the knockout credit on a call, in equity units, exactly as V23/V37 price it
  * (HorseLogic committed branch): a call that busts an all-in opponent hero covers earns a share of the bounty factor,
  * scaled by the prize landscape and that opponent's head, at most 0.08. 0 when the bettor is not all-in or hero does
@@ -995,6 +1050,19 @@ import {
   omahaHudPricedRaiseOverCall,
   omahaPeopleRaiseFoldReadCount,
 } from './HorseOmahaPricedWiring.js';
+import {
+  omahaDefendCell,
+  omahaDefendDecide,
+  omahaDefendEstimate,
+  omahaDefendFrequency,
+  omahaDefendKindOf,
+  omahaDefendLineOf,
+  omahaDefendRangeRank,
+  omahaDefendRangeRow,
+  omahaDefendReadOf,
+  omahaDefendRecordRead,
+  type OmahaDefendHow,
+} from './HorseOmahaDefendPrior.js';
 import {
   decisionHudOpponent,
   hudRecencyBlendActive,
@@ -5568,6 +5636,13 @@ export interface HorseDecideOpts {
    *  non-value share is the balanced share for the price (HorseOmahaEquilibriumAnchor), moved only by his own
    *  shown bets; OMAHA_EV_PRIOR_BLUFF and the public field reads do not act. Default OFF, read `=== true`. */
   omahaFacingBetPriorIsPeopleMeasured?: boolean;
+  /** PLO lead-17 worker defend-v1 2026-12-10. PLO4/PLO5 cash, turn and river, heads-up, inside omahaFacingBetEv,
+   *  facing a bet or raise (every bettor alike): the bettor's non-value share is people's each-player-once share of this street,
+   *  line and size (HorseOmahaDefendPrior; no player above 30% of a cell, no per-player shrinkage), moved by his own
+   *  lifetime shown record only past 2 standard errors; where the estimate's band straddles break-even the Horse
+   *  defends at the price-indifference frequency, the continuing hands chosen from the top of its own measured range
+   *  (no draw). Default OFF, read `=== true`. */
+  omahaFacingBetIsDefendedAtIndifference?: boolean;
   /** PLO-OWNER lead-7 2026-11-27. PLO4/PLO5 cash, turn and river, inside omahaFacingBetEv, a caller or a player
    *  still to act: a caller holds the people-measured caller width and a player behind continues at the people
    *  multiway continue rate (HorseOmahaMultiwayPeopleField), each anchored to equilibrium; heads-up untouched.
@@ -7292,6 +7367,12 @@ export interface HorseDecideOpts {
    *  neutral read (no presumed aggressive raise width) instead of
    *  presumedAggressorRead. Default OFF; true enables it. */
   omahaNeutralUnknown?: boolean;
+  /** omahaPresumptionReadsHisRecord (2026-12-08, PLO lead-16 worker stackoff; owner ruling 6:33 PM CST "WHY ARE THEY
+   *  USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"; default OFF, read === true): PLO4/PLO5 cash,
+   *  flop/turn/river, the shared aggressive raise presumption stands only where his own preflop raise evidence (lifetime
+   *  record in the decision packet, else this worker's counters over every table size) makes the maniac width more
+   *  likely than not under people's per-player prior (HorseOmahaPresumptionMeasured.ts, HorseMind.opponentRead). */
+  omahaPresumptionReadsHisRecord?: boolean;
   /** Owner order 2026-11-13 (tight adjustment mandatory): in pot-limit Omaha
    *  high, the preflop adjustment against a PROVEN tight opponent
    *  (HorseOmahaTightOpponent): respect a proven tight raiser's open or
@@ -7600,6 +7681,16 @@ export interface HorseDecideOpts {
    * small-bet range protection, and seat-relative IP/OOP aggression in NLH tournaments. Off: 100% byte-identical.
    */
   holdemTournamentPostflopParityIsPriced?: boolean;
+  /**
+   * holdemStyleReadsStayInBountyEvents (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read === true): No
+   * Limit Hold'em bounty, PKO and mystery-bounty events. The per-player style reads (value bettor not maniac, tight
+   * re-raiser respect, tight player exploit, steal from tight blinds, fold-rate bluff, value extraction, big-bet
+   * honesty) no longer stand down for the whole event: they stand down only where the bounty arithmetic replaces
+   * them, an all-in opponent the Horse covers (styleBountyStandsDown). A bluff widened by a read is discounted when
+   * the opponent covers the Horse (holdemTourneyBountyBluffDiscount). Split out of
+   * holdemTournamentPostflopParityIsPriced, which bundled this unblock with ungraded pricing. Off: identical.
+   */
+  holdemStyleReadsStayInBountyEvents?: boolean;
   /**
    * 2026-12-06 NLH Tournament Short-Stack All-Seat Raise Defence + PKO Bounty EV + Tight-Jammer Shrinkage + Light 3-Bet
    * (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts): retires static jamCallThresh across ALL seats
@@ -8952,11 +9043,12 @@ function maniacCallDown(
       street !== 'preflop' &&
       opts.styleValueBettorNotManiac === true &&
       !vi.isOmaha &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true) &&
       isValueBettor(HorseMind.styleRead(aggressorId))
     ) {
       noteStyleOptionApplied('styleValueBettorNotManiac');
+      noteStyleReadKeptInBounty(gs, opts);
       if (telemetryOn(opts)) noteFire('style_value_bettor_not_maniac_seen');
       return decision;
     }
@@ -15620,6 +15712,19 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
   }
+  // holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (2026-12-10, telemetry only): where a style read engaged in a
+  // bounty event because the option kept it, the receipt names the action the OUTERMOST decision left.
+  if (omahaDecideDepth === 1 && styleReadKeptInBountyPending) {
+    styleReadKeptInBountyPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt('holdem_style_read_kept_in_bounty_decided', null, final);
+  }
+  // omahaPresumptionReadsHisRecord PER-HAND RECEIPT (PLO lead-16 stackoff 2026-12-08, telemetry only): where the option
+  // withheld the presumption from an opponent read of the OUTERMOST decision, the receipt names the action the decision
+  // left (before: none; its off answer is not computed). The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takePresumptionWithheld() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('omaha_presumption_measured_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -17130,6 +17235,16 @@ function omahaFacingBetEvRule(
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
       }
+      if (ev.defend) {
+        noteFire('omaha_defend_priced');
+        if (ev.defend.how === 'band_call') noteFire('omaha_defend_band_call');
+        else if (ev.defend.how === 'band_fold') noteFire('omaha_defend_band_fold');
+        else if (ev.defend.how === 'indifference_call') noteFire('omaha_defend_indifference_call');
+        else noteFire('omaha_defend_indifference_fold');
+        if (ev.defend.level > 0) noteFire('omaha_defend_parent_cell');
+        if (ev.defend.recordRead) noteFire('omaha_defend_record_read');
+        if (ev.defend.changed) noteFire('omaha_defend_changed');
+      }
       if (ev.checkedFlopRecord === true && evCall) noteFire('omaha_turn_checked_flop_record_call');
       if (ev.turnPot) {
         noteFire('omaha_turn_pot_prior_priced');
@@ -17242,6 +17357,13 @@ function omahaFacingBetEvRule(
           ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
+      // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
+      if (tele && ev.defend?.changed && evCall !== ev.defend.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_defend_changed',
+          ev.defend.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
       return decision;
     }
     if (tele) noteFire('omaha_facing_bet_ev_changed');
@@ -17287,19 +17409,21 @@ function omahaFacingBetEvRule(
         ? evCall
           ? 'owf_omaha_call'
           : 'owf_omaha_fold'
-        : ev.turnPot?.called && evCall
-          ? 'omaha_turn_pot_prior_call'
-          : ev.riverFreqCalled
-            ? 'omaha_river_frequency_prior_called'
-            : ev.lineSplit?.changed
-              ? 'omaha_turn_line_prior_changed'
-              : ev.riverMultiway?.changed
-                ? 'omaha_mw_river_people_prior_changed'
-                : ev.verdict.giveUp !== undefined && evCall
-                  ? 'omaha_hidden_give_up_priced_call'
-                  : ev.anchored?.changed
-                    ? 'omaha_people_prior_changed'
-                    : null;
+        : ev.defend?.changed && evCall !== ev.defend.offCall
+          ? 'omaha_defend_changed'
+          : ev.turnPot?.called && evCall
+            ? 'omaha_turn_pot_prior_call'
+            : ev.riverFreqCalled
+              ? 'omaha_river_frequency_prior_called'
+              : ev.lineSplit?.changed
+                ? 'omaha_turn_line_prior_changed'
+                : ev.riverMultiway?.changed
+                  ? 'omaha_mw_river_people_prior_changed'
+                  : ev.verdict.giveUp !== undefined && evCall
+                    ? 'omaha_hidden_give_up_priced_call'
+                    : ev.anchored?.changed
+                      ? 'omaha_people_prior_changed'
+                      : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
     return changedTo;
@@ -17352,6 +17476,17 @@ type OmahaFacingBetEvAnswer = {
   deepTurnRealization?: { changed: boolean; offCall: boolean };
   /** opponentWagerFrequencyPricesTheCall: the two-sided frequency price (decided null = within its band) */
   owf?: OwfAnswer;
+  /** omahaFacingBetIsDefendedAtIndifference: the defended price decided the call (how), against the served verdict
+   *  (offCall); the cell's parent level, whether his lifetime record was read, the hand's rank and the frequency */
+  defend?: {
+    how: OmahaDefendHow;
+    offCall: boolean;
+    changed: boolean;
+    level: number;
+    recordRead: boolean;
+    rank: number | null;
+    frequency: number | null;
+  };
   /** omahaRiverRecordCountsMuckedBets: counting mucked called river bets in his river record changed the verdict */
   riverMuckedRecord?: { changed: boolean; offCall: boolean };
 };
@@ -19312,6 +19447,115 @@ function omahaFacingBetEvCount(
  * the decision, or the street plan (omahaStreetPlan on) calls this river.
  * The verdict does not depend on the decision it is given.
  */
+/**
+ * omahaFacingBetIsDefendedAtIndifference (default off; HorseOmahaDefendPrior.ts): PLO4/PLO5 cash, turn or river,
+ * heads-up, a bet or raise by any opponent (never keyed on person against Horse). The verdict is counted at the two edges of the estimate's band: both call, call;
+ * both fold, fold; a straddle is defended at the price-indifference frequency by the hand's rank within the Horses'
+ * measured range of the node. The answer is returned with its call replaced and the receipt data; outside the scope,
+ * with no served cell, or where a straddle cannot be ranked, the answer is returned untouched. No draw.
+ */
+function omahaDefendOver(
+  answer: OmahaFacingBetEvAnswer,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): OmahaFacingBetEvAnswer {
+  const cards = player.cards ?? [];
+  const variant = String(gs.gameVariant ?? '').toLowerCase();
+  if (isTournamentMode(gs) || (variant !== 'plo4' && variant !== 'plo5')) return answer;
+  if (cards.length !== 4 && cards.length !== 5) return answer;
+  // the spot in the unit the cells were measured in: the stated value region of this size and line
+  const spot = omahaFacingBetEvSpot(player, gs);
+  if (!spot || spot.callers + spot.allIns + spot.behind !== 0) return answer;
+  const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
+  // every bettor alike (owner rule 8: no rule keys on person against Horse); the cells are measured on people
+  if (!bettor) return answer;
+  const line = omahaDefendLineOf(
+    gs.actionHistory,
+    spot.street,
+    spot.bettorSeat,
+    spot.isRaise === true
+  );
+  const cell = omahaDefendCell(spot.street, line, spot.potFrac);
+  if (!cell) return answer;
+  const kind = omahaDefendKindOf(line);
+  // his lifetime shown record (the lifetime HUD packet of this decision; opponent memory, so only with the mind on):
+  // every wager of this street and kind in a hand he showed down, sizes pooled
+  let shown = 0;
+  let strong = 0;
+  if (opts.mind !== false && bettor.user_id) {
+    const lc = decisionHudOpponent(bettor.user_id, variant)?.lc;
+    if (lc)
+      for (const ln of kind === 'bet' ? ['stab', 'lead'] : ['raise'])
+        for (const z of ['sm', 'bg']) {
+          const c = lc[`vs.${spot.street[0]}.${ln}.${z}`];
+          if (c && c[0] > 0) {
+            shown += c[0];
+            strong += Math.min(c[0], c[1]);
+          }
+        }
+  }
+  const record = omahaDefendRecordRead(spot.street, kind, shown > 0 ? { shown, strong } : null);
+  const est = omahaDefendEstimate(cell, record);
+  const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
+  const board = gs.communityCards ?? [];
+  const dead = player.knownDeadCards ?? [];
+  const at = (nonValue: number): ReturnType<typeof omahaFacingBetEvVerdict> =>
+    omahaFacingBetEvVerdict(
+      spot,
+      cards,
+      board,
+      dead,
+      omahaDefendReadOf(spot.street, cell, nonValue),
+      {
+        rake: omahaFacingBetDeduction(player, gs, opts),
+        riskPremium: omahaTournamentIcmPremium(player, gs, spot.paid),
+        realization: realizationFactor({ street: 'turn', inPosition }),
+        ...(opts.omahaTurnCallRealizationByRunout === true
+          ? { runoutRealization: { inPosition } }
+          : {}),
+      }
+    );
+  const mean = at(est.mean);
+  const lo = at(est.lo);
+  const hi = at(est.hi);
+  if (!mean || !lo || !hi) return answer;
+  // the hand's rank within the Horses' measured range of the node: its equity against every holding, own cards removed
+  const counts = omahaEvHandCounts(cards, board, dead, spot.valueShare);
+  const rank = counts
+    ? omahaDefendRangeRank(
+        counts.all.win + counts.all.tie / 2,
+        omahaDefendRangeRow(variant, spot.street, kind)
+      )
+    : null;
+  const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
+  const frequency = omahaDefendFrequency(spot.paid, spot.winnable, heroBet);
+  const decided = omahaDefendDecide(lo.call, hi.call, rank, frequency);
+  if (!decided) return answer;
+  const offCall = answer.verdict.call;
+  return {
+    ...answer,
+    verdict: {
+      ...answer.verdict,
+      call: decided.call,
+      ev: mean.ev,
+      margin: mean.margin,
+      pWin: mean.pWin,
+      pTie: mean.pTie,
+      bluffShare: mean.bluffShare,
+    },
+    defend: {
+      how: decided.how,
+      offCall,
+      changed: decided.call !== offCall,
+      level: cell.level,
+      recordRead: record.read,
+      rank,
+      frequency,
+    },
+  };
+}
+
 function omahaFacingBetEvOf(
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -19336,6 +19580,9 @@ function omahaFacingBetEvOf(
       omahaStreetPlanCallsThisRiver(player, gs, opts);
     if (ownerRuled !== 'call_nut_draw' && ownerRuled !== 'fold_no_outs' && !planCalls)
       answer = omahaFacingBetEvCount(player, gs, opts);
+    // omahaFacingBetIsDefendedAtIndifference (default off): the defended price decides the verdict's call
+    if (answer && opts.omahaFacingBetIsDefendedAtIndifference === true)
+      answer = omahaDefendOver(answer, player, gs, opts);
   } catch {
     answer = null;
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
@@ -22087,6 +22334,15 @@ export class HorseLogic {
       // it is true, so with it off the read options are exactly what they were (HorseMindReadCalibration).
       ...(opts.omahaEvFoldModelSkipsPlo45 === true ? { omahaEvFoldModelSkipsPlo45: true } : {}),
       omahaNeutralUnknown: opts.omahaNeutralUnknown === true,
+      // omahaPresumptionReadsHisRecord (2026-12-08, default off): PLO4/PLO5 cash, flop/turn/river only (never preflop,
+      // a tournament or PLO6); the key exists only when it is on, so with it off the read options are exactly what they were.
+      ...(opts.omahaPresumptionReadsHisRecord === true &&
+      String((gameState as { stage?: unknown }).stage ?? 'preflop') !== 'preflop' &&
+      (String(gameState.gameVariant).toLowerCase() === 'plo4' ||
+        String(gameState.gameVariant).toLowerCase() === 'plo5') &&
+      !(gameState.gameMode === 'tournament' || gameState.tournament)
+        ? { omahaPresumptionReadsHisRecord: true }
+        : {}),
       ...(opts.omahaManiacReRaiseWidthMeasured === true &&
       omahaStrategyGameInScope(OMAHA_STRATEGY_PLO45, gameState, opts) &&
       (!(gameState.gameMode === 'tournament' || gameState.tournament) ||
@@ -23019,6 +23275,7 @@ export class HorseLogic {
       if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       holdemTourneyFirstBetEquityPending = null;
       holdemTourneyPostflopParityPending = null;
+      if (omahaDecideDepth === 0) styleReadKeptInBountyPending = false;
       holdemShortStackAllSeatPending = null;
       holdemShortStackPreflopCache = null;
       icmTableSharedSnapshotUsedPending = false;
@@ -27727,7 +27984,7 @@ export class HorseLogic {
             !vi.isOmaha &&
             read?.presumed !== true &&
             styleEffBB > STYLE_THRESHOLDS.pushFoldStandDownBB &&
-            !styleBountyContext(trustedTournament)
+            !styleBountyStandsDown(gs, player, trustedTournament, opts)
           ) {
             const style = HorseMind.styleRead(raiser.user_id);
             if (raises === 1) {
@@ -27747,6 +28004,7 @@ export class HorseLogic {
                 // LIVE RECEIPTS (2026-11-15): the on arm records that it applied (telemetry only)
                 noteStyleEngaged('styleTightReRaiserRespect', style.confidenceCap, 'on');
                 noteStyleOptionApplied('styleTightReRaiserRespect');
+                noteStyleReadKeptInBounty(gs, opts);
                 exploitOpener = {
                   wide: false,
                   threeBetBar: strengthBarForTopShare(0.4 * tight.rangeWidth),
@@ -27764,6 +28022,7 @@ export class HorseLogic {
                 if (tightRe) {
                   noteStyleEngaged('styleTightReRaiserRespect', style.confidenceCap, 'on');
                   noteStyleOptionApplied('styleTightReRaiserRespect');
+                  noteStyleReadKeptInBounty(gs, opts);
                 }
               } else if (tightRe)
                 noteStyleShadowEngaged('styleTightReRaiserRespect', style.confidenceCap);
@@ -27828,7 +28087,7 @@ export class HorseLogic {
           if (
             opts.styleTightPlayerExploit === true &&
             !vi.isOmaha &&
-            !styleBountyContext(trustedTournament)
+            !styleBountyStandsDown(gs, player, trustedTournament, opts)
           ) {
             const limperIds: string[] = [];
             for (const a of gs.actionHistory ?? []) {
@@ -27850,6 +28109,7 @@ export class HorseLogic {
               if (w !== null) {
                 styleTightIsoWiden = w;
                 noteStyleOptionApplied('styleTightPlayerExploit');
+                noteStyleReadKeptInBounty(gs, opts);
                 if (telemetryOn(opts)) noteFire('style_tight_limper_isolation_seen');
               }
             }
@@ -27866,7 +28126,7 @@ export class HorseLogic {
           (position === 'late' || position === 'sb') &&
           gs.allInOrFold !== true &&
           gs.bombPot !== true &&
-          !styleBountyContext(trustedTournament)
+          !styleBountyStandsDown(gs, player, trustedTournament, opts)
         ) {
           const leftS = gs.players.filter(
             (p) => p.seat !== player.seat && !p.is_folded && !p.is_all_in && !p.is_sitting_out
@@ -27882,6 +28142,7 @@ export class HorseLogic {
             if (stealS) {
               styleTightStealWiden = stealS.openWiden;
               noteStyleOptionApplied('styleStealTightBlinds');
+              noteStyleReadKeptInBounty(gs, opts);
               if (telemetryOn(opts)) noteFire('style_steal_tight_blinds_seen');
             }
           }
@@ -30585,7 +30846,7 @@ export class HorseLogic {
       // read does not carry it, so the legacy line stays as it was there.
       ...(opts.styleValueBettorNotManiac === true &&
       opts.mind !== false &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
         ? { styleValueBettor: true }
         : {}),
@@ -30596,7 +30857,7 @@ export class HorseLogic {
       ...(opts.styleValueBettorNotManiac !== true &&
       styleShadowArm(opts, 'styleValueBettorNotManiac') === 'shadow' &&
       opts.mind !== false &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
         ? { styleValueBettorShadow: true }
         : {}),
@@ -30857,13 +31118,18 @@ export class HorseLogic {
           armFb !== null &&
           !vi.isOmaha &&
           street !== 'preflop' &&
-          (!styleBountyContext(trustedTournament) || pkoUnblock)
+          (!styleBountyStandsDown(gs, player, trustedTournament, opts) || pkoUnblock)
         ) {
           const live = opponents.filter((o) => !o.is_all_in && !o.is_sitting_out);
           if (live.length === 1) {
             const fbStyle = HorseMind.styleRead(live[0].user_id);
             let mul = postflopFoldBluffScale(fbStyle, street as 'flop' | 'turn' | 'river');
-            if (mul !== null && mul > 1 && pkoUnblock && styleBountyContext(trustedTournament)) {
+            if (
+              mul !== null &&
+              mul > 1 &&
+              (pkoUnblock || opts.holdemStyleReadsStayInBountyEvents === true) &&
+              styleBountyContext(trustedTournament)
+            ) {
               const disc = holdemTourneyBountyBluffDiscount(
                 trustedTournament?.bountyFactor ?? 0,
                 holdemTourneyHeroCoveredBy(player, live[0])
@@ -30884,6 +31150,7 @@ export class HorseLogic {
               styleFoldBluffMul = mul;
               styleFoldBluffRead = { userId: live[0].user_id, style: fbStyle };
               noteStyleOptionApplied('styleFoldBluff');
+              noteStyleReadKeptInBounty(gs, opts);
               noteFire('style_fold_bluff_seen');
               if (tele15 && pkoUnblock && styleBountyContext(trustedTournament))
                 noteFire('holdem_tourney_pko_style_unblock_seen');
@@ -30977,7 +31244,7 @@ export class HorseLogic {
       useMind &&
       !vi.isOmaha &&
       !stationValue &&
-      (!styleBountyContext(trustedTournament) ||
+      (!styleBountyStandsDown(gs, player, trustedTournament, opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
     ) {
       try {
@@ -30992,6 +31259,7 @@ export class HorseLogic {
             exploitValueSize *= ve.sizeMul;
             styleThinShift = ve.thinShift;
             noteStyleOptionApplied('styleValueExtraction');
+            noteStyleReadKeptInBounty(gs, opts);
             if (ve.slowplayMul !== 1)
               params = { ...params, slowplayFreq: params.slowplayFreq * ve.slowplayMul };
             noteFire('style_value_extraction_seen');
@@ -33504,7 +33772,7 @@ export class HorseLogic {
         facingBet ||
         !(equity < 0.3) ||
         (street !== 'turn' && street !== 'river') ||
-        (isBountyCtx && !pkoUnblockT)
+        (styleBountyStandsDown(gs, player, trustedTournament, opts) && !pkoUnblockT)
       )
         return tightCheckedToMemo;
       const liveT = opponents.filter((o) => !o.is_all_in && !o.is_sitting_out);
@@ -33518,7 +33786,11 @@ export class HorseLogic {
         const mulT = checkedToBluffScale(HorseMind.styleRead(villainT));
         if (mulT === null) return tightCheckedToMemo;
         let netT = styleFoldBluffMul > 1 ? mulT / styleFoldBluffMul : mulT;
-        if (isBountyCtx && pkoUnblockT && netT > 1) {
+        if (
+          isBountyCtx &&
+          (pkoUnblockT || opts.holdemStyleReadsStayInBountyEvents === true) &&
+          netT > 1
+        ) {
           const discT = holdemTourneyBountyBluffDiscount(
             trustedTournament?.bountyFactor ?? 0,
             holdemTourneyHeroCoveredBy(player, liveT[0])
@@ -33528,6 +33800,7 @@ export class HorseLogic {
         if (!(netT > 1)) return tightCheckedToMemo;
         tightCheckedToMemo = netT;
         noteStyleOptionApplied('styleTightPlayerExploit');
+        noteStyleReadKeptInBounty(gs, opts);
         if (tele15) {
           noteFire('style_tight_player_checked_to_bluff_seen');
           if (isBountyCtx && pkoUnblockT) noteFire('holdem_tourney_pko_style_unblock_seen');
@@ -39986,7 +40259,7 @@ export class HorseLogic {
         !useMind ||
         opts.v12 === false ||
         vi.isOmaha ||
-        (styleBountyContext(trustedTournament) &&
+        (styleBountyStandsDown(gs, player, trustedTournament, opts) &&
           opts.holdemTournamentPostflopParityIsPriced !== true)
       )
         return false;
@@ -41123,7 +41396,7 @@ export class HorseLogic {
             (armBb !== null || contSmallMedOnly) &&
             !vi.isOmaha &&
             (isRiver || street === 'turn') &&
-            (!bbBounty || bbPkoUnblock)
+            (!styleBountyStandsDown(gs, player, trustedTournament, opts) || bbPkoUnblock)
           ) {
             const bbStyle = HorseMind.styleRead(bettorId);
             const koRespectCredit =
@@ -41146,6 +41419,7 @@ export class HorseLogic {
               if (armBb === 'on') {
                 noteStyleEngaged('styleBigBetHonesty', bbStyle.confidenceCap, 'on');
                 noteStyleOptionApplied('styleBigBetHonesty');
+                noteStyleReadKeptInBounty(gs, opts);
                 if (telemetryOn(opts)) noteFire('style_big_bet_honesty_seen');
               }
               respect += styleAdd;
@@ -43209,6 +43483,10 @@ export class HorseLogic {
             : null;
         const matchPending =
           pending && pending.gs === gs && pending.seat === player.seat ? pending : null;
+        // NO ASSUMED EQUITY (2026-12-10): the price below reads this decision's own postflop equity, made-hand
+        // category and draw. When decidePostflop did not capture them for this state and seat (an earlier return),
+        // the branch declines to act; it never prices a hand on a made-up 50% equity or a made-up category.
+        if (!matchPending) return decision;
         const verdict = priceHoldemTourneyFacingBetTwoSided({
           street,
           action: decision.action,
@@ -43222,16 +43500,16 @@ export class HorseLogic {
           isTopPairGoodKickerOrOverpair: v87IsTptkOrOverpair(
             player.cards,
             board,
-            (matchPending?.cat ?? 1) + 1
+            matchPending.cat + 1
           ),
           isRaise,
           line,
           potType,
           bubbleFactor: bf,
           bountyChipOverlay: bountyOverlay,
-          brainEquity: matchPending?.equity ?? 0.5,
-          handCategory: matchPending?.cat ?? 1,
-          hasStrongDraw: matchPending?.hasStrongDraw ?? false,
+          brainEquity: matchPending.equity,
+          handCategory: matchPending.cat,
+          hasStrongDraw: matchPending.hasStrongDraw,
           inPosition,
           ownRiverRegionRecord: ownRiverRecord,
           villainHonesty: honesty,
@@ -43369,10 +43647,14 @@ export class HorseLogic {
         (street === 'flop' || street === 'turn') &&
         owed === 0 &&
         workingDecision.action === 'bet' &&
-        villainStack > 0
+        villainStack > 0 &&
+        // NO ASSUMED EQUITY (2026-12-10): without this decision's captured equity, category and wetness the
+        // protection declines to act (it never prices on a made-up 50% equity).
+        pending !== null &&
+        pending.gs === gs &&
+        pending.seat === player.seat
       ) {
-        const matchPending =
-          pending && pending.gs === gs && pending.seat === player.seat ? pending : null;
+        const matchPending = pending;
         const effStack = Math.min(heroStack, villainStack);
         const bf = bubbleFactorFor(Math.min(effStack, Number(workingDecision.amount ?? 0)));
         const prot = holdemTourneySmallBetRangeProtection({
@@ -43383,9 +43665,9 @@ export class HorseLogic {
           heroStack,
           bigBlind: gs.bigBlind,
           inPosition,
-          handCategory: matchPending?.cat ?? 1,
-          brainEquity: matchPending?.equity ?? 0.5,
-          boardWetness: matchPending?.wetness ?? 0.35,
+          handCategory: matchPending.cat,
+          brainEquity: matchPending.equity,
+          boardWetness: matchPending.wetness,
           board,
           bubbleFactor: bf,
           opponentId: opp.user_id,

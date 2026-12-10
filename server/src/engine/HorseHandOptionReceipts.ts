@@ -35,6 +35,8 @@
  */
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
+  // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
+  omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
@@ -98,6 +100,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // lead-14 OWNCELL 2026-12-03: an input of every record comparison; names the action of each decision in which a price
   // read a record through it (before none, like the options that decide in place of a draw)
   omaha_record_own_cell_decided: 'omahaRecordReadsItsOwnCell',
+  omaha_presumption_measured_decided: 'omahaPresumptionReadsHisRecord',
   // 2026-12-06 horse-recency: per-hand receipts for the three recency & regime-shift adaptation options
   omaha_own_record_recency_changed: 'omahaOwnRecordIsRecencyWeighted',
   omaha_river_freq_recency_changed: 'omahaRiverFreqIsRecencyBlended',
@@ -128,6 +131,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdem_tourney_postflop_parity_changed: 'holdemTournamentPostflopParityIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision in which a style read was kept in a bounty event (before none)
+  holdem_style_read_kept_in_bounty_decided: 'holdemStyleReadsStayInBountyEvents',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
@@ -156,6 +161,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAllInCallIsPriced',
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaFacingBetIsDefendedAtIndifference',
   'omahaPeopleTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',
@@ -197,6 +203,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaRaisedOwnBetReadsRaiserRecord',
   'preflopDecisionIsDeterministic',
   'omahaRecordReadsItsOwnCell',
+  'omahaPresumptionReadsHisRecord',
   'omahaOwnRecordIsRecencyWeighted',
   'omahaRiverFreqIsRecencyBlended',
   'omahaRiverOpeningIsRecencyAndRaisePriced',
@@ -215,6 +222,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemFacingBetIsPlannedOnOwnEvidence',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'holdemTournamentAggressionIsPriced',
