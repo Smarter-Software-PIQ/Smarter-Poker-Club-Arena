@@ -5423,6 +5423,16 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   })),
   // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): the bettor's non-value share anchored to the balanced
   // share for the price, moved only by his own shown bets (HorseOmahaEquilibriumAnchor).
+  // 2026-12-10 PLO lead-17 defend-v1 (default OFF, PLO4/PLO5 cash): the facing-bet call or fold against a person on
+  // people's each-player-once share, defended at the price-indifference frequency inside the estimate's band
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_is_defended_at_indifference`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetIsDefendedAtIndifference: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_facing_bet_prior_is_people_measured`,
     variant,

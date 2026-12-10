@@ -1366,6 +1366,13 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
+      "unlessOn": []
+    },
     "omahaPeoplePriorCountsHiddenBets": {
       "releaseDefault": "off",
       "source": "declared",

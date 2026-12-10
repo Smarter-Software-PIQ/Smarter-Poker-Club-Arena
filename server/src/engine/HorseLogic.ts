@@ -337,6 +337,7 @@ import { omahaTurnRiverTablesClear, omahaTurnRiverTablesHeld } from './HorseOmah
 import {
   OMAHA_EV_UNKNOWN_READ,
   OMAHA_EV_BLUFF_POOL,
+  omahaEvHandCounts,
   omahaFacingBetEvSpot,
   omahaFacingBetEvVerdict,
   type OmahaFacingBetEvRead,
@@ -1004,6 +1005,19 @@ import {
   omahaHudPricedRaiseOverCall,
   omahaPeopleRaiseFoldReadCount,
 } from './HorseOmahaPricedWiring.js';
+import {
+  omahaDefendCell,
+  omahaDefendDecide,
+  omahaDefendEstimate,
+  omahaDefendFrequency,
+  omahaDefendKindOf,
+  omahaDefendLineOf,
+  omahaDefendRangeRank,
+  omahaDefendRangeRow,
+  omahaDefendReadOf,
+  omahaDefendRecordRead,
+  type OmahaDefendHow,
+} from './HorseOmahaDefendPrior.js';
 import {
   decisionHudOpponent,
   hudRecencyBlendActive,
@@ -5438,6 +5452,13 @@ export interface HorseDecideOpts {
    *  non-value share is the balanced share for the price (HorseOmahaEquilibriumAnchor), moved only by his own
    *  shown bets; OMAHA_EV_PRIOR_BLUFF and the public field reads do not act. Default OFF, read `=== true`. */
   omahaFacingBetPriorIsPeopleMeasured?: boolean;
+  /** PLO lead-17 worker defend-v1 2026-12-10. PLO4/PLO5 cash, turn and river, heads-up, inside omahaFacingBetEv,
+   *  facing a bet or raise (every bettor alike): the bettor's non-value share is people's each-player-once share of this street,
+   *  line and size (HorseOmahaDefendPrior; no player above 30% of a cell, no per-player shrinkage), moved by his own
+   *  lifetime shown record only past 2 standard errors; where the estimate's band straddles break-even the Horse
+   *  defends at the price-indifference frequency, the continuing hands chosen from the top of its own measured range
+   *  (no draw). Default OFF, read `=== true`. */
+  omahaFacingBetIsDefendedAtIndifference?: boolean;
   /** PLO-OWNER lead-7 2026-11-27. PLO4/PLO5 cash, turn and river, inside omahaFacingBetEv, a caller or a player
    *  still to act: a caller holds the people-measured caller width and a player behind continues at the people
    *  multiway continue rate (HorseOmahaMultiwayPeopleField), each anchored to equilibrium; heads-up untouched.
@@ -17096,6 +17117,16 @@ function omahaFacingBetEvRule(
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
       }
+      if (ev.defend) {
+        noteFire('omaha_defend_priced');
+        if (ev.defend.how === 'band_call') noteFire('omaha_defend_band_call');
+        else if (ev.defend.how === 'band_fold') noteFire('omaha_defend_band_fold');
+        else if (ev.defend.how === 'indifference_call') noteFire('omaha_defend_indifference_call');
+        else noteFire('omaha_defend_indifference_fold');
+        if (ev.defend.level > 0) noteFire('omaha_defend_parent_cell');
+        if (ev.defend.recordRead) noteFire('omaha_defend_record_read');
+        if (ev.defend.changed) noteFire('omaha_defend_changed');
+      }
       if (ev.checkedFlopRecord === true && evCall) noteFire('omaha_turn_checked_flop_record_call');
       if (ev.turnPot) {
         noteFire('omaha_turn_pot_prior_priced');
@@ -17208,6 +17239,13 @@ function omahaFacingBetEvRule(
           ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
+      // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
+      if (tele && ev.defend?.changed && evCall !== ev.defend.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_defend_changed',
+          ev.defend.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
       return decision;
     }
     if (tele) noteFire('omaha_facing_bet_ev_changed');
@@ -17253,19 +17291,21 @@ function omahaFacingBetEvRule(
         ? evCall
           ? 'owf_omaha_call'
           : 'owf_omaha_fold'
-        : ev.turnPot?.called && evCall
-          ? 'omaha_turn_pot_prior_call'
-          : ev.riverFreqCalled
-            ? 'omaha_river_frequency_prior_called'
-            : ev.lineSplit?.changed
-              ? 'omaha_turn_line_prior_changed'
-              : ev.riverMultiway?.changed
-                ? 'omaha_mw_river_people_prior_changed'
-                : ev.verdict.giveUp !== undefined && evCall
-                  ? 'omaha_hidden_give_up_priced_call'
-                  : ev.anchored?.changed
-                    ? 'omaha_people_prior_changed'
-                    : null;
+        : ev.defend?.changed && evCall !== ev.defend.offCall
+          ? 'omaha_defend_changed'
+          : ev.turnPot?.called && evCall
+            ? 'omaha_turn_pot_prior_call'
+            : ev.riverFreqCalled
+              ? 'omaha_river_frequency_prior_called'
+              : ev.lineSplit?.changed
+                ? 'omaha_turn_line_prior_changed'
+                : ev.riverMultiway?.changed
+                  ? 'omaha_mw_river_people_prior_changed'
+                  : ev.verdict.giveUp !== undefined && evCall
+                    ? 'omaha_hidden_give_up_priced_call'
+                    : ev.anchored?.changed
+                      ? 'omaha_people_prior_changed'
+                      : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
     return changedTo;
@@ -17318,6 +17358,17 @@ type OmahaFacingBetEvAnswer = {
   deepTurnRealization?: { changed: boolean; offCall: boolean };
   /** opponentWagerFrequencyPricesTheCall: the two-sided frequency price (decided null = within its band) */
   owf?: OwfAnswer;
+  /** omahaFacingBetIsDefendedAtIndifference: the defended price decided the call (how), against the served verdict
+   *  (offCall); the cell's parent level, whether his lifetime record was read, the hand's rank and the frequency */
+  defend?: {
+    how: OmahaDefendHow;
+    offCall: boolean;
+    changed: boolean;
+    level: number;
+    recordRead: boolean;
+    rank: number | null;
+    frequency: number | null;
+  };
   /** omahaRiverRecordCountsMuckedBets: counting mucked called river bets in his river record changed the verdict */
   riverMuckedRecord?: { changed: boolean; offCall: boolean };
 };
@@ -19278,6 +19329,115 @@ function omahaFacingBetEvCount(
  * the decision, or the street plan (omahaStreetPlan on) calls this river.
  * The verdict does not depend on the decision it is given.
  */
+/**
+ * omahaFacingBetIsDefendedAtIndifference (default off; HorseOmahaDefendPrior.ts): PLO4/PLO5 cash, turn or river,
+ * heads-up, a bet or raise by any opponent (never keyed on person against Horse). The verdict is counted at the two edges of the estimate's band: both call, call;
+ * both fold, fold; a straddle is defended at the price-indifference frequency by the hand's rank within the Horses'
+ * measured range of the node. The answer is returned with its call replaced and the receipt data; outside the scope,
+ * with no served cell, or where a straddle cannot be ranked, the answer is returned untouched. No draw.
+ */
+function omahaDefendOver(
+  answer: OmahaFacingBetEvAnswer,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): OmahaFacingBetEvAnswer {
+  const cards = player.cards ?? [];
+  const variant = String(gs.gameVariant ?? '').toLowerCase();
+  if (isTournamentMode(gs) || (variant !== 'plo4' && variant !== 'plo5')) return answer;
+  if (cards.length !== 4 && cards.length !== 5) return answer;
+  // the spot in the unit the cells were measured in: the stated value region of this size and line
+  const spot = omahaFacingBetEvSpot(player, gs);
+  if (!spot || spot.callers + spot.allIns + spot.behind !== 0) return answer;
+  const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
+  // every bettor alike (owner rule 8: no rule keys on person against Horse); the cells are measured on people
+  if (!bettor) return answer;
+  const line = omahaDefendLineOf(
+    gs.actionHistory,
+    spot.street,
+    spot.bettorSeat,
+    spot.isRaise === true
+  );
+  const cell = omahaDefendCell(spot.street, line, spot.potFrac);
+  if (!cell) return answer;
+  const kind = omahaDefendKindOf(line);
+  // his lifetime shown record (the lifetime HUD packet of this decision; opponent memory, so only with the mind on):
+  // every wager of this street and kind in a hand he showed down, sizes pooled
+  let shown = 0;
+  let strong = 0;
+  if (opts.mind !== false && bettor.user_id) {
+    const lc = decisionHudOpponent(bettor.user_id, variant)?.lc;
+    if (lc)
+      for (const ln of kind === 'bet' ? ['stab', 'lead'] : ['raise'])
+        for (const z of ['sm', 'bg']) {
+          const c = lc[`vs.${spot.street[0]}.${ln}.${z}`];
+          if (c && c[0] > 0) {
+            shown += c[0];
+            strong += Math.min(c[0], c[1]);
+          }
+        }
+  }
+  const record = omahaDefendRecordRead(spot.street, kind, shown > 0 ? { shown, strong } : null);
+  const est = omahaDefendEstimate(cell, record);
+  const inPosition = actsLastPostflop(player.seat, gs.dealerSeat, gs.players ?? []);
+  const board = gs.communityCards ?? [];
+  const dead = player.knownDeadCards ?? [];
+  const at = (nonValue: number): ReturnType<typeof omahaFacingBetEvVerdict> =>
+    omahaFacingBetEvVerdict(
+      spot,
+      cards,
+      board,
+      dead,
+      omahaDefendReadOf(spot.street, cell, nonValue),
+      {
+        rake: omahaFacingBetDeduction(player, gs, opts),
+        riskPremium: omahaTournamentIcmPremium(player, gs, spot.paid),
+        realization: realizationFactor({ street: 'turn', inPosition }),
+        ...(opts.omahaTurnCallRealizationByRunout === true
+          ? { runoutRealization: { inPosition } }
+          : {}),
+      }
+    );
+  const mean = at(est.mean);
+  const lo = at(est.lo);
+  const hi = at(est.hi);
+  if (!mean || !lo || !hi) return answer;
+  // the hand's rank within the Horses' measured range of the node: its equity against every holding, own cards removed
+  const counts = omahaEvHandCounts(cards, board, dead, spot.valueShare);
+  const rank = counts
+    ? omahaDefendRangeRank(
+        counts.all.win + counts.all.tie / 2,
+        omahaDefendRangeRow(variant, spot.street, kind)
+      )
+    : null;
+  const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
+  const frequency = omahaDefendFrequency(spot.paid, spot.winnable, heroBet);
+  const decided = omahaDefendDecide(lo.call, hi.call, rank, frequency);
+  if (!decided) return answer;
+  const offCall = answer.verdict.call;
+  return {
+    ...answer,
+    verdict: {
+      ...answer.verdict,
+      call: decided.call,
+      ev: mean.ev,
+      margin: mean.margin,
+      pWin: mean.pWin,
+      pTie: mean.pTie,
+      bluffShare: mean.bluffShare,
+    },
+    defend: {
+      how: decided.how,
+      offCall,
+      changed: decided.call !== offCall,
+      level: cell.level,
+      recordRead: record.read,
+      rank,
+      frequency,
+    },
+  };
+}
+
 function omahaFacingBetEvOf(
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -19302,6 +19462,9 @@ function omahaFacingBetEvOf(
       omahaStreetPlanCallsThisRiver(player, gs, opts);
     if (ownerRuled !== 'call_nut_draw' && ownerRuled !== 'fold_no_outs' && !planCalls)
       answer = omahaFacingBetEvCount(player, gs, opts);
+    // omahaFacingBetIsDefendedAtIndifference (default off): the defended price decides the verdict's call
+    if (answer && opts.omahaFacingBetIsDefendedAtIndifference === true)
+      answer = omahaDefendOver(answer, player, gs, opts);
   } catch {
     answer = null;
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');

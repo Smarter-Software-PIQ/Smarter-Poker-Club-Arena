@@ -2113,6 +2113,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'OPPX'
   ),
   flag(
+    'omahaFacingBetIsDefendedAtIndifference',
+    "PLO lead-17 worker defend-v1 2026-12-10 (lead ruling after read-v3: a player's public frequencies do not predict what he shows when called; stop regime-guessing). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot), turn and river, heads-up, inside omahaFacingBetEv, facing a bet or raise; default off (read === true); PLO6, tournaments, hold'em and multiway untouched. Every bettor alike (owner rule 8: no rule keys on person against Horse; the one grade of 2026-12-10 ran with a person gate that anOmahaRuleNeverKeysOnPersonVsHorse refused, so the shipped code is ungraded against Horse bettors). The bettor's non-value share is people's shown composition of this street, line (first bet / fires again / raise / check-raise) and size with EACH PLAYER COUNTED ONCE (no player above 30% of a cell; a cell that cannot satisfy it is refused and its parent answers; no per-player shrinkage; HorseOmahaDefendPrior.ts and its generated data), moved by his own lifetime shown record (the lifetime HUD packet's vs.* counts) only from 30 shown wagers and beyond 2 standard errors. The verdict is counted at both edges of the estimate's band: both call, call; both fold, fold; a straddle is defended at the price-indifference frequency (1 - risk / (risk + reward) of his wager), the continuing hands taken from the top of the Horses' measured range at the node by the hand's equity against every holding with its own cards removed. No draw.",
+    'V94'
+  ),
+  flag(
     'omahaOpponentLifetimeHudDecides',
     "PLO-OWNER lane OPPONENT-HUD-9 2026-11-21 (lead rulings 12:58 PM Chicago item 4: the consumer rebuilt on the list train). PLO4/PLO5 cash, postflop; default off (read === true); acts only together with omahaOpponentLifetimeHud (the store and packet). HorseMind.opponentRead takes the opponent's counters from his lifetime public profile (shrunk n/(n+k)) in place of the shared presumption, plus the measured fold calibration; graded record 2 (seed 20261124) as omahaOpponentLifetimeHud on lifetime-hud3.",
     'V94'
@@ -7532,6 +7537,54 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_mw_people_field_changed',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaMultiwayPeopleField)',
     'the verdict on the people-measured multiway field differs from the verdict on the stated field constants (omahaMultiwayFieldIsPeopleMeasured)',
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the defended price decided a heads-up turn or river call or fold facing a person's bet or raise on people's each-player-once share of the street, line and size (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_band_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the verdict calls at both edges of the estimate's band: the Horse calls (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_band_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the verdict folds at both edges of the estimate's band: the Horse folds (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_indifference_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the estimate's band straddles break-even and the hand is inside the top of the Horses' measured range that the price-indifference frequency continues: the Horse calls (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_indifference_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the estimate's band straddles break-even and the hand is below the top of the Horses' measured range that the price-indifference frequency continues: the Horse folds (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_parent_cell',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the cell of the wager's own line and size was refused (too few players, too few shown wagers, or one player above 30%) and a parent cell answered (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_record_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the bettor's lifetime shown record of the street and kind differs from people's by more than 2 standard errors over at least 30 shown wagers and moved the share (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_defend_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
+    "the defended price's call or fold differs from the verdict served without it (omahaFacingBetIsDefendedAtIndifference)",
     'V94'
   ),
   receipt(
@@ -12973,6 +13026,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   // on by release), whose omaha_reraised_call_priced_* receipts fire by design
   // the people-measured facing-bet prior names its own receipts in their descriptions; declared by prefix
   omahaFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_people_prior_'] },
+  // the defended facing-bet price names its own receipts in their descriptions; declared by prefix
+  omahaFacingBetIsDefendedAtIndifference: { prefixes: ['omaha_defend_'] },
   // the people-measured multiway field names its own receipts in their descriptions; declared by prefix
   omahaMultiwayFieldIsPeopleMeasured: { prefixes: ['omaha_mw_people_field_'] },
   // the hidden-bet people cells name their own receipt in its description
