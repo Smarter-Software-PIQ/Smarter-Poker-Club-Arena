@@ -118,7 +118,8 @@ describe('P12.2 Phase 12 policy digest', () => {
     // (HorseOpponentWagerFrequency) and opponentRecordIsOnePerPlayer (opponentRecord/: Read, Sections, Decision,
     // Constants .ts + .json, RecordBetRead, ShowdownReveal) plus the bet-read learners' closure (including
     // HorseOmahaBetRead, HorseHoldemBetRead, recency modules, and HorseRecordKey).
-    expect(closure).toHaveLength(104);
+    // 105 since 2026-12-08: HorseMind reads HorseOmahaPresumptionMeasured (omahaPresumptionReadsHisRecord, default OFF).
+    expect(closure).toHaveLength(105);
     expect(closure).toContain('src/engine/HorseStyleShadow.ts');
     expect(HORSE_PHASE12_POLICY_SOURCE_FILES).toContain('src/engine/HorseStyleShadow.ts');
     expect(closure).toContain('src/engine/HorseOpponentStyle.ts');

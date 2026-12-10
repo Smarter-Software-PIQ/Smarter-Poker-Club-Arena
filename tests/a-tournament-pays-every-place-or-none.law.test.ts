@@ -876,7 +876,7 @@ describe('a tournament pays every place or none', () => {
     expect(addOnReprice).toBeGreaterThan(addOnFunding);
     const durableCloseProof = FINALIZE_AFTER_ADD_ON.indexOf('if (error || result.ok !== true)');
     const cachedFinalization = FINALIZE_AFTER_ADD_ON.indexOf(
-      'this.prizePoolFinalized = true',
+      'this.markPrizePoolFinalized()',
       durableCloseProof
     );
     expect(durableCloseProof).toBeGreaterThan(addOnFunding);
