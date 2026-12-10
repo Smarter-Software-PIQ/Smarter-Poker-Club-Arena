@@ -731,6 +731,7 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   plo6FacingBetIsPricedV2: PLO6,
   plo6FacingBetIsLinePriced: PLO6,
   plo6RiverFacingBetIsCompositionPriced: PLO6,
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: PLO6,
   holdemRiverFullHouseValueIsPriced: PREDATES,
   huBbDefendsUnreadToPrice: PREDATES,
 });

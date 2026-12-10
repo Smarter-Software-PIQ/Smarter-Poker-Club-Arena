@@ -1058,6 +1058,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'call / (pot including his wager + call); fold <-> call only when the alternative is better by >= 0.674 standard errors (P >= 0.75)',
   },
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: {
+    kind: 'priced',
+    range:
+      "his river range: v1's PLO6 people range cell unless one person dominates it, then the PLO5 people cell; exact six-card card removal over his holdings",
+    equity:
+      'omahaRiverOpeningPrice on the legal amounts: his fold share = the first dominance-passing per-player people fold cell (PLO6, PLO4+PLO5, PLO4, PLO5) times his relative river record, at the lower 0.75 bound of its uncertainty (HorsePlo6RiverBluffV2.ts)',
+    realization:
+      'river showdown against the hands that continue (no later street, no realization factor)',
+    price:
+      'EV of each legal bet against the check; bet only when it beats the check at the lower 0.75 bound of his fold multiplier',
+  },
   plo6FacingBetIsLinePriced: {
     kind: 'priced',
     range:
