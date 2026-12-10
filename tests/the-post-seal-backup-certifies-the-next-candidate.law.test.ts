@@ -170,7 +170,15 @@ function runPlan(env: NodeJS.ProcessEnv) {
 describe('the post-seal Backup certifies the next candidate (O24)', () => {
   it('is wired after the unchanged custody proof and plans nothing when the next step names nothing', () => {
     const ids = planJob.steps.map((s: any) => s.id ?? s.uses);
-    expect(ids.slice(0, 4)).toEqual(['seal', 'actions/checkout@v4', 'next', 'plan']);
+    // The keep-serving target step (2026-12-10) sits between next and plan.
+    expect(ids.slice(0, 6)).toEqual([
+      'seal',
+      'actions/checkout@v4',
+      'next',
+      'actions/checkout@v4',
+      'keep',
+      'plan',
+    ]);
     const checkout = planJob.steps[1];
     expect(checkout.if).toBe(next.if);
     expect(next.if).toBe(
