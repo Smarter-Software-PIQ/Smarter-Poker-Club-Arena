@@ -1320,6 +1320,17 @@
       "prefixes": ["omaha_flop_people_priced_equity"],
       "unlessOn": []
     },
+    "plo6RiverFacingBetIsCompositionPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "plo6_river_facing_composition_called",
+        "plo6_river_facing_composition_folded",
+        "plo6_river_facing_composition_paired_fold_not_run"
+      ],
+      "prefixes": ["plo6_river_facing_composition"],
+      "unlessOn": []
+    },
     "plo6EquityBudgetIsMeasured": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1339,6 +1350,13 @@
       "source": "declared",
       "keys": ["omaha_token_call_equity_node_keyed"],
       "prefixes": ["omaha_token_call_equity_node_keyed"],
+      "unlessOn": []
+    },
+    "plo6RiverBluffIsPricedOnPeopleFolds": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_on_people_folds"],
+      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
       "unlessOn": []
     },
     "omahaFlopPressureCapIsPriced": {
@@ -1552,13 +1570,6 @@
       "source": "declared",
       "keys": [],
       "prefixes": ["omaha_turn_pot_"],
-      "unlessOn": []
-    },
-    "plo6RiverBluffIsPricedOnPeopleFolds": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": ["plo6_river_bluff_priced_on_people_folds"],
-      "prefixes": ["plo6_river_bluff_priced_on_people_folds"],
       "unlessOn": []
     },
     "omahaRecordReadsItsOwnCell": {
@@ -1846,6 +1857,13 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
@@ -3352,19 +3370,6 @@
       "prefixes": [],
       "unlessOn": []
     },
-    "holdemTournamentShortStackAndBountyIsPriced": {
-      "releaseDefault": "off",
-      "source": "ledger",
-      "keys": [
-        "holdem_tourney_light_three_bet_vs_tight_seen",
-        "holdem_tourney_short_stack_all_seat_defence_seen",
-        "holdem_tourney_short_stack_bounty_all_in_seen",
-        "holdem_tourney_short_stack_bounty_reversal_refused_seen",
-        "holdem_tourney_short_stack_bounty_tight_jammer_seen"
-      ],
-      "prefixes": [],
-      "unlessOn": []
-    },
     "satelliteSeatEquityDecidesExactly": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -3378,6 +3383,19 @@
       ],
       "prefixes": [],
       "unlessOn": ["satelliteSeatEquityDecidesBeforeChips", "satelliteSeatEquityDecidesOnce"]
+    },
+    "holdemTournamentShortStackAndBountyIsPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tourney_light_three_bet_vs_tight_seen",
+        "holdem_tourney_short_stack_all_seat_defence_seen",
+        "holdem_tourney_short_stack_bounty_all_in_seen",
+        "holdem_tourney_short_stack_bounty_reversal_refused_seen",
+        "holdem_tourney_short_stack_bounty_tight_jammer_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
     },
     "holdemTournamentIcmCacheIsTableShared": {
       "releaseDefault": "off",
