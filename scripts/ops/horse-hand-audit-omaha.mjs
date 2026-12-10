@@ -34,6 +34,7 @@ import {
   NODE_COLS,
   csv,
   markdownTables,
+  CLASS_TOTALS_NOTE,
 } from './horse-hand-audit-omaha-lib/report.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -284,9 +285,13 @@ export function runCli(argv, deps = {}) {
       tables: tables.version,
       exitCode: code,
     };
-    if (o.json) stdout(JSON.stringify({ meta, ...out.summary }, null, 1));
+    if (o.json)
+      stdout(
+        JSON.stringify({ meta: { note: CLASS_TOTALS_NOTE, ...meta }, ...out.summary }, null, 1)
+      );
     else {
       stdout(`# Horse hand audit (PLO) ${meta.since} to ${meta.until}\n`);
+      stdout(`${CLASS_TOTALS_NOTE}\n`);
       stdout(
         `Hands ${out.summary.hands}, person-hands ${out.summary.personHands}, Horse decisions ${out.summary.decisions} (tier A ${out.summary.tierA}, tier B ${out.summary.tierB}).`
       );
