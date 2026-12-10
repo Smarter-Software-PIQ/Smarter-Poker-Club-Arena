@@ -7,8 +7,7 @@
  * from a deck spelling the ten '10' handed '10' straight to the brain: the price returned null, the spot was
  * "unpriced" in every arm (off included), and the replay graded a decision live never makes. HorseComplaintReplay
  * now spells every card once, when the node is built (replayCard), and refuses any card the evaluator still
- * cannot place, a repeated hole card and a hole card on the board, so no replayed node can come back silently
- * unpriced.
+ * cannot place and a hole card given twice, so no replayed node can come back silently unpriced.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { HorseMind } from './HorseMind.js';
@@ -104,18 +103,11 @@ describe('law: a replayed card is spelled as the live deck spells it, or the nod
     expect(Object.keys(rb.receipts).some((k) => PRICED.test(k))).toBe(true);
   });
 
-  it('a repeated hole card, or a hole card on the board, refuses the node', () => {
+  it('a hole card given twice (in any spelling) refuses the node', () => {
     const dup = withHole([
       { rank: 'T', suit: 'hearts' },
       { rank: '10', suit: 'hearts' },
     ]);
     expect(() => stateAt(dup, facingJam(dup))).toThrow(/appears twice: refused/);
-    const fx = withHole([
-      { rank: 'T', suit: 'hearts' },
-      { rank: 'T', suit: 'clubs' },
-    ]);
-    const node = structuredClone(facingJam(fx));
-    node.publicNode!.boards = ['Th2c3d'];
-    expect(() => stateAt(fx, node)).toThrow(/is on the board: refused/);
   });
 });

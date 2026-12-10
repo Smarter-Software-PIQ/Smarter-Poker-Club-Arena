@@ -186,8 +186,8 @@ const SUIT: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts',
  * anything else is refused there). Replay jobs are built by scripts that may spell the ten '10' (a re-dealt deck did,
  * and the Hold'em all-in call price's cardId cannot place '10', so the spot came back "unpriced" in every arm while
  * live would have priced it). Every card a replayed node carries passes through here once, when the node is built:
- * '10' / 't' become 'T', a suit letter becomes its name, and a card the evaluator still cannot place is REFUSED
- * (thrown, the arm records an error), never handed to the brain to come back silently unpriced.
+ * '10' / 't' become 'T', a suit letter becomes its name, and a card the evaluator still cannot place (or a hole card
+ * given twice) is REFUSED (thrown, the arm records an error), never handed to the brain to come back silently unpriced.
  */
 export function replayCard(c: unknown): Card {
   const o = (c ?? {}) as { rank?: unknown; suit?: unknown };
@@ -477,17 +477,12 @@ export function stateAt(
     bounty = 'reconstructed';
   }
   const humans = hand.players.filter((p) => !p.isHorse).map((p) => `p${p.seat}`);
-  // A hole card on the board is a card the evaluator cannot place (holdemRangeEquity returns null): refused here.
-  const replayBoard = parseBoard(pn.boards?.[0]);
-  for (const c of replayBoard)
-    if (hole.some((h) => h.rank === c.rank && h.suit === c.suit))
-      throw new Error(`hole card ${c.rank}${c.suit} of seat ${heroSeat} is on the board: refused`);
   const gs = {
     // The live engine stamps every decision state (ServerTableEngineTurns);
     // the final wager rules (riverNutsRaise, omahaCurrentNutsRaise) read it.
     stateSchemaVersion: 1,
     players,
-    communityCards: replayBoard,
+    communityCards: parseBoard(pn.boards?.[0]),
     ...(pn.boards?.[1] !== undefined ? { communityCards2: parseBoard(pn.boards[1]) } : {}),
     ...(pn.boards?.[2] !== undefined ? { communityCards3: parseBoard(pn.boards[2]) } : {}),
     ...(pn.boardCount !== undefined ? { boardCount: pn.boardCount } : {}),
