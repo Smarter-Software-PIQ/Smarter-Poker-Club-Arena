@@ -1,0 +1,3 @@
+# server/src/engine/aTableBreaksWhenTheFieldFitsOneFewerTable.law.test.ts
+
+Under the 'fill' table break policy a tournament table breaks as soon as the field fits on one fewer table, counting every chair a roster row does not still hold, for 9, 8 and 6-max alike, and the protected 'reserve_spare_seat' rule (Free Buys, Nightly 20K, Sunday 200 Deep Stack and its satellites) answers exactly as before. A seeded bust-down simulation proves no table runs past ceil(field / seats), tables never differ by more than one, and the fill rule deals more players a hand than the reserve (9-max 8.38 against 7.62).
