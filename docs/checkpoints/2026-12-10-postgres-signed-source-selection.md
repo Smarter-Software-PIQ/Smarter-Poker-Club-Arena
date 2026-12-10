@@ -21,7 +21,13 @@ The selector is inside the shared installer so the existing sparse checkouts car
 - Real APT `--print-uris update` in an isolated directory reproduced the exact original copy block returning success with zero repository requests. The corrected selector produced the expected Ubuntu release and binary-package index requests. A separate legacy source case proved APT accepts its explicit archive-key normalization. These checks perform no network fetch, package installation, or system APT configuration write.
 - `bash -n` and `git diff --check` passed. The changed law runs in the existing required client suite; no optional standalone workflow substitutes for that enforcement.
 
-This proves the owning source correction and the isolated parser behavior. The corrected hosted package installation, exact AWS source inventory, and required-CI result remain provider evidence to collect after submission. It does not claim the failed runner's unrecorded layout was reproduced byte for byte.
+This proves the selection behavior and the isolated parser behavior. It does not claim the failed runner's unrecorded layout was reproduced byte for byte.
+
+## Hosted qualification refusal and bounded evidence
+
+The first corrected hosted qualification still failed: [Weekly refusal receipt cover, job 149540157586](https://github.com/Smarter-Software-PIQ/Smarter-Poker-Club-Arena/actions/runs/48654974219/job/149540157586), message head `3032d456`, refused at `2026-12-10T21:46:40.488Z`. It ran AWS us-west-2, Ubuntu 26.04 image `20261207.23.1`, and found no eligible active Ubuntu source. The log again did not disclose the actual source layout. The 78 local tests exercised constructed, supported layouts and therefore did not establish compatibility with this unseen provider input. This CI blocker remains unresolved pending that evidence.
+
+The selector's existing refusal now emits a bounded inventory: at most 12 source files, four entries per file, four URIs per entry, and 64 KiB read per file. It shows filenames, byte counts, types, enablement, URI scheme/hostname and approved archive paths, plus a known/absent/other signing-key classification. It never prints credentials, query/fragment contents, arbitrary URL paths, arbitrary key paths, or comments. It retains the refusal and all trust controls; no source fallback or package-install retry is added. Focused tests qualify both redaction and the output bounds. The next hosted result must supply the actual input before a further compatibility correction is justified.
 
 ## Ownership and policy
 

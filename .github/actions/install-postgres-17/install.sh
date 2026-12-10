@@ -147,6 +147,7 @@ pg_resolve_cron_build() {
 pg_select_ubuntu_sources() {
   python3 - "$1" "$2" <<'PY'
 from pathlib import Path
+import json
 import re
 import shlex
 import sys
@@ -218,6 +219,80 @@ def deb822_fields(block):
     return fields
 
 
+def source_inventory():
+    # Failure evidence only. Never dump raw source files, URLs, key paths or
+    # comments: other repositories can keep credentials in any of those.
+    # At most 12 files, 4 entries per file, 4 URIs per entry and 64 KiB read.
+    safe_paths = {"/ubuntu", "/ubuntu/", "/ubuntu-ports", "/ubuntu-ports/",
+                  "/debian", "/debian/", "/pub/repos/apt", "/pub/repos/apt/",
+                  "/etc/apt/apt-mirrors.txt", "/etc/apt/ca-ubuntu-mirrors.txt"}
+
+    def safe_uri(value):
+        try:
+            uri = urlsplit(value)
+            host = uri.hostname or ""
+            return {"scheme": uri.scheme if uri.scheme in
+                    ("http", "https", "mirror+http", "mirror+https", "mirror+file") else "other",
+                    "host": host if re.fullmatch(r"[a-z0-9.-]{1,253}", host) else "other",
+                    "path": uri.path if uri.path in safe_paths else "other",
+                    "credentials": bool(uri.username or uri.password),
+                    "query": bool(uri.query), "fragment": bool(uri.fragment)}
+        except ValueError:
+            return {"uri": "invalid"}
+
+    def entry(fields):
+        signed_by = fields.get("signed-by")
+        return {"types": [value if value in ("deb", "deb-src") else "other"
+                          for value in fields.get("types", "").split()[:4]],
+                "enabled": fields.get("enabled", "absent").lower()
+                if fields.get("enabled", "absent").lower() in ("yes", "no", "absent") else "other",
+                "uris": [safe_uri(value) for value in fields.get("uris", "").split()[:4]],
+                "signing_key": "ubuntu-archive-keyring.gpg" if signed_by == key
+                else "absent" if signed_by is None else "empty" if not signed_by else "other"}
+
+    paths = [root / "sources.list"] + sorted((root / "sources.list.d").glob("*"))
+    paths = [path for path in paths if path.is_file()]
+    print("Ubuntu source inventory: " + json.dumps({"files": len(paths),
+          "shown": min(len(paths), 12), "max_entries_per_file": 4}), file=sys.stderr)
+    for path in paths[:12]:
+        row = {"file": path.name if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", path.name) else "other"}
+        try:
+            row["bytes"] = path.stat().st_size
+            if path.suffix not in (".sources", ".list"):
+                row["format"] = "ignored extension"
+                print("Ubuntu source inventory: " + json.dumps(row, sort_keys=True), file=sys.stderr)
+                continue
+            with path.open("rb") as stream:
+                data = stream.read(65536).decode("utf-8", errors="replace")
+            row["truncated"] = row["bytes"] > 65536
+            row["entries"] = []
+            if path.suffix == ".sources":
+                for block in re.split(r"\n\s*\n", data)[:4]:
+                    if not block.strip():
+                        continue
+                    try:
+                        row["entries"].append(entry(deb822_fields(block)))
+                    except ValueError:
+                        row["entries"].append({"format": "unparsed"})
+            elif path.suffix == ".list":
+                for line in data.splitlines():
+                    match = re.fullmatch(r"(deb(?:-src)?)\s+(?:\[([^]]*)\]\s+)?(\S+)\s+.*",
+                                         line.split("#", 1)[0].strip())
+                    if not match:
+                        continue
+                    fields = {"types": match[1], "uris": match[3]}
+                    for option in shlex.split(match[2] or ""):
+                        name, separator, value = option.partition("=")
+                        if separator:
+                            fields[name.lower()] = value
+                    row["entries"].append(entry(fields))
+                    if len(row["entries"]) == 4:
+                        break
+        except (OSError, ValueError):
+            row["readable"] = False
+        print("Ubuntu source inventory: " + json.dumps(row, sort_keys=True), file=sys.stderr)
+
+
 def select():
     modern, legacy, selected = [], [], []
     paths = [root / "sources.list"] + sorted((root / "sources.list.d").glob("*.list"))
@@ -283,6 +358,7 @@ def select():
 try:
     select()
 except (OSError, ValueError) as error:
+    source_inventory()
     sys.exit(f"::error::Cannot assemble signed Ubuntu sources: {error}")
 PY
 }

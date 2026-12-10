@@ -285,6 +285,51 @@ describe('one shared PostgreSQL installer', () => {
     );
   });
 
+  it('reports bounded source metadata on refusal without exposing credentials, key paths or comments', () => {
+    withSelectedSources(
+      {
+        'sources.list.d/ubuntu.sources': '',
+        'sources.list.d/provider.sources':
+          'Types: deb\nEnabled: no\n' +
+          'URIs: https://private-user:private-password@provider.example/private-path-token?private-query-token\n' +
+          'Suites: resolute\nComponents: main\nSigned-By: /private-key-token/key.gpg\n' +
+          '# private-comment-token\n',
+      },
+      ({ status, stderr, output }) => {
+        expect(status).toBe(1);
+        expect(stderr).toContain('Ubuntu source inventory:');
+        expect(stderr).toContain('"file": "ubuntu.sources"');
+        expect(stderr).toContain('"bytes": 0');
+        expect(stderr).toContain('"file": "provider.sources"');
+        expect(stderr).toContain('"types": ["deb"]');
+        expect(stderr).toContain('"enabled": "no"');
+        expect(stderr).toContain('"host": "provider.example"');
+        expect(stderr).toContain('"credentials": true');
+        expect(stderr).toContain('"query": true');
+        expect(stderr).toContain('"signing_key": "other"');
+        expect(stderr).not.toMatch(/private-(?:user|password|path-token|query-token|key-token|comment-token)/);
+        expect(readdirSync(output)).toEqual([]);
+      }
+    );
+  });
+
+  it('bounds refusal inventory to twelve files and four entries per file', () => {
+    const source = 'Types: deb\nURIs: https://example.com/vendor\nSuites: stable\nComponents: main\n';
+    const files = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [
+      `sources.list.d/provider-${i}.sources`, Array(8).fill(source).join('\n'),
+    ]));
+    withSelectedSources(files, ({ status, stderr, output }) => {
+      expect(status).toBe(1);
+      const inventory = stderr.split('\n')
+        .filter(line => line.startsWith('Ubuntu source inventory: '))
+        .map(line => JSON.parse(line.slice('Ubuntu source inventory: '.length)));
+      expect(inventory[0]).toEqual({ files: 20, shown: 12, max_entries_per_file: 4 });
+      expect(inventory).toHaveLength(13);
+      for (const row of inventory.slice(1)) expect(row.entries).toHaveLength(4);
+      expect(readdirSync(output)).toEqual([]);
+    });
+  });
+
   it.each([
     ['empty', ''],
     ['mixed', 'https://archive.ubuntu.com/ubuntu\nhttps://example.com/vendor\n'],
