@@ -5,7 +5,7 @@ import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { openState } from './state.mjs';
 import { createIntake, CODEX, TOPIC } from './core.mjs';
-import { createNativeTurnProbe } from './native-turn.mjs';
+import { createNativeStrandProbe, createNativeTurnProbe } from './native-turn.mjs';
 const execute = promisify(execFile);
 export function createPlugin({
   clientFactory = createClient,
@@ -13,6 +13,7 @@ export function createPlugin({
   statPath = stat,
   stateFactory = openState,
   nativeTurnEnded = createNativeTurnProbe(),
+  nativeQueueStranded = createNativeStrandProbe(),
 } = {}) {
   return {
     id: 'production-alerts-native-wakeup',
@@ -118,6 +119,7 @@ export function createPlugin({
                 load: store.load,
                 save: store.save,
                 nativeTurnEnded,
+                nativeQueueStranded,
                 async pending(ids) {
                   const { data, error } = await client.rpc('fn_ca_native_alert_pending', {
                     p_active: ids,
