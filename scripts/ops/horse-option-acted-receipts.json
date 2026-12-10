@@ -3344,6 +3344,16 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemTournamentAllInIsPricedOnOpponentPrizeEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_opponent_prize_equity_call_seen",
+        "holdem_tournament_opponent_prize_equity_jam_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentIcmCacheIsTableShared": {
       "releaseDefault": "off",
       "source": "ledger",

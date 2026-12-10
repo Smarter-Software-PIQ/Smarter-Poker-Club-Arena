@@ -637,6 +637,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['preflop', 'flop', 'turn', 'river']
   ),
   holdemTournamentAggressionIsPriced: holdemStage(['nlh_tournament'], ['flop', 'turn', 'river']),
+  // 2026-12-10 PLO lead-17 nlh-icm: all-in calls and open jams at pay jumps (icmRisk reaches every street)
+  holdemTournamentAllInIsPricedOnOpponentPrizeEquity: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
   cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),
   // plo-lead7 2026-11-25: the opening side of NLH cash, heads-up, not facing a wager (value: every postflop street;

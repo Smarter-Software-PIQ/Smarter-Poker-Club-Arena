@@ -1755,6 +1755,9 @@ export function premiumFromBubbleFactor(factor: number): number {
  * direct pot collision against `counterpartyIdx` risking `riskChips`. A bust
  * is valued at the place the actor finishes (equityAfterPot), as in
  * bubbleFactor.
+ * `foldCostChips` (default 0: the factor exactly as before) values the fold at the actor's stack less those chips:
+ * the forced bets a first-in stack pays before its next spot when it folds now
+ * (holdemTournamentAllInIsPricedOnOpponentPrizeEquity, the open jam only). The win and lose branches are unchanged.
  * Pure & deterministic; consumes zero global PRNG draws.
  */
 export function pairwiseBubbleFactor(
@@ -1763,7 +1766,8 @@ export function pairwiseBubbleFactor(
   actorIdx: number,
   counterpartyIdx: number,
   riskChips: number,
-  seatOwner?: string
+  seatOwner?: string,
+  foldCostChips = 0
 ): number {
   if (
     riskChips <= 0 ||
@@ -1787,6 +1791,10 @@ export function pairwiseBubbleFactor(
   const down = stacks.slice();
   down[actorIdx] = actorStack - risk;
   down[counterpartyIdx] = counterStack + risk;
+  // the fold branch (foldCostChips 0: the stacks themselves, exactly as before)
+  const foldCost = Number.isFinite(foldCostChips) && foldCostChips > 0 ? foldCostChips : 0;
+  const folded = foldCost > 0 ? stacks.slice() : stacks;
+  if (foldCost > 0) folded[actorIdx] = Math.max(0, actorStack - foldCost);
 
   if (
     icmTableSharedCacheActive &&
@@ -1801,7 +1809,7 @@ export function pairwiseBubbleFactor(
       seatOwner,
       true
     );
-    const now = est.estimate(stacks).equity;
+    const now = foldCost > 0 ? est.estimate(folded).equity : est.estimate(stacks).equity;
     const gain = est.estimate(up).equity - now;
     const busts = (down[actorIdx] ?? 0) <= 0;
     const downEq =
@@ -1815,7 +1823,10 @@ export function pairwiseBubbleFactor(
     return bubbleFactorOf(now, loss, gain, busts);
   }
 
-  const now = icmEquity(stacks, payouts, actorIdx);
+  const now =
+    foldCost > 0
+      ? equityAfterPot(stacks, folded, payouts, actorIdx)
+      : icmEquity(stacks, payouts, actorIdx);
   const gain = icmEquity(up, payouts, actorIdx) - now;
   const loss = now - equityAfterPot(stacks, down, payouts, actorIdx);
   if (gain <= 1e-12) return 5;
