@@ -27,7 +27,9 @@ import { isTransportFailure } from './leavingDocument';
  *     a row the surface backs off: base, 2x, 4x ... up to its cap, so a dead
  *     network is not hammered, and `wake()` (tab visible again, `online`
  *     event) lifts the gate at once;
- *   - the first successful read ends the outage, so the next stall is new;
+ *   - a successful read ends the backoff at once, but a surface files at
+ *     most one stall per ceiling: a flapping network (stall, answer, stall)
+ *     is one report, not one per flap (2026-12-10, measured 4:15-4:40 AM);
  *   - an outage that outlives the ceiling is reported again, so a client
  *     that never recovers stays visible;
  *   - anything the server answered with a code (RLS, 5xx, PostgREST) is not
@@ -120,15 +122,25 @@ export function backgroundReadOutage(
       reportError(error, context, { ...(extra ?? {}), stalls: streak });
     },
     succeed() {
+      // A read answered: the backoff ends at once. The report clock does NOT
+      // reset (2026-12-10): on a flapping network (stall, answer, stall ...)
+      // every stall used to open a "new" outage, so one player on a weak signal
+      // filed a row every 2 to 3 minutes per surface. A surface now files at
+      // most one stall per BACKGROUND_READ_REPORT_CEILING_MS, however often
+      // reads in between succeed.
       streak = 0;
       nextAttemptAt = 0;
-      reportedAt = null;
     },
     wake() {
       nextAttemptAt = 0;
     },
     delayMs: delay,
     stalls: () => streak,
+  };
+  (tracker as BackgroundReadOutage & { reset(): void }).reset = () => {
+    streak = 0;
+    nextAttemptAt = 0;
+    reportedAt = null;
   };
   registry.set(context, tracker);
   return tracker;
@@ -137,5 +149,5 @@ export function backgroundReadOutage(
 /** Test-only: forget every surface's outage. */
 export function __resetBackgroundReadOutagesForTests(): void {
   // Surfaces hold their tracker from module load, so reset each one in place.
-  registry.forEach((tracker) => tracker.succeed());
+  registry.forEach((tracker) => (tracker as BackgroundReadOutage & { reset(): void }).reset());
 }
