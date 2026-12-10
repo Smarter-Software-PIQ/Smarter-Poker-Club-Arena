@@ -139,6 +139,13 @@ def run_all(sock):
     psql(sock, cost[start:cost.index('$function$;', start) + len('$function$;')])
     assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
         == '81009bb24298e38e9f6d94a640b2c7fc', 'cost watch preimage is not production'
+    # 20261210073731 installed first in production: it appended the tournament rows to the
+    # rows line. Reproduce that exact edit (the tournament watch itself is a stub here).
+    psql(sock, "CREATE FUNCTION public.fn_sp_digest_tournament_watch(p_day date) RETURNS jsonb LANGUAGE sql AS $$ SELECT '[]'::jsonb $$;")
+    psql(sock, r"""DO $w$ DECLARE d text := pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure);
+      BEGIN EXECUTE replace(d, E'    ''rows'', v_rows,\n', E'    ''rows'', v_rows || public.fn_sp_digest_tournament_watch(p_day),\n'); END $w$;""")
+    assert q("SELECT md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))") \
+        == '1fc608742dec51f8d5b86c8f087949c2', 'cost watch after the tournament section is not production'
     ok = []
 
     gap = 'horseAdaptiveJournal.minRetirementPassGapMs'
