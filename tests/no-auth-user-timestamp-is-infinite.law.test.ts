@@ -29,8 +29,7 @@ const ROOT = resolve(__dirname, '..');
 function candidates(): string[] {
   return execSync(
     "git ls-files 'supabase/migrations/*.sql' 'scripts/**/*.sql' 'scripts/**/*.mjs' 'scripts/**/*.ts' 'operations/**/*.mjs' 'operations/**/*.sql' 'server/src/**/*.ts'",
-    // The list passed the 1 MiB execSync default on 2026-12-10 (ENOBUFS).
-    { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+    { cwd: ROOT, encoding: 'utf8' }
   )
     .split('\n')
     .filter(Boolean)
