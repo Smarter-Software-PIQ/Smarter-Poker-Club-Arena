@@ -1402,6 +1402,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'plo6RiverBluffIsPricedOnPeopleFoldsV2',
+    "PLO lead-16 worker plo6-river-v2 2026-12-08 (owner order 2026-12-08 2:44 PM CST: PLO6 Horse play audited and improved fully). Successor to plo6RiverBluffIsPricedOnPeopleFolds. PLO6 high cash (one board, no bomb pot, not a tournament); default off (read === true); every other game untouched. Heads-up river, nothing to call, a final check: every card-impact amount is legalized first and only legal amounts are priced (the amount bet is the amount priced); people's fold multiplier per line and size is the mean over players of each player's folds / equilibrium folds (each player counted once; a cell with one player over 1/3 of its answers, the top three over 2/3 or under 5 players is refused; fallback PLO6 -> PLO4+PLO5 -> PLO4 -> PLO5 -> equilibrium); his river record enters relative to the population with the measured between-player spread as its prior, and the bluff is priced at the lower 0.75 bound (bet only when P(bluff better) >= 0.75). Only a check into a bet. HorsePlo6RiverBluffV2.ts",
+    'V94'
+  ),
+  flag(
     'omahaCheapCallEquityIsNodeKeyed',
     "PLO-OWNER lead-15 worker FIND15 2026-12-05 (plo-lead7-01TLQer8/l15-find/BUILD.md; the derived token-price call spots of PLO6-AUDIT-010 folded on the node-mixed stream of #12701). PLO4/PLO5 cash (one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. A postflop bet faced at an effective price under 0.15: the equity estimate the decision prices is drawn from a stream keyed by the node (public state and own cards; save/restore of the shared stream) at 3x the variant's budget without the early exit, so the same node never calls in one stream and folds in another. HorseTokenCallNodeKeyedEquity.ts",
     'V94'
@@ -9529,6 +9534,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V89'
   ),
   receipt(
+    'plo6_river_bluff_priced_v2',
+    'HorseLogic.decidePostflop wager rules (HorsePlo6RiverBluffV2, plo6RiverBluffIsPricedOnPeopleFoldsV2)',
+    'default-off plo6RiverBluffIsPricedOnPeopleFoldsV2: a PLO6 heads-up river check became the best-priced bluff on legal amounts, per-player people folds and his record with its uncertainty',
+    'V89'
+  ),
+  receipt(
     'omaha_token_call_equity_node_keyed',
     'HorseLogic.decidePostflop (HorseTokenCallNodeKeyedEquity, omahaCheapCallEquityIsNodeKeyed)',
     'default-off omahaCheapCallEquityIsNodeKeyed: a PLO4/PLO5 cash token-price facing-bet decision priced an equity estimate drawn from a node-keyed stream at 3x the budget without the early exit',
@@ -13048,6 +13059,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
   // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
   plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
+  // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
   // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
   omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
   // plo6-bluff: the priced PLO6 river bluff names its own receipt; declared by prefix
