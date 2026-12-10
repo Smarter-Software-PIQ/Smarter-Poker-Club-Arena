@@ -212,16 +212,23 @@ describe('an engine crash reaches the owner with its cause', () => {
   });
 
   it('a crash status change is recorded for agents and never sent to the owner (20261210073140)', () => {
-    const later = files.slice(files.indexOf(ROOT) + 1)
+    const later = files
+      .slice(files.indexOf(ROOT) + 1)
       .map((f) => readFileSync(join(DIR, f), 'utf8'))
-      .filter((txt) => /CREATE OR REPLACE FUNCTION smarter_private\.reliability_enqueue_notification\(/.test(txt))
+      .filter((txt) =>
+        /CREATE OR REPLACE FUNCTION smarter_private\.reliability_enqueue_notification\(/.test(txt)
+      )
       .at(-1)!;
-    const start = later.indexOf('CREATE OR REPLACE FUNCTION smarter_private.reliability_enqueue_notification(');
+    const start = later.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.reliability_enqueue_notification('
+    );
     const enqueue = later.slice(start, later.indexOf('$function$;', start));
     // Only a critical money-integrity escalation is ever queued; an engine
     // crash status change (kind status_change) is born suppressed.
     expect(enqueue).toContain("v_state text := 'suppressed_observe';");
-    expect(enqueue).toContain("IF p_kind = 'escalation' AND smarter_private.reliability_owner_hears(p_incident_id) THEN");
+    expect(enqueue).toContain(
+      "IF p_kind = 'escalation' AND smarter_private.reliability_owner_hears(p_incident_id) THEN"
+    );
   });
 
   it('the external watcher keeps the full connection timeout, records elapsed_ms, and leaves missing exit records as unknown rather than killed (20261204172049)', () => {

@@ -120,7 +120,10 @@ describe('World Hub Vercel pause probe and PagerDeliveryFailing diagnostics', ()
   it('names the transport failure kind (2026-12-09 lapsed-domain TLS failure, incident 567fc8dd)', () => {
     const kinds = (out: string) =>
       Object.fromEntries(
-        [...out.matchAll(/^smarter_poker_web_probe_failure\{kind="(\w+)"\} (\d)$/gm)].map((m) => [m[1], m[2]])
+        [...out.matchAll(/^smarter_poker_web_probe_failure\{kind="(\w+)"\} (\d)$/gm)].map((m) => [
+          m[1],
+          m[2],
+        ])
       );
     const tls = readFileSync(runCollector('tls_err').webFile, 'utf8');
     expect(tls).toMatch(/^smarter_poker_web_health_collect_ok 0$/m);
@@ -141,7 +144,9 @@ describe('World Hub Vercel pause probe and PagerDeliveryFailing diagnostics', ()
 
   it('WorldHubUnreachableFromMonitoring alerts on a probe with no HTTP status, and PagerDeliveryFailing points at it', () => {
     const block =
-      /- alert: WorldHubUnreachableFromMonitoring\n([\s\S]*?)\n\s+- name: monitoring-canary/.exec(RULES)?.[1] ?? '';
+      /- alert: WorldHubUnreachableFromMonitoring\n([\s\S]*?)\n\s+- name: monitoring-canary/.exec(
+        RULES
+      )?.[1] ?? '';
     expect(block).toContain('smarter_poker_web_health_collect_ok == 0');
     expect(block).toContain('for: 5m');
     expect(block).toContain('severity: critical');
@@ -150,12 +155,18 @@ describe('World Hub Vercel pause probe and PagerDeliveryFailing diagnostics', ()
     expect(block).not.toMatch(/page:\s*sms/);
 
     const pager =
-      /- alert: PagerDeliveryFailing\n([\s\S]*?)\n\s+- alert: CriticalEmailDeliveryFailing/.exec(RULES)?.[1] ?? '';
+      /- alert: PagerDeliveryFailing\n([\s\S]*?)\n\s+- alert: CriticalEmailDeliveryFailing/.exec(
+        RULES
+      )?.[1] ?? '';
     expect(pager).toContain('WorldHubUnreachableFromMonitoring');
     expect(pager).toContain('567fc8dd');
 
-    const owners = JSON.parse(readFileSync(join(ROOT, 'infra/monitoring/alert-owners.json'), 'utf8'));
-    expect(owners.alerts.WorldHubUnreachableFromMonitoring?.incidentClass).toBe('monitoring_pipeline');
+    const owners = JSON.parse(
+      readFileSync(join(ROOT, 'infra/monitoring/alert-owners.json'), 'utf8')
+    );
+    expect(owners.alerts.WorldHubUnreachableFromMonitoring?.incidentClass).toBe(
+      'monitoring_pipeline'
+    );
   });
 
   it('PagerDeliveryFailing explicitly documents HTTP 402 DEPLOYMENT_DISABLED alongside 401/403 and 503', () => {

@@ -176,7 +176,9 @@ describe('the entry close that freezes a satellite seats', () => {
     expect(source.search(/this\.prizePoolFinalized\s*=\s*true\b/)).toBeGreaterThan(door);
     expect(source.search(/this\.prizePoolFinalized\s*=\s*true\b/)).toBeLessThan(doorEnd);
     // The four finalizing paths: entry-window close, guarantee, add-on close, add-on tail.
-    expect(source.match(/this\.markPrizePoolFinalized\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(4);
+    expect(source.match(/this\.markPrizePoolFinalized\(\)/g)?.length ?? 0).toBeGreaterThanOrEqual(
+      4
+    );
     // Nothing else in the engine marks the pool final behind the door's back.
     for (const other of ['./TournamentManagerEliminations.ts', './TournamentManager.ts']) {
       const text = readFileSync(fileURLToPath(new URL(other, import.meta.url)), 'utf8');

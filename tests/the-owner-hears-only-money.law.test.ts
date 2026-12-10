@@ -100,7 +100,9 @@ describe('the owner hears only money', () => {
 
   it('escalation grouping never hides a money incident in a message already sent or suppressed', () => {
     const { file, body } = latest('smarter_private.reliability_escalate');
-    expect(body, file).toContain('v_hears := smarter_private.reliability_owner_hears(p_incident_id);');
+    expect(body, file).toContain(
+      'v_hears := smarter_private.reliability_owner_hears(p_incident_id);'
+    );
     expect(body, file).toContain("x.kind = 'escalation' AND x.state = 'queued'");
     expect(body, file).not.toMatch(/notify_mode/);
   });
@@ -113,7 +115,9 @@ describe('the owner hears only money', () => {
     expect(body, file).toMatch(
       /IF p_only_id IS NULL THEN\s+v_summary := smarter_private\.reliability_owner_money_summary\(NULL\);/
     );
-    expect(body, file).toContain("RAISE EXCEPTION 'smarter_private.reliability_deliver_notifications is service-only'");
+    expect(body, file).toContain(
+      "RAISE EXCEPTION 'smarter_private.reliability_deliver_notifications is service-only'"
+    );
   });
 
   it('money reaches the owner in at most one summary per Chicago day, from 08:00, with one push', () => {
@@ -133,7 +137,9 @@ describe('the owner hears only money', () => {
   it('the engine cutover cycle note is recorded and never messaged', () => {
     const { file, body } = latest('public.fn_ca_note_cycle_did_not_seal');
     expect(body, file).toContain('INSERT INTO smarter_private.ca_cutover_cycle_notes');
-    expect(body, file).not.toMatch(/social_messages|fn_send_message|push_outbox|reliability_owner_conversation/);
+    expect(body, file).not.toMatch(
+      /social_messages|fn_send_message|push_outbox|reliability_owner_conversation/
+    );
   });
 
   it('the drill passes when recorded and withheld, and writes no message or push', () => {

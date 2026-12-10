@@ -485,24 +485,24 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
       ],
       icmOff53: [1, 'the v53 counterfactual closure (decidePreflopV7, rewound)'],
       saveFastRandom: [
-        5,
-        'saves the RNG position a counterfactual restores (+1 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+1 omahaPeopleTablesArePerPlayer rewound receipt)',
+        6,
+        'saves the RNG position a counterfactual restores (+1 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
       ],
       restoreFastRandom: [
-        7,
-        'restores the RNG position after a counterfactual (+2 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+2 omahaPeopleTablesArePerPlayer rewound receipt)',
+        9,
+        'restores the RNG position after a counterfactual (+2 omahaHudReadsAreRecencyBlended, +1 omahaRiverRecordCountsMuckedBets rewound receipt) (+2 omahaPeopleTablesArePerPlayer rewound receipt) (+2 omahaFacingBetTablesArePerPlayer rewound receipt)',
       ],
       withHorseDeepDiveCapture: [
-        3,
-        'detaches the deep-dive collector for a counterfactual (+1 omahaPeopleTablesArePerPlayer rewound receipt)',
+        4,
+        'detaches the deep-dive collector for a counterfactual (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
       ],
       withRecordCensusSuspended: [
         2,
         'suspends the test-only RecordCensus during telemetry-only facing-bet counterfactual receipts (omahaOwnRecordIsRecencyWeighted & omahaRiverRecordCountsMuckedBets); production: one null check',
       ],
       withBrainTelemetrySuspended: [
-        9,
-        'pauses the counters for telemetry-only counterfactual receipts (tight-read, omahaHudReadsAreRecencyBlended, omahaDeepTurnRealizationIsDynamic, omahaOwnRecordIsRecencyWeighted facing-bet & flop rules, omahaRiverRecordCountsMuckedBets) (+1 omahaPeopleTablesArePerPlayer rewound receipt)',
+        10,
+        'pauses the counters for telemetry-only counterfactual receipts (tight-read, omahaHudReadsAreRecencyBlended, omahaDeepTurnRealizationIsDynamic, omahaOwnRecordIsRecencyWeighted facing-bet & flop rules, omahaRiverRecordCountsMuckedBets) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
       ],
       withOncePerDecisionReceiptsSuppressed: [
         1,
@@ -572,8 +572,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'feeds the Phase 8 sentinel: only behind phase8Live, which is false inside a second look (checked below)',
       ],
       'HorseLogic.decide': [
-        2,
-        'omahaHudReadsAreRecencyBlended rewound counterfactual receipt (observeMind: false, telemetry: false, RNG restored in finally, style records kept); never alters the returned decision (+1 the omahaPeopleTablesArePerPlayer rewound counterfactual with the option off: telemetry suspended, RNG restored in finally, deep-dive detached; never alters the returned decision)',
+        3,
+        'omahaHudReadsAreRecencyBlended rewound counterfactual receipt (observeMind: false, telemetry: false, RNG restored in finally, style records kept); never alters the returned decision (+1 the omahaPeopleTablesArePerPlayer rewound counterfactual with the option off: telemetry suspended, RNG restored in finally, deep-dive detached; never alters the returned decision) (+1 the omahaFacingBetTablesArePerPlayer rewound counterfactual)',
       ],
       'HorseMind.withDecisionEffectsDiscarded': [
         1,
@@ -586,12 +586,12 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'restores the receipt note of the decision price (what range it read) after the option-off receipt look reset it; receipts only, nothing decides from it',
       ],
       off: [
-        2,
-        'the omahaPeopleTablesArePerPlayer counterfactual result (a local), read only to choose a receipt',
+        4,
+        'the omahaPeopleTablesArePerPlayer counterfactual result (a local), read only to choose a receipt (+2 the omahaFacingBetTablesArePerPlayer counterfactual local)',
       ],
       null: [
-        1,
-        'the omahaPeopleTablesArePerPlayer counterfactual local reset to null when it throws',
+        2,
+        'the omahaPeopleTablesArePerPlayer counterfactual local reset to null when it throws (+1 the omahaFacingBetTablesArePerPlayer counterfactual local)',
       ],
       answer: [
         2,
