@@ -2671,6 +2671,20 @@
       "liveVerdict": "Read 2026-12-10 05:32 UTC: fn_register_horse_for_tournament returns {ok:false, reason:horse_skips_retired_series_booking} for a horse on retired booking d74d03ae (Omaha Thursday Opener) and on removed-weekday booking eb91c3d8 (Sunrise Bounty Thu); smarter_private.fn_ca_tournament_is_retired_series_booking is false for the next Nightly 20K, Prime Time Free Buy and Thursday Happy Hour Bounty."
     },
     {
+      "version": "20261210154535",
+      "name": "horses_register_for_every_scheduled_tournament_again",
+      "file": "supabase/migrations/20261210154535_horses_register_for_every_scheduled_tournament_again.sql",
+      "md5": "7438a28e134a4675bff72b8b915c5633",
+      "appliedToProductionAt": "2026-12-10T15:45:35Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210154535) md5 7438a28e134a4675bff72b8b915c5633, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 09:44 Chicago: every scheduled tournament runs normally and horses register for every booked tournament; deliberate rollback of the 20261210053018 guard applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "tests/a-migration-proves-its-functions-before-commit.law.test.ts: rewrites fn_register_horse_for_tournament through pg_get_functiondef with no -- @probe-for block (the $post$ block asserts the restored body md5 instead)"
+      ],
+      "liveVerdict": "Read 2026-12-10 09:47 Chicago: fn_register_horse_for_tournament(uuid,uuid,boolean) md5 is 7ebcd833d30a509a6547eb469d2ebf07 (the exact pre-Dec-10 body) and contains no horse_skips_retired_series_booking; within two minutes horses had registered into Morning Grinder (17, running), the 9:45 satellite (9, running), Mid-Morning Turbo (18) and Brunch Special PKO (17)."
+    },
+    {
       "version": "20261210160620",
       "name": "midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack",
       "file": "supabase/migrations/20261210160620_midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack.sql",
