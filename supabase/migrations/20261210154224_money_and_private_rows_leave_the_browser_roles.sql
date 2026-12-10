@@ -138,7 +138,7 @@ CREATE OR REPLACE VIEW public.v_spin_tier_availability
   SELECT a.club_id, a.can_draw_100x
     FROM public.fn_spin_tier_availability() a;
 
-REVOKE ALL ON public.v_spin_tier_availability FROM PUBLIC, anon;
+REVOKE ALL ON public.v_spin_tier_availability FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.v_spin_tier_availability TO authenticated, service_role;
 
 REVOKE ALL ON public.spin_bonus_pools FROM PUBLIC, anon, authenticated;
