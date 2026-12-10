@@ -162,6 +162,11 @@
     {
       "fn": "fn_ca_can_read_tournament_roster(p_tournament_id uuid)",
       "reason": "anon-policy"
+    },
+    {
+      "fn": "fn_ca_player_account_is_closed(p_user_id uuid)",
+      "reason": "anon-policy",
+      "note": "Named by the restrictive anon read policy on tournament_players (migration 20261210053038, daily-maintenance window). Returns one bit for an account id the caller already holds: whether it is a closed person a tournament result names. It replaces SELECT on the view ca_closed_player_labels, which listed those ids and labels to anon; the view is no longer selectable by a browser role. No writes, no dynamic SQL, no enumeration."
     }
   ]
 }
