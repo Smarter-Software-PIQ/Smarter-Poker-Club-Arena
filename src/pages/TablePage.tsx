@@ -1359,6 +1359,8 @@ if (!_win.__pokerLocks) {
 const ENGINE_LOSS_TOAST_DELAY_MS = 15_000;
 /** A bust's bounty settles in the elimination sweep a few seconds after the hand ends. */
 const BOUNTY_SETTLE_REREAD_MS = 8_000;
+/** Satellites whose "All Seats Awarded" announcement this page already showed. */
+const announcedSatelliteSeatAwards = new Set<string>();
 /**
  * The last-resort head poll when no knockout, seat or hand change has re-read
  * them. It runs only while a seat lacks the engine's own head (the engine
@@ -11345,11 +11347,21 @@ function LiveTablePage({
      is a second subscriber, not a second session, and unmounting the felt does
      not hang up the chat header's mic. The session refuses a tournament table
      internally as well; the client does not start it in the first place. */
-  const { speakingPlayerIds } = useTableVoice({
+  const { speakingSeats } = useTableVoice({
     tableId,
     userId,
     enabled: Boolean(socialFeaturesAllowed && tableId && userId && userId !== 'guest'),
   });
+  /* The voice room names seats, never accounts (review E2, 2026-12-09): each
+     speaking seat becomes the id this felt already shows in that chair (an
+     alias at an anonymous table), so the bubble lands on the right seat. */
+  const speakingPlayerIds = useMemo(
+    () =>
+      speakingSeats
+        .map((seat) => seatOwnerIds[seat - 1])
+        .filter((id): id is string => typeof id === 'string' && id.length > 0),
+    [speakingSeats, seatOwnerIds]
+  );
 
   const seatChatBubbles = useSeatChatBubbles(chatMessages, seatOwnerIds, {
     enabled: socialFeaturesAllowed && !isChatMuted,
@@ -17934,6 +17946,7 @@ function LiveTablePage({
                     /* Round 12: lets the ranking card's Play Again seat the
                        player into the open same-stake sibling game. */
                     tournamentId: tid || undefined,
+                    userId,
                     winningCards:
                       position === 1
                         ? (tableStateRef.current.players[
@@ -19008,6 +19021,21 @@ function LiveTablePage({
                     ),
                   }));
                 }
+              } else if (data?.type === 'satellite_seats_awarded') {
+                // "All 19 Seats Awarded" (Dan 2026-12-08): once per
+                // tournament on this page, whatever the engine resends.
+                if (
+                  data.payload?.tournamentId === durableTournamentId &&
+                  !announcedSatelliteSeatAwards.has(durableTournamentId)
+                ) {
+                  announcedSatelliteSeatAwards.add(durableTournamentId);
+                  setTableState((prev) => ({
+                    ...prev,
+                    handForHand: false,
+                    bubbleInfo: undefined,
+                  }));
+                  setAnnouncement({ type: 'satellite_seats_awarded', data: data.payload });
+                }
               } else if (data?.type === 'satellite_qualifiers') {
                 // Never infer a rank or payment from the announcement. The
                 // same per-entrant immutable receipt owns initial/reconnect.
@@ -20036,14 +20064,23 @@ function LiveTablePage({
     const evtTableId = payload.tableId ?? payload.table_id;
     const evtPlayerId = payload.playerId ?? payload.player_id;
     if (evtTableId !== tableId) return;
+    /* An anonymous table's public broadcast carries the seat's alias, never an
+       account id (review E2, 2026-12-09), so the player's own activation is
+       recognised by its seat there. Elsewhere the id decides, as before. */
+    const evtIsHero =
+      evtPlayerId === userId ||
+      (payload.anonymous === true &&
+        typeof payload.seat === 'number' &&
+        payload.seat > 0 &&
+        payload.seat === resolveHeroSeat());
     const eventUnlimitedValue =
       typeof payload.unlimitedActivations === 'boolean'
         ? payload.unlimitedActivations
         : typeof payload.unlimited_activations === 'boolean'
           ? payload.unlimited_activations
           : undefined;
-    if (evtPlayerId === userId && typeof eventUnlimitedValue === 'boolean') {
-      setTimeBankUnlimitedForUser(eventUnlimitedValue, evtPlayerId);
+    if (evtIsHero && typeof eventUnlimitedValue === 'boolean') {
+      setTimeBankUnlimitedForUser(eventUnlimitedValue, userId);
     }
 
     // Bible V8 §6.2: one bank is 20 seconds (TimeBankEngine secondsPerUse).
@@ -20088,7 +20125,7 @@ function LiveTablePage({
     }));
 
     // Update the Hero's specific localized UI if they are the one activating it
-    if (evtPlayerId === userId) {
+    if (evtIsHero) {
       /* The arm has just been REDEEMED — the engine spent the bank and
          re-stamped the turn, so the ring is restarting for real and the
          "pending" indicator on the seat must go with it. */

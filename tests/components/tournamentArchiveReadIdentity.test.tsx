@@ -344,7 +344,7 @@ describe('Tournament archive read identity', () => {
     mocks.query.mockImplementation((table) =>
       table === 'tournaments'
         ? success([tournament('A')])
-        : table === 'hand_history' && refused
+        : table === 'hand_history_for_viewer' && refused
           ? { data: null, error: { message: 'offline' } }
           : success([])
     );
@@ -375,7 +375,7 @@ describe('Tournament archive read identity', () => {
     mocks.query.mockImplementation((table, args) =>
       table === 'tournaments'
         ? success([tournament('A'), tournament('B')])
-        : table === 'hand_history'
+        : table === 'hand_history_for_viewer'
           ? args.tournament_id === 'A'
             ? old.promise
             : success([hand(202)])
@@ -486,12 +486,52 @@ describe('satellite archive award denominations', () => {
               : []
       )
     );
-  it('labels the actual ticket and cash bubble in both award and total columns', async () => {
+  it('labels the registered seat and the left over in both award and total columns', async () => {
     answer(receipts);
     mount();
     await select('A');
-    await waitFor(() => expect(screen.getAllByText('1 Ticket (35)')).toHaveLength(2));
-    expect(screen.getAllByText('Cash 3')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Registered Seat (35)')).toHaveLength(2));
+    expect(screen.getAllByText('Left Over 3')).toHaveLength(2);
+  });
+  it('shows both receipts in Award and counts their combined value once in Total', async () => {
+    const players = Array.from({ length: 33 }, (_, i) => ({
+      ...winner(`Player ${i + 1}`, i === 32 ? 417 : 10),
+      position: i + 1,
+    }));
+    const seatReceipts = players.map((p, i) => ({
+      ...receipts[0],
+      id: String(i + 1).padStart(3, '0'),
+      user_id: p.user_id,
+      position: p.position,
+      amount: 10,
+    }));
+    const awards = [
+      ...seatReceipts,
+      { ...receipts[1], id: '034', user_id: players[32].user_id, position: 33, amount: 407 },
+    ];
+    mocks.query.mockImplementation((table) =>
+      success(
+        table === 'tournaments'
+          ? [
+              tournament('A', {
+                variant: 'satellite',
+                satellite_target_id: target,
+                prize_pool: 737,
+              }),
+            ]
+          : table === 'tournament_payouts'
+            ? awards
+            : table === 'tournament_players_public'
+              ? players
+              : []
+      )
+    );
+    mount();
+    await select('A');
+    const componentLabel = await screen.findByText('Registered Seat (10) + Left Over 407');
+    const row = componentLabel.closest('.tr-standing-row')!;
+    expect(row.querySelector('.tr-standing__total--paid')?.textContent).toBe('417');
+    expect(screen.queryByText('Value 417')).toBeNull();
   });
   it('does not guess a ticket from standings when receipt access returns no rows', async () => {
     answer([]);
@@ -567,7 +607,7 @@ describe('archive read completion and selection ownership', () => {
     mocks.query.mockImplementation((table) =>
       table === 'tournaments'
         ? success([tournament('A')])
-        : table === 'hand_history' && !retry
+        : table === 'hand_history_for_viewer' && !retry
           ? pending.promise
           : success([])
     );
@@ -578,7 +618,7 @@ describe('archive read completion and selection ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Hand History (0)' }));
     await act(async () => vi.advanceTimersByTimeAsync(12_000));
     expect(screen.getByText('Could Not Load These Hands. Please Retry.')).toBeTruthy();
-    const call = mocks.query.mock.calls.find(([table]) => table === 'hand_history')!;
+    const call = mocks.query.mock.calls.find(([table]) => table === 'hand_history_for_viewer')!;
     expect((call[1].abortSignal as AbortSignal).aborted).toBe(true);
     await act(async () => pending.resolve(success([])));
     expect(screen.getByText('Could Not Load These Hands. Please Retry.')).toBeTruthy();

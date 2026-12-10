@@ -4742,13 +4742,19 @@ function ClubHomePageContent({
     tablesRef.current = tables;
   }, [tables]);
 
-  const gameEntryScope = useMemo(() => ({ active: false, busy: false }), [clubId, currentUserId]);
+  // The confirmed lobby ID can lag a sign-out or account replacement. The live
+  // account also owns this request, so either identity change cancels it.
+  const gameEntryScope = useMemo(
+    () => ({ active: false, busy: false, preparation: null as AbortController | null }),
+    [clubId, currentUserId, currentUser?.id]
+  );
   const [preparingCashScope, setPreparingCashScope] = useState<object | null>(null);
   const preparingCashTable = preparingCashScope === gameEntryScope;
   useEffect(() => {
     gameEntryScope.active = true;
     return () => {
       gameEntryScope.active = false;
+      gameEntryScope.preparation?.abort();
     };
   }, [gameEntryScope]);
 
@@ -4757,10 +4763,12 @@ function ClubHomePageContent({
       if (!gameEntryScope.active || gameEntryScope.busy) return;
       gameEntryScope.busy = true;
       setPreparingCashScope(gameEntryScope);
+      const preparation = new AbortController();
+      gameEntryScope.preparation = preparation;
       try {
         // Signed-out visitors still reach the table route's existing AuthGuard.
-        if (currentUserId) await prepareTableForEntry(tableId);
-        if (gameEntryScope.active) {
+        if (currentUserId) await prepareTableForEntry(tableId, preparation.signal);
+        if (gameEntryScope.active && !preparation.signal.aborted) {
           // Embedded lobbies stay mounted behind the selected table. Their
           // body portal must close explicitly or it hides the successful View.
           // Routed lobbies unmount on entry; closing them first can race their
@@ -4769,11 +4777,12 @@ function ClubHomePageContent({
           navigate(`/table/${tableId}`);
         }
       } catch (error) {
-        if (gameEntryScope.active) {
+        if (gameEntryScope.active && !preparation.signal.aborted) {
           reportError(error, 'ClubHomePage.prepareTableEntry', { tableId });
           toast.warning('Could Not Connect To The Table. Please Try Again.');
         }
       } finally {
+        if (gameEntryScope.preparation === preparation) gameEntryScope.preparation = null;
         gameEntryScope.busy = false;
         setPreparingCashScope((scope) => (scope === gameEntryScope ? null : scope));
       }
@@ -7053,7 +7062,10 @@ function ClubHomePageContent({
             isRegisteringMtt ||
             deletingTableId !== null
           }
-          onClose={() => setPanelOpen(false)}
+          onClose={() => {
+            gameEntryScope.preparation?.abort();
+            setPanelOpen(false);
+          }}
           onJoinTable={handleJoinTable}
           onViewCashTable={handleViewCashTable}
           seatsClosedLabel={arenaSeatsClosedLabel}
