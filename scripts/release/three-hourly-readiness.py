@@ -1194,6 +1194,24 @@ def classify_candidate(
     return ("PENDING", "awaiting " + ", ".join(waiting))
 
 
+# THE PATHSPEC STAGE OWES A RELEASE ON (2026-12-10). stage-engine-release.yml's
+# "Compare the complete server tree" step offers a cycle a release only when the
+# engine runtime under these paths differs from what production serves; otherwise
+# the cycle keeps serving with reason "current". The readiness note must ask the
+# same question, or it says READY for a certified commit that carries no engine
+# change and the cycle then keeps serving (19:00 and 22:00 CST cycles of
+# 2026-12-09: "READY 4d09606695f8", then "KEEP-SERVING ... Reason: current").
+# Pinned equal to the workflow's pathspec by
+# tests/readiness-asks-whether-an-engine-change-is-owed.law.test.ts.
+ENGINE_RUNTIME_PATHSPEC = (
+    "server/**",
+    ":(exclude)server/**/*.test.ts",
+    ":(exclude)server/sim/**",
+    ":(exclude)server/qualification/**",
+    ":(exclude)server/standby/**",
+)
+
+
 def walk_candidates_git(
     repo_root, control_ref, serving_sha, limit, git_fn=git_read, max_search_limit=None
 ):
@@ -1228,11 +1246,22 @@ def walk_candidates_git(
     for sha in selected_shas:
         subjects[sha] = git_fn(repo_root, "show", "-s", "--format=%s", sha)
 
+    # Whether protected main owes the serving engine a release at all: the same
+    # pathspec Stage reads. An unreadable diff raises ReadError (UNKNOWN), never
+    # "no change".
+    engine_runtime_changed = bool(
+        all_shas
+        and git_fn(
+            repo_root, "diff", "--name-only", serving_sha, control_sha, "--", *ENGINE_RUNTIME_PATHSPEC
+        )
+    )
+
     return {
         "controlRef": control_ref,
         "controlSha": control_sha,
         "servingSha": serving_sha,
         "totalCommitsSinceServing": len(all_shas),
+        "engineRuntimeChangedSinceServing": engine_runtime_changed,
         "limit": limit,
         "searchLimit": search_cap,
         "shas": selected_shas,
@@ -1938,6 +1967,17 @@ def determine_verdict(health, candidates, active_backup, git_info):
             f"engine maintenance phase is {phase} (cutover or break active)",
         )
 
+    # Nothing to ship: protected main differs from the serving release only
+    # outside the engine runtime, so Stage keeps serving ("current") whatever is
+    # certified. Only an explicit False says so; a missing read never does.
+    if git_info.get("totalCommitsSinceServing", 0) > 0 and git_info.get("engineRuntimeChangedSinceServing") is False:
+        return (
+            VERDICT_NO_CANDIDATE,
+            None,
+            f"no engine change owed: origin/main ({git_info['controlSha'][:12]}) differs from the serving "
+            f"engine ({git_info['servingSha'][:12]}) only outside the engine runtime, so the cycle keeps serving",
+        )
+
     selectable = next((c for c in candidates if c["status"] == "SELECTABLE"), None)
     if selectable is not None and selectable.get("copyFreshness") == "unread":
         return (
@@ -2130,6 +2170,7 @@ def collect_readiness(
             "localRefStale": local_ref_stale,
             "servingSha": health["releaseSha"],
             "totalCommitsSinceServing": git_walk["totalCommitsSinceServing"],
+            "engineRuntimeChangedSinceServing": git_walk.get("engineRuntimeChangedSinceServing"),
             "limit": effective_limit,
             "searchLimit": git_walk["searchLimit"],
             "extendedSearchUsed": False,

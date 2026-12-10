@@ -51,7 +51,7 @@ def _health(
     }
 
 
-def _make_git_stub(control_sha, serving_sha, commits_with_subjects):
+def _make_git_stub(control_sha, serving_sha, commits_with_subjects, runtime_diff="server/src/index.ts"):
     shas = [sha for sha, _ in commits_with_subjects]
     subjects = dict(commits_with_subjects)
 
@@ -69,9 +69,44 @@ def _make_git_stub(control_sha, serving_sha, commits_with_subjects):
             return "\n".join(shas)
         if args[:3] == ("show", "-s", "--format=%s"):
             return subjects[args[3]]
+        if args[:2] == ("diff", "--name-only") and tuple(args[5:]) == mod.ENGINE_RUNTIME_PATHSPEC:
+            return runtime_diff
         raise AssertionError(f"unexpected git args: {args}")
 
     return git_fn
+
+
+class ReadinessAsksWhetherAnEngineChangeIsOwedTests(unittest.TestCase):
+    """2026-12-09 19:00 and 22:00 CST: the note said READY 4d09606695f8 for a certified
+    commit with no engine change, and the cycle then kept serving (reason current)."""
+
+    def _selectable(self):
+        return [{"sha": "a" * 40, "status": "SELECTABLE", "subject": "docs only", "reason": "ok"}]
+
+    def test_a_certified_commit_with_no_engine_change_is_not_ready(self):
+        git_info = {"totalCommitsSinceServing": 3, "controlSha": "c" * 40, "servingSha": "s" * 40,
+                    "engineRuntimeChangedSinceServing": False}
+        verdict, sha, summary = mod.determine_verdict(_health(), self._selectable(), [], git_info)
+        self.assertEqual(verdict, mod.VERDICT_NO_CANDIDATE)
+        self.assertIsNone(sha)
+        self.assertIn("no engine change owed", summary)
+
+    def test_an_engine_change_or_an_unread_answer_keeps_ready(self):
+        for changed in (True, None):
+            git_info = {"totalCommitsSinceServing": 3, "controlSha": "c" * 40, "servingSha": "s" * 40,
+                        "engineRuntimeChangedSinceServing": changed}
+            if changed is None:
+                git_info.pop("engineRuntimeChangedSinceServing")
+            verdict, sha, _ = mod.determine_verdict(_health(), self._selectable(), [], git_info)
+            self.assertEqual(verdict, mod.VERDICT_READY)
+            self.assertEqual(sha, "a" * 40)
+
+    def test_the_walk_reads_the_runtime_diff_with_stages_pathspec(self):
+        serving, control = _sha("0"), _sha("1")
+        for diff, expected in (("", False), ("server/src/engine/HorseMind.ts", True)):
+            stub = _make_git_stub(control, serving, [(control, "subject")], runtime_diff=diff)
+            walk = mod.walk_candidates_git(".", mod.DEFAULT_CONTROL_REF, serving, 10, git_fn=stub)
+            self.assertIs(walk["engineRuntimeChangedSinceServing"], expected)
 
 
 class ThreeHourlyReadinessTests(unittest.TestCase):
@@ -591,8 +626,10 @@ class ThreeHourlyReadinessTests(unittest.TestCase):
             run_git("commit", "-q", "-m", "base commit")
             serving = mod.git_read(fake_repo, "rev-parse", "HEAD")
 
-            (fake_repo / "app.txt").write_text("v2\n", encoding="utf-8")
-            run_git("add", "app.txt")
+            # An engine runtime change: only one makes a certified commit READY.
+            (fake_repo / "server" / "src").mkdir(parents=True, exist_ok=True)
+            (fake_repo / "server" / "src" / "app.ts").write_text("export const v = 2;\n", encoding="utf-8")
+            run_git("add", "server/src/app.ts")
             run_git("commit", "-q", "-m", "feat: candidate change")
             head = mod.git_read(fake_repo, "rev-parse", "HEAD")
 
