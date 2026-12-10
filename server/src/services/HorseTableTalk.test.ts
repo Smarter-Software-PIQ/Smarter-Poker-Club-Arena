@@ -445,6 +445,15 @@ describe('where a horse may speak at all', () => {
     expect(tableRefusal(table({ banChat: true }))).toBe('ban_chat');
     expect(tableRefusal(table({ maxPlayers: 2 }))).toBe('heads_up');
   });
+
+  // A chat row carries its author's account id. A person is refused a line at
+  // an anonymous table by the database (20261209051812); the engine writes as
+  // the service role, so the horse's refusal is here (2026-12-10).
+  it('refuses an anonymous table before any other rule, as a person is refused', () => {
+    expect(tableRefusal(table({ hidesIdentity: true }))).toBe('anonymous');
+    expect(tableRefusal(table({ hidesIdentity: true, banChat: true }))).toBe('anonymous');
+    expect(tableRefusal(table({ hidesIdentity: false }))).toBeNull();
+  });
 });
 
 // ─── the write path ──────────────────────────────────────────────────────────
@@ -478,6 +487,13 @@ describe('speakAtTheFelt', () => {
     );
     expect(await speakAtTheFelt(bigPotHand(26, { table: table({ isDiamondCash: true }) }))).toBe(
       'diamond_cash'
+    );
+    expect(h.state.calls).toEqual([]);
+  });
+
+  it('an anonymous table writes nothing and reads nothing: no chat row carries an account id there', async () => {
+    expect(await speakAtTheFelt(bigPotHand(27, { table: table({ hidesIdentity: true }) }))).toBe(
+      'anonymous'
     );
     expect(h.state.calls).toEqual([]);
   });
