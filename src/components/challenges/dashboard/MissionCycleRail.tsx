@@ -1,4 +1,5 @@
 import { CasinoControlIcon } from '../CasinoControlIcon';
+import type { Ref } from 'react';
 import type { Tier } from '../../../services/DailyChallengeService';
 import styles from '../../../pages/DailyChallengesPage.module.css';
 import { TIER_COLORS, TIER_CONTROL_ICONS, TIER_LABELS, TIERS } from './missionPresentation';
@@ -8,11 +9,13 @@ export function MissionCycleRail({
   tierCounts,
   onOpenTier,
   onTierKeyDown,
+  activeTabRef,
 }: {
   activeTier: Tier;
   tierCounts: Record<Tier, { total: number; done: number }>;
   onOpenTier: (tier: Tier) => void;
   onTierKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>, tier: Tier) => void;
+  activeTabRef?: Ref<HTMLButtonElement>;
 }) {
   return (
     <div className={styles.tabs} role="tablist" aria-label="Challenge Period">
@@ -20,6 +23,7 @@ export function MissionCycleRail({
       {TIERS.map((tier) => (
         <button
           key={tier}
+          ref={activeTier === tier ? activeTabRef : undefined}
           id={`mission-tab-${tier}`}
           type="button"
           role="tab"

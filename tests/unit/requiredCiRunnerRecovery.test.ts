@@ -17,6 +17,20 @@ const jobs = [
   ['native-smoke', native.jobs['native-smoke'], 'ubuntu-24.04'],
 ] as const;
 
+const domainRegistrationStep = {
+  name: 'Domain registration digest preserves expiry and DNS uncertainty',
+  run: 'node --test tests/operations/domain-registration-readiness.test.mjs',
+};
+const normalizeDomainRegistrationAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === domainRegistrationStep.name);
+  expect(job.steps.filter((step) => step.name === domainRegistrationStep.name)).toHaveLength(1);
+  expect(job.steps[index]).toStrictEqual(domainRegistrationStep);
+  expect(job.steps[index - 1]?.name).toBe('Native fixture gate rejects missing and skipped proof');
+  expect(job.steps[index + 1]?.name).toBe('Owner maintenance bookings are valid before they merge');
+  // Validate the exact added check before retaining every historical workflow fingerprint.
+  job.steps.splice(index, 1);
+};
+
 const retainedWrapper = 'src/engine/RetainedHistoricalCheckpointQualification.test.ts';
 const retainedStep = {
   name: 'Exact retained historical owners qualify before competing workloads',
@@ -32,6 +46,7 @@ const censusStep = {
   if: 'matrix.shard == 2',
   run: `npm test -- ${censusWrapper}`,
 };
+const hudWrapper = 'src/handlers/playerHudLoad.test.ts';
 const normalizeServer8ShardExpansion = (job: {
   name?: string;
   strategy?: { 'max-parallel'?: number; matrix?: { shard?: number[] } };
@@ -55,8 +70,16 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
   expect(job.steps[index - 1]).toStrictEqual(censusStep);
   const full = job.steps[index + 1];
   expect(full?.name).toBe('Full server test suite');
+  // Pin the exact isolated HUD run and exclusion before retaining every
+  // historical job fingerprint. The executable HUD law also checks failure.
   expect(full.run).toBe(
-    `[[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]\nnpm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper}\n`
+    `[[ "$SERVER_TEST_SHARD" =~ ^[1-8]$ ]]\n` +
+      '# Match release qualification: measure all HUD CPU and payload budgets\n' +
+      '# before the shared suite starts competing workers on this runner.\n' +
+      'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
+      `  npm test -- ${hudWrapper}\n` +
+      'fi\n' +
+      `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';
   job.steps.splice(index - 1, 2);
@@ -203,6 +226,31 @@ const normalizeCashQueueFeedbackAddition = (job: { steps: Array<Record<string, u
   expect(job.steps[index]).toStrictEqual(cashQueueFeedbackStep);
   expect(job.steps[index + 1]?.name).toBe('Cash top-up retries read their original receipt');
   // Enforce the exact added regression, retaining every prior job fingerprint.
+  job.steps.splice(index, 1);
+};
+
+const dailyMissionReceiptStep = {
+  name: 'Daily Missions preserve accepted answers and reconcile verified Staff Desk corrections',
+  if: 'matrix.shard == 3',
+  shell: 'bash',
+  run: `set -euo pipefail
+export PATH="/usr/lib/postgresql/17/bin:$PATH"
+export PGHOST="$(mktemp -d "$RUNNER_TEMP/mission-rewards.XXXXXX")" PGPORT=55321 PGUSER=postgres
+initdb -D "$PGHOST/data" -U "$PGUSER" --auth-local=trust --auth-host=reject --no-locale --encoding=UTF8 >/dev/null
+pg_ctl -D "$PGHOST/data" -l "$PGHOST/pg.log" -o "-k $PGHOST -p $PGPORT -c listen_addresses=''" -w start
+trap 'pg_ctl -D "$PGHOST/data" -m fast -w stop' EXIT
+node scripts/ci/test-member-daily-rewards-postgres.mjs
+`,
+};
+const normalizeDailyMissionReceiptAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === dailyMissionReceiptStep.name);
+  expect(job.steps.filter((step) => step.name === dailyMissionReceiptStep.name)).toHaveLength(1);
+  expect(job.steps[index]).toStrictEqual(dailyMissionReceiptStep);
+  expect(job.steps[index - 1]?.name).toBe('Diamond health requires complete known comparisons');
+  expect(job.steps[index + 1]?.name).toBe(
+    'Diamond own hand history admits automatic membership and stays private'
+  );
+  // Pin the exact isolated receipt proof, then retain every historical workflow hash.
   job.steps.splice(index, 1);
 };
 
@@ -780,6 +828,42 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     });
   }
 
+  it.each([
+    'missing',
+    'duplicate',
+    'reordered',
+    'skip',
+    'continue',
+    'command',
+    'shell',
+    'environment',
+    'database-version',
+    'cleanup',
+  ])('refuses a %s Daily Mission receipt qualification mutation', (mutation) => {
+    const job = structuredClone(ci.jobs.accounting_postgres);
+    expect(() => normalizeDailyMissionReceiptAddition(structuredClone(job))).not.toThrow();
+    const index = job.steps.findIndex(
+      (step: { name?: string }) => step.name === dailyMissionReceiptStep.name
+    );
+    if (mutation === 'missing') job.steps.splice(index, 1);
+    if (mutation === 'duplicate') job.steps.splice(index, 0, structuredClone(job.steps[index]));
+    if (mutation === 'reordered')
+      [job.steps[index - 1], job.steps[index]] = [job.steps[index], job.steps[index - 1]];
+    if (mutation === 'skip') job.steps[index].if = 'false';
+    if (mutation === 'continue') job.steps[index]['continue-on-error'] = true;
+    if (mutation === 'command') job.steps[index].run += ' || true';
+    if (mutation === 'shell') job.steps[index].shell = 'sh';
+    if (mutation === 'environment') job.steps[index].env = { PGHOST: 'outside-fixture' };
+    if (mutation === 'database-version')
+      job.steps[index].run = job.steps[index].run.replace('/postgresql/17/', '/postgresql/16/');
+    if (mutation === 'cleanup')
+      job.steps[index].run = job.steps[index].run.replace(
+        'trap \'pg_ctl -D "$PGHOST/data" -m fast -w stop\' EXIT\n',
+        ''
+      );
+    expect(() => normalizeDailyMissionReceiptAddition(job)).toThrow();
+  });
+
   it.each(['missing', 'duplicate', 'reordered', 'skip', 'continue', 'command', 'artifact'])(
     'refuses a %s tournament lock qualification mutation',
     (mutation) => {
@@ -844,6 +928,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
     const normalized = structuredClone(ci);
+    normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(
         (step: { name?: string }) => step.name === 'TypeScript Check'
@@ -904,6 +989,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     normalizeRootInstallAddition(normalized.jobs.accounting_postgres);
     normalizeBackupSequenceAddition(normalized.jobs.accounting_postgres);
     normalizeCashQueueFeedbackAddition(normalized.jobs.accounting_postgres);
+    normalizeDailyMissionReceiptAddition(normalized.jobs.accounting_postgres);
     const leaderboardStep = {
       name: 'Leaderboard snapshot extrema preserve filtered ranking results',
       if: 'matrix.shard == 4',
@@ -2145,6 +2231,25 @@ it('refuses missing, duplicated, moved or broadened retained-owner scheduling', 
     (job: any, index: number) => {
       job.steps[index - 1]['continue-on-error'] = true;
     },
+    // HUD isolation cannot move shards, disappear, or run twice.
+    (job: any, index: number) => {
+      job.steps[index + 1].run = job.steps[index + 1].run.replace(
+        '[ "$SERVER_TEST_SHARD" = 8 ]',
+        '[ "$SERVER_TEST_SHARD" = 7 ]'
+      );
+    },
+    (job: any, index: number) => {
+      job.steps[index + 1].run = job.steps[index + 1].run.replace(
+        `  npm test -- ${hudWrapper}\n`,
+        ''
+      );
+    },
+    (job: any, index: number) => {
+      job.steps[index + 1].run += `npm test -- ${hudWrapper}\n`;
+    },
+    (job: any, index: number) => {
+      job.steps[index + 1].run = job.steps[index + 1].run.replace(` --exclude ${hudWrapper}`, '');
+    },
   ]) {
     const job = structuredClone(ci.jobs.server_shards);
     mutation(
@@ -2179,6 +2284,12 @@ it('refuses missing, skipped, weakened or off-shard single-run server gates', ()
 });
 
 it.each([
+  [
+    'domain registration',
+    ci.jobs.typecheck_compile,
+    domainRegistrationStep,
+    normalizeDomainRegistrationAddition,
+  ],
   [
     'cash queue',
     ci.jobs.accounting_postgres,

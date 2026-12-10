@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { Location, NavigateFunction } from 'react-router-dom';
 import type { ChallengeType, Tier } from '../../../services/DailyChallengeService';
 import { getChallengeMissionAction } from '../../../utils/challengeMissionAction';
@@ -19,6 +19,7 @@ export function useMissionCycleRoute({
   routeClubId,
   userId,
   setConfirmingRerollId,
+  cycleFocusRequest,
 }: {
   cycle: string | undefined;
   location: Location;
@@ -26,7 +27,10 @@ export function useMissionCycleRoute({
   routeClubId: string | null;
   userId: string | null;
   setConfirmingRerollId: (id: string | null) => void;
+  cycleFocusRequest?: RefObject<Tier | null>;
 }) {
+  const localFocusRequest = useRef<Tier | null>(null);
+  const focusRequest = cycleFocusRequest ?? localFocusRequest;
   const [activeTier, setActiveTier] = useState<Tier>(
     cycle === 'weekly' || cycle === 'monthly' ? cycle : 'daily'
   );
@@ -34,6 +38,32 @@ export function useMissionCycleRoute({
   useEffect(() => {
     document.title = `${TIER_PRESENTATION[activeTier].title} | Smarter Poker`;
   }, [activeTier]);
+
+  useEffect(() => {
+    const routeTier = cycle === 'weekly' || cycle === 'monthly' ? cycle : 'daily';
+    if (focusRequest.current !== routeTier) focusRequest.current = null;
+  }, [cycle, focusRequest]);
+
+  const focusActiveTab = useCallback(
+    (tab: HTMLButtonElement | null) => {
+      const routeTier = cycle === 'weekly' || cycle === 'monthly' ? cycle : 'daily';
+      // Do not consume on the outgoing dashboard's urgent state update. The
+      // destination route, and its real tab after loading, must both be ready.
+      if (!tab || focusRequest.current !== activeTier || routeTier !== activeTier) return;
+      focusRequest.current = null;
+      // A later user choice wins over this delayed route transition.
+      const focused = tab.ownerDocument.activeElement;
+      if (
+        focused &&
+        focused !== tab.ownerDocument.body &&
+        focused !== tab.ownerDocument.documentElement &&
+        !tab.parentElement?.contains(focused)
+      )
+        return;
+      tab.focus();
+    },
+    [activeTier, cycle, location.key, focusRequest]
+  );
 
   // Each mission cycle is a real, bookmarkable subpage. Old or malformed
   // bookmarks fail safely to Daily instead of producing an empty dashboard.
@@ -54,14 +84,15 @@ export function useMissionCycleRoute({
   }, [cycle, location.hash, location.search, navigate, routeClubId, setConfirmingRerollId]);
 
   const openTier = useCallback(
-    (tier: Tier) => {
+    (tier: Tier, focusTab = false) => {
+      focusRequest.current = focusTab ? tier : null;
       setActiveTier(tier);
       setConfirmingRerollId(null);
       navigate(
         withClubContext(`/challenges/${tier}${location.search}${location.hash}`, routeClubId)
       );
     },
-    [location.hash, location.search, navigate, routeClubId, setConfirmingRerollId]
+    [focusRequest, location.hash, location.search, navigate, routeClubId, setConfirmingRerollId]
   );
 
   const handleTierKeyDown = useCallback(
@@ -76,8 +107,7 @@ export function useMissionCycleRoute({
 
       event.preventDefault();
       const nextTier = TIERS[nextIndex];
-      openTier(nextTier);
-      requestAnimationFrame(() => document.getElementById(`mission-tab-${nextTier}`)?.focus());
+      openTier(nextTier, true);
     },
     [openTier]
   );
@@ -92,5 +122,5 @@ export function useMissionCycleRoute({
     [activeTier, navigate, routeClubId, userId]
   );
 
-  return { activeTier, openTier, handleTierKeyDown, handleOpenMission };
+  return { activeTier, openTier, handleTierKeyDown, handleOpenMission, focusActiveTab };
 }

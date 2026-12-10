@@ -11,6 +11,7 @@ import {
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import { classifyChangedPaths } from '../../scripts/ci/classify-ci-changes.mjs';
 import {
   engineRelatedVerdict,
@@ -130,7 +131,13 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
     }
     const aggregate = job('server');
     expect(aggregate).toContain('name: Server Engine (typecheck + tests)');
-    expect(aggregate).toMatch(/needs: \[changes, server_shards, /);
+    expect(parse(ci).jobs.server.needs).toEqual([
+      'changes',
+      'server_shards',
+      'accounting_postgres',
+      'native_qualification_image',
+      'server_dockerfile_smoke',
+    ]);
     expect(aggregate).toContain('if: always()');
     expect(aggregate).toContain('Required $suite checks were unexpectedly skipped.');
     expect(readFileSync('scripts/ci/apply-main-ruleset.mjs', 'utf8')).toContain(

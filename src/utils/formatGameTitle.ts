@@ -92,6 +92,7 @@ export function formatTournamentTitle(name: string | null | undefined): string {
     .replace(/\s*\((?:[^()]*\b(?:NLH|NLHE|PLO[4568]?|FLH|FLO8|Hold'em)\b[^()]*)\)\s*$/i, '')
     .replace(/\s+[-–—]\s*[\d,.]+\s*[KMB]?\s+(?:Chip\s+)?(?:GTD|Guarantee(?:d)?)\s*$/i, '')
     .replace(/\bBounty Freezeout\b/gi, 'Bounty')
-    .trim();
+    .trim()
+    .replace(/^Midday Free Buy$/i, 'Midway Free Buy');
   return (short || event) + (table?.[0] ?? '');
 }

@@ -1,6 +1,10 @@
 import { omahaRiverPotKeyOf } from './HorseOmahaRiverPotPrior.js';
 import {
   omahaPeopleTablesArePerPlayerNow,
+  omahaFacingBetTablesArePerPlayerNow,
+  omahaPeopleTablesFrameNow,
+  omahaDecisionFacesABet,
+  withOmahaFacingBetTablesPerPlayer,
   withOmahaPeopleTablesPerPlayer,
 } from './HorseOmahaPeopleTables.js';
 import { potFraction, withRecordCensusSuspended } from './HorseRecordKey.js';
@@ -247,6 +251,7 @@ import {
   omahaRiverOpeningPeopleVerdict,
 } from './HorseOmahaRiverOpeningBet.js';
 import { plo6RiverBluffRule } from './HorsePlo6RiverBluff.js';
+import { plo6RiverBluffV2Rule } from './HorsePlo6RiverBluffV2.js';
 import { omahaOpeningBluffRule } from './HorseOmahaOpeningBluff.js';
 import { omahaMultiwayRiverBluffRule } from './HorseOmahaMultiwayRiverBluff.js';
 import { omahaPeopleFoldLineOf, omahaPeopleRiverCurve } from './HorseOmahaPeopleFold.js';
@@ -4497,6 +4502,17 @@ export interface HorseDecideOpts {
    * whatever the readers' prices do with the cell. Ported from lead-15 (peopleCellsArePerBettor, fe52c2e6).
    */
   omahaPeopleTablesArePerPlayer?: boolean;
+  /**
+   * omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08, default OFF, read `=== true`; game
+   * scope PLO4/PLO5 cash, tables and Lightning). The successor of omahaPeopleTablesArePerPlayer on the CALL side only: in
+   * a postflop decision that faces a bet, the tables the bettor-range and bluff-share reads use (facing-bet bettor
+   * cells with their hidden, river pot type, turn pot type and turn line splits, the caller width, the multiway continue
+   * cells) are read from their fit PER PLAYER, so the most frequent PLO5 person's bluffier bets no longer price every
+   * other person's bet. Every fold table that prices a Horse bet (people's fold to an opening bet heads-up and
+   * multiway, people's fold to a raise) stays live, and a decision that does not face a bet never opens the frame.
+   * HorseOmahaPeopleTables.ts is the one door. Expected value still decides, both directions.
+   */
+  omahaFacingBetTablesArePerPlayer?: boolean;
   /** omahaRecordReadsItsOwnCell (default OFF, PLO-OWNER lead-13 worker KEYTYPE 2026-12-03): every price reads a
    *  bettor's own record against people's share in the record's own cell (game, street, line, size band, field and
    *  hidden counting of the learner), never against a cell of another key (HorseRecordKey, findings L1-L8) */
@@ -4643,6 +4659,13 @@ export interface HorseDecideOpts {
    * (HorsePlo6RiverBluff.ts). Only a check into a bet.
    */
   plo6RiverBluffIsPricedOnPeopleFolds?: boolean;
+  /**
+   * plo6RiverBluffIsPricedOnPeopleFoldsV2 (plo6-river-v2 2026-12-08, default off): v1's PLO6 heads-up river bluff with
+   * its three graded defects fixed: legal amounts are priced (the amount bet is the amount priced), his river record
+   * enters with its uncertainty against the measured between-player spread (bet only when P(bluff better) >= 0.75),
+   * and people's folds are fit with each player counted once (HorsePlo6RiverBluffV2.ts). Only a check into a bet.
+   */
+  plo6RiverBluffIsPricedOnPeopleFoldsV2?: boolean;
   /**
    * PLO-OWNER lead-11 lane bluff 2026-11-29 (default off, read `=== true`): PLO4/PLO5 cash in the priced scope, heads-up
    * flop and turn, nothing to call: the V38 EV engine prices his fold to every bet size on people's measured heads-up
@@ -7179,6 +7202,12 @@ export interface HorseDecideOpts {
    *  neutral read (no presumed aggressive raise width) instead of
    *  presumedAggressorRead. Default OFF; true enables it. */
   omahaNeutralUnknown?: boolean;
+  /** omahaPresumptionReadsHisRecord (2026-12-08, PLO lead-16 worker stackoff; owner ruling 6:33 PM CST "WHY ARE THEY
+   *  USING BLANKET RULES, INSTEAD OF USING REAL TIME DATA ON THE PLAYER?!"; default OFF, read === true): PLO4/PLO5 cash,
+   *  flop/turn/river, the shared aggressive raise presumption stands only where his own preflop raise evidence (lifetime
+   *  record in the decision packet, else this worker's counters over every table size) makes the maniac width more
+   *  likely than not under people's per-player prior (HorseOmahaPresumptionMeasured.ts, HorseMind.opponentRead). */
+  omahaPresumptionReadsHisRecord?: boolean;
   /** Owner order 2026-11-13 (tight adjustment mandatory): in pot-limit Omaha
    *  high, the preflop adjustment against a PROVEN tight opponent
    *  (HorseOmahaTightOpponent): respect a proven tight raiser's open or
@@ -15479,6 +15508,12 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
   }
+  // omahaPresumptionReadsHisRecord PER-HAND RECEIPT (PLO lead-16 stackoff 2026-12-08, telemetry only): where the option
+  // withheld the presumption from an opponent read of the OUTERMOST decision, the receipt names the action the decision
+  // left (before: none; its off answer is not computed). The decision is returned untouched.
+  if (omahaDecideDepth === 1 && HorseMind.takePresumptionWithheld() && telemetryOn(opts)) {
+    noteDecisionRuleReceipt('omaha_presumption_measured_decided', null, final);
+  }
   return final;
 }
 function omahaSettleReceipts(final: HorseDecision): HorseDecision {
@@ -22217,6 +22252,15 @@ export class HorseLogic {
       // it is true, so with it off the read options are exactly what they were (HorseMindReadCalibration).
       ...(opts.omahaEvFoldModelSkipsPlo45 === true ? { omahaEvFoldModelSkipsPlo45: true } : {}),
       omahaNeutralUnknown: opts.omahaNeutralUnknown === true,
+      // omahaPresumptionReadsHisRecord (2026-12-08, default off): PLO4/PLO5 cash, flop/turn/river only (never preflop,
+      // a tournament or PLO6); the key exists only when it is on, so with it off the read options are exactly what they were.
+      ...(opts.omahaPresumptionReadsHisRecord === true &&
+      String((gameState as { stage?: unknown }).stage ?? 'preflop') !== 'preflop' &&
+      (String(gameState.gameVariant).toLowerCase() === 'plo4' ||
+        String(gameState.gameVariant).toLowerCase() === 'plo5') &&
+      !(gameState.gameMode === 'tournament' || gameState.tournament)
+        ? { omahaPresumptionReadsHisRecord: true }
+        : {}),
       ...(opts.omahaManiacReRaiseWidthMeasured === true &&
       omahaStrategyGameInScope(OMAHA_STRATEGY_PLO45, gameState, opts) &&
       (!(gameState.gameMode === 'tournament' || gameState.tournament) ||
@@ -22607,6 +22651,74 @@ export class HorseLogic {
         if (off && off.action !== on.action) {
           noteFire('omaha_people_tables_per_player_changed');
           noteDecisionRuleReceipt('omaha_people_tables_per_player_changed', off, on);
+        }
+      }
+      return on;
+    }
+    // omahaFacingBetTablesArePerPlayer (PLO lead-16 worker people-calls 2026-12-08, default OFF; HorseOmahaPeopleTables.ts):
+    // with the option on (after the game scope above), no frame open, in a PLO4/PLO5 cash POSTFLOP decision that FACES A
+    // BET (chips to call > 0), the decision is made with the facing-bet frame open: the call-pricing tables are the
+    // per-player ones, every fold table that prices a Horse bet stays live. A nested decision whose options do not carry
+    // the option, or that does not face a bet, closes the frame again. PER-HAND OPTION RECEIPT (telemetry armed): the
+    // same decision again with the option off, on the same RNG position (rewound), telemetry suspended and the deep-dive
+    // collector detached; it decides nothing, and a different action records omaha_facing_bet_tables_per_player_changed.
+    // Off: nothing here runs.
+    if (
+      omahaFacingBetTablesArePerPlayerNow() &&
+      (opts.omahaFacingBetTablesArePerPlayer !== true || !omahaDecisionFacesABet(player, gameState))
+    )
+      return withOmahaFacingBetTablesPerPlayer(false, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+    if (
+      opts.omahaFacingBetTablesArePerPlayer === true &&
+      omahaPeopleTablesFrameNow() === 'off' &&
+      omahaDecisionFacesABet(player, gameState) &&
+      omahaOptionGameOf(player, gameState) !== null
+    ) {
+      const facingRng0 = saveFastRandom();
+      const on = withOmahaFacingBetTablesPerPlayer(true, () =>
+        HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        )
+      );
+      if (telemetryOn(opts)) {
+        const facingRng1 = saveFastRandom();
+        let off: HorseDecision | null = null;
+        try {
+          restoreFastRandom(facingRng0);
+          off = withHorseDeepDiveCapture(undefined, false, () =>
+            withBrainTelemetrySuspended(() =>
+              HorseLogic.decide(player, gameState, style, mods, {
+                ...opts,
+                omahaFacingBetTablesArePerPlayer: false,
+              })
+            )
+          );
+        } catch {
+          off = null;
+        } finally {
+          restoreFastRandom(facingRng1);
+        }
+        if (off && off.action !== on.action) {
+          noteFire('omaha_facing_bet_tables_per_player_changed');
+          noteDecisionRuleReceipt('omaha_facing_bet_tables_per_player_changed', off, on);
         }
       }
       return on;
@@ -25455,7 +25567,29 @@ export class HorseLogic {
           plo6Bluff.decision
         );
       }
-      const openingBluff = omahaOpeningBluffRule(plo6Bluff.decision, player, gs, openingBluffOn, {
+      // plo6RiverBluffIsPricedOnPeopleFoldsV2 (plo6-river-v2 2026-12-08, default off): the PLO6 heads-up river check
+      // priced as a bluff on LEGAL amounts, people's folds with each player counted once, and his own river record
+      // with its uncertainty (HorsePlo6RiverBluffV2.ts). Only a check into a bet; off it returns the decision it was
+      // given (the same object).
+      const plo6BluffV2On = opts.plo6RiverBluffIsPricedOnPeopleFoldsV2 === true;
+      const plo6BluffV2 = plo6RiverBluffV2Rule(
+        plo6Bluff.decision,
+        player,
+        gs,
+        plo6BluffV2On,
+        plo6BluffV2On ? omahaPricedDeps(player, gs).rake : 0,
+        (d) => this.legalize(d, player, gs, vi),
+        (opponent) => HorseMind.riverBetFoldRecordOf(opponent.user_id)
+      );
+      if (plo6BluffV2.changed && tele) {
+        noteFire('plo6_river_bluff_priced_v2');
+        noteDecisionRuleReceipt(
+          'plo6_river_bluff_priced_v2',
+          plo6Bluff.decision,
+          plo6BluffV2.decision
+        );
+      }
+      const openingBluff = omahaOpeningBluffRule(plo6BluffV2.decision, player, gs, openingBluffOn, {
         rake: openingBluffAny ? omahaPricedDeps(player, gs).rake : 0,
         realization: openingBluffAny ? omahaPricedDeps(player, gs).realization : 1,
         legalize: (d) => this.legalize(d, player, gs, vi),
@@ -25479,21 +25613,21 @@ export class HorseLogic {
           noteFire('omaha_turn_bluff_priced_on_blockers');
           noteDecisionRuleReceipt(
             'omaha_turn_bluff_priced_on_blockers',
-            plo6Bluff.decision,
+            plo6BluffV2.decision,
             openingBluff.decision
           );
         } else if (openingBluff.kind === 'turn_range') {
           noteFire('omaha_turn_bluff_priced_on_range');
           noteDecisionRuleReceipt(
             'omaha_turn_bluff_priced_on_range',
-            plo6Bluff.decision,
+            plo6BluffV2.decision,
             openingBluff.decision
           );
         } else {
           noteFire('omaha_river_bluff_priced_on_range');
           noteDecisionRuleReceipt(
             'omaha_river_bluff_priced_on_range',
-            plo6Bluff.decision,
+            plo6BluffV2.decision,
             openingBluff.decision
           );
         }

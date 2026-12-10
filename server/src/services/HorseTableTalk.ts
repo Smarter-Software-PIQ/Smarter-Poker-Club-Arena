@@ -90,6 +90,7 @@ import {
 } from './horseVoiceStyle.js';
 import { LINES, TALK_PLACEHOLDERS, type TalkEvent, type TalkVoice } from './horseTableTalkLines.js';
 import type { SeatedPlayer, TableInfo } from '../types.js';
+import { tableMayHideIdentity } from '../engine/presentation/publicChannelIdentity.js';
 
 export type { TalkEvent, TalkVoice } from './horseTableTalkLines.js';
 
@@ -182,6 +183,12 @@ export interface TalkTable {
   isTournament: boolean;
   isDiamondCash: boolean;
   variant: string | null;
+  /**
+   * The table hides who sits where (`tables.is_anonymous`), or its row could not
+   * be read: a broadcast from a seat on the public channel names no account
+   * (publicChannelIdentity.ts). Read from the table row only, never the seat.
+   */
+  hidesIdentity: boolean;
 }
 
 export interface TalkWinner {
@@ -243,6 +250,7 @@ export function talkTableFrom(tableInfo: TableInfo, isTournament: boolean): Talk
     isTournament,
     isDiamondCash: tableInfo.arena?.asset === 'diamonds',
     variant: tableInfo.game_variant ?? null,
+    hidesIdentity: tableMayHideIdentity(tableInfo),
   };
 }
 
@@ -305,7 +313,7 @@ export function buildArrivalInput(
 // WHERE A HORSE MAY SPEAK AT ALL: the rules the chat RLS would apply to a person
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_up';
+export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_up' | 'anonymous';
 
 /**
  * The service role bypasses RLS, so the server honours here what
@@ -314,8 +322,19 @@ export type TableRefusal = 'ban_chat' | 'tournament' | 'diamond_cash' | 'heads_u
  * feature on the client, TablePage socialFeaturesAllowed), and heads-up tables
  * (max_players <= 2, the same client rule). Diamond cash is skipped like every
  * other horse-only settlement step.
+ *
+ * ANONYMOUS TABLES (2026-12-10). A table_chat row carries its author's account
+ * id and every reader of the table's chat reads it. The database refuses a
+ * person's line at an anonymous table (table_chat_not_at_an_anonymous_table,
+ * 20261209051812) and the browser never offers chat there. This writer is the
+ * service role, which no policy binds, so the same refusal lives here: a horse
+ * that kept talking would publish its account id beside its seat and would be
+ * the only kind of player still chatting, which tells the table which seats
+ * are horses (CLAUDE.md 10.5). `hidesIdentity` is also true when the table row
+ * could not be read: could not tell is refused.
  */
 export function tableRefusal(table: TalkTable): TableRefusal | null {
+  if (table.hidesIdentity) return 'anonymous';
   if (table.isTournament) return 'tournament';
   if (table.isDiamondCash) return 'diamond_cash';
   if (table.banChat) return 'ban_chat';

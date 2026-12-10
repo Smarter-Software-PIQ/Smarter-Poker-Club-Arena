@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 151963,
-      "sha256": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc"
+      "bytes": 152718,
+      "sha256": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7419,6 +7419,21 @@
         "current": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
         "previousBytes": 77087,
         "currentBytes": 77069
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "dailyMissionsRecoveryNativeInput20261209": {
+    "reason": "Reviewed the additive twelve-line accounting shard 3 invocation of the isolated Daily Missions accepted-answer and Staff Desk recovery PostgreSQL contract. The maintained execution projection changes only that new step; admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live payout proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc",
+        "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "previousBytes": 151963,
+        "currentBytes": 152718
       }
     ],
     "financialRecertification": false,

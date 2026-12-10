@@ -98,6 +98,7 @@ import { isRetiredTournament } from '../../lib/retiredTournamentVisibility';
 import { useTopChromeOffset } from './useTopChromeOffset';
 import { useRailSilence } from './useRailSilence';
 import { TickerRail } from './TickerRail';
+import { backgroundReadOutage } from '../../lib/backgroundReadOutage';
 
 /** How far ahead an event counts as "about to start". */
 const LEAD_MS = 5 * 60 * 1000;
@@ -107,6 +108,23 @@ const POLL_MS = 30_000;
 const SCOPE_TTL_MS = 5 * 60_000;
 /** How long the exit animation runs before the strip is unmounted. */
 const LEAVE_MS = 240;
+/**
+ * A STALLED NETWORK IS ONE OUTAGE, NOT TWO REPORTS EVERY 30 SECONDS (2026-12-10).
+ * Both polls back off while the player's network is not answering (30 s, 60 s,
+ * 120 s at most) and file one report per outage; the last confirmed
+ * announcements stay on the rail and keep counting down locally. Coming back
+ * to the tab or the browser going `online` asks again at once.
+ * See src/lib/backgroundReadOutage.ts.
+ */
+const STALL_BACKOFF_CAP_MS = 120_000;
+const settingsOutage = backgroundReadOutage('TournamentStartingTicker.loadManagedSettings', {
+  baseMs: POLL_MS,
+  capMs: STALL_BACKOFF_CAP_MS,
+});
+const feedOutage = backgroundReadOutage('TournamentStartingTicker.fetchFeed', {
+  baseMs: POLL_MS,
+  capMs: STALL_BACKOFF_CAP_MS,
+});
 
 interface Scope {
   clubIds: string[];
@@ -219,6 +237,7 @@ function TickerHost() {
 
     const loadManaged = async () => {
       if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (!settingsOutage.ready()) return;
       if (inFlight) {
         pending = true;
         return;
@@ -302,6 +321,7 @@ function TickerHost() {
           },
           { signal: controller.signal }
         );
+        settingsOutage.succeed();
       } catch (error) {
         if (
           cancelled ||
@@ -310,7 +330,7 @@ function TickerHost() {
         ) {
           return;
         }
-        reportError(error, 'TournamentStartingTicker.loadManagedSettings');
+        settingsOutage.fail(error);
         /* NOT a reset to defaults. `tickerManagementService.get` already holds
            the last authoritative answer and hands it back on a failed read, so
            a club that switched the rail OFF stays off through a transient
@@ -329,14 +349,18 @@ function TickerHost() {
       if (!document.hidden) void loadManaged();
     }, POLL_MS);
     const onVisibility = () => {
-      if (!document.hidden) void loadManaged();
+      if (document.hidden) return;
+      settingsOutage.wake();
+      void loadManaged();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onVisibility);
     return () => {
       cancelled = true;
       activeRead?.abort();
       clearInterval(poll);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onVisibility);
     };
   }, [location.pathname, onTickerRoute, tickerScopeRevision, viewerRevision]);
 
@@ -451,6 +475,7 @@ function TickerHost() {
 
     const fetchFeed = async () => {
       if (cancelled || document.hidden || epoch !== scopeEpochRef.current) return;
+      if (!feedOutage.ready()) return;
       if (inFlight) {
         pending = true;
         return;
@@ -748,6 +773,7 @@ function TickerHost() {
           },
           { signal: controller.signal }
         );
+        feedOutage.succeed();
       } catch (e) {
         if (
           cancelled ||
@@ -756,7 +782,7 @@ function TickerHost() {
         ) {
           return;
         }
-        reportError(e, 'TournamentStartingTicker.fetchFeed');
+        feedOutage.fail(e);
       } finally {
         controller.abort();
         if (activeRead === controller) activeRead = null;
@@ -783,6 +809,7 @@ function TickerHost() {
       if (document.hidden) {
         stopPoll();
       } else {
+        feedOutage.wake();
         void fetchFeed();
         startPoll();
       }
@@ -793,12 +820,19 @@ function TickerHost() {
       startPoll();
     }
     document.addEventListener('visibilitychange', onVisibility);
+    const onOnline = () => {
+      if (document.hidden) return;
+      feedOutage.wake();
+      void fetchFeed();
+    };
+    window.addEventListener('online', onOnline);
 
     return () => {
       cancelled = true;
       activeRead?.abort();
       stopPoll();
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
     };
   }, [
     loadScope,

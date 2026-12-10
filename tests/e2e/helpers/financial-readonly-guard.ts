@@ -74,6 +74,10 @@ export const FINANCIAL_ADMIN_CONSOLE_READ_ONLY_RPC_PATHS = Object.freeze([
   '/rest/v1/rpc/ca_club_chip_ledger',
   '/rest/v1/rpc/fn_accounting_run_observation_v1',
   '/rest/v1/rpc/ca_club_operations_overview',
+  // Monthly P&L (20261203042248): STABLE, SELECT-only, including its monthly
+  // calculator and invoice-party authorization reader. The delivery writer is
+  // deliberately not allowed by this read-only console certificate.
+  '/rest/v1/rpc/fn_club_monthly_pnl',
   // CSV Exports (/clubs/:clubId/financials) mounts DynamicWallet, ChipStatement
   // and the jackpot feed. fn_bbj_pool_for_club and fn_ca_chip_statement_page are
   // STABLE; fn_club_money_panel is STABLE since migration 20261007000616, which

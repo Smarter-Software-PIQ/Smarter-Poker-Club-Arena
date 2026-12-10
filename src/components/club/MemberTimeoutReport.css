@@ -58,6 +58,11 @@
   padding: 6px 10px;
 }
 
+.mm-timeouts__list:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
 .mm-timeouts__line {
   display: flex;
   align-items: baseline;

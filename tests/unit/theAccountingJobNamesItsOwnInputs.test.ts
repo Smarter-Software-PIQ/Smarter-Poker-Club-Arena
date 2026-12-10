@@ -83,6 +83,19 @@ describe('the accounting job names its own inputs', () => {
       }
     });
 
+    it('admits Daily Mission schema and issuer fixtures without admitting their unread neighbours', () => {
+      for (const path of [
+        'scripts/ci/fixtures/member-daily-rewards/schema.sql',
+        'scripts/ci/fixtures/member-daily-rewards/issuers.sql',
+      ]) {
+        expect(classifyChangedPaths([path]).server, path).toBe(true);
+        expect(classifyChangedPaths([path]).tests, path).toBe(false);
+      }
+      expect(
+        classifyChangedPaths(['scripts/ci/fixtures/member-daily-rewards/not-read.sql']).server
+      ).toBe(false);
+    });
+
     it('follows a harness one named harness starts; a directory or a routing law admits nothing', () => {
       expect(named).not.toContain('scripts/ci/test-promo-downline-limit-postgres.py');
       expect(

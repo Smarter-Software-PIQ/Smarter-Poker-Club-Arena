@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from './isSatelliteEvent.js';
 import { startsFreshAfterDemandHold } from './demandHoldStarts.js';
 import { DiamondTournamentPolicyClosedError } from '../services/cashTablePlayEligibility.js';
 import { ELIMINATION_SWEEP_STUCK_MS } from './eliminationLock.js';
@@ -2127,6 +2128,40 @@ export abstract class TournamentManagerBase {
     // it. Serve that sweep from the consolidation lane, not behind the whole
     // platform (aDecidedOrHeldFieldIsNotWaitingBehindOneThatCanDeal).
     this.declareConsolidationOutstanding(true);
+  }
+
+  /**
+   * THE POOL THAT FREEZES THE SEATS HOLDS THE DEAL (incident 8a3db051,
+   * 2026-12-10).
+   *
+   * A cohort satellite's seat count is the award plan frozen from the final
+   * pool when entry closes (late registration, rebuys, the add-on). Every
+   * other path to the seats is a bust, and a bust holds the qualifier
+   * boundary at hand completion (onHandComplete). The close itself was the
+   * one path that did not: when the field is ALREADY at or inside the seats
+   * the moment the pool freezes, no bust is coming to hold it, and the tables
+   * dealt on until some later sweep settled. Satellite 24546108 (13 seats,
+   * 12 players left at its add-on close, 00:23:29.47Z) started two hands
+   * 0.3 s after the close, when the add-on break released the tables; the
+   * same shape is on 6b0bbc23, 1b962c26 and 593419be, every one at the
+   * add-on close. Dan: "there should be ZERO HANDS DEALT AFTER".
+   *
+   * So every write that marks the pool final goes through here. On the
+   * transition to final, a cohort satellite holds the qualifier boundary
+   * synchronously - before the add-on break or any other pause can resume a
+   * table - and asks for the sweep. That sweep reads the serialized
+   * qualifier state: a field inside the seats is settled with no further
+   * hand; a field the authority proves clear of its tickets is released on
+   * that first read (satelliteBoundaryIsUnneeded), exactly as for a bust.
+   */
+  protected markPrizePoolFinalized(): void {
+    const freezing = !this.prizePoolFinalized;
+    this.prizePoolFinalized = true;
+    if (!freezing || !this.running || !this.isCohortSatellite()) return;
+    // An entry-open watermark said no seat could be decided; it is void now.
+    this.satelliteFieldWatermark = null;
+    this.holdSatelliteQualifierBoundary();
+    this.requestUrgentEliminationSweepAfter(0);
   }
 
   /**
@@ -4536,11 +4571,7 @@ export abstract class TournamentManagerBase {
   }
 
   hasSatelliteTarget(): boolean {
-    return Boolean(
-      this.tournamentCache?.satellite_target_id ||
-      this.tournamentCache?.satellite_target ||
-      this.tournamentCache?.tournament_type?.toUpperCase() === 'SATELLITE'
-    );
+    return isSatelliteEvent(this.tournamentCache);
   }
 
   /**
@@ -6236,7 +6267,7 @@ export abstract class TournamentManagerBase {
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS);
       return false;
     }
-    this.prizePoolFinalized = true;
+    this.markPrizePoolFinalized();
     if (this.tournamentCache) {
       this.tournamentCache.prize_pool = finalPool;
       this.tournamentCache.prize_pool_finalized = true;
@@ -14429,7 +14460,7 @@ export abstract class TournamentManagerBase {
 
     // finalFieldSize(), used by the reprice, deliberately opens only after the
     // pool is final. The database flag was proven before this helper is called.
-    this.prizePoolFinalized = true;
+    this.markPrizePoolFinalized();
     if (this.tournamentCache) {
       this.tournamentCache.prize_pool = finalPool;
       this.tournamentCache.prize_pool_finalized = true;
@@ -14841,7 +14872,7 @@ export abstract class TournamentManagerBase {
         );
         return null;
       }
-      this.prizePoolFinalized = true;
+      this.markPrizePoolFinalized();
       if (this.tournamentCache) this.tournamentCache.prize_pool = pool;
       const overlay = Number(res.overlay) || 0;
       if (overlay > 0) {
@@ -14917,7 +14948,7 @@ export abstract class TournamentManagerBase {
         this.requestAddOnDeadlineRetry(5_000);
         return false;
       }
-      this.prizePoolFinalized = true;
+      this.markPrizePoolFinalized();
       if (this.tournamentCache) {
         this.tournamentCache.prize_pool = finalPool;
         this.tournamentCache.prize_pool_finalized = true;

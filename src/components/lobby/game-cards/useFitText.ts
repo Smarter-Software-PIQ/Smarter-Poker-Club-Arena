@@ -46,7 +46,10 @@ export type FitTextOptions = {
    * `data-fit-wrap="true"` and measures again; the stylesheet decides what a
    * wrapped label looks like (white-space, its own base size, line-height).
    * The wrapped result is kept only when it renders larger than the one-line
-   * result - never a smaller face on more lines. The block may take at most
+   * result - never a smaller face on more lines. A threshold of 1 requests
+   * the shared designed size, so even a gain below five percent keeps a
+   * fitting wrapped label. Other thresholds retain the five-percent preference
+   * against unnecessary wrapping. The block may take at most
    * `maxLines` lines and its widest line must fit the zone; re-flow is
    * discrete, so the hook steps down and re-measures until both hold.
    */
@@ -158,7 +161,13 @@ function* fitText(target: FitTextTarget): Fit {
   }
   const linePx = (yield { kind: 'read', run: fontPx }) as number;
   const wrapped = yield* fitWrapped();
-  if (wrapped !== null && ((yield { kind: 'read', run: fontPx }) as number) > linePx * 1.05) {
+  // A strict full-size caller must not lose its shared size merely because
+  // restoring it gains less than five percent (the live 378px satellite card).
+  const minimumWrappedGain = wrapBelow === 1 ? 1 : 1.05;
+  if (
+    wrapped !== null &&
+    ((yield { kind: 'read', run: fontPx }) as number) > linePx * minimumWrappedGain
+  ) {
     yield { kind: 'write', run: () => setFit(wrapped) };
     return;
   }

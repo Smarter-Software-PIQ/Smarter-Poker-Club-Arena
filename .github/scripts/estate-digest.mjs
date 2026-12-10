@@ -26,6 +26,10 @@ import { assertClubArenaRepository } from '../../scripts/ci/repository-identity.
 import { promoDigestLines } from './promo-digest.mjs';
 import { digestRecipients } from './estate-digest-recipients.mjs';
 import {
+  readDomainRegistration,
+  domainRegistrationDigestLines,
+} from './domain-registration-readiness.mjs';
+import {
   buildWeeklyCutoverScorecard,
   readCutoverReadinessLine,
 } from './cutover-readiness-digest.mjs';
@@ -94,6 +98,16 @@ const tryStep = async (name, fn) => {
     item(`(${name} unreadable today)`);
   }
 };
+
+// Only the attention summary leads the existing 900-character in-app excerpt.
+// Full evidence follows the normal sections; healthy days keep their order.
+let domainRegistrationReport = null;
+await tryStep('domain registration', async () => {
+  domainRegistrationReport = await readDomainRegistration();
+  if (domainRegistrationReport.status === 'ATTENTION') {
+    item(domainRegistrationDigestLines(domainRegistrationReport)[0]);
+  }
+});
 
 // ── 1. Publish truth ────────────────────────────────────────────────────────
 section('Publish truth');
@@ -297,6 +311,15 @@ await tryStep('promo play-through', async () => {
   if (!res.ok) throw Error(`promo digest rpc ${res.status}: ${(await res.text()).slice(0, 200)}`);
   for (const line of promoDigestLines(await res.json())) item(line);
 });
+
+section('Domain registration');
+if (domainRegistrationReport) {
+  for (const line of domainRegistrationDigestLines(domainRegistrationReport)) item(line);
+} else {
+  item(
+    'Domain registration: UNKNOWN. Public registration and delegation evidence could not be read.'
+  );
+}
 
 if (problems.length) {
   section('Digest self-report');

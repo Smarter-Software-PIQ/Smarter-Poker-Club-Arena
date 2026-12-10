@@ -672,8 +672,8 @@ describe('the lobby page wires it', () => {
   });
 });
 
-describe('the post-its and the seated pill share the heading (2026-12-05)', () => {
-  it('prints the pill once, under the title, with at most three post-its beside it on the phone', () => {
+describe('premium headings keep player notes without state pills (2026-12-09)', () => {
+  it('retains the seated outline and four post-its on the phone without an in-card pill', () => {
     render(
       <MemoryRouter>
         <LobbyTable
@@ -706,16 +706,13 @@ describe('the post-its and the seated pill share the heading (2026-12-05)', () =
         />
       </MemoryRouter>
     );
-    const pills = Array.from(document.querySelectorAll('.lt-mine'));
-    // One per layout, each in a heading, none in a body row.
-    expect(pills).toHaveLength(2);
-    for (const pill of pills) {
-      expect(pill.closest('tr')!.hasAttribute('data-game-heading')).toBe(true);
-      expect(pill.parentElement!.className).toBe('lt-heading-badges');
-    }
+    expect(document.querySelectorAll('.lt-mine')).toHaveLength(0);
+    // Removing the display badge must not discard the underlying seated state.
+    const mine = document.querySelector('.lobby-table tr[data-id="table-mine"]')!;
+    expect(mine).toHaveClass('is-mine');
     const phoneMark = document.querySelector('.arena-lobby-card-list .lt-noted')!;
-    expect(phoneMark.querySelectorAll('[data-testid="player-note-marker"]')).toHaveLength(3);
-    expect(phoneMark.textContent).toContain('+2');
+    expect(phoneMark.querySelectorAll('[data-testid="player-note-marker"]')).toHaveLength(4);
+    expect(phoneMark.textContent).toContain('+1');
     expect(phoneMark).toHaveAttribute('aria-label', '5 Players You Have Noted Are Seated Here');
   });
 });

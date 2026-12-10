@@ -10,7 +10,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useEffect, useMemo, useCallback } from 'react';
+import { useEffect, useMemo, useCallback, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useToast } from '../components/common/Toast';
@@ -51,7 +51,11 @@ import { useMissionCycleRoute } from '../components/challenges/dashboard/useMiss
 // and passes them live data and callbacks only.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export default function DailyChallengesPage() {
+export default function DailyChallengesPage({
+  cycleFocusRequest,
+}: {
+  cycleFocusRequest?: RefObject<Tier | null>;
+} = {}) {
   const navigate = useNavigate();
   const location = useLocation();
   const { cycle } = useParams<{ cycle?: string }>();
@@ -131,14 +135,16 @@ export default function DailyChallengesPage() {
   const freezeDialogRef = useFocusTrap(confirmingFreeze, '#freeze-purchase-title');
   useInertAppShell(!!reward || confirmingFreeze);
 
-  const { activeTier, openTier, handleTierKeyDown, handleOpenMission } = useMissionCycleRoute({
-    cycle,
-    location,
-    navigate,
-    routeClubId,
-    userId,
-    setConfirmingRerollId,
-  });
+  const { activeTier, openTier, handleTierKeyDown, handleOpenMission, focusActiveTab } =
+    useMissionCycleRoute({
+      cycle,
+      location,
+      navigate,
+      routeClubId,
+      userId,
+      setConfirmingRerollId,
+      cycleFocusRequest,
+    });
 
   useEffect(() => {
     document.body.dataset.toastTheme = 'daily-missions-casino';
@@ -332,6 +338,7 @@ export default function DailyChallengesPage() {
             tierCounts={tierCounts}
             onOpenTier={openTier}
             onTierKeyDown={handleTierKeyDown}
+            activeTabRef={focusActiveTab}
           />
 
           <MissionLedgerList

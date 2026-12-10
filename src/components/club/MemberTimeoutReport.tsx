@@ -139,7 +139,7 @@ export default function MemberTimeoutReport({
               No Timeouts In The Last {data.days} Days.
             </p>
           ) : (
-            <ol className="mm-timeouts__list">
+            <ol className="mm-timeouts__list" aria-label="Timeout History" tabIndex={0}>
               {data.timeouts.map((row, index) => (
                 <li key={`${row.at}:${row.handNumber ?? index}`} className="arena-ledger-row">
                   <div className="mm-timeouts__line">

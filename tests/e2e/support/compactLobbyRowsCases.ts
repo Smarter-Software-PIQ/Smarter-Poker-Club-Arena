@@ -2,6 +2,57 @@ import { expect, test } from '@playwright/test';
 import { build as buildFixture } from 'esbuild';
 import { readFileSync } from 'node:fs';
 
+async function lobbyRowsBundle() {
+  return buildFixture({
+    entryPoints: ['tests/e2e/support/compactLobbyRowsFixture.tsx'],
+    jsx: 'automatic',
+    bundle: true,
+    write: false,
+    outfile: 'rows.js',
+    metafile: true,
+    format: 'iife',
+    platform: 'browser',
+    loader: {
+      '.css': 'empty',
+      '.webp': 'dataurl',
+      '.png': 'dataurl',
+      '.svg': 'dataurl',
+      '.jpg': 'dataurl',
+    },
+    define: {
+      'import.meta.env': JSON.stringify({
+        VITE_SUPABASE_URL: 'https://fixture.invalid',
+        VITE_SUPABASE_ANON_KEY: 'local-fixture',
+        DEV: true,
+        BASE_URL: '/',
+      }),
+      'process.env.NODE_ENV': '"test"',
+    },
+    plugins: [
+      {
+        name: 'no-fixture-transport',
+        setup(build) {
+          build.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
+          build.onResolve({ filter: /\/tableWarmup$/ }, () => ({
+            path: 'warmup',
+            namespace: 'fixture',
+          }));
+          build.onResolve({ filter: /\/ChunkPreloader$/ }, () => ({
+            path: 'prefetch',
+            namespace: 'fixture',
+          }));
+          build.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
+            contents:
+              args.path === 'prefetch'
+                ? 'export const prefetchIntent=()=>({});'
+                : 'export const warmTable=()=>{}; export const observeLobbyTableWarmups=()=>()=>{};',
+          }));
+        },
+      },
+    ],
+  });
+}
+
 export function registerCompactLobbyRowsCases() {
   test('premium cash Details is contained by its own row and favorites remain separate', async ({
     page,
@@ -92,59 +143,14 @@ export function registerCompactLobbyRowsCases() {
   test('game counts stay centered under Players and row details wrap', async ({
     page,
   }, testInfo) => {
-    const bundle = await buildFixture({
-      entryPoints: ['tests/e2e/support/compactLobbyRowsFixture.tsx'],
-      jsx: 'automatic',
-      bundle: true,
-      write: false,
-      outfile: 'rows.js',
-      metafile: true,
-      format: 'iife',
-      platform: 'browser',
-      loader: {
-        '.css': 'empty',
-        '.webp': 'dataurl',
-        '.png': 'dataurl',
-        '.svg': 'dataurl',
-        '.jpg': 'dataurl',
-      },
-      define: {
-        'import.meta.env': JSON.stringify({
-          VITE_SUPABASE_URL: 'https://fixture.invalid',
-          VITE_SUPABASE_ANON_KEY: 'local-fixture',
-          DEV: true,
-        }),
-        'process.env.NODE_ENV': '"test"',
-      },
-      plugins: [
-        {
-          name: 'no-fixture-transport',
-          setup(build) {
-            build.onLoad({ filter: /\.css$/ }, () => ({ contents: '', loader: 'js' }));
-            build.onResolve({ filter: /\/tableWarmup$/ }, () => ({
-              path: 'warmup',
-              namespace: 'fixture',
-            }));
-            build.onResolve({ filter: /\/ChunkPreloader$/ }, () => ({
-              path: 'prefetch',
-              namespace: 'fixture',
-            }));
-            build.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
-              contents:
-                args.path === 'prefetch'
-                  ? 'export const prefetchIntent=()=>({});'
-                  : 'export const warmTable=()=>{}; export const observeLobbyTableWarmups=()=>()=>{};',
-            }));
-          },
-        },
-      ],
-    });
+    const bundle = await lobbyRowsBundle();
     const fontStylesheet = readFileSync('index.html', 'utf8').match(
       /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
     )?.[1];
     expect(fontStylesheet, 'Load the same approved fonts as the real application').toBeTruthy();
     const sheets = [
       ...new Set([
+        'src/components/common/PlayerNoteMarker.css',
         'src/components/lobby/LobbyTable.css',
         'src/components/lobby/CompactLobbyRows.css',
         'src/components/lobby/PremiumMttRows.css',
@@ -153,7 +159,7 @@ export function registerCompactLobbyRowsCases() {
       .map((file) => readFileSync(file, 'utf8'))
       .join('\n');
     await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
-    for (const width of [320, 393, 1024]) {
+    for (const width of [320, 393, 616, 1024]) {
       await page.setViewportSize({ width, height: 800 });
       await page.setContent(
         `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}${sheets}</style><div id="root"></div>`
@@ -161,7 +167,7 @@ export function registerCompactLobbyRowsCases() {
       await page.addScriptTag({ content: bundle.outputFiles[0].text });
       const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
       await expect(table).toBeVisible();
-      await expect(table.locator('.lt-seats--game')).toHaveCount(3);
+      await expect(table.locator('.lt-seats--game')).toHaveCount(5);
       await page.evaluate(async () => {
         const loaded = await document.fonts.load('600 12px "Roboto Condensed"');
         await document.fonts.ready;
@@ -209,11 +215,95 @@ export function registerCompactLobbyRowsCases() {
       const waiting = classic.locator('.premium-cash-waiting');
       await expect(style).toHaveText('Classic');
       await expect(rules).toHaveText('Big Blind Ante - 50% Min VPIP');
+      await expect(table.locator('.lt-mine')).toHaveCount(0);
+      await expect(table.locator('.lt-flag--new')).toHaveCount(0);
+      await expect(page.locator('.lobby-table tr[data-id="fixture-classic"]')).toHaveClass(
+        /\bis-mine\b/
+      );
+      await expect(heading.locator('.lt-heading-badges .player-note-marker')).toHaveCount(2);
+      await expect(heading.locator('.lt-heading-badges .lt-tagged')).toBeVisible();
       await expect(waiting.locator('.premium-cash-waiting__label')).toHaveText('Waiting');
       await expect(waiting.locator('strong')).toHaveText('0');
       await expect(table.locator('tr[data-id="fixture-madness"] .premium-cash-style')).toHaveText(
         'Lightning'
       );
+      await expect(
+        table.locator('tr[data-id="fixture-straight-madness"] .premium-cash-style')
+      ).toHaveText('Madness');
+      await expect(page.locator('.lobby-table tr[data-id="fixture-straight-madness"]')).toHaveClass(
+        /\bis-mine\b/
+      );
+
+      await expect(async () => {
+        const titles = await table.locator('tr[data-game-heading]').evaluateAll((rows) =>
+          Object.fromEntries(
+            rows.map((row) => {
+              const title = row.querySelector('.premium-lobby-title-fit')!;
+              const style = row.nextElementSibling!.querySelector('.premium-cash-style > span')!;
+              const rules = row.querySelector('.lt-tournament-heading__format');
+              const badges = row
+                .querySelector('.lt-heading-badges:not(:empty)')
+                ?.getBoundingClientRect();
+              const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
+              const icon = row.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const card = row.getBoundingClientRect();
+              const line = document.createRange();
+              line.selectNodeContents(title);
+              const ink = line.getBoundingClientRect();
+              return [
+                row.getAttribute('data-game-heading')!,
+                {
+                  text: title.textContent,
+                  size: parseFloat(getComputedStyle(title).fontSize),
+                  styleSize: parseFloat(getComputedStyle(style).fontSize),
+                  plateSize: parseFloat(getComputedStyle(plate).fontSize),
+                  lines: line.getClientRects().length,
+                  clipped: title.scrollWidth > title.clientWidth + 1,
+                  // Cash chip artwork has transparent padding. Its painted right edge is
+                  // at 85.3% of the image, and the buy-in rim starts at 65.2% of the card.
+                  fitsFrame:
+                    ink.left >= icon.left + icon.width * 0.853 + 2 &&
+                    ink.right <= card.left + card.width * 0.652 - 2 &&
+                    ink.top >= card.top + 2 &&
+                    ink.bottom <= card.bottom - 2,
+                  fitsAboveRules:
+                    !rules ||
+                    title.getBoundingClientRect().bottom <= rules.getBoundingClientRect().top + 0.5,
+                  badgesFit:
+                    !badges ||
+                    (badges.top >= (rules ?? title).getBoundingClientRect().bottom - 0.5 &&
+                      badges.bottom <= card.bottom - 2 &&
+                      badges.left >= icon.left + icon.width * 0.853 + 2 &&
+                      badges.right <= card.left + card.width * 0.652 - 2),
+                },
+              ] as const;
+            })
+          )
+        );
+        for (const [id, gameTitle] of [
+          ['fixture-plain-classic', 'PLO 1/2'],
+          ['fixture-classic', 'PLO6 1/2'],
+          ['fixture-straight-madness', 'PLO5 1/2'],
+          ['fixture-madness', 'Lightning PLO 0.25/0.50'],
+        ]) {
+          expect(titles[id], `${width}px ${gameTitle}`).toMatchObject({
+            text: gameTitle,
+            lines: 1,
+            clipped: false,
+            fitsFrame: true,
+            fitsAboveRules: true,
+            badgesFit: true,
+          });
+        }
+        for (const id of ['fixture-plain-classic', 'fixture-classic']) {
+          expect(titles[id].size, `${width}px ${id}`).toBeCloseTo(titles[id].styleSize, 1);
+        }
+        expect(titles['fixture-straight-madness'].size).toBeGreaterThan(
+          titles['fixture-classic'].size
+        );
+        const lightning = titles['fixture-madness'];
+        expect(lightning.size).toBeGreaterThan(lightning.plateSize * 1.08);
+      }).toPass({ timeout: 5_000 });
 
       // Measure the actual font ink and each field's available glass, across
       // both renderers. An ellipsis or clipped title must not count as a fit.
@@ -279,4 +369,241 @@ export function registerCompactLobbyRowsCases() {
       }
     }
   });
+  // Each profile mounts a fresh real-font fixture and captures its own proof.
+  // These renders cannot share one browser test's 30-second deadline.
+  for (const width of [320, 390, 393, 616, 1024]) {
+    for (const dense of [false, true]) {
+      test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
+        page,
+      }, testInfo) => {
+        const bundle = await lobbyRowsBundle();
+        const fontStylesheet = readFileSync('index.html', 'utf8').match(
+          /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
+        )?.[1];
+        expect(fontStylesheet).toBeTruthy();
+        const sheets = [
+          'src/components/common/PlayerNoteMarker.css',
+          'src/components/lobby/LobbyTable.css',
+          'src/components/lobby/CompactLobbyRows.css',
+          'src/components/lobby/PremiumMttRows.css',
+        ]
+          .map((file) => readFileSync(file, 'utf8'))
+          .join('\n');
+        await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+        await page.setViewportSize({ width, height: 1600 });
+        // The live 390px phone leaves a 378px card after its two 6px insets.
+        const inset = width === 390 ? 6 : 0;
+        await page.setContent(
+          `<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${fontStylesheet}"><style>html,body{margin:0;background:#000}*{box-sizing:border-box}body{padding-inline:${inset}px}${sheets}</style><body data-lobby-fixture="tournaments" data-lobby-fixture-dense="${dense}"><div id="root"></div></body>`
+        );
+        await page.addScriptTag({ content: bundle.outputFiles[0].text });
+        const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
+        await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
+        await expect(table.locator('.lt-mine,.lt-flag--new')).toHaveCount(0);
+        await expect(table.locator('tr[data-id="free-buy"] .lt-flags')).toHaveCount(0);
+        await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 8 : 1);
+        await expect(
+          table.locator('tr[data-tournament-heading="free-buy"] .premium-lobby-title-fit')
+        ).toHaveText('Midway Free Buy');
+        await expect(
+          table.locator('tr[data-tournament-heading="satellite-nightly"] .premium-lobby-title-fit')
+        ).toHaveText('Satellite Into Nightly 20K');
+        await page.evaluate(async () => {
+          for (const weight of [400, 500, 600, 700, 800]) {
+            const loaded = await document.fonts.load(`${weight} 20px "Roboto Condensed"`);
+            if (!loaded.length || !loaded.every((face) => face.status === 'loaded')) {
+              throw new Error('Tournament fit must use the actual Roboto Condensed face');
+            }
+          }
+          await document.fonts.ready;
+        });
+        const geometry = () =>
+          table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
+            // Range rectangles include unused font ascender and descender space.
+            // Painted glyph bounds expose hidden clipping and real frame clearance.
+            const glyphs = (el: Element) => {
+              const canvas = document.createElement('canvas').getContext('2d')!;
+              const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+              const painted: Array<{ left: number; right: number; top: number; bottom: number }> =
+                [];
+              let node: Node | null;
+              while ((node = walker.nextNode())) {
+                const text = node.textContent ?? '';
+                if (!text.trim()) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                const style = getComputedStyle(node.parentElement!);
+                canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+                const metrics = canvas.measureText(
+                  style.textTransform === 'uppercase' ? text.toUpperCase() : text
+                );
+                for (const rect of range.getClientRects()) {
+                  painted.push({
+                    left: rect.left,
+                    right: rect.right,
+                    top: rect.top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent,
+                    bottom:
+                      rect.top + metrics.fontBoundingBoxAscent + metrics.actualBoundingBoxDescent,
+                  });
+                }
+              }
+              return {
+                left: Math.min(...painted.map((r) => r.left)),
+                right: Math.max(...painted.map((r) => r.right)),
+                top: Math.min(...painted.map((r) => r.top)),
+                bottom: Math.max(...painted.map((r) => r.bottom)),
+                lines: painted.length,
+              };
+            };
+            return rows.map((row) => {
+              const card = row.getBoundingClientRect();
+              const title = row.querySelector('.premium-lobby-title-fit')!;
+              const text = glyphs(title);
+              const titleBox = title.getBoundingClientRect();
+              const name = row.querySelector('.lt-tournament-heading__name')!;
+              const rule = row.querySelector('.lt-tournament-heading__format');
+              const marks = [...name.querySelectorAll('.lt-noted,.lt-tagged')].map((mark) =>
+                mark.getBoundingClientRect()
+              );
+              const iconElement = row.querySelector('.lt-tournament-icon')!;
+              const icon = iconElement.getBoundingClientRect();
+              const chipRing = getComputedStyle(iconElement, '::before');
+              const chipSymbol = getComputedStyle(iconElement, '::after');
+              const symbolSize = chipSymbol.backgroundSize.split(' ');
+              const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
+              const plateBox = plate.getBoundingClientRect();
+              const plateInk = glyphs(plate);
+              const fields = [text, ...(rule ? [glyphs(rule)] : []), ...marks];
+              const container = row.closest('.arena-lobby-card-list,.lobby-table-wrap')!;
+              const containerStyle = getComputedStyle(container);
+              const contentWidth =
+                container.clientWidth -
+                parseFloat(containerStyle.paddingLeft) -
+                parseFloat(containerStyle.paddingRight);
+              return {
+                id: row.getAttribute('data-tournament-heading'),
+                size: parseFloat(getComputedStyle(title).fontSize),
+                contentWidth,
+                fit: Number(getComputedStyle(title).getPropertyValue('--fit') || 1),
+                wrapped: title.getAttribute('data-fit-wrap') === 'true',
+                targetSize: Math.min(36, Math.max(15, contentWidth * 0.049)),
+                lines: text.lines,
+                chip: iconElement.hasAttribute('data-chip-icon')
+                  ? {
+                      width: icon.width,
+                      height: icon.height,
+                      ringWidth: parseFloat(chipRing.width),
+                      ringHeight: parseFloat(chipRing.height),
+                      symbolSize,
+                      symbolPosition: chipSymbol.backgroundPosition,
+                      ringInset: [chipRing.top, chipRing.right, chipRing.bottom, chipRing.left],
+                      symbolInset: [
+                        chipSymbol.top,
+                        chipSymbol.right,
+                        chipSymbol.bottom,
+                        chipSymbol.left,
+                      ],
+                      parentBackgroundSize: getComputedStyle(iconElement).backgroundSize,
+                    }
+                  : null,
+                titleFits:
+                  text.left >= titleBox.left - 1 &&
+                  text.right <= titleBox.right + 1 &&
+                  text.top >= titleBox.top - 1 &&
+                  text.bottom <= titleBox.bottom + 1 &&
+                  title.scrollWidth <= title.clientWidth + 1,
+                clearance: {
+                  left: Math.min(...fields.map((field) => field.left - icon.right)),
+                  right: Math.min(
+                    ...fields.map((field) => card.left + card.width * 0.652 - field.right)
+                  ),
+                  top: Math.min(
+                    ...fields.map(
+                      (field) => field.top - (card.top + card.height * (0.026 / 0.1434))
+                    )
+                  ),
+                  bottom: Math.min(
+                    ...fields.map(
+                      (field) => card.top + card.height * (0.133 / 0.1434) - field.bottom
+                    )
+                  ),
+                },
+                fieldsFit: fields.every(
+                  (field) =>
+                    field.left >= icon.right + 2 &&
+                    field.right <= card.left + card.width * 0.652 - 2 &&
+                    field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
+                    field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
+                ),
+                rulesClear: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
+                badgesClear:
+                  !marks.length ||
+                  marks.every(
+                    (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom + 1
+                  ),
+                plateFits:
+                  plateInk.left >= plateBox.left - 1 &&
+                  plateInk.right <= plateBox.right + 1 &&
+                  plateInk.top >= plateBox.top - 1 &&
+                  plateInk.bottom <= plateBox.bottom + 1,
+              };
+            });
+          });
+        await expect(async () => {
+          const fields = await geometry();
+          for (const field of fields) {
+            const label = `${width}px ${dense ? 'registered with notes' : 'regular'} ${field.id} ${JSON.stringify(field)}`;
+            expect(field, label).toMatchObject({
+              titleFits: true,
+              fieldsFit: true,
+              rulesClear: true,
+              badgesClear: true,
+              plateFits: true,
+            });
+            expect(field.lines, label).toBeLessThanOrEqual(2);
+            expect(field.size, label).toBeCloseTo(field.targetSize, 1);
+            if (width === 390 && field.id === 'satellite-nightly') {
+              expect(field.contentWidth, label).toBe(378);
+              expect(field.fit, label).toBe(1);
+            }
+            if (['sng', 'spin', 'heads-up'].includes(field.id!)) {
+              expect(field.chip, label).not.toBeNull();
+            }
+            if (field.chip) {
+              expect(field.chip.width, label).toBeCloseTo(field.chip.height, 1);
+              expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.ringHeight, 1);
+              expect(field.chip.ringWidth, label).toBeCloseTo(field.chip.width, 1);
+              // A one-value computed size has an implicit auto height. Chromium
+              // may omit that token; either form preserves the 256x252 rotor.
+              expect(field.chip.symbolSize[1] ?? 'auto', label).toBe('auto');
+              expect(parseFloat(field.chip.symbolSize[0]), label).toBeGreaterThan(0);
+              expect(parseFloat(field.chip.symbolSize[0]), label).toBeLessThan(field.chip.width);
+              expect(field.chip.symbolPosition, label).toBe('50% 50%');
+              expect(field.chip.ringInset, label).toEqual(['0px', '0px', '0px', '0px']);
+              expect(field.chip.symbolInset, label).toEqual(['0px', '0px', '0px', '0px']);
+              expect(field.chip.parentBackgroundSize, label).toBe('0px 0px');
+              if (dense && width <= 616 && (field.id === 'sng' || field.id === 'spin')) {
+                expect(field.lines, label).toBe(2);
+              }
+            }
+          }
+          const short = fields.find((field) => field.id === 'daily-main')!;
+          for (const field of fields) {
+            expect(
+              field.size,
+              `${width}px ${field.id} matches the two-line title size`
+            ).toBeCloseTo(short.size, 1);
+          }
+        }).toPass({ timeout: 5_000 });
+        await testInfo.attach(`tournament-title-fields-${width}px-${dense}`, {
+          body: JSON.stringify(await geometry()),
+          contentType: 'application/json',
+        });
+        await testInfo.attach(`tournament-title-cards-${width}px-${dense}`, {
+          body: await table.screenshot(),
+          contentType: 'image/png',
+        });
+      });
+    }
+  }
 }

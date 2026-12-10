@@ -42,8 +42,12 @@ describe('operational alert emitters have matching proof branches in fn_sp_origi
   });
 
   it('requires exact resolves key and monotonic timestamp for local.%-runtime twins', () => {
+    // The migration that DEFINES the local runtime branch. 20261209054006
+    // (a recovery is never a verified fix) edits only that branch's SELECT
+    // list and outcome, so it names local_runtime_resolved without carrying
+    // the match clauses this test pins.
     const localMigration = proofMigrations
-      .filter((m) => m.sql.includes('local_runtime_resolved'))
+      .filter((m) => /original\.source\s+LIKE\s+'local\.%-runtime'/.test(m.sql))
       .at(-1);
     expect(localMigration, 'local_runtime_resolved proof migration missing').toBeDefined();
     expect(localMigration!.sql).toMatch(/original\.source\s+LIKE\s+'local\.%-runtime'/);

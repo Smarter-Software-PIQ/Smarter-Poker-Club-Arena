@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { parse } from 'yaml';
 
 const ROOT = resolve(__dirname, '..');
 const load = (rel: string) => import(/* @vite-ignore */ pathToFileURL(resolve(ROOT, rel)).href);
@@ -115,6 +116,6 @@ describe('a docs change runs the tests that read it', () => {
       compile.indexOf('- name: A docs change runs the tests that read it')
     );
     expect(step.slice(0, step.indexOf('run:'))).not.toMatch(/^ {8}if:/m);
-    expect(job('typecheck')).toMatch(/^ {4}needs: \[typecheck_compile,/m);
+    expect(parse(ci).jobs.typecheck.needs).toEqual(expect.arrayContaining(['typecheck_compile']));
   });
 });

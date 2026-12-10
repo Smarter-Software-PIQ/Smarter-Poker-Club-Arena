@@ -1,17 +1,18 @@
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../../lib/supabase';
 import { reportError } from '../../../utils/errorReporter';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
 import {
-  recordedSatelliteAwardKind,
-  type SatelliteAwardKind,
+  recordedSatelliteAward,
+  type RecordedSatelliteAward,
   type SatellitePayoutEvidence,
 } from './satelliteAwardEvidence';
 
 export interface SatelliteAwardView {
   ready: boolean;
   failed: boolean;
-  kindFor: (userId: string, amount: unknown) => SatelliteAwardKind;
+  awardFor: (userId: string, amount: unknown, position?: number | null) => RecordedSatelliteAward;
 }
 interface AwardEvent {
   id?: string;
@@ -34,9 +35,7 @@ export function useSatelliteAwards(
   const target = tournament?.satellite_target_id ?? tournament?.satellite_target;
   const enabled =
     String(tournament?.status).toUpperCase() === 'COMPLETED' &&
-    (String(tournament?.variant).toLowerCase() === 'satellite' ||
-      String(tournament?.tournament_type).toUpperCase() === 'SATELLITE' ||
-      Boolean(target)) &&
+    isSatelliteEvent(tournament) &&
     entries.some((e) => Number(e.prize) > 0);
   const [owned, setOwned] = useState<{
     id: string | null;
@@ -59,7 +58,7 @@ export function useSatelliteAwards(
           if (retired) return;
           let query = supabase
             .from('tournament_payouts')
-            .select('id,tournament_id,user_id,source,amount,recorded_by,metadata')
+            .select('id,tournament_id,user_id,position,source,amount,recorded_by,metadata')
             .eq('tournament_id', id)
             .in('source', ['satellite_seat', 'satellite_ticket', 'satellite_remainder'])
             .order('id', { ascending: true })
@@ -106,53 +105,83 @@ export function useSatelliteAwards(
       }
     return map;
   }, [scopeKey, owned]);
-  const kindFor = useCallback(
-    (userId: string, amount: unknown) =>
-      recordedSatelliteAwardKind(byUser.get(userId) ?? [], id ?? '', target, userId, amount),
+  const awardFor = useCallback(
+    (userId: string, amount: unknown, position?: number | null) =>
+      recordedSatelliteAward(byUser.get(userId) ?? [], id ?? '', target, userId, amount, position),
     [byUser, id, target]
   );
   const view = useMemo(
     () => ({
       ready: owned.scopeKey === scopeKey && owned.ready,
       failed: owned.scopeKey === scopeKey && owned.failed,
-      kindFor,
+      awardFor,
     }),
-    [scopeKey, owned, kindFor]
+    [scopeKey, owned, awardFor]
   );
   return provided ?? view;
 }
 
-export function satelliteAwardLabel(kind: SatelliteAwardKind, value: string): string {
-  return kind === 'ticket'
-    ? `1 Ticket (${value})`
-    : kind === 'cash'
-      ? `Cash ${value}`
-      : `Value ${value}`;
+function componentLabel(
+  kind: RecordedSatelliteAward['kind'],
+  value: string,
+  unitSuffix: string
+): string {
+  const display = value + unitSuffix;
+  switch (kind) {
+    case 'seat':
+      return `Registered Seat (${display})`;
+    case 'ticket':
+      return `1 Ticket (${display})`;
+    case 'remainder':
+      return `Left Over ${display}`;
+    case 'cash':
+      return unitSuffix ? display : `Cash ${value}`;
+    case 'unknown':
+      return `Value ${display}`;
+  }
+}
+
+export function satelliteAwardLabel(
+  award: RecordedSatelliteAward,
+  standing: number,
+  format: (value: number) => string,
+  unitSuffix: string
+): string {
+  if (award.kind === 'unknown') return componentLabel('unknown', format(standing), unitSuffix);
+  const primary = componentLabel(award.kind, format(award.amount), unitSuffix);
+  return award.remainderAmount > 0
+    ? primary + ' + ' + componentLabel('remainder', format(award.remainderAmount), unitSuffix)
+    : primary;
 }
 
 export function satelliteAwardNotice(
   view: SatelliteAwardView,
-  entries: readonly { user_id: string; prize?: unknown }[]
+  entries: readonly { user_id: string; prize?: unknown; position?: number | null }[]
 ): string | null {
   if (!view.ready) return 'Reading Recorded Award Types';
   if (
     view.failed ||
-    entries.some((e) => Number(e.prize) > 0 && view.kindFor(e.user_id, e.prize) === 'unknown')
+    entries.some(
+      (e) => Number(e.prize) > 0 && view.awardFor(e.user_id, e.prize, e.position).kind === 'unknown'
+    )
   )
-    return 'Ticket Or Cash Details Are Unavailable In This View. Recorded Values Are Shown.';
+    return 'Award Details Are Unavailable In This View. Recorded Values Are Shown.';
   return null;
 }
 
 export function satelliteAwardTotalLabel(
-  kind: SatelliteAwardKind,
+  award: RecordedSatelliteAward,
   prize: number,
   bounty: number,
-  amount: (n: number) => string
+  format: (value: number) => string,
+  unitSuffix: string
 ): string {
-  if (prize <= 0) return `Cash ${amount(bounty)}`;
-  if (kind === 'ticket')
-    return (
-      satelliteAwardLabel(kind, amount(prize)) + (bounty > 0 ? ` + Cash ${amount(bounty)}` : '')
-    );
-  return satelliteAwardLabel(kind, amount(prize + bounty));
+  if (prize <= 0) return componentLabel('cash', format(bounty), unitSuffix);
+  if (award.kind === 'unknown')
+    return componentLabel('unknown', format(prize + bounty), unitSuffix);
+  // The Award column names both receipts. The Total column counts their value once.
+  if (award.remainderAmount > 0) return format(prize + bounty) + unitSuffix;
+  if (award.kind === 'cash') return componentLabel('cash', format(prize + bounty), unitSuffix);
+  const label = satelliteAwardLabel(award, prize, format, unitSuffix);
+  return bounty > 0 ? label + ' + ' + componentLabel('cash', format(bounty), unitSuffix) : label;
 }

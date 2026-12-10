@@ -58,6 +58,8 @@ import { preloadRoute } from '../utils/ChunkPreloader';
 export const WARM_TTL_MS = 25_000;
 /** A cached roster older than this is not painted; the live read replaces it. */
 export const SEATS_FRESH_MS = 15_000;
+/** One explicit click keeps this deadline across auth and owned state recovery. */
+const ENTRY_PREPARATION_TIMEOUT_MS = 15_000;
 
 /** One row of tableService.getSeatedPlayers - what TablePage's prefetch paints from. */
 export type WarmSeat = Awaited<ReturnType<typeof tableService.getSeatedPlayers>>[number];
@@ -70,6 +72,8 @@ interface WarmEntry {
   /** The roster read rejected; TablePage's prefetch makes its own. */
   seatsFailed: boolean;
   facade: MuxTableSocket | null;
+  socketToken: string | null;
+  recovery: { facade: MuxTableSocket; task: Promise<void> } | null;
   socketPending: boolean;
   socketTask: Promise<void> | null;
   ttl: ReturnType<typeof setTimeout> | null;
@@ -85,6 +89,17 @@ function withWarmDeadline<T>(request: Promise<T>, timeoutMs: number): Promise<T>
     // Observe both eventual outcomes without cancelling the shared auth SDK.
     request.then(resolve, reject);
   }).finally(() => clearTimeout(timer));
+}
+
+/** Cancellation observes the shared request without cancelling auth or roster reads. */
+function duringPreparation<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  let abort: () => void;
+  return new Promise<T>((resolve, reject) => {
+    abort = () => reject(signal.reason ?? new Error('Table Preparation Cancelled'));
+    signal.addEventListener('abort', abort, { once: true });
+    request.then(resolve, reject);
+    if (signal.aborted) abort();
+  }).finally(() => signal.removeEventListener('abort', abort));
 }
 
 /** Engine URL resolution shared with useEngineTableState (same env contract). */
@@ -131,6 +146,7 @@ async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
     const facade = engineSocketMux.acquireWarm(engineBaseUrl(), tableId, token);
     if (!facade) return;
     entry.facade = facade;
+    entry.socketToken = token;
     // Retain bounded public state. Historical/private events are not replayed.
     facade.onmessage = null;
     facade.onclose = ({ code, reason }) => {
@@ -143,11 +159,17 @@ async function warmSocket(tableId: string, entry: WarmEntry): Promise<void> {
         (reason === 'no traffic after foreground state probe' ||
           reason === 'no table state after foreground probe')
       ) {
-        queueMicrotask(() => {
-          if (entries.get(tableId) === entry && document.visibilityState !== 'hidden') {
-            void startWarmSocket(tableId, entry);
-          }
-        });
+        // The clicked request follows this exact recovery, not another acquire
+        // that happens to name the same table. Record it before close rejection
+        // continuations run, and share the existing speculative recovery task.
+        entry.recovery = {
+          facade,
+          task: Promise.resolve().then(() => {
+            if (entries.get(tableId) === entry && document.visibilityState !== 'hidden') {
+              return startWarmSocket(tableId, entry);
+            }
+          }),
+        };
       }
     };
   } catch {
@@ -191,6 +213,8 @@ export function warmTable(tableId: string | null | undefined): void {
     promise: Promise.resolve([]),
     seatsFailed: false,
     facade: null,
+    socketToken: null,
+    recovery: null,
     socketPending: false,
     socketTask: null,
     ttl: null,
@@ -224,16 +248,75 @@ export function warmTable(tableId: string | null | undefined): void {
 }
 
 /** Explicit entry shares preparation and never opens an unprepared felt. */
-export async function prepareTableForEntry(tableId: string): Promise<void> {
-  warmTable(tableId);
-  if (!isMuxEnabled()) return;
-  const entry = entries.get(tableId);
-  if (!entry) throw new Error('Table Preparation Could Not Start');
-  // Explicit View renews ownership while its original request finishes.
-  if (entry.ttl !== null) clearTimeout(entry.ttl);
-  entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
-  await entry.socketTask;
-  await Promise.all([entry.promise, engineSocketMux.waitForTableEntry(tableId)]);
+export async function prepareTableForEntry(tableId: string, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw signal.reason;
+  const owner = new AbortController();
+  const cancel = () => owner.abort(signal?.reason);
+  signal?.addEventListener('abort', cancel, { once: true });
+  const deadline = Date.now() + ENTRY_PREPARATION_TIMEOUT_MS;
+  const assertOwned = () => {
+    if (Date.now() >= deadline) owner.abort(new Error('Table Preparation Timed Out'));
+    if (owner.signal.aborted) throw owner.signal.reason;
+  };
+  const timer = setTimeout(
+    () => owner.abort(new Error('Table Preparation Timed Out')),
+    Math.max(0, deadline - Date.now())
+  );
+  let prepared = false;
+  try {
+    warmTable(tableId);
+    if (!isMuxEnabled()) return;
+    const entry = entries.get(tableId);
+    if (!entry) throw new Error('Table Preparation Could Not Start');
+    // Explicit View renews the warm slot, but never renews its own deadline.
+    if (entry.ttl !== null) clearTimeout(entry.ttl);
+    entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
+    void entry.promise.catch((error) => owner.abort(error));
+    await duringPreparation(entry.socketTask ?? Promise.resolve(), owner.signal);
+    const token = entry.socketToken;
+    for (;;) {
+      assertOwned();
+      if (entries.get(tableId) !== entry) throw new Error('Table Preparation Cancelled');
+      const facade = entry.facade;
+      try {
+        await duringPreparation(
+          Promise.all([entry.promise, engineSocketMux.waitForTableEntry(tableId, owner.signal)]),
+          owner.signal
+        );
+        assertOwned();
+        // The roster may finish after state arrived. Its delay cannot turn a
+        // retired facade's earlier proof into permission to open a new owner.
+        if (
+          entries.get(tableId) !== entry ||
+          entry.socketToken !== token ||
+          (facade && (entry.facade !== facade || facade.readyState === 3))
+        ) {
+          throw new Error('Table Connection Closed Before Preparation Finished');
+        }
+        prepared = true;
+        return;
+      } catch (error) {
+        const recovery = entry.recovery;
+        if (owner.signal.aborted || !facade || recovery?.facade !== facade) throw error;
+        await duringPreparation(recovery.task, owner.signal);
+        assertOwned();
+        if (
+          entries.get(tableId) !== entry ||
+          entry.socketToken !== token ||
+          !entry.facade ||
+          entry.facade === facade
+        ) {
+          throw error;
+        }
+      }
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+    // Failed/cancelled requests release their state waiters and prepared pins.
+    // Successful state stays selected until the felt adopts it or the warm TTL ends.
+    if (!prepared) owner.abort();
+  }
 }
 
 /**

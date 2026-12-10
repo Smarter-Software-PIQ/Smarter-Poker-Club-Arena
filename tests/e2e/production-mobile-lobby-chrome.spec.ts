@@ -120,6 +120,219 @@ test.use({
   trace: 'retain-on-failure',
 });
 
+// Titles and the guarantee have independent sizes. Read painted glyphs rather
+// than line boxes: Roboto Condensed's unused ascender space extends past the
+// short line-height even when its visible text fits the native glass.
+function readPremiumHeadingGeometry(element: Element) {
+  const glyphs = (root: Element) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const painted: Array<{ left: number; right: number; top: number; bottom: number }> = [];
+    let node: Node | null;
+    while ((node = walker.nextNode())) {
+      const text = node.textContent ?? '';
+      if (!text.trim()) continue;
+      const style = getComputedStyle(node.parentElement!);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const metrics = canvas.measureText(
+        style.textTransform === 'uppercase' ? text.toUpperCase() : text
+      );
+      for (const rect of range.getClientRects()) {
+        if (!rect.width || !rect.height) continue;
+        painted.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top + metrics.fontBoundingBoxAscent - metrics.actualBoundingBoxAscent,
+          bottom: rect.top + metrics.fontBoundingBoxAscent + metrics.actualBoundingBoxDescent,
+        });
+      }
+    }
+    return painted;
+  };
+  const zone = element.querySelector<HTMLElement>('.lt-tournament-heading__name')!;
+  const title = zone.querySelector<HTMLElement>('.premium-lobby-title-fit')!;
+  const plate = element.querySelector<HTMLElement>('.lt-tournament-heading__guarantee')!;
+  const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
+  const headBox = element.getBoundingClientRect();
+  const titleBox = title.getBoundingClientRect();
+  const plateBox = plate.getBoundingClientRect();
+  const iconBox = icon.getBoundingClientRect();
+  const rule = zone.querySelector('.lt-tournament-heading__format');
+  const marks = [...zone.querySelectorAll('.lt-noted,.lt-tagged')].map((mark) =>
+    mark.getBoundingClientRect()
+  );
+  const titleInk = glyphs(title);
+  const plateInk = glyphs(plate);
+  const fields = [...titleInk, ...(rule ? glyphs(rule) : []), ...marks];
+  const container = element.closest<HTMLElement>('.arena-lobby-card-list,.lobby-table-wrap')!;
+  const containerStyle = getComputedStyle(container);
+  const contentWidth =
+    container.clientWidth -
+    parseFloat(containerStyle.paddingLeft) -
+    parseFloat(containerStyle.paddingRight);
+  const cash = element.getAttribute('data-kind') === 'cash';
+  const enlargedCash =
+    cash && element.matches('[data-lightning-format="true"],[data-cash-style="Madness"]');
+  const titleStyle = getComputedStyle(title);
+  const fit = parseFloat(titleStyle.getPropertyValue('--fit')) || 1;
+  const titleSize = parseFloat(titleStyle.fontSize);
+  const titleBase = enlargedCash
+    ? Math.min(48, Math.max(18, contentWidth * 0.064))
+    : Math.min(36, Math.max(15, contentWidth * 0.049));
+  const guaranteeSize = parseFloat(getComputedStyle(plate).fontSize);
+  // Desktop and compact headings have their own base type. The guarantee
+  // inherits that base, never the title's fitter scale or larger title size.
+  const guaranteeBase = parseFloat(getComputedStyle(plate.parentElement!).fontSize);
+  const iconRight = cash ? iconBox.left + iconBox.width * 0.853 : iconBox.right;
+  const inside = (
+    ink: { left: number; right: number; top: number; bottom: number },
+    box: DOMRect
+  ) =>
+    ink.left >= box.left - 1 &&
+    ink.right <= box.right + 1 &&
+    ink.top >= box.top - 1 &&
+    ink.bottom <= box.bottom + 1;
+  return {
+    title: title.textContent,
+    titleSize,
+    titleBase,
+    fit,
+    guaranteeSize,
+    guaranteeBase,
+    lines: titleInk.length,
+    headingWidth: headBox.width,
+    headingHeight: headBox.height,
+    checks: {
+      independentSizes:
+        fit >= 0.5 &&
+        fit <= 1 &&
+        Math.abs(titleSize - titleBase * fit) < 0.15 &&
+        guaranteeSize >= 11 &&
+        guaranteeSize <= 26 &&
+        Math.abs(guaranteeSize - guaranteeBase) < 0.15,
+      fittedTitle:
+        titleInk.length > 0 &&
+        titleInk.length <= (cash ? 1 : 2) &&
+        (cash || fit === 1 || title.dataset.fitWrap === 'true') &&
+        titleInk.every((ink) => inside(ink, titleBox)) &&
+        title.scrollWidth <= title.clientWidth + 1 &&
+        title.scrollHeight <= zone.clientHeight + 1,
+      clearFrame: fields.every(
+        (field) =>
+          field.left >= iconRight + 2 &&
+          field.right <= headBox.left + headBox.width * 0.652 - 2 &&
+          field.top >= headBox.top + headBox.height * (0.026 / 0.1434) + 1 &&
+          field.bottom <= headBox.top + headBox.height * (0.133 / 0.1434) - 1
+      ),
+      clearRules: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
+      clearNotes: marks.every(
+        (mark) => mark.top >= (rule?.getBoundingClientRect() ?? titleBox).bottom + 1
+      ),
+      // The native plaque moves with the taller heading, not with card width.
+      centeredPlate:
+        Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
+          0.004 &&
+        Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.height - 0.5645) <
+          0.004,
+      fittedPlate:
+        plateInk.length > 0 &&
+        plateInk.every((ink) => inside(ink, plateBox)) &&
+        plateBox.left >= headBox.left + headBox.width * 0.672 - 1 &&
+        plateBox.right <= headBox.left + headBox.width * 0.928 + 1 &&
+        plateBox.top >= headBox.top + 2 &&
+        plateBox.bottom <= headBox.bottom - 2,
+    },
+  };
+}
+
+async function readPremiumHeadingPaint(element: Element) {
+  const overlayDisplay = getComputedStyle(element, '::after').display;
+  if (element.matches('.is-featured') && overlayDisplay !== 'none')
+    throw new Error('A format rail is covering the featured red perimeter');
+  const icon = element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!;
+  const chip = icon.matches('[data-chip-icon="true"]');
+  const crestArt = icon.querySelector<HTMLImageElement>(
+    'img.lt-rebuy-addon-art, img.lt-format-badge'
+  );
+  const ring = getComputedStyle(icon, '::before');
+  const foreground = getComputedStyle(icon, '::after');
+  // A chip suppresses its parent background. Its square ring and foreground
+  // are separately painted layers, and both must decode from the deployed art.
+  const backgrounds = [
+    getComputedStyle(element, '::before').backgroundImage,
+    chip
+      ? foreground.backgroundImage
+      : crestArt
+        ? `url("${crestArt.currentSrc || crestArt.src}")`
+        : getComputedStyle(icon.querySelector('[data-atlas-width]') || icon).backgroundImage,
+    ...(chip ? [ring.backgroundImage] : []),
+  ];
+  const decoded = [];
+  for (const background of backgrounds) {
+    const url = /url\(["']?(.*?)["']?\)/.exec(background)?.[1];
+    if (!url) throw new Error('Premium chassis or format art is absent');
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) throw new Error('Premium art did not load');
+    decoded.push({ url, width: image.naturalWidth, height: image.naturalHeight });
+  }
+  const headBox = element.getBoundingClientRect();
+  const iconBox = icon.getBoundingClientRect();
+  const foregroundSize = foreground.backgroundSize.split(' ');
+  const foregroundWidth = parseFloat(foregroundSize[0]);
+  const foregroundHeight = (foregroundWidth * decoded[1].height) / decoded[1].width;
+  const fillsIcon = (style: CSSStyleDeclaration) =>
+    [style.top, style.right, style.bottom, style.left].every((inset) => inset === '0px') &&
+    Math.abs(parseFloat(style.width) - iconBox.width) < 0.1 &&
+    Math.abs(parseFloat(style.height) - iconBox.height) < 0.1;
+  return {
+    heading: element.textContent,
+    backgrounds,
+    decoded,
+    symbol: element.querySelector('[data-lobby-symbol]')?.getAttribute('data-lobby-symbol'),
+    overlayDisplay,
+    icon: icon.getAttribute('data-tournament-icon'),
+    filter: getComputedStyle(element, '::before').filter,
+    chip: chip
+      ? {
+          width: iconBox.width,
+          height: iconBox.height,
+          foregroundWidth,
+          foregroundHeight,
+          checks: {
+            squareRing: Math.abs(iconBox.width - iconBox.height) < 0.1 && fillsIcon(ring),
+            centeredLayers:
+              fillsIcon(foreground) &&
+              foreground.backgroundPosition === '50% 50%' &&
+              Math.abs(
+                iconBox.left + iconBox.width / 2 - headBox.left - headBox.width * 0.1113371
+              ) < 0.75 &&
+              Math.abs(
+                iconBox.top + iconBox.height / 2 - headBox.top - (headBox.height * 162) / 282
+              ) < 0.75,
+            nativeForeground:
+              // A missing second computed value also means automatic height.
+              (foregroundSize.length === 1 || foregroundSize[1] === 'auto') &&
+              foregroundWidth > 0 &&
+              foregroundHeight > 0 &&
+              foregroundWidth < iconBox.width &&
+              foregroundHeight < iconBox.height,
+            singleForeground: !crestArt && getComputedStyle(icon).backgroundSize === '0px 0px',
+            clearFrame:
+              iconBox.left >= headBox.left + 2 &&
+              iconBox.right <= headBox.right - 2 &&
+              iconBox.top >= headBox.top + 2 &&
+              iconBox.bottom <= headBox.bottom - 2,
+          },
+        }
+      : null,
+  };
+}
+
 /**
  * Press View Game on the open cash game card, and name what happened when it
  * cannot be pressed (2026-12-04). Post-Deploy E2E 47247083652 spent its whole
@@ -479,20 +692,76 @@ test.describe('the mobile lobby chrome on production', () => {
     await page.evaluate(() => document.fonts.ready);
     const labels = page.locator('#lobby-game-section-controls .lobby-filter-label__text');
     expect(await labels.count()).toBeGreaterThanOrEqual(4);
-    for (const label of await labels.all()) {
-      const fits = await label.evaluate((el) => {
+    const labelMeasurements = await labels.evaluateAll((elements) => {
+      type Bounds = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+      const bounds = (element: Element, paddingBox = false): Bounds => {
+        const rect = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+          left: rect.left + (paddingBox ? parseFloat(style.borderLeftWidth) || 0 : 0),
+          right: rect.right - (paddingBox ? parseFloat(style.borderRightWidth) || 0 : 0),
+          top: rect.top + (paddingBox ? parseFloat(style.borderTopWidth) || 0 : 0),
+          bottom: rect.bottom - (paddingBox ? parseFloat(style.borderBottomWidth) || 0 : 0),
+        };
+      };
+      const contains = (ink: Bounds, face: Bounds, x = true, y = true) =>
+        (!x || (ink.left >= face.left - 1 && ink.right <= face.right + 1)) &&
+        (!y || (ink.top >= face.top - 1 && ink.bottom <= face.bottom + 1));
+      return elements.map((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
-        const ink = range.getBoundingClientRect();
-        const face = el.parentElement!.getBoundingClientRect();
-        return (
-          ink.left >= face.left - 1 &&
-          ink.right <= face.right + 1 &&
-          ink.top >= face.top - 1 &&
-          ink.bottom <= face.bottom + 1
-        );
+        const rect = range.getBoundingClientRect();
+        const ink = { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+        const controls = el.closest('.lobby-controls');
+        const streamlined = controls?.getAttribute('data-layout') === 'streamlined';
+        // Streamlined labels flow in a 44px painted button. The parent span is
+        // its line box; the legacy art layout still uses that parent's fixed face.
+        const painted = streamlined ? el.closest('button') : el.parentElement;
+        if (!painted) throw new Error('Lobby filter label has no painted face');
+        const face = bounds(painted, streamlined);
+        const clippedBy: string[] = [];
+        for (
+          let ancestor: Element | null = el;
+          ancestor && ancestor !== controls?.parentElement;
+          ancestor = ancestor.parentElement
+        ) {
+          const style = getComputedStyle(ancestor);
+          const clips = (value: string) => /^(hidden|clip|auto|scroll)$/.test(value);
+          if (
+            !contains(ink, bounds(ancestor, true), clips(style.overflowX), clips(style.overflowY))
+          )
+            clippedBy.push(ancestor.className || ancestor.tagName);
+        }
+        const overlappingIcons = streamlined
+          ? [...painted.querySelectorAll('svg')].filter((icon) => {
+              const box = bounds(icon);
+              return (
+                Math.min(ink.right, box.right) - Math.max(ink.left, box.left) > 1 &&
+                Math.min(ink.bottom, box.bottom) - Math.max(ink.top, box.top) > 1
+              );
+            }).length
+          : 0;
+        return {
+          label: el.textContent,
+          ink,
+          face,
+          streamlined,
+          fits: contains(ink, face),
+          clippedBy,
+          overlappingIcons,
+        };
       });
-      expect(fits, `${await label.textContent()} must fit its painted face`).toBe(true);
+    });
+    await testInfo.attach('live-filter-text-bounds.json', {
+      body: Buffer.from(JSON.stringify(labelMeasurements, null, 2)),
+      contentType: 'application/json',
+    });
+    for (const measurement of labelMeasurements) {
+      expect(measurement.fits, `${measurement.label} must fit its painted face`).toBe(true);
+      expect(measurement.clippedBy, `${measurement.label} must not be clipped`).toEqual([]);
+      expect(measurement.overlappingIcons, `${measurement.label} must not overlap its icon`).toBe(
+        0
+      );
     }
     await testInfo.attach('live-tournament-filters.png', {
       body: await page.locator('.lobby-controls').screenshot(),
@@ -646,6 +915,14 @@ test.describe('the mobile lobby chrome on production', () => {
     if (authError || !auth.user)
       throw new Error('Reserved admission witness could not authenticate');
     const forbidden: string[] = [];
+    const browserAdmissions: string[] = [];
+    page.on('request', (request) => {
+      if (
+        request.method() === 'POST' &&
+        new URL(request.url()).pathname.endsWith('/rpc/fn_cash_game_join')
+      )
+        browserAdmissions.push(request.postData() || '');
+    });
     await page.route(
       /\/(?:action|leave|buyin|addchips|rebuy|cashout|rest\/v1\/(?:table_seats|wallet_transactions|rpc\/(?:fn_table_waitlist_join|atomic_table_buyin|fn_take_seat_and_buy_in|fn_lightning_join|fn_lightning_buy_in)))(?:[/?#]|$)/,
       async (route) => {
@@ -666,6 +943,10 @@ test.describe('the mobile lobby chrome on production', () => {
       expect(wallets.data?.length).toBeGreaterThan(0);
       expect(wallets.data?.every((row) => Number(row.chip_balance) === 0)).toBe(true);
       await openLobby(page);
+      // The UI must know this club's zero balance, not its still-loading placeholder.
+      await expect(
+        page.getByRole('link', { name: 'Player Wallet Balance 0.00', exact: true })
+      ).toBeVisible();
       const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
       await allGames.click();
       await expect(allGames).toHaveAttribute('aria-selected', 'true');
@@ -676,7 +957,9 @@ test.describe('the mobile lobby chrome on production', () => {
       );
       const catalogue = await client
         .from('tables')
-        .select('id,cluster_id,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)')
+        .select(
+          'id,cluster_id,min_buy_in,cluster:cash_games!tables_cluster_id_fkey(cluster_mode,must_move)'
+        )
         .in('id', ids);
       expect(catalogue.error).toBeNull();
       const table = catalogue.data?.find((row) => {
@@ -690,41 +973,58 @@ test.describe('the mobile lobby chrome on production', () => {
       });
       expect(table, 'A live clustered cash game must be available').toBeTruthy();
       gameId = table!.cluster_id!;
+      const minBuyIn = Number(table!.min_buy_in);
+      expect(Number.isFinite(minBuyIn)).toBe(true);
+      expect(minBuyIn).toBeGreaterThan(0);
       const openDetails = async () => {
         const row = page.locator(`tr[data-id="${table!.id}"]:visible`);
-        await row.getByRole('button', { name: /^Details:/ }).click();
         const panel = page.getByRole('dialog').filter({ has: page.locator('.arena-game-card') });
+        if (!(await panel.isVisible()))
+          await row.getByRole('button', { name: /^Details:/ }).click();
         await expect(panel).toBeVisible();
+        expect(new URL(page.url()).searchParams.get('game')).toBe(table!.id);
         return panel;
+      };
+      const expectUnadmitted = async () => {
+        const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
+        expect(state.error).toBeNull();
+        expect(state.data?.game?.id).toBe(gameId);
+        expect(state.data?.me?.user_id).toBe(auth.user.id);
+        expect(state.data?.me?.seated).toBe(false);
+        expect(state.data?.me?.waitlist?.on_list).toBe(false);
+        expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
       };
       const panel = await openDetails();
       await expect(panel.getByRole('button', { name: /^(Join|Leave) Waitlist$/i })).toHaveCount(0);
-      const admission = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'POST' &&
-          new URL(response.url()).pathname.endsWith('/rpc/fn_cash_game_join')
-      );
-      await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
-      const response = await admission;
-      expect(response.request().postDataJSON()).toEqual({ p_game_id: gameId });
-      const refusal = await response.json();
-      expect(refusal.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
-      await expect(
-        page.getByText(/Not Enough Chips In Your Active Club Wallet/).first()
-      ).toBeVisible();
-      const state = await client.rpc('fn_cash_game_lobby', { p_game_id: gameId });
-      expect(state.error).toBeNull();
-      expect(state.data?.game?.id).toBe(gameId);
-      expect(state.data?.me?.user_id).toBe(auth.user.id);
-      expect(state.data?.me?.seated).toBe(false);
-      expect(state.data?.me?.waitlist?.on_list).toBe(false);
-      expect(state.data?.me?.waitlist?.reserved_table_id).toBeNull();
+      await expectUnadmitted();
+      await test.step('Known zero balance is refused locally without asking for admission', async () => {
+        await panel.getByRole('button', { name: 'Join Game', exact: true }).click();
+        const minimum = minBuyIn.toLocaleString('en-US', { maximumFractionDigits: 2 });
+        await expect(
+          page
+            .getByText(
+              `Not Enough Chips To Join Waitlist. Need At Least ${minimum} Chips - Reload Chips First.`,
+              { exact: true }
+            )
+            .first()
+        ).toBeVisible();
+        expect(browserAdmissions).toEqual([]);
+        await expectUnadmitted();
+      });
+      await test.step('The authoritative game door independently refuses the unfunded witness', async () => {
+        // Use the same reserved, proven-zero account; never fund it or bypass admission.
+        const refusal = await client.rpc('fn_cash_game_join', { p_game_id: gameId });
+        expect(refusal.data).toBeNull();
+        expect(refusal.error?.message).toMatch(/^INSUFFICIENT_CHIPS(?::|$)/);
+        await expectUnadmitted();
+      });
       const view = await openDetails();
       await view.getByRole('button', { name: CASH_SPECTATOR_ACTION }).click();
       await expect(
         page.locator(`.table-tab-bar:visible [data-tabid="${table!.id}"]`)
       ).toHaveAttribute('aria-current', 'true', { timeout: 20_000 });
       await expect(page.getByTestId('spectator-footer-bar')).toBeVisible({ timeout: 20_000 });
+      expect(browserAdmissions).toEqual([]);
       expect(forbidden).toEqual([]);
       await testInfo.attach('clustered-admission-and-observation', {
         body: await page.screenshot(),
@@ -1062,66 +1362,31 @@ test.describe('the mobile lobby chrome on production', () => {
       const heading = page.locator(`[data-game-heading="${id}"]:visible`);
       await expect(heading.locator('.lt-tournament-heading__name')).toBeVisible();
       await expect
-        .poll(() =>
-          heading.evaluate((element) => {
-            const zone = element.querySelector('.lt-tournament-heading__name') as HTMLElement;
-            const title = zone.firstElementChild as HTMLElement;
-            const plate = element.querySelector('.lt-tournament-heading__guarantee')!;
-            const headBox = element.getBoundingClientRect();
-            const plateBox = plate.getBoundingClientRect();
-            const centeredPlate =
-              Math.abs((plateBox.left + plateBox.width / 2 - headBox.left) / headBox.width - 0.8) <
-                0.004 &&
-              Math.abs((plateBox.top + plateBox.height / 2 - headBox.top) / headBox.width - 0.081) <
-                0.004;
-            return (
-              centeredPlate &&
-              title.scrollHeight <= zone.clientHeight + 1 &&
-              Math.abs(
-                parseFloat(getComputedStyle(title).fontSize) -
-                  parseFloat(getComputedStyle(plate).fontSize)
-              ) < 0.1
-            );
-          })
-        )
-        .toBe(true);
-      const paint = await heading.evaluate(async (element) => {
-        const overlayDisplay = getComputedStyle(element, '::after').display;
-        if (element.matches('.is-featured') && overlayDisplay !== 'none')
-          throw new Error('A format rail is covering the featured red perimeter');
-        // The rebuy crest and format badges paint an image inside the icon bay.
-        const crestArt = element.querySelector<HTMLImageElement>(
-          '.lt-tournament-icon img.lt-rebuy-addon-art, .lt-tournament-icon img.lt-format-badge'
-        );
-        const backgrounds = [
-          getComputedStyle(element, '::before').backgroundImage,
-          crestArt
-            ? `url("${crestArt.currentSrc || crestArt.src}")`
-            : getComputedStyle(
-                element.querySelector('.lt-tournament-icon [data-atlas-width]') ||
-                  element.querySelector('.lt-tournament-icon,.lt-lightning-icon')!
-              ).backgroundImage,
-        ];
-        for (const background of backgrounds) {
-          const url = /url\(["']?(.*?)["']?\)/.exec(background)?.[1];
-          if (!url) throw new Error('Premium chassis or format art is absent');
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          if (!image.naturalWidth || !image.naturalHeight)
-            throw new Error('Premium art did not load');
-        }
-        return {
-          heading: element.textContent,
-          backgrounds,
-          symbol: element.querySelector('[data-lobby-symbol]')?.getAttribute('data-lobby-symbol'),
-          overlayDisplay,
-          icon: element
-            .querySelector('[data-tournament-icon]')
-            ?.getAttribute('data-tournament-icon'),
-          filter: getComputedStyle(element, '::before').filter,
-        };
-      });
+        .poll(() => heading.evaluate(readPremiumHeadingGeometry), {
+          message: `${mode} titles, notes and guarantee must fit their own native glass`,
+        })
+        .toMatchObject({
+          checks: {
+            independentSizes: true,
+            fittedTitle: true,
+            clearFrame: true,
+            clearRules: true,
+            clearNotes: true,
+            centeredPlate: true,
+            fittedPlate: true,
+          },
+        });
+      const geometry = await heading.evaluate(readPremiumHeadingGeometry);
+      const paint = await heading.evaluate(readPremiumHeadingPaint);
+      if (paint.chip) {
+        expect(paint.chip.checks, `${mode} chip ring and native-aspect foreground`).toEqual({
+          squareRing: true,
+          centeredLayers: true,
+          nativeForeground: true,
+          singleForeground: true,
+          clearFrame: true,
+        });
+      }
       if (mode === 'cash') {
         expect(paint.icon).toBe('lightning');
         // Since #9440 (November 3) cash headings and rows wear the full-color
@@ -1199,7 +1464,7 @@ test.describe('the mobile lobby chrome on production', () => {
           message: `${mode} text must fit its native body glass`,
         })
         .toEqual([]);
-      appearance.push({ mode, ...paint });
+      appearance.push({ mode, geometry, ...paint });
       await sampleRow.scrollIntoViewIfNeeded();
       await expect(sampleRow).toBeInViewport();
       await expect(heading).toBeInViewport();
@@ -1735,6 +2000,7 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       const settingKeys: Record<string, string> = {
         'Sound Effects': 'soundEnabled',
         'Four-Color Deck': 'fourColorDeck',
+        'Color-Blind Safe Deck': 'colorBlindDeck',
         'Announcement Ticker': 'showTicker',
         'Show Pot Odds': 'showPotOdds',
         'Tournament Reminders': 'tournamentReminders',
@@ -1747,7 +2013,13 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
       for (const checkbox of await page.getByRole('checkbox').all()) {
         if (!(await checkbox.isVisible())) continue;
         const label = await checkbox.getAttribute('aria-label');
-        if (!label || !settingKeys[label]) throw new Error('Unmapped visible Settings checkbox');
+        if (!label || !settingKeys[label])
+          throw new Error(`Unmapped visible Settings checkbox: ${label ?? '<missing aria-label>'}`);
+        const replacingColorBlindDeck =
+          label === 'Four-Color Deck' &&
+          (await page
+            .getByRole('checkbox', { name: 'Color-Blind Safe Deck', exact: true })
+            .isChecked());
         const target = !(await checkbox.isChecked());
         const saved = page.waitForResponse(
           (response) =>
@@ -1759,6 +2031,9 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await checkbox.locator('..').click();
         await expect(checkbox).toBeChecked({ checked: target });
         await saved;
+        // Selecting Four-Color while Color-Blind is active clears the latter in
+        // the same saved patch. Keep raw persisted values apart from presentation.
+        if (replacingColorBlindDeck) controls['Color-Blind Safe Deck'] = false;
         controls[label] = target;
         await expect(
           page.getByText('All Visible Controls Are Saved.', { exact: true })
@@ -1826,14 +2101,19 @@ preferenceLifecycleTest.describe('owned preference lifecycle', () => {
         await fresh.page.goto('settings', { waitUntil: 'domcontentloaded' });
         await acknowledgePreferenceWelcome(fresh.page);
         for (const [label, value] of Object.entries(controls)) {
-          if (typeof value === 'boolean')
+          if (typeof value === 'boolean') {
+            // Both raw preferences persist; Color-Blind takes visual precedence.
+            const checked =
+              label === 'Four-Color Deck'
+                ? value && controls['Color-Blind Safe Deck'] !== true
+                : value;
             await expect(
               fresh.page.getByRole('checkbox', { name: label, exact: true })
             ).toBeChecked({
-              checked: value,
+              checked,
               timeout: 30_000,
             });
-          else
+          } else
             await expect(
               fresh.page.getByRole('combobox', { name: label, exact: true })
             ).toHaveValue(value, { timeout: 30_000 });

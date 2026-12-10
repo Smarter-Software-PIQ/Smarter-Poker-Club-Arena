@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import rewardChips from '../../lobby/console-art/reward-chips.webp';
 import { payoutSharePercent, pendingHouseShare } from '../../../utils/tournamentPrizeFunding';
 /**
@@ -99,7 +100,13 @@ import { useTournamentPrizeFunding } from '../../../hooks/useTournamentPrizeFund
 import type { TournamentTabProps, PayoutPlace, TournamentEntry } from './types';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
 import { useSatelliteAwards, satelliteAwardLabel } from './useSatelliteAwards';
-import { useSatelliteAwardPlan } from './useSatelliteAwardPlan';
+import {
+  satelliteBustNowLabel,
+  satelliteNextSeatLine,
+  satellitePlanMoney,
+  satelliteSeatAndRemainder,
+  useSatelliteAwardPlan,
+} from './useSatelliteAwardPlan';
 import { tournamentChipRanks } from '../../../utils/tournamentChipRanks';
 import { useMyPlayers } from './useMyPlayers';
 import MyPlayersCard from './MyPlayersCard';
@@ -348,24 +355,18 @@ export default function RewardsTab({
   const isMystery = !!t.is_mystery_bounty;
   const isBountyEvent = !!t.is_bounty || isPko || isMystery;
 
-  /**
-   * THE GRID THIS EVENT PAYS ON (2026-09-20). Read once, from the tournament's
-   * own arena embed, by the same rule the place ladder below already uses.
-   *
-   * `unitMoney` is `chips` at a chip event - the same function, so every chip
-   * figure on this tab is byte-identical by construction rather than by
-   * inspection - and whole Diamonds at a Diamond event. `unitWord` is the noun
-   * beside it: a Diamond bounty pool that reads "Chips" is the same defect as
-   * one that reads in cents, one level up.
-   */
+  const isSatellite = isSatelliteEvent(t);
   const unitCents = useMemo(() => tournamentRowUnitCents(tournament), [tournament]);
   const unitSuffix = moneySuffixAtUnit(unitCents);
+  const planMoney = useMemo(() => satellitePlanMoney(unitCents), [unitCents]);
   const unitMoney = useCallback(
-    (n: number | null | undefined) =>
-      normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
+    (n: number | null | undefined) => {
+      if (isSatellite) return planMoney(n ?? 0);
+      return normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
         ? chips(n)
-        : formatPrizeAtUnit(n, unitCents),
-    [unitCents]
+        : formatPrizeAtUnit(n, unitCents);
+    },
+    [isSatellite, planMoney, unitCents]
   );
 
   const [ownedLedger, setLedger] = useState<BountyLedger>(EMPTY_LEDGER);
@@ -615,11 +616,6 @@ export default function RewardsTab({
     return Number.isFinite(value) ? Math.round(value * 100) / 100 : null;
   }, [t.payout_depth_percent, t.payout_percent, t.tournament_type, t.variant]);
 
-  const isSatellite =
-    String(t.variant ?? '').toLowerCase() === 'satellite' ||
-    String(t.tournament_type ?? '').toUpperCase() === 'SATELLITE' ||
-    Boolean(t.satellite_target_id || t.satellite_target);
-
   const awardEvidence = useSatelliteAwards(tournament, entries, providedAwards, currentUserId);
   const awardTypesReady = awardEvidence.ready;
 
@@ -637,7 +633,11 @@ export default function RewardsTab({
    * ticket value and the left over with the place it pays) is read through
    * fn_ca_satellite_award_plan and printed as it is (Dan 2026-12-08: "it doesn't
    * show how many places are paid out after the rebuy period ends"). Before
-   * entry closes the one figure quoted is `satellite_seats`, the advertised
+   * entry closes the plan the CURRENT pool would freeze to is read through
+   * fn_ca_satellite_projected_plan and printed as Provisional ("Seats At
+   * Current Pool"), with the pool still needed for the next seat; it is
+   * re-read on every standings event. Before the event starts (no frozen
+   * economics yet) the one figure quoted is `satellite_seats`, the advertised
    * count the settlement refuses to fall short of.
    */
   const satelliteAwards = useMemo(() => {
@@ -654,11 +654,16 @@ export default function RewardsTab({
     return { seatWinners, finishers, paidCount: paid.length };
   }, [isSatellite, isComplete, entries, tournament]);
   const advertisedSeats = isSatellite ? Math.floor(num(t.satellite_seats)) : 0;
+  /* Entry is open until the pool is finalized; until then the plan is the
+     provisional projection of the current pool (2026-12-09). */
+  const satelliteEntryOpen = !isFinalised && !isComplete;
   const awardPlanView = useSatelliteAwardPlan(
     tournamentId,
-    isSatellite && (isFinalised || isComplete) && !isCancelled
+    isSatellite && (isRunning || isFinalised || isComplete) && !isCancelled,
+    satelliteEntryOpen
   );
   const awardPlan = awardPlanView.plan;
+  const planProvisional = !!awardPlan && awardPlan.provisional;
   /* The left over is its own finishing place only when it sits below the last
      seat; a field smaller than the seats folds it into that seat's award. */
   const leftOverPlace =
@@ -667,6 +672,16 @@ export default function RewardsTab({
       : null;
   const leftOverIsOwnPlace =
     !!awardPlan && leftOverPlace !== null && leftOverPlace > awardPlan.seats;
+  const planSeatBands: [number, number][] = !awardPlan
+    ? []
+    : leftOverPlace !== null && !leftOverIsOwnPlace
+      ? [
+          [1, leftOverPlace - 1],
+          [leftOverPlace, leftOverPlace],
+          [leftOverPlace + 1, awardPlan.seats],
+        ]
+      : [[1, awardPlan.seats]];
+  const planAmountWithUnit = (amount: number) => planMoney(amount) + unitSuffix;
 
   /**
    * PROVISIONAL means the figures can still move. Two independent reasons, and
@@ -775,10 +790,27 @@ export default function RewardsTab({
   /* "If You Bust Now" is the place the Payouts list already marks for the hero,
      priced exactly as that row prices it (first place of the band). */
   const heroBustNowPrize = useMemo(() => {
-    if (heroSettled || !isRunning || heroBandIndex < 0) return 0;
+    /* A satellite does not pay its stored ladder; its line is below. */
+    if (isSatellite || heroSettled || !isRunning || heroBandIndex < 0) return 0;
     if (placeLadderPool === null || placeLadderPool <= 0 || !parsedPlaces) return 0;
     return placePrize(placeLadderPool, parsedPlaces, bands[heroBandIndex].fromPlace, unitCents);
-  }, [heroSettled, isRunning, heroBandIndex, placeLadderPool, parsedPlaces, bands, unitCents]);
+  }, [
+    isSatellite,
+    heroSettled,
+    isRunning,
+    heroBandIndex,
+    placeLadderPool,
+    parsedPlaces,
+    bands,
+    unitCents,
+  ]);
+  /* IF YOU BUST NOW, ON A SATELLITE (2026-12-09): the place a live player
+     busts into is the number of players still in, priced from the FROZEN
+     plan: a seat, the left over, or nothing. Never from a projection. */
+  const heroSatelliteBustNow =
+    isSatellite && !heroSettled && isRunning && heroStillIn
+      ? satelliteBustNowLabel(awardPlan, playersRemaining, planAmountWithUnit)
+      : null;
 
   /* ── BOUNTY MONEY ─────────────────────────────────────────────────────── */
 
@@ -834,6 +866,10 @@ export default function RewardsTab({
   /* Places plus the bounty pool: every buy-in, rebuy and add-on net of rake.
      46 x 40-chip entries (26 / 10 / 4) read 1,656, never 1,656 + overlay. */
   const totalPrizePool = effectivePool + bountyShare;
+  const poolFigure =
+    normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS
+      ? exactChips(totalPrizePool)
+      : unitMoney(totalPrizePool);
 
   const composition = useMemo(() => {
     let rebuyCount = 0;
@@ -913,7 +949,9 @@ export default function RewardsTab({
 
   const heroPrize = hero ? num(hero.prize) : 0;
   const heroBounties = hero ? num(hero.bounty_winnings) : 0;
-  const heroAwardKind = hero ? awardEvidence.kindFor(hero.user_id, hero.prize) : 'unknown';
+  const heroAward = hero
+    ? awardEvidence.awardFor(hero.user_id, hero.prize, hero.position)
+    : { kind: 'unknown' as const };
 
   const FundingSection =
     hasGuarantee && !isSatellite && !isFinalised && !isComplete ? 'details' : 'section';
@@ -945,28 +983,38 @@ export default function RewardsTab({
           <div className={`rk-hero__figures${isBountyEvent ? '' : ' rk-hero__figures--two'}`}>
             <span className="rk-hero__figure">
               <span className="tl-stat__label">
-                {heroSettled || heroBustNowPrize <= 0 ? 'Place Prize' : 'If You Bust Now'}
+                {!heroSettled && (heroSatelliteBustNow !== null || heroBustNowPrize > 0)
+                  ? 'If You Bust Now'
+                  : 'Place Prize'}
               </span>
-              <span className="tl-num">
+              <span className={heroSatelliteBustNow ? 'tl-num rw-bust-now' : 'tl-num'}>
                 {heroSettled
                   ? isSatellite && heroPrize > 0
-                    ? satelliteAwardLabel(heroAwardKind, unitMoney(heroPrize))
+                    ? satelliteAwardLabel(heroAward, heroPrize, unitMoney, unitSuffix)
                     : unitMoney(heroPrize)
-                  : heroBustNowPrize > 0
-                    ? /* printed exactly as the Payouts row it mirrors */ chips(heroBustNowPrize)
-                    : '-'}
+                  : heroSatelliteBustNow !== null
+                    ? heroSatelliteBustNow
+                    : heroBustNowPrize > 0
+                      ? /* printed exactly as the Payouts row it mirrors */ chips(heroBustNowPrize)
+                      : '-'}
               </span>
             </span>
             {isBountyEvent && (
               <span className="rk-hero__figure">
                 <span className="tl-stat__label">Bounties</span>
-                <span className="tl-num">{unitMoney(heroBounties)}</span>
+                <span className="tl-num">
+                  {unitMoney(heroBounties)}
+                  {isSatellite && heroSettled ? unitSuffix : ''}
+                </span>
               </span>
             )}
             <span className="rk-hero__figure">
-              <span className="tl-stat__label">Total</span>
+              <span className="tl-stat__label">
+                {isSatellite && !heroSettled ? 'Paid So Far' : 'Total'}
+              </span>
               <span className="tl-num tl-num--accent">
                 {unitMoney(cents((heroSettled ? heroPrize : 0) + heroBounties))}
+                {isSatellite && heroSettled ? unitSuffix : ''}
               </span>
             </span>
           </div>
@@ -1034,8 +1082,8 @@ export default function RewardsTab({
               </span>
             ) : awardPlan ? (
               <span className="tl-section-note">
-                {chips(awardPlan.seats)} {awardPlan.seats === 1 ? 'Seat' : 'Seats'} Into The Target
-                Event
+                {chips(awardPlan.seats)} {awardPlan.seats === 1 ? 'Seat' : 'Seats'}{' '}
+                {planProvisional ? 'At Current Pool' : 'Into The Target Event'}
               </span>
             ) : (
               <span className="tl-section-note">Seats Into The Target Event</span>
@@ -1053,7 +1101,7 @@ export default function RewardsTab({
           <div className="tl-stat tl-stat--feature rw-pool">
             <span className="tl-stat__label">Total Prize Pool</span>
             <span className="tl-stat__value tl-stat__value--accent rw-pool__value">
-              {totalPrizePool > 0 ? chips(totalPrizePool) : 'Set By Entries'}
+              {totalPrizePool > 0 ? poolFigure : 'Set By Entries'}
             </span>
             <span className="tl-stat__sub">
               {/* A cancelled event's pool is not "Still Growing". */}
@@ -1122,22 +1170,34 @@ export default function RewardsTab({
 
           {isSatellite && !satelliteAwards && awardPlan && (
             <>
-              <div className="tl-stat">
-                <span className="tl-stat__label">Seats Awarded</span>
+              <div className="tl-stat" data-provisional={planProvisional}>
+                <span className="tl-stat__label">
+                  {planProvisional ? 'Seats At Current Pool' : 'Seats Awarded'}
+                </span>
                 <span className="tl-stat__value">{chips(awardPlan.seats)}</span>
                 <span className="tl-stat__sub">
-                  {unitMoney(awardPlan.ticketValue)} Each, Into The Target Event
+                  {planProvisional
+                    ? `Provisional. ${planMoney(awardPlan.ticketValue)} Each`
+                    : `${planMoney(awardPlan.ticketValue)} Each, Into The Target Event`}
                 </span>
               </div>
               {leftOverPlace !== null && (
-                <div className="tl-stat">
+                <div className="tl-stat" data-provisional={planProvisional}>
                   <span className="tl-stat__label">Left Over</span>
-                  <span className="tl-stat__value">{unitMoney(awardPlan.remainderValue)}</span>
+                  <span className="tl-stat__value">{planMoney(awardPlan.remainderValue)}</span>
                   <span className="tl-stat__sub">
+                    {planProvisional ? 'Provisional. ' : ''}
                     {leftOverIsOwnPlace
                       ? `Paid To ${ordinal(leftOverPlace)} Place`
                       : `Added To The ${ordinal(leftOverPlace)} Place Award`}
                   </span>
+                </div>
+              )}
+              {planProvisional && awardPlan.nextSeatGap !== null && (
+                <div className="tl-stat" data-provisional="true">
+                  <span className="tl-stat__label">Next Seat</span>
+                  <span className="tl-stat__value">{planMoney(awardPlan.nextSeatGap)}</span>
+                  <span className="tl-stat__sub">More In The Pool Adds Another Seat</span>
                 </div>
               )}
             </>
@@ -1297,7 +1357,9 @@ export default function RewardsTab({
         <div className="tl-section-head">
           <h3>
             {isSatellite
-              ? 'Satellite Awards'
+              ? planProvisional && !satelliteAwards
+                ? 'Provisional Satellite Awards'
+                : 'Satellite Awards'
               : !isFinalised && !isComplete && !isCancelled
                 ? 'Provisional Payouts'
                 : 'Payouts'}
@@ -1342,15 +1404,15 @@ export default function RewardsTab({
               ? 'Reading Recorded Award Types'
               : awardEvidence.failed ||
                   [...satelliteAwards.seatWinners, ...satelliteAwards.finishers].some(
-                    (e) => awardEvidence.kindFor(e.user_id, e.prize) === 'unknown'
+                    (e) => awardEvidence.awardFor(e.user_id, e.prize, e.position).kind === 'unknown'
                   )
-                ? 'Ticket Or Cash Details Are Unavailable In This View. Recorded Values Are Shown.'
+                ? 'Award Details Are Unavailable In This View. Recorded Values Are Shown.'
                 : null}
           </p>
         )}
         {isSatellite ? (
           satelliteAwards ? (
-            <ul className="tl-list rw-list">
+            <ul className="tl-list rw-list rw-list--satellite-results">
               {heroFirst(
                 [
                   ...satelliteAwards.seatWinners.map((e) => ({ ...e, wonSeat: true })),
@@ -1360,7 +1422,23 @@ export default function RewardsTab({
               ).map((e) => {
                 const wonSeat = e.wonSeat;
                 const isHeroRow = !!currentUserId && e.user_id === currentUserId;
-                const awardKind = awardEvidence.kindFor(e.user_id, e.prize);
+                const award = awardEvidence.awardFor(e.user_id, e.prize, e.position);
+                const awardKind = award.kind;
+                const isLeftOverRow = awardKind === 'remainder';
+                const deliveryRank = {
+                  seat: 'Seat',
+                  ticket: 'Ticket',
+                  cash: 'Win',
+                  remainder: 'Win',
+                  unknown: 'Win',
+                }[awardKind];
+                const deliveryBadge = {
+                  seat: 'Registered',
+                  ticket: 'Ticket Winner',
+                  cash: unitSuffix ? 'Diamond Award' : 'Cash Award',
+                  remainder: 'Left Over',
+                  unknown: 'Qualified',
+                }[awardKind];
                 return (
                   <li
                     key={e.id}
@@ -1369,28 +1447,30 @@ export default function RewardsTab({
                       .join(' ')}
                   >
                     <span className="tl-rank rw-rank">
-                      {wonSeat ? (awardKind === 'ticket' ? 'Seat' : 'Win') : ordinal(e.position)}
+                      {wonSeat ? deliveryRank : ordinal(e.position)}
                     </span>
                     <span className="rw-row__mid">
                       <span className="tl-name">
                         {noteMark(e.user_id)}
                         {e.username}
                       </span>
-                      {(wonSeat || awardKind === 'ticket') && (
-                        <span className="tl-badge rw-tag">
-                          {awardKind === 'ticket'
-                            ? 'Ticket Winner'
-                            : awardKind === 'cash'
-                              ? 'Cash Award'
-                              : 'Qualified'}
+                      {isLeftOverRow && (
+                        <span className="tl-badge rw-tag" data-testid="satellite-left-over-badge">
+                          Left Over
                         </span>
                       )}
+                      {!isLeftOverRow &&
+                        (wonSeat || awardKind === 'seat' || awardKind === 'ticket') && (
+                          <span className="tl-badge rw-tag">{deliveryBadge}</span>
+                        )}
                       {isHeroRow && (
                         <span className="tl-badge tl-badge--action rw-tag">Your Finish</span>
                       )}
                     </span>
                     <span className="tl-num tl-num--accent rw-prize">
-                      {satelliteAwardLabel(awardKind, unitMoney(e.prize))}
+                      {isLeftOverRow
+                        ? unitMoney(e.prize) + unitSuffix
+                        : satelliteAwardLabel(award, e.prize ?? 0, unitMoney, unitSuffix)}
                     </span>
                   </li>
                 );
@@ -1400,30 +1480,43 @@ export default function RewardsTab({
             /* The frozen plan, place by place: every seat, then the left over
                on its own line with the place it pays (Dan 2026-12-08). */
             <ul className="tl-list rw-list" data-testid="satellite-award-plan">
-              {awardPlan.seats > 0 && (
-                <li
-                  className={[
-                    'tl-row',
-                    'rw-row',
-                    heroFinish !== null && heroFinish <= awardPlan.seats ? 'tl-row--hero' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  <span className="tl-rank rw-rank">
-                    {awardPlan.seats === 1 ? '1st' : `1st - ${ordinal(awardPlan.seats)}`}
-                  </span>
-                  <span className="rw-row__mid">
-                    <span className="tl-name">
-                      {chips(awardPlan.seats)} {awardPlan.seats === 1 ? 'Seat' : 'Seats'} Into The
-                      Target Event
-                    </span>
-                  </span>
-                  <span className="tl-num tl-num--accent rw-prize">
-                    {unitMoney(awardPlan.ticketValue)} Ticket
-                  </span>
-                </li>
-              )}
+              {planSeatBands
+                .filter(([first, last]) => first <= last)
+                .map(([first, last]) => {
+                  const count = last - first + 1;
+                  const includesRemainder = first === leftOverPlace && last === leftOverPlace;
+                  return (
+                    <li
+                      key={first}
+                      className={[
+                        'tl-row',
+                        'rw-row',
+                        includesRemainder ? 'rw-row--combined-plan' : '',
+                        heroFinish !== null && heroFinish >= first && heroFinish <= last
+                          ? 'tl-row--hero'
+                          : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      <span className="tl-rank rw-rank">
+                        {first === last ? ordinal(first) : `${ordinal(first)} - ${ordinal(last)}`}
+                      </span>
+                      <span className="rw-row__mid">
+                        <span className="tl-name">
+                          {includesRemainder
+                            ? satelliteSeatAndRemainder(awardPlan, planAmountWithUnit)
+                            : `${chips(count)} ${count === 1 ? 'Seat' : 'Seats'} ${planProvisional ? 'At Current Pool' : 'Into The Target Event'}`}
+                        </span>
+                      </span>
+                      <span className="tl-num tl-num--accent rw-prize">
+                        {includesRemainder
+                          ? `${planAmountWithUnit(awardPlan.ticketValue + awardPlan.remainderValue)} Total`
+                          : `${planMoney(awardPlan.ticketValue)} Ticket`}
+                      </span>
+                    </li>
+                  );
+                })}
               {leftOverIsOwnPlace && leftOverPlace !== null && (
                 <li
                   className={[
@@ -1439,8 +1532,18 @@ export default function RewardsTab({
                     <span className="tl-name">Left Over Prize Pool</span>
                   </span>
                   <span className="tl-num tl-num--accent rw-prize">
-                    {unitMoney(awardPlan.remainderValue)}
+                    {planMoney(awardPlan.remainderValue)}
                   </span>
+                </li>
+              )}
+              {planProvisional && (
+                <li className="tl-empty__hint rw-plan-note" role="status">
+                  {[
+                    'Provisional. The Plan Is Fixed When Late Registration And Rebuys Close.',
+                    satelliteNextSeatLine(awardPlan, planMoney),
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 </li>
               )}
             </ul>

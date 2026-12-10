@@ -88,8 +88,8 @@
   gap: 6px;
 }
 .tournament-details .details-content :is(.tl-avatar, .un-logo) {
-  width: 36px;
-  height: 36px;
+  width: var(--tl-player-avatar-size);
+  height: var(--tl-player-avatar-size);
 }
 .tournament-details .details-content :is(.et-row, .rk-row, .un-card) .tl-name {
   font:
@@ -191,14 +191,14 @@
 }
 .tournament-details .details-content :is(.et-identity, .rk-main, .un-card) .tl-name {
   font:
-    700 20px/1.05 'Arial Narrow',
+    700 var(--tl-player-name-size)/1.05 'Arial Narrow',
     Arial,
     sans-serif;
 }
 .tournament-details .et-row .et-id,
 .tournament-details .rk-row .rk-sub {
   font:
-    500 14px 'Arial Narrow',
+    500 var(--tl-player-detail-size) 'Arial Narrow',
     Arial,
     sans-serif;
 }

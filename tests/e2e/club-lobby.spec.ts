@@ -455,9 +455,12 @@ for (const width of [393, 1440]) {
     expect(floor).toBeGreaterThan(0);
     expect(floor).toBeLessThanOrEqual(100);
     const fullRule = `${floor}% Minimum VPIP`;
-    // The compact row abbreviates Minimum; its title retains the full rule.
-    await expect(row.getByTitle(fullRule, { exact: true })).toHaveText(`${floor}% Min VPIP`);
-    await expect(row).toContainText('Big Blind Ante');
+    // Rules belong to the paired title row; the body still owns this game's Details door.
+    const heading = page.locator(`.club-home__games tr[data-game-heading="${id}"]:visible`);
+    await expect(heading).toHaveCount(1);
+    const rules = heading.locator('.lt-tournament-heading__format');
+    await expect(rules).toBeVisible();
+    await expect(rules).toHaveText(`Big Blind Ante - ${floor}% Min VPIP`);
     const details = row.getByRole('button', { name: /^Details:/ });
     if (await details.count()) await details.click();
     else await row.click();
@@ -475,6 +478,7 @@ for (const width of [393, 1440]) {
     await prepareCashLobbyActions(page);
     await expect(panel).toBeVisible({ timeout: 45000 });
     await expect(panel).toContainText('Madness');
+    await expect(panel).toContainText(fullRule);
     expect(new URL(page.url()).searchParams.get('game')).toBe(selected);
     expect(moneyCalls, 'reviewing or refreshing Madness must not spend chips').toEqual([]);
   });

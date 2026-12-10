@@ -185,7 +185,11 @@ describe('a club game join belongs to its opening', () => {
     expect(context.navigate).toHaveBeenCalledExactlyOnceWith('/table/main');
   });
   it('the callback is replaced and retired for club, account, and unmount changes', () => {
-    expect(home).toMatch(/const gameEntryScope = useMemo\([\s\S]*?\[clubId, currentUserId\]\)/);
+    // The fetched account ID can lag behind an immediate sign-out or account switch.
+    // Keep the live account identity in the same scope as the club and fetched ID.
+    expect(home).toMatch(
+      /const gameEntryScope = useMemo\([\s\S]*?\[\s*clubId,\s*currentUserId,\s*currentUser\?\.id,?\s*\]\s*\)/
+    );
     expect(sliceCall(home, 'useEffect(() => {\n    gameEntryScope.active = true;')).toContain(
       'gameEntryScope.active = false'
     );

@@ -13,7 +13,7 @@ CREATE FUNCTION public.fn_ca_is_fixture_account(uuid) RETURNS boolean LANGUAGE s
 CREATE TABLE public.club_members(user_id uuid, is_active bool, status text,departed_at timestamptz);
 CREATE TABLE public.feature_purchases(user_id uuid,feature text,cost int, usage_type text,uses_remaining int,expires_at timestamptz,source text);
 CREATE TABLE public.diamond_reward_catalog(action_key text PRIMARY KEY,diamonds int,max_per_day int,counts_toward_daily_cap bool,lifetime bool,category text,active bool);
-CREATE TABLE public.diamond_transactions(id uuid default gen_random_uuid(),user_id uuid,amount bigint,transaction_type text,type text,description text,reference_id text,created_at timestamptz,balance_after bigint,metadata jsonb,counterparty text,issuance_class text);
+CREATE TABLE public.diamond_transactions(id uuid default gen_random_uuid(),user_id uuid,amount bigint,transaction_type text,type text,description text,reference_id text,created_at timestamptz DEFAULT now(),balance_after bigint,metadata jsonb,counterparty text,issuance_class text,source text);
 CREATE UNIQUE INDEX diamond_transactions_user_reference_uidx ON public.diamond_transactions(user_id,reference_id);
 CREATE TABLE public.ca_payout_freeze(scope text,cleared_at timestamptz);
 CREATE TABLE public.ca_daily_bonus_days(user_id uuid,bonus_date date,first_claimed_at timestamptz);
@@ -24,3 +24,37 @@ CREATE TABLE public.daily_challenge_claim_batches(request_id uuid,user_id uuid,c
 
 CREATE TABLE public.ca_daily_bonus_claims(user_id uuid,bonus_date date,slot int,result jsonb,tile jsonb,granted jsonb,created_at timestamptz);
 CREATE TABLE public.diamond_bonus_spin_tickets(id uuid,user_id uuid,bonus_date date,streak int,entry_diamonds int,redeemed_at timestamptz);
+
+-- The real Staff Desk settlement is installed by the test. Its role/session checks and mint
+-- use isolated fixtures, with a row for each synthetic staff identity and each mint leg.
+ALTER TABLE public.profiles ADD COLUMN username text, ADD COLUMN full_name text;
+CREATE TABLE public.test_live_staff (user_id uuid PRIMARY KEY, live boolean NOT NULL);
+CREATE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT EXISTS(SELECT FROM public.test_live_staff WHERE user_id=auth.uid()) $$;
+CREATE FUNCTION public.fn_caller_session_is_live() RETURNS boolean LANGUAGE sql STABLE AS $$
+ SELECT EXISTS(SELECT FROM public.test_live_staff WHERE user_id=auth.uid() AND live) $$;
+CREATE TABLE public.ca_manual_adjustments(
+ id uuid PRIMARY KEY, asset text NOT NULL, target_kind text NOT NULL, target_id uuid, amount numeric NOT NULL,
+ status text NOT NULL, reason text NOT NULL, actor uuid NOT NULL, approver uuid, actor_label text, approver_label text,
+ approved_at timestamptz
+);
+CREATE TABLE public.ca_diamond_correction_source(id smallint PRIMARY KEY,source text NOT NULL);
+CREATE TABLE public.ca_diamond_adjustment_receipts(
+ adjustment_id uuid PRIMARY KEY REFERENCES public.ca_manual_adjustments(id),target_kind text NOT NULL,target_id uuid,
+ amount numeric NOT NULL,source text NOT NULL CHECK(source IN ('diamond_house','new_issuance')),
+ settled_by uuid NOT NULL,settled_by_label text,settled_at timestamptz NOT NULL DEFAULT now(),receipt jsonb NOT NULL
+);
+CREATE TABLE public.ca_mint_ledger(op_id text PRIMARY KEY, asset text,amount numeric,action text,holder_type text,holder_id uuid,diamond_tx_id uuid);
+CREATE FUNCTION public.fn_ca_mint(text,text,uuid,numeric,text,text,text) RETURNS jsonb LANGUAGE plpgsql AS $$
+ DECLARE balance bigint; wallet_receipt uuid;
+ BEGIN
+  -- Match the canonical player mint's wallet receipt and register linkage.
+  UPDATE public.profiles SET diamonds=diamonds+$4 WHERE id=$3 RETURNING diamonds INTO balance;
+  INSERT INTO public.diamond_transactions(user_id,type,transaction_type,amount,balance_after,
+   description,source,metadata,counterparty,issuance_class,reference_id)
+  VALUES($3,'earn','mint',$4,balance,'The Mint: '||$5,'the_mint',
+   jsonb_build_object('minted_by',auth.uid(),'op_id',$6),'issuance',$7,$6)
+  RETURNING id INTO wallet_receipt;
+  INSERT INTO public.ca_mint_ledger VALUES($6,$1,$4,'mint',$2,$3,wallet_receipt);
+  RETURN jsonb_build_object('ok',true,'op_id',$6);
+ END $$;

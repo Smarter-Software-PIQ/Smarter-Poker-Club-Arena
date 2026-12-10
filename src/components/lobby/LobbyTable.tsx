@@ -36,6 +36,7 @@ import { tournamentBlinds, tournamentLevel } from './tournamentFigures';
 import { compactChips } from '../../utils/format';
 import {
   cashTitleLines,
+  cashStyleLabel,
   isLightningCashRow,
   cashStyleNote,
   formatClock,
@@ -61,11 +62,7 @@ import { gameInviteText, gameInviteUrl, lobbyEntryInviteTarget, shareLink } from
 import { usePrivateGameInviteLauncher } from '../../hooks/usePrivateGameInviteLauncher';
 import { ShareLinkFallback } from '../common/ShareLinkFallback';
 import { InviteLinkIcon } from '../table/TableMenuIcons';
-import {
-  lobbyPlayerStateOf as playerStateOf,
-  type LobbyPlayerState as PlayerState,
-  type LobbyRowContext,
-} from './lobbyCardContext';
+import { lobbyPlayerStateOf as playerStateOf, type LobbyRowContext } from './lobbyCardContext';
 export type { LobbyRowContext } from './lobbyCardContext';
 import { featuredNow, startsOnDay } from '../../lib/featuredOnItsDay';
 import {
@@ -281,26 +278,6 @@ export function LobbyStatusBadge({ status, label }: { status: LobbyStatusKey; la
   return <span className={`lt-status lt-status--${status}`}>{label}</span>;
 }
 
-/**
- * ── "I AM ALREADY IN THIS GAME" ────────────────────────────────────────────
- * Dan 2026-08-25: "if a player is already at a table it should say that on the
- * lobby card, or it should be outlined or something — needs to show a player
- * is already at that table, spin, mtt or heads up table."
- *
- * It was computed, and then thrown away on exactly the cards where it matters
- * most: this chip lived inside the status cell, and the phone layout hides the
- * status cell outright on every MTT and Heads-Up card. So a player scrolling a
- * lobby on a phone could not tell a tournament they had already entered from
- * one they had not. It renders in the TITLE now — the one cell no breakpoint
- * ever hides — and `playerStateOf` also drives the row's own outline so the
- * card reads at a glance without being parsed.
- */
-const PLAYER_STATE_LABEL: Record<Exclude<PlayerState, null>, string> = {
-  seated: 'You Are Seated',
-  waitlisted: 'You Are Waitlisted',
-  registered: 'You Are Registered',
-};
-
 /* ═══════════════════════════════════════════════════════════════════════════
    A TOURNAMENT ROW THAT LOOKS ALIVE (Dan 2026-10-23)
    ---------------------------------------------------------------------------
@@ -467,13 +444,16 @@ function TournamentFormatIcon({ entry }: { entry: LobbyEntry }) {
     mystery: 'mystery-chest-v2.webp',
     turbo: 'turbo-wordmark-v1.webp',
   };
-  const badge = badgeFiles[kind];
+  const badge = entry.kind === 'spin' ? undefined : badgeFiles[kind];
   const art = entry.kind === 'spin' ? null : kind === 'bounty' ? 'target' : null;
+  const chip =
+    entry.kind === 'spin' || (entry.kind === 'sng' && !badge && !art && kind !== 'rebuy');
   return (
     <span
       className="lt-tournament-icon"
       data-tournament-icon={kind}
       data-lobby-symbol={badge ? kind : (art ?? undefined)}
+      data-chip-icon={chip || undefined}
       role="img"
       aria-label={label}
       title={label}
@@ -706,31 +686,8 @@ function TournamentRowSignals({
   );
 }
 
-function PlayerStateChip(
-  props:
-    | { entry: LobbyEntry; ctx: LobbyRowContext; heading?: false }
-    | { state: PlayerState; heading: true }
-) {
-  const state = props.heading ? props.state : playerStateOf(props.entry, props.ctx);
-  if (!state) return null;
-  /* A tournament's pill lives in its heading row (TournamentHeadingRow), so
-     the body row prints none. Cash rows have no heading row and keep theirs. */
-  if (!props.heading && props.entry.kind !== 'cash') return null;
-  return (
-    <span
-      className={`lt-mine lt-mine--${state}${props.heading ? ' lt-mine--heading' : ''}`}
-      data-motion="keep"
-    >
-      <i className="lt-mine__dot" aria-hidden="true" />
-      {PLAYER_STATE_LABEL[state]}
-    </span>
-  );
-}
-
 /** How many post-its a row prints before it says "and more". */
 const NOTED_SEAT_MARKS_SHOWN = 4;
-/** Beside the player-state pill on a phone heading there is room for three. */
-const NOTED_SEAT_MARKS_BESIDE_PILL = 3;
 
 /**
  * The viewer's noted opponents seated in this game (2026-12-03): one post-it
@@ -748,7 +705,7 @@ function NotedSeatMarks({
   entry: LobbyEntry;
   ctx: LobbyRowContext;
   heading?: boolean;
-  /** how many post-its print before "+N" (fewer beside a pill on the phone) */
+  /** How many post-its print before "+N". */
   shown?: number;
 }) {
   const colours = ctx.notedSeatColours?.(entry);
@@ -917,18 +874,12 @@ function SpinTopTierBadge() {
 }
 
 /**
- * NEW / VIP / FEATURED, from the three flags the table creation page has been
- * writing since it was built and that no reader ever consumed. They ride in
- * the title, beside the game name, because that is where a player looks first
- * and because all three are claims about the GAME rather than about its state
- * (which is what the status pill is for).
- *
- * Order is fixed and not data-driven: FEATURED is the host's choice and reads
- * first, VIP is a door, NEW is the smallest claim of the three.
+ * Club, FEATURED and VIP identify the host and entry conditions. The green
+ * NEW pill is omitted from the game displays along with player-state pills.
  */
 function LobbyFlagChips({ entry }: { entry: LobbyEntry }) {
   const showFeatured = entry.featured && entry.kind !== 'mtt';
-  if (!showFeatured && !entry.vipOnly && !entry.isNew && !entry.clubLabel) return null;
+  if (!showFeatured && !entry.vipOnly && !entry.clubLabel) return null;
   return (
     <span className="lt-flags">
       {/* Only ever set on a union board, for a game belonging to another club,
@@ -953,11 +904,6 @@ function LobbyFlagChips({ entry }: { entry: LobbyEntry }) {
           title="VIP Members Only. A Seat Here Needs VIP Membership"
         >
           VIP
-        </span>
-      )}
-      {entry.isNew && (
-        <span className="lt-flag lt-flag--new" title="Recently Opened">
-          NEW
         </span>
       )}
     </span>
@@ -1046,7 +992,6 @@ function TournamentHeadingRow({
   entry,
   colSpan,
   compact = false,
-  playerState = null,
   notedCtx,
   inviteCode,
   onInviteFailed,
@@ -1056,15 +1001,9 @@ function TournamentHeadingRow({
   entry: LobbyEntry;
   colSpan: number;
   compact?: boolean;
-  /* 2026-12-05: the phone list prints the noted-player post-its in the
-     heading, under the title beside the player-state pill: the body row's
-     name bay has no room, and post-its there covered the numbers. Passed
-     only by the phone list; the wide table prints them in its name cell. */
+  /* Noted-player post-its and tags sit below the title in both layouts,
+     leaving the body row's numbers clear. */
   notedCtx?: LobbyRowContext;
-  /* Dan 2026-11-04: "IF YOU ARE SEATED IN A TOURNAMENT, IT SHOULDN'T SAY IT
-     UNDER THE COUNT DOWN CLOCK. PUT THAT UNDER THE TITLE CENTERED." The
-     tournament heading owns the pill; the body row below prints none. */
-  playerState?: PlayerState;
   inviteCode?: string | null;
   onInviteFailed?: (url: string, label: string) => void;
   onSelect: (entry: LobbyEntry) => void;
@@ -1086,25 +1025,18 @@ function TournamentHeadingRow({
           ? `${entry.capacity} Seats`
           : `${entry.buyInLabel} Buy-In`;
   const freeBuyKind = freeBuyKindLabel(entry) ?? cashTitleRules(entry);
-  const titleRef = useFitText<HTMLSpanElement>(heading, 1, 0.5, { wrapBelow: 0.84, maxLines: 2 });
-  const headingCellRef = useRef<HTMLTableCellElement>(null);
-  useLayoutEffect(() => {
-    const title = titleRef.current;
-    const cell = headingCellRef.current;
-    if (!title || !cell) return;
-    // Use the existing batched text fitter. The plate shares the final title
-    // size so its guarantee never becomes a differently sized secondary badge.
-    const sync = () =>
-      cell.style.setProperty('--premium-title-fit', title.style.getPropertyValue('--fit') || '1');
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(title, { attributes: true, attributeFilter: ['style'] });
-    return () => observer.disconnect();
-  }, [heading, titleRef]);
+  const cash = entry.kind === 'cash';
+  const titleRef = useFitText<HTMLSpanElement>(
+    heading,
+    1,
+    0.5,
+    cash ? undefined : { wrapBelow: 1, maxLines: 2 }
+  );
   return (
     <tr
       className={`lt-tournament-header ${tournamentRowClasses(entry)}${entry.featured ? ' is-featured' : ''}`}
       data-game-heading={entry.id}
+      data-cash-style={cash ? (cashStyleLabel(entry) ?? undefined) : undefined}
       {...lobbyLedAttributes(entry)}
       data-cash-format={
         entry.kind === 'cash' && entry.game?.template
@@ -1119,7 +1051,7 @@ function TournamentHeadingRow({
       onClick={() => onSelect(entry)}
       onDoubleClick={() => onActivate(entry)}
     >
-      <td ref={headingCellRef} colSpan={colSpan} role="gridcell">
+      <td colSpan={colSpan} role="gridcell">
         <span
           className={`lt-tournament-heading ${compact ? 'compact-lobby__title' : 'lt-name__line1'}`}
         >
@@ -1171,26 +1103,17 @@ function TournamentHeadingRow({
                 2026-11-08: a Lightning game prints its rules there instead
                 (cashTitleRules). */}
             {freeBuyKind && <span className="lt-tournament-heading__format">{freeBuyKind}</span>}
-            {/* One line under the title for both (2026-12-05): the glass holds two
-                lines, so a pill and the post-its stacked would push the title out. */}
-            {playerState && notedCtx?.notedSeatColours?.(entry)?.length ? (
-              <span className="lt-heading-badges">
-                <PlayerStateChip state={playerState} heading />
-                <NotedSeatMarks
-                  entry={entry}
-                  ctx={notedCtx}
-                  heading
-                  shown={NOTED_SEAT_MARKS_BESIDE_PILL}
-                />
-                <TaggedSeatMark entry={entry} ctx={notedCtx} />
-              </span>
-            ) : (
-              <>
-                {playerState && <PlayerStateChip state={playerState} heading />}
-                {notedCtx && <NotedSeatMarks entry={entry} ctx={notedCtx} heading />}
-                {notedCtx && <TaggedSeatMark entry={entry} ctx={notedCtx} />}
-              </>
-            )}
+            {/* Keep notes and tags on one row below the full title.
+                Long tournament names can use two title lines without pushing
+                these marks into the surrounding frame. */}
+            <span className="lt-heading-badges">
+              {notedCtx && (
+                <>
+                  <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
+                  <TaggedSeatMark entry={entry} ctx={notedCtx} />
+                </>
+              )}
+            </span>
           </span>
           <strong
             className={`lt-tournament-heading__guarantee${inviteInHeading ? ' lt-tournament-heading__guarantee--invite' : ''}`}
@@ -1286,7 +1209,7 @@ const COL_NAME: ColumnDef = {
           <SatelliteRowDestination entry={e} />
           <TournamentRowSignals entry={e} badgesOnly />
           <LobbyFlagChips entry={e} />
-          {/* The pill and the post-its print in this row's heading (2026-12-05). */}
+          {/* The post-its print in this row's heading. */}
         </span>
       );
     }
@@ -1309,7 +1232,7 @@ const COL_NAME: ColumnDef = {
           <CashStyleCopy entry={e} />
           <CashWaitingCount entry={e} />
           <LobbyFlagChips entry={e} />
-          {/* The pill and the post-its print in this row's heading (2026-12-05). */}
+          {/* The post-its print in this row's heading. */}
         </span>
       );
     }
@@ -1320,7 +1243,7 @@ const COL_NAME: ColumnDef = {
         <SatelliteRowDestination entry={e} compact />
         {e.kind === 'spin' && ctx.spinTopTierLive && <SpinTopTierBadge />}
         <LobbyFlagChips entry={e} />
-        {/* The pill and the post-its print in this row's heading (2026-12-05). */}
+        {/* The post-its print in this row's heading. */}
       </span>
     );
   },
@@ -1575,9 +1498,6 @@ const COL_STATUS: ColumnDef = {
   className: 'lt-col-status',
   sortable: true,
   sortValue: (e) => STATUS_RANK[e.status] ?? 9,
-  /* The "you are in this game" chip used to live here and is now rendered in
-     the title cell — the phone layout hides the status badge on MTT cards,
-     which is precisely where the chip mattered. See PlayerStateChip. */
   render: (e, ctx) => {
     const inviteOnly = spinInviteOnlyStatus(e);
     const showInvite = rowStatusShowsInvite(e);
@@ -2105,18 +2025,15 @@ const LobbyRow = memo(function LobbyRow({
   onSelect: (e: LobbyEntry) => void;
   onActivate: (e: LobbyEntry) => void;
 }) {
-  /* The outline half of Dan's 2026-08-25 request. The chip in the title names
-     the state; this makes the card findable in a scroll of thirty without
-     reading any of them. It is derived here rather than passed in so the
-     memoised row recomputes it exactly when `ctx` changes, which is the same
-     moment the chip above it changes. */
+  /* Player-state pills are omitted from the displays. Preserve the card
+     outline for seated, waitlisted and registered games, derived from the
+     same context that controls the player's actions. */
   const mine = playerStateOf(entry, ctx);
   return (
     <>
       <TournamentHeadingRow
         entry={entry}
         colSpan={visibleColumnCount}
-        playerState={mine}
         notedCtx={ctx}
         inviteCode={ctx.inviteCode}
         onInviteFailed={ctx.onInviteFailed}
@@ -2904,7 +2821,6 @@ export default function LobbyTable({
                   entry={entry}
                   colSpan={4}
                   compact
-                  playerState={playerStateOf(entry, rowCtx)}
                   notedCtx={rowCtx}
                   inviteCode={rowCtx.inviteCode}
                   onInviteFailed={rowCtx.onInviteFailed}
@@ -2982,10 +2898,6 @@ export default function LobbyTable({
                       {entry.kind !== 'cash' && (
                         <TournamentRowSignals entry={entry} badgesOnly={entry.kind === 'mtt'} />
                       )}
-                      {/* No player-state pill here (2026-12-05): every phone row has a
-                          heading row above it (TournamentHeadingRow, cash included), and
-                          the heading prints the pill under the title. A second copy here
-                          was painted over the Stakes and Players numbers. */}
                     </button>
                     {entry.kind === 'mtt' && <MttTitleMeta entry={entry} />}
                   </td>
