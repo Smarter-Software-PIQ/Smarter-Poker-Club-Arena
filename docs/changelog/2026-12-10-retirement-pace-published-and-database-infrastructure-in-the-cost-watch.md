@@ -11,7 +11,7 @@ Two items from the 2026-12-08 cost and capacity review.
 - Done: published as runtime settings version 27 (version 26 plus the key at 1800000) on 2026-12-10 at 01:35
   Chicago through `fn_ca_engine_runtime_settings_publish`, after `runtime-settings-publish.ts --check`. The serving
   engine pinned version 27 to its hands from 01:36 Chicago (`ca_engine_runtime_settings_hand_use`).
-- Guard (20261210073822): the publish function, and rollback through it, refuses a version that leaves the key out
+- Guard (20261210133715): the publish function, and rollback through it, refuses a version that leaves the key out
   while the live one carries it, unless the note says `unpin horseAdaptiveJournal.minRetirementPassGapMs`. Version 25
   (a rollback to 23) is how a key dropped silently before.
 - The Cost Watch shows the live gap every day ("Horse Journal Retirement Gap"), red below 30 minutes or when absent.
@@ -25,7 +25,7 @@ Two items from the 2026-12-08 cost and capacity review.
   (`/customer/v1/privileged/metrics`, basic auth with the service role secret from the agent credentials file) and,
   at most hourly, the Management API with the Supabase CLI login (`/billing/addons`, `/config/disk`,
   `/analytics/endpoints/usage.api-counts`).
-- Storage (20261210074016): `smarter_private.infra_metric_samples` (35 days) and `infra_metric_days` (one row per
+- Storage (20261210133823): `smarter_private.infra_metric_samples` (35 days) and `infra_metric_days` (one row per
   Chicago day, stored after 02:00 Chicago the next day).
 - Digest: seven new Cost Watch rows: Database CPU Busy (day average, busiest 5 minutes, waiting on disk, tier and
   cores), Database Memory Used (with swap peak), Disk Reads and Disk Writes Per Second (with peaks and provisioned

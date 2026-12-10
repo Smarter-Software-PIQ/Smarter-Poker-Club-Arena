@@ -1,4 +1,4 @@
--- 20261210074016_the_cost_watch_carries_database_infrastructure_metrics.sql
+-- 20261210133823_the_cost_watch_carries_database_infrastructure_metrics.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.

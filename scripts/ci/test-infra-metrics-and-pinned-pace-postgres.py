@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Native proof of the cost review's two database changes (2026-12-10), in a private PostgreSQL cluster.
 
-  20261210073822 runtime settings publish keeps the retirement pace pinned
-  20261210074016 the cost watch carries database infrastructure metrics
+  20261210133715 runtime settings publish keeps the retirement pace pinned
+  20261210133823 the cost watch carries database infrastructure metrics
 
 Loads the production preimages (fn_ca_engine_runtime_settings_publish as production
 holds it, md5 7fbc211cf3b929545bac92b3c4517a6e; fn_sp_digest_cost_watch verbatim from
@@ -32,8 +32,8 @@ os.environ.setdefault('LANG', 'C')
 
 ROOT = Path(os.environ.get('CA_ROOT') or Path(__file__).resolve().parents[2])
 MIG = ROOT / 'supabase/migrations'
-PIN = MIG / '20261210073822_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql'
-INFRA = MIG / '20261210074016_the_cost_watch_carries_database_infrastructure_metrics.sql'
+PIN = MIG / '20261210133715_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql'
+INFRA = MIG / '20261210133823_the_cost_watch_carries_database_infrastructure_metrics.sql'
 COST = MIG / '20261207170249_the_daily_digest_carries_a_cost_watch.sql'
 for cand in (os.environ.get('PG_BIN'), '/usr/lib/postgresql/17/bin', '/usr/lib/postgresql/16/bin',
              '/opt/homebrew/opt/postgresql@17/bin', '/opt/homebrew/bin'):

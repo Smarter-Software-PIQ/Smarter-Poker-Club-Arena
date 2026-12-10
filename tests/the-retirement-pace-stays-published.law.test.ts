@@ -21,8 +21,8 @@ import { describe, expect, it } from 'vitest';
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
 const MIGRATIONS = 'supabase/migrations';
-const PIN = '20261210073822_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql';
-const WATCH = '20261210074016_the_cost_watch_carries_database_infrastructure_metrics.sql';
+const PIN = '20261210133715_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql';
+const WATCH = '20261210133823_the_cost_watch_carries_database_infrastructure_metrics.sql';
 const THIRTY_MINUTES_MS = 1_800_000;
 
 const key = (() => {

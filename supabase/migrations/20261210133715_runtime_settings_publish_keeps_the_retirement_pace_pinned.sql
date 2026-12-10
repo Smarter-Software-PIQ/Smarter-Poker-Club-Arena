@@ -1,4 +1,4 @@
--- 20261210073822_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql
+-- 20261210133715_runtime_settings_publish_keeps_the_retirement_pace_pinned.sql
 --
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
