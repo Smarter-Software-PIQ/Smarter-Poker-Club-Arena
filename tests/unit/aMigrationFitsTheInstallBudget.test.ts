@@ -22,7 +22,7 @@ import {
   unboundedInstallTimeFunctionCalls,
 } from '../../scripts/ci/migration-cost-shape.mjs';
 import { missingProbes } from '../../scripts/ci/migration-function-probes.mjs';
-import { migrationFiles, migrationNames } from '../helpers/migrationCorpus';
+import { isVerifiedRecording, migrationFiles, migrationNames } from '../helpers/migrationCorpus';
 import { GIT_HISTORY_FETCH_TIMEOUT_MS, requireGitHistory } from '../helpers/requiredGitHistory';
 
 const ROOT = resolve(__dirname, '../..');
@@ -45,7 +45,13 @@ function historicalMigration(commit: string, file: string): string {
 describe('a migration fits the install budget', () => {
   it('every migration from the cut-over on is free of the known budget killers', () => {
     // Every cost-checked file, read concurrently in one pass (tests/helpers/migrationCorpus.ts).
-    const files = migrationFiles(migrationNames().filter(isCostChecked));
+    // A verified byte-exact recording of SQL production already ran
+    // (scripts/ci/recording-only.mjs: manifest row + md5, checked live by
+    // check-recorded-migrations-evidence.mjs) is never sent by the applier, so
+    // its install budget was settled by the database that ran it.
+    const files = migrationFiles(
+      migrationNames().filter((name) => isCostChecked(name) && !isVerifiedRecording(name))
+    );
     expect(files.length).toBeGreaterThan(600);
     for (const { name, sql } of files) expect(migrationCostRisks(name, sql), name).toEqual([]);
   });
