@@ -21,6 +21,13 @@ Inside `HorseHoldemTournamentRaiseDefenceWiring` and after it (the heads-up opti
 
 Pure arithmetic, public actions and the Horse's own cards only, no random draw. Receipts `holdem_tournament_short_handed_*`. Off: byte-identical in every state of the other options.
 
+## Prior anchor
+
+- Baseline: equilibrium. The jam is priced against the opponent's chip-EV best-response call of the Horse's own jam range (the fixed point, found by bisection on his call; `solveSpot`), so no fold he does not have is assumed; the call is priced at its break-even with the repo's self-play out-of-position realisation; losses carry `payJumpBubbleFactor` where the node has a pay jump.
+- Population weight: the measured heads-up open-raise share (`HU_OPEN_RAISE_SHARE`) sets only the width of the opener's range, each player counted once (the mean of every player's own share, 118-195 players per cell, no player above 3.5% of a cell); it is not separately reduced when that population is on the exploitable side, because the price itself is the best response above, never a fitted fold rate.
+- Own record: his own first-in raise record replaces the population width, and his own fold-to-re-raise record moves the fold share off the best response, each only where it is more than two standard errors from the population's.
+- No unshown cards: the width is measured from public actions only (no cards read); at decision time the rule reads the public state, his public record and the deciding Horse's own cards.
+
 ## Evidence (one grade, bars hashed before any replay of the option)
 
 Lane record `plo-lead16-01BNteGa/nlh-hu/`: `BARS.md` (sha256 `582ba046...3f0eb73c02`), `GRADE.md`, `LOG.md`. Build `f098bd48be`. Grade slice G: every NLH tournament hand dealt to three or fewer, 2026-12-10 00:00-05:34 Chicago (274 hands, 72 heads-up big-blind and 62 three-handed small-blind nodes, no person). Both arms play blind defence and the re-jam successor.
