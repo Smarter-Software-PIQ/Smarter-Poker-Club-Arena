@@ -244,11 +244,22 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
       .filter((line) => !HEADERS.includes(line.trim()))
       .join('\n')
   );
-  const successorSha = sha(readFileSync(join(ROOT, SUCCESSOR)));
+  const successorBytes = readFileSync(join(ROOT, SUCCESSOR));
+  const successorSha = sha(successorBytes);
+  // The gateway Caddyfile the origin was found serving on 2026-12-10:
+  // infra/ca-origin/Caddyfile as of 81f95acbe2 (2026-11-05), byte for byte.
+  const gatewayBytes = readFileSync(
+    join(ROOT, 'tests/fixtures/ca-origin/gateway-caddyfile-2026-11-05.Caddyfile')
+  );
 
   const install = (
     host: Buffer,
-    options: { validate?: number; reload?: number; served?: string[] } = {}
+    options: {
+      validate?: number;
+      reload?: number;
+      served?: string[];
+      successorBase64?: string;
+    } = {}
   ) => {
     const directory = scratch();
     const caddyfile = join(directory, 'Caddyfile');
@@ -279,7 +290,13 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     };
     const result = spawnSync(
       'bash',
-      [join(ROOT, INSTALLER), targetBytes.toString('base64'), sha(targetBytes), successorSha],
+      [
+        join(ROOT, INSTALLER),
+        targetBytes.toString('base64'),
+        sha(targetBytes),
+        successorSha,
+        options.successorBase64 ?? successorBytes.toString('base64'),
+      ],
       { encoding: 'utf8', env }
     );
     let calls = '';
@@ -305,6 +322,38 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     expect(result.calls.indexOf('caddy validate')).toBeLessThan(
       result.calls.indexOf('systemctl reload caddy')
     );
+  });
+
+  it('replaces the gateway config the origin was found serving with the reviewed successor, never the site-only target', () => {
+    expect(sha(gatewayBytes)).toBe(
+      'e0193cd9856ad1cd925959343ff0309cb31ffc073c394b0406a3bd175c851d70'
+    );
+    const installer = read(INSTALLER);
+    expect(installer).toContain(sha(gatewayBytes));
+    const result = install(gatewayBytes);
+    expect(result.verdict).toBe('installed');
+    expect(result.status).toBe(0);
+    expect(result.after.equals(successorBytes)).toBe(true);
+    expect(result.after.equals(targetBytes)).toBe(false);
+    expect(result.calls.indexOf('caddy validate')).toBeLessThan(
+      result.calls.indexOf('systemctl reload caddy')
+    );
+  });
+
+  it('leaves the gateway host untouched when the successor bytes do not arrive as reviewed', () => {
+    for (const successorBase64 of ['', Buffer.from('not the reviewed file').toString('base64')]) {
+      const result = install(gatewayBytes, { successorBase64 });
+      expect(result.verdict).toBe('refused-target-transport');
+      expect(result.status).toBe(3);
+      expect(result.after.equals(gatewayBytes)).toBe(true);
+      expect(result.calls).toBe('');
+    }
+  });
+
+  it('never lists the current target or successor as a config to replace', () => {
+    const installer = read(INSTALLER);
+    expect(installer).not.toContain(successorSha);
+    expect(installer).not.toContain(sha(targetBytes));
   });
 
   it('does nothing when the host already runs the target or its gateway successor', () => {

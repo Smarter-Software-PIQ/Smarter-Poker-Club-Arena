@@ -6,7 +6,16 @@
 # (publish-club-arena-transaction.yml, job publish-to-origin):
 #
 #   ssh ci@origin sudo -n /bin/bash -s -- <target-base64> <target-sha256> \
-#       <successor-sha256> < .github/scripts/origin-config-install.sh
+#       <successor-sha256> <successor-base64> < .github/scripts/origin-config-install.sh
+#
+# TWO REVIEWED CONFIGS, ONE PER KIND OF HOST (2026-12-10, after the first
+# publish). The target is the site-only config (the private-record preimage);
+# the successor is infra/ca-origin/Caddyfile, the same site plus the private
+# record gateway. The first run found the host already serving the gateway
+# Caddyfile of 2026-11-05 (e0193cd9..., 5610 bytes), so the bootstrap had run
+# by hand at some point. Installing the site-only target there would have
+# removed the gateway. Each superseded hash therefore names which reviewed
+# config replaces it: SUPERSEDED -> target, SUPERSEDED_BY_SUCCESSOR -> successor.
 #
 # WHY (2026-12-10). infra/ca-origin/ declared Strict-Transport-Security,
 # X-Content-Type-Options and Referrer-Policy and the origin sent none of them:
@@ -31,6 +40,7 @@ set -uo pipefail
 TARGET_BASE64="${1:-}"
 TARGET_SHA="${2:-}"
 SUCCESSOR_SHA="${3:-}"
+SUCCESSOR_BASE64="${4:-}"
 
 CADDYFILE="${ORIGIN_CADDYFILE:-/etc/caddy/Caddyfile}"
 CADDY="${ORIGIN_CADDY:-/usr/bin/caddy}"
@@ -44,6 +54,15 @@ SITE=ca-static.smarter.poker
 #                without the three security headers.
 SUPERSEDED=(
   cbf77db44f27c7d3640362be6e8271218a85ec3ba808973b89930515f2931d79
+)
+# Host configs the successor (infra/ca-origin/Caddyfile) may replace: earlier
+# reviewed versions of that same gateway Caddyfile. Append the outgoing
+# Caddyfile's hash here in the same reviewed change that edits it.
+#   e0193cd9...  infra/ca-origin/Caddyfile as of 81f95acbe2 (2026-11-05): the
+#                gateway config without the three security headers, observed
+#                on the origin by the publish of 3ff0fcc899 on 2026-12-10.
+SUPERSEDED_BY_SUCCESSOR=(
+  e0193cd9856ad1cd925959343ff0309cb31ffc073c394b0406a3bd175c851d70
 )
 
 verdict() { echo "ORIGIN_CONFIG=$1"; }
@@ -88,14 +107,27 @@ if [ "$BEFORE" = "$SUCCESSOR_SHA" ]; then
   verdict current
   exit 0
 fi
-KNOWN=0
+# Which reviewed config replaces this host file, if any.
+INSTALL_SHA=""
 for OLD in "${SUPERSEDED[@]}"; do
-  if [ "$BEFORE" = "$OLD" ]; then KNOWN=1; fi
+  if [ "$BEFORE" = "$OLD" ]; then INSTALL_SHA="$TARGET_SHA"; fi
 done
-if [ "$KNOWN" != "1" ]; then
+for OLD in "${SUPERSEDED_BY_SUCCESSOR[@]}"; do
+  if [ "$BEFORE" = "$OLD" ]; then INSTALL_SHA="$SUCCESSOR_SHA"; fi
+done
+if [ -z "$INSTALL_SHA" ]; then
   echo "host config sha256 $BEFORE ($(wc -c < "$CADDYFILE") bytes) is not a config this route is reviewed to replace; nothing changed. Review the host file, then add its hash to SUPERSEDED or correct the target." >&2
   verdict refused-unknown-host-config
   exit 3
+fi
+if [ "$INSTALL_SHA" = "$SUCCESSOR_SHA" ]; then
+  if [ -z "$SUCCESSOR_BASE64" ] || ! printf '%s' "$SUCCESSOR_BASE64" | base64 -d > "$NEXT" 2>/dev/null \
+    || [ "$(sha_of "$NEXT")" != "$SUCCESSOR_SHA" ]; then
+    echo 'the host runs the gateway config and the reviewed successor did not arrive as the bytes that were reviewed; nothing changed' >&2
+    verdict refused-target-transport
+    exit 3
+  fi
+  echo "host config ${BEFORE:0:12} is an earlier gateway config; installing the reviewed successor ${SUCCESSOR_SHA:0:12}"
 fi
 
 if ! VALIDATION="$("$CADDY" validate --config "$NEXT" --adapter caddyfile 2>&1)"; then
@@ -118,7 +150,7 @@ fi
 
 put_back() {
   # Only undo our own write: a third party's bytes are never overwritten.
-  if [ "$(sha_of "$CADDYFILE")" != "$TARGET_SHA" ]; then
+  if [ "$(sha_of "$CADDYFILE")" != "$INSTALL_SHA" ]; then
     echo "the host config is no longer this run's target; it is left for review" >&2
     verdict restore-failed
     exit 2

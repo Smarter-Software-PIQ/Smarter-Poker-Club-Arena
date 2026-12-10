@@ -750,6 +750,7 @@ jobs:
             "$(base64 -w0 "$TARGET")" \
             "$(sha256sum "$TARGET" | cut -d' ' -f1)" \
             "$(sha256sum infra/ca-origin/Caddyfile | cut -d' ' -f1)" \
+            "$(base64 -w0 infra/ca-origin/Caddyfile)" \
             < .github/scripts/origin-config-install.sh 2>&1) && CODE=0 || CODE=$?
           printf '%s\n' "$OUTPUT"
           OUTCOME=$(printf '%s\n' "$OUTPUT" | sed -n 's/^ORIGIN_CONFIG=//p' | tail -1)

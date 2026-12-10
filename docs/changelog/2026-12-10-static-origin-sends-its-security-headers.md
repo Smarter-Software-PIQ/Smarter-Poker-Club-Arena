@@ -56,3 +56,27 @@ Pinned by `tests/the-static-origin-sends-its-security-headers.law.test.ts`.
 
 Nothing. Players reach the bundle through smarter.poker, which already sends
 the same three headers with the same values; the direct origin now matches.
+
+## Follow-Up: The Host Was Already Running The Gateway Config
+
+The first publish after the merge (run 48503253852, bundle 3ff0fcc899) reached the
+installer, which refused: `refused-unknown-host-config`, host file sha256
+`e0193cd9...` (5,610 bytes). The guard did its job; nothing on the host changed.
+
+That hash is `infra/ca-origin/Caddyfile` exactly as of 81f95acbe2 (2026-11-05):
+the private record gateway config, not the site-only preimage this change
+assumed. The gateway bootstrap had been applied to the host at some point
+after all. The current `Caddyfile` differs from it only by the three header
+lines and a comment, so it is the right config for that host. Installing the
+site-only preimage there would have removed the gateway.
+
+The installer now takes the successor's bytes as a fourth argument, and each
+superseded hash names which reviewed config replaces it: `SUPERSEDED` (the
+2026-10-27 site-only bytes) gets the preimage, `SUPERSEDED_BY_SUCCESSOR` (the
+2026-11-05 gateway Caddyfile) gets the current `Caddyfile`. The 2026-11-05
+bytes are kept as `tests/fixtures/ca-origin/gateway-caddyfile-2026-11-05.Caddyfile`,
+and the law test proves that host gets the successor byte for byte, after
+`caddy validate` and before the reload, and is left untouched when the
+successor bytes do not arrive as reviewed. Anyone who edits
+`infra/ca-origin/Caddyfile` adds its outgoing hash to `SUPERSEDED_BY_SUCCESSOR`
+in the same commit.
