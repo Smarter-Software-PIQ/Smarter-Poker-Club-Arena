@@ -46,6 +46,14 @@ const cashEntries = games.map((game, index) =>
 const tournamentSpecs = [
   { id: 'daily-main', name: 'Daily Main Event', guaranteed_prize: 20000 },
   {
+    id: 'satellite-nightly',
+    name: 'Satellite Into Nightly 20K',
+    tournament_type: 'SATELLITE',
+    buy_in_amount: 5,
+    is_rebuy: true,
+    blind_structure: [{ level: 1, small_blind: 25, big_blind: 50, duration_minutes: 5 }],
+  },
+  {
     id: 'long-pko',
     name: 'Sunday Progressive Knockout Championship',
     guaranteed_prize: 100000,
