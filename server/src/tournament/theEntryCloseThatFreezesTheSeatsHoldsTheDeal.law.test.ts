@@ -60,7 +60,11 @@ function dealer() {
   };
 }
 
+// 24546108's add-on close, pinned so every run reads the same clock.
+const NOW = Date.UTC(2026, 11, 10, 0, 23, 29, 467);
+
 function managerAtEntryClose(cache: Record<string, unknown>) {
+  vi.spyOn(Date, 'now').mockReturnValue(NOW);
   const m: any = new TournamentManager(EVENT, {} as any, id(9), performance.now() + 60000);
   m.running = true;
   m.isRunning = () => true;
@@ -71,7 +75,7 @@ function managerAtEntryClose(cache: Record<string, unknown>) {
   m.tournamentCache = { id: EVENT, prize_pool_finalized: false, ...cache };
   m.prizePoolFinalized = false;
   // An entry-open read left its watermark: "no seat can be decided yet".
-  m.satelliteFieldWatermark = { kind: 'entry_open', readAt: Date.now(), levelAtRead: 11 };
+  m.satelliteFieldWatermark = { kind: 'entry_open', readAt: NOW, levelAtRead: 11 };
   m.currentLevel = 11;
   const dealers = TABLES.map(() => dealer());
   TABLES.forEach((tableId, i) => m.tableEngines.set(tableId, dealers[i]));
