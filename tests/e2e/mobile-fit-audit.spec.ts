@@ -228,10 +228,57 @@ test.describe('Club Arena Responsive Fit At Mobile, Tablet, And Desktop', () => 
           destinationUrl
         );
 
+        if (route === 'wallet') {
+          // The owner removed the Rewards rail from Wallet on December 5.
+          // Its own tabs, history door and Earn destinations must remain reachable.
+          await expect(page.locator('[data-arena-section="rewards"]')).toHaveCount(0);
+          const tabs = page.getByRole('tablist', { name: 'Wallet Sections', exact: true });
+          await expect(tabs).toBeVisible();
+          await expect(tabs.getByRole('tab')).toHaveText([
+            'Wallets',
+            'Send',
+            'Receive',
+            'Earn',
+            'Ledger',
+          ]);
+          await expect(
+            page.getByRole('button', { name: 'Full History', exact: true })
+          ).toBeVisible();
+          await tabs.getByRole('tab', { name: 'Earn', exact: true }).click();
+          const earn = page.getByRole('tabpanel', { name: 'Earn', exact: true });
+          await expect(earn).toBeVisible();
+          await expect(earn.locator('.earn-doors button .earn-door__title')).toHaveText([
+            'Rakeback',
+            'Daily Challenges',
+            'Bonuses',
+            'Promotions',
+            'Achievements',
+            'VIP Status',
+          ]);
+          const walletNavigation = page.locator(
+            '.wallet-tabs [role="tab"], .wallet-dock__actions [aria-label="Full History"], .earn-doors button'
+          );
+          const clipping = await walletNavigation.evaluateAll((controls) =>
+            controls
+              .filter((control) => {
+                const rect = control.getBoundingClientRect();
+                return (
+                  rect.width === 0 ||
+                  rect.left < -1 ||
+                  rect.right > document.documentElement.clientWidth + 1 ||
+                  control.scrollWidth > control.clientWidth + 1
+                );
+              })
+              .map((control) => control.textContent)
+          );
+          expect(clipping, `wallet clips its own navigation at ${viewport.label}`).toEqual([]);
+          await tabs.getByRole('tab', { name: 'Wallets', exact: true }).click();
+          expect(page.url()).toBe(destinationUrl);
+        }
+
         if (
           [
             'rewards',
-            'wallet',
             'transactions',
             'vip',
             'rakeback',
