@@ -9,7 +9,8 @@
  * the staged tail law's own nodes), each opponent given a lifetime HUD of his own (an honest and a loose profile,
  * alternately) so the option passes its evidence gate, decided with memory on; the nodes where it then PRICES (the
  * plan or the river price ran) are timed. Measured per node in the live order (off then on,
- * paired, five rounds, thread CPU less the major collection, bytes allocated; src/testing/tailCost.ts). Bars
+ * paired, twenty-one rounds, each node judged on its fastest reading, thread CPU less the major collection, bytes allocated;
+ * src/testing/tailCost.ts). Bars
  * (quotients, never milliseconds): tail <= 2, max <= 3, alloc <= 1.5, allocTail <= 2.
  *
  * Measured on the Mac 2026-12-08 (34 priced nodes of the 65 heads-up facing-wager nodes): tail 1.33-1.49, max
@@ -135,10 +136,14 @@ describe('LAW: holdemFacingBetIsPlannedOnOwnEvidence is cheap where it prices', 
   for (const telemetry of [false, true])
     it(`tail, max and allocation within the bars (telemetry ${telemetry ? 'on' : 'off'})`, () => {
       const p = priced();
+      // TWENTY-ONE ROUNDS (2026-12-11, lane L4): read "tail 2.03-2.09 > 2" on three pull requests that touched no engine
+      // code (true 1.47: 1.42-1.71 on x86 at fifteen rounds under a load of 10-17 on two cores). 34 nodes of about
+      // 2 ms are cheap to time, and every extra round is one more chance for each node to be read undisturbed.
       const m = measureTailCost(
         p,
         (n) => decide(n, false, telemetry),
-        (n) => decide(n, true, telemetry)
+        (n) => decide(n, true, telemetry),
+        { rounds: 21 }
       );
       const r = tailCostGaps(m, BARS);
       const top = (v: number[]) => Math.max(...v).toFixed(2);

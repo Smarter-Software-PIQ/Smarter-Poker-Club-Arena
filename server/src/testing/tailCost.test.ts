@@ -14,6 +14,7 @@ import {
   tailCostGaps,
   measureTailCost,
   perNodeMedian,
+  perNodeMin,
   type TailCost,
   type TailSample,
 } from './tailCost.js';
@@ -125,7 +126,9 @@ describe('the tail is judged on each node across the rounds', () => {
 
   it('runner noise on a different node in each round is not a slow tail', () => {
     // every round, three "on" readings are disturbed to four times the slowest node (a stolen slice)
-    const m = readings((r, i, a) => (a === 'on' && i % 36 === r * 3 % 36 && i < 108 ? 4 * 6.1 : base(i)));
+    const m = readings((r, i, a) =>
+      a === 'on' && i % 36 === (r * 3) % 36 && i < 108 ? 4 * 6.1 : base(i)
+    );
     // the old judgement (the median of the per-round figures) failed this: every round's tail is the noise
     const perRound = tailCostGaps({ off: m.off, on: m.on, rounds: m.rounds.slice(0, 1) }, BARS);
     expect(perRound.gaps.join(' ')).toMatch(/tail/);
@@ -153,14 +156,36 @@ describe('the tail is judged on each node across the rounds', () => {
     expect(r.gaps.join(' ')).toMatch(/max/);
   });
 
-  it('a slow path disturbed by noise in one round is still slow', () => {
-    const slow = new Set([17, 101]);
-    // the slow nodes read fast in one round (the slow path skipped once); the median keeps them slow
+  it('runner noise on the same nodes in most rounds is not a slow tail (2026-12-11)', () => {
+    // a busy neighbour slows the same three "on" readings in four rounds of five: the median read that as a slow tail
+    const busy = new Set([5, 77, 140]);
+    const m = readings((r, i, a) => (a === 'on' && busy.has(i) && r !== 3 ? 4 * 6.1 : base(i)));
+    expect(tailCostGaps(m, BARS).gaps).toEqual([]);
+    expect(tailCostGaps(m, BARS).tail).toBeCloseTo(1, 5);
+    const med = perNodeMedian(m.rounds);
+    expect(med.on[5]!.ms).toBeCloseTo(4 * 6.1, 5);
+  });
+
+  it('noise slows both arms in turn and never makes a node look faster than it is', () => {
+    // every reading carries 0-3 ms of noise; the on arm is 1.5x off on every node: the figure is 1.5, not the noise
+    const noise = (r: number, i: number, a: string) =>
+      ((r * 7 + i * 13 + (a === 'on' ? 5 : 0)) % 4) * (r === 1 ? 0 : 1);
     const r = tailCostGaps(
-      readings((round, i, a) => (a === 'on' && slow.has(i) && round !== 2 ? 3 * 6.1 : base(i))),
+      readings((round, i, a) => (a === 'on' ? 1.5 : 1) * base(i) + noise(round, i, a)),
       BARS
     );
-    expect(r.gaps.join(' ')).toMatch(/tail/);
+    expect(r.tail).toBeCloseTo(1.5, 5);
+    expect(r.gaps).toEqual([]);
+  });
+
+  it('a 2.5x slowdown on every node, with noise in most rounds, still fails by its full size', () => {
+    const noise = (r: number, i: number) => (r === 4 ? 0 : ((r + i) % 3) * 2);
+    const r = tailCostGaps(
+      readings((round, i, a) => (a === 'on' ? 2.5 : 1) * base(i) + noise(round, i)),
+      BARS
+    );
+    expect(r.tail).toBeCloseTo(2.5, 5);
+    expect(r.gaps.join(' ')).toMatch(/tail 2\.50 > 2/);
   });
 
   it('an allocation burst on a few nodes in every round still breaks the allocation tail', () => {
@@ -172,6 +197,18 @@ describe('the tail is judged on each node across the rounds', () => {
       BARS
     );
     expect(r.gaps.join(' ')).toMatch(/allocation tail/);
+  });
+
+  it('perNodeMin takes each node and arm on its own: the fastest ms, the median bytes', () => {
+    const m = readings(
+      (r, i, a) => (a === 'on' ? 10 : 1) * (i + 1) + (r === 0 ? 0 : 100),
+      (r, i) => 1000 * (i + 1) + (r === 0 ? 1_000_000 : 0)
+    );
+    const min = perNodeMin(m.rounds);
+    expect(min.off[0]!.ms).toBe(1);
+    expect(min.on[2]!.ms).toBe(30);
+    expect(min.on[2]!.bytes).toBe(3000);
+    expect(min.on.length).toBe(NODES);
   });
 
   it('perNodeMedian takes each node and arm on its own', () => {
@@ -200,18 +237,28 @@ describe('the per-node fastest reading of measureTailCost', () => {
 
   it('a stall in one round does not reach the node', () => {
     let calls = 0;
-    const m = measureTailCost(nodes, base, (n) => {
-      if (n === 5 && ++calls === 1) spin(40); // the first timed reading of node 5 only
-      base();
-    }, { warmup: 0, rounds: 3 });
+    const m = measureTailCost(
+      nodes,
+      base,
+      (n) => {
+        if (n === 5 && ++calls === 1) spin(40); // the first timed reading of node 5 only
+        base();
+      },
+      { warmup: 0, rounds: 3 }
+    );
     expect(m.on[5]!.ms).toBeLessThan(20);
   });
 
   it('a node that is slow every time stays slow', () => {
-    const m = measureTailCost(nodes, base, (n) => {
-      if (n === 5) spin(40);
-      base();
-    }, { warmup: 0, rounds: 3 });
+    const m = measureTailCost(
+      nodes,
+      base,
+      (n) => {
+        if (n === 5) spin(40);
+        base();
+      },
+      { warmup: 0, rounds: 3 }
+    );
     expect(m.on[5]!.ms).toBeGreaterThan(30);
     expect(m.on[5]!.ms).toBeGreaterThan(3 * m.off[5]!.ms + 5);
   });
