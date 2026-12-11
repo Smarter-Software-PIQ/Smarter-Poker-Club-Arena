@@ -5,12 +5,14 @@
  * it differs from the derivation.
  *
  *   npx tsx scripts/gen-horse-option-acted-receipts.ts           (from server/: rewrite the file)
- *   npx tsx scripts/gen-horse-option-acted-receipts.ts --check   (exit 1 when the file is stale)
+ *   npx tsx scripts/gen-horse-option-acted-receipts.ts --check   (exit 1 when the file is stale or holds a duplicate key)
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual } from 'node:util';
-import { optionActedReceiptsJson } from '../src/engine/HorseOptionActedReceipts.js';
+import {
+  actedReceiptsFileProblems,
+  optionActedReceiptsJson,
+} from '../src/engine/HorseOptionActedReceipts.js';
 import { OPTION_SWITCH_REGISTRY } from '../src/engine/HorseOptionSwitch.js';
 
 const FILE = fileURLToPath(
@@ -18,16 +20,18 @@ const FILE = fileURLToPath(
 );
 const text = optionActedReceiptsJson(OPTION_SWITCH_REGISTRY);
 if (process.argv.includes('--check')) {
-  let now: unknown = null;
+  let now: string | null = null;
   try {
-    now = JSON.parse(readFileSync(FILE, 'utf8'));
+    now = readFileSync(FILE, 'utf8');
   } catch {
     /* missing or unreadable reads as stale */
   }
-  // compared as data: the repository's formatter may lay the file out differently from JSON.stringify
-  if (!isDeepStrictEqual(now, JSON.parse(text))) {
+  // data compared parsed, and the TEXT scanned for duplicate keys: parsing keeps the last of two equal keys, so a
+  // merge that left an entry twice passed a parsed comparison (2026-12-10)
+  const problems = actedReceiptsFileProblems(now, text);
+  if (problems.length > 0) {
     console.error(
-      `${FILE} is stale: run npx tsx scripts/gen-horse-option-acted-receipts.ts from server/`
+      `${FILE} is stale (${problems.join('; ')}): run npx tsx scripts/gen-horse-option-acted-receipts.ts from server/`
     );
     process.exit(1);
   }

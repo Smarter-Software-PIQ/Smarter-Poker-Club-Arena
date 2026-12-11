@@ -521,6 +521,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  // 2026-12-10 PLO lead-18 worker turn-gap: a turn call after which nobody can bet (every other live player all in) is
+  // priced as final, realization 1 (ships dark)
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   // 2026-12-06 Mandate #1 math-core determinism: eliminates core EV indifference coin flips, hourly wall-clock mood
@@ -551,6 +554,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-08 PLO lead-16 worker people-tables: every live Omaha people table read from its fit PER PLAYER (each person
   // counted once, a dominated cell carries its parent) instead of the pooled tally (ships dark)
   'omahaPeopleTablesArePerPlayer',
+  // 2026-12-09 PLO lead-17 worker river-restore: omahaFacingBetPriorIsPeopleMeasured's price on the RIVER only (the same
+  // code path behind a street gate), closed where the river bettor raised the flop or the turn (ships dark)
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
   // 2026-12-08 PLO lead-16 worker people-calls: the per-player tables on the call side only (a decision facing a bet);
   // every fold table that prices a Horse bet stays live (ships dark)
   'omahaFacingBetTablesArePerPlayer',
@@ -726,6 +732,12 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
+  // 2026-12-10 PLO lead-17 nlh-sat2: a satellite seat holder's preflop all-in is decided on seat equity before any chip
+  // path, and a satellite context is completed from the provisional award plan before entry closes (ships dark). The
+  // decisions of satelliteSeatEquityDecidesBeforeChips (graded, Evidence NOT MET on speed; held OFF-ONLY below) at a
+  // bounded cost. 2026-12-10 nlh-sat3: its successor below (satelliteSeatEquityDecidesOnce, graded: decisions identical,
+  // p99 speed 3.61 against 3, Evidence NOT MET; held OFF-ONLY below): the same decisions, the heads-up estimates exact first.
+  'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
@@ -1175,6 +1187,28 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     reason: 'twice-failed PLO4/PLO5 option: locked OFF-ONLY',
     source: 'PLO-OWNER lead-4 ruling 2026-11-21T19:45:40Z (twice-failed PLO4/PLO5 OFF-ONLY)',
   }),
+  // 2026-12-10 PLO lead-17 nlh-sat2: the graded record. Its one grade passed every decision bar and failed speed (B9:
+  // median on/off decide time 1.63, bar 1.5; p99 10.8, bar 3) and its own cost law (2.25 against 2): Evidence NOT
+  // MET. satelliteSeatEquityDecidesOnce makes the same decisions (identical on every node of its grade set) at a
+  // bounded cost; this name stays registered as the record and can never be switched on.
+  satelliteSeatEquityDecidesBeforeChips: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'Evidence NOT MET on speed (B9 median 1.63, p99 10.8; cost law 2.25 against 2); superseded by satelliteSeatEquityDecidesOnce, the same decisions at a bounded cost: locked OFF-ONLY',
+    source:
+      'PLO lead-17 workers nlh-sat and nlh-sat2 2026-12-10 (plo-lead16-01BNteGa/nlh-sat/LOG.md, nlh-sat2/LOG.md)',
+  }),
+  // 2026-12-10 PLO lead-17 nlh-sat3: the second record. satelliteSeatEquityDecidesOnce's one grade matched the graded
+  // decisions on every node (12,168 + 323) and passed every bar but speed (B9 p99 3.61 against 3; median 0.80
+  // passed): Evidence NOT MET. satelliteSeatEquityDecidesExactly makes the same decisions with the heads-up estimates
+  // exact first; this name stays registered as the record and can never be switched on.
+  satelliteSeatEquityDecidesOnce: Object.freeze({
+    status: 'superseded' as const,
+    reason:
+      'Evidence NOT MET on speed (B9 p99 3.61 against 3; median 0.80 passed); superseded by satelliteSeatEquityDecidesExactly, the same decisions with the heads-up equity exact first: locked OFF-ONLY',
+    source:
+      'PLO lead-17 workers nlh-sat2 and nlh-sat3 2026-12-10 (plo-lead16-01BNteGa/nlh-sat2/LOG.md, nlh-sat3/LOG.md)',
+  }),
   // 2026-11-29 PLO-OWNER lead-11 lane bluff: RETIRED, inert. The two heads-up turn opening bluffs never act: 0 changes
   // on 3,566 audited decisions (Nov 26), 0 of 96,000 harness deals (lead-9 lane UB), 0 of 8,540 real people-hand nodes
   // x 3 seeds (lead-11 lane bluff, Nov 24-29); their semi-bluff leg and their not-a-value-bet test do not overlap, and
@@ -1411,6 +1445,21 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
     'retires jamCallThresh across all seats with EV(fold,call,jam), adds PKO bounty EV & tight-jammer shrinkage, and EV-priced light 3-bets vs tight openers',
+  ],
+  satelliteSeatEquityDecidesBeforeChips: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'a seat holder facing an all-in is decided on seat equity (blind runway included) before any chip path; the context is completed from the provisional award plan',
+  ],
+  satelliteSeatEquityDecidesOnce: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'the graded seat-equity decisions of satelliteSeatEquityDecidesBeforeChips, decided once; each equity estimate stops when the verdict is settled',
+  ],
+  satelliteSeatEquityDecidesExactly: [
+    HOLDEM,
+    "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
+    'the seat-equity decisions of satelliteSeatEquityDecidesOnce; a heads-up equity is exact first, drawn only when that cannot settle it',
   ],
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
     HOLDEM,

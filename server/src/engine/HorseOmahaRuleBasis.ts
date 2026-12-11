@@ -331,6 +331,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaOwnRecordIsRecencyWeighted: FACING_BET_EV,
   omahaRiverFreqIsRecencyBlended: FACING_BET_EV,
   omahaDeepTurnRealizationIsDynamic: FACING_BET_EV,
+  omahaTurnCallAgainstAnAllInIsFinal: FACING_BET_EV,
   omahaRiverCheckedTurnBetReadsHisLineFrequency: FACING_BET_EV,
   omahaFacingBetOwnRecordPricesBothWays: FACING_BET_EV,
   omahaFacingBetOwnRecordPosteriorPrices: FACING_BET_EV,
@@ -340,6 +341,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaPeopleTablesArePerPlayer: FACING_BET_EV,
+  omahaRiverFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
   omahaCheapCallEquityIsNodeKeyed: {
     kind: 'priced',
@@ -1292,6 +1294,9 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_river_freq_recency_changed: FACING_BET_EV,
   omaha_hud_recency_changed: FACING_BET_EV,
   omaha_deep_turn_realization_changed: FACING_BET_EV,
+  // omahaTurnCallAgainstAnAllInIsFinal (2026-12-10): the turn call priced final / the final price changed the verdict
+  omaha_turn_all_in_call_final_priced: FACING_BET_EV,
+  omaha_turn_all_in_call_final_changed: FACING_BET_EV,
   omaha_bet_size_elasticity_changed: CARD_IMPACT,
   omaha_seat_relative_aggression_changed: FACING_BET_EV,
   omaha_small_bet_range_protected_changed: CARD_IMPACT,
@@ -1323,6 +1328,9 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_pot_prior_call: FACING_BET_EV,
   // omahaPeopleTablesArePerPlayer (2026-12-08): the per-hand receipt of the decision frame (the per-player tables changed it)
   omaha_people_tables_per_player_changed: FACING_BET_EV,
+  // omahaRiverFacingBetPriorIsPeopleMeasured (2026-12-09): the river-only people price priced / changed the verdict
+  omaha_river_only_people_prior_priced: FACING_BET_EV,
+  omaha_river_only_people_prior_changed: FACING_BET_EV,
   // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
   omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,

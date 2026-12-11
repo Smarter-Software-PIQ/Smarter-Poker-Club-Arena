@@ -125,6 +125,12 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the measured bettor range tables of the default-off corrected facing-bet price (PLO-OWNER lead-6 2026-11-24, omahaFacingBetRangeIsMeasuredByLine and omahaFacingBetMinimumDefencePrior): strength histograms by street, line, size and pot type fitted from shown hands, a bettor's own shown record shrunk toward them, the minimum-defence bound on a no-record prior",
     'src/engine/HorseOmahaFacingBetRangeTables.json':
       'the measured PLO4/PLO5 cash bettor and caller strength tables, continue rates, field fold-through, later bet rates and the F6 minimum-defence air floors (scripts/ops/omaha-facing-bet-range-fit.mjs; PLO-OWNER lead-6 2026-11-24)',
+    'src/engine/HorseSatelliteSeatEquity.ts':
+      "the default-off satellite seat equity (PLO lead-17 nlh-sat 2026-12-10, satelliteSeatEquityDecidesBeforeChips): in No Limit Hold'em satellites, a seat holder's preflop all-in is decided on the probability of finishing in a seat, Plackett-Luce on the stacks above the blind runway over one fixed draw table; pure arithmetic, no identity",
+    'src/engine/HorseHoldemPreflopExactEquity.ts':
+      "the exact heads-up preflop equity table of the default-off satellite seat frame (PLO lead-17 nlh-sat3 2026-12-10, satelliteSeatEquityDecidesExactly): 169 x 169 integers from full board enumeration (HorseHoldemPreflopExactEquity.data.ts), the Horse's two cards against a class-weighted range with card removal; pure combinatorics, no identity",
+    'src/engine/HorseHoldemPreflopExactEquity.data.ts':
+      'the generated integers of that table (server/scripts/holdem-preflop-exact-equity-gen.ts, full enumeration; PLO lead-17 nlh-sat3 2026-12-10)',
     'src/engine/HorseOmahaEquilibriumAnchor.ts':
       'the balanced non-value share for a price (PLO-OWNER lead-7 2026-11-26): the weight behind a thin people cell in omahaFacingBetPriorIsPeopleMeasured',
     'src/engine/HorseOmahaShownDefence.ts':
