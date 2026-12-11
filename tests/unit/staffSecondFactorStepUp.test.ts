@@ -1,0 +1,153 @@
+/**
+ * A STAFF DOOR THAT ASKS FOR THE SECOND FACTOR GETS IT, AND IS RETRIED ONCE
+ * (2026-12-11).
+ *
+ * Migration 20261211030036 makes ten club staff doors refuse an aal1 caller
+ * with SQLSTATE P0428 SECOND_FACTOR_REQUIRED once that role's policy row is
+ * ON. Before this change nothing in the client understood that refusal: the
+ * owner saw a raw error and had no way to reach aal2, so turning any row ON
+ * would have locked every owner out. These cases drive the real Supabase
+ * client (src/lib/supabase.ts) through a stubbed network:
+ *   - refused -> the step-up runs -> the SAME call is sent again exactly once,
+ *     carrying the aal2 token, and the caller gets the success;
+ *   - the step-up not finished (a wrong code, then Cancel) -> no retry;
+ *   - a second refusal after the retry -> no second prompt, no third send;
+ *   - any other refusal -> no prompt.
+ */
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const RPC = '/rest/v1/rpc/fn_admin_remove_player_chips';
+const json = (status: number, body: unknown) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const refusal = () =>
+  json(400, {
+    code: 'P0428',
+    message: 'SECOND_FACTOR_REQUIRED: confirm your authenticator code before this staff action',
+    hint: 'Sign in again with your second factor (aal2).',
+  });
+
+type Call = { url: string; auth: string | null; body: string | null };
+let calls: Call[] = [];
+let answers: Array<() => Response> = [];
+
+let supabase: typeof import('../../src/lib/supabase').supabase;
+let stepUp: typeof import('../../src/lib/secondFactor/stepUpFetch');
+
+beforeAll(async () => {
+  vi.stubEnv('VITE_SUPABASE_URL', 'https://unit.supabase.co');
+  vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
+  ({ supabase } =
+    await vi.importActual<typeof import('../../src/lib/supabase')>('../../src/lib/supabase'));
+  stepUp = await import('../../src/lib/secondFactor/stepUpFetch');
+});
+
+beforeEach(() => {
+  calls = [];
+  answers = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes('/rest/v1/rpc/')) {
+      calls.push({
+        url,
+        auth: new Headers(init?.headers).get('Authorization'),
+        body: typeof init?.body === 'string' ? init.body : null,
+      });
+      const next = answers.shift();
+      return next ? next() : json(500, { message: 'unexpected extra call' });
+    }
+    return json(200, {});
+  });
+});
+
+afterAll(() => vi.unstubAllEnvs());
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  stepUp._setAskForTests(null);
+});
+
+describe('a guarded door that answers SECOND_FACTOR_REQUIRED', () => {
+  it('runs the step-up, then sends the same call once more with the aal2 token', async () => {
+    const ask = vi.fn(async () => 'aal2-access-token');
+    stepUp._setAskForTests(ask);
+    answers = [refusal, () => json(200, { ok: true })];
+
+    const { data, error } = await supabase.rpc('fn_admin_remove_player_chips', {
+      p_club_id: 'c',
+      p_amount: 25,
+    });
+
+    expect(error).toBeNull();
+    expect(data).toEqual({ ok: true });
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+    expect(calls.every((c) => c.url.endsWith(RPC))).toBe(true);
+    expect(calls[1].auth).toBe('Bearer aal2-access-token');
+    expect(calls[1].body).toBe(calls[0].body);
+  });
+
+  it('a step-up that never verifies (wrong code, then Cancel) is not retried', async () => {
+    const ask = vi.fn(async () => null);
+    stepUp._setAskForTests(ask);
+    answers = [refusal];
+
+    const { data, error } = await supabase.rpc('fn_admin_remove_player_chips', { p_amount: 25 });
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(1);
+    expect(data).toBeNull();
+    expect(error?.code).toBe('P0428');
+  });
+
+  it('a refusal after the retry comes back to the caller: no second prompt, no third send', async () => {
+    const ask = vi.fn(async () => 'aal2-access-token');
+    stepUp._setAskForTests(ask);
+    answers = [refusal, refusal];
+
+    const { error } = await supabase.rpc('fn_admin_remove_player_chips', { p_amount: 25 });
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(2);
+    expect(error?.code).toBe('P0428');
+  });
+
+  it('any other refusal opens no prompt and is not retried', async () => {
+    const ask = vi.fn(async () => 'aal2-access-token');
+    stepUp._setAskForTests(ask);
+    answers = [() => json(400, { code: 'P0001', message: 'insufficient_balance' })];
+
+    const { error } = await supabase.rpc('fn_admin_remove_player_chips', { p_amount: 25 });
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(1);
+    expect(error?.message).toBe('insufficient_balance');
+  });
+
+  it('two doors refused together share one prompt and each is retried once', async () => {
+    let release: (t: string) => void = () => {};
+    const ask = vi.fn(() => new Promise<string | null>((r) => (release = r)));
+    stepUp._setAskForTests(ask);
+    answers = [refusal, refusal, () => json(200, { a: 1 }), () => json(200, { b: 2 })];
+
+    // A PostgREST builder only sends when it is awaited: start both now.
+    const first = Promise.resolve(supabase.rpc('fn_admin_remove_player_chips', { p_amount: 1 }));
+    const second = Promise.resolve(supabase.rpc('fn_admin_remove_player_chips', { p_amount: 2 }));
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    release('aal2-access-token');
+    const results = await Promise.all([first, second]);
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(calls).toHaveLength(4);
+    expect(results.every((r) => r.error === null)).toBe(true);
+  });
+
+  it('src/lib/supabase.ts keeps the step-up lazy and the resend without it', () => {
+    const src = readFileSync(resolve(process.cwd(), 'src/lib/supabase.ts'), 'utf8');
+    expect(src).toMatch(/await import\('\.\/secondFactor\/stepUpFetch'\)/);
+    expect(src).toMatch(/sendRest\(i, n, false\)/);
+    expect(src).not.toMatch(/^import .*secondFactor/m);
+  });
+});
