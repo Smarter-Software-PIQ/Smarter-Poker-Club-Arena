@@ -163,7 +163,7 @@ export function formatLiveOptionsSummary(rows, { untilMs, replaySinceMs = null, 
   );
   out.push('');
   out.push(
-    `Values: the Horse's chips from the changed decision on, ON minus OFF, in big blinds per changed decision against people; one arm is what the live hand played, the other is estimated against that opponent's own shown hands in the same game. Cells are changed/valued: mean +/- SE (n). Rule: ROLLBACK-CANDIDATE at 2 SE below zero over >= 30 valued decisions, all people or without the top person; WATCH at 1 SE over >= 30, or 2 SE on fewer. Records: last 7 and 28 days. Replay: hands since ${replaySinceMs ? chicago(replaySinceMs) : 'the start of the replay window'} (or the option's switch ON, when later). Report only: no switch is changed.`
+    `Values: the Horse's chips from the changed decision on, ON minus OFF, in big blinds per changed decision against people; both arms are valued by the same estimator against that opponent's own shown hands in the same game (when the replaced action is a fold, the played arm is its realised result against 0), and a line type the estimator does not reproduce on known ground is not used (calibration table below). Cells are changed/valued: mean +/- SE (n). Rule: ROLLBACK-CANDIDATE at 2 SE below zero over >= 30 valued decisions, all people or without the top person; WATCH at 1 SE over >= 30, or 2 SE on fewer. Records: last 7 and 28 days. Replay: hands since ${replaySinceMs ? chicago(replaySinceMs) : 'the start of the replay window'} (or the option's switch ON, when later). Report only: no switch is changed.`
   );
   out.push('');
   out.push(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
