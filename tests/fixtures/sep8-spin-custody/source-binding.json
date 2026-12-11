@@ -129,7 +129,7 @@
     "supabase/migrations/20260918225150_original_spin_closure_ignores_only_elapsed_clock_metadata.sql": "f4a3660b311d3270e9d0dbec17c33a0d35488dfccc43dc97836dbcd54491a18d",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+    "scripts/qualification/ci-accounting-inputs.json": "7ca185814dcb2e0d79ba89cc0f33a7f5fb57d215f5c1f3f904374967196c0984"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -2370,6 +2370,19 @@
         "kind": "sha256",
         "previous": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc",
         "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "promoDisburseRetryKeyRaceAccountingShard4_20261210": {
+    "reason": "Reviewed the additive seven-line accounting shard 4 invocation of tests/sql/money-races-2026-12-10/run.sh, the two-session PostgreSQL proof that fn_promo_disburse pays once per retry key (migration 20261211012506). The maintained execution projection changes only that new step; admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live payout proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "7ca185814dcb2e0d79ba89cc0f33a7f5fb57d215f5c1f3f904374967196c0984"
       }
     ],
     "financialRecertification": false,

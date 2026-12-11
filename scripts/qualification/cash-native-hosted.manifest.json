@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 152718,
-      "sha256": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+      "bytes": 153114,
+      "sha256": "7ca185814dcb2e0d79ba89cc0f33a7f5fb57d215f5c1f3f904374967196c0984"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7434,6 +7434,21 @@
         "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
         "previousBytes": 151963,
         "currentBytes": 152718
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "promoDisburseRetryKeyRaceAccountingShard4_20261210": {
+    "reason": "Reviewed the additive seven-line accounting shard 4 invocation of tests/sql/money-races-2026-12-10/run.sh, the two-session PostgreSQL proof that fn_promo_disburse pays once per retry key (migration 20261211012506). The maintained execution projection changes only that new step; admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live payout proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "7ca185814dcb2e0d79ba89cc0f33a7f5fb57d215f5c1f3f904374967196c0984",
+        "previousBytes": 152718,
+        "currentBytes": 153114
       }
     ],
     "financialRecertification": false,

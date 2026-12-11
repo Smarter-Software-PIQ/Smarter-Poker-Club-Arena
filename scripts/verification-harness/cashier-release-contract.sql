@@ -25,6 +25,7 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_promo_retry_key_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -281,6 +282,23 @@ BEGIN
        AND md5(statements[1]) = 'b0a1a29368ef9fcc2854b3ce846dd81f'
   ) THEN
     RAISE EXCEPTION 'cashier owner claim migration history drift';
+  END IF;
+
+  -- 20261211012506 (security lane W1-C, 2026-12-10): fn_promo_disburse takes
+  -- a transaction lock on its op id before it reads its receipt, so one retry
+  -- key pays once. Accept its post-image only once that exact file is recorded.
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211012506'
+  ) INTO v_promo_retry_key_installed;
+  IF v_promo_retry_key_installed AND NOT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211012506'
+       AND name = 'promo_disbursement_holds_its_retry_key_before_it_reads_the_r'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = 'ade7c294fc896408888c369bbc10a68d'
+  ) THEN
+    RAISE EXCEPTION 'cashier promo retry key migration history drift';
   END IF;
 
   v_contract := jsonb_build_array(
@@ -636,6 +654,7 @@ BEGIN
       'hash', 'e54e4f3949335c61d4c1492d81b5ca21',
       'promo_successor_version', '20261116154841',
       'promo_successor_hash', '05904c3ee91fd2929cc9e7acadfa0796',
+      'op_lock_successor_hash', '91880852805660c5ef7e83eb7a0f6dbb',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -703,6 +722,9 @@ BEGIN
     END IF;
     IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
+    END IF;
+    IF v_promo_retry_key_installed AND v_item ? 'op_lock_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');
     END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN
