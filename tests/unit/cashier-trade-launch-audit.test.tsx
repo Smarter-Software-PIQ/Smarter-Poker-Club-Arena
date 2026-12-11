@@ -1914,6 +1914,31 @@ it('Phase 7: the native player composer traps both Tab directions and returns fo
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
 });
 
+it('opens each selected-player Cashier shortcut directly and removes the shortcuts on clear', async () => {
+  state.roster = [player(0, 75)];
+  mountCashier();
+  await synchronized();
+  const shortcuts = within(screen.getByRole('group', { name: 'Cashier Shortcuts' }));
+  expect(shortcuts.queryByRole('button', { name: 'Send Out' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1', exact: true }));
+  for (const [label, dialogTitle] of [
+    ['Send Out', 'Send Chips'],
+    ['Claim Back', 'Claim Back'],
+    ['Send Ticket', 'Send Ticket'],
+  ]) {
+    const trigger = shortcuts.getByRole('button', { name: label, exact: true });
+    expect(trigger).toBeEnabled();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: dialogTitle, exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Cashier Actions', exact: true })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(trigger).toHaveFocus());
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Clear', exact: true }));
+  expect(shortcuts.queryByRole('button', { name: 'Send Out', exact: true })).toBeNull();
+  expect(shortcuts.getByRole('button', { name: 'Cashier Actions', exact: true })).toBeEnabled();
+});
+
 describe('Simple Cashier Default', () => {
   it('keeps one compact roster, all four actions and the same filter when tools reopen', async () => {
     const { container } = mountCashier();
