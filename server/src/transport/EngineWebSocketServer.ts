@@ -37,6 +37,7 @@ import { playerExperienceTelemetry } from '../observability/PlayerExperienceTele
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import { refuseForeignOrigin } from './upgradeOrigin.js';
 import {
   type UpgradeSocket,
   guardUpgradeSocket,
@@ -681,6 +682,16 @@ export class EngineWebSocketServer {
           socket,
           'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
         );
+        return;
+      }
+
+      // A browser page that is not ours may not open a table or multi socket,
+      // whatever token it carries (upgradeOrigin.ts). Other paths belong to
+      // the channel server, which applies the same rule to its own.
+      if (
+        (url.pathname === '/ws/multi' || url.pathname.startsWith('/ws/table/')) &&
+        refuseForeignOrigin(req, socket)
+      ) {
         return;
       }
 
