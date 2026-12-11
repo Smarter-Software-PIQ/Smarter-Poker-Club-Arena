@@ -234,6 +234,18 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdemTournamentPostflopParityIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemTournamentShortStackAndBountyIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-rejam: the re-jam call on the measured range against the same call on the solved range
+  holdemTournamentRejamCallReadsMeasuredRange:
+    'engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts',
+  // 2026-12-10 nlh-rejam2: the successor against the same call on the solved range, and against its predecessor
+  holdemTournamentRejamCallReadsPrecomputedRange:
+    'engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts',
+  // 2026-12-10 nlh-hu: the short-handed blind price (one fixed point per spot, memoised; the off path never calls it)
+  holdemTournamentShortHandedBlindsArePriced:
+    'engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts',
+  // 2026-12-10 nlh-hu2: the successor (the same memoised fixed point; the structure crossing memoised by ante)
+  holdemTournamentShortHandedBlindsReadTheOpener:
+    'engine/aHoldemTournamentShortHandedBlindsReadTheOpener.law.test.ts',
   holdemTournamentIcmCacheIsTableShared: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   // 2026-12-10 nlh-sat2: the all-in call scenarios with settled estimates and a few seat-equity estimates, only on a
   // satellite seat holder's decision, decided once (satelliteSeatEquityDecidesBeforeChips, which failed its law at

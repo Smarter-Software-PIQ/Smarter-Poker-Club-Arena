@@ -637,6 +637,14 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentHeadsUpBigBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
   holdemTournamentBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
   holdemTournamentCommittedRaiseIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-rejam 2026-12-10: the preflop all-in call against a re-jam, read from the measured re-jam range
+  holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
+  holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
+  holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
+  holdemTournamentShortHandedBlindsReadTheOpener: holdemStage(['nlh_tournament'], ['preflop']),
   // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
   holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold

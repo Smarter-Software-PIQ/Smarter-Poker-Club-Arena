@@ -711,6 +711,20 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'holdemTournamentHeadsUpBigBlindDefenceIsPriced',
   'holdemTournamentBlindDefenceIsPriced',
   'holdemTournamentCommittedRaiseIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-rejam (ships dark): with a raise-defence option on, the all-in call against a re-jam
+  // reads the measured re-jam range (shown re-jams, each player once; his own re-raise record past 2 SE), never the
+  // solved jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
+  // 2026-12-10 PLO lead-17 nlh-rejam2 (ships dark): the successor, the same decision as the measured re-jam range with
+  // its cost cut at the source (cell ranges stored at load; the receipt's option-off look runs no second Monte Carlo)
+  'holdemTournamentRejamCallReadsPrecomputedRange',
+  // 2026-12-10 PLO lead-17 nlh-hu (ships dark): the heads-up big blind facing a raise (any depth, where no raise-defence
+  // option owns it) and the three-handed small blind first in, priced on the price, the stacks and the opponent's
+  // measured open width / best-response call (his own record past 2 SE), the pay-jump bubble factor where live
+  'holdemTournamentShortHandedBlindsArePriced',
+  // 2026-12-10 PLO lead-17 nlh-hu2 (ships dark): the successor; the heads-up big blind reads a tight opener's width from
+  // his own record of opens, and the three-handed small blind jams only where the solved jam-or-fold structure holds
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   // 2026-11-26 plo-lead7 tourney-postflop: the tournament bluff after the flop priced (river; turn), blocker or
   // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
   'holdemTournamentRiverBluffIsPriced',
@@ -1410,6 +1424,26 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments: a non-all-in re-raise after the Horse's own raise (<= 40bb) and any raise that commits the Horse",
     'fold / call / shove facing a re-raise priced by EV; a committing raise priced exactly as the all-in it is (sweep L4)',
+  ],
+  holdemTournamentRejamCallReadsMeasuredRange: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
+    "the re-jammer's range from shown re-jams (each player once; depth, seat, open size) and his own re-raise record past 2 SE, never the solved jam range",
+  ],
+  holdemTournamentShortHandedBlindsReadTheOpener: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "the predecessor's price; opener width from his own record of opens past 2 SE; 3-handed SB jams only inside the solved jam-or-fold structure",
+  ],
+  holdemTournamentShortHandedBlindsArePriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "fold / call / jam by EV vs the opener's measured width (each player once; own record past 2 SE) and his best-response call; 3-handed SB fold to jam if it pays",
+  ],
+  holdemTournamentRejamCallReadsPrecomputedRange: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
+    'the same decision as holdemTournamentRejamCallReadsMeasuredRange, at lower cost: cell ranges stored at load, no second Monte Carlo in the receipt look',
   ],
   holdemTournamentRiverBluffIsPriced: [
     HOLDEM,
