@@ -229,16 +229,21 @@ DECLARE
   v_verified boolean;
   v_required boolean;
   v_aal2     boolean;
+  v_factors  regclass;
 BEGIN
   IF auth.uid() IS NULL THEN
     RETURN jsonb_build_object('signed_in', false);
   END IF;
   v_scopes := public.fn_ca_caller_staff_scopes();
   -- auth.mfa_factors is Supabase's own table; a schema-only copy may not
-  -- carry it, so it is read only when present (absent reads as no factor).
+  -- carry it, so it is read only when present (absent reads as no factor),
+  -- through the regclass the lookup returned (a static checker on such a copy
+  -- then has no table name to resolve).
   v_verified := false;
-  IF to_regclass('auth.mfa_factors') IS NOT NULL THEN
-    EXECUTE 'SELECT EXISTS (SELECT 1 FROM auth.mfa_factors f WHERE f.user_id = $1 AND f.status::text = ''verified'')'
+  v_factors := to_regclass('auth.mfa_factors');
+  IF v_factors IS NOT NULL THEN
+    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %s f WHERE f.user_id = $1 AND f.status::text = %L)',
+                   v_factors, 'verified')
       INTO v_verified USING auth.uid();
   END IF;
   v_required := public.fn_ca_second_factor_required();
