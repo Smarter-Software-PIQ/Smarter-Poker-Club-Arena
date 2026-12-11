@@ -5367,7 +5367,6 @@ function CashierTradeWorkspace() {
           )}
 
           <CashierPendingOperations
-            actionClassName={styles.footerBtn}
             key={`${user?.id}:${clubUuid}`}
             userId={user?.id}
             clubId={clubUuid}
@@ -5482,46 +5481,52 @@ function CashierTradeWorkspace() {
                     Players
                   </h2>
                 </div>
-                {/* Dan 2026-10-24: "INSTEAD OF IT SAYING 575 AVAILABLE - 0
-                SELECTED. THAT SHOULD BE THE 'TRANSACTION HISTORY'". The
-                selection count still lives in the dock below. */}
+              </div>
+              {/* Dan 2026-12-11: "FOR 'TRANSACTION HISTORY' 'TRANSFER BETWEEN MY
+                WALLETS' MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST
+                CLICKABLE TEXT". Both were lit words on the glass; they are now
+                one row of raised steel keys under the Players heading, cut
+                from the same plate as the Requests key above. Transaction
+                History still replaces the old "Available - Selected" count
+                (Dan 2026-10-24); the count lives in the dock below. */}
+              <div className={styles.workspaceKeys}>
                 <button
                   type="button"
-                  className={styles.historyLink}
+                  className={styles.workspaceKey}
                   onClick={() => setTab('record')}
                 >
                   Transaction History
                 </button>
+                {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
+                  <button
+                    type="button"
+                    className={styles.workspaceKey}
+                    disabled={
+                      busy ||
+                      loading ||
+                      !roleResolved ||
+                      Boolean(transferRecovery) ||
+                      !downline.some((row) => row.userId === user?.id)
+                    }
+                    onClick={() => {
+                      const own = downline.find((row) => row.userId === user?.id);
+                      if (!own) return;
+                      setSearch(own.name);
+                      setMineOnly(false);
+                      setRoleFilter('all');
+                      setSelected(new Set([own.userId]));
+                      setAmount('');
+                      setRecipientAmounts({});
+                      setRecipientWallets({});
+                      setSendSource('agent_wallet');
+                      setTransferFailures([]);
+                      setAmountModal('send');
+                    }}
+                  >
+                    Transfer Between My Wallets
+                  </button>
+                )}
               </div>
-              {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
-                <button
-                  type="button"
-                  className={styles.historyLink}
-                  disabled={
-                    busy ||
-                    loading ||
-                    !roleResolved ||
-                    Boolean(transferRecovery) ||
-                    !downline.some((row) => row.userId === user?.id)
-                  }
-                  onClick={() => {
-                    const own = downline.find((row) => row.userId === user?.id);
-                    if (!own) return;
-                    setSearch(own.name);
-                    setMineOnly(false);
-                    setRoleFilter('all');
-                    setSelected(new Set([own.userId]));
-                    setAmount('');
-                    setRecipientAmounts({});
-                    setRecipientWallets({});
-                    setSendSource('agent_wallet');
-                    setTransferFailures([]);
-                    setAmountModal('send');
-                  }}
-                >
-                  Transfer Between My Wallets
-                </button>
-              )}
               {/* Balance strip */}
               <div className={styles.strip}>
                 <div className={styles.stripCell}>
