@@ -1,0 +1,3 @@
+# tests/unit/horseOptionDeclarationsReaders.test.ts
+
+The ops scripts that read Horse option registries as text see the declared options too (2026-12-10, registry-split): scripts/ops/horse-option-declarations.mjs reads server/src/engine/horseOptions/declared/ in name order (a file that is not a declaration stops the read) and the acted-receipts table as the main json plus one fragment per declared option (an option in both stops the read); the switch tool's preflight reads a declared release-default-ON option as ON (shadow on its explicit-on row passes, the undeclared one is refused) and still reads every literal option from HorseOptionSwitch.ts; the blanket scoreboard adds declared names to its release-default sets and keeps every literal name.

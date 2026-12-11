@@ -1618,6 +1618,38 @@ A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
 
 ---
 
+## 10.89 A NEW HORSE OPTION DECLARES ITSELF IN ITS OWN FILE (2026-12-10, BINDING)
+
+Adding a Horse option (or a new receipt, league card or decision source to an existing one) never edits a shared
+registry list. Every option pull request used to add lines at the same spot of about ten registries; the repository
+squash-merges only, so option pull requests conflicted with each other and landed one or two per merge window (four
+windows for one day's options on 2026-12-10). Root cause:
+`docs/horse-root-causes.d/option-registries-were-shared-insertion-lines.md`.
+
+**How.** Read `server/src/engine/horseOptions/declared/README.md` and add only the option's own files:
+
+- `server/src/engine/horseOptions/declared/<option>.json` (`horse-option-declaration/v1`): release default, ledger
+  flag note and receipts, per-hand receipts, Omaha game scope, basis, class, cost law, shadow stage, acted receipts,
+  league matchups, reference decision sources, SecondLook census lines. A new receipt of an existing option is
+  `<option>.<slug>.json` with `"kind": "amendment"`.
+- `server/src/engine/horseOptions/declared/<option>.opts.ts`: the `HorseDecideOpts` field (module augmentation).
+- `scripts/ops/horse-option-acted-receipts.d/<option>.json`: generated (`npx tsx scripts/gen-horse-option-acted-receipts.ts`
+  from `server/`), never hand-written.
+- The register migration, generated as before (`gen-horse-option-switch-sql.ts --register`, which uses
+  `scripts/new-migration.mjs`), the option's code, laws and docs.
+
+**The old lists are frozen.** `HorseOptionSwitch.ts`, `HorseDataLedger.ts`, `HorseHandOptionReceipts.ts`,
+`HorseOmahaOptionGameScope.ts`, `HorseOmahaRuleBasis.ts`, `HorseOmahaRuleSites.ts`, `HorseOptionCostProof.ts`,
+`HorseOptionShadowStage.ts`, `benchmark/HorseLeague.ts`, `HorseReferenceDecisionSources.ts`, the `HorseDecideOpts`
+interface in `HorseLogic.ts`, the counts in `SecondLookIsNotLive.test.ts` and `HorsePhase12/13PolicyDigest.test.ts`
+and `scripts/ops/horse-option-acted-receipts.json` keep their existing entries, which may still be edited or removed;
+`aNewOptionDeclaresItselfInItsOwnFile.law.test.ts` fails when anything is ADDED to them (`legacyRegistryNames.json`,
+pinned by hash). Never regenerate that file to let an entry through. Three things the declaration cannot carry yet
+(a shadow stage `eligible` function, an `OVERRIDES` scope, an off-only hold) stay source edits; ask the lane lead.
+
+**Readers.** Ops scripts that parse a registry as text read the declared files too
+(`scripts/ops/horse-option-declarations.mjs`); a new text reader must do the same.
+
 ## 11. AGENT NETWORK AND PUBLICATION
 
 Use configured authenticated Git/GitHub and provider interfaces. Inspect the current tools and actual repository state; do not assume a tool is absent or that a historical proxy is available. If one interface fails, use another configured authorized interface and retain the exact error. Never read credential values from `.env`, remotes, sibling repositories or old notes.
