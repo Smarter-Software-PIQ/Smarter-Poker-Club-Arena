@@ -1432,10 +1432,12 @@ describe('CashierTradePage club load ordering', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
 
     await waitFor(() =>
-      expect(screen.getByRole('dialog', { name: /Send Chips/ })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: /Send Out/ })).toBeInTheDocument()
     );
     expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('42.5');
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+    ).toBeEnabled();
     expect(localStorage.length).toBe(1);
   });
 
@@ -1526,15 +1528,13 @@ describe('CashierTradePage club load ordering', () => {
       const portrait = screen.getByText('ID: P-2').parentElement!;
       expect(portrait.querySelector('img')).not.toBeNull();
       fireEvent.click(player);
-      fireEvent.click(screen.getByRole('button', { name: 'Cashier Actions', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Send Diamonds' })).toBeInTheDocument();
       expect(
         within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Ticket' })
       ).toBeInTheDocument();
-      fireEvent.click(
-        within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Chips' })
-      );
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Out' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
         target: { value: '10' },
       });
@@ -1544,7 +1544,9 @@ describe('CashierTradePage club load ordering', () => {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       });
       try {
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        fireEvent.click(
+          screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+        );
         if (serverUnavailable) {
           await waitFor(() =>
             expect(toastMocks.error).toHaveBeenCalledWith(

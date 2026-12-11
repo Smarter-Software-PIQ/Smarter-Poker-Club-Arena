@@ -259,7 +259,7 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
 
   it('puts every Trade Cashier dialog on the painted authority', () => {
     const trade = read('src/pages/CashierTradePage.tsx');
-    for (const title of ['Transaction Receipt', 'Request Chips', 'Send Chips', 'Claim Back']) {
+    for (const title of ['Transaction Receipt', 'Request Chips', 'Send Out', 'Claim Back']) {
       expect(trade).toContain(title);
     }
   });

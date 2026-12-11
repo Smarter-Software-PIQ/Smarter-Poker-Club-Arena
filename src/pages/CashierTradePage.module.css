@@ -1040,11 +1040,36 @@ arrow says the direction in force. */
   -webkit-backdrop-filter: none !important;
 }
 
+/* When the keyboard overlays the layout viewport, reserve only the portions
+   of the header and footer that still intersect the visible area. */
+.page .modalOverlay[data-keyboard-viewport='true'] {
+  box-sizing: border-box;
+  inset: var(--cashier-viewport-top) 0 auto;
+  height: var(--cashier-viewport-height);
+  padding-top: max(
+    12px,
+    calc(
+      var(
+          --ca-global-header-height,
+          var(--ca-in-tab-header-height, env(safe-area-inset-top, 0px))
+        ) -
+        var(--cashier-viewport-top) + 12px
+    )
+  );
+  padding-bottom: max(
+    12px,
+    env(safe-area-inset-bottom, 0px),
+    calc(var(--bottom-nav-stack-base, 0px) - var(--cashier-viewport-bottom-gap) + 12px)
+  );
+}
+
 /* Positioning only. The console inside is the whole visible dialog. */
 .consoleDialog {
   width: min(100%, 560px);
   max-height: 100%;
   overflow: visible auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: 8px;
   outline: 0;
 }
 
@@ -1859,7 +1884,7 @@ arrow says the direction in force. */
   box-shadow: none !important;
   color: var(--ink-white) !important;
   font:
-    800 6cqw/1.1 'Roboto Condensed',
+    800 max(16px, 6cqw) / 1.1 'Roboto Condensed',
     Inter,
     system-ui,
     sans-serif !important;
@@ -1869,7 +1894,7 @@ arrow says the direction in force. */
 
 .console select.entrySelect {
   appearance: none;
-  font-size: 3.6cqw !important;
+  font-size: max(16px, 3.6cqw) !important;
   text-overflow: ellipsis;
 }
 
@@ -1882,6 +1907,60 @@ arrow says the direction in force. */
 .console select.entrySelect:focus-visible {
   color: var(--ink-silver) !important;
   text-shadow: none;
+}
+
+/* Use the Members well inside the selected SmarterDesign skin. The painted
+   skin retains its measured field plate and the wallet and recipient art. */
+.console:global(.sc--sd) .entryRow {
+  display: grid;
+  gap: 4px;
+  aspect-ratio: auto;
+  background-image: none;
+  clip-path: none;
+}
+
+.console:global(.sc--sd) .entryRowSlot {
+  position: static;
+  justify-content: start;
+  width: auto;
+  height: auto;
+  color: #9fbacc;
+  font-size: 13px;
+  text-shadow: none;
+}
+
+.console:global(.sc--sd) .entryRowPlate {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  min-width: 0;
+}
+
+.console:global(.sc--sd) .entryRow :is(input.entryInput, select.entrySelect, select.walletSelect) {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  padding: 0 8px;
+  appearance: auto;
+  border: 1px solid #476079 !important;
+  background: #040d17 !important;
+  color: #f1f5fc !important;
+  color-scheme: dark;
+  font:
+    600 16px/1.2 Inter,
+    system-ui,
+    sans-serif !important;
+  text-shadow: none;
+}
+
+.console:global(.sc--sd)
+  .entryRow
+  :is(input.entryInput, select.entrySelect, select.walletSelect):focus {
+  border-color: #9ae5ff !important;
+  outline: 2px solid #9ae5ff !important;
+  outline-offset: 1px;
 }
 
 .modalTotal {

@@ -25,6 +25,7 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_receipt_lookup_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -283,6 +284,20 @@ BEGIN
     RAISE EXCEPTION 'cashier owner claim migration history drift';
   END IF;
 
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211040315'
+  ) INTO v_receipt_lookup_installed;
+  IF v_receipt_lookup_installed AND NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211040315'
+       AND name = 'cashier_receipts_find_exact_ledger_rows'
+       AND cardinality(statements) = 1
+       AND md5(statements[1]) = '5cb947046c294bea398d6d962b404d88'
+  ) THEN
+    RAISE EXCEPTION 'cashier receipt lookup migration history drift';
+  END IF;
+
   v_contract := jsonb_build_array(
     jsonb_build_object(
       'signature', 'public.fn_club_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid)',
@@ -312,6 +327,7 @@ BEGIN
       'hash', '926853d2cd2082737ab82c8a562b8534',
       'promo_successor_version', '20261124004000',
       'promo_successor_hash', '35bbd530c2b26b74443b56ecbc8d064b',
+      'receipt_lookup_hash', 'adea0558500a795f878bac7548183a54',
       'owner', 'postgres'
     ),
     jsonb_build_object(
@@ -700,6 +716,9 @@ BEGIN
        OR (v_item ->> 'promo_successor_version' = '20261116154841' AND v_promo_returns_installed)
        OR (v_item ->> 'promo_successor_version' = '20261124004000' AND v_promo_all_sources_installed) THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'promo_successor_hash');
+    END IF;
+    IF v_receipt_lookup_installed AND v_item ? 'receipt_lookup_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'receipt_lookup_hash');
     END IF;
     IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
