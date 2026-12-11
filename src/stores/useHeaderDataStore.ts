@@ -513,8 +513,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             .from('notifications')
             .select('*', { count: 'exact', head: true })
             .eq('user_id', userId)
-            .not('read', 'is', true)
-            .not('is_read', 'is', true)
+            .eq('read', false)
             .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
           fetchMessengerUnreadCount(),
         ]);
@@ -579,8 +578,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId)
-                .not('read', 'is', true)
-                .not('is_read', 'is', true)
+                .eq('read', false)
                 .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
               fetchMessengerUnreadCount(),
             ]);
@@ -629,8 +627,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             .from('notifications')
             .select('*', { count: 'exact', head: true })
             .eq('user_id', userId)
-            .not('read', 'is', true)
-            .not('is_read', 'is', true)
+            .eq('read', false)
             .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
           if (error) {
             reportError(error, 'useHeaderDataStore.refreshAllHeaderCounts');
@@ -741,8 +738,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId)
-                .not('read', 'is', true)
-                .not('is_read', 'is', true)
+                .eq('read', false)
                 .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
               if (get()._userId === userId) get().setNotificationCount(count || 0);
             } catch (e) {
