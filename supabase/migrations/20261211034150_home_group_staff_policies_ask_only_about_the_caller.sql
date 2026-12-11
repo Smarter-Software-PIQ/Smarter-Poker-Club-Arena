@@ -102,7 +102,7 @@ $function$;
 COMMENT ON FUNCTION public.fn_home_caller_is_group_staff(uuid) IS
   'Is the CALLER (auth.uid()) staff of this home group? The policy helper since 2026-12-10; fn_home_is_group_staff(uuid,uuid) is service-only.';
 
-REVOKE ALL ON FUNCTION public.fn_home_caller_is_group_staff(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.fn_home_caller_is_group_staff(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_home_caller_is_group_staff(uuid) TO anon, authenticated, service_role;
 
 ALTER POLICY home_reports_host_sees_group_content ON public.commander_home_content_reports

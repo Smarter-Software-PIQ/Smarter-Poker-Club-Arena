@@ -52,7 +52,7 @@ describe('home group staff is asked only about the caller', () => {
     expect(SQL).toMatch(/CREATE OR REPLACE FUNCTION public\.fn_home_caller_is_group_staff\(p_group_id uuid\)/);
     expect(SQL).toMatch(/v_caller uuid := \(SELECT auth\.uid\(\)\);/);
     expect(SQL).toMatch(/RETURN public\.fn_home_is_group_staff\(v_caller, p_group_id\);/);
-    expect(SQL).toMatch(/REVOKE ALL ON FUNCTION public\.fn_home_caller_is_group_staff\(uuid\) FROM PUBLIC;/);
+    expect(SQL).toMatch(/REVOKE ALL ON FUNCTION public\.fn_home_caller_is_group_staff\(uuid\) FROM PUBLIC, anon;/);
   });
 
   it('3. no later migration reopens the two-argument helper', () => {
