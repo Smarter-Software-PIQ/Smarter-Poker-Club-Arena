@@ -26,5 +26,5 @@ window: on December 10, one day's options took four windows.
 ## Prevention
 
 Law: `server/src/engine/horseOptions/aNewOptionDeclaresItselfInItsOwnFile.law.test.ts` (frozen lists, two-branch
-merge in both orders, generated output, identity) and `tests/unit/horseOptionDeclarationsReaders.test.ts`. CLAUDE.md
+merge in both orders, generated output, identity) and `tests/a-declared-horse-option-is-read-by-every-ops-reader.law.test.ts`. CLAUDE.md
 10.89 makes the declared path the only way to add an option.

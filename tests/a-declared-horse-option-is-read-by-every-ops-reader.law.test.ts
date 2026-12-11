@@ -17,14 +17,14 @@ import {
   declaredReleaseDefault,
   readActedReceiptsTable,
   readDeclaredHorseOptions,
-} from '../../scripts/ops/horse-option-declarations.mjs';
-import { runCli } from '../../scripts/ops/horse-option-switch.mjs';
+} from '../scripts/ops/horse-option-declarations.mjs';
+import { runCli } from '../scripts/ops/horse-option-switch.mjs';
 import {
   parseHorseOptionSwitchSource,
   withDeclaredOptions,
-} from '../../scripts/ops/holdem-blanket-scoreboard-lib.mjs';
+} from '../scripts/ops/holdem-blanket-scoreboard-lib.mjs';
 
-const REPO = resolve(__dirname, '../..');
+const REPO = resolve(__dirname, '..');
 const roots: string[] = [];
 afterAll(() => {
   for (const r of roots) rmSync(r, { recursive: true, force: true });
