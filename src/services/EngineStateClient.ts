@@ -34,7 +34,6 @@ import {
 } from './EngineSocketMux';
 import type { Operation } from 'fast-json-patch';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
-import { authRenewFrame, onSessionTokenRefreshed } from '../lib/socketTokenRenewal';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
@@ -680,14 +679,28 @@ export class EngineStateClient {
     this.stopTokenRenewal?.();
     this.stopTokenRenewal = null;
     if (!ws) return;
-    this.stopTokenRenewal = onSessionTokenRefreshed((token) => {
-      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(authRenewFrame(token));
-      } catch {
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
         /* the next re-check or reconnect carries the new token */
-      }
-    });
+      });
   }
 
   /** Close the connection permanently. */
@@ -2490,14 +2503,28 @@ export class EngineChannelClient {
     this.stopTokenRenewal?.();
     this.stopTokenRenewal = null;
     if (!ws) return;
-    this.stopTokenRenewal = onSessionTokenRefreshed((token) => {
-      if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
-      try {
-        ws.send(authRenewFrame(token));
-      } catch {
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
         /* the next re-check or reconnect carries the new token */
-      }
-    });
+      });
   }
 
   /** Close the channel connection permanently. */

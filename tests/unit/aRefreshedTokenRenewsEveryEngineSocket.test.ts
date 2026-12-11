@@ -136,6 +136,8 @@ describe('the shared multi-table socket', () => {
     const ws = FakeWebSocket.instances[0];
     ws._open();
     ws.onmessage?.({ data: JSON.stringify({ type: 'SUBSCRIBED', tableId: T1 }) });
+    // the renewal module loads lazily with the first socket
+    await vi.waitFor(() => expect(authListeners.length).toBeGreaterThan(0));
     engineSocketMux.acquire('https://engine.example', T2, A1_REFRESHED);
     await flush();
     expect(FakeWebSocket.instances).toHaveLength(1);
@@ -151,6 +153,7 @@ describe('the shared multi-table socket', () => {
     engineSocketMux.acquire('https://engine.example', T1, A1);
     const ws = FakeWebSocket.instances[0];
     ws._open();
+    await vi.waitFor(() => expect(authListeners.length).toBeGreaterThan(0));
     engineSocketMux.acquire('https://engine.example', T2, other);
     await flush();
     expect(ws.readyState).toBe(FakeWebSocket.CLOSED);
@@ -181,6 +184,7 @@ describe.each(['table', 'channel'] as const)('the dedicated %s socket', (kind) =
       const ws = FakeWebSocket.instances[0];
       ws._open();
       await vi.waitFor(() => expect(authListeners.length).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 0));
       authListeners.forEach((cb) => cb('TOKEN_REFRESHED', { access_token: A1_REFRESHED }));
       expect(renews(ws)).toEqual([{ type: 'AUTH_RENEW', token: A1_REFRESHED }]);
       c.disconnect();
