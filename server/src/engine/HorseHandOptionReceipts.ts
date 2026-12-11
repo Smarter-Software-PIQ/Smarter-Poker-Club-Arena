@@ -35,6 +35,8 @@
  */
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
+  // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
+  omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
@@ -70,6 +72,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   horse_slowplay_priced_bet: 'horseSlowplayIsPriced',
   omaha_token_call_equity_node_keyed: 'omahaCheapCallEquityIsNodeKeyed',
   plo6_equity_budget_measured: 'plo6EquityBudgetIsMeasured',
+  plo6_river_facing_composition_changed: 'plo6RiverFacingBetIsCompositionPriced',
   plo6_river_bluff_priced_v2: 'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
   omaha_thin_value_priced_bet: 'omahaThinValueBetIsPricedOnContinuingRange',
@@ -157,6 +160,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAllInCallIsPriced',
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaFacingBetIsDefendedAtIndifference',
   'omahaPeopleTablesArePerPlayer',
   'omahaFacingBetTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
@@ -184,6 +188,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'horseSlowplayIsPriced',
   'omahaCheapCallEquityIsNodeKeyed',
   'plo6EquityBudgetIsMeasured',
+  'plo6RiverFacingBetIsCompositionPriced',
   'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
   'omahaThinValueBetIsPricedOnContinuingRange',

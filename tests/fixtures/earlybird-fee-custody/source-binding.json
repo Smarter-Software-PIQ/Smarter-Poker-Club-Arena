@@ -17,7 +17,7 @@
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "supabase/migrations/20260918122532_five_original_spin_standings_retain_their_recorded_cash_outc.sql": "9f6e0b02abea54394d317c6d20f8e47ae10edefc9ba6c12f6542c23daf4540c4",
-    ".prettierignore": "c16ab19b2c102a1be186923c89ea0f3ca2d83d58eebaf3fcf00784134f096dfe",
+    ".prettierignore": "ab570f9d339981165c9605b5b580e62b3bd6d60c2b342fd441794c29ac45f432",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536"
   },
   "restamp_audit": [
@@ -174,6 +174,13 @@
       "from": "32cee0d06d24bd36e6ac91b5e99ed26ebb737f3c312e8cfe0196cb53698b7e48",
       "to": "8c5ff673447845e3f7631e5ef7e1aa97f62153a1ba18dc4eb9c825b079c5e09c",
       "why": "Reviewed additive five-line accounting shard 4 invocation of the exact-source leaderboard extrema PostgreSQL regression. All existing commands, assertions, financial inputs, timeouts and historical qualification outcomes remain unchanged. Generated execution projection only; source identity is not financial execution or production proof."
+    },
+    {
+      "on": "2026-12-10",
+      "file": ".prettierignore",
+      "from": "c16ab19b2c102a1be186923c89ea0f3ca2d83d58eebaf3fcf00784134f096dfe",
+      "to": "ab570f9d339981165c9605b5b580e62b3bd6d60c2b342fd441794c29ac45f432",
+      "why": "Reviewed the sole additive exclusion: docs/audits/2026-12-10-hvh-trn2/ (a pre-registered audit METHOD.md cited by sha256 and byte copies of the auditor's result files; Prettier must not reformat them). All earlier exclusions, financial sources, fixtures, assertions and historical qualification states are unchanged. This pin records source identity only, not financial or production proof."
     }
   ],
   "union_doors_candidate_20260925": "Restamped for 20260925145748. scripts/dev/test-full-weekly-accounting-activation.sh now applies that migration in the existing pnl-evidence hooks chain, immediately after 20260921023420 and before hooks-regression.sql, and hooks-regression.sql gains assertions for what it changes: the square-up refuses a recorded ECO that does not equal round(-eco_rate*eco_base,2) (the old comparison had become the record against itself and could never fire), keeping both existing refusals; and the closed union send door credits the one owner it resolves from clubs.owner_id instead of every role=owner row, carries the house authorization check, an idempotency key and one club-declaring chip_ledger leg, and records its audit row against wallet='chip_balance' rather than the 'main' that union_wallet_transactions_wallet_check has never permitted. No fixture body owned by these bindings changed and no role gains a key. Diff read before restamping.",
