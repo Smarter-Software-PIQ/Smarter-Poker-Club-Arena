@@ -498,4 +498,40 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_club_invite_emit_joined(uuid,uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_club_invite_emit_joined(uuid,uuid) TO service_role;
 
+-- @probe-for: smarter_private.club_invite_join_deliver
+DO $probe_deliver$
+DECLARE v_any uuid := gen_random_uuid();
+BEGIN
+  IF smarter_private.club_invite_join_deliver(NULL::uuid,NULL::uuid,NULL::uuid,'inviter',NULL::uuid) IS NOT NULL
+     OR smarter_private.club_invite_join_deliver(v_any,v_any,gen_random_uuid(),'agent',NULL::uuid) IS NOT NULL THEN
+    RAISE EXCEPTION 'club_invite_deliver_without_member_not_refused';
+  END IF;
+  BEGIN
+    PERFORM smarter_private.club_invite_join_deliver(v_any,gen_random_uuid(),v_any,'owner',v_any);
+    RAISE EXCEPTION 'club_invite_deliver_unknown_role_not_refused';
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    NULL;
+  END;
+  IF EXISTS (SELECT 1 FROM smarter_private.club_invite_join_upline_recipients(v_any,v_any,NULL::uuid)) THEN
+    RAISE EXCEPTION 'club_invite_upline_without_member_not_empty';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END;
+$probe_deliver$;
+
+-- @probe-for: public.fn_club_invite_emit_joined
+DO $probe_emit$
+BEGIN
+  IF public.fn_club_invite_emit_joined(NULL::uuid,NULL::uuid) IS NOT NULL
+     OR public.fn_club_invite_emit_joined(gen_random_uuid(),gen_random_uuid()) IS NOT NULL THEN
+    RAISE EXCEPTION 'club_invite_emit_without_member_not_refused';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END;
+$probe_emit$;
+
 COMMIT;
