@@ -1,6 +1,6 @@
 # Re-judging with the opener's answer to an all-in read by price and position: result
 
-2026-12-11, PLO lead-19 worker bd3 (lane folder `plo-lead16-01BNteGa/bd3/rejudge/`). Plan: `PLAN.md` in this folder, sha256
+2026-12-11, PLO lead-19 worker bd3 (lane folder `plo-lead16-01BNteGa/bd3/rejudge/`). Plan: `PLAN.txt` in this folder (the lane file `PLAN.md`, byte for byte; a `.txt` so no formatter rewrites it), sha256
 `86dc343bbf272deb2780475363ab5c886fb33f7d820ab618a6f491900771e893`, written and hashed before any node was judged with the
 corrected cell. One judging run per set. Nothing here changes a law, the scorer, an authority row or a switch.
 
