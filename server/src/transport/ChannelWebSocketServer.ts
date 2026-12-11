@@ -55,6 +55,7 @@ import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { WEBSOCKET_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import { refuseForeignOrigin } from './upgradeOrigin.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { supabase } from '../services/supabase.js';
@@ -66,6 +67,7 @@ import {
   recordWsAuthRefusal,
   recordWsSocketCapRefusal,
   runReauthSweep,
+  renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
   type TokenVerdict,
@@ -160,6 +162,9 @@ interface ConnectionState {
    */
   token: string;
   nextReauthAt: number;
+  /** AUTH_RENEW bookkeeping (wsHelpers.renewConnectionToken). */
+  lastRenewAt?: number;
+  renewing?: boolean;
 }
 
 // Inbound message discriminated union
@@ -177,6 +182,7 @@ type InboundMessage =
   | { type: 'JOIN_TOURNAMENT'; tournamentId: string }
   | { type: 'LEAVE_TOURNAMENT'; tournamentId: string }
   | { type: 'JOIN_LOBBY' }
+  | { type: 'AUTH_RENEW'; token?: unknown }
   | { type: 'LEAVE_LOBBY' }
   | { type: 'REQUEST_HAND_REPLAY'; handId: string }
   | { type: 'CHANNEL_PING' }
@@ -306,6 +312,10 @@ export class ChannelWebSocketServer {
       // peer that resets while the token is checked must not restart the
       // engine (EngineWebSocketServer: guardUpgradeSocket).
       const release = guardUpgradeSocket(socket);
+
+      // A browser page that is not ours may not open the channel socket,
+      // whatever token it carries (upgradeOrigin.ts).
+      if (refuseForeignOrigin(req, socket)) return;
 
       /* Protocol gate (Realtime Phase 4, 2026-09-05), the same one the table
          sockets carry and for the same reason: the origin keeps old assets, so
@@ -941,6 +951,12 @@ export class ChannelWebSocketServer {
       case 'CHANNEL_PONG':
       case 'PONG':
         return; // liveness already stamped above
+
+      case 'AUTH_RENEW':
+        // A refreshed session token renews this socket's re-check token
+        // (wsHelpers.renewConnectionToken: same user only, throttled).
+        void renewConnectionToken(conn, msg.token, (t) => verifyToken(t));
+        return;
 
       case 'CHANNEL_PING':
         // Client-initiated ping → server replies with PONG immediately

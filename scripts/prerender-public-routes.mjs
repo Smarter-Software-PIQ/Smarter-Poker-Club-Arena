@@ -63,6 +63,19 @@ const PRERENDER_OUT = path.resolve(ROOT, 'dist-prerender');
 const WEB_BASE = '/hub/club-arena';
 const SESSION_STORAGE_KEY = 'smarter-poker-auth';
 
+/**
+ * The one inline executable script the published HTML carries (2026-12-10).
+ * It has to run inline, at its place in <body>, before first paint (see the
+ * landing comment in prerender below), so it cannot become a file without a
+ * blocking request. Its text is constant, so the World Hub's
+ * Content-Security-Policy names it by its sha256 hash rather than allowing
+ * every inline script. tests/the-boot-check-is-a-file-not-an-inline-script
+ * .law.test.ts pins the hash; if you change this text, change the hash there
+ * and in the World Hub's next.config.js (CLUB_ARENA_INLINE_SCRIPT_HASHES) in
+ * the same change, or the policy reports (and, once enforced, blocks) it.
+ */
+export const PRERENDER_LANDING_SCRIPT = `try{var t=document.getElementById("prerender-landing-template");var l=location.pathname.replace(/\\/+$/,"");var s=null;try{s=window.localStorage.getItem(${JSON.stringify(SESSION_STORAGE_KEY)})}catch(e){}if(!s&&(l===${JSON.stringify(WEB_BASE)}||l==="")){var p=document.createElement("div");p.id="prerender-landing";p.setAttribute("data-prerender","landing");p.appendChild(t.content);t.parentNode.insertBefore(p,t)}t.remove()}catch(e){}`;
+
 function escapeAttr(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -264,7 +277,7 @@ export function composeDocument({ shell, page, css, fonts = null }) {
     const landing =
       `<style data-prerender="landing">body:has(#prerender-landing) #root{display:none}</style>` +
       `<template id="prerender-landing-template">${body}</template>` +
-      `<script>try{var t=document.getElementById("prerender-landing-template");var l=location.pathname.replace(/\\/+$/,"");var s=null;try{s=window.localStorage.getItem(${JSON.stringify(SESSION_STORAGE_KEY)})}catch(e){}if(!s&&(l===${JSON.stringify(WEB_BASE)}||l==="")){var p=document.createElement("div");p.id="prerender-landing";p.setAttribute("data-prerender","landing");p.appendChild(t.content);t.parentNode.insertBefore(p,t)}t.remove()}catch(e){}</script>` +
+      `<script>${PRERENDER_LANDING_SCRIPT}</script>` +
       `<noscript><div id="prerender-landing" data-prerender="landing">${body}</div></noscript>` +
       `<div id="root"></div>`;
     doc = doc.replace(rootPattern, landing);

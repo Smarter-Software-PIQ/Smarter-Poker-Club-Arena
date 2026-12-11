@@ -134,6 +134,13 @@ The original evidence and investigation remain intact. Duplicate firing delivery
 record without manufacturing a newer observation; duplicate recovery has no additional effect.
 New events carry the host and individual volume scope expected by the controller.
 
+A probe that does not answer is unknown, not unusable (2026-12-11). Every `SsdVolumeUnusable` in the
+30 days to 2026-12-10 (incident `126cb728`) was `diskutil info` timing out at 20 s while the host load
+average was 80 to 231; the heartbeat's own df reading at the same minutes showed every volume mounted
+with unchanged free space. A timeout is now recorded in the state file as `unresponsive` with its first
+observation. It opens no episode and clears none, and is raised as `SsdVolumeUnusable` only after 30
+continuous minutes, with an error saying the drive's state is unknown. The run exits 2 meanwhile.
+
 If the Mac clock moves behind an episode's firing time, the watcher retains that open episode
 until an orderable recovery observation arrives. Other valid volume events still flow. An
 unorderable recovery is never saved into the outbox, where it would otherwise block every later send.
@@ -147,6 +154,18 @@ controller input change: both SSD Python suites, `test_heartbeat_snapshot.py`, a
 `scripts/ci/test-ssd-watch-postgres.mjs`. The native PostgreSQL proof runs the real producer SQL
 through the maintained inbox writer and Reliability Controller intake, including the original
 appended-resolution failure, exact-row recovery, lost acknowledgements and later episodes.
+
+## The heartbeat names who holds the memory (2026-12-11)
+
+Each heartbeat also carries `memory`: the macOS pressure level (`normal`, `warn`, `critical`), swap used
+in MB, the process count, and the eight largest process families by resident memory. A family is the
+program name plus the script or entry-point file name only (`node vitest`, `node horse-memory-replay.ts`,
+`npm exec @playwright/mcp`, an app bundle's name); no argument, path or environment value is recorded,
+because the snapshot is stored in the database. On 2026-12-10 07:48-07:59Z macOS killed processes under
+memory pressure while 121 node processes of one coalition held ~135 GiB on this 96 GiB Mac, the load
+reached 231, diskutil timed out and the heartbeat went silent; the Jetsam reports carry no command lines,
+so the jobs could not be named. `ps` is bounded like every other probe: a timeout records an error and
+the pressure and swap readings are kept.
 
 ## Heartbeat deadline and installation proof
 

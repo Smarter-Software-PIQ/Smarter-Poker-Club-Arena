@@ -513,6 +513,14 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'preserves style records during the omahaHudReadsAreRecencyBlended rewound counterfactual receipt',
       ],
       inSecondLookCapture: [1, 'the live test itself'],
+      priceHoldemTournamentPreflopAllInCall: [
+        1,
+        "holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the same all-in call price taken once more with the option off (receiptLook: one range in the pot is priced from the fixed class equity table, no global random draw), compared only to name the receipt; the decision's verdict is already set and is not touched",
+      ],
+      holdemPricedCall: [
+        1,
+        'holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the action word a priced call takes at this table (call or all_in), read only to write the receipt',
+      ],
       verdictOf: [
         3,
         'omahaTurnStabDefenceIsPriced, omahaDeepTurnRealizationIsDynamic & omahaTurnCallAgainstAnAllInIsFinal receipts: pure facing-bet verdict on the unadjusted (not final) spot, compared only to name a receipt; the decision is the same either way',
@@ -569,6 +577,10 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
       ],
     },
     assigns: {
+      holdemRejamMeasuredNote: [
+        1,
+        'restores the receipt note of the decision price (what range it read) after the option-off receipt look reset it; receipts only, nothing decides from it',
+      ],
       off: [
         4,
         'the omahaPeopleTablesArePerPlayer counterfactual result (a local), read only to choose a receipt (+2 the omahaFacingBetTablesArePerPlayer counterfactual local)',

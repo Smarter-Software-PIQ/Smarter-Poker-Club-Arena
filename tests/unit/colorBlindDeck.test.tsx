@@ -9,6 +9,7 @@ vi.mock('../../src/core/MasterBus', () => ({
 const account = vi.hoisted(() => ({
   user: null as { id: string } | null,
   row: null as Record<string, unknown> | null,
+  upserts: [] as Record<string, unknown>[],
 }));
 
 vi.mock('../../src/stores/useUserStore', () => {
@@ -25,7 +26,10 @@ vi.mock('../../src/lib/supabase', () => ({
       select: () => ({
         eq: () => ({ maybeSingle: async () => ({ data: account.row, error: null }) }),
       }),
-      upsert: async () => ({ error: null }),
+      upsert: async (payload: Record<string, unknown>) => {
+        account.upserts.push(payload);
+        return { error: null };
+      },
     }),
     rpc: async () => ({ error: null }),
   },
@@ -57,6 +61,7 @@ import { readSharedTableAppearance } from '../../src/lib/sharedTableAppearance';
 beforeEach(() => {
   account.user = null;
   account.row = null;
+  account.upserts = [];
   localStorage.clear();
   __resetTableSettingsStoreForTest();
 });
@@ -398,6 +403,47 @@ describe('color-blind accessible deck across Club Arena', () => {
     });
     expect(livePanel.result.current.settings.colorBlindDeck).toBe(true);
     expect(getDeckStyle()).toBe('colorblind');
+  });
+
+  it('a fresh device adopts the color-blind deck the account chose (run 48661334986)', async () => {
+    // Nothing in this browser: the choice exists only on the account row.
+    account.user = { id: 'cb-fresh-device' };
+    account.row = {
+      four_color_deck: true,
+      color_blind_deck: true,
+      settings_touched: ['four_color_deck', 'color_blind_deck'],
+    };
+    const panel = renderHook(() => useTableSettings());
+    await vi.waitFor(() => expect(panel.result.current.settings.colorBlindDeck).toBe(true));
+    expect(getDeckStyle()).toBe('colorblind');
+  });
+
+  it('carries a color-blind choice made on this browser up to the account', async () => {
+    localStorage.setItem(STORAGE_KEYS.TABLE_SETTINGS, JSON.stringify({ colorBlindDeck: true }));
+    account.user = { id: 'cb-carry-up' };
+    account.row = { four_color_deck: true, settings_touched: [] };
+    renderHook(() => useTableSettings());
+    await vi.waitFor(() =>
+      expect(account.upserts).toContainEqual({ user_id: 'cb-carry-up', color_blind_deck: true })
+    );
+  });
+
+  it('choosing Four-Color clears color-blind on the account too, not only on this device', async () => {
+    account.user = { id: 'cb-clear' };
+    account.row = {
+      four_color_deck: false,
+      color_blind_deck: true,
+      settings_touched: ['four_color_deck', 'color_blind_deck'],
+    };
+    const panel = renderHook(() => useTableSettings());
+    await vi.waitFor(() => expect(panel.result.current.settings.colorBlindDeck).toBe(true));
+    act(() => {
+      panel.result.current.updateSetting('fourColorDeck', true);
+    });
+    expect(panel.result.current.settings.colorBlindDeck).toBe(false);
+    await vi.waitFor(() =>
+      expect(account.upserts).toContainEqual({ user_id: 'cb-clear', color_blind_deck: false })
+    );
   });
 
   it('round-trips optional colorBlind flag in sharedTableAppearance', () => {

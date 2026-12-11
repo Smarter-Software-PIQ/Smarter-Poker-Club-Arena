@@ -151,7 +151,7 @@
 }
 
 /* metallic-popups.css bevels every button inside a dialog with !important. */
-.consoleDialog :where(button:not(:global(.sc-plate))) {
+.consoleDialog:not(.actionsDialog) :where(button:not(:global(.sc-plate))) {
   border-color: transparent !important;
   box-shadow: none !important;
 }
@@ -920,16 +920,6 @@ arrow says the direction in force. */
   padding: min(0.6cqw, 3px) 0;
   border-top: 1px solid #000;
   box-shadow: var(--engraved-rule-lip);
-}
-
-.footerBtn {
-  min-height: 44px;
-  padding: min(1cqw, 5px);
-}
-
-.footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
 }
 
 /* ── Trade Record controls ────────────────────────────────────────────── */
@@ -2024,46 +2014,6 @@ arrow says the direction in force. */
   text-transform: inherit;
 }
 
-.actionButtons {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  min-height: 0;
-}
-
-.console .actionBar .footerBtn,
-.page.simple .actionBar .footerBtn {
-  /* 44px is the thumb target the production Cashier certificate enforces at
-     375 and 393 px (production-cashier.spec.ts). The painted dock grows the
-     few pixels this needs; its art is drawn at 100% x 100%. */
-  min-height: 44px;
-  height: 100%;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-silver);
-  font:
-    800 clamp(13px, 3.4cqw, 22px) / 1 'Roboto Condensed',
-    Inter,
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.1em;
-  text-shadow: var(--ink-silver-bevel);
-  text-transform: uppercase;
-}
-
-.console .actionBar .footerBtn:first-child,
-.page.simple .actionBar .footerBtn:first-child {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
-}
-
-.console .actionBar .footerBtn:last-child,
-.page.simple .actionBar .footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
-}
-
 /* Editable figures stay crisp; chrome glow belongs on the painted artwork. */
 .console input.entryInput {
   color: var(--ink-silver) !important;
@@ -2704,12 +2654,6 @@ arrow says the direction in force. */
   margin-left: auto;
 }
 @media (max-width: 360px) {
-  .console .actionBar .footerBtn,
-  .page.simple .actionBar .footerBtn {
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-  }
   .page.simple .searchRow input::placeholder {
     font-size: 14px;
   }
@@ -2862,4 +2806,267 @@ arrow says the direction in force. */
   order: -2;
   width: 100%;
   min-width: 0;
+}
+
+.actionsDialog {
+  width: min(100%, 856px);
+}
+
+.page .actionBar .actionsLauncher {
+  width: 100%;
+  min-height: 44px;
+  border: 9px solid transparent;
+  border-image: var(--arena-active) 23 fill stretch;
+  color: #f4f8ff;
+  background: none;
+  font-weight: 750;
+}
+
+.selectedActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 44px;
+  gap: clamp(3px, 1vw, 8px);
+}
+
+.page .actionBar .selectedActions .actionsLauncher {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border-width: 7px;
+  font-size: clamp(10px, 2.7vw, 15px);
+  line-height: 1.05;
+  white-space: normal;
+}
+
+.console .actionsBack {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 4px;
+}
+
+/* The Tickets key on the Wallet Actions row (Dan 2026-12-10). Steel when no
+   ticket waits; the lit primary, on the workspace's active rim, while any do.
+   The count rides under the label in the live ink. */
+.ticketKey {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.ticketKeyLabel {
+  position: relative;
+  z-index: 1;
+}
+.ticketKeyCount {
+  position: relative;
+  z-index: 1;
+  font:
+    700 10px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+  font-variant-numeric: tabular-nums;
+}
+:global(.arena-workspace) :global(.arena-switch) > .ticketKeyReady {
+  color: white;
+}
+/* Waiting tickets light the key's rim with the workspace's own active chrome;
+   pressing it fills it blue through the workspace's aria-pressed rule. No
+   new paint on the Cashier glass (tests/cashier-club-arena-console.law). */
+:global(.arena-workspace) :global(.arena-switch) > .ticketKeyReady::after {
+  border-image-source: var(--arena-active);
+}
+:global(.arena-workspace) :global(.arena-switch) > .ticketKeyReady .ticketKeyCount,
+:global(.arena-workspace) :global(.arena-switch) > .ticketKey[aria-pressed='true'] .ticketKeyCount {
+  color: #74dfff;
+}
+
+/* ── Ticket Vault (Dan 2026-12-10, #SmarterDesign) ───────────────────────
+   Readouts on the workspace's chrome meters, the owner's limit and the
+   take-back reason in the search-well field, one lit primary per group, and
+   every ticket on the chrome ledger-row rim. The roster grid that .glass
+   .row carries (avatar, portrait, wallet) is not a ticket's shape, and it is
+   what squeezed a ticket into "From Member / 35 REDEEM"; tickets lay out as
+   name, value, action. */
+.ticketMeters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 4px;
+  margin: 8px 0 4px;
+}
+.ticketMeters dt {
+  font:
+    700 10px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.ticketMeters dd {
+  margin: 2px 0 0;
+  font:
+    800 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #f1f5fc;
+  font-variant-numeric: tabular-nums;
+}
+.ticketMeters dd.ticketMeterSub {
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.ticketMeters [data-tone='live'] dd:not(.ticketMeterSub) {
+  color: #74dfff;
+}
+.ticketLimit,
+.takeBack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0;
+}
+.ticketLimitField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+.console .ticketLimitField input,
+.console .ticketSearch input {
+  /* The console's input reset (.console input:not([type='checkbox'])) is
+     !important; the search well has to answer it in kind. */
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  background: #040d17 !important;
+  border: 1px solid #476079 !important;
+  border-radius: 0;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+}
+.console .ticketLimitField input:focus-visible,
+.console .ticketSearch input:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+.ticketLimit :global(.arena-switch),
+.takeBack :global(.arena-switch) {
+  margin: 2px 0 0;
+}
+.ticketLimitNote {
+  margin: 0;
+  font:
+    11px/1.35 Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+:global(.arena-workspace) :global(.arena-switch) > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ticketGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+.ticketGroupTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin: 0;
+  padding: 0 3px 4px;
+  border-bottom: 1px solid #253e57;
+  color: #f1f5fc;
+  font:
+    800 15px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.ticketGroupTitle small {
+  font:
+    11px/1.35 Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+summary.ticketGroupTitle {
+  min-height: 44px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+summary.ticketGroupTitle::-webkit-details-marker {
+  display: none;
+}
+.ticketSearch {
+  display: block;
+}
+.ticketItem {
+  display: flex;
+  flex-direction: column;
+}
+.page .glass .ticketItem > .row,
+.page.simple .glass .ticketItem > .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 10px;
+  border: 4px solid transparent;
+  border-image: var(--arena-row) 13 / 6px stretch;
+  background: var(--arena-tile);
+  border-radius: 0;
+  box-shadow: none;
+}
+.page .glass .ticketItem > .row .rowSub,
+.page.simple[data-cashier-tools='closed'] .glass .ticketItem > .row .rowSub {
+  display: block;
+  color: #9fbacc;
+  font:
+    12px/1.3 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.page .glass .ticketItem > .row .rowBalance {
+  color: #f1f5fc;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.page .glass .ticketItem > .row > .rowInfo,
+.page .glass .ticketItem > .row > .rowBalance,
+.page .glass .ticketItem > .row > .reqBtn {
+  grid-row: 1;
+}
+.page .glass .ticketItem > .row > .rowInfo {
+  grid-column: 1;
+}
+.page .glass .ticketItem > .row > .rowBalance {
+  grid-column: 2;
+}
+.page .glass .ticketItem > .row > .reqBtn {
+  grid-column: 3;
+}
+.page .glass .ticketItem > .row .reqBtn {
+  min-height: 44px;
+  min-width: 72px;
+}
+.takeBack {
+  padding: 6px 4px 8px;
 }

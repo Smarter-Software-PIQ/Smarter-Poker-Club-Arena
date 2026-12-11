@@ -258,14 +258,30 @@ async function chooseTournament(dialog: HTMLElement) {
   });
 }
 
+function launchCashierAction(
+  name: 'Send Chips' | 'Send Ticket' | 'Claim Back' | 'Send Diamonds',
+  from?: HTMLElement
+) {
+  const launcher = from
+    ? within(from).getByRole('button', { name: 'Back To Cashier Actions' })
+    : screen.getByRole('button', { name: 'Cashier Actions', exact: true });
+  fireEvent.click(launcher);
+  fireEvent.click(
+    within(screen.getByRole('dialog', { name: 'Cashier Actions' })).getByRole('button', {
+      name,
+      exact: true,
+    })
+  );
+}
+
 async function openSendOut(amount: string, picks: number) {
   for (let index = 0; index < picks; index += 1) {
     fireEvent.click(
       await screen.findByRole('checkbox', { name: new RegExp(`Player ${index + 1}`) })
     );
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Send Out' }));
-  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+  launchCashierAction('Send Chips');
+  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
     target: { value: amount },
   });
@@ -542,13 +558,13 @@ describe('large cashier roster stays complete and progressively rendered', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Load More (1 Hidden)' }));
     for (const checkbox of screen.getAllByRole('checkbox', { name: /^Include / }))
       fireEvent.click(checkbox);
-    fireEvent.click(screen.getByRole('button', { name: 'Send Out' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    launchCashierAction('Send Chips');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount' }), {
       target: { value: '0.20' },
     });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Chips' })).toBeNull());
     const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
     expect(calls).toHaveLength(2);
     expect(calls[0].args.p_items as unknown[]).toHaveLength(25);
@@ -588,8 +604,8 @@ describe('large cashier roster stays complete and progressively rendered', () =>
     );
     expect(screen.getAllByRole('checkbox', { name: /^Include / })).toHaveLength(1);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include Roster Player 1999' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
-    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    launchCashierAction('Send Chips');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount' }), {
       target: { value: '0.20' },
     });
@@ -643,7 +659,7 @@ describe('P-03: the Claim Back list belongs to the club it was read from', () =>
     mountCashier();
     await synchronized();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back' }));
+    launchCashierAction('Claim Back');
     await screen.findByRole('dialog', { name: /Claim Back/ });
     await waitFor(() => expect(replies.has(CLUB_A)).toBe(true));
 
@@ -652,7 +668,7 @@ describe('P-03: the Claim Back list belongs to the club it was read from', () =>
       expect(screen.getByRole('button', { name: /Current Club: Bravo Club/ })).toBeInTheDocument()
     );
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back' }));
+    launchCashierAction('Claim Back');
     const dialog = await screen.findByRole('dialog', { name: /Claim Back/ });
     await waitFor(() => expect(replies.has(CLUB_B)).toBe(true));
     expect(within(dialog).getByText('Reading Your Recent Sends...')).toBeInTheDocument();
@@ -758,7 +774,7 @@ describe('P-10: the figure a user confirms is the figure that moves', () => {
       'status'
     );
     expect(within(dialog).queryByText(/Recipients Ready For Server Verification/)).toBeNull();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket' }));
+    launchCashierAction('Send Ticket', dialog);
     const ticket = await screen.findByRole('dialog', { name: /Send Ticket/ });
     // A ticket's value is the tournament's price, the same for everyone.
     expect(within(ticket).getByText(/Total: 20/)).toBeInTheDocument();
@@ -896,8 +912,8 @@ describe('S-06: the batch-send reason is the same on every retry', () => {
     mountCashier();
     await synchronized();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Send Out' }));
-    await screen.findByRole('dialog', { name: /Send Out/ });
+    launchCashierAction('Send Chips');
+    await screen.findByRole('dialog', { name: /Send Chips/ });
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
       target: { value: '10' },
     });
@@ -1148,7 +1164,7 @@ it('removes the previous club recipients and transfer dialog while the next slug
   state.resolveClub = (id) => (id === 'resolving-club' ? resolution.promise : Promise.resolve(id));
   fireEvent.click(screen.getByRole('button', { name: 'Switch Unresolved Club' }));
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: /Send Out/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Send Chips/ })).not.toBeInTheDocument()
   );
   expect(screen.queryByRole('checkbox', { name: /Player 1/ })).not.toBeInTheDocument();
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
@@ -1172,8 +1188,8 @@ it('keeps a late uncertain transfer in its original club instead of poisoning th
   expect(screen.queryByText(/Nothing Was Sent/)).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Include Player 1' })).toBeEnabled();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
-  expect(await screen.findByRole('dialog', { name: /Send Out/ })).toBeInTheDocument();
+  launchCashierAction('Send Chips');
+  expect(await screen.findByRole('dialog', { name: /Send Chips/ })).toBeInTheDocument();
 });
 
 it('restores the original server envelope after a quota-blocked uncertain send and retries its original keys', async () => {
@@ -1207,7 +1223,7 @@ it('restores the original server envelope after a quota-blocked uncertain send a
     mountCashier();
     await synchronized();
     fireEvent.click(await screen.findByRole('button', { name: 'Review And Retry' }));
-    const retry = await screen.findByRole('dialog', { name: /Send Out/ });
+    const retry = await screen.findByRole('dialog', { name: /Send Chips/ });
     fireEvent.click(within(retry).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(
@@ -1285,14 +1301,9 @@ it.each(['self-send', 'bank-claim'] as const)(
         exact: true,
       })
     );
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: action === 'self-send' ? 'Send Out' : 'Claim Back',
-        exact: true,
-      })
-    );
+    launchCashierAction(action === 'self-send' ? 'Send Chips' : 'Claim Back');
     const dialog = await screen.findByRole('dialog', {
-      name: action === 'self-send' ? 'Send Out' : 'Claim Back',
+      name: action === 'self-send' ? 'Send Chips' : 'Claim Back',
       exact: true,
     });
     fireEvent.change(
@@ -1399,7 +1410,7 @@ it('Phase 2: a partial recovery skips an already committed removed recipient and
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
   expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.targetIds).toEqual(PLAYER_IDS.slice(0, 2));
   // The simplified dialog names only where the chips come from; the original
   // destination is proved below on the replayed item itself.
@@ -1449,9 +1460,13 @@ it('Phase 4: clears search and filters, retains focus, and prunes hidden selecti
     target: { value: 'agent' },
   });
   expect(screen.queryByRole('link', { name: 'Manage First Player' })).toBeNull();
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Send Out', exact: true })).toBeDisabled()
-  );
+  fireEvent.click(screen.getByRole('button', { name: 'Cashier Actions', exact: true }));
+  expect(
+    within(screen.getByRole('dialog', { name: 'Cashier Actions' })).getByRole('button', {
+      name: 'Send Chips',
+    })
+  ).toBeDisabled();
+  fireEvent.keyDown(document, { key: 'Escape' });
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'no-match' } });
   fireEvent.click(screen.getByRole('button', { name: 'Clear Search' }));
   expect(screen.getByRole('searchbox')).toHaveFocus();
@@ -1465,8 +1480,8 @@ it('Phase 4: shows the selected identity, separate player balance and actual sen
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include First Agent' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
-  const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+  launchCashierAction('Send Chips');
+  let dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
   // Dan 2026-10-15: a large name, the player number, a large balance and the
   // sender's own balance, and no paragraph of words.
   const card = within(dialog).getByRole('region', { name: 'Selected Player' });
@@ -1516,7 +1531,8 @@ it('Phase 4: shows the selected identity, separate player balance and actual sen
     within(source).getByRole('option', { name: 'From Your Agent Wallet: 500.00' })
   ).toBeInTheDocument();
   expect(dialog).not.toHaveTextContent('Amount Per Player');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket' }));
+  launchCashierAction('Send Ticket', dialog);
+  dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
   expect(within(dialog).getByRole('region', { name: 'From Your Player Wallet' })).toHaveTextContent(
     '250'
   );
@@ -1553,7 +1569,7 @@ it('sends exact individual amounts and resets the cashier after confirmation', a
   });
   expect(within(dialog).getByText(/Total: 0.30/)).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Chips' })).toBeNull());
   expect(screen.queryByRole('region', { name: 'Batch Transfer Receipt' })).toBeNull();
   expect(
     screen
@@ -1624,7 +1640,7 @@ it('Phase 5: preserves individual amounts and original retry keys after lost res
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+  dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
   expect(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' })).toHaveValue('21.05');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
   await waitFor(() =>
@@ -1698,7 +1714,8 @@ it('Phase 5: value ticket keys include the denomination and survive a reload', a
   const mounted = mountCashier();
   await synchronized();
   let dialog = await openSendOut('10', 2);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket' }));
+  launchCashierAction('Send Ticket', dialog);
+  dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
   await chooseTournament(dialog);
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
   await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
@@ -1790,7 +1807,7 @@ it('Phase 5: confirmed removed recipients retain their own amount while only the
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
+  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
   expect(within(dialog).getByText(/Total: 21.05/)).toBeInTheDocument();
   expect(within(dialog).getByRole('textbox', { name: 'Amount' })).toHaveValue('21.05');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
@@ -1858,8 +1875,9 @@ it('Phase 7: a ticket requires a valid denomination and sends no event binding',
   state.roster = [player(0, 75)];
   mountCashier();
   await synchronized();
-  const dialog = await openSendOut('10.005', 1);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket', exact: true }));
+  let dialog = await openSendOut('10.005', 1);
+  launchCashierAction('Send Ticket', dialog);
+  dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
   expect(within(dialog).queryByRole('textbox', { name: 'Amount' })).toBeNull();
   expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeDisabled();
   await chooseTournament(dialog);
@@ -1873,10 +1891,10 @@ it('Phase 7: the native player composer traps both Tab directions and returns fo
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1', exact: true }));
-  const trigger = screen.getByRole('button', { name: 'Send Out', exact: true });
+  const trigger = screen.getByRole('button', { name: 'Cashier Actions', exact: true });
   trigger.focus();
-  fireEvent.click(trigger);
-  const dialog = await screen.findByRole('dialog', { name: 'Send Out', exact: true });
+  launchCashierAction('Send Chips');
+  const dialog = await screen.findByRole('dialog', { name: 'Send Chips', exact: true });
   const field = within(dialog).getByRole('textbox', { name: 'Amount' });
   fireEvent.change(field, { target: { value: '10' } });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -1896,15 +1914,44 @@ it('Phase 7: the native player composer traps both Tab directions and returns fo
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
 });
 
+it('opens each selected-player Cashier shortcut directly and removes the shortcuts on clear', async () => {
+  state.roster = [player(0, 75)];
+  mountCashier();
+  await synchronized();
+  const shortcuts = within(screen.getByRole('group', { name: 'Cashier Shortcuts' }));
+  expect(shortcuts.queryByRole('button', { name: 'Send Out' })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1', exact: true }));
+  for (const [label, dialogTitle] of [
+    ['Send Out', 'Send Chips'],
+    ['Claim Back', 'Claim Back'],
+    ['Send Ticket', 'Send Ticket'],
+  ]) {
+    const trigger = shortcuts.getByRole('button', { name: label, exact: true });
+    expect(trigger).toBeEnabled();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: dialogTitle, exact: true })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Cashier Actions', exact: true })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(trigger).toHaveFocus());
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Clear', exact: true }));
+  expect(shortcuts.queryByRole('button', { name: 'Send Out', exact: true })).toBeNull();
+  expect(shortcuts.getByRole('button', { name: 'Cashier Actions', exact: true })).toBeEnabled();
+});
+
 describe('Simple Cashier Default', () => {
-  it('keeps one compact roster, all three actions and the same filter when tools reopen', async () => {
+  it('keeps one compact roster, all four actions and the same filter when tools reopen', async () => {
     const { container } = mountCashier();
     await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
     expect(container.querySelector('[data-cashier-mode="simple"]')).not.toBeNull();
     expect(screen.queryByRole('tablist', { name: 'Cashier Actions' })).toBeNull();
-    for (const name of ['Claim Back', 'Send Ticket', 'Send Out']) {
-      expect(screen.getByRole('button', { name, exact: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cashier Actions', exact: true }));
+    const actions = within(screen.getByRole('dialog', { name: 'Cashier Actions' }));
+    expect(actions.getByRole('button', { name: 'Claim Back' })).toBeEnabled();
+    for (const name of ['Send Chips', 'Send Ticket', 'Send Diamonds']) {
+      expect(actions.getByRole('button', { name, exact: true })).toBeDisabled();
     }
+    fireEvent.click(actions.getByRole('button', { name: 'Close' }));
     expect(screen.getByPlaceholderText('Search Name Or ID Number')).toBeInTheDocument();
     expect(screen.getByText('ID: P-1').parentElement?.querySelector('img')).not.toBeNull();
     expect(
@@ -1959,7 +2006,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
     });
     mountCashier();
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     await within(dialog).findByText('Recent Recipient');
     expect(dialog).toHaveTextContent('Promo Wallet');
@@ -1971,7 +2018,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
     };
     mountCashier();
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Could Not Read Your Recent Sends.'
@@ -1988,13 +2035,13 @@ describe('Simple And Advanced Action Recovery Audit', () => {
     state.reversible = async () => ({ data: [recentSend], error: null });
     mountCashier();
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     let dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     await within(dialog).findByText('Recent Recipient');
     fireEvent.keyDown(document, { key: 'Escape' });
     const reread = deferred<unknown>();
     state.reversible = () => reread.promise;
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     expect(within(dialog).getByText('Reading Your Recent Sends...')).toBeInTheDocument();
     expect(within(dialog).queryByText('Recent Recipient')).toBeNull();
@@ -2020,7 +2067,8 @@ describe('Simple And Advanced Action Recovery Audit', () => {
         fireEvent.click(screen.getByRole('button', { name: /^Requests, Tickets And Tools/ }));
       let dialog = await openSendOut('10', 1);
       if (firstKind === 'ticket') {
-        fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket', exact: true }));
+        launchCashierAction('Send Ticket', dialog);
+        dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
         await chooseTournament(dialog);
       }
       fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
@@ -2029,14 +2077,9 @@ describe('Simple And Advanced Action Recovery Audit', () => {
       expect(original.kind).toBe(firstKind);
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel', exact: true }));
       const nextKind = firstKind === 'send' ? 'ticket' : 'send';
-      fireEvent.click(
-        screen.getByRole('button', {
-          name: nextKind === 'send' ? 'Send Out' : 'Send Ticket',
-          exact: true,
-        })
-      );
+      launchCashierAction(nextKind === 'send' ? 'Send Chips' : 'Send Ticket');
       dialog = await screen.findByRole('dialog', {
-        name: nextKind === 'send' ? 'Send Out' : 'Send Ticket',
+        name: nextKind === 'send' ? 'Send Chips' : 'Send Ticket',
         exact: true,
       });
       if (nextKind === 'ticket') await chooseTournament(dialog);
@@ -2088,7 +2131,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
             : Promise.resolve({ data: { success: true, amount: 40, replayed: true }, error: null })
         ) as never;
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+      launchCashierAction('Claim Back');
       const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
       const claim = await within(dialog).findByRole('button', { name: 'Claim Back', exact: true });
       fireEvent.click(claim);
@@ -2193,7 +2236,7 @@ it('background balance events and browser wake preserve a typed transfer', async
   expect(
     state.rpcCalls.filter((call) => call.name === 'fn_club_cashier_members_page_v3')
   ).toHaveLength(before);
-  expect(screen.getByRole('dialog', { name: 'Send Out' })).toBe(dialog);
+  expect(screen.getByRole('dialog', { name: 'Send Chips' })).toBe(dialog);
 });
 
 it('withholds both personal cashout entries from an admin after the club role resolves', async () => {
@@ -2306,7 +2349,7 @@ it('reports a rolled-back maintenance refusal without retaining an uncertain tra
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
+  launchCashierAction('Send Chips');
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Confirm', exact: true }));
   await waitFor(() =>
@@ -2327,7 +2370,7 @@ it.each(['agent', 'super_agent', 'sub_agent'])(
     state.roster = [{ ...player(0, 250, 'My Account'), user_id: USER_ID, role }];
     mountCashier();
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From My Wallets' }));
     await within(dialog).findByRole('button', { name: 'Claim All 250.00' });
@@ -2356,7 +2399,7 @@ describe('management claims from the selected member wallet', () => {
     });
     mountCashier();
     await synchronized();
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Claim From My Wallets' }));
     await within(dialog).findByRole('button', { name: 'Claim All 5.00' });
@@ -2388,7 +2431,7 @@ describe('management claims from the selected member wallet', () => {
     mountCashier();
     await synchronized();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Player 1/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+    launchCashierAction('Claim Back');
     return screen.findByRole('dialog', { name: 'Claim Back', exact: true });
   }
 
@@ -2541,7 +2584,7 @@ it('finds a member from the owner Claim Back dialog and reports exactly what was
   });
   mountCashier();
   await synchronized();
-  fireEvent.click(screen.getByRole('button', { name: 'Claim Back', exact: true }));
+  launchCashierAction('Claim Back');
   const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
   expect(within(dialog).queryByText(/Nothing Is Still Inside/)).toBeNull();
   fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Find A Member To Claim From' }), {
@@ -2577,7 +2620,7 @@ it.each(
     await synchronized();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Someone Else' } });
     fireEvent.click(screen.getByRole('button', { name: 'Transfer Between My Wallets' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
+    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
     const source = within(dialog).getByRole('combobox', { name: 'Send From' });
     const destination = within(dialog).getByRole('combobox', {
       name: 'Recipient Wallet For My Account',
@@ -2616,9 +2659,10 @@ it.each(['send', 'ticket'] as const)(
     fireEvent.change(screen.getByRole('searchbox', { name: /Search .*Members/ }), {
       target: { value: 'Player 1' },
     });
-    const dialog = await openSendOut('10', 1);
+    let dialog = await openSendOut('10', 1);
     if (kind === 'ticket') {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket', exact: true }));
+      launchCashierAction('Send Ticket', dialog);
+      dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
       await chooseTournament(dialog);
     }
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
@@ -2655,8 +2699,9 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     state.myRole = role;
     mountCashier();
     await synchronized();
-    const dialog = await openSendOut('10', 1);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket', exact: true }));
+    let dialog = await openSendOut('10', 1);
+    launchCashierAction('Send Ticket', dialog);
+    dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
     await within(dialog).findByRole('combobox', { name: 'Send Ticket From' });
     return dialog;
   }
@@ -2771,8 +2816,9 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     state.myRole = 'agent';
     mountCashier();
     await synchronized();
-    const dialog = await openSendOut('10', 8);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Send Ticket', exact: true }));
+    let dialog = await openSendOut('10', 8);
+    launchCashierAction('Send Ticket', dialog);
+    dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
     const source = await within(dialog).findByRole('combobox', { name: 'Send Ticket From' });
     expect(within(source).queryByRole('option', { name: /Promo/ })).toBeNull();
     expect(within(dialog).queryByTitle('Promo Allowance Remaining')).toBeNull();
@@ -2895,20 +2941,36 @@ describe('Tickets tab names a promo funded ticket', () => {
     const panel = await openTickets();
     const rpc = vi.mocked(supabase.rpc).getMockImplementation()!;
     vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: unknown) =>
-      name === 'fn_cancel_tournament_ticket'
+      name === 'fn_cashier_cancel_ticket_with_reason' || name === 'fn_cancel_tournament_ticket'
         ? (state.rpcCalls.push({ name, args: args as Record<string, unknown> }),
           Promise.resolve({ data: { success: true, refund_wallet: 'promo_wallet' }, error: null }))
         : rpc(name, args as never)) as never);
+    // Dan 2026-12-10: Cancel opens the take-back form; the holder is told why.
     fireEvent.click(
       await within(panel).findByRole('button', { name: 'Cancel: Returns To Your Promo Wallet' })
     );
+    const form = await within(panel).findByRole('form', {
+      name: 'Take Back The Ticket To Player 1',
+    });
+    const confirm = within(form).getByRole('button', { name: 'Take Back Ticket' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(
+      within(form).getByRole('textbox', { name: 'Reason For Taking Back This Ticket' }),
+      {
+        target: { value: '  Sent   By Mistake ' },
+      }
+    );
+    fireEvent.click(confirm);
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
         'Cancelled The Ticket. 20 Chips Are Back In Your Promo Wallet'
       )
     );
-    expect(state.rpcCalls.filter((call) => call.name === 'fn_cancel_tournament_ticket')).toEqual([
-      { name: 'fn_cancel_tournament_ticket', args: { p_ticket_id: id } },
+    expect(state.rpcCalls.filter((call) => call.name.includes('cancel'))).toEqual([
+      {
+        name: 'fn_cashier_cancel_ticket_with_reason',
+        args: { p_ticket_id: id, p_reason: 'Sent By Mistake' },
+      },
     ]);
   });
 });

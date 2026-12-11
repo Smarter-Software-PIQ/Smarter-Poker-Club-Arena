@@ -140,9 +140,10 @@ export interface TailCost {
 /**
  * Per node, in the live order and PAIRED: `off(node)` then at once `on(node)`, each measured once, after `warmup`
  * untimed passes of both over the first nodes (the JIT); `rounds` such passes over every node. The bars are judged on
- * the MEDIAN of the per-round figures (tailCostGaps): a slow runner or a stolen slice moves one round, and moves both
- * arms of a pair alike, so the median quotient is the code's own (2026-12-02 ruling: a bar is never loosened for runner
- * noise; the measurement is made robust instead).
+ * each node's MEDIAN reading over the rounds (tailCostGaps, perNodeMedian; until 2026-12-10 the median of the per-round
+ * figures): a stolen slice disturbs one reading of one round, a slow path slows every reading of its node, so the
+ * figures are the code's own (2026-12-02 ruling: a bar is never loosened for runner noise; the measurement is made
+ * robust instead).
  */
 export function measureTailCost<N>(
   nodes: readonly N[],
@@ -216,8 +217,38 @@ const median = (v: number[]): number => {
 };
 
 /**
- * The figures (the median over the rounds of each per-round figure; one set of readings when `rounds` is absent),
- * their spread over the rounds (max - min of the tail figure), and the bars they break. Pure.
+ * Per node, the median of its readings over the rounds, for each arm and each of ms and bytes.
+ *
+ * A NOISE SPIKE IS ONE READING; A SLOW NODE IS EVERY READING (2026-12-10, Server Engine shard, "tail 2.04 > 2" on a
+ * pull request that touched no engine code). The tail figure is the mean of the slowest three readings of 180, so a
+ * per-round figure is decided by whatever three readings a shared runner disturbed most in that round: with 360
+ * decides a round, one stolen time slice or interrupt landing in the "on" arm is enough to move it, and the median of
+ * five such figures moves as soon as three rounds are disturbed anywhere. Taking each node's median over the rounds
+ * first removes a disturbance unless it hits the SAME node in most rounds, which noise does not do and a real slow
+ * path always does (it is slow every time the node is decided). So an option that is slow on 1% of nodes still
+ * breaks the tail bar, a uniform slowdown still breaks it by its full size, and the runner's noise does not.
+ * tailCost.test.ts pins both directions on synthetic readings; the staged-option law's mutation checks pin them on
+ * real decides.
+ */
+export function perNodeMedian(rounds: ReadonlyArray<{ off: TailSample[]; on: TailSample[] }>): {
+  off: TailSample[];
+  on: TailSample[];
+} {
+  const arm = (pick: (r: { off: TailSample[]; on: TailSample[] }) => TailSample[]): TailSample[] => {
+    const n = Math.min(...rounds.map((r) => pick(r).length));
+    return Array.from({ length: n }, (_, i) => ({
+      ms: median(rounds.map((r) => pick(r)[i]!.ms)),
+      bytes: median(rounds.map((r) => pick(r)[i]!.bytes)),
+    }));
+  };
+  return { off: arm((r) => r.off), on: arm((r) => r.on) };
+}
+
+/**
+ * The figures and the bars they break. With three or more rounds the figures are those of each node's median reading
+ * over the rounds (perNodeMedian: a reading disturbed in one round does not count, a node slow in every round does);
+ * with fewer, the median over the rounds of each per-round figure; one set of readings when `rounds` is absent.
+ * `tailSpread` is the spread over the rounds (max - min) of the per-round tail figure, for display. Pure.
  */
 export function tailCostGaps(
   m: TailCost,
@@ -234,10 +265,19 @@ export function tailCostGaps(
     m.rounds && m.rounds.length > 0
       ? m.rounds.map((r) => figuresOf(r.off, r.on))
       : [figuresOf(m.off, m.on)];
-  const tail = median(per.map((f) => f.tail));
-  const max = median(per.map((f) => f.max));
-  const alloc = median(per.map((f) => f.alloc));
-  const allocTail = median(per.map((f) => f.allocTail));
+  const judged =
+    m.rounds && m.rounds.length >= 3
+      ? (() => {
+          const nodeMedian = perNodeMedian(m.rounds);
+          return figuresOf(nodeMedian.off, nodeMedian.on);
+        })()
+      : {
+          tail: median(per.map((f) => f.tail)),
+          max: median(per.map((f) => f.max)),
+          alloc: median(per.map((f) => f.alloc)),
+          allocTail: median(per.map((f) => f.allocTail)),
+        };
+  const { tail, max, alloc, allocTail } = judged;
   const tails = per.map((f) => f.tail);
   const tailSpread = Math.max(...tails) - Math.min(...tails);
   const gaps: string[] = [];

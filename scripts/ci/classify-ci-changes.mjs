@@ -752,6 +752,9 @@ export function classifyChangedPaths(paths) {
       // (PR #12539 changed tests/fixtures/test-funded-vip-void/bootstrap.sql and skipped accounting_postgres).
       // Non-SQL documentation (e.g. tests/fixtures/*/README.md) stays outside the server lane.
       matches(/^tests\/fixtures\/.+\.sql$/) ||
+      // The recorded-referral proof builds these filenames as name + '.sql'.
+      // The literal-read manifest cannot discover that computation.
+      matches(/^scripts\/ci\/fixtures\/replacement-boarding\/.+\.sql$/) ||
       matches(qualificationProjections) ||
       matches(openingBlindFixture) ||
       matches(cancellationAdmission) ||

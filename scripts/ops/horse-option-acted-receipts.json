@@ -1880,6 +1880,13 @@
       "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
+    "omahaFacingBetDefenceIsShownStrengthPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_shown_defence_"],
+      "unlessOn": []
+    },
     "omahaOpponentLifetimeHudDecides": {
       "releaseDefault": "off",
       "source": "none_declared",
@@ -3323,6 +3330,66 @@
         "holdemTournamentBlindDefenceIsPriced",
         "holdemTournamentHeadsUpBigBlindDefenceIsPriced"
       ]
+    },
+    "holdemTournamentRejamCallReadsMeasuredRange": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_rejam_measured_call",
+        "holdem_tournament_rejam_measured_fold",
+        "holdem_tournament_rejam_measured_range_seen",
+        "holdem_tournament_rejam_own_record_seen",
+        "holdem_tournament_rejam_unmeasured_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentRejamCallReadsPrecomputedRange": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_rejam_precomputed_call",
+        "holdem_tournament_rejam_precomputed_fold",
+        "holdem_tournament_rejam_precomputed_own_record_seen",
+        "holdem_tournament_rejam_precomputed_range_seen",
+        "holdem_tournament_rejam_precomputed_unmeasured_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentShortHandedBlindsArePriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_call",
+        "holdem_tournament_short_handed_fold",
+        "holdem_tournament_short_handed_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_jam",
+        "holdem_tournament_short_handed_own_record_seen",
+        "holdem_tournament_short_handed_reraise_kept_seen",
+        "holdem_tournament_short_handed_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentShortHandedBlindsReadTheOpener": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_ro_call",
+        "holdem_tournament_short_handed_ro_fold",
+        "holdem_tournament_short_handed_ro_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_ro_jam",
+        "holdem_tournament_short_handed_ro_opener_record_seen",
+        "holdem_tournament_short_handed_ro_own_record_seen",
+        "holdem_tournament_short_handed_ro_reraise_kept_seen",
+        "holdem_tournament_short_handed_ro_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_ro_sb_structure_kept_seen",
+        "holdem_tournament_short_handed_ro_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
     },
     "holdemTournamentRiverBluffIsPriced": {
       "releaseDefault": "off",

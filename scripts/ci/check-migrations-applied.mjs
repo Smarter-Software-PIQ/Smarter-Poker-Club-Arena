@@ -668,17 +668,16 @@ function main() {
     // October 25 owner policy forbids applying unmerged SQL. This is a
     // submission result only; Apply Merged Migration and installed/live
     // readback remain separate, required delivery evidence.
-    if (
-      pendingProtectedMainMigration(comparisonBase, file) &&
-      !now.fns.some((fn) => promisedFns.has(fn)) &&
-      !now.tables.some((table) => promisedTables.has(table))
-    ) {
+    const installationPending = pendingProtectedMainMigration(comparisonBase, file);
+    if (installationPending) {
       pending++;
       console.log(
         `[check-migrations-applied] PENDING PROTECTED-MAIN INSTALLATION, NOT INSTALLED: ${file}; merge through required checks, then dispatch apply-merged-migration and verify installed/live state.`
       );
-      continue;
     }
+    // Older fragment declarations in a replacement body still promise live
+    // objects. Verify those below without making the new, unpromised objects
+    // claim installation before protected merge.
 
     /* WHAT THIS BRANCH ACTUALLY ADDS (2026-08-22).
      *
@@ -705,6 +704,7 @@ function main() {
 
     for (const fn of now.fns) {
       if (
+        !installationPending &&
         isNew("fns", fn) &&
         !liveFns.has(fn) &&
         !retiredLater(file, "fns", fn)
@@ -716,6 +716,7 @@ function main() {
     }
     for (const t of now.tables) {
       if (
+        !installationPending &&
         isNew("tables", t) &&
         !liveTables.has(t) &&
         !retiredLater(file, "tables", t)
@@ -725,7 +726,7 @@ function main() {
         promises.push([file, "table/view", t]);
       }
     }
-    if (liveColumns) {
+    if (liveColumns && !installationPending) {
       for (const [t, c] of now.columns) {
         if (!isNew("columns", JSON.stringify([t, c]))) continue;
         // A column on a table the manifest does not know cannot be judged; the
