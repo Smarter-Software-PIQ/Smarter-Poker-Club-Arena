@@ -812,13 +812,28 @@ BEGIN
    WHERE c.owner_id IS NOT NULL
    ORDER BY (EXISTS (SELECT 1 FROM public.tables t WHERE t.club_id = c.id)), c.id
    LIMIT 1;
-  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
-  v_out := public.fn_ca_integrity_review_queue(v_club, 'multi_account', 1, 100);
-  IF jsonb_typeof(v_out -> 'findings') IS DISTINCT FROM 'array' THEN
-    RAISE EXCEPTION 'INTEGRITY_QUEUE_PROBE: findings is not an array: %', v_out;
+  IF v_club IS NULL THEN
+    -- A schema-only copy (the pre-merge rehearsal) has no club: run every
+    -- detector through the trusted reader, then prove the public form
+    -- refuses a caller with no authority.
+    v_out := public.fn_ca_integrity_review_queue_for(gen_random_uuid(), 'chip_dump', now() - interval '1 day', now(), 100);
+    v_out := public.fn_ca_integrity_review_queue_for(gen_random_uuid(), 'soft_play', now() - interval '1 day', now(), 100);
+    v_out := public.fn_ca_integrity_review_queue_for(gen_random_uuid(), 'multi_account', now() - interval '1 day', now(), 100);
+    BEGIN
+      v_out := public.fn_ca_integrity_review_queue(gen_random_uuid(), 'chip_dump', 1, 100);
+      RAISE EXCEPTION 'INTEGRITY_QUEUE_PROBE: a caller with no authority read the queue';
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL;
+    END;
+  ELSE
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+    v_out := public.fn_ca_integrity_review_queue(v_club, 'multi_account', 1, 100);
+    IF jsonb_typeof(v_out -> 'findings') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'INTEGRITY_QUEUE_PROBE: findings is not an array: %', v_out;
+    END IF;
+    v_out := public.fn_ca_integrity_review_queue(v_club, 'chip_dump', 1, 100);
+    v_out := public.fn_ca_integrity_review_queue(v_club, 'soft_play', 1, 100);
   END IF;
-  v_out := public.fn_ca_integrity_review_queue(v_club, 'chip_dump', 1, 100);
-  v_out := public.fn_ca_integrity_review_queue(v_club, 'soft_play', 1, 100);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -841,12 +856,27 @@ BEGIN
    LIMIT 1;
   SELECT m.user_id INTO v_a FROM public.club_members m WHERE m.club_id = v_club ORDER BY m.user_id LIMIT 1;
   SELECT m.user_id INTO v_b FROM public.club_members m WHERE m.club_id = v_club AND m.user_id <> v_a ORDER BY m.user_id LIMIT 1;
-  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
-  -- Two members of the club: the escalation writes its two flags, and this
-  -- block's unwind takes them back out with it.
-  v_out := public.fn_ca_integrity_escalate_pair(v_club, 'chip_dump', v_a, v_b, 'low', 'migration probe');
-  IF NOT coalesce((v_out ->> 'ok')::boolean, false) THEN
-    RAISE EXCEPTION 'INTEGRITY_ESCALATE_PROBE: %', v_out;
+  IF v_club IS NULL THEN
+    -- Schema-only copy: no club, so prove the refusals the body reaches.
+    v_out := public.fn_ca_integrity_escalate_pair_for(gen_random_uuid(), gen_random_uuid(), 'chip_dump',
+                                                      gen_random_uuid(), gen_random_uuid());
+    IF v_out ->> 'reason' IS DISTINCT FROM 'player_did_not_play_here' THEN
+      RAISE EXCEPTION 'INTEGRITY_ESCALATE_PROBE: %', v_out;
+    END IF;
+    BEGIN
+      v_out := public.fn_ca_integrity_escalate_pair(gen_random_uuid(), 'chip_dump', gen_random_uuid(), gen_random_uuid());
+      RAISE EXCEPTION 'INTEGRITY_ESCALATE_PROBE: a caller with no authority escalated';
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL;
+    END;
+  ELSE
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+    -- Two members of the club: the escalation writes its two flags, and this
+    -- block's unwind takes them back out with it.
+    v_out := public.fn_ca_integrity_escalate_pair(v_club, 'chip_dump', v_a, v_b, 'low', 'migration probe');
+    IF NOT coalesce((v_out ->> 'ok')::boolean, false) THEN
+      RAISE EXCEPTION 'INTEGRITY_ESCALATE_PROBE: %', v_out;
+    END IF;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

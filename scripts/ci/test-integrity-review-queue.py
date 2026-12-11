@@ -241,6 +241,15 @@ try:
     command(as_owner + [pg / 'pg_ctl', '-D', cluster / 'data', '-l', cluster / 'server.log', '-o',
                         f"-k {sock} -p {PORT} -c listen_addresses='' -c shared_buffers=16MB -c max_connections=10",
                         '-w', 'start'])
+    # The pre-merge rehearsal installs on a schema with no rows: the probes
+    # must pass there too. Install once on the empty stub inside a
+    # transaction that is rolled back, then seed and install for real.
+    bare = '\n'.join(l for l in SCHEMA.split('\n') if not l.startswith('INSERT INTO'))
+    empty = run(bare + MIGRATION.read_text().replace('COMMIT;', "SELECT 'empty-install-ok';\nROLLBACK;"))
+    for stmt in ['DROP SCHEMA public CASCADE; CREATE SCHEMA public; GRANT ALL ON SCHEMA public TO PUBLIC;',
+                 'DROP SCHEMA auth CASCADE; DROP ROLE anon; DROP ROLE authenticated; DROP ROLE service_role;']:
+        run(stmt)
+    check('installs-on-an-empty-schema', 'empty-install-ok' in empty, empty[-300:])
     run(SCHEMA)
     seed()
     run('\n'.join(sql_rows))
