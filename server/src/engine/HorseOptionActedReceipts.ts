@@ -24,6 +24,7 @@ import {
   type LedgerEntry,
   type OptionActedReceiptsDeclaration,
 } from './HorseDataLedger.js';
+import { DECLARED_OPTION_NAMES } from './horseOptions/HorseOptionDeclarations.js';
 
 export interface OptionActedReceipts {
   readonly option: string;
@@ -208,26 +209,91 @@ export function optionActedReceiptGaps(
 
 export const OPTION_ACTED_RECEIPTS_SCHEMA = 'horse-option-acted-receipts/v1';
 
-/** The exact text of scripts/ops/horse-option-acted-receipts.json for a registry. */
+/**
+ * The exact text of scripts/ops/horse-option-acted-receipts.json for a registry. The DECLARED options
+ * (horseOptions/declared/, 2026-12-10) are left out: each has its own fragment (optionActedReceiptFragments), so two
+ * option pull requests never edit this one file. With no declared option the text is what it always was.
+ */
 export function optionActedReceiptsJson(
   registry: readonly ActedRegistryEntry[],
   ledger: readonly LedgerEntry[] = HORSE_DATA_LEDGER,
   declared: Readonly<
     Record<string, OptionActedReceiptsDeclaration>
-  > = OPTION_ACTED_RECEIPTS_DECLARED
+  > = OPTION_ACTED_RECEIPTS_DECLARED,
+  fragmentNames: readonly string[] = DECLARED_OPTION_NAMES
 ): string {
+  const own = new Set(fragmentNames);
   return (
     JSON.stringify(
       {
         schema: OPTION_ACTED_RECEIPTS_SCHEMA,
         generatedBy:
           'server/scripts/gen-horse-option-acted-receipts.ts from HorseDataLedger.ts (do not edit by hand)',
-        options: optionActedReceiptTable(registry, ledger, declared),
+        options: Object.fromEntries(
+          Object.entries(optionActedReceiptTable(registry, ledger, declared)).filter(
+            ([n]) => !own.has(n)
+          )
+        ),
       },
       null,
       1
     ) + '\n'
   );
+}
+
+export const OPTION_ACTED_RECEIPTS_FRAGMENT_SCHEMA = 'horse-option-acted-receipts-fragment/v1';
+/** Where the fragments live, relative to the repository root. */
+export const OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR = 'scripts/ops/horse-option-acted-receipts.d';
+
+/**
+ * The generated fragment of each declared option that takes shadow or on_shadow (2026-12-10): file name
+ * `<option>.json` -> its exact text. The shadow watch reads the main json plus these (horse-option-declarations.mjs).
+ */
+export function optionActedReceiptFragments(
+  registry: readonly ActedRegistryEntry[],
+  ledger: readonly LedgerEntry[] = HORSE_DATA_LEDGER,
+  declared: Readonly<
+    Record<string, OptionActedReceiptsDeclaration>
+  > = OPTION_ACTED_RECEIPTS_DECLARED,
+  fragmentNames: readonly string[] = DECLARED_OPTION_NAMES
+): Readonly<Record<string, string>> {
+  const table = optionActedReceiptTable(registry, ledger, declared);
+  const out: Record<string, string> = {};
+  for (const name of [...fragmentNames].sort()) {
+    if (!Object.hasOwn(table, name)) continue;
+    out[`${name}.json`] =
+      JSON.stringify(
+        {
+          schema: OPTION_ACTED_RECEIPTS_FRAGMENT_SCHEMA,
+          generatedBy: `server/scripts/gen-horse-option-acted-receipts.ts from the declaration of ${name} (do not edit by hand)`,
+          option: name,
+          entry: table[name],
+        },
+        null,
+        1
+      ) + '\n';
+  }
+  return Object.freeze(out);
+}
+
+/**
+ * Why the fragment directory is not the derivation, or [] when it is: a fragment missing, stale or holding a
+ * duplicate key, or a fragment left for an option that has none (2026-12-10).
+ */
+export function actedReceiptFragmentProblems(
+  files: Readonly<Record<string, string>>,
+  expected: Readonly<Record<string, string>>
+): string[] {
+  const problems: string[] = [];
+  for (const [f, text] of Object.entries(expected))
+    for (const p of actedReceiptsFileProblems(Object.hasOwn(files, f) ? files[f]! : null, text))
+      problems.push(`${OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR}/${f}: ${p}`);
+  for (const f of Object.keys(files))
+    if (!Object.hasOwn(expected, f))
+      problems.push(
+        `${OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR}/${f}: no declared option takes shadow under this name`
+      );
+  return problems.sort();
 }
 
 /**
