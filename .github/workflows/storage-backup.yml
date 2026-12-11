@@ -62,7 +62,8 @@ jobs:
     # A workflow_run always executes main's definition; this binds it to the
     # nightly SCHEDULED Backup Engine run of this repository's main, never a push
     # run (many a day) or a fork.
-    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main') }}
+    # A job-token dispatch or re-run never starts it (aJobTokenCannotStartTrustedWork).
+    if: ${{ !((github.event_name == 'workflow_dispatch' || github.event_name == 'repository_dispatch') && (github.actor == 'github-actions[bot]' || github.triggering_actor == 'github-actions[bot]')) && (github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main')) && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]') }}
     runs-on: ubuntu-latest
     environment: ci-main
     timeout-minutes: 300
