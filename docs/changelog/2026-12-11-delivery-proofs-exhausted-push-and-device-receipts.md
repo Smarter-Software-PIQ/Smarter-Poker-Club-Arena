@@ -65,8 +65,9 @@ Observed, not changed here: `ca_native_alert_deliveries.read_at` was last set
 ## 3. Device display receipts for join notices and messages
 
 `fn_mint_push_receipt` allowed only `reliability_*`, payout and Notice Board events.
-It now also allows `club_invite_signup`, `club_invite_joined`, `club_invite_verified`,
-`new_message`, `chip_request`, `waitlist_seat_open` and `invoice_reminder`. World Hub's
+It now also allows `club_invite_joined`, `new_message`, `chip_request`,
+`waitlist_seat_open` and `invoice_reminder` (signup/verified invite notices are retired
+by law, so they are not listed). World Hub's
 `isReceiptEvent` matches, and `deliverPushNow` now mints on the immediate path used by
 messages and inline sends. The service workers already acknowledge any receipt.
 Proven in `scripts/ci/test-push-receipt.py` over the exact production preimages (md5

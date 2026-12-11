@@ -275,7 +275,7 @@ def main():
         events = sql("SELECT string_agg(event, ',' ORDER BY event) FROM smarter_private.push_device_receipts "
                      f"WHERE push_outbox_id IN ('{JOIN}', '{PUSH_OTHER_EVENT}')")
         assert events == 'club_invite_joined,new_message', events
-        for n, event in enumerate(('club_invite_signup', 'club_invite_verified', 'chip_request', 'waitlist_seat_open', 'invoice_reminder',
+        for n, event in enumerate(('chip_request', 'waitlist_seat_open', 'invoice_reminder',
                       'cashout_overdue', 'notice_board_reply', 'reliability_escalation')):
             row = f'aaaaaaaa-0000-4000-8000-0000000001{n:02d}'
             sql(f"INSERT INTO public.push_outbox (id, recipient_user_id, event, status) VALUES ('{row}', '{OWNER}', '{event}', 'processing')")

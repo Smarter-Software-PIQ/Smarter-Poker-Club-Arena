@@ -39,8 +39,9 @@
 --    club join notice ('club_invite_joined'), a message ('new_message') or a
 --    seat offer reached a phone with no way for its service worker to record
 --    that the banner was displayed. The allowlist now also names
---    club_invite_signup, club_invite_joined, club_invite_verified, new_message,
---    chip_request, waitlist_seat_open and invoice_reminder. World Hub's
+--    club_invite_joined, new_message, chip_request, waitlist_seat_open and
+--    invoice_reminder (signup/verified invite notices are retired by
+--    tests/an-invite-notifies-the-inviter-only-on-join.law.test.ts). World Hub's
 --    isReceiptEvent (src/lib/push/device-receipt.js) carries the same list; the
 --    service workers acknowledge any receipt they are handed. The function is
 --    otherwise unchanged: only a 'processing' row, only an active subscription
@@ -132,8 +133,7 @@ BEGIN
      AND (
        o.event LIKE 'reliability\_%'
        OR o.event IN ('cashout_overdue', 'cashout_prebreach_warning', 'notice_board_mention', 'notice_board_reply',
-                      'club_invite_signup', 'club_invite_joined', 'club_invite_verified', 'new_message',
-                      'chip_request', 'waitlist_seat_open', 'invoice_reminder')
+                      'club_invite_joined', 'new_message', 'chip_request', 'waitlist_seat_open', 'invoice_reminder')
      );
   IF v_recipient IS NULL THEN
     RETURN false;
@@ -190,7 +190,7 @@ BEGIN
   THEN RAISE EXCEPTION 'claim_push_outbox_batch post-image differs';
   END IF;
   IF md5(pg_get_functiondef('public.fn_mint_push_receipt(uuid,uuid,text)'::regprocedure))
-       IS DISTINCT FROM '8e1dbc0b9b15dccca592a1ba3d92b06c'
+       IS DISTINCT FROM '54a8fe2372afd4528c3482dcb120324b'
   THEN RAISE EXCEPTION 'fn_mint_push_receipt post-image differs';
   END IF;
 END
