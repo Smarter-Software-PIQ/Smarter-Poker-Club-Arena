@@ -11,7 +11,9 @@ No bar was moved. Each fix makes the measurement read the code's own cost, or ma
   Linux that clock moves in scheduler ticks (4 ms in the agent container, about 1 ms on the hosted runners), except
   that it moves by a few microseconds whenever the thread is switched out. Measured in the container: minimum step
   0.018-0.29 ms, median 1.2-3.3 ms. On a busy machine the clock was therefore read as fine, every decide was timed on
-  a 4 ms tick, and a 2 ms decide read 0 or 4 ("max ms on 2.47 off 0.00"). Now the median step decides.
+  a 4 ms tick, and a 2 ms decide read 0 or 4 ("max ms on 2.47 off 0.00"). Now the median step decides. #13153 landed
+  the same fix independently while this was in review; this branch takes main's version of `clockStepMs` and its
+  test.
 - **Cause, part 2: the statistic.** Each node was judged on its median reading over the rounds. A median needs most
   readings undisturbed. On a busy runner that was not true of every node, and the tail figure is the mean of the
   three slowest nodes. Now each node is judged on its fastest reading. A machine can only slow a wall-clock reading,

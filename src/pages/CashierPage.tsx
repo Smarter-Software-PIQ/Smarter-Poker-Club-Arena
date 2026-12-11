@@ -2549,7 +2549,6 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           {!embeddedClubId && (
             <>
               <CashierPendingOperations
-                actionClassName={styles.wordAction}
                 key={`${user?.id}:${clubId}`}
                 userId={user?.id}
                 clubId={clubId || null}

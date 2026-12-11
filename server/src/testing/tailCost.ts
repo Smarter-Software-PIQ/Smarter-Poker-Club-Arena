@@ -47,21 +47,20 @@ const RETRIES = 3;
 const DESCHEDULED_SLACK_MS = 0.5;
 
 /**
- * The TYPICAL step `clock` was seen to move in `budgetMs` of busy work: the median of the steps it moved by (Infinity
- * when it never moved twice). Pure in its clocks, so a test can hand it a coarse one.
+ * The step `clock` TYPICALLY moves in: the median of the steps seen in `budgetMs` of busy work (Infinity when it never
+ * moved twice). Pure in its clocks, so a test can hand it a coarse one.
  *
- * NOT THE SMALLEST STEP (2026-12-11, lane L4 flaky-timing). A tick-accounted thread CPU clock (Linux, HZ=250 in the
- * agent container; about 1 ms on the hosted runners) moves by a whole tick on most reads, but by a few microseconds
- * whenever the thread was switched out and back in, because the scheduler settles the exact runtime at a context
- * switch. Measured in the container: steps of 0.018-0.29 ms minimum, 1.2-3.3 ms median, 4.0 ms maximum. The smallest
- * step therefore read "fine" (0.018 <= FINE_CPU_CLOCK_MS) exactly when the machine was busy, the decide was timed on a
- * clock that moves in 4 ms ticks, a 2 ms decide read 0 or 4, and a tail figure of a few nodes read anything from 0.96
- * to 4.92 for one unchanged option ("max ms on 2.47 off 0.00"). The median step is the clock's real granularity: a
- * handful of fine steps among ticks cannot make a coarse clock read fine.
+ * THE MEDIAN, NOT THE SMALLEST (2026-12-10). Linux accounts thread CPU time per scheduler tick (getrusage
+ * RUSAGE_THREAD): measured in a CI-class container the clock moved 4.00 ms per step 27 times in 200 ms of busy work
+ * and by 0.001-1.4 ms a handful of times (a context switch settles the partial tick). The smallest step was 0.001 ms,
+ * so the clock was judged fine and every decide (3-13 ms) was timed in whole ticks: readings of 4.0, 8.0, 12.0,
+ * 16.0 ms. The slowest-three tail of such readings moved by a whole tick between runs, which is what put
+ * omahaMultiwayValueBetIsPriced at "tail 2.04" and "tail 2.07" on hosted runners with the per-node median already in
+ * place, while it reads 1.3-1.6 on a fine clock. A sporadic fine step no longer decides the clock.
  */
 export function clockStepMs(
   clock: () => number,
-  budgetMs = 25,
+  budgetMs = 100,
   wall: () => number = wallMs
 ): number {
   const end = wall() + budgetMs;
@@ -76,10 +75,9 @@ export function clockStepMs(
       prev = now;
     }
   }
-  if (!(sink >= 0 && steps.length >= 2)) return Infinity;
+  if (!(sink >= 0) || steps.length < 2) return Infinity;
   steps.sort((a, b) => a - b);
-  const k = steps.length >> 1;
-  return steps.length % 2 ? steps[k]! : (steps[k - 1]! + steps[k]!) / 2;
+  return steps[steps.length >> 1]!;
 }
 
 let cpuStep: number | undefined;

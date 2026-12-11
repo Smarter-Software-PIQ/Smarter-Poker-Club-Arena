@@ -43,21 +43,22 @@ describe('the clock a decide is timed on', () => {
     expect(clockStepMs(steppingClock(0.001, 3), 25, wall)).toBeLessThanOrEqual(FINE_CPU_CLOCK_MS);
   });
 
-  it('a tick clock that sometimes moves by microseconds (a context switch) is coarse, never fine (2026-12-11)', () => {
-    // measured in the agent container: a 4 ms tick, with a step of 0.018-0.29 ms whenever the thread was switched
-    let w = 0;
-    const wall = () => (w += 0.01);
+  it('a tick clock that now and then settles a partial tick is still coarse (2026-12-10)', () => {
+    // Linux thread CPU time moves in scheduler ticks (4 ms measured in a CI-class container, about 1 ms on the hosted
+    // runners), plus an occasional sub-tick step when a context switch settles a partial tick. The smallest step was
+    // 0.001 ms, so the old reading called this clock fine and timed every 3-13 ms decide in whole ticks.
     let reads = 0;
     let value = 0;
-    const tickWithSwitches = () => {
+    const tickClock = () => {
       reads += 1;
-      if (reads % 400 === 0) value += 4;
-      else if (reads % 1100 === 0) value += 0.02;
+      if (reads % 50 === 0) value += 4;
+      else if (reads % 333 === 0) value += 0.001;
       return value;
     };
-    const step = clockStepMs(tickWithSwitches, 25, wall);
-    expect(step).toBeGreaterThan(FINE_CPU_CLOCK_MS);
-    expect(step).toBe(4);
+    let w = 0;
+    const wall = () => (w += 0.01);
+    expect(clockStepMs(tickClock, 100, wall)).toBe(4);
+    expect(clockStepMs(tickClock, 100, wall)).toBeGreaterThan(FINE_CPU_CLOCK_MS);
   });
 
   it('a clock that never moves twice is coarse, never fine', () => {
@@ -216,5 +217,49 @@ describe('the tail is judged on each node across the rounds', () => {
     expect(med.off[0]!.ms).toBe(1);
     expect(med.on[2]!.ms).toBe(30);
     expect(med.on.length).toBe(NODES);
+  });
+});
+
+/**
+ * 2026-12-11: theOmahaPeopleTablesPerPlayerAreFast and theFacingBetTablesPerPlayerAreFast took each node's best of
+ * three back-to-back wall readings, so one stall covered all three ("on 18-77 ms"). They now read m.on / m.off of
+ * measureTailCost: the fastest of three readings taken in three separate rounds over every node.
+ */
+describe('the per-node fastest reading of measureTailCost', () => {
+  const spin = (ms: number) => {
+    const t = performance.now();
+    while (performance.now() - t < ms) {
+      /* computing */
+    }
+  };
+  const nodes = Array.from({ length: 12 }, (_, i) => i);
+  const base = () => spin(0.3);
+
+  it('a stall in one round does not reach the node', () => {
+    let calls = 0;
+    const m = measureTailCost(
+      nodes,
+      base,
+      (n) => {
+        if (n === 5 && ++calls === 1) spin(40); // the first timed reading of node 5 only
+        base();
+      },
+      { warmup: 0, rounds: 3 }
+    );
+    expect(m.on[5]!.ms).toBeLessThan(20);
+  });
+
+  it('a node that is slow every time stays slow', () => {
+    const m = measureTailCost(
+      nodes,
+      base,
+      (n) => {
+        if (n === 5) spin(40);
+        base();
+      },
+      { warmup: 0, rounds: 3 }
+    );
+    expect(m.on[5]!.ms).toBeGreaterThan(30);
+    expect(m.on[5]!.ms).toBeGreaterThan(3 * m.off[5]!.ms + 5);
   });
 });

@@ -23,6 +23,73 @@ describe('operations Mac services', () => {
     expect(queue).toContain('echo err');
     expect(queue).toContain('database unreachable checking $F; retrying next pass');
   });
+  describe('each dispatch follows its own run (2026-12-11, job 20261211T010849-pr13126)', () => {
+    // A run held by the per-migration concurrency group is `waiting` with no
+    // jobs, so matching on the first job's name missed run 48689220909 and a
+    // correct install was failed after three minutes.
+    const runs = (list: unknown[]) =>
+      JSON.stringify({ total_count: list.length, workflow_runs: list });
+    const ownRun = (title: string, input: string) => {
+      try {
+        return {
+          code: 0,
+          out: execFileSync('python3', [`${dir}/own_run.py`, title], {
+            input,
+            encoding: 'utf8',
+          }).trim(),
+        };
+      } catch (error) {
+        const e = error as { status: number; stdout: string };
+        return { code: e.status, out: String(e.stdout).trim() };
+      }
+    };
+    const file = '20261211004823_color_blind_deck_follows_the_account.sql';
+    const mine = `Apply Merged Migration ${file} 0123456789abcdef0123456789abcdef`;
+    it('dispatches a one-time nonce and finds the run by its exact title', () => {
+      expect(driver).toMatch(/secrets\.token_hex\(16\)/);
+      expect(driver).toContain('\\"intent_nonce\\":\\"$N\\"');
+      expect(driver).toContain('TITLE="Apply Merged Migration $F $N"');
+      expect(driver).not.toMatch(/jobs\[0\]\.name/);
+      expect(read('setup.sh')).toMatch(/install-driver\.sh,own_run\.py,/);
+    });
+    it('gives a run minutes, not seconds, to appear and a bounded time to finish', () => {
+      const appear = Number(/APPEAR_DEADLINE=(\d+)/.exec(driver)?.[1]);
+      const finish = Number(/RUN_DEADLINE=(\d+)/.exec(driver)?.[1]);
+      expect(appear).toBeGreaterThanOrEqual(600);
+      expect(finish).toBeGreaterThan(35 * 60); // the apply job's own timeout-minutes
+      expect(driver).toContain('outcome unknown');
+    });
+    it('finds a waiting run with no jobs and ignores the same file dispatched by someone else', () => {
+      const listing = runs([
+        { id: 48689220909, status: 'waiting', display_title: mine },
+        { id: 48688647121, status: 'completed', display_title: `Apply Merged Migration ${file}` },
+        {
+          id: 48688612696,
+          status: 'queued',
+          display_title: `Apply Merged Migration ${file} ffffffffffffffffffffffffffffffff`,
+        },
+      ]);
+      expect(ownRun(mine, listing)).toEqual({ code: 0, out: '48689220909' });
+    });
+    it('answers "not yet" while the run has not appeared, and refuses an ambiguous or unreadable listing', () => {
+      expect(
+        ownRun(
+          mine,
+          runs([{ id: 1, status: 'queued', display_title: `Apply Merged Migration ${file}` }])
+        ).code
+      ).toBe(1);
+      expect(
+        ownRun(
+          mine,
+          runs([
+            { id: 1, display_title: mine },
+            { id: 2, display_title: mine },
+          ])
+        ).code
+      ).toBe(2);
+      expect(ownRun(mine, 'not json').code).toBe(2);
+    });
+  });
   it('installs and reads back outside the :44 to :05 UTC break', () => {
     expect(driver).toMatch(/-ge 44 \] \|\| \[ "\$M" -lt 5 \]/);
     expect(queue).toMatch(/wait_window {2}# the readback re-executes definitions/);

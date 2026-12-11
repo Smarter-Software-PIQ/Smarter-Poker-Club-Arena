@@ -685,13 +685,33 @@ printf 'NOOP\n'
                 if 'get-property' in command:return 's '+json.dumps(selected_unit[0])
                 return 'a(sus) 0'
             unit=command[2];extension=unit.rsplit('.',1)[1];prefix='release' if '-release-' in unit else 'intake'
+            # Production since 2026-11-06: every release unit lists the two reviewed
+            # installer drop-ins; the intake units list none.
             values={'LoadState':'loaded','ActiveState':'inactive','SubState':'dead','UnitFileState':'disabled',
-                'Job':'','FragmentPath':f'/etc/systemd/system/club-arena-engine-{prefix}-v1@.{extension}','DropInPaths':''}
+                'Job':'','FragmentPath':f'/etc/systemd/system/club-arena-engine-{prefix}-v1@.{extension}',
+                'DropInPaths':' '.join(dropins) if prefix=='release' else ''}
             if extension=='service':values.update(MainPID='0',ControlPID='0',ControlGroup='',Slice='system-'+unit.split('@',1)[0].replace('-',r'\x2d')+'.slice')
             return '\n'.join(k+'='+v for k,v in values.items())
         selected_unit=[None]
-        with patch.object(seal,'failed_routine_command',side_effect=native),patch.object(seal,'require_absent'):
-            self.assertEqual(len(seal.failed_routine_native_proof(seal.time.monotonic()+10)),3)
+        installer=(ROOT/'server/scripts/install-engine-supervisor.sh').read_text()
+        dropins={seal.RELEASE_V1_DROPIN_DIR+'/'+name:(installer.split('cat > "$'+staged+'" <<\'DROPIN\'\n',1)[1].split('\nDROPIN\n',1)[0]+'\n').encode()
+            for name,staged in (('bounded-restarts.conf','NEXT_DROPIN'),('hygiene-write-paths.conf','NEXT_HYGIENE_DROPIN'))}
+        self.assertEqual(set(dropins),set(seal.RELEASE_V1_REVIEWED_DROPINS))
+        installed=patch.object(seal,'failed_routine_bytes',side_effect=lambda path,*_:dropins[str(path)])
+        with patch.object(seal,'failed_routine_command',side_effect=native),patch.object(seal,'require_absent'),installed as read:
+            proved=seal.failed_routine_native_proof(seal.time.monotonic()+10)
+            self.assertEqual(len(proved),3)
+            self.assertEqual({unit:value['DropInPaths'] for unit,value in proved.items()},
+                {'club-arena-engine-release-v1@'+seal.FAILED_ROUTINE_RUN+'.service':' '.join(dropins),
+                 'club-arena-engine-intake-v1@'+seal.FAILED_ROUTINE_RUN+'.service':'',
+                 'club-arena-engine-intake-v1@'+seal.FAILED_ROUTINE_RUN+'.path':''})
+            self.assertEqual({str(call.args[0]) for call in read.call_args_list},set(dropins))
+        changed={**dropins,seal.RELEASE_V1_DROPIN_DIR+'/bounded-restarts.conf':b'[Service]\nExecStart=/bin/true\n'}
+        with patch.object(seal,'failed_routine_command',side_effect=native),patch.object(seal,'require_absent'), \
+                patch.object(seal,'failed_routine_bytes',side_effect=lambda path,*_:changed[str(path)]), \
+                redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):
+            seal.failed_routine_native_proof(seal.time.monotonic()+10)
+        installed.start();self.addCleanup(installed.stop)
         for reply in ['a(sus) 1 "/system.slice/private" 42 "private"','a(sus) 0 unexpected','', 'unavailable']:
             def unproved(command,deadline,limit=32768):return reply if 'GetUnitProcesses' in command else native(command,deadline,limit)
             with patch.object(seal,'failed_routine_command',side_effect=unproved),patch.object(seal,'require_absent'),redirect_stderr(io.StringIO()),self.assertRaises(SystemExit):

@@ -11,7 +11,10 @@ import {
   CLAIM_SOURCE_LABELS,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
-import CashierActions, { type CashierAction } from '../components/wallet/CashierActions';
+import CashierActions, {
+  CashierActionForm,
+  type CashierAction,
+} from '../components/wallet/CashierActions';
 // The shared arena kit: arena-ops-primary lights a group's one primary key.
 import '../components/ops/ArenaOps.css';
 import { BUY_IN_LADDER } from '../utils/buyIn';
@@ -4936,6 +4939,8 @@ function CashierTradeWorkspace() {
     setAmountModal(action);
   }
 
+  const CashierAmountFrame = amountModal === 'diamonds' ? SpadeConsole : CashierActionForm;
+
   function returnToCashierActions() {
     setAmountModal(null);
     setClaimOpen(false);
@@ -5362,7 +5367,6 @@ function CashierTradeWorkspace() {
           )}
 
           <CashierPendingOperations
-            actionClassName={styles.footerBtn}
             key={`${user?.id}:${clubUuid}`}
             userId={user?.id}
             clubId={clubUuid}
@@ -5477,46 +5481,52 @@ function CashierTradeWorkspace() {
                     Players
                   </h2>
                 </div>
-                {/* Dan 2026-10-24: "INSTEAD OF IT SAYING 575 AVAILABLE - 0
-                SELECTED. THAT SHOULD BE THE 'TRANSACTION HISTORY'". The
-                selection count still lives in the dock below. */}
+              </div>
+              {/* Dan 2026-12-11: "FOR 'TRANSACTION HISTORY' 'TRANSFER BETWEEN MY
+                WALLETS' MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST
+                CLICKABLE TEXT". Both were lit words on the glass; they are now
+                one row of raised steel keys under the Players heading, cut
+                from the same plate as the Requests key above. Transaction
+                History still replaces the old "Available - Selected" count
+                (Dan 2026-10-24); the count lives in the dock below. */}
+              <div className={styles.workspaceKeys}>
                 <button
                   type="button"
-                  className={styles.historyLink}
+                  className={styles.workspaceKey}
                   onClick={() => setTab('record')}
                 >
                   Transaction History
                 </button>
+                {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
+                  <button
+                    type="button"
+                    className={styles.workspaceKey}
+                    disabled={
+                      busy ||
+                      loading ||
+                      !roleResolved ||
+                      Boolean(transferRecovery) ||
+                      !downline.some((row) => row.userId === user?.id)
+                    }
+                    onClick={() => {
+                      const own = downline.find((row) => row.userId === user?.id);
+                      if (!own) return;
+                      setSearch(own.name);
+                      setMineOnly(false);
+                      setRoleFilter('all');
+                      setSelected(new Set([own.userId]));
+                      setAmount('');
+                      setRecipientAmounts({});
+                      setRecipientWallets({});
+                      setSendSource('agent_wallet');
+                      setTransferFailures([]);
+                      setAmountModal('send');
+                    }}
+                  >
+                    Transfer Between My Wallets
+                  </button>
+                )}
               </div>
-              {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
-                <button
-                  type="button"
-                  className={styles.historyLink}
-                  disabled={
-                    busy ||
-                    loading ||
-                    !roleResolved ||
-                    Boolean(transferRecovery) ||
-                    !downline.some((row) => row.userId === user?.id)
-                  }
-                  onClick={() => {
-                    const own = downline.find((row) => row.userId === user?.id);
-                    if (!own) return;
-                    setSearch(own.name);
-                    setMineOnly(false);
-                    setRoleFilter('all');
-                    setSelected(new Set([own.userId]));
-                    setAmount('');
-                    setRecipientAmounts({});
-                    setRecipientWallets({});
-                    setSendSource('agent_wallet');
-                    setTransferFailures([]);
-                    setAmountModal('send');
-                  }}
-                >
-                  Transfer Between My Wallets
-                </button>
-              )}
               {/* Balance strip */}
               <div className={styles.strip}>
                 <div className={styles.stripCell}>
@@ -7286,7 +7296,8 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
+            data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-amount-title"
@@ -7294,7 +7305,7 @@ function CashierTradeWorkspace() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierAmountFrame
               onClose={
                 busy || diamondSending
                   ? undefined
@@ -7314,8 +7325,7 @@ function CashierTradeWorkspace() {
               titleId="cashier-amount-title"
               pill={busy ? 'Working' : 'Ready'}
               pillInk={busy ? 'blue' : 'green'}
-              foot={amountModal === 'diamonds' ? 'foot' : 'plates'}
-              className={styles.console}
+              className={amountModal === 'diamonds' ? styles.console : styles.actionForm}
               plates={
                 amountModal === 'diamonds'
                   ? undefined
@@ -7704,7 +7714,7 @@ function CashierTradeWorkspace() {
                   </>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierAmountFrame>
           </div>
         </div>
       )}
@@ -7723,14 +7733,15 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-claim-title"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={claimingId || mgmtClaiming ? undefined : () => setClaimOpen(false)}
               eyebrow={
                 managementClaimTarget
@@ -7755,7 +7766,6 @@ function CashierTradeWorkspace() {
                     ? 'blue'
                     : 'red'
               }
-              foot={managementClaimTarget ? 'plates' : 'foot'}
               plates={
                 managementClaimTarget
                   ? {
@@ -7780,7 +7790,7 @@ function CashierTradeWorkspace() {
                     }
                   : undefined
               }
-              className={styles.console}
+              className={styles.actionForm}
             >
               <div className={styles.glass}>
                 <button
@@ -8097,7 +8107,7 @@ function CashierTradeWorkspace() {
                   </div>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}
