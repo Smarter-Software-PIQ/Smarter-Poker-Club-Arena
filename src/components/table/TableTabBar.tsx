@@ -13,9 +13,30 @@
  * - Jackpot badge inline
  */
 
-import React, { useCallback, useMemo, useState, useEffect, useRef } from 'react';
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useEffect,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import TableMenu, { createDefaultMenuSections, type MenuSection } from './TableMenu';
-import { TileViewIcon } from './TableMenuIcons';
+import { TileViewIcon, SettingsIcon } from './TableMenuIcons';
+import {
+  canInstallDesktopPwa,
+  cycleDesktopTableSizeMode,
+  DESKTOP_STAGE_MIN_VIEWPORT_W,
+  DESKTOP_TABLE_SIZE_PRESETS,
+  getDesktopTableSizeMode,
+  isDocumentFullscreen,
+  promptDesktopPwaInstall,
+  resetDesktopTableSizeMode,
+  subscribeDesktopPwaInstall,
+  subscribeDesktopTableSizeMode,
+  toggleDocumentFullscreen,
+  type DesktopTableSizeMode,
+} from '../../lib/desktopTableFit';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -565,6 +586,32 @@ export function TableTabBar({
    */
   const soundOn = useSoundSwitch();
   const vibrationOn = useVibrationSwitch();
+  const desktopSizeMode = useSyncExternalStore<DesktopTableSizeMode>(
+    subscribeDesktopTableSizeMode,
+    getDesktopTableSizeMode,
+    () => 'auto'
+  );
+  const pwaInstallable = useSyncExternalStore(
+    subscribeDesktopPwaInstall,
+    canInstallDesktopPwa,
+    () => false
+  );
+  const [isDesktopViewport, setIsDesktopViewport] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= DESKTOP_STAGE_MIN_VIEWPORT_W
+  );
+  const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncDesktop = () =>
+      setIsDesktopViewport(window.innerWidth >= DESKTOP_STAGE_MIN_VIEWPORT_W);
+    const syncFs = () => setIsFullscreen(isDocumentFullscreen());
+    window.addEventListener('resize', syncDesktop);
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => {
+      window.removeEventListener('resize', syncDesktop);
+      document.removeEventListener('fullscreenchange', syncFs);
+    };
+  }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
 
   /**
@@ -597,27 +644,72 @@ export function TableTabBar({
    * Dropping it there would have recreated the swallowed-action bug that note
    * describes, one control later.
    */
-  const viewSection = useMemo<MenuSection[]>(
-    () =>
-      onToggleTileView
-        ? [
-            {
-              title: 'View',
-              actions: [
-                {
-                  id: 'tile-view',
-                  label: isTileView ? 'Single Table View' : 'Tile View',
-                  icon: <TileViewIcon />,
-                  disabled: !canToggleTileView,
-                  badge: isTileView ? 'On' : undefined,
-                  onClick: onToggleTileView,
-                },
-              ],
-            },
-          ]
-        : [],
-    [isTileView, canToggleTileView, onToggleTileView]
-  );
+  const viewSection = useMemo<MenuSection[]>(() => {
+    const actions: MenuSection['actions'] = [];
+    if (onToggleTileView) {
+      actions.push({
+        id: 'tile-view',
+        label: isTileView ? 'Single Table View' : 'Tile View',
+        icon: <TileViewIcon />,
+        disabled: !canToggleTileView,
+        badge: isTileView ? 'On' : undefined,
+        onClick: onToggleTileView,
+      });
+    }
+    if (isDesktopViewport) {
+      actions.push({
+        id: 'desktop-table-size',
+        label: 'Table Size',
+        icon: <SettingsIcon />,
+        badge: DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge,
+        keepOpen: true,
+        onClick: () => {
+          cycleDesktopTableSizeMode();
+        },
+      });
+      if (desktopSizeMode !== 'auto') {
+        actions.push({
+          id: 'desktop-table-size-reset',
+          label: 'Reset Table Size',
+          icon: <SettingsIcon />,
+          badge: 'Auto',
+          keepOpen: true,
+          onClick: () => {
+            resetDesktopTableSizeMode();
+          },
+        });
+      }
+      actions.push({
+        id: 'desktop-fullscreen',
+        label: 'Fullscreen',
+        icon: <SettingsIcon />,
+        badge: isFullscreen ? 'On' : 'Off',
+        keepOpen: true,
+        onClick: () => {
+          void toggleDocumentFullscreen();
+        },
+      });
+      if (pwaInstallable) {
+        actions.push({
+          id: 'desktop-install-pwa',
+          label: 'Install Desktop App',
+          icon: <SettingsIcon />,
+          onClick: () => {
+            void promptDesktopPwaInstall();
+          },
+        });
+      }
+    }
+    return actions.length > 0 ? [{ title: 'View', actions }] : [];
+  }, [
+    isTileView,
+    canToggleTileView,
+    onToggleTileView,
+    isDesktopViewport,
+    desktopSizeMode,
+    isFullscreen,
+    pwaInstallable,
+  ]);
 
   const tableSections = useMemo(
     () =>
@@ -716,6 +808,11 @@ export function TableTabBar({
                 }),
               onHelp: () =>
                 masterBus.emit('TABLE_MENU_ACTION', { tableId: activeTabId, action: 'HELP' }),
+              onCopyDisplayInfo: () =>
+                masterBus.emit('TABLE_MENU_ACTION', {
+                  tableId: activeTabId,
+                  action: 'COPY_DISPLAY_INFO',
+                }),
               onLeaveTableNextHand: () =>
                 masterBus.emit('TABLE_MENU_ACTION', {
                   tableId: activeTabId,

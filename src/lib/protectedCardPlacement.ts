@@ -58,7 +58,7 @@ export function placeHiddenFans(
   // or the board can reach that shoulder after the chairs are locked.
   const displays = Array.from(
     page.querySelectorAll(
-      '.community-area,.table-brand,.pot-display,.seat__info,.seat__strength,.seat__action,.seat__position-badge,.seat__cards--revealed .seat__card,.seat__cards--hero .seat__card,.action-panel,.spectator-footer-bar'
+      '.community-area,.table-brand,.pot-display,.seat__info,.seat__strength,.seat__action,.seat__bounty,.seat__position-badge,.seat__cards--revealed .seat__card,.seat__cards--hero .seat__card,.action-panel,.spectator-footer-bar'
     )
   )
     .map((node) => node.getBoundingClientRect())
