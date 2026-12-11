@@ -186,6 +186,8 @@ import { WalletPlate } from '../../src/pages/PlayerWalletPage';
 import { figureDigits } from '../../src/utils/format';
 
 const read = (path: string) => readFileSync(path, 'utf8');
+const transferSubmitName = /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/;
+
 const TRADE = read('src/pages/CashierTradePage.tsx');
 const WALLET = read('src/pages/PlayerWalletPage.tsx');
 
@@ -259,12 +261,12 @@ async function chooseTournament(dialog: HTMLElement) {
 }
 
 function launchCashierAction(
-  name: 'Send Chips' | 'Send Ticket' | 'Claim Back' | 'Send Diamonds',
+  name: 'Send Out' | 'Send Ticket' | 'Claim Back' | 'Send Diamonds',
   from?: HTMLElement
 ) {
   const launcher = from
     ? within(from).getByRole('button', { name: 'Back To Cashier Actions' })
-    : screen.getByRole('button', { name: 'Cashier Actions', exact: true });
+    : screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ });
   fireEvent.click(launcher);
   fireEvent.click(
     within(screen.getByRole('dialog', { name: 'Cashier Actions' })).getByRole('button', {
@@ -280,8 +282,8 @@ async function openSendOut(amount: string, picks: number) {
       await screen.findByRole('checkbox', { name: new RegExp(`Player ${index + 1}`) })
     );
   }
-  launchCashierAction('Send Chips');
-  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
+  launchCashierAction('Send Out');
+  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
     target: { value: amount },
   });
@@ -558,13 +560,13 @@ describe('large cashier roster stays complete and progressively rendered', () =>
     fireEvent.click(screen.getByRole('button', { name: 'Load More (1 Hidden)' }));
     for (const checkbox of screen.getAllByRole('checkbox', { name: /^Include / }))
       fireEvent.click(checkbox);
-    launchCashierAction('Send Chips');
-    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount' }), {
       target: { value: '0.20' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Chips' })).toBeNull());
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
     const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
     expect(calls).toHaveLength(2);
     expect(calls[0].args.p_items as unknown[]).toHaveLength(25);
@@ -576,7 +578,9 @@ describe('large cashier roster stays complete and progressively rendered', () =>
     expect(items.map((item) => item.user_id)).toEqual(state.roster.map((row) => row.user_id));
     expect(items.every((item) => item.amount === 0.2)).toBe(true);
     expect(new Set(items.map((item) => item.op_id)).size).toBe(26);
-    expect(screen.queryByRole('region', { name: 'Batch Transfer Receipt' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
+      '26 Confirmed'
+    );
     expect(
       screen
         .getAllByRole('checkbox', { name: /^Include / })
@@ -604,12 +608,12 @@ describe('large cashier roster stays complete and progressively rendered', () =>
     );
     expect(screen.getAllByRole('checkbox', { name: /^Include / })).toHaveLength(1);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Include Roster Player 1999' }));
-    launchCashierAction('Send Chips');
-    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
+    launchCashierAction('Send Out');
+    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
     fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount' }), {
       target: { value: '0.20' },
     });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(
         state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')
@@ -745,7 +749,7 @@ describe('P-10: the figure a user confirms is the figure that moves', () => {
     mountCashier();
     await synchronized();
     await openSendOut('1999.99', 5);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
         'Insufficient Chips: Sending 9,999.95 Needs More Than Your Agent Wallet Holds, 1,234.50'
@@ -780,7 +784,7 @@ describe('P-10: the figure a user confirms is the figure that moves', () => {
     expect(within(ticket).getByText(/Total: 20/)).toBeInTheDocument();
     await chooseTournament(ticket);
     expect(within(ticket).getByText(/Total: 20/)).toBeInTheDocument();
-    expect(within(ticket).getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(within(ticket).getByRole('button', { name: transferSubmitName })).toBeEnabled();
   });
 
   it('reads a covered Send Out batch as ready for server verification', async () => {
@@ -789,7 +793,7 @@ describe('P-10: the figure a user confirms is the figure that moves', () => {
     mountCashier();
     await synchronized();
     const dialog = await openSendOut('10', 2);
-    expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeEnabled();
     expect(within(dialog).queryByText('Insufficient Chips In The Funding Wallet')).toBeNull();
   });
 
@@ -812,7 +816,7 @@ describe('P-20: a comma-grouped amount is understood, any other comma is named',
     mountCashier();
     await synchronized();
     await openSendOut('1,000', 1);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
     );
@@ -825,7 +829,7 @@ describe('P-20: a comma-grouped amount is understood, any other comma is named',
     await synchronized();
     await openSendOut('1,0', 1);
     expect(screen.getByRole('textbox', { name: 'Amount', exact: true })).toHaveValue('10');
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
     );
@@ -879,7 +883,7 @@ describe('G-08: the Trade amount is read on its spelling, not by Number()', () =
     mountCashier();
     await synchronized();
     await openSendOut('1e3', 1);
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
         'Enter The Amount As Digits, With Up To Two Decimals'
@@ -900,11 +904,8 @@ describe('S-06: the batch-send reason is the same on every retry', () => {
       return Promise.resolve({
         data: {
           success: true,
-          results: items.map((item) => ({
-            user_id: item.user_id,
-            success: attempt > 1,
-            error: attempt > 1 ? undefined : 'Outcome Not Yet Confirmed',
-          })),
+          results:
+            attempt === 1 ? [] : items.map((item) => ({ user_id: item.user_id, success: true })),
         },
         error: null,
       });
@@ -912,15 +913,25 @@ describe('S-06: the batch-send reason is the same on every retry', () => {
     mountCashier();
     await synchronized();
     fireEvent.click(await screen.findByRole('checkbox', { name: /Mutable Alias/ }));
-    launchCashierAction('Send Chips');
-    await screen.findByRole('dialog', { name: /Send Chips/ });
+    launchCashierAction('Send Out');
+    await screen.findByRole('dialog', { name: /Send Out/ });
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
       target: { value: '10' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() => expect(attempt).toBe(1));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
+    await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
+    expect(attempt).toBe(1);
+    expect(screen.getByRole('button', { name: transferSubmitName })).toBeDisabled();
+    const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
+    vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+      name === 'fn_cashier_recovery_receipts'
+        ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
+        : readReceipts(name, args)
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+    const original = await screen.findByRole('dialog', { name: 'Send Out' });
+    fireEvent.click(within(original).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(attempt).toBe(2));
 
     const batches = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
@@ -949,7 +960,7 @@ describe('P-16: money on the page is summed in cents', () => {
     expect(sumChips([100.1, 200.2, -300.3])).toBe(0);
     expect(sumChips([Number.NaN, 5])).toBe(5);
     expect(TRADE).toContain('sumChips(recipients.map((r) => r.chipBalance))');
-    expect(TRADE).toContain('sumChips(picked.map((r) => r.chipBalance))');
+    expect(TRADE).toContain('sumChips(selectedRows.map((row) => row.chipBalance))');
     expect(TRADE).toContain('sumChips(downline.filter((r) => r.isMine).map((r) => r.chipBalance))');
     expect(TRADE).not.toMatch(/reduce\(\(sum, r\) => sum \+/);
   });
@@ -1164,7 +1175,7 @@ it('removes the previous club recipients and transfer dialog while the next slug
   state.resolveClub = (id) => (id === 'resolving-club' ? resolution.promise : Promise.resolve(id));
   fireEvent.click(screen.getByRole('button', { name: 'Switch Unresolved Club' }));
   await waitFor(() =>
-    expect(screen.queryByRole('dialog', { name: /Send Chips/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: /Send Out/ })).not.toBeInTheDocument()
   );
   expect(screen.queryByRole('checkbox', { name: /Player 1/ })).not.toBeInTheDocument();
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
@@ -1178,7 +1189,7 @@ it('keeps a late uncertain transfer in its original club instead of poisoning th
   mountCashier();
   await synchronized();
   await openSendOut('25', 1);
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
   );
@@ -1188,8 +1199,8 @@ it('keeps a late uncertain transfer in its original club instead of poisoning th
   expect(screen.queryByText(/Nothing Was Sent/)).not.toBeInTheDocument();
   expect(screen.getByRole('checkbox', { name: 'Include Player 1' })).toBeEnabled();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1' }));
-  launchCashierAction('Send Chips');
-  expect(await screen.findByRole('dialog', { name: /Send Chips/ })).toBeInTheDocument();
+  launchCashierAction('Send Out');
+  expect(await screen.findByRole('dialog', { name: /Send Out/ })).toBeInTheDocument();
 });
 
 it('restores the original server envelope after a quota-blocked uncertain send and retries its original keys', async () => {
@@ -1207,7 +1218,7 @@ it('restores the original server envelope after a quota-blocked uncertain send a
     const first = mountCashier();
     await synchronized();
     const dialog = await openSendOut('25', 1);
-    const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+    const confirm = within(dialog).getByRole('button', { name: transferSubmitName });
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() =>
@@ -1223,8 +1234,8 @@ it('restores the original server envelope after a quota-blocked uncertain send a
     mountCashier();
     await synchronized();
     fireEvent.click(await screen.findByRole('button', { name: 'Review And Retry' }));
-    const retry = await screen.findByRole('dialog', { name: /Send Chips/ });
-    fireEvent.click(within(retry).getByRole('button', { name: 'Confirm' }));
+    const retry = await screen.findByRole('dialog', { name: /Send Out/ });
+    fireEvent.click(within(retry).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(
         state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')
@@ -1245,7 +1256,7 @@ it('Phase 2: editing an uncertain transfer preserves its original journal and ho
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('10', 1);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() => expect(screen.getByText('Transfer Recovery Required')).toBeInTheDocument());
   const journalKeys = Array.from(
     { length: localStorage.length },
@@ -1301,9 +1312,9 @@ it.each(['self-send', 'bank-claim'] as const)(
         exact: true,
       })
     );
-    launchCashierAction(action === 'self-send' ? 'Send Chips' : 'Claim Back');
+    launchCashierAction(action === 'self-send' ? 'Send Out' : 'Claim Back');
     const dialog = await screen.findByRole('dialog', {
-      name: action === 'self-send' ? 'Send Chips' : 'Claim Back',
+      name: action === 'self-send' ? 'Send Out' : 'Claim Back',
       exact: true,
     });
     fireEvent.change(
@@ -1318,7 +1329,7 @@ it.each(['self-send', 'bank-claim'] as const)(
         target: { value: 'club_bank' },
       });
     const confirm = within(dialog).getByRole('button', {
-      name: action === 'self-send' ? 'Confirm' : 'Claim Back',
+      name: action === 'self-send' ? /^Send .+ Chips$/ : 'Claim Back',
       exact: true,
     });
     await waitFor(() => expect(confirm).toBeEnabled());
@@ -1361,8 +1372,8 @@ it('Phase 2: a balance-only realtime update leaves the open transfer authorized'
       old: {},
     } as never)
   );
-  expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeEnabled();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeEnabled();
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
       1
@@ -1410,14 +1421,14 @@ it('Phase 2: a partial recovery skips an already committed removed recipient and
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
+  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.targetIds).toEqual(PLAYER_IDS.slice(0, 2));
   // The simplified dialog names only where the chips come from; the original
   // destination is proved below on the replayed item itself.
   expect(
     within(dialog).getByRole('region', { name: 'From Your Agent Wallet' })
   ).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
       1
@@ -1448,7 +1459,7 @@ it('wires the real Trade reconcile action through refreshed authority into the v
   expect(toastMocks.success).not.toHaveBeenCalledWith('Cashier Balances Reconciled');
 });
 
-it('Phase 4: clears search and filters, retains focus, and prunes hidden selections', async () => {
+it('Phase 4: surfaces hidden selections, keeps actions locked, and retains focus when clearing filters', async () => {
   state.roster = [
     player(0, 120, 'First Player'),
     { ...player(1, 240, 'Second Agent'), role: 'agent', role_rank: 3 },
@@ -1460,10 +1471,17 @@ it('Phase 4: clears search and filters, retains focus, and prunes hidden selecti
     target: { value: 'agent' },
   });
   expect(screen.queryByRole('link', { name: 'Manage First Player' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Cashier Actions', exact: true }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Include Second Agent' }));
+  expect(screen.getByText('2 Selected · 1 Hidden')).toBeVisible();
+  fireEvent.click(screen.getByText('Review', { selector: 'summary' }));
+  const dock = within(screen.getByRole('group', { name: 'Cashier Shortcuts' }));
+  expect(dock.getByRole('button', { name: 'Send Out' })).toBeDisabled();
+  expect(screen.getByText('First Player')).toBeInTheDocument();
+  expect(screen.getByText(/Hidden By Filter/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
   expect(
     within(screen.getByRole('dialog', { name: 'Cashier Actions' })).getByRole('button', {
-      name: 'Send Chips',
+      name: 'Send Out',
     })
   ).toBeDisabled();
   fireEvent.keyDown(document, { key: 'Escape' });
@@ -1473,15 +1491,22 @@ it('Phase 4: clears search and filters, retains focus, and prunes hidden selecti
   expect(screen.getByRole('combobox', { name: 'Filter Roster By Role' })).toHaveValue('agent');
   fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
   expect(screen.getByRole('link', { name: 'Manage First Player' })).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'Include First Player' })).toBeChecked();
   expect(screen.getByRole('searchbox')).toHaveFocus();
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter Roster By Role' }), {
+    target: { value: 'agent' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Hidden Players' }));
+  expect(dock.getByRole('button', { name: 'Send Out' })).toBeEnabled();
+  expect(screen.getByText('Second Agent · 240.00 Held')).toBeVisible();
 });
 it('Phase 4: shows the selected identity, separate player balance and actual send destination', async () => {
   state.roster = [{ ...player(0, 120, 'First Agent'), role: 'agent', role_rank: 3 }];
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include First Agent' }));
-  launchCashierAction('Send Chips');
-  let dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
+  launchCashierAction('Send Out');
+  let dialog = await screen.findByRole('dialog', { name: 'Send Out' });
   // Dan 2026-10-15: a large name, the player number, a large balance and the
   // sender's own balance, and no paragraph of words.
   const card = within(dialog).getByRole('region', { name: 'Selected Player' });
@@ -1568,9 +1593,11 @@ it('sends exact individual amounts and resets the cashier after confirmation', a
     target: { value: '0.20' },
   });
   expect(within(dialog).getByText(/Total: 0.30/)).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Chips' })).toBeNull());
-  expect(screen.queryByRole('region', { name: 'Batch Transfer Receipt' })).toBeNull();
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Send Out' })).toBeNull());
+  expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
+    '2 Confirmed'
+  );
   expect(
     screen
       .getAllByRole('checkbox', { name: /^Include / })
@@ -1598,7 +1625,7 @@ it('Phase 5: rejects an invalid individual amount before sending any recipient',
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' }), {
     target: { value: '10.005' },
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
   expect(toastMocks.error).toHaveBeenCalledWith(
     'Enter The Amount As Digits, With Up To Two Decimals'
@@ -1621,7 +1648,7 @@ it('Phase 5: preserves individual amounts and original retry keys after lost res
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' }), {
     target: { value: '21.05' },
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
   expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
     'Outcome Needs Verification'
@@ -1640,9 +1667,9 @@ it('Phase 5: preserves individual amounts and original retry keys after lost res
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
+  dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   expect(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' })).toHaveValue('21.05');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
       2
@@ -1670,7 +1697,7 @@ it('Phase 5: reports partial refusals separately from duplicate or missing ackno
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('10', 3);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   const receipt = await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
   expect(receipt).toHaveTextContent('Confirmed Total: 10 Chips');
   expect(receipt).toHaveTextContent('Refused');
@@ -1678,6 +1705,131 @@ it('Phase 5: reports partial refusals separately from duplicate or missing ackno
   // The refusal is definitive and is not journaled; only the unknown outcome is.
   expect(readCashierTransferRecovery(USER_ID, CLUB_A)?.failures).toEqual([
     expect.objectContaining({ userId: PLAYER_IDS[2] }),
+  ]);
+  expect(within(receipt).queryByRole('button', { name: 'Review Refused Recipients' })).toBeNull();
+  const readReceipts = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) =>
+    name === 'fn_cashier_recovery_receipts'
+      ? (Promise.resolve({ data: { operations: [], tickets: [] }, error: null }) as never)
+      : readReceipts(name, args)
+  );
+  const original = state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')!;
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
+  const recovery = await screen.findByRole('dialog', { name: /Send Out/ });
+  expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+    1
+  );
+  fireEvent.click(within(recovery).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() =>
+    expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+      2
+    )
+  );
+  const retried = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')[1];
+  expect(retried.args.p_batch_id).toBe(original.args.p_batch_id);
+  expect(retried.args.p_items).toEqual(
+    (original.args.p_items as Array<{ user_id: string }>).filter(
+      (row) => row.user_id === PLAYER_IDS[2]
+    )
+  );
+});
+
+it('opens only the exact confirmed ledger row from the batch receipt', async () => {
+  const transactionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const otherId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  state.roster = [player(0, 75)];
+  state.batch = async () => ({
+    data: {
+      success: true,
+      results: [{ user_id: PLAYER_IDS[0], success: true, transaction_id: transactionId }],
+    },
+    error: null,
+  });
+  const prior = vi.mocked(supabase.rpc).getMockImplementation()!;
+  const ledgerRow = {
+    created_at: '2026-01-01T10:00:00Z',
+    transaction_type: 'transfer',
+    amount: 10,
+    from_user_id: USER_ID,
+    to_user_id: PLAYER_IDS[0],
+    from_name: 'Operator',
+    to_name: 'Exact Recipient',
+    notes: null,
+    metadata: null,
+  };
+  vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+    if (name !== 'fn_cashier_history_feed' || args?.p_search !== transactionId)
+      return prior(name, args);
+    state.rpcCalls.push({ name, args });
+    return Promise.resolve({
+      data: [
+        { ...ledgerRow, id: otherId, to_name: 'Unrelated Recipient' },
+        { ...ledgerRow, id: transactionId },
+      ],
+      error: null,
+    }) as never;
+  });
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('10', 1);
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  const link = await screen.findByRole('button', {
+    name: 'View In Transaction History For Player 1',
+  });
+  fireEvent.click(link);
+  const row = await screen.findByRole('button', { name: /Open Receipt For .*Exact Recipient/ });
+  expect(row).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Open Receipt For .*Unrelated Recipient/ })
+  ).toBeNull();
+  expect(row.closest('#cashier-panel-record')).toHaveFocus();
+  expect(state.rpcCalls).toContainEqual({
+    name: 'fn_cashier_history_feed',
+    args: expect.objectContaining({
+      p_club_id: CLUB_A,
+      p_scope: 'club',
+      p_search: transactionId,
+      p_before_id: null,
+    }),
+  });
+});
+
+it('requires explicit confirmation on a new draft for confirmed refusals only', async () => {
+  state.roster = [player(0, 75), player(1, 50)];
+  state.batch = async () => ({
+    data: {
+      success: true,
+      results: [
+        { user_id: PLAYER_IDS[0], success: true, transaction_id: 'original-ledger-row' },
+        { user_id: PLAYER_IDS[1], success: false, error: 'Recipient Changed' },
+      ],
+    },
+    error: null,
+  });
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('10', 2);
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  const original = await screen.findByRole('button', { name: 'Review Refused Recipients' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel', exact: true }));
+  fireEvent.click(original);
+  const retry = await screen.findByRole('dialog', { name: 'Send Out' });
+  expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+    1
+  );
+  fireEvent.click(within(retry).getByRole('button', { name: transferSubmitName }));
+  await waitFor(() =>
+    expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
+      2
+    )
+  );
+  const [first, second] = state.rpcCalls.filter(
+    (call) => call.name === 'fn_cashier_batch_transfer'
+  );
+  expect(second.args.p_batch_id).not.toBe(first.args.p_batch_id);
+  expect(second.args.p_items).toEqual([
+    expect.objectContaining({ user_id: PLAYER_IDS[1], amount: 10 }),
   ]);
 });
 
@@ -1688,7 +1840,7 @@ it('Phase 5: amounts cannot change while a batch acknowledgement is pending', as
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('10', 2);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   for (const input of within(dialog).getAllByRole('textbox')) expect(input).toBeDisabled();
   await act(async () => pending.resolve({ data: null, error: { message: 'Connection Lost' } }));
 });
@@ -1701,7 +1853,7 @@ it('Phase 5: a mismatched batch acknowledgement never confirms money movement', 
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('10', 1);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   const receipt = await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
   expect(receipt).toHaveTextContent('Confirmed Total: 0 Chips');
   expect(receipt).toHaveTextContent('Outcome Needs Verification');
@@ -1717,7 +1869,7 @@ it('Phase 5: value ticket keys include the denomination and survive a reload', a
   launchCashierAction('Send Ticket', dialog);
   dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
   await chooseTournament(dialog);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
   const first = state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')!;
   expect(first.args.p_kind).toBe('ticket');
@@ -1755,7 +1907,7 @@ it('Phase 5: value ticket keys include the denomination and survive a reload', a
   await waitFor(() =>
     expect(within(dialog).getByRole('combobox', { name: 'Ticket Value' })).toHaveValue('10')
   );
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
       2
@@ -1807,10 +1959,10 @@ it('Phase 5: confirmed removed recipients retain their own amount while only the
       : priorRpc(name, args)
   );
   fireEvent.click(screen.getByRole('button', { name: 'Review And Retry' }));
-  const dialog = await screen.findByRole('dialog', { name: /Send Chips/ });
+  const dialog = await screen.findByRole('dialog', { name: /Send Out/ });
   expect(within(dialog).getByText(/Total: 21.05/)).toBeInTheDocument();
   expect(within(dialog).getByRole('textbox', { name: 'Amount' })).toHaveValue('21.05');
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
   );
@@ -1833,13 +1985,13 @@ it('Phase 5: editing one individual amount creates a new intent without erasing 
   mountCashier();
   await synchronized();
   const dialog = await openSendOut('10', 2);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
   const first = state.rpcCalls.find((call) => call.name === 'fn_cashier_batch_transfer')!;
   fireEvent.change(within(dialog).getByRole('textbox', { name: 'Amount For Player 2' }), {
     target: { value: '21.05' },
   });
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')).toHaveLength(
       2
@@ -1879,10 +2031,10 @@ it('Phase 7: a ticket requires a valid denomination and sends no event binding',
   launchCashierAction('Send Ticket', dialog);
   dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
   expect(within(dialog).queryByRole('textbox', { name: 'Amount' })).toBeNull();
-  expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeDisabled();
   await chooseTournament(dialog);
   expect(within(dialog).getByText(/Total: 10/)).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'Confirm' })).toBeEnabled();
+  expect(within(dialog).getByRole('button', { name: transferSubmitName })).toBeEnabled();
   expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(false);
 });
 
@@ -1891,10 +2043,10 @@ it('Phase 7: the native player composer traps both Tab directions and returns fo
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1', exact: true }));
-  const trigger = screen.getByRole('button', { name: 'Cashier Actions', exact: true });
+  const trigger = screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ });
   trigger.focus();
-  launchCashierAction('Send Chips');
-  const dialog = await screen.findByRole('dialog', { name: 'Send Chips', exact: true });
+  launchCashierAction('Send Out');
+  const dialog = await screen.findByRole('dialog', { name: 'Send Out', exact: true });
   const field = within(dialog).getByRole('textbox', { name: 'Amount' });
   fireEvent.change(field, { target: { value: '10' } });
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -1922,7 +2074,7 @@ it('opens each selected-player Cashier shortcut directly and removes the shortcu
   expect(shortcuts.queryByRole('button', { name: 'Send Out' })).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1', exact: true }));
   for (const [label, dialogTitle] of [
-    ['Send Out', 'Send Chips'],
+    ['Send Out', 'Send Out'],
     ['Claim Back', 'Claim Back'],
     ['Send Ticket', 'Send Ticket'],
   ]) {
@@ -1936,7 +2088,7 @@ it('opens each selected-player Cashier shortcut directly and removes the shortcu
   }
   fireEvent.click(screen.getByRole('button', { name: 'Clear', exact: true }));
   expect(shortcuts.queryByRole('button', { name: 'Send Out', exact: true })).toBeNull();
-  expect(shortcuts.getByRole('button', { name: 'Cashier Actions', exact: true })).toBeEnabled();
+  expect(shortcuts.getByRole('button', { name: /^(?:More )?Cashier Actions$/ })).toBeEnabled();
 });
 
 describe('Simple Cashier Default', () => {
@@ -1945,10 +2097,10 @@ describe('Simple Cashier Default', () => {
     await waitFor(() => expect(screen.getByText('Balances Synchronized')).toBeInTheDocument());
     expect(container.querySelector('[data-cashier-mode="simple"]')).not.toBeNull();
     expect(screen.queryByRole('tablist', { name: 'Cashier Actions' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Cashier Actions', exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
     const actions = within(screen.getByRole('dialog', { name: 'Cashier Actions' }));
     expect(actions.getByRole('button', { name: 'Claim Back' })).toBeEnabled();
-    for (const name of ['Send Chips', 'Send Ticket', 'Send Diamonds']) {
+    for (const name of ['Send Out', 'Send Ticket', 'Send Diamonds']) {
       expect(actions.getByRole('button', { name, exact: true })).toBeDisabled();
     }
     fireEvent.click(actions.getByRole('button', { name: 'Close' }));
@@ -2071,15 +2223,15 @@ describe('Simple And Advanced Action Recovery Audit', () => {
         dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
         await chooseTournament(dialog);
       }
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
+      fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
       await screen.findByRole('region', { name: 'Batch Transfer Receipt' });
       const original = readCashierTransferRecoveries(USER_ID, CLUB_A)[0];
       expect(original.kind).toBe(firstKind);
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel', exact: true }));
       const nextKind = firstKind === 'send' ? 'ticket' : 'send';
-      launchCashierAction(nextKind === 'send' ? 'Send Chips' : 'Send Ticket');
+      launchCashierAction(nextKind === 'send' ? 'Send Out' : 'Send Ticket');
       dialog = await screen.findByRole('dialog', {
-        name: nextKind === 'send' ? 'Send Chips' : 'Send Ticket',
+        name: nextKind === 'send' ? 'Send Out' : 'Send Ticket',
         exact: true,
       });
       if (nextKind === 'ticket') await chooseTournament(dialog);
@@ -2093,7 +2245,7 @@ describe('Simple And Advanced Action Recovery Audit', () => {
         },
         error: null,
       });
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
+      fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
       await waitFor(() =>
         expect(
           state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer')
@@ -2179,7 +2331,7 @@ it('the sender chooses a recipient agent player wallet and the batch retains tha
       target: { value: 'player_wallet' },
     }
   );
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
   );
@@ -2236,7 +2388,7 @@ it('background balance events and browser wake preserve a typed transfer', async
   expect(
     state.rpcCalls.filter((call) => call.name === 'fn_club_cashier_members_page_v3')
   ).toHaveLength(before);
-  expect(screen.getByRole('dialog', { name: 'Send Chips' })).toBe(dialog);
+  expect(screen.getByRole('dialog', { name: 'Send Out' })).toBe(dialog);
 });
 
 it('withholds both personal cashout entries from an admin after the club role resolves', async () => {
@@ -2292,7 +2444,7 @@ it.each(['club_bank', 'promo_wallet', 'club_promo_wallet', 'player_wallet'] as c
       within(dialog).getByRole('combobox', { name: 'Recipient Wallet For Player 1' }),
       { target: { value: 'promo_wallet' } }
     );
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
     );
@@ -2349,9 +2501,9 @@ it('reports a rolled-back maintenance refusal without retaining an uncertain tra
   mountCashier();
   await synchronized();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Include Player 1' }));
-  launchCashierAction('Send Chips');
+  launchCashierAction('Send Out');
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '1' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Confirm', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: transferSubmitName }));
   await waitFor(() =>
     expect(
       screen.getByText('Paused For Maintenance. No Chips Were Moved. Try Again When Play Resumes')
@@ -2620,7 +2772,7 @@ it.each(
     await synchronized();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'Someone Else' } });
     fireEvent.click(screen.getByRole('button', { name: 'Transfer Between My Wallets' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Send Chips' });
+    const dialog = await screen.findByRole('dialog', { name: 'Send Out' });
     const source = within(dialog).getByRole('combobox', { name: 'Send From' });
     const destination = within(dialog).getByRole('combobox', {
       name: 'Recipient Wallet For My Account',
@@ -2633,7 +2785,7 @@ it.each(
     expect(within(destination).queryByRole('option', { name: /Player Wallet/ })).toBeNull();
     fireEvent.change(source, { target: { value: sourceWallet } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), { target: { value: '5' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm', exact: true }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(state.rpcCalls.some((call) => call.name === 'fn_cashier_batch_transfer')).toBe(true)
     );
@@ -2665,19 +2817,19 @@ it.each(['send', 'ticket'] as const)(
       dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
       await chooseTournament(dialog);
     }
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('searchbox', { name: /Search .*Members/ })).toHaveValue('');
-    expect(screen.queryByRole('region', { name: 'Batch Transfer Receipt' })).toBeNull();
-    expect(
-      screen.queryByText('Unconfirmed Outcomes Must Be Verified Before Starting A New Transfer.')
-    ).toBeNull();
+    expect(screen.getByRole('region', { name: 'Batch Transfer Receipt' })).toHaveTextContent(
+      '1 Confirmed'
+    );
+    expect(screen.queryByText('Verify Pending Outcomes Before Resuming This Transfer.')).toBeNull();
     expect(screen.getAllByRole('checkbox', { name: /^Include / })).toHaveLength(2);
     for (const box of screen.getAllByRole('checkbox', { name: /^Include / }))
       expect(box).not.toBeChecked();
     expect(readCashierTransferRecovery(USER_ID, CLUB_A)).toBeNull();
     const next = await openSendOut('10', 1);
-    fireEvent.click(within(next).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(next).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const calls = state.rpcCalls.filter((call) => call.name === 'fn_cashier_batch_transfer');
     expect(calls).toHaveLength(2);
@@ -2732,7 +2884,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     const dialog = await openTicket('agent');
     chooseAgentWallet(dialog);
     await chooseTournament(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(namesCalled('fn_cashier_agent_ticket_batch')).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const args = namesCalled('fn_cashier_agent_ticket_batch')[0].args as {
@@ -2762,7 +2914,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
       'player_wallet'
     );
     await chooseTournament(dialog);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() => expect(namesCalled('fn_cashier_batch_transfer')).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const calls = namesCalled('fn_cashier_batch_transfer');
@@ -2782,7 +2934,7 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     chooseAgentWallet(dialog);
     await chooseTournament(dialog);
     expect(dialog).toHaveTextContent('Insufficient Chips In The Funding Wallet');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
     await waitFor(() =>
       expect(toastMocks.error).toHaveBeenCalledWith(
         'Insufficient Chips: Sending 10 Needs More Than 5'
@@ -2941,20 +3093,36 @@ describe('Tickets tab names a promo funded ticket', () => {
     const panel = await openTickets();
     const rpc = vi.mocked(supabase.rpc).getMockImplementation()!;
     vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: unknown) =>
-      name === 'fn_cancel_tournament_ticket'
+      name === 'fn_cashier_cancel_ticket_with_reason' || name === 'fn_cancel_tournament_ticket'
         ? (state.rpcCalls.push({ name, args: args as Record<string, unknown> }),
           Promise.resolve({ data: { success: true, refund_wallet: 'promo_wallet' }, error: null }))
         : rpc(name, args as never)) as never);
+    // Dan 2026-12-10: Cancel opens the take-back form; the holder is told why.
     fireEvent.click(
       await within(panel).findByRole('button', { name: 'Cancel: Returns To Your Promo Wallet' })
     );
+    const form = await within(panel).findByRole('form', {
+      name: 'Take Back The Ticket To Player 1',
+    });
+    const confirm = within(form).getByRole('button', { name: 'Take Back Ticket' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(
+      within(form).getByRole('textbox', { name: 'Reason For Taking Back This Ticket' }),
+      {
+        target: { value: '  Sent   By Mistake ' },
+      }
+    );
+    fireEvent.click(confirm);
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
         'Cancelled The Ticket. 20 Chips Are Back In Your Promo Wallet'
       )
     );
-    expect(state.rpcCalls.filter((call) => call.name === 'fn_cancel_tournament_ticket')).toEqual([
-      { name: 'fn_cancel_tournament_ticket', args: { p_ticket_id: id } },
+    expect(state.rpcCalls.filter((call) => call.name.includes('cancel'))).toEqual([
+      {
+        name: 'fn_cashier_cancel_ticket_with_reason',
+        args: { p_ticket_id: id, p_reason: 'Sent By Mistake' },
+      },
     ]);
   });
 });
