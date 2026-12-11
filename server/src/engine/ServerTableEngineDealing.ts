@@ -3655,6 +3655,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.currentHandKillCancellation = null;
       // PER-HAND OPTION RECEIPTS: the count belongs to one hand.
       this.currentHandOptionReceipts = new Map();
+      this.currentHandOptionReceiptPointers = [];
       // THE TRIAL: the receipts belong to one hand.
       this.currentHandTrialReceipts = [];
       // vpipFloorLimpFoldsToARaise: a floor limp is remembered for one hand.

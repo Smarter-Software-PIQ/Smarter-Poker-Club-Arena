@@ -12784,6 +12784,14 @@ export abstract class ServerTableEngineBase {
    */
   protected currentHandOptionReceipts: Map<string, number> = new Map();
   /**
+   * WHICH DECISION (2026-12-11, lead-18 guard-v2; HorseHandOptionReceipts.noteHandOptionReceiptPointers): each
+   * accepted Horse decision that carried a receipt, with its street, seat, action ordinal and OFF action kind.
+   * Noted after acceptance, cleared at the deal, copied into the settlement snapshot and written after the hand's
+   * own commit (services/HorseHandReceiptDecisions.ts). Nothing reads it to decide or to act.
+   */
+  protected currentHandOptionReceiptPointers: import('./HorseHandOptionReceipts.js').HandOptionReceiptPointer[] =
+    [];
+  /**
    * THE TRIAL (2026-12-03, HorseTrialHandReceipts): this hand's trial receipts, each with its accepted action's
    * ordinal and the chips the Horses had put in before it. Cleared at the deal, copied into the settlement snapshot,
    * written after the hand's own commit (services/HorseTrialReceipts.ts). Nothing reads it to decide or to act.
