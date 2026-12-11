@@ -80,7 +80,7 @@ export function registerDesktopAutoFitCases(
           await page.setContent(`<!doctype html><html><head>
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
-              * { box-sizing: border-box; }
+              * { box-sizing: border-box; animation: none !important; transition: none !important; }
               html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
               .mtp-slot-sim { position: fixed; top: 49px; left: 0; right: 0; bottom: 0; overflow: hidden; }
               ${fullCss}
@@ -434,7 +434,7 @@ export function registerDesktopAutoFitCases(
         await page.setContent(`<!doctype html><html><head>
           <meta name="viewport" content="width=device-width, initial-scale=1">
           <style>
-            * { box-sizing: border-box; }
+            * { box-sizing: border-box; animation: none !important; transition: none !important; }
             html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
             .mtp-root { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
             .mtp-bar { height: 49px; flex: 0 0 49px; }
