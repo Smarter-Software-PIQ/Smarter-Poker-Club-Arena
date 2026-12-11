@@ -546,6 +546,7 @@ import {
   omahaBluffRollSiteNeedsHeadsUp,
   type OmahaBluffRollSite,
 } from './HorseOmahaBluffRollIsPriced.js';
+import { pricedBluffLineOf, pricedBluffVerdict } from './HorseBluffIsPricedNeverRolled.js';
 import {
   withOmahaOptionGameScope,
   omahaOptionGameOf,
@@ -24751,6 +24752,30 @@ export class HorseLogic {
         satelliteSeatFrameOpen = false;
       }
     }
+    // horseBluffIsPricedNeverRolled (default OFF; HorseBluffIsPricedNeverRolled.ts): its decision runs with the three
+    // determinism options on (the core EV argmax, the node-seeded preflop frame, the node-seeded estimates), so one
+    // switch removes every draw the census ranks above the bluff tables it prices. Off: not entered.
+    if (
+      opts.horseBluffIsPricedNeverRolled === true &&
+      (opts.horseCoreEvIsDeterministic !== true ||
+        opts.preflopDecisionIsDeterministic !== true ||
+        opts.horseEstimatesAreSeededPerNode !== true)
+    )
+      return HorseLogic.decide(
+        player,
+        gameState,
+        style,
+        mods,
+        {
+          ...opts,
+          horseCoreEvIsDeterministic: true,
+          preflopDecisionIsDeterministic: true,
+          horseEstimatesAreSeededPerNode: true,
+        },
+        rangeCapture,
+        planReadCapture,
+        deepDiveCapture
+      );
     // SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; HorseEval ESTIMATE_SITE). A postflop node in scope
     // is decided inside ONE estimate frame: every Monte Carlo estimate of the decision draws from a stream seeded by
     // the node and the call's inputs, and the shared stream is put back after each, so the same node gets the same
@@ -35548,6 +35573,48 @@ export class HorseLogic {
       }
     };
     pendingPlanFingerprint = false;
+    // horseBluffIsPricedNeverRolled (default OFF): a rolled bluff site bets exactly when the bet beats the check on
+    // each live opponent's measured fold (HorseBluffIsPricedNeverRolled.ts pricedBluffVerdict). Off: never called.
+    const noCoin = opts.horseBluffIsPricedNeverRolled === true;
+    const noCoinVerdict = (
+      frac: number,
+      eqNow: number,
+      onStreet: HandStage = street,
+      potAt: number = pot,
+      lineAt?: 'agg' | 'vsAgg' | 'chk'
+    ): ReturnType<typeof pricedBluffVerdict> | null => {
+      const st =
+        onStreet === 'flop' || onStreet === 'turn' || onStreet === 'river' ? onStreet : null;
+      const live = opponents.filter((o) => !o.is_all_in && !o.is_folded && o.stack > 0);
+      if (st === null || live.length === 0 || !(frac > 0) || !(potAt > 0)) return null;
+      return pricedBluffVerdict({
+        variant: String(gs.gameVariant ?? ''),
+        street: st,
+        line: lineAt ?? pricedBluffLineOf(gs.actionHistory, st, player.seat),
+        pot: potAt,
+        wager: Math.min(frac * potAt, Math.max(0, stack)),
+        equity: eqNow,
+        opponents: live.map((o) => {
+          let counters: { hit: number; opp: number } | null = null;
+          if (useMind) {
+            try {
+              counters = HorseMind.foldToBetCountersOf(o.user_id);
+            } catch {
+              /* reads are best-effort: no record is the anchor */
+            }
+          }
+          return { counters };
+        }),
+      });
+    };
+    const noCoinBets = (frac: number, eqNow: number): boolean => {
+      const v = noCoinVerdict(frac, eqNow);
+      if (tele15)
+        noteFire(
+          v?.bet ? 'horse_bluff_priced_never_rolled_bet' : 'horse_bluff_priced_never_rolled_check'
+        );
+      return v?.bet === true;
+    };
     const planBarrel = (equityNow: number): void => {
       if (!useBarrels || isRiver) return;
       // Only bluffs/semi-bluffs need a plan — value hands bet themselves.
@@ -35589,6 +35656,13 @@ export class HorseLogic {
             if (intent) noteFire('holdem_tourney_aggro_priced_plan_yes_seen');
             else noteFire('holdem_tourney_aggro_priced_plan_no_seen');
           }
+        } else if (noCoin) {
+          // horseBluffIsPricedNeverRolled: the plan is the continuation's own price on the next street (the pot after a
+          // called bet at the continuation size, the same size again, the same equity), never a draw.
+          const cont = sizeBase + 0.2;
+          const next: HandStage = street === 'flop' ? 'turn' : 'river';
+          intent = noCoinVerdict(cont, equityNow, next, pot * (1 + 2 * cont), 'agg')?.bet === true;
+          if (tele15) noteFire('horse_bluff_priced_never_rolled_plan');
         } else {
           intent = fastRandom() < (tourneyAggro ? 0.5 : 0.35);
           if (tourneyAggro && tele15) noteDecisionSource('v57_barrel_intent_roll');
@@ -37514,7 +37588,7 @@ export class HorseLogic {
               nutBlocker: eligRb.selection === 'blocker' || eligRb.selection === 'blockerAndDraw',
               riverHelpsHero: rangeChange?.improves === true || rangeChange?.nutAdvantage === true,
               icmRisk: isTournamentMode(gs) ? risk : 0,
-              u: fastRandom(),
+              u: noCoin ? 0.5 : fastRandom(),
               // Fixed limit: the river's one legal bet. The controller publishes
               // it; otherwise the big bet is twice the hand's small bet.
               ...(vi.isFixedLimit
@@ -37657,7 +37731,7 @@ export class HorseLogic {
             // Bounded: never above 0.9 unless the baseline already was; the size is the baseline's own.
             const tightRb = leadRb ? 1 : tightCheckedToMul();
             const pRbT = tightRb > 1 ? Math.max(pRb, Math.min(0.9, pRb * tightRb)) : pRb;
-            const rollRb = fastRandom();
+            const rollRb = noCoin ? 1 : fastRandom();
             // SPEC-FL-02 (opt-in): the fixed-limit hi-lo nut-low freeroll bets
             // every time; the draw above is still taken, so off is unchanged.
             const nutLowBet92 =
@@ -37673,7 +37747,13 @@ export class HorseLogic {
                 nutLowBlockers: nutLowBlockersHeld(player.cards, board),
               });
             if (nutLowBet92 && tele15) noteFire('hilo_nut_low_freeroll_bet');
-            if (sizeRb.sizeFrac > 0 && ((!stationLowFoldRb && rollRb < pRbT) || nutLowBet92)) {
+            if (
+              sizeRb.sizeFrac > 0 &&
+              ((noCoin
+                ? noCoinBets(sizeRb.sizeFrac, equity)
+                : !stationLowFoldRb && rollRb < pRbT) ||
+                nutLowBet92)
+            ) {
               const betRb = this.betSize(
                 planHandKey,
                 pot,
@@ -38067,7 +38147,7 @@ export class HorseLogic {
               effectiveStack: Math.min(stack, deepestMw),
               scareBlocked: scare.any,
               icmRisk: isTournamentMode(gs) ? risk : 0,
-              u: fastRandom(),
+              u: noCoin ? 0.5 : fastRandom(),
             });
             const readsMw: MultiwayOpponentRead[] = [];
             if (useMind) {
@@ -38103,7 +38183,10 @@ export class HorseLogic {
               bluffMod: exploit.bluffMod,
               icmRisk: isTournamentMode(gs) ? risk : 0,
             });
-            if (sizeMw.sizeFrac > 0 && fastRandom() < pMw) {
+            if (
+              sizeMw.sizeFrac > 0 &&
+              (noCoin ? noCoinBets(sizeMw.sizeFrac, equity) : fastRandom() < pMw)
+            ) {
               const betMw = this.betSize(
                 planHandKey,
                 pot,
@@ -38385,9 +38468,12 @@ export class HorseLogic {
             dryRangeBoard: boardFavorsAggressor === true && wetness < 0.45,
             pot,
             effectiveStack: effFt,
-            u: fastRandom(),
+            u: noCoin ? 0.5 : fastRandom(),
           });
-          if (sizeFt.sizeFrac > 0 && fastRandom() < pFtUse) {
+          if (
+            sizeFt.sizeFrac > 0 &&
+            (noCoin ? noCoinBets(sizeFt.sizeFrac, equity) : fastRandom() < pFtUse)
+          ) {
             planBarrel(equity);
             const betFt = this.betSize(
               planHandKey,
@@ -39485,12 +39571,14 @@ export class HorseLogic {
           // barrels abandoned — the original volume measurably lost.
           const continueBase = tourneyAggro ? (isRiver ? 0.42 : 0.66) : isRiver ? 0.35 : 0.52;
           const continueP39 = continueBase * Math.min(1.25, bluffScale);
-          const roll39 = fastRandom();
-          const continues39 = roll39 < continueP39 * outlookMul39;
+          const roll39 = noCoin ? 1 : fastRandom();
+          const continues39 = noCoin
+            ? noCoinBets(sizeBase + 0.2, equity)
+            : roll39 < continueP39 * outlookMul39;
           if (tourneyAggro && tele15) noteDecisionSource('v57_continuation_roll');
           // Receipt: the outlook changed the barrel (applied) or the same
           // draw would have made the same choice without it (considered).
-          if (outlookReceipt39 && continues39 !== roll39 < continueP39)
+          if (!noCoin && outlookReceipt39 && continues39 !== roll39 < continueP39)
             barrelOutlookAppliedPending = true;
           else if (outlookReceipt39 && tele15) noteFire('barrel_continuation_outlook_considered');
           if (continues39) {
@@ -39500,7 +39588,7 @@ export class HorseLogic {
             if (opts.barrelContinuationOutlook === true && street === 'turn') {
               recordBarrelOutlook();
             }
-            const baseBarrelFrac = sizeBase + 0.15 + fastRandom() * 0.1;
+            const baseBarrelFrac = sizeBase + 0.15 + (noCoin ? 0.05 : fastRandom() * 0.1);
             const dynFrac86 =
               dynamicPlan86?.reevaluated &&
               raisedAfterAggr &&
@@ -39510,7 +39598,13 @@ export class HorseLogic {
                 : baseBarrelFrac;
             return this.betSize(planHandKey, pot, dynFrac86, player, gs, vi, params, useSizing);
           }
-        } else if (!barrelPlan && equity < 0.52 && fastRandom() < (tourneyAggro ? 0.65 : 0.8)) {
+        } else if (
+          !barrelPlan &&
+          equity < 0.52 &&
+          (noCoin
+            ? !noCoinBets(sizeBase + 0.2, equity)
+            : fastRandom() < (tourneyAggro ? 0.65 : 0.8))
+        ) {
           if (tourneyAggro && tele15) noteDecisionSource('v57_give_up_roll');
           return { action: 'check', thinkTime: 0 }; // one-and-done — give up
         } else if (outlookReceipt39 && tele15) {
@@ -40378,11 +40472,13 @@ export class HorseLogic {
         equity < 0.52 &&
         !isRiver &&
         cbetOnPeople === null &&
-        fastRandom() <
-          (oppCount === 1 ? 0.6 : 0.35) *
-            (prevChecked ? 1.15 : 1.0) *
-            cbetFreqMult *
-            Math.min(1.3, bluffScaleAt(cbetSize))
+        (noCoin
+          ? noCoinBets(cbetSize, equity)
+          : fastRandom() <
+            (oppCount === 1 ? 0.6 : 0.35) *
+              (prevChecked ? 1.15 : 1.0) *
+              cbetFreqMult *
+              Math.min(1.3, bluffScaleAt(cbetSize)))
       ) {
         planBarrel(equity);
         return this.betSize(planHandKey, pot, cbetSize, player, gs, vi, params, useSizing);
@@ -40403,19 +40499,21 @@ export class HorseLogic {
         equity < 0.52 &&
         (cat <= 2 || !useIQ) &&
         // V28: the other unclamped bluff site — see the pure-bluff clamp.
-        fastRandom() <
-          params.bluffFreq *
-            params.aggression *
-            // A live draw keeps its equity when called.
-            Math.min(1.3, bluffScaleAt((sizeBase + 0.275) * ploDamp, equity)) *
-            (oppCount === 1 ? 1.4 : 0.7) *
-            omahaDrawMod()
+        (noCoin
+          ? noCoinBets((sizeBase + 0.275) * ploDamp, equity)
+          : fastRandom() <
+            params.bluffFreq *
+              params.aggression *
+              // A live draw keeps its equity when called.
+              Math.min(1.3, bluffScaleAt((sizeBase + 0.275) * ploDamp, equity)) *
+              (oppCount === 1 ? 1.4 : 0.7) *
+              omahaDrawMod())
       ) {
         planBarrel(equity);
         return this.betSize(
           planHandKey,
           pot,
-          (sizeBase + 0.2 + fastRandom() * 0.15) * ploDamp,
+          (sizeBase + 0.2 + (noCoin ? 0.075 : fastRandom() * 0.15)) * ploDamp,
           player,
           gs,
           vi,
@@ -40465,12 +40563,14 @@ export class HorseLogic {
       if (
         equity < 0.3 &&
         oppCount === 1 &&
-        fastRandom() <
-          params.bluffFreq *
-            Math.min(1.3, bluffScaleAt(sizeBase + 0.25)) *
-            scareBluffBoost *
-            (isRiver ? 0.55 : 0.8) *
-            tightCheckedTo
+        (noCoin
+          ? noCoinBets(sizeBase + 0.25, equity)
+          : fastRandom() <
+            params.bluffFreq *
+              Math.min(1.3, bluffScaleAt(sizeBase + 0.25)) *
+              scareBluffBoost *
+              (isRiver ? 0.55 : 0.8) *
+              tightCheckedTo)
       ) {
         planBarrel(equity);
         // V12 (G): river bluffs holding a nut blocker occasionally use the
@@ -40481,7 +40581,10 @@ export class HorseLogic {
           isRiver &&
           blocker &&
           !vi.isPotLimit &&
-          fastRandom() < 0.3;
+          (noCoin
+            ? (noCoinVerdict(1.45, equity)?.evBet ?? -Infinity) >
+              (noCoinVerdict(sizeBase + 0.25, equity)?.evBet ?? -Infinity)
+            : fastRandom() < 0.3);
         return this.betSize(
           planHandKey,
           pot,
@@ -40491,7 +40594,9 @@ export class HorseLogic {
             useV40 && vi.isOmaha && isRiver && made40?.weak && calledBarrels40 >= 2
               ? 0.5
               : Infinity,
-            overbetBluff ? 1.3 + fastRandom() * 0.3 : sizeBase + 0.15 + fastRandom() * 0.2
+            overbetBluff
+              ? 1.3 + (noCoin ? 0.15 : fastRandom() * 0.3)
+              : sizeBase + 0.15 + (noCoin ? 0.1 : fastRandom() * 0.2)
           ),
           player,
           gs,
