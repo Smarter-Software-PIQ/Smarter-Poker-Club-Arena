@@ -15,7 +15,7 @@ import {
   declaredRegistryNames,
   legacyRegistryNames,
   registryNames,
-} from '../src/engine/horseOptions/HorseOptionRegistryCensus.js';
+} from '../src/engine/horseOptions/HorseOptionRegistryCensus.test-support.js';
 
 const FILE = fileURLToPath(
   new URL('../src/engine/horseOptions/legacyRegistryNames.json', import.meta.url)

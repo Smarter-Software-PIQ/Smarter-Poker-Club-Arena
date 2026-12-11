@@ -65,7 +65,7 @@ import {
   legacyRegistryNames,
   registryNames,
   type OptionRegistry,
-} from './HorseOptionRegistryCensus.js';
+} from './HorseOptionRegistryCensus.test-support.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(HERE, '..', '..', '..');
