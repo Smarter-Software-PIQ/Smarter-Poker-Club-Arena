@@ -62,7 +62,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL statement_timeout = '10s';
 
 CREATE TABLE IF NOT EXISTS public.ca_emergency_money_freeze (
   id          uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -93,7 +93,11 @@ CREATE OR REPLACE FUNCTION public.fn_ca_emergency_money_freeze_active()
 AS $function$
   SELECT EXISTS (SELECT 1 FROM public.ca_emergency_money_freeze f WHERE f.cleared_at IS NULL);
 $function$;
-REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_active() FROM PUBLIC;
+-- Every default grant is removed first (PUBLIC and anon by name), then the
+-- three callers of fn_platform_frozen() are granted on purpose: anon reaches
+-- the freeze guards too, and the answer is one boolean
+-- (scripts/ci/definer-exposure-baseline.json, docs/security/anon-executable-definers.json).
+REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_active() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_ca_emergency_money_freeze_active() TO anon, authenticated, service_role;
 
 -- fn_platform_frozen() is replaced AND ITS PIN MOVES WITH IT, in one block.
