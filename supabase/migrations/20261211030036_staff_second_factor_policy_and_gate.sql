@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS public.staff_second_factor_policy (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.staff_second_factor_policy ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.staff_second_factor_policy FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.staff_second_factor_policy FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT, UPDATE ON public.staff_second_factor_policy TO service_role;
 COMMENT ON TABLE public.staff_second_factor_policy IS
   'Per (surface, role): must this role present a verified second factor for staff actions there? 20261211030036.';

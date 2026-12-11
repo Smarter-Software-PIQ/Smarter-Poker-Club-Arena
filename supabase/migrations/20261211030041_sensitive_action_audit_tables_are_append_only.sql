@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS public.ca_audit_erasure_log (
   old_row     jsonb
 );
 ALTER TABLE public.ca_audit_erasure_log ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.ca_audit_erasure_log FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.ca_audit_erasure_log FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.ca_audit_erasure_log TO service_role;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_audit_append_only()

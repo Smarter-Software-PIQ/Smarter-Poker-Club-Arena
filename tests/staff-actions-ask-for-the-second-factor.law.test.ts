@@ -22,6 +22,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { sliceBetween } from './helpers/sourceWindow';
 
 const DIR = resolve(process.cwd(), 'supabase/migrations');
 const FILE = '20261211030036_staff_second_factor_policy_and_gate.sql';
@@ -75,9 +76,9 @@ describe('staff actions ask for the second factor (20261211030036)', () => {
   });
 
   it('the engine and service_role always pass; a browser passes only with aal2', () => {
-    const aal = SQL.slice(SQL.indexOf('FUNCTION public.fn_caller_has_aal2()'));
-    expect(aal.slice(0, 600)).toMatch(/IF public\.fn_caller_is_engine\(\) THEN\s+RETURN true;/);
-    expect(aal.slice(0, 600)).toMatch(/v_claims ->> 'aal', ''\) = 'aal2'/);
+    const aal = sliceBetween(SQL, 'FUNCTION public.fn_caller_has_aal2()', 'REVOKE ALL ON FUNCTION public.fn_caller_has_aal2()');
+    expect(aal).toMatch(/IF public\.fn_caller_is_engine\(\) THEN\s+RETURN true;/);
+    expect(aal).toMatch(/v_claims ->> 'aal', ''\) = 'aal2'/);
     expect(SQL).toMatch(/USING ERRCODE = 'P0428'/);
   });
 
@@ -90,7 +91,7 @@ describe('staff actions ask for the second factor (20261211030036)', () => {
   });
 
   it('nothing in a browser can read or change the policy table', () => {
-    expect(SQL).toMatch(/REVOKE ALL ON public\.staff_second_factor_policy FROM PUBLIC, anon, authenticated;/);
+    expect(SQL).toMatch(/REVOKE ALL ON public\.staff_second_factor_policy FROM PUBLIC, anon, authenticated, service_role;/);
     expect(SQL).not.toMatch(/GRANT[^;]*ON public\.staff_second_factor_policy TO[^;]*authenticated/);
   });
 
