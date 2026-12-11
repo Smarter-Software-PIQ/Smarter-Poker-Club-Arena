@@ -14,8 +14,10 @@
  * turn nodes with nothing to call and facing a turn bet of the cold timing, the barrel plan injected on turn nodes,
  * hash-sampled controls of each class, multiway flop/turn and river nodes; public state and the Horse's own cards
  * only), measured per node in the live order (off then on, paired), five rounds, thread CPU less the major
- * collection, bytes allocated; every figure is read from each node's median over the five rounds (src/testing/tailCost.ts,
- * perNodeMedian, 2026-12-10: a reading a shared runner disturbed once no longer decides the three-reading tail). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
+ * collection, bytes allocated; every figure is read from each node's fastest reading over the five rounds
+ * (src/testing/tailCost.ts, perNodeMin, 2026-12-11: the machine can only slow a reading, a slow path slows every one; the
+ * per-node median of 2026-12-10 still read "tail 2.01 > 2" on main's exact-engine qualification for an option measured
+ * at 1.23-1.42 on x86). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
  * ALLOC mean bytes on/off <= 1.5, ALLOC TAIL tail mean of bytes on/off <= 2 (a burst on a few nodes hides in a mean:
  * the first source mutation, 12 MB allocated at each barrel-plan yield, read 1.36 on the mean). Measured on the Mac 2026-12-02 (cold, 11,282 nodes): barrel plan alloc 0.96-1.00,
  * E 1.07-1.13. MUTATION-CHECKED below: a slow path on 1% of nodes and an allocating loop each break it.
@@ -63,6 +65,10 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
 // Taken off (2026-12-02): omahaCbetRaiseIsPriced 7.75 -> 1.31 (its flop EV sample on the fast score, counts
 // byte-identical); omahaMultiwayValueBetIsPriced 1.28-1.51 under the paired median (2.33 only with the per-node
 // minimum of the first version of this law).
+// omahaMultiwayValueBetIsPriced was NOT added back here (2026-12-11, coordinator ruling on #13153): it read tail
+// 2.04-2.08 on CI once the meter read real time, and a staged option must take shadow, which an off-only one cannot.
+// It is unstaged (HorseOptionShadowStage.ts) and held off-only (HorseOptionSwitch.ts) instead; re-staging it brings it
+// back under these bars before it can take any switch row. The list stays at most 5.
 const KNOWN_SLOW_TAIL_MAX = 5;
 
 interface TailNode {

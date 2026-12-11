@@ -20,6 +20,13 @@ result is appended to the job file. Log: ~/.smarter-poker/logs/install-queue.log
 A job interrupted mid-run resumes first; an install is never replayed once its
 version is recorded in supabase_migrations.schema_migrations.
 
+Each dispatch follows its own run (2026-12-11). `install-driver.sh` sends a one-time 32-hex
+`intent_nonce` with every dispatch; the workflow's run-name appends it, and `own_run.py` finds the run
+titled `Apply Merged Migration <file> <nonce>` in any status, including `waiting` behind the workflow's
+per-migration concurrency group (that run has no jobs yet, which is how matching on the first job's name
+failed a correct install of 20261211004823 after three minutes). A run gets 15 minutes to appear and
+150 minutes to finish; past either the driver stops with the outcome unknown instead of guessing.
+
 ## Reach the solver PCs M1 and M2
 
     ~/.smarter-poker/ops/solver-host.sh check
@@ -166,6 +173,27 @@ memory pressure while 121 node processes of one coalition held ~135 GiB on this 
 reached 231, diskutil timed out and the heartbeat went silent; the Jetsam reports carry no command lines,
 so the jobs could not be named. `ps` is bounded like every other probe: a timeout records an error and
 the pressure and swap readings are kept.
+
+## Memory pressure pages, and holds new heavy jobs (2026-12-11)
+
+The heartbeat turns the kernel's memory pressure level into one `HostMemoryPressure` episode per level
+(source `host-heartbeat`; `warning` for warn, `critical` for critical; class `host_capacity`), naming the
+largest process families, and ends that exact original row when the level is normal again. Transitions are
+saved in `~/.smarter-poker/memory-pressure-state.json` before they are sent, and a failed send is resent
+under the same key on the next heartbeat. An unknown level opens and clears nothing.
+
+`scripts/lib/heavy-queue.sh` also holds a free slot while the level is warn or critical and another heavy
+job runs (`CA_HEAVY_QUEUE_MEMORY_GUARD=off` disables it). The first job always starts, an unknown level
+never holds, and `CA_HEAVY_QUEUE_MAX_WAIT` still bounds the wait.
+
+## The agents' credentials are checked daily (2026-12-11)
+
+Once per Chicago day the heartbeat runs `env_credentials.py`, which asks Supabase whether each key in
+`~/Documents/club-arena/.env` (`SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_ANON_KEY`) is still accepted.
+A refused (401/403) or missing key raises `HostEnvCredentialRejected` (warning, class `security_access`)
+naming the variable, never its value; an accepted key resolves that variable's rows; a network or server
+error does neither. A key is only sent to the production project URL. On 2026-12-10 the service key was
+refused ("Unregistered API key") and nothing noticed until an agent's production test failed on it.
 
 ## Heartbeat deadline and installation proof
 

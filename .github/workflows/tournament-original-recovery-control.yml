@@ -95,7 +95,7 @@ jobs:
           EXPECTED_GENERATION: ${{ inputs.expected_generation }}
           EXPECTED_MONEY_HASH: ${{ inputs.expected_money_hash }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           RECOVERY_RECEIPT_PATH: ${{ runner.temp }}/original20-control/receipt.json
           RECOVERY_INTENT_PATH: ${{ runner.temp }}/original20-control/intent.json
         run: node .github/scripts/tournament-original-recovery-control.mjs

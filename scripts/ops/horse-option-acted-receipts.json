@@ -1605,13 +1605,6 @@
         "omahaFlopRealizationIsPriced"
       ]
     },
-    "omahaMultiwayValueBetIsPriced": {
-      "releaseDefault": "off",
-      "source": "ledger",
-      "keys": ["omaha_multiway_value_bet_check_kept", "omaha_multiway_value_bet_priced_bet"],
-      "prefixes": [],
-      "unlessOn": []
-    },
     "omahaReraisedPotCallIsPriced": {
       "releaseDefault": "off",
       "source": "ledger",

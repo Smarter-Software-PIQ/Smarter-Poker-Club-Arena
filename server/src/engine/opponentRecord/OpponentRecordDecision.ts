@@ -50,10 +50,12 @@ function validPacket(x: unknown): x is OpponentRecordPacket {
 }
 export function installDecisionRecord(packet: unknown): void {
   installed = validPacket(packet) ? packet : null;
+  countersMemo.clear();
   installBetRows(installed);
 }
 export function clearDecisionRecord(): void {
   installed = null;
+  countersMemo.clear();
   installBetRows(null);
 }
 /** AGGREAD v2: his wager cells in every loaded game from the decision's record field; undefined when the field is
@@ -106,6 +108,27 @@ const FAST: Partial<Record<keyof ExploitCounters, keyof ExploitCounters>> = {
 export function recordExploitCounters(userId: string): ExploitCounters | undefined {
   const read = installed?.opponents[userId];
   if (!read) return undefined;
+  let c = countersMemo.get(userId);
+  if (!c) {
+    c = countersOf(read);
+    countersMemo.set(userId, c);
+  }
+  return { ...c };
+}
+
+/**
+ * ONCE PER OPPONENT PER DECISION (2026-12-11, lane L4 flaky-timing). The counters are a pure function of his read in the
+ * installed packet, and a decision reads the same opponent many times (every exploit read, every street price that
+ * asks), so they are built once per installed packet and each caller gets its own copy. Measured on x86 (the
+ * engine's hosts and the hosted runners), building them on every read was a quarter of a record read's own time and
+ * put the read at 2.7-2.9x the presumption read it replaces against the 3x bar of
+ * anOpponentIsReadFromHisOneRecordOnHandOne.law.test.ts (it read 3.10 and 3.14 on main's exact-engine qualification on
+ * 2026-12-10 and 2026-12-11); with the memo it reads 1.75-2.0x. The memo is dropped whenever a packet is installed or
+ * cleared, so no decision ever reads another decision's counters.
+ */
+const countersMemo = new Map<string, ExploitCounters>();
+
+function countersOf(read: NonNullable<OpponentRecordPacket['opponents'][string]>): ExploitCounters {
   const c = freshExploitCounters();
   for (const stat of RECORD_STAT_NAMES) {
     const [hitF, oppF] = RECORD_STATS[stat];

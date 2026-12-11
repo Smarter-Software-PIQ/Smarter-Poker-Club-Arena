@@ -240,7 +240,10 @@ function extractParamType(rawParam) {
   if (/^out\b/i.test(s)) return null; // OUT params are not part of regprocedure identity
   s = s.replace(/^(?:in|inout|variadic)\s+/i, '').trim();
   // Remove type modifiers like numeric(12,2) or varchar(64)
-  s = s.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  s = s
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   // Preserve array suffix [] cleanly
   const lower = s.toLowerCase().replace(/"/g, '');
   for (const multi of MULTI_WORD_PG_TYPES) {
@@ -249,7 +252,10 @@ function extractParamType(rawParam) {
     if (match) return match[1].replace(/\s*\[\s*\]/g, '[]');
   }
   // Otherwise the type is the trailing token (e.g. `p_day date` -> `date`, `uuid[]` -> `uuid[]`)
-  const tokens = lower.replace(/\s*\[\s*\]/g, '[]').split(/\s+/).filter(Boolean);
+  const tokens = lower
+    .replace(/\s*\[\s*\]/g, '[]')
+    .split(/\s+/)
+    .filter(Boolean);
   return tokens.length > 0 ? tokens[tokens.length - 1] : null;
 }
 
@@ -293,10 +299,37 @@ function extractCreateFunctionSignatures(code) {
  * Extract declared pre-image MD5 pins and post-image MD5 outputs from a
  * single SQL migration.
  */
+/**
+ * Functions a DO block rewrites in place by anchored substitution: the block
+ * reads pg_get_functiondef, replace()s text and EXECUTEs the result. Such a
+ * block may pin no MD5 at all (20261206055414 patched
+ * reliability_proved_source_resolution that way), so its post-image is unknown
+ * here; like a CREATE FUNCTION without a declared post-image, it must clear the
+ * earlier known post-image, or a later migration that correctly pins the live
+ * pre-image is reported as a collision (20261211142136). A block that only
+ * reads a definition for an assertion is not a rewrite.
+ */
+function extractInPlaceRewriteSignatures(code) {
+  const sigs = new Set();
+  const blockRe = /\bDO\s+(\$[A-Za-z0-9_]*\$)([\s\S]*?)\1/g;
+  let b;
+  while ((b = blockRe.exec(code)) !== null) {
+    const body = b[2];
+    if (!/pg_get_functiondef\s*\(/i.test(body)) continue;
+    if (!/\bEXECUTE\b/i.test(body) || !/\breplace\s*\(/i.test(body)) continue;
+    const sigRe =
+      /(?:'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\))/gi;
+    let m;
+    while ((m = sigRe.exec(body)) !== null) sigs.add(normalizeSignature(m[1] || m[2]));
+  }
+  return sigs;
+}
+
 export function extractMigrationMd5Pins(sql) {
   const src = String(sql);
   const code = stripCommentsPreservingLines(src);
   const redefinedSigs = extractCreateFunctionSignatures(code);
+  for (const sig of extractInPlaceRewriteSignatures(code)) redefinedSigs.add(sig);
   if (!/[0-9a-f]{32}/i.test(src)) {
     return { preImages: [], postImages: [], redefinedSigs };
   }

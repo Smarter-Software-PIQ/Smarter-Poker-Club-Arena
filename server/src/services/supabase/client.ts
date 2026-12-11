@@ -37,8 +37,11 @@ import {
 // CONFIGURATION
 // ═══════════════════════════════════════════════════════════════════════════════
 
+import { resolveSupabaseSecretKey } from '../../config/supabaseSecretKey.js';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://kuklfnapbkmacvwxktbh.supabase.co';
-const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+// This app's own named secret key (SUPABASE_SECRET_KEY) is preferred over the
+// shared legacy service key (config/supabaseSecretKey.ts, 2026-12-11).
+const SUPABASE_SERVICE_ROLE_KEY = resolveSupabaseSecretKey(process.env).key;
 
 if (!SUPABASE_SERVICE_ROLE_KEY) {
   reportError(
