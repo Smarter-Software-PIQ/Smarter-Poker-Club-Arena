@@ -204,6 +204,37 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_set_club_bbj_enabled_as(uuid, uuid, boole
 COMMENT ON FUNCTION public.fn_ca_set_club_bbj_enabled_as(uuid, uuid, boolean) IS
   'World Hub /api/club-arena/bbj set_enabled: the change and its audit_trail row with the verified actor, one transaction. 20261211141644.';
 
+-- Runs the body before COMMIT in a subtransaction that is always undone: the
+-- refusals, then (where a profile exists) the missing-club path, which writes
+-- nothing. Any error other than the two expected refusals aborts the install.
+-- @probe-for: public.fn_ca_set_club_bbj_enabled_as
+DO $probe$
+DECLARE
+  v_actor uuid;
+  v_out   jsonb;
+BEGIN
+  BEGIN
+    PERFORM public.fn_ca_set_club_bbj_enabled_as(NULL, gen_random_uuid(), true);
+    RAISE EXCEPTION 'SECURITY_BACKLOG_PROBE: a NULL actor was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.fn_ca_set_club_bbj_enabled_as(gen_random_uuid(), gen_random_uuid(), true);
+    RAISE EXCEPTION 'SECURITY_BACKLOG_PROBE: an unknown actor was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SELECT id INTO v_actor FROM public.profiles LIMIT 1;
+  IF v_actor IS NOT NULL THEN
+    v_out := public.fn_ca_set_club_bbj_enabled_as(v_actor, gen_random_uuid(), true);
+    IF v_out ->> 'reason' IS DISTINCT FROM 'club_not_found' THEN
+      RAISE EXCEPTION 'SECURITY_BACKLOG_PROBE: a missing club answered %', v_out;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- 4b. Weekly union invoices issued by a person, with that person recorded.
 DO $invoice$
 BEGIN
@@ -258,5 +289,25 @@ REVOKE ALL ON FUNCTION public.fn_union_issue_weekly_invoices_as(uuid, uuid, time
 GRANT EXECUTE ON FUNCTION public.fn_union_issue_weekly_invoices_as(uuid, uuid, timestamptz, timestamptz, boolean) TO service_role;
 COMMENT ON FUNCTION public.fn_union_issue_weekly_invoices_as(uuid, uuid, timestamptz, timestamptz, boolean) IS
   'World Hub /api/club-arena/union-invoice issue/send by a signed-in lead: the issue and its audit_trail row with the verified actor, one transaction. 20261211141644.';
+
+-- The refusals run before COMMIT (the issue itself is never driven here: it
+-- delivers messages). Any other error aborts the install.
+-- @probe-for: public.fn_union_issue_weekly_invoices_as
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.fn_union_issue_weekly_invoices_as(NULL, gen_random_uuid(), NULL, NULL, true);
+    RAISE EXCEPTION 'SECURITY_BACKLOG_PROBE: a NULL actor was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.fn_union_issue_weekly_invoices_as(gen_random_uuid(), gen_random_uuid(), NULL, NULL, true);
+    RAISE EXCEPTION 'SECURITY_BACKLOG_PROBE: an unknown actor was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMIT;
