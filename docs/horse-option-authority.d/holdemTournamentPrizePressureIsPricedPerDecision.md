@@ -2,9 +2,9 @@
 
 **State: OFF** (ships dark; default OFF in source, read `=== true`; off-only under the owner preflop range hold, no lift). Registered by migration `20261211005605_horse_option_register_holdem_tournament_prize_pressure_price`. **Evidence: NOT YET GRADED.** Its bars were written and hashed before any grade (2026-12-10 about 7:30 PM Chicago); grade Part A (flag-off and the audited scorer row) has run; grade Part B waits for its held-out slice (NLH MTTs started after Dec 10 6 PM Chicago) to complete. This file does not authorize switching the option on.
 
-- Graded-Code: sha256 988c7ace8c5c3da4dc3097b5d12d8cdb9c44d47110fe582e85e2235f0191ab47; files server/src/engine/HorseHoldemTournamentPrizePrice.ts, server/src/engine/HorseLogic.ts; graded 2026-12-11 on 96949ce75d74
+- Graded-Code: sha256 da85515360185dfc8ab4a2d1993dffa294b0f3dce37de6afcb25e99556f0bded; files server/src/engine/HorseHoldemTournamentPrizePrice.ts, server/src/engine/HorseLogic.ts; graded 2026-12-11 on c13de4429c0f
 
-The line above names the build the pre-registered grade is bound to (Part A ran on it; Part B will run on it).
+The line above names the code the pre-registered grade is bound to. Part A ran on the build 96949ce75d7; the pre-push source-contract laws then required the price to move from around `omahaMathCoreRule` to the node's public-sized answer (c13de4429c0, decision placement only). Identity replay, the option on and off, c13de4429c0 against 96949ce75d7: 0 differences of 6,091 HVH-TRN2 nodes and 0 of 11,225 development nodes (action and amount). Part B runs on c13de4429c0.
 
 Built 2026-12-10 by lane lead-18 worker trn-prize (branch `agent/plo-lead18/trn-prize`) on the owner's order of 2026-12-10 5:14 PM Chicago: Horses must be situationally aware of the bubble, including when it is getting close, and of the actual goal of making the money.
 
