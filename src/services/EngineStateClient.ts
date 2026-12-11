@@ -669,9 +669,44 @@ export class EngineStateClient {
     await this.openOnce();
   }
 
+  /**
+   * A REFRESHED TOKEN RENEWS THIS SOCKET (2026-12-10, lib/socketTokenRenewal):
+   * the engine re-checks the bearer a socket holds, and an expired one is
+   * refused like a revoked one, so each refresh is sent as AUTH_RENEW.
+   */
+  private stopTokenRenewal: (() => void) | null = null;
+  private armTokenRenewal(ws: WebSocket | null): void {
+    this.stopTokenRenewal?.();
+    this.stopTokenRenewal = null;
+    if (!ws) return;
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
+        /* the next re-check or reconnect carries the new token */
+      });
+  }
+
   /** Close the connection permanently. */
   disconnect(): void {
     this.connectionGeneration++;
+    this.armTokenRenewal(null);
     this.intentionalClose = true;
     this.tokenWait?.abort();
     this.tokenWait = null;
@@ -802,6 +837,7 @@ export class EngineStateClient {
     // Everything below — seq/RESYNC, watchdog, reconnect backoff — runs
     // unchanged on top of it.
     let ws: WebSocket;
+    let rawSocket = false;
     if (isMuxEnabled()) {
       ws = engineSocketMux.acquire(
         this.opts.baseUrl,
@@ -811,12 +847,15 @@ export class EngineStateClient {
     } else {
       try {
         ws = new WebSocket(wsUrl, ['bearer', token]);
+        rawSocket = true;
       } catch {
         this.scheduleReconnect();
         return;
       }
     }
     this.ws = ws;
+    // The shared socket renews itself (EngineSocketMux); a dedicated one does here.
+    this.armTokenRenewal(rawSocket ? ws : null);
 
     // 2026-08-22: bound the CONNECTING state. A socket that never completes
     // the handshake (captive portal, TCP blackhole, mid-transition mobile
@@ -2454,9 +2493,44 @@ export class EngineChannelClient {
     await this.openOnce();
   }
 
+  /**
+   * A REFRESHED TOKEN RENEWS THIS SOCKET (2026-12-10, lib/socketTokenRenewal):
+   * the engine re-checks the bearer a socket holds, and an expired one is
+   * refused like a revoked one, so each refresh is sent as AUTH_RENEW.
+   */
+  private stopTokenRenewal: (() => void) | null = null;
+  private armTokenRenewal(ws: WebSocket | null): void {
+    this.stopTokenRenewal?.();
+    this.stopTokenRenewal = null;
+    if (!ws) return;
+    let stopped = false;
+    let stop: (() => void) | null = null;
+    this.stopTokenRenewal = () => {
+      stopped = true;
+      stop?.();
+    };
+    // Lazy: socket renewal is not first-paint code.
+    void import('../lib/socketTokenRenewal')
+      .then((m) => {
+        if (stopped) return;
+        stop = m.onSessionTokenRefreshed((token) => {
+          if (this.ws !== ws || ws.readyState !== WebSocket.OPEN) return;
+          try {
+            ws.send(m.authRenewFrame(token));
+          } catch {
+            /* the next re-check or reconnect carries the new token */
+          }
+        });
+      })
+      .catch(() => {
+        /* the next re-check or reconnect carries the new token */
+      });
+  }
+
   /** Close the channel connection permanently. */
   disconnect(): void {
     this.connectionGeneration++;
+    this.armTokenRenewal(null);
     this.intentionalClose = true;
     this.tokenWait?.abort();
     this.tokenWait = null;
@@ -2696,6 +2770,7 @@ export class EngineChannelClient {
       return;
     }
     this.ws = ws;
+    this.armTokenRenewal(ws);
     // The heartbeat watchdog starts only after OPEN. A stalled handshake
     // therefore needs its own deadline, even when close emits no event.
     this.clearHandshakeTimer();

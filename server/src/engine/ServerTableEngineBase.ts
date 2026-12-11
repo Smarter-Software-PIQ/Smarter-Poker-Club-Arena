@@ -2815,6 +2815,18 @@ export abstract class ServerTableEngineBase {
     if (this.showHandPlayers?.has(userId)) return false;
     return this.currentHandShowdownResults.some((r) => r.userId === userId && r.mucked === true);
   }
+  /**
+   * The showdown set with every hand's `mucked` flag set by the table's own
+   * muck ruling (isMuckedAtShowdown, voluntary shows included). Anything that
+   * tells the TABLE about a hand (the BBJ near miss) reads this, never the raw
+   * set, so a hand the muck kept private is never named (2026-12-10).
+   */
+  protected showdownResultsWithMuckRuling(): ServerTableEngineBase['currentHandShowdownResults'] {
+    return this.currentHandShowdownResults.map((r) => ({
+      ...r,
+      mucked: this.isMuckedAtShowdown(r.userId),
+    }));
+  }
   /** Bible V8 §2.15: Timer log — every timer start/expiry/action event */
   protected currentHandTimerLog: Array<{
     playerId: string;

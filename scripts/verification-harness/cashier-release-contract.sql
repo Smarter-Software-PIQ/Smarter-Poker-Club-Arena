@@ -29,6 +29,7 @@ DECLARE
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
     || E'  PERFORM public.fn_ca_require_second_factor();';
+  v_session_gate_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -291,17 +292,29 @@ BEGIN
   -- statement as the first statement of fn_admin_remove_player_chips,
   -- fn_club_bank_send, fn_club_bank_reverse and fn_owner_wallet_claim_back.
   -- Once that exact version is recorded, their definitions are hashed with
-  -- exactly that inserted text removed, so the pins below are unchanged and
-  -- still refuse any other change.
+  -- exactly that inserted text removed, so each door is compared with the pin
+  -- it would carry without it: the original hash, or its
+  -- session_gate_successor_hash once 20261211015845 is installed too. Either
+  -- install order gives the same result (proved read-only on production
+  -- 2026-12-11: inserting both texts in either order and removing this one
+  -- reproduces 20261211015845's successor hashes exactly).
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
      WHERE version = '20261211030036'
        AND name = 'staff_second_factor_policy_and_gate'
   ) INTO v_staff_2fa_installed;
+  -- 20261211015845: every money and role door asks fn_caller_session_is_live()
+  -- first. Its rewritten bodies are accepted only once it is installed.
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211015845'
+  ) INTO v_session_gate_installed;
 
   v_contract := jsonb_build_array(
     jsonb_build_object(
       'signature', 'public.fn_club_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '780d0cc98a3ffbf7a44fbf5703a12892',
       -- Qualified 160320 destination/credit/replay body with only the 164937
       -- actor=holder exception; all three agent tiers passed native proof.
       'hash', '54450c4c6f5e6ca4d3b7804a669bf0cc',
@@ -350,10 +363,14 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_agent_wallet_claim_back(uuid,uuid,numeric,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '58dfdd660cac8300646404139ca64361',
       'hash', '85976e86092390fb1950b8ed31c36c0d'
     ),
     jsonb_build_object(
       'signature', 'public.fn_agent_wallet_send(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', 'ce8bab8c90ea67f6885cedd612b74efe',
       -- The launch hardening wrapper claims the global exact-intent lock before
       -- entering the retained agreement, hierarchy and money-row lock order.
       'hash', 'c6c14eb18feb9a645a7aa2ffad3cf6f1'
@@ -364,6 +381,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashier_batch_transfer(uuid,text,jsonb,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '0048e7fccba257c58809d8c730169d06',
       -- Installed 20261016024912 binds the explicitly selected source and
       -- destination wallets. Qualified full definition read back live.
       'hash', '859bb844228d65085bf134c4dbd8b32b',
@@ -451,12 +470,16 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_bank_send(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '929f7774a78d46d505d6b702b6fc9692',
       -- Installed 20261016021637 takes the agreement mutex before the retained
       -- bank core. Exact full definition and owner/ACL posture read back live.
       'hash', '08e0c75b5fb1f51fc8c31a8928271fb6'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_bank_claim_back(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '0c2a68873a1d5de60a67c77c8009d324',
       'hash', 'a5849400f773e9ea87713e028bf9da1f'
     ),
     jsonb_build_object(
@@ -465,18 +488,26 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_admin_remove_player_chips(uuid,uuid,numeric,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '18b4e7b82ab87ec449758d9cb1aad247',
       'hash', 'cbbd3827fc223013334d6e3aea86262b'
     ),
     jsonb_build_object(
       'signature', 'public.fn_promo_wallet_send(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '2237f27594044a39d3bc93bbc99893dc',
       'hash', '3ca226aa6fa735dd123c68ceaa98dda3'
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_promo_wallet_send(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '0242e8477286a4c35210baa66be86e2b',
       'hash', 'b616cd82da2a682fcdf8b8b366872eda'
     ),
     jsonb_build_object(
       'signature', 'public.fn_cashier_player_wallet_send(uuid,uuid,numeric,text,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '9ac094a58e290dd0cc2ed34837b9eca0',
       'hash', '2697ce061ec1b7436fc8ae825129d649',
       'promo_successor_version', '20261124004000',
       'promo_successor_hash', 'bba74bfb3be130aba9285997ab8b47ca',
@@ -567,12 +598,16 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_agent_wallet_self_stake(uuid,numeric,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', 'ed0ed836b6100ca52496c6ab98b4ab9c',
       'hash', '438f699e38c8e2e6a9949c76e526731b',
       'promo_successor_version', '20261116154841',
       'promo_successor_hash', '2c83736aa78b0513e142daa2927e0aef'
     ),
     jsonb_build_object(
       'signature', 'public.fn_respond_chip_request(uuid,text)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '7e84890a7af1b3be7906dd4d625ba2bf',
       -- 20261010003544 keys an approval's send by request AND approver, so an
       -- approver who was refused (an agent with no float) no longer leaves the
       -- request unapprovable by anybody else. Installed and read back live
@@ -581,6 +616,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_redeem_tournament_ticket(uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '2fbb6a874fc2247fb6ff8967af1169c3',
       -- Installed 20261112204754 adds the promo issue receipt lookup to the
       -- exact 20261015132042 body. Reversing that replacement reproduces
       -- 0bb17681b38164a7a2746e17d07597b3 byte for byte; only its successor is live.
@@ -588,6 +625,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_cancel_tournament_ticket(uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', 'f9bcd6d27c0d80fe1dd122ad45bddffe',
       -- 20261112184950 booked the issuer refund to ticket_escrow (category
       -- refund); 20261112184216 (promo chips fund cashier tickets) then
       -- replaced the body from that preimage. Installed and read back live
@@ -635,6 +674,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_mint_chips_from_diamonds(uuid,numeric,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '3e14d345fc2cdf36339b69c324f896dd',
       'hash', '8ec4f50babb062f9dcb77bf26689581f'
     ),
     jsonb_build_object(
@@ -662,6 +703,8 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_send_to_member(uuid,uuid,text,numeric,text,text,text)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '6a3c77456b2b92a8aca90feb66ca40e6',
       'hash', '4758d36acff34f922bf1129ae6eecc1d'
     ),
     jsonb_build_object(
@@ -675,11 +718,15 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_clawback_from_club(uuid,uuid,numeric,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '02be058a6b044071d0d71a5cfe66fe71',
       'hash', 'f7bcdc0eab243e9372d28a3aab5f80b6',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
       'signature', 'public.fn_union_clawback_promo_from_club(uuid,uuid,numeric,text,uuid)',
+      -- 20261211015845 adds the live-session guard as the first statement.
+      'session_gate_successor_hash', '9bc716af4d6a9bcfc7cffb0b1673413b',
       'hash', 'd3019113da444c545a7b4475b700ad99',
       'owner_claim_successor_hash', '30cf33342c11d82953df1c067963f665'
     ),
@@ -719,6 +766,10 @@ BEGIN
     END IF;
     IF v_owner_claims_installed AND v_item ? 'owner_claim_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'owner_claim_successor_hash');
+    END IF;
+    IF v_session_gate_installed AND v_item ? 'session_gate_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'session_gate_successor_hash');
+      v_item := v_item - 'replacement_hash';
     END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN
@@ -766,7 +817,9 @@ BEGIN
   IF v_owner_claims_installed THEN
     FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
       jsonb_build_object('signature', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
-        'hash', '537988baae1f9e9d5151927b2a703bf9'),
+        -- 20261211015845 adds the live-session guard as the first statement.
+        'hash', CASE WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
+                     ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
         'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
