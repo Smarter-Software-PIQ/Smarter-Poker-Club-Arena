@@ -312,6 +312,7 @@ import {
 } from './services/liveTournamentTableRecovery.js';
 import { HorseLifecycleManager } from './services/HorseLifecycleManager.js';
 import { DealRateVerifier } from './services/DealRateVerifier.js';
+import { designedCashClosedWindowGauge } from './services/cashDesignedClosedWindow.js';
 import {
   renewLeadership,
   LEADERSHIP_STALE_SECONDS,
@@ -7247,6 +7248,14 @@ export class GameServer {
       '# HELP poker_fleet_floor_target_tables Active America/Chicago hour designed minimum tables from fn_cash_hourly_table_range (fail-closed fallback 2)',
       '# TYPE poker_fleet_floor_target_tables gauge',
       `poker_fleet_floor_target_tables ${this.dealRateVerifier.snapshot().fleetFloorTargetTables}`,
+      /* THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 1 only while
+         a fresh, good read of fn_cash_hourly_table_range says table_cap 0
+         (04:00-05:59 Chicago). The horse fleet rules stand down on
+         max_over_time(...[30m]) == 1; a failed, stale or absent read is 0 and
+         silences nothing. See cashDesignedClosedWindow.ts. */
+      '# HELP poker_cash_designed_closed_window 1 while fn_cash_hourly_table_range says horse-only cash is closed by design (table_cap 0), 0 otherwise or when unknown',
+      '# TYPE poker_cash_designed_closed_window gauge',
+      `poker_cash_designed_closed_window ${designedCashClosedWindowGauge()}`,
       '# HELP poker_tables_with_horses Live tables holding at least one horse with chips',
       '# TYPE poker_tables_with_horses gauge',
       `poker_tables_with_horses ${horseSeatCounts.tables}`,

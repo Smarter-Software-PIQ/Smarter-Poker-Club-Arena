@@ -6,10 +6,10 @@ Claude desktop app crashed and every watcher it had started died with it.
 
 ## Services
 
-| Label                           | What it does                                                                                                                                                                                                                                                                                                                                                               | Schedule                                                |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| com.smarter-poker.install-queue | Shared install queue for every agent: waits for each PR to merge, installs its migration through the protected apply-merged-migration workflow (dry then real, outside :44 to :04 UTC), then proves it: readback (every function in the merged file re-executed in a rolled-back transaction; unchanged = production equals the file) plus the migration's own @live-proof | Always on (KeepAlive; restarted within 30 s if it dies) |
-| com.smarter-poker.ops-heartbeat | Reports uptime, disk space, queue health and whether the Claude app runs to smarter_private.record_host_heartbeat('ops-mac-studio', ...). Silence over 15 minutes raises a critical Production Alert; a volume under 5% free warns daily                                                                                                                                   | Every 5 minutes                                         |
+| Label                           | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Schedule                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| com.smarter-poker.install-queue | Shared install queue for every agent: waits for each PR to merge, installs its migration through the protected apply-merged-migration workflow (dry then real, outside :44 to :04 UTC), then proves it: readback (every function in the merged file re-executed in a rolled-back transaction; unchanged = production equals the file) plus the migration's own @live-proof                                                                                                           | Always on (KeepAlive; restarted within 30 s if it dies) |
+| com.smarter-poker.ops-heartbeat | Reports uptime, disk space, queue health and whether the Claude app runs to smarter_private.record_host_heartbeat('ops-mac-studio', ...). Silence over 15 minutes raises a critical Production Alert; a volume under 5% free warns daily. Last, one database infrastructure sample (infra_metrics.py: CPU, memory, swap, disk, connections, realtime; hourly the compute tier and provisioned disk) to smarter_private.record_infra_metrics_sample for the daily digest's Cost Watch | Every 5 minutes                                         |
 
 ## Queue an install (every agent uses this, nothing else)
 
@@ -115,3 +115,59 @@ the production CA certificate; the password stays in ~/.zshenv.
 | HostVolumeNotMounted    | warning       | The work or archive drive has no mounted path (only a boot-disk folder), once a day per volume; its free space is then not reported at all rather than read off the boot disk |
 | InstallQueueJobFailed   | warning       | An install job ends failed (closed PR, failed install or failed verification)                                                                                                 |
 | InstallQueueServiceDown | critical      | The heartbeat finds the queue not running; it re-registers and restarts it first                                                                                              |
+
+## ssd-watch
+
+`ssd-watch/ssd-watch.py` is the five-minute LaunchAgent check (`com.smarterpoker.ssd-watch`) that
+records `SsdVolumeUnusable` and `Ssd2LowFreeSpace` in Production Alerts; it is installed at
+`~/Documents/ssd-tools/` with `ssd-paths.py`. It saves each firing/resolved transition with its event
+key before sending, and resends a failed send under the same key on its next run, so a timed-out send
+retains the original episode identity. The state file and its containing directory are synced
+before delivery, and a nonblocking file lock keeps overlapping invocations from owning the same
+outbox. A dry run is read-only; malformed state is an error, not a new empty history.
+
+The recovery protocol updates the exact original `operational_alert_events` row, under a row
+lock, after checking source, event key, alert name, volume and the original `since`. Appending a
+different `:resolved` inbox row cannot establish the controller's `row:<original id>` episode;
+that was the cause of the uncertain recovery in incident `126cb728-ba0b-4124-9e8c-13e786e49e0c`.
+The original evidence and investigation remain intact. Duplicate firing delivery reuses the same
+record without manufacturing a newer observation; duplicate recovery has no additional effect.
+New events carry the host and individual volume scope expected by the controller.
+
+If the Mac clock moves behind an episode's firing time, the watcher retains that open episode
+until an orderable recovery observation arrives. Other valid volume events still flow. An
+unorderable recovery is never saved into the outbox, where it would otherwise block every later send.
+
+A missing volume measurement or missing/invalid capacity cannot clear an open condition. A
+healthy-volume report with unknown SSD2 capacity returns exit 2, not a fabricated low-space
+alert or a successful capacity check. Zero capacity remains a measured zero.
+
+Tests are enforced by the required **Incident class proofs** workflow for every Ops Mac or
+controller input change: both SSD Python suites, `test_heartbeat_snapshot.py`, and
+`scripts/ci/test-ssd-watch-postgres.mjs`. The native PostgreSQL proof runs the real producer SQL
+through the maintained inbox writer and Reliability Controller intake, including the original
+appended-resolution failure, exact-row recovery, lost acknowledgements and later episodes.
+
+## Heartbeat deadline and installation proof
+
+`heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;
+an unknown result remains unknown in its JSON. The existing `heartbeat.sh` invocation also has
+a 120-second whole-job deadline, including database/helper cleanup, within its five-minute
+LaunchAgent interval. A stalled probe cannot keep that invocation alive indefinitely and
+suppress later scheduled reports. This addresses a demonstrated blocking path related to
+`100b050f-6af3-440b-a2c0-350b03070f81`; it does not establish the cause of the Mac load spike.
+
+Install only from a protected merged revision. On the Mac, read the current owner storage
+policy, select a verified external SSD task directory, preserve the existing SSD state/outbox,
+and capture installed file identities and LaunchAgent state first. Copy
+`heartbeat_snapshot.py` and the maintained `infra_metrics.py` dependency before replacing
+`heartbeat.sh`; `setup.sh` includes all three for a full rebuild. For a scoped refresh,
+atomically replace those three installed Ops files and the two SSD scripts at their existing
+paths. Do not run the full rebuild merely to refresh these
+files: it also reloads the unrelated install queue and housekeeping jobs.
+
+After installation, verify exact protected source bytes, run the existing one-shot checks,
+read their original inbox rows and controller episodes, and observe at least 30 minutes of
+fresh heartbeats/healthy disk readings without a new firing. Unknown or orphaned historical
+events need their original identity and measured recovery evidence; never mark them fixed
+solely because the new source merged. No additional service or schedule is installed.

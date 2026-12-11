@@ -142,18 +142,11 @@ describe('the canary hole: a fleet that empties must not silence the alarm', () 
   });
 
   it('tracks dynamic target_min from fn_cash_hourly_table_range and falls back to 2 on DB error', async () => {
-    rpc.mockResolvedValueOnce({
-      data: [{ local_hour: 20, target_min: 5, table_cap: 6 }],
-      error: null,
-    });
-    rpc.mockResolvedValueOnce({
-      data: [{ local_hour: 20, target_min: 5, table_cap: 6 }],
-      error: null,
-    });
-    rpc.mockResolvedValueOnce({
-      data: [{ local_hour: 20, target_min: 5, table_cap: 6 }],
-      error: null,
-    });
+    // Every read answers 20:00 (the present and the reopen look-back alike:
+    // 19:30 was open too, so a short floor is not a refilling one).
+    rpc.mockImplementation(() =>
+      Promise.resolve({ data: [{ local_hour: 20, target_min: 5, table_cap: 6 }], error: null })
+    );
     const v = new DealRateVerifier(() => tables(3));
     pastBoot(v);
     hands(5);

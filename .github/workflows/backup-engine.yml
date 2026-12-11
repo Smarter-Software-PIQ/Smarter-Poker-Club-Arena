@@ -460,6 +460,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           INPUT_SHA: ${{ github.event.inputs.sha }}
           INPUT_REFRESH: ${{ github.event.inputs.refresh }}
+          INPUT_AFTER_CYCLE: ${{ github.event.inputs.after_cycle }}
+          INPUT_WAKEUP_REASON: ${{ github.event.inputs.wakeup_reason }}
           SEALED_SHA: ${{ steps.seal.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
@@ -474,6 +476,14 @@ jobs:
               cat "$e" >&2; rm -f "$e"; return "$rc"; done
           }
           sha="${INPUT_SHA:-$GITHUB_SHA}"
+          # >>> keep-serving target is prequalified (2026-12-10)
+          if [ "$EVENT" != push ] && [ "$EVENT" != repository_dispatch ] && [ -z "${INPUT_SHA:-}" ]; then
+            pq=$(gh_api_retry "repos/$GITHUB_REPOSITORY/actions/workflows/engine-release-prequalification.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || :)
+            if [[ "$pq" =~ ^[0-9a-f]{40}$ ]] && [ "$pq" != "$sha" ] && [ "$(gh_api_retry "repos/$GITHUB_REPOSITORY/compare/$pq...$sha" --jq .status 2>/dev/null || echo x)" = ahead ]; then
+              echo "PREQUALIFIED TARGET: $pq (ancestor of $sha)"; sha="$pq"
+            fi
+          fi
+          # <<< keep-serving target is prequalified
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "not an exact sha: $sha"; exit 1; }
           # Freeze baseline (076ff467): inside nightly freeze, certify newest pre-freeze server commit once with refresh=force (scripts/ci/backup-freeze-baseline.py).
           if [ "$EVENT" = push ] || [ "$EVENT" = schedule ]; then

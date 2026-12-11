@@ -1,0 +1,3 @@
+# tests/a-keep-serving-backup-certifies-a-prequalified-commit.law.test.ts
+
+A Backup run that names no commit (Stage or a wakeup after a cycle, the schedule, a manual dispatch) certifies the newest main commit that Engine release prequalification ran on for a push (when it is an ancestor of the run's commit), never a head that can have no prequalification of its own. A person who names a commit, push runs and the post-seal run are unchanged, any unreadable answer keeps main's head, and a push starts a Backup only on a path that also starts prequalification (after the 2026-12-10 04:00 CST cycle kept serving on a passing but unprequalified certificate of a278290de75c, and scheduled run 48643911380 certified unprequalified f33e8287391a the same afternoon).

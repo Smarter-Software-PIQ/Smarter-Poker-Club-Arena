@@ -44,6 +44,9 @@ jobs:
             scripts/ci/test-stuck-tournament-notices-resolve.py
             scripts/ci/test-spin-entry-net-paid-postgres.py
             scripts/ci/test-orphaned-checks-and-sms-registry-scrub-postgres.py
+            operations/ops-mac/**
+            scripts/ci/test-ssd-watch-postgres.mjs
+            scripts/ci/fixtures/reliability-controller-production-objects.sql
             scripts/ci/test-window-queue-rehearsal.sh
             scripts/ci/window-queue-rehearsal.mjs
             scripts/ci/rehearse-window-queue.sh
@@ -81,6 +84,14 @@ jobs:
       - name: A cutover refused twice on the same gate fails, a seal resets it (CR1, 2026-11-24)
         if: steps.relevant.outputs.run == 'true'
         run: python3 -B scripts/ci/test-cutover-outcome-ledger.py
+      - name: SSD observation, durable outbox and bounded heartbeat probes
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          python3 -B operations/ops-mac/ssd-watch/test-ssd-paths.py
+          python3 -B operations/ops-mac/ssd-watch/test-ssd-watch.py
+          python3 -B operations/ops-mac/test_heartbeat_snapshot.py
       - name: Install PostgreSQL 17 from the signed PGDG source only
         if: steps.relevant.outputs.run == 'true'
         uses: ./.github/actions/install-postgres-17
@@ -116,6 +127,12 @@ jobs:
       - name: Install the Postgres client library
         if: steps.relevant.outputs.run == 'true'
         run: npm i pg@8 --no-save --no-audit --no-fund
+      - name: SSD recovery reaches its original Reliability Controller episode
+        if: steps.relevant.outputs.run == 'true'
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: node scripts/ci/test-ssd-watch-postgres.mjs
       - name: A window migration with a missing dependency fails the rehearsal (#11268)
         if: steps.relevant.outputs.run == 'true'
         env:
