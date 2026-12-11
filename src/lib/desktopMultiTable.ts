@@ -14,6 +14,8 @@
  *      `BroadcastChannel` coordination across windows.
  */
 
+import { openNamedWindow } from './openExternal';
+
 export const DESKTOP_INTERACTIVE_GRID_MIN_W = 1024;
 export const DESKTOP_INTERACTIVE_GRID_MIN_H = 560;
 export const DESKTOP_THREE_COL_MIN_W = 1500;
@@ -169,7 +171,7 @@ export function openTablePopoutWindow(
   const left = Math.max(0, Math.round((availW - w) / 2));
   const top = Math.max(0, Math.round((availH - h) / 2));
   const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=no`;
-  const win = window.open(url, `sp-table-${tableId}`, features);
+  const win = openNamedWindow(url, `sp-table-${tableId}`, features);
   if (win) {
     try {
       win.focus();
