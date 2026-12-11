@@ -391,6 +391,32 @@ export function walkHand(acts) {
   return out;
 }
 
+/**
+ * The aggression a player faces at walked[j]: the last bet or raise on the street before him, as a line type
+ * ('jam' = an all-in that raises, 'raise', 'bet') with its size bucket; null when nothing was bet on the street.
+ * He folds to a jam and to a raise of the same size at very different rates (verify19, Dec 11: 23% vs 43% for one
+ * player), so every response and every continuing range is kept per line type.
+ */
+export function facedLine(walked, j) {
+  const e = walked[j];
+  for (let k = j - 1; k >= 0; k--) {
+    const d = walked[k];
+    if (d.street !== e.street) break;
+    if (d.aggressive) return { fac: d.act === 'all_in' ? 'jam' : d.kind, bucket: d.bucket, seat: d.seat };
+  }
+  return null;
+}
+/** Did this seat bet or raise earlier on the street before walked[j]? ('aggr': he bet and now faces a raise) */
+export function roleAt(walked, j) {
+  const e = walked[j];
+  for (let k = j - 1; k >= 0; k--) {
+    const d = walked[k];
+    if (d.street !== e.street) break;
+    if (d.seat === e.seat && d.aggressive) return 'aggr';
+  }
+  return 'open';
+}
+
 /** Seats still in the hand (not folded) just before entry j, among seats that acted or posted. */
 export function liveSeatsBefore(walked, j) {
   const seen = new Set();
@@ -455,6 +481,15 @@ export function shownCellsOfHand(hand, add) {
       bucket = 'any';
     }
     if (line && bucket) add(p.u, !!p.h, gameStreet(hand.gv, d.street), line, bucket, hand.id, percentileOn(hole, bd));
+    // the range he CONTINUES with against a bet, raise or jam, kept apart by what he faced and by whether he had bet
+    // first: a call of a raise after his own bet is a different range from a call of a bet (verify19, Dec 11)
+    if ((d.kind === 'call' || d.kind === 'raise') && d.toCall > 0) {
+      const fl = facedLine(walked, j);
+      if (fl) {
+        const cl = `cont:${roleAt(walked, j)}:${fl.fac}:${d.kind}`;
+        add(p.u, !!p.h, gameStreet(hand.gv, d.street), cl, pre ? 'any' : fl.bucket, hand.id, percentileOn(hole, bd));
+      }
+    }
   }
 }
 
@@ -559,7 +594,7 @@ export function frequencyRowsOfHands(hands) {
     const seatOf = new Map((h.pl ?? []).map((p) => [p.s, p]));
     const walked = walkHand(h.act);
     const aggr = new Set();
-    for (const d of walked) {
+    for (const [j, d] of walked.entries()) {
       if (d.forced || !d.kind || !STREETS.includes(d.street)) continue;
       const p = seatOf.get(d.seat);
       const mine = `${d.seat}|${d.street}`;
@@ -576,6 +611,14 @@ export function frequencyRowsOfHands(hands) {
           const resp = d.aggressive ? (d.toCall > 1e-9 ? 'raise' : 'bet') : d.kind;
           const k = `${p.u}\u0000${p.h ? 1 : 0}\u0000${gameStreet(h.gv, d.street)}\u0000${sit}\u0000${bucket}\u0000${resp}`;
           n.set(k, (n.get(k) ?? 0) + 1);
+          // the same response counted again under the line type he faced (jam / raise / bet), bucketed by that line's
+          // own size: the fold rate to a jam is not the fold rate to a raise of the same share of the pot
+          const fl = sit === 'checked_to' ? null : facedLine(walked, j);
+          if (fl) {
+            const fb = d.street === 'preflop' ? 'any' : fl.bucket ?? 'any';
+            const k2 = `${p.u}\u0000${p.h ? 1 : 0}\u0000${gameStreet(h.gv, d.street)}\u0000${sit}/${fl.fac}\u0000${fb}\u0000${resp}`;
+            n.set(k2, (n.get(k2) ?? 0) + 1);
+          }
         }
       }
       if (d.aggressive) aggr.add(mine);
@@ -690,20 +733,47 @@ export function lineValue(ctx) {
   if (line === 'bet' || line === 'raise' || line === 'all_in') {
     const add = Number(A);
     if (!(add > 0)) return { value: null, why: 'size of the line unknown' };
+    // what he faces: a jam, a raise (he or someone bet first) or a bet; his role: he had bet first on the street
+    const fac = line === 'all_in' ? 'jam' : C > 0 ? 'raise' : 'bet';
+    const role = C > 0 && ctx.betLine ? 'aggr' : 'open';
     const f = (add - C) / Math.max(P + C, 1e-9);
     const bucket = pre ? 'any' : sizeBucket(f);
-    const sit = C > 0 ? 'facing_raise' : 'facing_bet';
-    const ff = frequencyFor(freq, opp.u, opp.isHorse, street, sit, pre ? '*' : bucket, ['fold']);
-    if (!ff) return { value: null, why: `no fold-to-${sit === 'facing_raise' ? 'raise' : 'bet'} record` };
-    const cc = cellFor(store, opp.u, opp.isHorse, street, 'call', pre ? 'any' : bucket, handId);
-    if (!cc) return { value: null, why: 'no shown calling range' };
+    const sit = `${C > 0 ? 'facing_raise' : 'facing_bet'}/${fac}`;
+    // his measured responses to THIS line type at this size: fold, call, re-raise (a re-shove over a jam is a call:
+    // the Horse is all in and cannot act again)
+    const fb = pre ? '*' : bucket;
+    const ff = frequencyFor(freq, opp.u, opp.isHorse, street, sit, fb, ['fold']);
+    if (!ff) return { value: null, why: `no fold-to-${fac} record` };
+    const fr = fac === 'jam' ? { f: 0 } : frequencyFor(freq, opp.u, opp.isHorse, street, sit, fb, ['raise', 'bet', 'all_in']);
+    const pf = ff.f;
+    const pr = Math.min(fr?.f ?? 0, 1 - pf);
+    const pc = Math.max(0, 1 - pf - pr);
+    // his continuing range conditioned on the line he faced and on his role (never his calls of other people's bets)
+    const cc = cellFor(store, opp.u, opp.isHorse, street, `cont:${role}:${fac}:call`, pre ? 'any' : bucket, handId);
+    if (!cc) return { value: null, why: `no shown range continuing against a ${fac} (${role})` };
     const ec = cellEquity(ctx.eqTable, cc);
-    const potIfCalled = P + 2 * add - C;
+    const X = P + 2 * add - C; // the pot once he calls
+    const callV = ec.eq * X - add;
+    let rrV = 0;
+    let rrVar = 0;
+    let rrNote = '';
+    if (pr > 0) {
+      // he re-raises the pot (X more for the Horse to call); the Horse calls only when it pays, else gives up its add
+      const cr =
+        cellFor(store, opp.u, opp.isHorse, street, `cont:${role}:${fac}:raise`, pre ? 'any' : bucket, handId) ??
+        cellFor(store, opp.u, opp.isHorse, street, 'raise', pre ? 'any' : '>pot', handId);
+      if (!cr) return { value: null, why: `no shown re-raising range against a ${fac}` };
+      const er = cellEquity(ctx.eqTable, cr);
+      const callRR = er.eq * 3 * X - (add + X);
+      rrV = Math.max(-add, callRR);
+      rrVar = callRR > -add ? (3 * X) ** 2 * er.var : 0;
+      rrNote = `, re-raises ${Math.round(100 * pr)}% (pot; the Horse continues only when it pays)`;
+    }
     return {
-      value: ff.f * P + (1 - ff.f) * (ec.eq * potIfCalled - add),
-      var: ((1 - ff.f) * potIfCalled) ** 2 * ec.var,
-      model: `${line} ${bucket}: he folds ${Math.round(100 * ff.f)}%, else calls; no re-raise, no further betting`,
-      source: `fold ${ff.source}; call ${cc.source}`,
+      value: pf * P + pc * callV + pr * rrV,
+      var: (pc * X) ** 2 * ec.var + pr * pr * rrVar,
+      model: `${line} ${bucket} as a ${fac}: he folds ${Math.round(100 * pf)}%${rrNote}, else calls with his range continuing against a ${fac}; no further betting`,
+      source: `fold ${ff.source}; continue ${cc.source}`,
     };
   }
   return { value: null, why: `line ${line} not priced` };

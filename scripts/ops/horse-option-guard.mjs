@@ -31,14 +31,16 @@ import {
   guardReport,
 } from './horse-option-guard-lib.mjs';
 import {
+  calibrationTable,
   combineLayers,
+  formatCalibration,
   formatLayeredGuardText,
   guardReportV2,
   pricingContext,
   rankVerdict,
   VERDICTS_V2,
 } from './horse-option-guard-v2-lib.mjs';
-import { fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import { calibrationOf, fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 
 const EXIT_USAGE = 64;
 const EXIT_FAILED = 70;
@@ -59,6 +61,7 @@ export function parseArgs(argv) {
     cache: null,
     saveBundle: null,
     replayRoot: null,
+    calibration: null,
     decisions: false,
   };
   const args = Array.isArray(argv) ? argv : [];
@@ -86,6 +89,7 @@ export function parseArgs(argv) {
     else if (a === '--cache') o.cache = need(++i, a);
     else if (a === '--save-bundle') o.saveBundle = need(++i, a);
     else if (a === '--replay-root') o.replayRoot = need(++i, a);
+    else if (a === '--calibration') o.calibration = need(++i, a);
     else if (a === '--decisions') o.decisions = true;
     else if (a === '-h' || a === '--help') o.help = true;
     else throw new Error(`Unknown argument: ${a}`);
@@ -168,6 +172,11 @@ export function runV2(o, { stdout, stderr, deps }) {
     if (!bundle || !Array.isArray(bundle.options) || !Array.isArray(bundle.hands))
       throw new Error('unexpected bundle');
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
+    const cal = deps.calibration
+      ? { table: deps.calibration, file: 'given', hands: 0 }
+      : calibrationOf({ file: o.calibration, replayRoot: o.replayRoot, ctx, calibrate: calibrationTable });
+    ctx.calibration = cal.table;
     const recs = guardReportV2(bundle.hands, bundle.options, ctx, hashKey);
     // the replay path (horse-live-options-replay.sh --out <root>): each option judged from its switch ON
     const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
@@ -204,6 +213,7 @@ export function runV2(o, { stdout, stderr, deps }) {
             days: o.days,
             version: 2,
             replayBetReadRecord: record,
+            calibration: { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table) },
             rows: rows.map((r) => ({
               ...r,
               rec: strip(r.rec),
@@ -218,6 +228,8 @@ export function runV2(o, { stdout, stderr, deps }) {
       stdout(formatLayeredGuardText(rows, { untilMs, days: o.days }));
       stdout('');
       stdout(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
+      stdout('');
+      stdout(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
     }
     return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
   } catch (e) {

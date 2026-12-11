@@ -202,12 +202,10 @@ export function valueHand(hand, ctx) {
     const offWagers = ['bet', 'raise', 'all_in'].includes(rc.from);
     // what the Horse had already put in on this street is the street's top bet less what it still owes
     const A = !offWagers ? null : offSizeKnown ? Math.max(0, loc.offTo - (e.top - e.toCall)) : assumedOffAdd(hand.gv, P, C);
-    const lv = lineValue({
+    const priced = {
       gv: hand.gv,
-      line: rc.from,
       P,
       C,
-      A,
       street: e.street,
       opp: ow.opp,
       closes: ow.closes,
@@ -217,20 +215,44 @@ export function valueHand(hand, ctx) {
       store: ctx.store,
       freq: ctx.freq,
       handId: hand.id,
-    });
+    };
+    // SYMMETRIC: both arms are valued by the same estimator (the live arm is no longer its realised result against an
+    // estimated OFF arm: verify19, Dec 11, found the estimate of aggressive lines biased up, so realised-vs-estimated
+    // read every raise the option removed as a loss)
+    const lv = lineValue({ ...priced, line: rc.from, A });
     if (lv.value === null) {
       out.push({ ...row, value: null, onSide: onV, why: lv.why });
       continue;
     }
+    const onLine = rc.to === 'allin' ? 'all_in' : rc.to;
+    const lvOn = lineValue({ ...priced, line: onLine, A: ['bet', 'raise', 'all_in'].includes(onLine) ? e.added : null });
+    if (lvOn.value === null) {
+      out.push({ ...row, value: null, onSide: onV, why: `ON line not priced: ${lvOn.why}` });
+      continue;
+    }
+    // the calibration gate: an estimate of a line type that does not reproduce what really happened is not used
+    const gate = ctx.calibration ? [rc.from, onLine].filter((l) => l !== 'fold').map((l) => [l, ctx.calibration.get(lineTypeOf(l, e.street))]) : [];
+    const failed = gate.find(([, c]) => !c || !c.ok);
+    if (failed) {
+      const c = failed[1];
+      out.push({
+        ...row,
+        value: null,
+        onSide: onV,
+        why: `estimator uncalibrated for ${lineTypeOf(failed[0], e.street)}${c ? ` (predicted minus realised ${fmtCal(c)})` : ' (no calibration sample)'}`,
+      });
+      continue;
+    }
     out.push({
       ...row,
-      value: onV - lv.value / bb,
-      var: (lv.var ?? 0) / (bb * bb),
-      onSide: onV,
+      value: (lvOn.value - lv.value) / bb,
+      var: ((lv.var ?? 0) + (lvOn.var ?? 0)) / (bb * bb),
+      onSide: lvOn.value / bb,
+      onRealised: onV,
       offSide: lv.value / bb,
-      model: `${lv.model}${A === null ? '' : offSizeKnown ? ' (OFF size: the replayed OFF decision)' : " (OFF size assumed: pot raise in Omaha, 3x or 2/3 pot in Hold'em)"}`,
+      model: `ON ${lvOn.model} minus OFF ${lv.model}${A === null ? '' : offSizeKnown ? ' (OFF size: the replayed OFF decision)' : " (OFF size assumed: pot raise in Omaha, 3x or 2/3 pot in Hold'em)"}`,
       offSize: A === null ? null : offSizeKnown ? 'replayed' : 'assumed',
-      source: lv.source,
+      source: `ON ${lvOn.source}; OFF ${lv.source}`,
     });
   }
   return out;
@@ -371,6 +393,110 @@ export function combineLayers(rec, rp) {
   else if (!rr.people.all.n && rr.valued) parts.push(`replay: ${rr.changed} changed, all against Horses`);
   else parts.push(`replay: ${rr.changed} changed, none valued (${top(rr.reasons)})`);
   return { verdict: 'NOT JUDGEABLE', basis, why: parts.join(' / ') };
+}
+
+/** The calibration line type of a line on a street: preflop is kept apart from the streets after the flop. */
+export const lineTypeOf = (line, street) => `${line === 'allin' ? 'all_in' : line}${street === 'preflop' ? ' preflop' : ''}`;
+const fmtCal = (c) => `${c.mean >= 0 ? '+' : ''}${c.mean.toFixed(1)} +/- ${c.se === null ? '-' : c.se.toFixed(1)} bb (n ${c.n})`;
+export const CALIBRATION_SE = 1;
+export const CALIBRATION_MIN_N = 30;
+
+/**
+ * Calibration of the estimator on known ground: every Horse decision against a single person that really took a line
+ * (call, check, bet, raise, all_in; preflop apart), in the hands of the replay's base file. Predicted = lineValue of the
+ * line taken at the size taken; realised = the Horse's chips from that decision on (luck-adjusted for all-ins, as the
+ * live arm always was). A line type is calibrated when |mean(predicted - realised)| <= 1 SE over >= 30 decisions.
+ * hands: full replay hands ({ id, gv, bb, cc, act, pl [{s,u,h,cards}], facts [{u, inv, ret, ev}] }).
+ * -> Map(lineType -> { n, mean, se, ok, byStreet: { street: { n, mean, se } } })
+ */
+export function calibrationTable(hands, ctx, { maxPerType = Infinity } = {}) {
+  const diffs = new Map();
+  const byStreet = new Map();
+  for (const h of hands ?? []) {
+    const bb = Number(h.bb);
+    if (!(bb > 0) || !/^(nlh|plo4|plo5|plo6)$/.test(String(h.gv ?? ''))) continue;
+    const acts = (h.act ?? []).map((a) => a.slice(0, 5));
+    const walked = walkHand(acts);
+    const players = (h.pl ?? []).map((p) => ({ s: p.s, u: p.u, h: !!p.h }));
+    const bySeat = new Map((h.pl ?? []).map((p) => [p.s, p]));
+    const facts = new Map((h.facts ?? []).map((f) => [f.u, f]));
+    const board = cardsOf(h.cc ?? []);
+    for (let j = 0; j < walked.length; j++) {
+      const e = walked[j];
+      if (e.forced || !STREETS.includes(e.street) || e.origin !== 'horse_policy') continue;
+      const me = bySeat.get(e.seat);
+      if (!me || !me.h) continue;
+      const line = e.act === 'all_in' && e.aggressive ? 'all_in' : e.kind;
+      if (!['call', 'check', 'bet', 'raise', 'all_in'].includes(line)) continue;
+      const t = lineTypeOf(line, e.street);
+      if ((diffs.get(t)?.length ?? 0) >= maxPerType) continue;
+      const ow = opponentAt({ players }, walked, j);
+      if (ow.multiway || !ow.opp || ow.opp.isHorse) continue;
+      const f = facts.get(me.u);
+      const hc = cardsOf(me.cards ?? []);
+      const nb = BOARD_SIZE[e.street];
+      if (!f || hc.length < 2 || board.length < nb) continue;
+      const realised = (Number(f.ret) - Number(f.inv) + e.invBefore) / bb;
+      const onV = f.ev === null || f.ev === undefined ? realised : Number(f.ev) + e.invBefore / bb;
+      const table = equityTable(hc, board.slice(0, nb), 120, `${h.id}|${e.i}`);
+      const lv = lineValue({
+        gv: h.gv,
+        line,
+        P: e.potBefore,
+        C: e.toCall,
+        A: ['bet', 'raise', 'all_in'].includes(line) ? e.added : null,
+        street: e.street,
+        opp: ow.opp,
+        closes: ow.closes,
+        eqTable: table,
+        betLine: ow.bet?.line ?? 'bet',
+        betBucket: ow.bet?.bucket ?? null,
+        store: ctx.store,
+        freq: ctx.freq,
+        handId: h.id,
+      });
+      if (lv.value === null) continue;
+      const d = lv.value / bb - onV;
+      if (!diffs.has(t)) diffs.set(t, []);
+      diffs.get(t).push(d);
+      const sk = `${t}|${e.street}`;
+      if (!byStreet.has(sk)) byStreet.set(sk, []);
+      byStreet.get(sk).push(d);
+    }
+  }
+  const stat = (xs) => {
+    const n = xs.length;
+    const mean = n ? xs.reduce((a, b) => a + b, 0) / n : null;
+    const se = n > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n) : null;
+    return { n, mean, se };
+  };
+  const out = new Map();
+  for (const [t, xs] of diffs) {
+    const st = stat(xs);
+    const ok = st.n >= CALIBRATION_MIN_N && st.se !== null && Math.abs(st.mean) <= CALIBRATION_SE * st.se;
+    const streets = {};
+    for (const [k, ys] of byStreet) if (k.startsWith(`${t}|`)) streets[k.split('|')[1]] = stat(ys);
+    out.set(t, { ...st, ok, byStreet: streets });
+  }
+  return out;
+}
+
+/** The calibration table as text lines (one per line type, worst first). */
+export function formatCalibration(cal) {
+  const rows = [...(cal ?? new Map()).entries()].sort((a, b) => Number(a[1].ok) - Number(b[1].ok) || b[1].n - a[1].n);
+  const lines = [
+    'Estimator calibration (known ground: Horse decisions against one person that really took the line; predicted minus realised, bb per decision; calibrated when within 1 SE of zero over >= 30):',
+    '',
+    '| Line type | Predicted minus realised | Calibrated | By street |',
+    '|---|---|---|---|',
+  ];
+  for (const [t, c] of rows)
+    lines.push(
+      `| ${t} | ${fmtCal(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${Object.entries(c.byStreet)
+        .map(([st, x]) => `${st} ${x.mean >= 0 ? '+' : ''}${x.mean.toFixed(1)} +/- ${x.se === null ? '-' : x.se.toFixed(1)} (n ${x.n})`)
+        .join('; ')} |`
+    );
+  return lines.join('\n');
 }
 
 /** Build the pricing context from the shown-history hands and the frequency rows. */

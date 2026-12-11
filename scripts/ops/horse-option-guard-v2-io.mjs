@@ -281,3 +281,16 @@ export function replayRecordOf(root, optionNames = []) {
     return { kind: 'long', text: `the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such` };
   return { kind: 'mixed', text: `MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result` };
 }
+
+/**
+ * The estimator's calibration for a run (calibrationTable in the v2 lib) from a full-hands file: the replay root's
+ * base/full/f-all.jsonl.gz unless a file is named. No file: an empty table, so every estimated line is uncalibrated
+ * and only changes whose arms need no estimate (a fold against the realised live arm) are judged.
+ */
+export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }) {
+  const f = file ?? (replayRoot ? join(replayRoot, 'base/full/f-all.jsonl.gz') : null);
+  if (!f || !existsSync(f)) return { table: new Map(), file: null };
+  const hands = [];
+  forEachJsonl(f, (h) => hands.push(h));
+  return { table: calibrate(hands, ctx), file: f, hands: hands.length };
+}

@@ -18,25 +18,46 @@ days: bluffs (check to bet), raises, preflop changes and every change where the 
 
 ## What it values
 
-For each changed decision, one arm is what the live hand played and the other is estimated:
+For each changed decision, BOTH arms are valued by the same estimator (since Dec 11, after verify19's check):
 
-- **The played arm** is the Horse's chips from the decision on (returned minus invested, plus what it had invested
-  before the decision), in big blinds, luck-adjusted with `ca_hand_facts.ev_net_bb` when the hand had an all-in.
-- **The other arm** is estimated by `scripts/ops/horse-option-guard-price-lib.mjs`:
-  - a fold is worth 0 from there;
-  - a call is `equity x (pot + call) - call`;
+- An arm that folds is worth 0 from there. When the replaced (OFF) action is a fold, the played arm is its realised
+  result: the Horse's chips from the decision on, luck-adjusted with `ca_hand_facts.ev_net_bb` when the hand had an
+  all-in. Both arms are then real numbers.
+- Otherwise the played arm and the replaced arm are both estimated by `scripts/ops/horse-option-guard-price-lib.mjs`.
+  The realised result of the played arm is kept in the decision's `onRealised` field, never mixed into the value. The
+  earlier version compared the realised played arm with an estimated replaced arm. With an estimator biased up for
+  aggressive lines, that read every raise an option removed as a loss.
+  - a call is `equity x (pot + call) - call`, against his shown betting range of that size;
   - a check is the Horse's equity in the pot when the check ends the street, otherwise it is weighed with how often
     this opponent bets when checked to;
-  - a bet, raise or all-in is `fold share x pot + (1 - fold share) x (equity x pot if called - chips added)`.
-- **Equity** is the Horse's own cards on the actual board against **that opponent's own called-and-shown hands** of
-  the same game, street, line (bet, raise, call, check) and size cell. Each shown hand is placed on this board at its
-  board-relative strength. Exact on the river and turn; a fixed seeded sample of run-outs before. When he has fewer
-  than 10 shown hands in the cell it is filled up to 10 with a prior: the mean over the other players of the same
-  group, each player counted once, refused when fewer than 4 players have the cell. Fold and bet frequencies follow the
-  same rule on counts.
+  - a bet, raise or jam is priced on **his responses to that line type**: jam, raise (someone bet first) or bet,
+    at its size. That is fold share x pot, plus call share x (equity x pot if called - chips added), plus re-raise
+    share x (the Horse calls his pot-sized re-raise only when it pays, otherwise it loses its add). A re-shove over a
+    jam is a call, because the Horse is all in.
+  - the equity when he calls is taken against **his range continuing against that line**: his shown hands that called
+    a jam, a raise or a bet of that size, kept apart by whether he had bet first on the street. It is never taken
+    against his calls of other players' bets.
+- **Equity** is the Horse's own cards on the actual board against that opponent's own shown hands in the cell. Each
+  shown hand is placed on this board at its board-relative strength. Exact on the river and turn; a fixed seeded sample
+  of run-outs before. When he has fewer than 10 shown hands in the cell, it is filled up to 10 with a prior: the mean
+  over the other players of the same group, each player counted once, refused when fewer than 4 players have the
+  cell. Response frequencies follow the same rule on counts.
 - The value of the changed decision is ON minus OFF.
 
-Every estimate assumes no further betting after the line. That is stated in each decision's `model` field.
+Every estimate assumes no further betting after the line (and after the re-raise branch). That is stated in each
+decision's `model` field.
+
+## Calibration gate
+
+Before any verdict, the estimator is checked on known ground. Known ground is every Horse decision against one person
+that really took a line (call, check, bet, raise, all_in; preflop kept apart), in the replay's base file of people
+hands. The check is predicted minus realised, in big blinds per decision. A line type is **calibrated** when that mean
+is within 1 standard error of zero over at least 30 decisions.
+
+A changed decision whose estimated arm (OFF or ON) is an uncalibrated line type is not valued. Its reason reads
+`estimator uncalibrated for <line> (predicted minus realised ...)`. An option whose changes all need an uncalibrated
+line is NOT JUDGEABLE and never ROLLBACK-CANDIDATE. Every page prints the calibration table with n, by street.
+Without a known-ground file every estimated line is uncalibrated.
 
 ## Where the changed decisions come from
 
@@ -77,7 +98,9 @@ The standard error holds the spread between decisions and each estimate's own va
 
 ## What it cannot do (read before quoting a number)
 
-- It estimates one line with no further betting. It does not solve the hand.
+- It estimates one line with no further betting (one re-raise branch for bets and raises). It does not solve the hand.
+- A line type that fails calibration is not used at all: options whose changes need it are NOT JUDGEABLE until
+  the estimator for that line is fixed.
 - A multiway spot is never priced as heads-up: the decision is counted, not valued (unless the replaced action is a
   fold).
 - A hi-lo game (plo8) is refused, never priced as a high-only game.

@@ -31,7 +31,9 @@ import {
 import {
   buildHistoryDaySql,
   buildReceiptHandsSql,
+  calibrationTable,
   combineLayers,
+  formatCalibration,
   guardReportV2,
   locateDecisions,
   meanSeV,
@@ -122,6 +124,37 @@ const checkRecord = (n: number, who = P) =>
     act: undefined as unknown,
     shown: { [who]: ['Ac', 'Ad'] },
   })).map((h) => ({ ...h, act: h.acts }));
+
+/** His river record continuing against the Horse's bet: he checks, the Horse bets 3 into 4, he calls and shows aces. */
+const contRecord = (n: number, who = P) =>
+  Array.from({ length: n }, (_, i) => ({
+    ...riverHand(`c${who}${i}`, {
+      river: [
+        [1, 'check', 0, 'river', 'player'],
+        [2, 'bet', 3, 'river', 'horse_policy'],
+        [1, 'call', 3, 'river', 'player'],
+      ],
+    }),
+    pl: [
+      { s: 1, u: who, h: false },
+      { s: 2, u: H, h: true },
+    ],
+    shown: { [who]: ['Ac', 'Ad'] },
+  })).map((h) => ({ ...h, act: h.acts }));
+/** His measured responses to a river bet of 56-80% of the pot (the line type the Horse's 3-into-4 bet is). */
+const respRows = (fold: number, call: number, who = P) => [
+  [who, false, 'nlh:river', 'facing_bet/bet', '56-80', 'fold', fold],
+  [who, false, 'nlh:river', 'facing_bet/bet', '56-80', 'call', call],
+];
+const ctxWith = (fold: number, call: number) =>
+  pricingContext([...checkRecord(10), ...contRecord(10)], respRows(fold, call));
+/** Every line type calibrated (for tests of the rest of the page). */
+const allCalibrated = new Map(
+  ['call', 'check', 'bet', 'raise', 'all_in'].map((t) => [
+    t,
+    { n: 40, mean: 0, se: 1, ok: true, byStreet: {} },
+  ])
+);
 
 describe('pricing: cards, hands, equity', () => {
   it('reads every card format and ranks hands', () => {
@@ -289,7 +322,8 @@ describe('pricing: his own cell, the each-player-once prior', () => {
 });
 
 describe('guard v2: locating and valuing a changed decision', () => {
-  const ctx = pricingContext(checkRecord(10), []);
+  // he calls 9 of 10 river bets with aces: the Horse's seven-high bet loses
+  const ctx = ctxWith(1, 9);
   const bluff = (id: string, folded: boolean) =>
     riverHand(id, {
       river: [
@@ -317,14 +351,17 @@ describe('guard v2: locating and valuing a changed decision', () => {
     };
     expect(locateDecisions(h)[0]).toMatchObject({ j: 9, how: 'pointer' });
   });
-  it('values check>bet as ON played minus the check-through estimate', () => {
+  it('values check>bet with both arms estimated the same way, never the realised ON against an estimated OFF', () => {
     const [won] = valueHand(bluff('b1', true), ctx);
     expect(won.group).toBe('person');
-    expect(won.onSide).toBeCloseTo(2, 6); // took the 4-chip pot: +2 bb from the decision on
-    expect(won.offSide).toBeCloseTo(0, 6); // seven high against his shown aces: nothing at showdown
-    expect(won.value).toBeCloseTo(2, 6);
+    expect(won.onRealised).toBeCloseTo(2, 6); // this time he folded: +2 bb realised
+    // ON bet: he folds 10%, else calls with aces: (0.1 x 4 + 0.9 x (0 x 10 - 3)) / 2 bb
+    expect(won.onSide).toBeCloseTo(-1.15, 2);
+    expect(won.offSide).toBeCloseTo(0, 2); // check through: seven high against his shown aces
+    expect(won.value).toBeCloseTo(-1.15, 2);
     const [lost] = valueHand(bluff('b2', false), ctx);
-    expect(lost.value).toBeCloseTo(-1.5, 6); // called and lost the 3-chip bet
+    expect(lost.onRealised).toBeCloseTo(-1.5, 6);
+    expect(lost.value).toBeCloseTo(won.value, 9); // the estimate does not depend on how the hand went
   });
   it('OFF fold is worth 0; a draw decided in place, a size change and a multiway spot are not judgeable', () => {
     const fold = riverHand('f1', {
@@ -389,9 +426,10 @@ describe('guard v2: locating and valuing a changed decision', () => {
       fetchBundle: () => ({
         options: [{ option: 'optR', on_at: '2026-12-01T00:00:00Z' }],
         hands,
-        shown: checkRecord(10),
-        freq: [],
+        shown: [...checkRecord(10), ...contRecord(10)],
+        freq: respRows(1, 9),
       }),
+      calibration: allCalibrated,
     });
     expect(rc).toBe(1);
     expect(out.join('\n')).toMatch(/\| optR \|.*ROLLBACK-CANDIDATE/);
@@ -456,7 +494,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
     expect(rp.hands).toHaveLength(1);
     expect(rp.hands[0].receipt).toBe('optR:check>bet');
     const [row] = guardReportV2(rp.hands, [{ option: 'optR', on_at: null }], ctx, key);
-    expect(row.decisions[0].value).toBeCloseTo(2, 6);
+    expect(row.decisions[0].value).toBeCloseTo(-1.15, 2);
     expect(row.located).toEqual({ pointer: 1 });
   });
   it('reads a replay line: a kind change, a size-only change with the OFF size, no change', () => {
@@ -594,7 +632,7 @@ describe('guard v2: locating and valuing a changed decision', () => {
 });
 
 describe('the weekly all-live-options report', () => {
-  const ctx = pricingContext(checkRecord(10), []);
+  const ctx = ctxWith(1, 9);
   const bluff = (id: string, folded: boolean, at: string, receipt = 'optR:check>bet') =>
     riverHand(id, {
       at,
@@ -631,7 +669,7 @@ describe('the weekly all-live-options report', () => {
     const rows = liveOptionsReport({ bundle, ctx, untilMs: until, hashKey: key, registry });
     expect(rows.map((r) => r.option)).toEqual(['optR', 'optG', 'optNoReceipt']);
     expect(rows[0].verdict).toBe('ROLLBACK-CANDIDATE');
-    expect(rows[1].verdict).toBe('OK');
+    expect(rows[1].verdict).toBe('WATCH'); // the same losing bet on 12 decisions: 2 SE on fewer than 30
     expect(rows[2]).toMatchObject({
       verdict: 'NOT JUDGEABLE',
       basis: 'none',
@@ -677,7 +715,12 @@ describe('the weekly all-live-options report', () => {
       stdout: (s: string) => out.push(s),
       stderr: () => {},
       registry,
-      fetchBundle: () => ({ ...bundle, shown: checkRecord(10), freq: [] }),
+      fetchBundle: () => ({
+        ...bundle,
+        shown: [...checkRecord(10), ...contRecord(10)],
+        freq: respRows(1, 9),
+      }),
+      calibration: allCalibrated,
     });
     expect(rc).toBe(1);
     const text = out.join('\n');
@@ -730,5 +773,120 @@ describe('a replay file is read one line at a time (a whole-game replay is large
     const got: unknown[] = [];
     forEachJsonl(g, (r: unknown) => got.push(r));
     expect(got).toEqual(rows);
+  });
+});
+
+describe('the estimator prices each line type on its own record (verify19, Dec 11)', () => {
+  it('a jam is priced on his responses to jams and his range continuing against a jam, a raise also on his re-raises', () => {
+    const table = equityTable(c('Ac Kd'), c('2h 5c 8d Ts 3s'), 60, 'j');
+    const store = newCellStore();
+    for (let i = 0; i < 10; i++) {
+      store.add(P, false, 'nlh:river', 'cont:open:jam:call', '>pot', `j${i}`, 0.9);
+      store.add(P, false, 'nlh:river', 'cont:open:bet:call', '>pot', `b${i}`, 0.2);
+    }
+    const freq = buildFrequencies([
+      [P, false, 'nlh:river', 'facing_bet/jam', '>pot', 'fold', 2],
+      [P, false, 'nlh:river', 'facing_bet/jam', '>pot', 'call', 8],
+      [P, false, 'nlh:river', 'facing_bet/bet', '>pot', 'fold', 8],
+      [P, false, 'nlh:river', 'facing_bet/bet', '>pot', 'call', 2],
+    ]);
+    const base = {
+      gv: 'nlh',
+      P: 4,
+      C: 0,
+      A: 10,
+      street: 'river',
+      opp: { u: P, isHorse: false },
+      eqTable: table,
+      store,
+      freq,
+      handId: 'x',
+      closes: false,
+    };
+    const jam = lineValue({ ...base, line: 'all_in' });
+    const bet = lineValue({ ...base, line: 'bet' });
+    expect(jam.model).toMatch(/as a jam: he folds 20%/);
+    expect(bet.model).toMatch(/as a bet: he folds 80%/);
+    expect(jam.source).toMatch(/continue own cell n 10/);
+    // his calling range against a jam is his range continuing against jams, not his calls of anything else
+    const ej = cellEquity(
+      table,
+      cellFor(store, P, false, 'nlh:river', 'cont:open:jam:call', '>pot', 'x')!
+    ).eq;
+    expect(jam.value).toBeCloseTo(0.2 * 4 + 0.8 * (ej * 24 - 10), 6);
+    // no record of his responses to this line type: not priced, never borrowed from another line type
+    expect(lineValue({ ...base, line: 'raise', C: 2 }).why).toMatch(/no fold-to-raise record/);
+  });
+  it('counts a response under the line type he faced, and his continuing range by that line and his role', () => {
+    const h = { ...contRecord(1)[0], bb: 2 };
+    expect(frequencyRowsOfHands([h])).toContainEqual([
+      P,
+      false,
+      'nlh:river',
+      'facing_bet/bet',
+      '56-80',
+      'call',
+      1,
+    ]);
+    const store = buildCells([h]);
+    expect(store.cells.get(`${P}|nlh:river|cont:open:bet:call|56-80`)).toHaveLength(1);
+  });
+  it('calibration: a line type whose estimate misses what really happened makes its decisions NOT JUDGEABLE', () => {
+    // known ground: the Horse's river bet really happened 40 times; he folded 4 and called 36
+    const known = Array.from({ length: 40 }, (_, i) => {
+      const folded = i % 10 === 0;
+      const h = riverHand(`k${i}`, {
+        river: [
+          [1, 'check', 0, 'river', 'player'],
+          [2, 'bet', 3, 'river', 'horse_policy'],
+          ...(folded
+            ? [
+                [1, 'fold', 0, 'river', 'player'],
+                [2, 'return', 3, 'river', null],
+              ]
+            : [[1, 'call', 3, 'river', 'player']]),
+        ],
+        facts: [{ u: H, inv: folded ? 2 : 5, ret: folded ? 4 : 0, ev: null }],
+      });
+      // only the river decision is a Horse policy decision in this known ground
+      const act = h.acts.map((a) =>
+        a[3] !== 'river' && a[4] === 'horse_policy' ? [a[0], a[1], a[2], a[3], 'player'] : a
+      );
+      return {
+        ...h,
+        act,
+        pl: [
+          { s: 1, u: P, h: false },
+          { s: 2, u: H, h: true, cards: ['7c', '2d'] },
+        ],
+      };
+    });
+    const right = ctxWith(1, 9); // his record says he folds 10%: the estimate matches the known ground
+    const good = calibrationTable(known, right);
+    expect(good.get('bet')).toMatchObject({ n: 40, ok: true });
+    expect(Math.abs(good.get('bet')!.mean!)).toBeLessThan(1e-6);
+    const wrong = ctxWith(8, 2); // a record that says he folds 80%: the bet is over-valued
+    const bad = calibrationTable(known, wrong);
+    expect(bad.get('bet')!.ok).toBe(false);
+    expect(bad.get('bet')!.mean!).toBeGreaterThan(2);
+    const hand = {
+      ...riverHand('v1', {
+        river: [
+          [1, 'check', 0, 'river', 'player'],
+          [2, 'bet', 3, 'river', 'horse_policy'],
+          [1, 'call', 3, 'river', 'player'],
+        ],
+        facts: [{ u: H, inv: 5, ret: 0, ev: null }],
+      }),
+    };
+    const [d] = valueHand(hand, {
+      ...wrong,
+      calibration: new Map([...bad, ['check', { n: 40, mean: 0, se: 1, ok: true, byStreet: {} }]]),
+    });
+    expect(d.value).toBeNull();
+    expect(d.why).toMatch(/estimator uncalibrated for bet \(predicted minus realised \+/);
+    expect(formatCalibration(bad)).toMatch(
+      /\| bet \| \+.* \| NO: decisions whose arm is this line are NOT JUDGEABLE/
+    );
   });
 });

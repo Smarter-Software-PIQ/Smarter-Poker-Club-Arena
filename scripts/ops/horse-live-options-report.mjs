@@ -16,8 +16,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
 import { hashKey } from './horse-option-guard.mjs';
-import { guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
-import { fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import { calibrationTable, formatCalibration, guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
+import { calibrationOf, fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 import { basisCounts, formatLiveOptionsSummary, liveOptionsReport, readReceiptRegistry } from './horse-live-options-report-lib.mjs';
 
 const EXIT_USAGE = 64;
@@ -27,7 +27,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function parseArgs(argv) {
-  const o = { until: null, json: false, fromJson: null, saveBundle: null, cache: null, supabaseWorkdir: null, replayRoot: null, replaySince: null };
+  const o = { until: null, json: false, fromJson: null, saveBundle: null, cache: null, supabaseWorkdir: null, replayRoot: null, replaySince: null, calibration: null };
   const a = Array.isArray(argv) ? argv : [];
   const need = (i, n) => {
     if (a[i] === undefined) throw new Error(`${n} requires a value`);
@@ -45,6 +45,7 @@ export function parseArgs(argv) {
     else if (x === '--cache') o.cache = need(++i, x);
     else if (x === '--supabase-workdir') o.supabaseWorkdir = need(++i, x);
     else if (x === '--replay-root') o.replayRoot = need(++i, x);
+    else if (x === '--calibration') o.calibration = need(++i, x);
     else if (x === '--replay-since') {
       const v = need(++i, x);
       if (!ISO.test(v)) throw new Error('--replay-since needs an ISO instant with a zone');
@@ -86,6 +87,11 @@ export function runCli(argv, deps = {}) {
         });
     if (o.saveBundle) writeFileSync(o.saveBundle, JSON.stringify(bundle));
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
+    const cal = deps.calibration
+      ? { table: deps.calibration, file: 'given', hands: 0 }
+      : calibrationOf({ file: o.calibration, replayRoot: o.replayRoot, ctx, calibrate: calibrationTable });
+    ctx.calibration = cal.table;
     const registry = deps.registry ?? readReceiptRegistry(ROOT);
     const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
     const replay = o.replayRoot
@@ -98,8 +104,13 @@ export function runCli(argv, deps = {}) {
     for (const [opt, rp] of Object.entries(replay))
       if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
     const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
-    if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, basis: basisCounts(rows), rows }, null, 2));
-    else stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince, record }));
+    const calibration = { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table) };
+    if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, calibration, basis: basisCounts(rows), rows }, null, 2));
+    else {
+      stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince, record }));
+      stdout('');
+      stdout(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
+    }
     return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-CANDIDATE') ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
