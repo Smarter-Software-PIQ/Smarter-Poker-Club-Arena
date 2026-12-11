@@ -168,9 +168,9 @@ jobs:
           # scripts/ci/dispatch-intent.mjs: sender run, artifact, exact inputs and one-time title.
           gh api -H 'Accept: application/vnd.github.raw' "repos/$GITHUB_REPOSITORY/contents/scripts/ci/dispatch-intent.mjs?ref=$GITHUB_SHA" > "$RUNNER_TEMP/dispatch-intent.mjs"
           node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver apply-merged-migration
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -440,14 +440,14 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout reviewed default-branch automation
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 1
           persist-credentials: false
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -483,7 +483,7 @@ jobs:
       dispatch_body: ${{ steps.intent.outputs.dispatch_body }}
     steps:
       - name: Checkout default-branch automation
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
@@ -496,7 +496,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -643,7 +643,7 @@ jobs:
 
       - name: Publish the Backup wakeup intent on this exact run attempt
         if: steps.check.outputs.wake == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dispatch-intents-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dispatch-intents
@@ -735,7 +735,7 @@ jobs:
         if: steps.decide.outputs.send == 'true'
         continue-on-error: true
         timeout-minutes: 3
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}

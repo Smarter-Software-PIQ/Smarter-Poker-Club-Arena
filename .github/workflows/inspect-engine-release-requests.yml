@@ -19,7 +19,7 @@ jobs:
     env:
       HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -47,7 +47,7 @@ jobs:
             "root@$HETZNER_HOST" "python3 -" \
             < scripts/ops/inspect-engine-release-requests.py > "$RUNNER_TEMP/engine-release-requests.json"
           cat "$RUNNER_TEMP/engine-release-requests.json"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: engine-release-requests-read-only-${{ github.run_id }}
