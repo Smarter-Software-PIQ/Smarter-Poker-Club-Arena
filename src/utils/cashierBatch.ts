@@ -5,7 +5,8 @@ export type CashierBatchOutcome =
   | 'Confirmed'
   | 'Refused'
   | 'Outcome Needs Verification'
-  | 'Not Submitted';
+  | 'Not Submitted'
+  | 'Receipt Unavailable';
 export interface CashierBatchReceiptRow {
   userId: string;
   name: string;
@@ -13,6 +14,9 @@ export interface CashierBatchReceiptRow {
   destination: string;
   outcome: CashierBatchOutcome;
   reference: string;
+  transactionId?: string;
+  ticketKey?: string;
+  destinationWallet?: 'agent_wallet' | 'player_wallet' | 'promo_wallet';
 }
 
 /** Retain original receipts and replace only recipients from this same batch retry. */
@@ -53,6 +57,7 @@ export function cashierBatchAcknowledgement(
 ): {
   outcome: CashierBatchOutcome;
   reference?: string;
+  transactionId?: string;
   message?: string;
 } {
   const matches = results.filter(
@@ -63,6 +68,7 @@ export function cashierBatchAcknowledgement(
   if (row.success === true)
     return {
       outcome: 'Confirmed',
+      ...(typeof row.transaction_id === 'string' ? { transactionId: row.transaction_id } : {}),
       reference:
         typeof row.transaction_id === 'string'
           ? row.transaction_id
@@ -104,6 +110,8 @@ export function cashierBatchReceiptText(
         `${row.name}: ${row.amount.toFixed(2)} Chips | ${row.destination} | ${row.outcome} | Reference: ${row.reference}`
     ),
     `Confirmed Total: ${sumChips(rows.filter((row) => row.outcome === 'Confirmed').map((row) => row.amount)).toFixed(2)} Chips`,
-    'Unconfirmed Outcomes Must Be Verified Before Starting A New Transfer.',
+    ...(rows.some((row) => row.outcome === 'Outcome Needs Verification')
+      ? ['Verify Pending Outcomes Before Resuming This Transfer.']
+      : []),
   ].join('\n');
 }
