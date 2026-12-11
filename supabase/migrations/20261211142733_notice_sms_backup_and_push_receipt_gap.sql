@@ -351,4 +351,50 @@ GRANT EXECUTE ON FUNCTION public.fn_claim_notice_sms_backup(uuid, integer, text)
 GRANT EXECUTE ON FUNCTION public.fn_finish_notice_sms_backup(uuid, text, text, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.fn_note_push_accepted(uuid, integer, integer) TO service_role;
 
+-- ---------------------------------------------------------------------------
+-- 6. Probes: every new body runs once before COMMIT, in a subtransaction that
+--    is always undone (scripts/ci/templates/function-probe.sql).
+-- ---------------------------------------------------------------------------
+-- @probe-for: public.fn_notice_sms_backup_candidates
+DO $probe$
+BEGIN
+  PERFORM count(*) FROM public.fn_notice_sms_backup_candidates('{"club_invite_joined": {}, "tournament_cash": {"min_amount": 25}}'::jsonb, 5, 60, 5);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_claim_notice_sms_backup
+DO $probe$
+BEGIN
+  IF public.fn_claim_notice_sms_backup(gen_random_uuid(), 3, NULL) ->> 'result' IS DISTINCT FROM 'not_found' THEN
+    RAISE EXCEPTION 'notice_sms_probe_unexpected_claim';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_finish_notice_sms_backup
+DO $probe$
+BEGIN
+  IF public.fn_finish_notice_sms_backup(gen_random_uuid(), 'sent', NULL, NULL) THEN
+    RAISE EXCEPTION 'notice_sms_probe_unexpected_finish';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_note_push_accepted
+DO $probe$
+BEGIN
+  IF (public.fn_note_push_accepted(gen_random_uuid(), 8, 48) ->> 'counted')::boolean THEN
+    RAISE EXCEPTION 'push_gap_probe_unexpected_count';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
