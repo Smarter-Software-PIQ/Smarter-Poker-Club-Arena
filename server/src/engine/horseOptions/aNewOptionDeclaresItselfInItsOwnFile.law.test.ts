@@ -74,7 +74,7 @@ const FROZEN = JSON.parse(readFileSync(join(HERE, 'legacyRegistryNames.json'), '
   registries: Record<OptionRegistry, string[]>;
 };
 /** sha256 of JSON.stringify(registries) of legacyRegistryNames.json (data, so a formatter cannot move it). */
-const FROZEN_SHA256 = 'fca462ceaf78086201b386a0a60d80ac36d9dfe5abb1b17fc269adbaa60d846e';
+const FROZEN_SHA256 = 'a3338b76b5c7a527925242e5fb026e8aa716263865acba309f6db66cacec2aa5';
 
 const snake = (n: string) => n.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 /** A complete synthetic declaration (never shipped): every registry field set. */

@@ -34,3 +34,5 @@ writeFileSync(FILE, JSON.stringify(out, null, 1) + '\n');
 console.log(
   `wrote ${FILE}: ${OPTION_REGISTRIES.map((r) => `${r} ${out.registries[r].length}`).join(', ')}`
 );
+// the league module opens a database client that keeps the process alive
+process.exit(0);
