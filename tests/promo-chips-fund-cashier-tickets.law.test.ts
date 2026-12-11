@@ -273,8 +273,9 @@ describe('Final polish: a promo ticket names itself and its cancel refund files 
     expect(page).toContain('promo: t.note === PROMO_TICKET_NOTE,');
     expect(page).toContain('{t.promo && <>Promo &middot; </>}');
     expect(page).toContain("' · Cancel Returns To Your Promo Wallet'");
-    expect(page).toContain(
-      "aria-label={t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined}"
+    // Formatting-agnostic: the take-back rows sit deeper since 2026-12-10.
+    expect(page).toMatch(
+      /aria-label=\{\s*t\.promo \? 'Cancel: Returns To Your Promo Wallet' : undefined\s*\}/
     );
     // The refund wallet is still the server's answer, never the note.
     expect(page).toContain("res.refund_wallet === 'promo_wallet'");
