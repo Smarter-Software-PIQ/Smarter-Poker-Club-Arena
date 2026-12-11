@@ -3856,6 +3856,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteSeatEquityReachesEveryStack',
+    "PLO lead-18 worker trn-bubble 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). Measured on 10 days of real satellite stack-offs with the Horse's real cards (Malmuth-Harville on the flat seat ladder): stacks under the seat line that could fold into a seat lost seat equity by jamming within 1.2x the seats (-0.26 +/- 0.12 % of the seat pool per first-in jam even against folding until the seats while paying every blind, n 314), and no option priced them (the seat frame of satelliteSeatEquityDecidesExactly reads seat holders only). On: that frame (same verdicts, seat equity on the stacks above the blind runway) for every stack near the seats; a stack under its runway has almost no seat equity by folding, so its jam and call stand.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
     "PLO lead-17 worker nlh-icm 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). AUDIT2: at pay jumps Horses called jams at about the chip frequency (BB vs jam last 15% before the money 30.6% vs Malmuth-Harville 18.1%, n 134; covered BB on the bubble 26.8% vs 8.1%, n 41). On: within 1.4x the paid places, in the money or at a final table (not satellites) the call against a lone jam, the priced all-in call and the ante-aware open jam read the bubble factor between the Horse and the opponent in the hand (IcmModel.pairwiseBubbleFactor on the real stacks and payouts, moved toward 1 by the prize share; a covered bounty enters the call price); the open jam values its fold after one orbit of forced bets; icmRisk risks against the deepest player in the hand. Under 1.05 nothing changes.",
     "Hold'em Strategy"
@@ -11248,6 +11253,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_under_line_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityReachesEveryStack)',
+    'a satellite stack under the seat line was priced on seat equity (blind runway included) by the seat frame; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(

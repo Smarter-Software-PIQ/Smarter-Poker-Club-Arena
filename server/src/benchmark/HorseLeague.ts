@@ -4152,6 +4152,23 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-18 worker trn-bubble (satelliteSeatEquityReachesEveryStack, default OFF): the option reads a
+  // satellite context near the seats (stacks, identities, the seat ladder). The league's big-blind-ante MTT deals no
+  // satellite, so this card is inert by construction and says so; the option's evidence is the real-satellite replay
+  // in its authority document.
+  {
+    name: 'mtt6_satellite_seat_equity_every_stack',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityReachesEveryStack: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },
