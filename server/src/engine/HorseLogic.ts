@@ -25465,8 +25465,26 @@ export class HorseLogic {
     // owner rule (the premium hold'em aggression included), so no later rule can bet a priced check at its own size
     // and a check the price keeps is final (the rules after this point are Omaha-only, river-only, preflop-only or
     // turn only a fold into a call). Off: the decision it is given.
+    const prizePricedFinal = (d: HorseDecision): HorseDecision => {
+      if (opts.holdemTournamentPrizePressureIsPricedPerDecision !== true) return d;
+      try {
+        const priced = holdemTournamentPrizePriceDecision(d, player, gs, vi, opts);
+        if (!priced) return d;
+        const legal = this.legalize(priced.decision, player, gs, vi);
+        if (legal.action !== priced.decision.action) return d;
+        if (tele && priced.verdict.verdict === 'add')
+          noteFire('holdem_tournament_prize_price_add_seen');
+        else if (tele) noteFire('holdem_tournament_prize_price_stop_seen');
+        return legal;
+      } catch (error) {
+        reportError(error, 'HorseLogic.holdem_tournament_prize_price');
+        return d;
+      }
+    };
     const publicSized = (given: HorseDecision): HorseDecision => {
-      const d = this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts);
+      // holdemTournamentPrizePressureIsPricedPerDecision (default OFF): the stack-off the owner rules leave, priced on
+      // prizes per decision (HorseHoldemTournamentPrizePrice); off, exactly the decision given.
+      const d = prizePricedFinal(this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts));
       return omahaValueSizeIsUnreadableRule(
         this.omahaBetSizeByPublicStateRule(d, player, gs, vi, opts, tele),
         player,
@@ -26681,22 +26699,6 @@ export class HorseLogic {
       }
       return { decision: strongCheck.decision };
     };
-    const prizePricedFinal = (d: HorseDecision): HorseDecision => {
-      if (opts.holdemTournamentPrizePressureIsPricedPerDecision !== true) return d;
-      try {
-        const priced = holdemTournamentPrizePriceDecision(d, player, gs, vi, opts);
-        if (!priced) return d;
-        const legal = this.legalize(priced.decision, player, gs, vi);
-        if (legal.action !== priced.decision.action) return d;
-        if (tele && priced.verdict.verdict === 'add')
-          noteFire('holdem_tournament_prize_price_add_seen');
-        else if (tele) noteFire('holdem_tournament_prize_price_stop_seen');
-        return legal;
-      } catch (error) {
-        reportError(error, 'HorseLogic.holdem_tournament_prize_price');
-        return d;
-      }
-    };
     decision = graph.run('wager_rules', decision, () => {
       const ruled = riverNoBlocker(wagerRulesNode());
       return {
@@ -26711,12 +26713,8 @@ export class HorseLogic {
         // by cent / chip-unit rounding only (omahaMathCoreExactLegalize), never by
         // this.legalize's near-pot snap, 92% / 95% stack jam or whole-dollar
         // rounding: the size the core priced is the size the table plays.
-        // holdemTournamentPrizePressureIsPricedPerDecision (default OFF): the stack-off this node leaves, priced on
-        // prizes per decision (HorseHoldemTournamentPrizePrice); off, exactly the decision above.
-        decision: prizePricedFinal(
-          omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
-            omahaMathCoreExactLegalize(d, player, gs)
-          )
+        decision: omahaMathCoreRule(ruled.decision, player, gs, opts, (d) =>
+          omahaMathCoreExactLegalize(d, player, gs)
         ),
       };
     }).decision;
