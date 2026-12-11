@@ -8,16 +8,17 @@
  * Hands at an anonymous table are left out. The list prints no card at all: the replayer shows what may be
  * shown.
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { handHistoryService, type HandRecord } from '../../services/HandHistoryService';
 import { moneyForHand, stamp } from '../../utils/handFormat';
 import { reportError } from '../../utils/errorReporter';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import './PlayerHud.css';
 
 /* The replayer loads when a hand is first chosen, not with the table (the table's own replay modal may
    already have loaded it). */
-const HandReplay = lazy(() => import('../replay/HandReplay'));
+const HandReplay = lazyWithRetry(() => import('../replay/HandReplay'));
 
 /** How many hands the list shows. */
 export const HUD_HANDS_VS_YOU_LIMIT = 15;
