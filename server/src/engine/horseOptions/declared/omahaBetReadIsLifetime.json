@@ -88,5 +88,22 @@
       "exemption": "input",
       "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
     }
-  }
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_bet_read_is_lifetime",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true,
+        "omahaBetReadIsLifetime": true
+      },
+      "b": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true
+      }
+    }
+  ]
 }

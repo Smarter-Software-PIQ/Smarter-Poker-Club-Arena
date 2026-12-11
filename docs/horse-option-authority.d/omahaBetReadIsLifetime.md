@@ -47,4 +47,4 @@ Reading: the lifetime record is consistent and safe against value bettors. It ca
 
 ## Replay
 
-- Replay: run 2026-12-11 (memory-ON real-node replay, 9,341 turn/river facing-bet nodes, Nov 20-Dec 11, export from the first people PLO cash hand 2026-07-22, 41,050 record hands): see the B4 rows
+- Replay: NOT RUN (the audited node replay builds no opponent record from history, so the lifetime layer cannot act there; the grade is the memory-ON real-node replay in the Grade table: 9,341 turn/river facing-bet nodes, Nov 20-Dec 11, export from the first people PLO cash hand 2026-07-22, 41,050 record hands)
