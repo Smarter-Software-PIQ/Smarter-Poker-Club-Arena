@@ -313,6 +313,16 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     };
   };
 
+  it('reads its local proof without a pipe into a reader that exits on its first match', () => {
+    // Under pipefail, `printf ... | grep -q` or `| head -1` can kill the writer
+    // with SIGPIPE when the reader exits first: a served header then reads as
+    // missing and a good install is put back (PR #13092, 2026-12-10).
+    const proof = read(INSTALLER).split('PROOF=could-not-read')[1].split('verdict installed')[0];
+    expect(proof).toContain('<<< "$HEADERS"');
+    expect(proof).not.toMatch(/\$HEADERS"?\s*\|/);
+    expect(proof).not.toMatch(/\|\s*(head\b|grep\s+-[a-z]*q)/);
+  });
+
   it('replaces the observed host config, after the config test, and reloads', () => {
     const result = install(observedBytes);
     expect(result.verdict).toBe('installed');

@@ -94,6 +94,8 @@ import {
   type GapBalanceParkOutcome,
 } from '../observability/gapBalanceMetrics.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
+import type { TableBreakPolicy } from '../engine/TableBalancer.js';
+import { satelliteTargetIdOf, tableBreakPolicyFor } from './tableBreakPolicy.js';
 
 /** Lease owns the implementation and the actual global registry. */
 interface BreakRetirementBinding {
@@ -4143,6 +4145,36 @@ export class TournamentManager extends TournamentManagerEliminations {
     return demand;
   }
 
+  /**
+   * The table break rule this tournament plays under, once it is known (see
+   * tableBreakPolicy.ts). Unknown is never 'fill': until the event and any
+   * satellite target are read, a pass uses the protected rule and asks again.
+   */
+  private resolvedTableBreakPolicy: TableBreakPolicy | null = null;
+
+  private async tableBreakPolicyForThisPass(): Promise<TableBreakPolicy> {
+    if (this.resolvedTableBreakPolicy) return this.resolvedTableBreakPolicy;
+    const row = this.tournamentCache as Record<string, unknown> | null;
+    let policy = tableBreakPolicyFor(row);
+    if (policy === null && row) {
+      const targetId = satelliteTargetIdOf(row);
+      if (targetId) {
+        const { data, error } = await supabase
+          .from('tournaments')
+          .select('schedule_id')
+          .eq('id', targetId)
+          .maybeSingle();
+        if (!error && data) {
+          const scheduleId = (data as { schedule_id?: unknown }).schedule_id;
+          policy = tableBreakPolicyFor(row, typeof scheduleId === 'string' ? scheduleId : null);
+        }
+      }
+    }
+    if (policy === null) return 'reserve_spare_seat';
+    this.resolvedTableBreakPolicy = policy;
+    return policy;
+  }
+
   // A fresh balance preparation is one bounded progress unit: read the board
   // and request its first durable park, or fence one gap source. The shared
   // clock may stop further units, never restart this read prefix forever.
@@ -4403,6 +4435,8 @@ export class TournamentManager extends TournamentManagerEliminations {
     // ── FIX 154: Build BalancerTable[] from a bounded live DB snapshot ──
     const balancerTables = await this.loadBalancerTables(liveTableIds, 'balanceInitial');
     if (!balancerTables) return;
+    const breakPolicy = await this.tableBreakPolicyForThisPass();
+    if (!this.eliminationMutationAllowed()) return;
 
     // ── STEP 1: Break every table that should be broken (merged into others) ──
     //
@@ -4448,7 +4482,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     for (;;) {
       let chosen: string | null = null;
       for (const bt of plannedBoard) {
-        if (!this.tableBalancer.shouldBreakTable(bt, plannedBoard)) continue;
+        if (!this.tableBalancer.shouldBreakTable(bt, plannedBoard, breakPolicy)) continue;
         // Empty-source retirement is discovered through its original durable
         // operation above; emptiness never creates a new whole-break intent.
         if (bt.playerCount === 0) continue;

@@ -59,6 +59,11 @@
  *    the node's tolerance, NEWLY WRONG when below by more than it, neutral otherwise. Why: the verdict-only rule counted a
  *    change away from a check the audit judged CORRECT only by its tolerance as newly wrong even where the audit's own
  *    price preferred the bet (26 of 29 LINE2 L2F newly-wrong nodes, Dec 1).
+ *  - HARNESS REFUSALS (2026-12-10): a replay line may carry the node and `refused: <reason>` and no arms (the
+ *    harness writes 'bounty_figures_missing' for a bounty-event node it cannot replay with the event's bounty
+ *    figures, #13069). parseReplayFile keeps it apart (ReplayFile.refused): it is not replayed, never scored, and
+ *    counted per reason (harnessRefusals). Before, any such line stopped the scorer ("needs ... arms"), so no
+ *    Hold'em tournament replay that touched a bounty event could be scored at all.
  *  - Every count is also split per rule receipt the replayed arm carried
  *    (the per-decision rule receipts of BrainTelemetry.noteDecisionRuleReceipt
  *    or the decision's fired receipt keys), so a reviewer sees which rule made
@@ -908,22 +913,62 @@ export interface ReplayArmMeta {
 export interface ReplayMeta {
   arms: Record<string, ReplayArmMeta>;
 }
+/**
+ * A node the harness REFUSED to replay, with its reason (2026-12-10): the line carries the node and `refused` and no
+ * arms. scripts/audited-node-option-replay.ts writes one for a node recorded in a PKO, bounty or mystery event whose
+ * bounty figures were neither recorded nor rebuilt as of the decision ('bounty_figures_missing'): replayed without
+ * them it would run as a regular event. Such a node is not replayed: it is counted (per reason) and never scored.
+ */
+export interface ReplayRefusedNode extends DecisionNode {
+  reason: string;
+}
 export interface ReplayFile {
   rows: ReplayRow[];
   meta: ReplayMeta;
+  /** Nodes the harness refused to replay (never scored; counted per reason). */
+  refused: ReplayRefusedNode[];
 }
 
 export function parseReplayFile(text: string): ReplayFile {
   const rows: ReplayRow[] = [];
+  const refused: ReplayRefusedNode[] = [];
   const meta: ReplayMeta = { arms: {} };
   text.split('\n').forEach((line, i) => {
     if (!line.trim()) return;
-    const o = JSON.parse(line) as Partial<ReplayRow> & { meta?: Partial<ReplayMeta> | null };
+    const o = JSON.parse(line) as Partial<ReplayRow> & {
+      meta?: Partial<ReplayMeta> | null;
+      refused?: unknown;
+    };
     if (o.meta !== undefined) {
       const arms = o.meta?.arms;
       if (!arms || typeof arms !== 'object' || Array.isArray(arms))
         throw new Error(`replay line ${i + 1}: a meta line needs arms`);
       for (const [arm, m] of Object.entries(arms)) meta.arms[arm] = { ...meta.arms[arm], ...m };
+      return;
+    }
+    if (o.refused !== undefined) {
+      // A harness refusal: the node and a reason, no arms. A line that carries arms as well is malformed (a node is
+      // either replayed or refused), so is a refusal without a reason or without its node.
+      if (
+        typeof o.refused !== 'string' ||
+        !o.refused.trim() ||
+        o.arms !== undefined ||
+        o.hand === undefined ||
+        typeof o.seat !== 'number' ||
+        typeof o.street !== 'string' ||
+        !isStreet(o.street) ||
+        typeof o.k !== 'number'
+      )
+        throw new Error(
+          `replay line ${i + 1}: a refused node needs hand, seat, street, k and a refused reason, and no arms`
+        );
+      refused.push({
+        hand: String(o.hand),
+        seat: o.seat,
+        street: o.street,
+        k: o.k,
+        reason: o.refused,
+      });
       return;
     }
     if (
@@ -938,7 +983,29 @@ export function parseReplayFile(text: string): ReplayFile {
       throw new Error(`replay line ${i + 1}: needs hand, seat, street, k and arms`);
     rows.push({ hand: String(o.hand), seat: o.seat, street: o.street, k: o.k, arms: o.arms });
   });
-  return { rows, meta };
+  return { rows, meta, refused };
+}
+
+/**
+ * The harness refusals of a replay file read against the audited decisions: per reason, how many refused nodes carry
+ * an audited decision, and the refused nodes that ALSO appear as a replayed row (a node is replayed or refused, never
+ * both; the CLI treats such a node as a duplicate). Refused nodes are never scored: they count as not replayed.
+ */
+export function harnessRefusals(
+  audits: { decisions: AuditedDecision[] }[],
+  file: Pick<ReplayFile, 'rows' | 'refused'>
+): { byReason: Record<string, { nodes: number; audited: number }>; alsoReplayed: string[] } {
+  const audited = new Set(audits.flatMap((a) => a.decisions.map((d) => nodeKey(d.node))));
+  const replayed = new Set(file.rows.map(nodeKey));
+  const byReason: Record<string, { nodes: number; audited: number }> = {};
+  const alsoReplayed: string[] = [];
+  for (const r of file.refused) {
+    const c = (byReason[r.reason] ??= { nodes: 0, audited: 0 });
+    c.nodes++;
+    if (audited.has(nodeKey(r))) c.audited++;
+    if (replayed.has(nodeKey(r))) alsoReplayed.push(nodeKey(r));
+  }
+  return { byReason, alsoReplayed };
 }
 export function parseReplayJsonl(text: string): ReplayRow[] {
   return parseReplayFile(text).rows;

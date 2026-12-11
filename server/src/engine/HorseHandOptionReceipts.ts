@@ -39,6 +39,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
+  // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
+  omaha_river_only_people_prior_changed: 'omahaRiverFacingBetPriorIsPeopleMeasured',
   // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
   omaha_facing_bet_tables_per_player_changed: 'omahaFacingBetTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
@@ -72,6 +74,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   horse_slowplay_priced_bet: 'horseSlowplayIsPriced',
   omaha_token_call_equity_node_keyed: 'omahaCheapCallEquityIsNodeKeyed',
   plo6_equity_budget_measured: 'plo6EquityBudgetIsMeasured',
+  plo6_river_facing_composition_changed: 'plo6RiverFacingBetIsCompositionPriced',
   plo6_river_bluff_priced_v2: 'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
   omaha_thin_value_priced_bet: 'omahaThinValueBetIsPricedOnContinuingRange',
@@ -118,6 +121,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_small_bet_range_protected_changed: 'omahaSmallBetRangeIsProtected',
   omaha_hud_recency_changed: 'omahaHudReadsAreRecencyBlended',
   omaha_deep_turn_realization_changed: 'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 turn-gap 2026-12-10: pricing the turn call against all-ins as final changed the verdict
+  omaha_turn_all_in_call_final_changed: 'omahaTurnCallAgainstAnAllInIsFinal',
   omaha_bet_size_elasticity_changed: 'omahaBetSizeReadsFoldElasticity',
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
   // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
@@ -141,6 +146,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_style_read_kept_in_bounty_decided: 'holdemStyleReadsStayInBountyEvents',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
+  // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
+  // nlh-sat2 2026-12-10: named for the successor; the graded satelliteSeatEquityDecidesBeforeChips is OFF-ONLY
+  // nlh-sat3 2026-12-10: named for its successor satelliteSeatEquityDecidesExactly; satelliteSeatEquityDecidesOnce is OFF-ONLY
+  satellite_seat_equity_decided: 'satelliteSeatEquityDecidesExactly',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
@@ -166,6 +175,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetIsDefendedAtIndifference',
   'omahaPeopleTablesArePerPlayer',
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',
@@ -192,6 +202,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'horseSlowplayIsPriced',
   'omahaCheapCallEquityIsNodeKeyed',
   'plo6EquityBudgetIsMeasured',
+  'plo6RiverFacingBetIsCompositionPriced',
   'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
   'omahaThinValueBetIsPricedOnContinuingRange',
@@ -219,6 +230,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   'holdemPremiumFourBetIsOneSize',
@@ -232,6 +244,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
+  'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',

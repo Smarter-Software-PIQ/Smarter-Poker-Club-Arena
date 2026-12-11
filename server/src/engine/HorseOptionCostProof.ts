@@ -77,6 +77,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaSmallBetRangeIsProtected: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaHudReadsAreRecencyBlended: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaDeepTurnRealizationIsDynamic: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // the final turn call against all-ins (2026-12-10): one pass over the seats when the spot is built; on the rare spot
+  // it acts, a final verdict skips the realization work, plus one telemetry-only verdict for the receipt
+  omahaTurnCallAgainstAnAllInIsFinal: 'engine/aTurnCallAgainstAnAllInIsFinalIsFast.law.test.ts',
   omahaBetSizeReadsFoldElasticity: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaSeatRelativeAggressionIsPriced: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   // 2026-12-06 Mandate #1: removes random/hash/clock mixing draws (strictly cheaper or equal work)
@@ -107,6 +110,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the per-player people tables (2026-12-08): the same reads through one door, one frame per decision; with telemetry
   // armed, one counterfactual decide with the option off for the per-hand receipt
   omahaPeopleTablesArePerPlayer: 'engine/theOmahaPeopleTablesPerPlayerAreFast.law.test.ts',
+  // the river-only people price (2026-12-09): one scan of the public action log for the gate, then the people price
+  // omahaFacingBetPriorIsPeopleMeasured already costs, on river decisions only
+  omahaRiverFacingBetPriorIsPeopleMeasured: 'engine/theRiverOnlyPeoplePriorIsFast.law.test.ts',
   // the per-player call-pricing tables (2026-12-08): the same reads through one door, one frame per facing decision;
   // with telemetry armed, one counterfactual decide with the option off for the per-hand receipt
   omahaFacingBetTablesArePerPlayer: 'engine/theFacingBetTablesPerPlayerAreFast.law.test.ts',
@@ -114,6 +120,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaCheapCallEquityIsNodeKeyed: 'engine/aCheapCallEquityIsNodeKeyed.law.test.ts',
   // 2026-12-08 plo6-bluff: the PLO6 postflop decision at the measured equity depth 2.5x (on against off, same node)
   plo6EquityBudgetIsMeasured: 'engine/aPlo6EquityBudgetIsMeasured.law.test.ts',
+  // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverFacingBetIsCompositionPriced, its law measures on/off relative cost (< 3x)
+  plo6RiverFacingBetIsCompositionPriced:
+    'engine/aPlo6RiverFacingBetIsPricedOnAMeasuredComposition.law.test.ts',
   // 2026-12-08 PLO lead-16 plo6-river-v2: plo6RiverBluffIsPricedOnPeopleFoldsV2, its law measures on/off relative cost (< 3x)
   plo6RiverBluffIsPricedOnPeopleFoldsV2: 'engine/aPlo6RiverBluffV2PricesWhatItBets.law.test.ts',
   // the record's own-cell reference (2026-12-03): one population-row cell read beside the record cell already read
@@ -228,6 +237,12 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemStyleReadsStayInBountyEvents:
     'engine/aHoldemStyleReadsStayInBountyEventsIsFast.law.test.ts',
   holdemTournamentIcmCacheIsTableShared: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-sat2: the all-in call scenarios with settled estimates and a few seat-equity estimates, only on a
+  // satellite seat holder's decision, decided once (satelliteSeatEquityDecidesBeforeChips, which failed its law at
+  // 2.25, is held OFF-ONLY: an off-only option needs no cost law)
+  // 2026-12-10 nlh-sat3: its successor, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce, whose
+  // replay grade failed p99 speed, is held OFF-ONLY)
+  satelliteSeatEquityDecidesExactly: 'engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts',
   holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
