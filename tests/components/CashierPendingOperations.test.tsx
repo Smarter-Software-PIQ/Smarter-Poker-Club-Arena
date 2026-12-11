@@ -6,9 +6,9 @@ import CashierPendingOperations, {
   SETTLED_AFTER_MS,
 } from '../../src/components/wallet/CashierPendingOperations';
 import {
-  clearCashierWalletOperation,
   reserveCashierWalletOperation,
   readCashierWalletOperations,
+  releaseCashierWalletOperationInFlight,
 } from '../../src/services/CashierWalletRecovery';
 const mocks = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: mocks }));
@@ -110,17 +110,7 @@ function age(operationId: string, by = SETTLED_AFTER_MS + 1) {
 }
 /** A finished request is no longer on the wire in this tab. */
 async function settle(row: Awaited<ReturnType<typeof reserve>>) {
-  // Close then restore the journal entry so only the in-flight mark is dropped.
-  const keys = [...durableRows.entries()];
-  const local = Object.fromEntries(
-    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).map((k) => [
-      k,
-      localStorage.getItem(k)!,
-    ])
-  );
-  await clearCashierWalletOperation(row);
-  for (const [k, v] of keys) durableRows.set(k, v);
-  for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
+  releaseCashierWalletOperationInFlight(row.operationId);
   mocks.rpc.mockClear();
 }
 
@@ -173,6 +163,13 @@ it('never touches a key this tab still has on the wire, however old', async () =
   await new Promise((r) => setTimeout(r, 20));
   expect(receiptCalls()).toHaveLength(0);
   expect(readCashierWalletOperations(user, club)).toHaveLength(1);
+  // Once the wire request finishes and releases its guard, the next visibility
+  // sweep retires the aged key cleanly.
+  releaseCashierWalletOperationInFlight(row.operationId);
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  await waitFor(() => expect(readCashierWalletOperations(user, club)).toHaveLength(0));
+  expect(durableRows.size).toBe(0);
 });
 it('keeps every key when the receipt read fails and sends no money request', async () => {
   const row = await reserve();

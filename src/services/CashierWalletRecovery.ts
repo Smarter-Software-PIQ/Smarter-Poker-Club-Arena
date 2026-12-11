@@ -40,6 +40,15 @@ const inFlight = new Set<string>();
 export function isCashierWalletOperationInFlight(operationId: string): boolean {
   return inFlight.has(operationId);
 }
+/**
+ * Drops the in-tab wire guard once a money request has finished (whether it
+ * succeeded, was refused, errored, or was abandoned on unmount). Never alters
+ * the durable or local recovery journal: an interrupted key stays saved for
+ * replay, while the silent recovery sweep is free to verify/retire it later.
+ */
+export function releaseCashierWalletOperationInFlight(operationId: string): void {
+  inFlight.delete(operationId);
+}
 const keyFor = (row: CashierWalletOperation) =>
   `${CASHIER_WALLET_RECOVERY_PREFIX}:${row.userId}:${row.clubId}:${row.action}:${row.digest}`;
 
