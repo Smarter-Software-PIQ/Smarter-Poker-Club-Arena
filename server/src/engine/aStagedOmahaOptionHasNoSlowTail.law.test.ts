@@ -14,7 +14,8 @@
  * turn nodes with nothing to call and facing a turn bet of the cold timing, the barrel plan injected on turn nodes,
  * hash-sampled controls of each class, multiway flop/turn and river nodes; public state and the Horse's own cards
  * only), measured per node in the live order (off then on, paired), five rounds, thread CPU less the major
- * collection, bytes allocated; every figure is the median of the five per-round figures (src/testing/tailCost.ts). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
+ * collection, bytes allocated; every figure is read from each node's median over the five rounds (src/testing/tailCost.ts,
+ * perNodeMedian, 2026-12-10: a reading a shared runner disturbed once no longer decides the three-reading tail). Bars (quotients, never milliseconds): TAIL tail mean on/off <= 2, MAX max on/off <= 3,
  * ALLOC mean bytes on/off <= 1.5, ALLOC TAIL tail mean of bytes on/off <= 2 (a burst on a few nodes hides in a mean:
  * the first source mutation, 12 MB allocated at each barrel-plan yield, read 1.36 on the mean). Measured on the Mac 2026-12-02 (cold, 11,282 nodes): barrel plan alloc 0.96-1.00,
  * E 1.07-1.13. MUTATION-CHECKED below: a slow path on 1% of nodes and an allocating loop each break it.
@@ -174,6 +175,22 @@ describe('LAW: every staged Omaha option has no slow tail and no allocation burs
       }
     );
     expect(tailCostGaps(slow, BARS).gaps.join(' ')).toMatch(/max|tail/);
+    // a real 3x slowdown on every node (the decide done three times) breaks the tail bar by its full size
+    // (2026-12-10: the per-node median that keeps runner noise out must not keep a real regression out)
+    const triple = tailCostGaps(
+      measureTailCost(
+        sub,
+        (n) => decide(n, base),
+        (n) => {
+          decide(n, base);
+          decide(n, base);
+          return decide(n, base);
+        }
+      ),
+      BARS
+    );
+    expect(triple.gaps.join(' ')).toMatch(/tail/);
+    expect(triple.tail).toBeGreaterThan(2.4);
     const offBytes = clean.off.reduce((a, s) => a + s.bytes, 0) / clean.off.length;
     const alloc = measureTailCost(
       sub,
