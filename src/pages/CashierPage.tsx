@@ -9,6 +9,7 @@ import {
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 import CashierConservationReport from '../components/wallet/CashierConservationReport';
 import CashierPendingOperations from '../components/wallet/CashierPendingOperations';
@@ -1938,44 +1939,52 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           );
           if (!operation)
             throw new Error('Transfer Identity Could Not Be Saved. No Request Was Submitted');
-          if (!transferCurrent()) return;
-          sendOpIdRef.current = operation.operationId;
-          const { data: sendData, error: sendError } = await supabase.rpc('fn_agent_wallet_send', {
-            ...sendArgs,
-            p_op_id: sendOpIdRef.current,
-          });
-          if (sendError) throw sendError;
-          const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
-            success?: boolean;
-            error?: string;
-            replayed?: boolean;
-          } | null;
-          // The RPC reports a refusal as { success: false, error }. The old path
-          // had no result check at all, so a refusal printed "Sent 500 chips".
-          if (!sendRes?.success) {
-            // A definitive refusal moved nothing, so its journal entry closes.
-            if (sendRes && sendRes.success === false) await clearCashierWalletOperation(operation);
-            throw new Error(sendRes?.error || 'The Cashier Refused That Send');
-          }
+          try {
+            if (!transferCurrent()) return;
+            sendOpIdRef.current = operation.operationId;
+            const { data: sendData, error: sendError } = await supabase.rpc(
+              'fn_agent_wallet_send',
+              {
+                ...sendArgs,
+                p_op_id: sendOpIdRef.current,
+              }
+            );
+            if (sendError) throw sendError;
+            const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
+              success?: boolean;
+              error?: string;
+              replayed?: boolean;
+            } | null;
+            // The RPC reports a refusal as { success: false, error }. The old path
+            // had no result check at all, so a refusal printed "Sent 500 chips".
+            if (!sendRes?.success) {
+              // A definitive refusal moved nothing, so its journal entry closes.
+              if (sendRes && sendRes.success === false)
+                await clearCashierWalletOperation(operation);
+              throw new Error(sendRes?.error || 'The Cashier Refused That Send');
+            }
 
-          await clearCashierWalletOperation(operation);
-          // The money moved: always report it in the view that asked. Only a
-          // changed club or page retires the message, never an authority
-          // refresh, or the user sees nothing and sends a second time.
-          if (!isMounted.current || transferView.current !== owningView) return;
-          if (isMounted.current)
-            setMessage({
-              type: 'success',
-              text: sendRes.replayed
-                ? `That send had already gone through. ${chipFigure(value)} chips are with ${recipient?.username || 'them'}`
-                : `Sent ${chipFigure(value)} chips to ${recipient?.username || 'them'} from your agent wallet`,
-            });
-          toast.success(
-            `Sent ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
-            undefined,
-            undefined,
-            operation.operationId
-          );
+            await clearCashierWalletOperation(operation);
+            // The money moved: always report it in the view that asked. Only a
+            // changed club or page retires the message, never an authority
+            // refresh, or the user sees nothing and sends a second time.
+            if (!isMounted.current || transferView.current !== owningView) return;
+            if (isMounted.current)
+              setMessage({
+                type: 'success',
+                text: sendRes.replayed
+                  ? `That send had already gone through. ${chipFigure(value)} chips are with ${recipient?.username || 'them'}`
+                  : `Sent ${chipFigure(value)} chips to ${recipient?.username || 'them'} from your agent wallet`,
+              });
+            toast.success(
+              `Sent ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
+              undefined,
+              undefined,
+              operation.operationId
+            );
+          } finally {
+            releaseCashierWalletOperationInFlight(operation.operationId);
+          }
           clearClubChipBalanceCache();
           setClubChipsNonce((n) => n + 1);
           loadBalances(user.id);
@@ -3176,42 +3185,47 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
                         throw new Error(
                           'Transfer Identity Could Not Be Saved. No Request Was Submitted'
                         );
-                      if (!transferCurrent()) return;
-                      promoOpIdRef.current = operation.operationId;
-                      const { data: distData, error: distError } = await supabase.rpc(
-                        transferAction,
-                        {
-                          ...distArgs,
-                          p_op_id: promoOpIdRef.current,
+                      try {
+                        if (!transferCurrent()) return;
+                        promoOpIdRef.current = operation.operationId;
+                        const { data: distData, error: distError } = await supabase.rpc(
+                          transferAction,
+                          {
+                            ...distArgs,
+                            p_op_id: promoOpIdRef.current,
+                          }
+                        );
+                        if (distError) throw distError;
+                        const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
+                          success?: boolean;
+                          error?: string;
+                        } | null;
+                        if (!distRes?.success) {
+                          // A definitive refusal moved nothing; its journal entry closes.
+                          if (distRes && distRes.success === false)
+                            await clearCashierWalletOperation(operation);
+                          throw new Error(
+                            distRes?.error || 'The Cashier Refused That Distribution'
+                          );
                         }
-                      );
-                      if (distError) throw distError;
-                      const distRes = (Array.isArray(distData) ? distData[0] : distData) as {
-                        success?: boolean;
-                        error?: string;
-                      } | null;
-                      if (!distRes?.success) {
-                        // A definitive refusal moved nothing; its journal entry closes.
-                        if (distRes && distRes.success === false)
-                          await clearCashierWalletOperation(operation);
-                        throw new Error(distRes?.error || 'The Cashier Refused That Distribution');
+                        await clearCashierWalletOperation(operation);
+                        // The money moved: report it unless the view itself changed.
+                        if (!isMounted.current || transferView.current !== owningView) return;
+                        toast.success(
+                          `Distributed ${chipFigure(value)} Chips To ${recipientRow?.username || 'Player'}`,
+                          undefined,
+                          undefined,
+                          operation.operationId
+                        );
+                      } finally {
+                        releaseCashierWalletOperationInFlight(operation.operationId);
                       }
-                      await clearCashierWalletOperation(operation);
-                      // The money moved: report it unless the view itself changed.
-                      if (!isMounted.current || transferView.current !== owningView) return;
-                      const recipient = recipientRow;
-                      toast.success(
-                        `Distributed ${chipFigure(value)} Chips To ${recipient?.username || 'Player'}`,
-                        undefined,
-                        undefined,
-                        operation.operationId
-                      );
                       clearClubChipBalanceCache();
                       setClubChipsNonce((n) => n + 1);
                       if (isMounted.current)
                         setMessage({
                           type: 'success',
-                          text: `Distributed ${chipFigure(value)} chips to ${recipient?.username || 'player'}`,
+                          text: `Distributed ${chipFigure(value)} chips to ${recipientRow?.username || 'player'}`,
                         });
                       masterBus.emit('CHIPS_DISTRIBUTED', {
                         clubId: resolvedForDistribute || clubId || '',

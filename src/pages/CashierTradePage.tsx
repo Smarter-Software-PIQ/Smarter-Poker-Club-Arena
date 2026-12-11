@@ -34,6 +34,7 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -3934,6 +3935,7 @@ function CashierTradeWorkspace() {
       ? mgmtClaimDestination
       : returnWallets[0];
     const returnLabel = CLAIM_DESTINATION_LABELS[returnWallet];
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user?.id || '',
@@ -3950,6 +3952,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const heldOpId = operation.operationId;
       claimOpIdsRef.current.set(row.transaction_id, heldOpId);
@@ -4006,6 +4009,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.claimBack');
       toast?.error?.((e as Error).message || 'Claim Back Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setClaimingId(null);
     }
@@ -4248,6 +4252,7 @@ function CashierTradeWorkspace() {
       transferAuthorityEpoch.current === owningAuthority;
     busyRef.current = true;
     setBusy(true);
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user.id,
@@ -4262,6 +4267,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const { data, error } = await supabase.rpc('fn_club_bank_send', {
         p_club_id: clubUuid,
@@ -4299,6 +4305,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.sendToSelf');
       toast?.error?.((e as Error).message || 'Send Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setBusy(false);
     }
@@ -4333,6 +4340,7 @@ function CashierTradeWorkspace() {
       transferAuthorityEpoch.current === owningAuthority;
     busyRef.current = true;
     setMgmtClaiming(true);
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user.id,
@@ -4348,6 +4356,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const { data, error } = await supabase.rpc(managementClaimAction, {
         p_club_id: clubUuid,
@@ -4394,6 +4403,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.claimToBank');
       toast?.error?.((e as Error).message || 'Claim Back Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setMgmtClaiming(false);
     }
