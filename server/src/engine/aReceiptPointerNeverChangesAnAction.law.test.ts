@@ -174,9 +174,11 @@ describe('a receipt pointer never changes an action', () => {
   it('A. the table engine notes it after acceptance, one synchronous call, from a length read before the action', () => {
     const turns = code('engine/ServerTableEngineTurns.ts');
     expect(count(turns, 'noteHandOptionReceiptPointers(')).toBe(1);
-    const at = turns.indexOf(
-      'noteHandOptionReceiptPointers(this.currentHandOptionReceiptPointers, pendingOptionReceipts, {'
-    );
+    // read through any line breaks the formatter puts between the arguments
+    const at =
+      /noteHandOptionReceiptPointers\(\s*this\.currentHandOptionReceiptPointers,\s*pendingOptionReceipts,\s*\{/.exec(
+        turns
+      )?.index ?? -1;
     const counted = turns.indexOf(
       'countHandOptionReceipts(this.currentHandOptionReceipts, pendingOptionReceipts);'
     );
