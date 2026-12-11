@@ -44,15 +44,32 @@ For each changed decision, BOTH arms are valued by the same estimator (since Dec
   cell. Response frequencies follow the same rule on counts.
 - The value of the changed decision is ON minus OFF.
 
-Every estimate assumes no further betting after the line (and after the re-raise branch). That is stated in each
-decision's `model` field.
+lineValue prices a line as if nothing were bet after it (and after the re-raise branch). On known ground that
+missed on every line type but preflop checks. So the **play after the line is measured**: his bets, checks and raises
+on the streets to come, and the Horse's own policy answering them.
+
+- **Known ground** is the replay's base hands: every Horse decision against one person that really took a line.
+- **The continuation term** is the realised result minus the no-further-betting estimate. It is kept per pot big blind,
+  as a ratio of sums, in cells of game family (Hold'em / Omaha), street, line and the Horse's strength band on that
+  board (equity against a random holding: under 35%, 35-50%, 50-65%, 65% and up). A cell with fewer than 30 decisions
+  falls back to the same cell without the strength band.
+- **Cross-fitted.** The hands are split in two halves by their id, and a hand is valued, and calibrated, with the half
+  it is not in.
+- **Both arms get the term** of their own line (a fold is 0: nothing follows it).
+- **No extrapolation.** A state with fewer than 30 known decisions in both its cells is not valued
+  (`no measured play after <line> in this state`): the guard never carries the play after a line into states the
+  Horse never reached with it.
+- **What the term is not.** It is measured on the lines the Horse really took, in the states where it took them, so it
+  is an average over those states. A replaced line in a state the Horse reaches with it only rarely is valued with the
+  average of its cell. Each decision's `model` field names the cell and its n.
 
 ## Calibration gate
 
-Before any verdict, the estimator is checked on known ground. Known ground is every Horse decision against one person
+Before any verdict, the estimator (with the measured play after the line) is checked on known ground. Known ground is every Horse decision against one person
 that really took a line (call, check, bet, raise, all_in; preflop kept apart), in the replay's base file of people
 hands. The check is predicted minus realised, in big blinds per decision. A line type is **calibrated** when that mean
-is within 1 standard error of zero over at least 30 decisions.
+is within 1 standard error of zero over at least 30 decisions. The page prints it before the measured play after
+the line and after it, by street, and counts the decisions with no measured continuation.
 
 A changed decision whose estimated arm (OFF or ON) is an uncalibrated line type is not valued. Its reason reads
 `estimator uncalibrated for <line> (predicted minus realised ...)`. An option is NOT JUDGEABLE when more than half of
