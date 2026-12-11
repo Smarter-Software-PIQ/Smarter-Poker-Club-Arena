@@ -90,7 +90,7 @@
       It Looks Like Your Internet Connection Dropped.
       Any Actions You Took Will Be Saved And Synced Automatically When You're Back Online.
     </p>
-    <button class="retry-btn" onclick="window.location.reload()">
+    <button class="retry-btn" id="offline-retry" type="button">
       Try Again
     </button>
     <div class="status-text">
@@ -98,11 +98,12 @@
       Waiting For Connection...
     </div>
   </div>
-  <script>
-    // Auto-reload when connection returns
-    window.addEventListener('online', function() {
-      window.location.reload();
-    });
-  </script>
+  <!-- One inline script, by hash: the World Hub's Content-Security-Policy
+       (which this page runs under on smarter.poker) refuses inline handler
+       attributes and lists this script's sha256. This page is served from the
+       service worker's cache when the network is gone, so it cannot load a
+       script file. Change the text and the hash in World Hub next.config.js
+       together: tests/the-offline-page-runs-under-the-hub-csp.law.test.ts. -->
+  <script>(function(){var b=document.getElementById('offline-retry');if(b){b.addEventListener('click',function(){window.location.reload();});}window.addEventListener('online',function(){window.location.reload();});})();</script>
 </body>
 </html>
