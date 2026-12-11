@@ -940,6 +940,8 @@ export function detectBBJNearMiss(
     handName: string;
     kickers: number[];
     holeCards?: Array<{ rank: string; suit: string }>;
+    /** The table's muck ruling for this hand. A mucked hand is never named. */
+    mucked?: boolean;
   }>,
   winnerId: string,
   variant: string,
@@ -955,7 +957,11 @@ export function detectBBJNearMiss(
   if (!qualifying || qualifying.eligible === false || !qualifying.minLosingHand) return none;
 
   const winner = showdownResults.find((r) => r.userId === winnerId);
-  const losers = showdownResults.filter((r) => r.userId !== winnerId);
+  // A MUCKED HAND IS NEVER NAMED (card integrity, 2026-12-10). The near miss
+  // is broadcast to the whole table as "<hand name> would have qualified".
+  // Naming the strength of a hand the muck ruling kept private leaks exactly
+  // what the muck exists to protect, the same rule showdownFrame applies.
+  const losers = showdownResults.filter((r) => r.userId !== winnerId && r.mucked !== true);
   if (!winner || losers.length === 0) return none;
 
   // Find the strongest loser who met the qualifying HAND bar (ignoring every
@@ -1336,6 +1342,8 @@ export function detectMiniBBJNearMiss(
     handName: string;
     kickers: number[];
     holeCards?: Array<{ rank: string; suit: string }>;
+    /** The table's muck ruling for this hand. A mucked hand is never named. */
+    mucked?: boolean;
   }>,
   winnerId: string | string[],
   variant: string,
@@ -1355,7 +1363,8 @@ export function detectMiniBBJNearMiss(
 
   const winnerIds = Array.isArray(winnerId) ? winnerId.filter(Boolean) : [winnerId];
   const winnerIdSet = new Set(winnerIds);
-  const losers = showdownResults.filter((r) => !winnerIdSet.has(r.userId));
+  // A mucked hand is never named (see detectBBJNearMiss).
+  const losers = showdownResults.filter((r) => !winnerIdSet.has(r.userId) && r.mucked !== true);
   const winner = showdownResults
     .filter((r) => winnerIdSet.has(r.userId))
     .reduce<(typeof showdownResults)[number] | undefined>((best, r) => {

@@ -27,8 +27,11 @@ describe('a ticket can leave escrow again', () => {
   });
 
   it('the issuer has a Cancel control wired to the RPC', () => {
+    // Dan 2026-12-10: the take-back carries the reason its holder is told,
+    // through the reasoned door; the plain door stays only as its fallback.
+    expect(TRADE).toContain("'fn_cashier_cancel_ticket_with_reason'");
     expect(TRADE).toContain("'fn_cancel_tournament_ticket'");
-    expect(TRADE).toMatch(/actOnTicket\(t, 'cancel'\)/);
+    expect(TRADE).toMatch(/actOnTicket\(t, 'cancel', takeBackReason\)/);
   });
 
   it('players get the Tickets tab — it is where a sent ticket is redeemed', () => {

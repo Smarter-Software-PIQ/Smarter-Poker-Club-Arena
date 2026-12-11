@@ -3093,20 +3093,36 @@ describe('Tickets tab names a promo funded ticket', () => {
     const panel = await openTickets();
     const rpc = vi.mocked(supabase.rpc).getMockImplementation()!;
     vi.mocked(supabase.rpc).mockImplementation(((name: string, args?: unknown) =>
-      name === 'fn_cancel_tournament_ticket'
+      name === 'fn_cashier_cancel_ticket_with_reason' || name === 'fn_cancel_tournament_ticket'
         ? (state.rpcCalls.push({ name, args: args as Record<string, unknown> }),
           Promise.resolve({ data: { success: true, refund_wallet: 'promo_wallet' }, error: null }))
         : rpc(name, args as never)) as never);
+    // Dan 2026-12-10: Cancel opens the take-back form; the holder is told why.
     fireEvent.click(
       await within(panel).findByRole('button', { name: 'Cancel: Returns To Your Promo Wallet' })
     );
+    const form = await within(panel).findByRole('form', {
+      name: 'Take Back The Ticket To Player 1',
+    });
+    const confirm = within(form).getByRole('button', { name: 'Take Back Ticket' });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(
+      within(form).getByRole('textbox', { name: 'Reason For Taking Back This Ticket' }),
+      {
+        target: { value: '  Sent   By Mistake ' },
+      }
+    );
+    fireEvent.click(confirm);
     await waitFor(() =>
       expect(toastMocks.success).toHaveBeenCalledWith(
         'Cancelled The Ticket. 20 Chips Are Back In Your Promo Wallet'
       )
     );
-    expect(state.rpcCalls.filter((call) => call.name === 'fn_cancel_tournament_ticket')).toEqual([
-      { name: 'fn_cancel_tournament_ticket', args: { p_ticket_id: id } },
+    expect(state.rpcCalls.filter((call) => call.name.includes('cancel'))).toEqual([
+      {
+        name: 'fn_cashier_cancel_ticket_with_reason',
+        args: { p_ticket_id: id, p_reason: 'Sent By Mistake' },
+      },
     ]);
   });
 });

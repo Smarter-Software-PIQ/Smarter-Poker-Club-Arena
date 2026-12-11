@@ -12,6 +12,8 @@ import {
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import CashierActions, { type CashierAction } from '../components/wallet/CashierActions';
+// The shared arena kit: arena-ops-primary lights a group's one primary key.
+import '../components/ops/ArenaOps.css';
 import { BUY_IN_LADDER } from '../utils/buyIn';
 import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
@@ -206,6 +208,15 @@ import {
 import { chipKindWord } from '../utils/chipKindWord';
 import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../utils/platformFrozen';
 import { useMaintenanceBreak } from '../hooks/useMaintenanceBreak';
+import {
+  announceTicketsChanged,
+  cleanTicketReason,
+  readTicketBook,
+  setTicketSendLimit,
+  ticketReasonError,
+  TICKET_REASON_MAX,
+  type TicketBook,
+} from '../services/CashierTicketBook';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -330,6 +341,27 @@ interface TicketRow {
 
 /** The note fn_cashier_promo_ticket_send writes on a promo funded ticket (20261113021529). */
 const PROMO_TICKET_NOTE = 'Promo Cashier Ticket';
+
+/** A function the database does not have yet (PostgREST PGRST202, Postgres 42883). */
+const missingFunction = (error: { code?: string } | null) =>
+  error?.code === 'PGRST202' || error?.code === '42883';
+
+/**
+ * Take a ticket back with the reason its holder will be told (Dan
+ * 2026-12-10). fn_cashier_cancel_ticket_with_reason moves the escrow through
+ * the same fn_cancel_tournament_ticket as before, keeps the reason and sends
+ * the holder a notice. Only while that door is not installed yet does the
+ * take-back fall back to the plain door, without the reason.
+ */
+async function cancelTicketDoor(ticketId: string, reason: string) {
+  const reasoned = await supabase.rpc('fn_cashier_cancel_ticket_with_reason', {
+    p_ticket_id: ticketId,
+    p_reason: cleanTicketReason(reason),
+  });
+  if (!missingFunction(reasoned.error)) return { ...reasoned, reasonKept: true };
+  const plain = await supabase.rpc('fn_cancel_tournament_ticket', { p_ticket_id: ticketId });
+  return { ...plain, reasonKept: false };
+}
 /** How many under-allowance players the promo dialog names before "And N More". */
 const PROMO_SHORTFALL_NAMES = 5;
 
@@ -660,6 +692,12 @@ function CashierTradeWorkspace() {
   const clubPickerListboxId =
     pickerOpen && !membershipsLoading && !membershipsError ? 'cashier-club-picker' : undefined;
   const [tab, setTab] = useState<TabKey>('trade');
+  // A ticket notice links to ?tab=tickets (Dan 2026-12-10): open straight on
+  // it. Tickets is in every role's tablist, so role resolution keeps it.
+  const ticketsDeepLink = new URLSearchParams(location.search).get('tab') === 'tickets';
+  useEffect(() => {
+    if (ticketsDeepLink) setTab('tickets');
+  }, [ticketsDeepLink]);
   const [cashierToolsOpen, setCashierToolsOpen] = useState(false);
 
   const [myRole, setMyRole] = useState<string>('player');
@@ -802,6 +840,17 @@ function CashierTradeWorkspace() {
   const ticketActingRef = useRef(false);
   /** Unredeemed tickets in the viewer's hand. Drives the Tickets tab badge. */
   const [heldTicketCount, setHeldTicketCount] = useState(0);
+  /** Chip value of those tickets, shown on the Tickets key. Null = not read. */
+  const [heldTicketValue, setHeldTicketValue] = useState<number | null>(null);
+  /** The viewer's ticket book (fn_cashier_ticket_book). Null = not read. */
+  const [ticketBook, setTicketBook] = useState<TicketBook | null>(null);
+  const ticketBookSeqRef = useRef(0);
+  /** The issued ticket whose take-back form is open, and its reason. */
+  const [takeBackId, setTakeBackId] = useState<string | null>(null);
+  const [takeBackReason, setTakeBackReason] = useState('');
+  const [sentSearch, setSentSearch] = useState('');
+  const [limitDraft, setLimitDraft] = useState('');
+  const [limitSaving, setLimitSaving] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   const [askAmount, setAskAmount] = useState('');
   const [askNote, setAskNote] = useState('');
@@ -1249,13 +1298,16 @@ function CashierTradeWorkspace() {
   const loadHeldTicketCount = useCallback(async () => {
     if (!clubUuid || !user?.id) {
       setHeldTicketCount(0);
+      setHeldTicketValue(null);
       return false;
     }
     const requestedClub = clubUuid;
     const version = ++heldTicketCountVersion.current;
-    const { count, error } = await supabase
+    // Dan 2026-12-10: the Cashier must say where tickets are AND how many you
+    // hold, so this read carries each ticket's value as well as the count.
+    const { data, count, error } = await supabase
       .from('tournament_tickets')
-      .select('id', { count: 'exact', head: true })
+      .select('value', { count: 'exact' })
       .eq('club_id', clubUuid)
       .eq('holder_id', user.id)
       .eq('status', 'issued');
@@ -1269,7 +1321,9 @@ function CashierTradeWorkspace() {
       reportError(error, 'CashierTradePage.heldTicketCount');
       return false;
     }
-    setHeldTicketCount(count ?? 0);
+    const rows = Array.isArray(data) ? (data as { value: unknown }[]) : null;
+    setHeldTicketCount(count ?? rows?.length ?? 0);
+    setHeldTicketValue(rows ? rows.reduce((sum, row) => sum + (Number(row.value) || 0), 0) : null);
     return true;
   }, [clubUuid, user?.id]);
 
@@ -1665,6 +1719,13 @@ function CashierTradeWorkspace() {
     setTickets([]);
     setTicketsError(null);
     setHeldTicketCount(0);
+    setHeldTicketValue(null);
+    ++ticketBookSeqRef.current;
+    setTicketBook(null);
+    setTakeBackId(null);
+    setTakeBackReason('');
+    setSentSearch('');
+    setLimitDraft('');
     setInvoices([]);
     setInvoicesError(null);
     requestOpIdRef.current = null;
@@ -2319,9 +2380,9 @@ function CashierTradeWorkspace() {
         })
       );
       // The badge rides on the same read the tab just made.
-      setHeldTicketCount(
-        (data || []).filter((t) => t.holder_id === user.id && t.status === 'issued').length
-      );
+      const heldRows = (data || []).filter((t) => t.holder_id === user.id && t.status === 'issued');
+      setHeldTicketCount(heldRows.length);
+      setHeldTicketValue(heldRows.reduce((sum, t) => sum + (Number(t.value) || 0), 0));
       return complete;
     } catch (e) {
       reportError(e, 'CashierTradePage.loadTickets');
@@ -2333,6 +2394,72 @@ function CashierTradeWorkspace() {
       if (isMounted.current && seq === ticketSeqRef.current) setTicketsLoading(false);
     }
   }, [user?.id, clubUuid]);
+
+  /** The ticket book: counts, values, the club's outstanding, the limit, reasons. */
+  const loadTicketBook = useCallback(async () => {
+    if (!user?.id || !clubUuid) return false;
+    const seq = ++ticketBookSeqRef.current;
+    try {
+      const book = await readTicketBook(clubUuid);
+      if (!isMounted.current || seq !== ticketBookSeqRef.current) return false;
+      setTicketBook(book);
+      if (book?.dailyLimit != null) setLimitDraft((draft) => draft || String(book.dailyLimit));
+      return book !== null;
+    } catch (e) {
+      // An older database has no book yet; the vault still lists every ticket.
+      reportError(e, 'CashierTradePage.loadTicketBook');
+      if (isMounted.current && seq === ticketBookSeqRef.current) setTicketBook(null);
+      return false;
+    }
+  }, [user?.id, clubUuid]);
+
+  useEffect(() => {
+    if (tab === 'tickets') void loadTicketBook();
+  }, [tab, loadTicketBook]);
+
+  /** The owner sets (or clears, with an empty field) the club's daily ticket limit. */
+  const saveTicketLimit = async (clear = false) => {
+    if (!clubUuid || limitSaving) return;
+    if (!requireOnline()) return;
+    const raw = clear ? '' : limitDraft.trim();
+    const parsed = raw === '' ? null : Number(raw.replace(/,/g, ''));
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0 || parsed > 1e9)) {
+      toast?.error?.('Enter A Positive Chip Amount, Or Clear The Limit');
+      return;
+    }
+    setLimitSaving(true);
+    try {
+      const res = await setTicketSendLimit(clubUuid, parsed);
+      if (!res.success) throw new Error(res.error || 'The Limit Could Not Be Saved');
+      if (clear) setLimitDraft('');
+      toast?.success?.(
+        parsed === null
+          ? 'Daily Ticket Limit Cleared'
+          : `Daily Ticket Limit Set To ${formatWalletChips(parsed)} Chips`
+      );
+      void loadTicketBook();
+    } catch (e) {
+      reportError(e, 'CashierTradePage.saveTicketLimit');
+      toast?.error?.((e as Error).message || 'The Limit Could Not Be Saved');
+    } finally {
+      if (isMounted.current) setLimitSaving(false);
+    }
+  };
+
+  /* A ticket waits for days: re-read the counts when the player comes back to
+     this tab instead of holding a subscription open (Dan 2026-12-10). */
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void loadHeldTicketCount();
+      if (tab === 'tickets') {
+        void loadTickets();
+        void loadTicketBook();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [tab, loadHeldTicketCount, loadTickets, loadTicketBook]);
 
   useEffect(() => {
     if (tab === 'tickets') void loadTickets();
@@ -2347,7 +2474,7 @@ function CashierTradeWorkspace() {
    * refuses a non-issuer and (since the 2026-08-26 migration) refuses to
    * burn an escrow whose refund has nowhere to land.
    */
-  const actOnTicket = async (row: TicketRow, action: 'redeem' | 'cancel') => {
+  const actOnTicket = async (row: TicketRow, action: 'redeem' | 'cancel', reason = '') => {
     // Entry-only tickets remain noncash instruments for their full lifetime.
     // Keep this guard behind the hidden buttons as defense in depth against a
     // stale render or a future caller invoking this handler directly.
@@ -2357,14 +2484,23 @@ function CashierTradeWorkspace() {
     }
     if (!requireOnline()) return;
     if (ticketActingRef.current) return;
+    // Dan 2026-12-10: a take-back always tells the holder why.
+    const reasonError = action === 'cancel' ? ticketReasonError(reason) : null;
+    if (reasonError) {
+      toast?.error?.(reasonError);
+      return;
+    }
     const current = captureCashierActionView();
     ticketActingRef.current = true;
     setTicketActingId(row.id);
     try {
-      const { data, error } = await supabase.rpc(
-        action === 'redeem' ? 'fn_redeem_tournament_ticket' : 'fn_cancel_tournament_ticket',
-        { p_ticket_id: row.id }
-      );
+      const { data, error, reasonKept } =
+        action === 'redeem'
+          ? {
+              ...(await supabase.rpc('fn_redeem_tournament_ticket', { p_ticket_id: row.id })),
+              reasonKept: true,
+            }
+          : await cancelTicketDoor(row.id, reason);
       if (!current()) return;
       if (error) throw error;
       const res = data as { success?: boolean; error?: string; refund_wallet?: string } | null;
@@ -2378,10 +2514,18 @@ function CashierTradeWorkspace() {
             ? `Cancelled The Ticket. ${fmt(row.value)} Chips Are Back In Your Promo Wallet`
             : `Cancelled The Ticket. ${fmt(row.value)} Chips Are Back In Your Balance`
       );
+      if (!reasonKept)
+        toast?.info?.('The Reason Could Not Be Saved, So The Player Was Not Told Why');
+      if (action === 'cancel') {
+        setTakeBackId(null);
+        setTakeBackReason('');
+      }
       masterBus.emit('BALANCE_UPDATED', { source: 'tournament_ticket', userId: user?.id || '' });
+      announceTicketsChanged();
       // A cancelled promo ticket lands back in the promo wallet.
       void loadBankBalance();
       void loadTickets();
+      void loadTicketBook();
     } catch (e) {
       reportError(e, 'CashierTradePage.actOnTicket');
       if (current()) toast?.error?.((e as Error).message || 'The Ticket Could Not Be Updated');
@@ -4953,6 +5097,38 @@ function CashierTradeWorkspace() {
               >
                 History
               </button>
+              {/* Dan 2026-12-10: "make it more clear in the cashier page where to
+                find the tickets, and how many you have". Tickets used to sit
+                behind the collapsed Requests, Tickets And Tools drawer with a
+                count merged into chip requests, so a player sent a ticket had
+                no way to see it. This key is always on the top row, carries
+                its own count and value, lights blue while any are waiting,
+                and opens the Ticket Vault in one tap. */}
+              <button
+                type="button"
+                className={`${styles.ticketKey} ${heldTicketCount > 0 ? styles.ticketKeyReady : ''}`}
+                aria-pressed={tab === 'tickets'}
+                aria-label={
+                  heldTicketCount > 0
+                    ? `Tickets: ${heldTicketCount.toLocaleString()} Ready`
+                    : 'Tickets: None Waiting'
+                }
+                onClick={() => {
+                  setTab('tickets');
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById('cashier-panel-tickets')
+                      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                  );
+                }}
+              >
+                <span className={styles.ticketKeyLabel}>Tickets</span>
+                <span className={styles.ticketKeyCount}>
+                  {heldTicketCount > 0
+                    ? `${heldTicketCount.toLocaleString()} Ready`
+                    : 'None Waiting'}
+                </span>
+              </button>
             </div>
           )}
           <button
@@ -4963,9 +5139,9 @@ function CashierTradeWorkspace() {
             onClick={() => setCashierToolsOpen((open) => !open)}
           >
             Requests, Tickets And Tools
-            {pendingCount + heldTicketCount > 0
-              ? ` (${(pendingCount + heldTicketCount).toLocaleString()})`
-              : ''}
+            {/* Tickets count on their own key now (Dan 2026-12-10); counting
+              them here too showed the same tickets twice. */}
+            {pendingCount > 0 ? ` (${pendingCount.toLocaleString()})` : ''}
           </button>
           {roleResolved &&
             clubUuid &&
@@ -6487,8 +6663,101 @@ function CashierTradeWorkspace() {
                     Ticket Vault
                   </h2>
                 </div>
-                <span className={styles.sectionMeta}>{heldTicketCount.toLocaleString()} Ready</span>
+                <span className={styles.sectionMeta}>
+                  {heldTicketCount.toLocaleString()} Ready
+                  {heldTicketCount > 0 && heldTicketValue !== null
+                    ? ` · ${formatWalletChips(heldTicketValue)} Chips`
+                    : ''}
+                </span>
               </div>
+              {/* Dan 2026-12-10: how many, how much, and for management the
+                club's whole book, on chrome readouts before the list. */}
+              {ticketBook && (
+                <dl className={styles.ticketMeters} aria-label="Ticket Totals">
+                  <div
+                    className="arena-meter"
+                    data-tone={ticketBook.heldCount > 0 ? 'live' : undefined}
+                  >
+                    <dt>Ready To Use</dt>
+                    <dd>{ticketBook.heldCount.toLocaleString()}</dd>
+                    <dd className={styles.ticketMeterSub}>
+                      {formatWalletChips(ticketBook.heldValue)} Chips
+                    </dd>
+                  </div>
+                  <div className="arena-meter">
+                    <dt>Sent Out, Unused</dt>
+                    <dd>{ticketBook.sentOpenCount.toLocaleString()}</dd>
+                    <dd className={styles.ticketMeterSub}>
+                      {formatWalletChips(ticketBook.sentOpenValue)} Chips
+                    </dd>
+                  </div>
+                  {ticketBook.isManagement &&
+                    ticketBook.clubOutstandingCount !== null &&
+                    ticketBook.clubOutstandingValue !== null && (
+                      <div className="arena-meter">
+                        <dt>Club Outstanding</dt>
+                        <dd>{ticketBook.clubOutstandingCount.toLocaleString()}</dd>
+                        <dd className={styles.ticketMeterSub}>
+                          {formatWalletChips(ticketBook.clubOutstandingValue)} Chips
+                        </dd>
+                      </div>
+                    )}
+                  {ticketBook.limitApplies && ticketBook.dailyLimit !== null && (
+                    <div className="arena-meter">
+                      <dt>Sent Today</dt>
+                      <dd>{formatWalletChips(ticketBook.sentToday)}</dd>
+                      <dd className={styles.ticketMeterSub}>
+                        Of {formatWalletChips(ticketBook.dailyLimit)} Daily Limit
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+              )}
+              {ticketBook?.isOwner && (
+                <form
+                  className={styles.ticketLimit}
+                  aria-label="Daily Ticket Limit"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void saveTicketLimit();
+                  }}
+                >
+                  <label className={styles.ticketLimitField}>
+                    <span>Daily Ticket Limit For Agents</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Daily Ticket Limit In Chips"
+                      placeholder={
+                        ticketBook.dailyLimit === null
+                          ? 'No Limit'
+                          : `${formatWalletChips(ticketBook.dailyLimit)} Chips`
+                      }
+                      value={limitDraft}
+                      disabled={limitSaving}
+                      onChange={(event) => setLimitDraft(event.target.value)}
+                    />
+                  </label>
+                  {/* arena-ops-primary lights the first key: the one primary. */}
+                  <div className="arena-switch arena-ops-primary">
+                    <button type="submit" disabled={limitSaving || !limitDraft.trim()}>
+                      {limitSaving ? 'Saving...' : 'Save Limit'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={limitSaving || ticketBook.dailyLimit === null}
+                      onClick={() => void saveTicketLimit(true)}
+                    >
+                      Clear Limit
+                    </button>
+                  </div>
+                  <p className={styles.ticketLimitNote}>
+                    {ticketBook.dailyLimit === null
+                      ? 'No Limit Is Set. Agents May Send Tickets Without A Daily Cap.'
+                      : `Each Agent May Send Up To ${formatWalletChips(ticketBook.dailyLimit)} Chips In Tickets A Day. Owners Are Never Limited.`}
+                  </p>
+                </form>
+              )}
               <div className={styles.list}>
                 {ticketsLoading && <div className={styles.empty}>Loading Tickets...</div>}
                 {!ticketsLoading && ticketsError && (
@@ -6510,63 +6779,181 @@ function CashierTradeWorkspace() {
                 )}
                 {!ticketsLoading &&
                   !ticketsError &&
-                  tickets.map((t) => (
-                    <div key={t.id} className={styles.row}>
-                      <div className={styles.rowInfo}>
-                        <span className={styles.rowName}>
-                          {t.redemptionMode === 'tournament_entry_only'
-                            ? `Tournament Entry Ticket · ${t.held ? 'From' : 'To'} ${t.otherName}`
-                            : t.held
-                              ? `From ${t.otherName}`
-                              : `To ${t.otherName}`}
-                        </span>
-                        <span className={styles.rowSub}>
-                          {t.redemptionMode === 'tournament_entry_only' && (
-                            <>Entry Only &middot; </>
-                          )}
-                          {t.promo && <>Promo &middot; </>}
-                          {txLabel(t.status)} &middot;{' '}
-                          {new Date(t.createdAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                          {t.note && !t.promo ? ` · ${t.note}` : ''}
-                          {t.promo &&
-                          !t.held &&
-                          t.status === 'issued' &&
-                          t.redemptionMode === 'wallet_chips'
-                            ? ' · Cancel Returns To Your Promo Wallet'
-                            : ''}
-                        </span>
+                  tickets.length > 0 &&
+                  (() => {
+                    const ready = tickets.filter((t) => t.held && t.status === 'issued');
+                    const sentAll = tickets.filter((t) => !t.held && t.status === 'issued');
+                    const needle = sentSearch.trim().toLowerCase();
+                    const sent = needle
+                      ? sentAll.filter((t) => t.otherName.toLowerCase().includes(needle))
+                      : sentAll;
+                    const past = tickets.filter((t) => t.status !== 'issued');
+                    const renderTicket = (t: TicketRow) => (
+                      <div key={t.id} className={styles.ticketItem}>
+                        <div className={styles.row}>
+                          <div className={styles.rowInfo}>
+                            <span className={styles.rowName}>
+                              {t.redemptionMode === 'tournament_entry_only'
+                                ? `Tournament Entry Ticket · ${t.held ? 'From' : 'To'} ${t.otherName}`
+                                : t.held
+                                  ? `From ${t.otherName}`
+                                  : `To ${t.otherName}`}
+                            </span>
+                            <span className={styles.rowSub}>
+                              {t.redemptionMode === 'tournament_entry_only' && (
+                                <>Entry Only &middot; </>
+                              )}
+                              {t.promo && <>Promo &middot; </>}
+                              {txLabel(t.status)} &middot;{' '}
+                              {new Date(t.createdAt).toLocaleString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                              {t.note && !t.promo ? ` · ${t.note}` : ''}
+                              {t.promo &&
+                              !t.held &&
+                              t.status === 'issued' &&
+                              t.redemptionMode === 'wallet_chips'
+                                ? ' · Cancel Returns To Your Promo Wallet'
+                                : ''}
+                              {t.status === 'cancelled' && ticketBook?.cancelReasons[t.id]
+                                ? ` · Reason: ${ticketBook.cancelReasons[t.id]}`
+                                : ''}
+                            </span>
+                          </div>
+                          <span className={styles.rowBalance}>{fmt(t.value)}</span>
+                          {/* Only wallet-chip tickets expose cash actions. Entry-only
+                        tickets are consumed by tournament registration and can
+                        never be redeemed or cancelled into a wallet. */}
+                          {t.redemptionMode === 'wallet_chips' &&
+                            t.status === 'issued' &&
+                            t.held && (
+                              <button
+                                className={`${styles.reqBtn} ${styles.reqBtnGo}`}
+                                disabled={!isOnline || ticketActingId !== null}
+                                onClick={() => void actOnTicket(t, 'redeem')}
+                              >
+                                {ticketActingId === t.id ? 'Working...' : 'Redeem'}
+                              </button>
+                            )}
+                          {t.redemptionMode === 'wallet_chips' &&
+                            t.status === 'issued' &&
+                            !t.held && (
+                              <button
+                                className={styles.reqBtn}
+                                disabled={!isOnline || ticketActingId !== null}
+                                aria-label={
+                                  t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined
+                                }
+                                title={t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined}
+                                aria-expanded={takeBackId === t.id}
+                                onClick={() => {
+                                  setTakeBackId((open) => (open === t.id ? null : t.id));
+                                  setTakeBackReason('');
+                                }}
+                              >
+                                {ticketActingId === t.id ? 'Working...' : 'Cancel'}
+                              </button>
+                            )}
+                        </div>
+                        {takeBackId === t.id && (
+                          <form
+                            className={styles.takeBack}
+                            aria-label={`Take Back The Ticket To ${t.otherName}`}
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              void actOnTicket(t, 'cancel', takeBackReason);
+                            }}
+                          >
+                            <label className={styles.ticketLimitField}>
+                              <span>{t.otherName} Is Told Why</span>
+                              <input
+                                type="text"
+                                aria-label="Reason For Taking Back This Ticket"
+                                placeholder="Reason, For Example Sent By Mistake"
+                                maxLength={TICKET_REASON_MAX}
+                                value={takeBackReason}
+                                disabled={ticketActingId !== null}
+                                autoFocus
+                                onChange={(event) => setTakeBackReason(event.target.value)}
+                              />
+                            </label>
+                            <div className="arena-switch arena-ops-primary">
+                              <button
+                                type="submit"
+                                disabled={
+                                  !isOnline ||
+                                  ticketActingId !== null ||
+                                  ticketReasonError(takeBackReason) !== null
+                                }
+                              >
+                                {ticketActingId === t.id ? 'Working...' : 'Take Back Ticket'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={ticketActingId !== null}
+                                onClick={() => {
+                                  setTakeBackId(null);
+                                  setTakeBackReason('');
+                                }}
+                              >
+                                Keep Ticket
+                              </button>
+                            </div>
+                          </form>
+                        )}
                       </div>
-                      <span className={styles.rowBalance}>{fmt(t.value)}</span>
-                      {/* Only wallet-chip tickets expose cash actions. Entry-only
-                    tickets are consumed by tournament registration and can
-                    never be redeemed or cancelled into a wallet. */}
-                      {t.redemptionMode === 'wallet_chips' && t.status === 'issued' && t.held && (
-                        <button
-                          className={`${styles.reqBtn} ${styles.reqBtnGo}`}
-                          disabled={!isOnline || ticketActingId !== null}
-                          onClick={() => void actOnTicket(t, 'redeem')}
-                        >
-                          {ticketActingId === t.id ? 'Working...' : 'Redeem'}
-                        </button>
-                      )}
-                      {t.redemptionMode === 'wallet_chips' && t.status === 'issued' && !t.held && (
-                        <button
-                          className={styles.reqBtn}
-                          disabled={!isOnline || ticketActingId !== null}
-                          aria-label={t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined}
-                          title={t.promo ? 'Cancel: Returns To Your Promo Wallet' : undefined}
-                          onClick={() => void actOnTicket(t, 'cancel')}
-                        >
-                          {ticketActingId === t.id ? 'Working...' : 'Cancel'}
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                    return (
+                      <>
+                        {ready.length > 0 && (
+                          <div className={styles.ticketGroup}>
+                            <h3 className={styles.ticketGroupTitle}>
+                              Ready To Use<small>{ready.length.toLocaleString()}</small>
+                            </h3>
+                            {ready.map(renderTicket)}
+                          </div>
+                        )}
+                        {sentAll.length > 0 && (
+                          <div className={styles.ticketGroup}>
+                            <h3 className={styles.ticketGroupTitle}>
+                              Sent By You, Unused<small>{sentAll.length.toLocaleString()}</small>
+                            </h3>
+                            {sentAll.length > 5 && (
+                              <label className={styles.ticketSearch}>
+                                <span className="sr-only">Search Tickets You Sent</span>
+                                <input
+                                  type="search"
+                                  aria-label="Search Tickets You Sent"
+                                  placeholder="Search By Player Name"
+                                  value={sentSearch}
+                                  onChange={(event) => setSentSearch(event.target.value)}
+                                />
+                              </label>
+                            )}
+                            {sent.length === 0 ? (
+                              <div className={styles.empty}>No Sent Ticket Matches That Name.</div>
+                            ) : (
+                              sent.map(renderTicket)
+                            )}
+                          </div>
+                        )}
+                        {past.length > 0 && (
+                          <details
+                            className={styles.ticketGroup}
+                            open={ready.length + sentAll.length === 0 || undefined}
+                          >
+                            <summary className={styles.ticketGroupTitle}>
+                              Past Tickets<small>{past.length.toLocaleString()}</small>
+                            </summary>
+                            {past.map(renderTicket)}
+                          </details>
+                        )}
+                      </>
+                    );
+                  })()}
               </div>
             </section>
           )}
