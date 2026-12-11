@@ -543,6 +543,22 @@ describe('guard v2: locating and valuing a changed decision', () => {
         row: empty,
       }).why
     ).toMatch(/acted on 12 decisions, changed none/);
+    // records show changes the replay did not reproduce: never reported as "changed nothing"
+    const [amb] = guardReportV2(
+      [{ ...bluff('A1', true), receipt: 'optR:none>bet' }],
+      [{ option: 'optR', on_at: null }],
+      ctx,
+      key
+    );
+    expect(
+      combineLayers(amb, {
+        status: {
+          replayed: false,
+          actedNodes: 0,
+          why: 'its acted receipt fired on no decision in the window',
+        },
+      }).why
+    ).toMatch(/though the records show 1 changed/);
   });
 });
 

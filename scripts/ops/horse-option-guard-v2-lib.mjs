@@ -358,6 +358,11 @@ export function combineLayers(rec, rp) {
   else parts.push(`records: ${rec.changed} changed, none valued (${top(rec.reasons)})`);
   const st = rp?.status ?? null;
   if (!rp || !st) parts.push('replay: not run for this option');
+  else if (!st.replayed && rec?.changed && /fired on no decision/.test(st.why ?? ''))
+    // the records show changes the replay did not reproduce: say so, never "changed nothing"
+    parts.push(
+      `replay: its acted receipt fired on no decision under today's switches and code, though the records show ${rec.changed} changed (the replay does not rebuild that day's engine state or switch state)`
+    );
   else if (!st.replayed) parts.push(`replay: ${st.why}`);
   else if (!rp.changed) parts.push(`replay: acted on ${st.actedNodes} decisions, changed none of the ${rp.nodes} in the window`);
   else if (!rr || !rr.changed) parts.push(`replay: ${rp.changed} changed, the live hand took neither arm in ${rp.neither}`);
