@@ -1,0 +1,212 @@
+/**
+ * Option guard v2, reads (READ-ONLY). Fetches what the v2 valuation needs, every query a SELECT through
+ * horse-exploit-report.mjs queryReadOnly (read-only session): the receipt hands, the decision pointers when their
+ * table exists, the people hands of the pricing window (one UTC day per query, complete days cached), from which the
+ * opponents' shown cells (showdown cards only) and per-player response counts are built with the same walk. It also loads a replay layer's output directory
+ * (horse-option-guard-replay.sh) as v2 hands, so the replay's changed decisions are valued by the same code.
+ * The bundle holds user ids and cards shown at showdown: keep it in a local evidence folder, never in the repository.
+ */
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { queryReadOnly } from './horse-exploit-report.mjs';
+import { buildHistoryDaySql, buildReceiptHandsSql, pointerTableSql } from './horse-option-guard-v2-lib.mjs';
+import { frequencyRowsOfHands, walkHand } from './horse-option-guard-price-lib.mjs';
+
+/** Sum two lists of response-count rows. */
+export function mergeFrequencyRows(a, b) {
+  const m = new Map();
+  for (const r of a.concat(b)) {
+    const k = r.slice(0, 6).join('\u0000');
+    const had = m.get(k);
+    if (had) had[6] += r[6];
+    else m.set(k, r.slice());
+  }
+  return [...m.values()];
+}
+
+const DAY = 86_400_000;
+const first = (raw, key) => {
+  let r = Array.isArray(raw) ? raw[0] : raw;
+  if (r && r[key] !== undefined) r = r[key];
+  return typeof r === 'string' ? JSON.parse(r) : r;
+};
+export const utcDays = (sinceMs, untilMs) => {
+  const out = [];
+  for (let t = Date.parse(`${new Date(sinceMs).toISOString().slice(0, 10)}T00:00:00Z`); t < untilMs; t += DAY)
+    out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
+
+/**
+ * { options, hands, shown, freq, hasPointers } for receipt hands in [sinceMs, untilMs) and pricing history from
+ * historySinceMs. options: 'recent' (switched ON in recentDays and still on) or 'all' (every option ON now).
+ */
+export function fetchBundle({ sinceMs, untilMs, historySinceMs, options, recentDays, cache = null, query = queryReadOnly, supabaseWorkdir = null, log = () => {} }) {
+  const q = (sql) => query(sql, { supabaseWorkdir });
+  const hasPointers = !!first(q(pointerTableSql()), 'has_pointers');
+  log(`pointer table ${hasPointers ? 'present' : 'absent (receipts located by legality)'}`);
+  const g = first(q(buildReceiptHandsSql({ sinceMs, untilMs, options, recentDays, withPointers: hasPointers })), 'guard');
+  log(`options ${g.options.length}, receipt hands ${g.hands.length}`);
+  const shown = [];
+  const freqHands = [];
+  const today = new Date(untilMs).toISOString().slice(0, 10);
+  if (cache) mkdirSync(cache, { recursive: true });
+  let freq = [];
+  for (const d of utcDays(historySinceMs, untilMs)) {
+    const f = cache ? join(cache, `history-${d}.json`) : null;
+    let rows;
+    if (f && d < today && existsSync(f)) rows = JSON.parse(readFileSync(f, 'utf8'));
+    else {
+      rows = first(q(buildHistoryDaySql(d)), 'history') ?? [];
+      if (f && d < today) writeFileSync(f, JSON.stringify(rows));
+    }
+    for (const h of rows) if (h.shown && Object.keys(h.shown).length) shown.push(h);
+    freq = mergeFrequencyRows(freq, frequencyRowsOfHands(rows));
+    freqHands.push(rows.length);
+  }
+  log(`history hands ${freqHands.reduce((s, x) => s + x, 0)}, showdown hands ${shown.length}, response-count rows ${freq.length}`);
+  return { options: g.options, hands: g.hands, shown, freq, hasPointers };
+}
+
+const readJsonl = (f) =>
+  (f.endsWith('.gz') ? gunzipSync(readFileSync(f)).toString('utf8') : readFileSync(f, 'utf8'))
+    .split('\n')
+    .filter((l) => l.trim())
+    .map((l) => JSON.parse(l));
+
+/** The valuation hands of a replay directory, read once per file (the weekly report's options share one file). */
+const _full = new Map();
+function fullHands(file) {
+  const key = realpathSync(file);
+  if (!_full.has(key)) _full.set(key, new Map(readJsonl(key).map((h) => [h.id, h])));
+  return _full.get(key);
+}
+
+/** Median of a list of numbers (null when empty). */
+const median = (xs) => {
+  const a = xs.filter((x) => Number.isFinite(x)).sort((x, y) => x - y);
+  return a.length ? (a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2) : null;
+};
+const WAGER = new Set(['raise', 'jam']);
+/** A size change is a difference of more than this share of the pot (the replay's own rule, MemoryOnRealNodeReplay). */
+export const SIZE_CHANGE_POT_SHARE = 0.005;
+/** A live wager is taken to be an arm's wager when it is within this share of the pot of that arm's size. */
+export const SIZE_MATCH_POT_SHARE = 0.02;
+
+/**
+ * One replay line's two arms as a changed decision, or null when the arms agree.
+ * The replay's kinds are fold / check / call / raise / jam (a bet is a raise; an all-in that cannot raise is a call) and
+ * a wager's size is its street total in big blinds. -> { off, on (kinds), offBb, onBb (median wager over the seeds that
+ * chose the arm's majority kind), size (true when only the size differs) }
+ */
+export function armChange(line, base = 'off', arm = 'on') {
+  const a = line.arms?.[base];
+  const b = line.arms?.[arm];
+  if (!a || !b) return null;
+  const maj = (v) => Object.entries(v.kinds ?? {}).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]))[0]?.[0] ?? null;
+  const off = maj(a);
+  const on = maj(b);
+  if (!off || !on) return null;
+  const bbOf = (v, k) => (WAGER.has(k) ? median((v.seeds ?? []).filter((x) => x.k === k).map((x) => x.bb)) : null);
+  const offBb = bbOf(a, off);
+  const onBb = bbOf(b, on);
+  if (off !== on) return { off, on, offBb, onBb, size: false };
+  const pot = Number(line.potBb) > 0 ? Number(line.potBb) : null;
+  if (WAGER.has(off) && offBb !== null && onBb !== null && pot !== null && Math.abs(offBb - onBb) > SIZE_CHANGE_POT_SHARE * pot)
+    return { off, on, offBb, onBb, size: true };
+  return null;
+}
+
+/**
+ * A replay layer's output (dir with replay/out/people-onoff.jsonl, replay/ext/people.jsonl.gz, full/f-all.jsonl.gz)
+ * as v2 hands: one synthetic receipt per changed decision, `<option>:<other arm>><live arm>`, pointing at the
+ * decision (the live hand played the live arm; the other arm is estimated, at the size the replay decided when it is a
+ * wager). A change of size only (both arms wager) is a changed decision too. Decisions where the live hand took
+ * neither arm (the live engine was a different build, or its random draw fell elsewhere) are counted as `neither`.
+ * sinceMs / untilMs keep only hands in [since, until).
+ */
+export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infinity, onoff = 'replay/out/people-onoff.jsonl' } = {}) {
+  const rows = readJsonl(join(dir, onoff)).filter((r) => r.arms);
+  const full = fullHands(join(dir, 'full/f-all.jsonl.gz'));
+  const hands = [];
+  let nodes = 0;
+  let neither = 0;
+  let changed = 0;
+  for (const r of rows) {
+    const h = full.get(r.hand);
+    if (!h) continue;
+    const t = Date.parse(h.ca);
+    if (!(t >= sinceMs && t < untilMs)) continue;
+    nodes++;
+    const ch = armChange(r);
+    if (!ch) continue;
+    changed++;
+    const bb = Number(h.bb);
+    const acts = (h.act ?? []).map((a) => a.slice(0, 5));
+    const e = walkHand(acts).find((x) => x.i === Number(r.ord) - 1);
+    if (!e || !(bb > 0)) {
+      neither++;
+      continue;
+    }
+    const rec = r.recorded === 'allin' || r.recorded === 'all_in' ? 'jam' : r.recorded;
+    const pot = Number(r.potBb) > 0 ? Number(r.potBb) : 0;
+    let live = null;
+    if (!ch.size) live = rec === ch.on ? 'on' : rec === ch.off ? 'off' : null;
+    else if (rec === ch.on) {
+      // both arms wager: the live arm is the one whose size the live wager matches
+      const recBb = (e.top - e.toCall + e.added) / bb;
+      const dOn = Math.abs(recBb - ch.onBb);
+      const dOff = Math.abs(recBb - ch.offBb);
+      const tol = SIZE_MATCH_POT_SHARE * pot + 0.01;
+      live = dOn <= dOff && dOn <= tol ? 'on' : dOff < dOn && dOff <= tol ? 'off' : null;
+    }
+    if (!live) {
+      neither++;
+      continue;
+    }
+    // the guard's words: a wager with nothing to call is a bet; a jam is all_in
+    const word = (k) => (k === 'jam' ? 'all_in' : k === 'raise' && e.toCall <= 1e-9 ? 'bet' : k);
+    const [fromK, fromBb, toK] = live === 'on' ? [ch.off, ch.offBb, ch.on] : [ch.on, ch.onBb, ch.off];
+    const receipt = `${option}:${word(fromK)}>${word(toK)}`;
+    hands.push({
+      id: h.id,
+      at: h.ca,
+      gv: h.gv,
+      bb,
+      cc: h.cc,
+      receipt,
+      decisions: 1,
+      sign: live === 'on' ? 1 : -1,
+      sizeOnly: ch.size,
+      players: (h.pl ?? []).map((p) => ({ s: p.s, u: p.u, h: !!p.h })),
+      acts,
+      horseCards: Object.fromEntries((h.pl ?? []).filter((p) => p.h && p.cards).map((p) => [p.u, p.cards])),
+      facts: h.facts ?? [],
+      pointers: [
+        { receipt, ord: Number(r.ord) - 1, street: r.street, seat: r.seat, off: word(fromK), offTo: fromBb === null ? null : fromBb * bb },
+      ],
+    });
+  }
+  return { hands, nodes, neither, changed };
+}
+
+/**
+ * The replay path's output for a list of options (horse-live-options-replay.sh --out <root>):
+ * { option: { status ({ actedSource, actedNodes, replayed, why }) | null, hands, nodes, changed, neither } }.
+ * status null: the option was not in the run. sinceOf(option) bounds the hands (an option is judged from its switch ON).
+ */
+export function readReplayRoot(root, optionNames, { sinceOf = () => -Infinity, untilMs = Infinity } = {}) {
+  const out = {};
+  for (const opt of optionNames) {
+    const d = join(root, `opt-${opt}`);
+    const sf = join(d, 'status.json');
+    if (!existsSync(sf)) {
+      out[opt] = { status: null };
+      continue;
+    }
+    const status = JSON.parse(readFileSync(sf, 'utf8'));
+    out[opt] = status.replayed ? { status, ...replayHands(d, opt, { sinceMs: sinceOf(opt), untilMs }) } : { status };
+  }
+  return out;
+}

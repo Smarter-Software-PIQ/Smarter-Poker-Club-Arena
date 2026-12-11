@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+/**
+ * Weekly all-live-options report CLI (READ-ONLY). Every Horse option ON now, measured on the last 7 and 28 days of
+ * real hands with the option guard v2 valuation (changed decisions, chips from the changed decision on, people vs
+ * Horses, with and without the top person, trend vs the previous period, verdict), one page ranked worst first.
+ * Method: horse-live-options-report-lib.mjs, docs/ops/horse-live-options-report.md. It never changes a switch.
+ *
+ * Usage: node scripts/ops/horse-live-options-report.mjs [--until ISO] [--json] [--from-json bundle] [--save-bundle f]
+ *          [--cache dir] [--supabase-workdir dir] [--replay-root dir [--replay-since ISO]]
+ *   --replay-root: the output of scripts/ops/horse-live-options-replay.sh (the replay path, which also judges the
+ *   options that keep no per-hand record); --replay-since: the instant that replay started from (for the page).
+ * Exit 0 nothing at WATCH or ROLLBACK-CANDIDATE, 1 something is, 64 bad arguments, 70 a failed read.
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { queryReadOnly } from './horse-exploit-report.mjs';
+import { hashKey } from './horse-option-guard.mjs';
+import { guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
+import { fetchBundle, readReplayRoot } from './horse-option-guard-v2-io.mjs';
+import { basisCounts, formatLiveOptionsSummary, liveOptionsReport, readReceiptRegistry } from './horse-live-options-report-lib.mjs';
+
+const EXIT_USAGE = 64;
+const EXIT_FAILED = 70;
+const DAY = 86_400_000;
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+
+export function parseArgs(argv) {
+  const o = { until: null, json: false, fromJson: null, saveBundle: null, cache: null, supabaseWorkdir: null, replayRoot: null, replaySince: null };
+  const a = Array.isArray(argv) ? argv : [];
+  const need = (i, n) => {
+    if (a[i] === undefined) throw new Error(`${n} requires a value`);
+    return a[i];
+  };
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    if (x === '--json') o.json = true;
+    else if (x === '--until') {
+      const v = need(++i, x);
+      if (!ISO.test(v)) throw new Error('--until needs an ISO instant with a zone');
+      o.until = Date.parse(v);
+    } else if (x === '--from-json') o.fromJson = need(++i, x);
+    else if (x === '--save-bundle') o.saveBundle = need(++i, x);
+    else if (x === '--cache') o.cache = need(++i, x);
+    else if (x === '--supabase-workdir') o.supabaseWorkdir = need(++i, x);
+    else if (x === '--replay-root') o.replayRoot = need(++i, x);
+    else if (x === '--replay-since') {
+      const v = need(++i, x);
+      if (!ISO.test(v)) throw new Error('--replay-since needs an ISO instant with a zone');
+      o.replaySince = Date.parse(v);
+    } else if (x === '-h' || x === '--help') o.help = true;
+    else throw new Error(`Unknown argument: ${x}`);
+  }
+  return o;
+}
+
+export function runCli(argv, deps = {}) {
+  const stdout = deps.stdout ?? ((s) => process.stdout.write(`${s}\n`));
+  const stderr = deps.stderr ?? ((s) => process.stderr.write(`${s}\n`));
+  let o;
+  try {
+    o = parseArgs(argv);
+  } catch (e) {
+    stderr(`Error: ${e.message}`);
+    return EXIT_USAGE;
+  }
+  if (o.help) {
+    stdout(readFileSync(new URL(import.meta.url), 'utf8').split('*/')[0]);
+    return 0;
+  }
+  try {
+    const untilMs = o.until ?? (deps.now ? deps.now() : Date.now());
+    const sinceMs = untilMs - 56 * DAY;
+    const bundle = o.fromJson
+      ? JSON.parse(readFileSync(o.fromJson, 'utf8'))
+      : (deps.fetchBundle ?? fetchBundle)({
+          sinceMs,
+          untilMs,
+          historySinceMs: sinceMs,
+          options: 'all',
+          cache: o.cache,
+          query: deps.query ?? queryReadOnly,
+          supabaseWorkdir: o.supabaseWorkdir,
+          log: (m) => stderr(m),
+        });
+    if (o.saveBundle) writeFileSync(o.saveBundle, JSON.stringify(bundle));
+    const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    const registry = deps.registry ?? readReceiptRegistry(ROOT);
+    const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
+    const replay = o.replayRoot
+      ? readReplayRoot(o.replayRoot, [...onAt.keys()], {
+          sinceOf: (opt) => Math.max(o.replaySince ?? -Infinity, Date.parse(onAt.get(opt) ?? 0) || -Infinity),
+          untilMs,
+        })
+      : {};
+    for (const [opt, rp] of Object.entries(replay))
+      if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+    const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
+    if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, basis: basisCounts(rows), rows }, null, 2));
+    else stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince }));
+    return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-CANDIDATE') ? 1 : 0;
+  } catch (e) {
+    stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+    return EXIT_FAILED;
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  process.exitCode = runCli(process.argv.slice(2));
+}

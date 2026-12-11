@@ -3,8 +3,8 @@
  * Migration 20261211153116 creates public.ca_horse_hand_receipt_decisions: one row per (hand, accepted Horse
  * decision, option receipt), street, seat, ordinal and OFF action kind. This law pins that the table is a new empty
  * companion (no ALTER of ca_horse_hand_receipts, no foreign key to hand_history, no trigger, function or index), one
- * transaction, closed CHECKs (no card, amount or person), service-role insert and read only, and one writer (a
- * reader is added to the list with the tool that reads it). docs/laws.d/tests-a-receipt-names-the-decision-it-changed.md
+ * transaction, closed CHECKs (no card, amount or person), service-role insert and read only, one writer and one reader
+ * (the option guard v2, read-only). docs/laws.d/tests-a-receipt-names-the-decision-it-changed.md
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -62,7 +62,7 @@ describe('a receipt names the decision it changed: the table', () => {
     expect(code).toContain(`GRANT SELECT, INSERT ON TABLE public.${TABLE} TO service_role;`);
     expect(code).not.toMatch(/CREATE POLICY/);
   });
-  it('has one writer and no other code that names it', () => {
+  it('has one writer and one reader', () => {
     const r = spawnSync(
       'git',
       ['grep', '-l', '-F', TABLE, '--', 'src', 'supabase/functions', 'server/src', 'scripts/ops'],
@@ -77,6 +77,8 @@ describe('a receipt names the decision it changed: the table', () => {
       .filter((f) => !/\.test\.ts$/.test(f))
       .sort();
     expect(files).toEqual([
+      // the option guard v2: a read-only SELECT of the pointers of a record hand
+      'scripts/ops/horse-option-guard-v2-lib.mjs',
       // the definition (comment only)
       'server/src/engine/HorseHandOptionReceipts.ts',
       // the one writer
@@ -84,5 +86,8 @@ describe('a receipt names the decision it changed: the table', () => {
       // the hand save that calls the writer (comment only)
       'server/src/services/supabase/handHistory.ts',
     ]);
+    expect(
+      readFileSync(resolve(ROOT, 'scripts/ops/horse-option-guard-v2-lib.mjs'), 'utf8')
+    ).not.toMatch(/\b(insert|update|delete)\b[^;]*ca_horse_hand_receipt_decisions/i);
   });
 });

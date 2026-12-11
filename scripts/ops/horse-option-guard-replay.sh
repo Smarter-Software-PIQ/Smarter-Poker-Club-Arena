@@ -4,7 +4,15 @@
 # tripwire (lane lead-18 tripwire.sh, Dec 10 2026) with the option as an argument.
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-option-guard-replay.sh \
-#     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18]
+#     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18] [--tournaments]
+#
+# --tournaments (guard v2, 2026-12-11): the job and the valuation hands include people's tournament hands, and the
+# bounty events of those hands are pulled (tournaments row, entry debits, registrations, collections, chests) so the
+# replay rebuilds each bounty-event node's figures as of its decision (--bounty-asof). --bounty-asof is passed on a
+# run with --tournaments. Without it the run is what it was before (cash hands, no --bounty-asof).
+#
+# --all-games: the job covers nlh, plo4, plo5 and plo6 whatever the option's name (the weekly report's base replay).
+# --pull-only: stop after the read-only pulls (steps 1 to 5); horse-live-options-replay.sh replays from them.
 #
 # Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
@@ -13,13 +21,14 @@
 #      UTC day) and the bet-read export days (PLO cash) for the as-of memory;
 #   3. the job: every captured Horse decision of every people cash hand since --since;
 #   4. the full hands since --mix-since (shown cards, Horse cards, receipts, ca_hand_facts) for the
-#      valuation.
-# Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof (seeds 1,7,42,
+#      valuation;
+#   5. the bounty events of the job's tournament hands (--tournaments), for --bounty-asof.
+# Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof [--bounty-asof] (seeds 1,7,42,
 # nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
 # has its dependencies installed. Mac load rule: refuses when the 1-minute load is above 60.
 set -euo pipefail
-OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18
+OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; TOURN=no; ALLG=no; PULLONLY=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --option) OPTION=$2; shift 2 ;;
@@ -28,6 +37,9 @@ while [ $# -gt 0 ]; do
     --mix-since) MIX=$2; shift 2 ;;
     --cache) CACHE=$2; shift 2 ;;
     --hist-days) HDAYS=$2; shift 2 ;;
+    --tournaments) TOURN=yes; shift ;;
+    --all-games) ALLG=yes; shift ;;
+    --pull-only) PULLONLY=yes; shift ;;
     *) echo "unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -59,7 +71,10 @@ case "$OPTION" in
   holdem*) GV="'nlh'" ;;
   *) GV="'plo4','plo5','plo6','nlh'" ;;
 esac
-echo "option $OPTION since $SINCE mix-since ${MIX:-$SINCE} build $(git -C $ROOT rev-parse --short=12 HEAD)"
+[ "$ALLG" = no ] || GV="'plo4','plo5','plo6','nlh'"
+# cash only unless --tournaments
+if [ "$TOURN" = yes ]; then TSQL="true"; else TSQL="h.tournament_id is null"; fi
+echo "option $OPTION since $SINCE mix-since ${MIX:-$SINCE} tournaments $TOURN build $(git -C $ROOT rev-parse --short=12 HEAD)"
 
 # 1. switch rows, option forced off
 q "select coalesce(jsonb_agg(jsonb_build_object('option',option,'state',state) order by option),'[]') from ca_horse_style_switch" > $R/switch-live.json
@@ -118,7 +133,7 @@ q "select jsonb_build_object(
                       where p.is_horse) k where k.cards is not null),
   'actions', (select coalesce(jsonb_agg((x.e - 'observationIdentity') || jsonb_build_object('ord', x.o) order by x.o), '[]'::jsonb)
               from jsonb_array_elements(h.actions) with ordinality x(e, o))
-  ) from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ($GV)
+  ) from hand_history h where h.has_human and $TSQL and h.game_variant in ($GV)
     and h.created_at >= timestamptz '$SINCE'" | gzip > $R/ext/people.jsonl.gz
 echo "job hands $(gzip -dc $R/ext/people.jsonl.gz | wc -l | tr -d ' ')"
 
@@ -132,16 +147,43 @@ q "select row_to_json(t) from (select h.id, h.created_at ca, h.game_variant gv, 
  (select jsonb_agg(jsonb_build_object('r',r.receipt,'d',r.decisions)) from ca_horse_hand_receipts r where r.hand_id=h.id) rec,
  (select jsonb_agg(jsonb_build_object('u',f.user_id,'net',f.net_bb,'ev',f.ev_net_bb,'rake',f.rake_paid,'inv',f.invested,'ret',f.returned)) from ca_hand_facts f where f.hand_id=h.id) facts,
  h.winners w
- from hand_history h where h.has_human and h.tournament_id is null and h.game_variant in ($GV)
+ from hand_history h where h.has_human and $TSQL and h.game_variant in ($GV)
   and h.created_at >= timestamptz '$MS' and h.created_at >= timestamptz '$SINCE' - interval '14 days') t" | gzip > $OUT/full/f-all.jsonl.gz
 echo "full hands $(gzip -dc $OUT/full/f-all.jsonl.gz | wc -l | tr -d ' ')"
 
-# 5. job file, replay (off arm = production without the option; on arm adds it)
+# 5. bounty events of the job's tournament hands (empty without --tournaments): ids of people, never cards
+if [ "$TOURN" = yes ]; then
+  MSX="(extract(epoch from %s)*1000)::bigint"
+  q "select coalesce(jsonb_object_agg(t.id, jsonb_build_object('id', t.id, 'is_pko', t.is_pko, 'is_bounty', t.is_bounty,
+     'is_mystery_bounty', t.is_mystery_bounty, 'is_rebuy', t.is_rebuy, 'is_reentry', t.is_reentry, 'bounty_amount', t.bounty_amount,
+     'guaranteed_prize', t.guaranteed_prize, 'prize_pool', t.prize_pool, 'bounty_pool', t.bounty_pool,
+     'mystery_activated_ms', $(printf "$MSX" t.mystery_bounty_activated_at),
+     'ent', (select coalesce(jsonb_agg(jsonb_build_array($(printf "$MSX" w.created_at), w.user_id, w.category, abs(w.amount)::float8) order by w.created_at), '[]'::jsonb)
+               from wallet_transactions w where w.related_entity_id = t.id and w.category in ('tournament_buyin','rebuy','addon') and lower(w.type) = 'debit'),
+     'reg', (select coalesce(jsonb_agg(jsonb_build_array($(printf "$MSX" p.registered_at), p.user_id) order by p.registered_at), '[]'::jsonb)
+               from tournament_players p where p.tournament_id = t.id),
+     'ko', (select coalesce(jsonb_agg(jsonb_build_array($(printf "$MSX" b.created_at), b.eliminated_player_id, b.collector_player_id, coalesce(b.bounty_amount,0)::float8, coalesce(b.added_to_collector_bounty,0)::float8) order by b.created_at), '[]'::jsonb)
+               from tournament_bounties b where b.tournament_id = t.id),
+     'ch', (select coalesce(jsonb_agg(jsonb_build_array($(printf "$MSX" c.created_at), coalesce(c.amount_cents,0), c.status, $(printf "$MSX" a.reserved_at)) order by c.seq), '[]'::jsonb)
+               from tournament_bounty_chests c left join tournament_bounty_awards a on a.id = c.award_id where c.tournament_id = t.id))), '{}'::jsonb)
+   from tournaments t where (t.is_pko or t.is_bounty or t.is_mystery_bounty)
+    and t.id in (select distinct h.tournament_id from hand_history h where h.has_human and h.tournament_id is not null
+                   and h.game_variant in ($GV) and h.created_at >= timestamptz '$SINCE')" > $R/bounty-events.json
+else
+  echo '{}' > $R/bounty-events.json
+fi
+echo "bounty events $(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))))" $R/bounty-events.json)"
+
+if [ "$PULLONLY" = yes ]; then echo "pull only: done"; exit 0; fi
+
+# 6. job file, replay (off arm = production without the option; on arm adds it)
 ( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out job-people.json )
 export TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid EQUITY_GOVERNOR=off NODE_ENV=test
 log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
+if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else BOUNTY=""; fi
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
-    --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --seeds 1,7,42 \
+    --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
+    $BOUNTY --seeds 1,7,42 \
     --arms on=$OPTION ) > $log 2>&1 &
 pid=$!
 # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
@@ -154,6 +196,6 @@ grep -q '^done [0-9]* nodes' $log || { echo "replay failed:"; grep -v Deprecatio
 mv $outl.tmp $outl
 echo "replay $(grep '^done' $log)"
 
-# 6. valuation
+# 7. valuation (the legacy figures; guard v2 values the same decisions with horse-option-guard.mjs --replay-dir)
 nice -n 10 python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" value --replay $R --full $OUT/full --option "$OPTION" \
   --since "$SINCE" --mix-since "$MS" --json $OUT/guard.json | tee $OUT/guard.txt
