@@ -70,7 +70,8 @@ describe('cashier phase 2 completes keyboard and structural semantics', () => {
   it('traps dialog focus and restores it to the opening control', () => {
     expect(PAGE).toContain("if (e.key !== 'Tab' || !dialogRef.current) return");
     expect(PAGE).toContain('dialogTriggerRef.current?.focus()');
-    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(4);
+    expect(PAGE.match(/ref=\{dialogRef\}/g)).toHaveLength(5);
+    expect(PAGE).toMatch(/ref=\{dialogRef\}[\s\S]*?aria-labelledby="cashier-actions-title"/);
   });
 
   it('makes the club picker dismissible and arrow-key navigable', () => {
