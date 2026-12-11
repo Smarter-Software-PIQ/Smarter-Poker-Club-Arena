@@ -30,6 +30,7 @@ jobs:
             ops
             scripts/ci
             supabase/migrations
+            docs/changelog
             docs/reliability-controller
             docs/checkpoints
             .github/workflows
