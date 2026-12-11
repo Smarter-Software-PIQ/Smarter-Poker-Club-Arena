@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 const MIGRATIONS = join(ROOT, 'supabase/migrations');
+const PHONE_RETIREMENT = '20261208223000_the_signup_bonus_is_earned_by_the_phone_not_the_email.sql';
 const OFFER = readdirSync(MIGRATIONS).find((f) =>
   f.endsWith('_kings_club_phone_offer_on_the_second_login.sql')
 );
@@ -134,7 +135,9 @@ describe('Kings Club phone offer on the second login', () => {
     const refusal = newestBody(
       'CREATE OR REPLACE FUNCTION smarter_private.kings_phone_offer_refusal(p_user_id uuid)'
     );
-    expect(bonus.file).toMatch(/_the_signup_bonus_is_earned_by_the_phone_not_the_email\.sql$/);
+    // Later owning definitions must retain the phone-only rule too. The
+    // retirement migration is historical evidence, not the permanent owner.
+    expect(bonus.file.localeCompare(PHONE_RETIREMENT)).toBeGreaterThanOrEqual(0);
     for (const body of [bonus.body, refusal.body]) {
       expect(body).not.toContain('email_not_verified');
       expect(body).not.toMatch(/email_verified IS TRUE|email_ok|email_confirmed_at/);
@@ -149,7 +152,7 @@ describe('Kings Club phone offer on the second login', () => {
     );
     expect(refusal.body).toContain("RETURN 'phone_already_verified'");
     // Applied over production's exact bodies, never over a drifted one.
-    const retire = code(read(`supabase/migrations/${bonus.file}`));
+    const retire = code(read(`supabase/migrations/${PHONE_RETIREMENT}`));
     expect(retire).toContain("NOT IN ('840fc3c13eb5412c0bfe92145f41a5b0'");
     expect(retire).toContain("NOT IN ('47473a03b499ac84f7febf894ebffee8'");
   });

@@ -24,6 +24,17 @@
  *   #access_token=..&refresh_token=..[&type=recovery]   -> setSession()
  *   ?code=..                                            -> exchangeCodeForSession()
  * and a recovery link then opens the "set a new password" form.
+ *
+ * ONLY A VERIFIED https://smarter.poker LINK MAY CARRY A SESSION (2026-12-10).
+ * Every auth email the app sends points at https://smarter.poker/hub/club-arena
+ * (src/lib/authReturnUrl.ts), never at clubarena://. Any other app, page or QR
+ * code can open clubarena://...#access_token=..&refresh_token=.. though, and
+ * handing those tokens to setSession() signed the player into whatever account
+ * the link carried (login CSRF / session fixation: deposits, buy-ins and chat
+ * then land in the attacker's account). So credentials are honoured only when
+ * the link is https on smarter.poker, the host the OS verifies against
+ * apple-app-site-association / assetlinks.json. From any other shape they are
+ * dropped and the player lands on the path with nothing signed in or out.
  */
 
 import { appNavigate } from '../routerBridge';
@@ -37,6 +48,12 @@ export interface ParsedAppUrl {
   path: string;
   hashParams: URLSearchParams;
   searchParams: URLSearchParams;
+  /**
+   * True only for https://smarter.poker (or www) links: the one shape an auth
+   * email can legitimately arrive in. Tokens or a code on any other shape
+   * (custom scheme, http, the webview origin) are never handed to the SDK.
+   */
+  authTrusted: boolean;
 }
 
 function mapShareShortPath(pathname: string): string | null {
@@ -65,35 +82,51 @@ export function parseAppUrl(raw: string): ParsedAppUrl | null {
     // clubarena://clubs/abc -> host 'clubs', pathname '/abc'
     const joined = `/${url.host}${url.pathname}`.replace(/\/+$/, '') || '/';
     const mapped = mapShareShortPath(joined) ?? joined;
-    return { path: `${mapped === '' ? '/' : mapped}${url.search}`, hashParams, searchParams };
+    return {
+      path: `${mapped === '' ? '/' : mapped}${url.search}`,
+      hashParams,
+      searchParams,
+      authTrusted: false,
+    };
   }
   if (url.protocol === 'https:' || url.protocol === 'http:') {
     const p = url.pathname;
     const ours = url.hostname === 'smarter.poker' || url.hostname === 'www.smarter.poker';
+    const authTrusted = ours && url.protocol === 'https:';
     if (ours && (p === WEB_PREFIX || p.startsWith(WEB_PREFIX + '/'))) {
-      return { path: `${toInAppPath(p)}${url.search}`, hashParams, searchParams };
+      return { path: `${toInAppPath(p)}${url.search}`, hashParams, searchParams, authTrusted };
     }
     // A Share & Invite short link (smarter.poker/i/<CODE>, 2026-10-15) opens
     // the in-app /i/:code route, which resolves it to the club's join page.
     if (ours && /^\/i\/[A-Za-z0-9]{7}\/?$/.test(p)) {
-      return { path: `${p.replace(/\/$/, '')}${url.search}`, hashParams, searchParams };
+      return {
+        path: `${p.replace(/\/$/, '')}${url.search}`,
+        hashParams,
+        searchParams,
+        authTrusted,
+      };
     }
     // Shared table (/g/:id), Lightning (/l/:id), and tournament (/t/:id)
     // preview links resolve straight to their in-app destinations on native.
     if (ours) {
       const mapped = mapShareShortPath(p);
       if (mapped) {
-        return { path: `${mapped}${url.search}`, hashParams, searchParams };
+        return { path: `${mapped}${url.search}`, hashParams, searchParams, authTrusted };
       }
     }
     // capacitor://localhost and https://localhost are the webview itself.
     if (url.hostname === 'localhost') {
-      return { path: `${p}${url.search}`, hashParams, searchParams };
+      return { path: `${p}${url.search}`, hashParams, searchParams, authTrusted: false };
     }
     return null;
   }
   if (url.protocol === 'capacitor:') {
-    return { path: `${url.pathname}${url.search}`, hashParams, searchParams };
+    return {
+      path: `${url.pathname}${url.search}`,
+      hashParams,
+      searchParams,
+      authTrusted: false,
+    };
   }
   return null;
 }
@@ -106,7 +139,21 @@ export async function handleAppUrl(raw: string | null | undefined): Promise<void
   lastHandled = raw;
   const parsed = parseAppUrl(raw);
   if (!parsed) return;
-  const { path, hashParams, searchParams } = parsed;
+  const { hashParams, searchParams, authTrusted } = parsed;
+  let { path } = parsed;
+
+  const carriesCredentials =
+    hashParams.has('access_token') || hashParams.has('refresh_token') || searchParams.has('code');
+  if (carriesCredentials && !authTrusted) {
+    // Never sign a player into an account a foreign link chose. Drop the
+    // credentials (and the code from the path) and route as a plain link.
+    const kept = new URLSearchParams(searchParams);
+    kept.delete('code');
+    const q = kept.toString();
+    path = `${path.split('?')[0]}${q ? `?${q}` : ''}`;
+    appNavigate(stripAuthRoute(path));
+    return;
+  }
 
   const accessToken = hashParams.get('access_token');
   const refreshToken = hashParams.get('refresh_token');

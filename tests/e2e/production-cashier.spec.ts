@@ -304,14 +304,24 @@ test.describe('Production Cashier Certification', () => {
     await expect(nativeSelect).toBeVisible();
     await nativeSelect.click();
     await expect(nativeSelect).toBeChecked();
-    await surface.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
+    const shortcuts = surface.getByRole('group', { name: 'Cashier Shortcuts' });
+    const sendOutAction = shortcuts.getByRole('button', { name: 'Send Out', exact: true });
+    const claimBackAction = shortcuts.getByRole('button', { name: 'Claim Back', exact: true });
+    await expect(shortcuts.getByRole('button', { name: 'Send Ticket', exact: true })).toBeEnabled();
+    await claimBackAction.click();
+    const claim = page.getByRole('dialog', { name: 'Claim Back', exact: true });
+    await expect(claim).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(claimBackAction).toBeFocused();
+    await shortcuts.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
     const chooser = page.getByRole('dialog', { name: 'Cashier Actions', exact: true });
     await expect(chooser.getByRole('button', { name: 'Send Diamonds', exact: true })).toBeEnabled();
     await chooser.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
     const diamond = page.getByRole('dialog', { name: 'Send Diamonds', exact: true });
     await expect(diamond).toBeVisible();
     await diamond.getByRole('button', { name: 'Back To Cashier Actions' }).click();
-    await chooser.getByRole('button', { name: 'Send Chips', exact: true }).click();
+    await chooser.getByRole('button', { name: 'Close', exact: true }).click();
+    await sendOutAction.click();
     const transferDialog = page.getByRole('dialog', { name: 'Send Chips', exact: true });
     const singleAmount = transferDialog.getByRole('textbox', { name: 'Amount', exact: true });
     await expect(singleAmount).toHaveAttribute('inputmode', 'decimal');
@@ -392,11 +402,8 @@ test.describe('Production Cashier Certification', () => {
       }
     };
     page.on('request', observeTicketWrites);
-    await transferDialog.getByRole('button', { name: 'Back To Cashier Actions' }).click();
-    await page
-      .getByRole('dialog', { name: 'Cashier Actions' })
-      .getByRole('button', { name: 'Send Ticket', exact: true })
-      .click();
+    await transferDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await shortcuts.getByRole('button', { name: 'Send Ticket', exact: true }).click();
     const ticketDialog = page.getByRole('dialog', { name: 'Send Ticket', exact: true });
     // New tickets carry a reusable entry value. Existing event-bound requests
     // keep their original identity only for exact retry; this fresh preview
@@ -735,6 +742,15 @@ test.describe('Production Cashier Certification', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(agentWallet).toBeFocused();
+    // Dan 2026-12-10: tickets are found on the top row with their own count,
+    // never only inside the collapsed tools drawer.
+    const ticketsKey = actions.getByRole('button', {
+      name: /^Tickets: (?:None Waiting|[\d,]+ Ready)$/,
+    });
+    await expect(ticketsKey).toBeVisible();
+    await ticketsKey.click();
+    await expect(console.getByRole('heading', { name: 'Ticket Vault', exact: true })).toBeVisible();
+    await expect(ticketsKey).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('records the maintained live role matrix constraint without impersonation', async ({

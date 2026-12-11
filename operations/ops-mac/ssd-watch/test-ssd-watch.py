@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the real state machine with an isolated transport and state file."""
 import contextlib
-from datetime import datetime
+from datetime import datetime, timedelta as watch_timedelta
 import importlib.util
 import io
 import json
@@ -49,6 +49,61 @@ class WatchTests(unittest.TestCase):
 
     def saved(self):
         return json.loads(self.state.read_text())
+
+    def unanswered(self):
+        observation = volumes()
+        observation['volumes']['ssd1_archives'] = {
+            'usable': None, 'unresponsive': True, 'uuid': 'ARCHIVES',
+            'error': 'diskutil info did not answer within 20 s'}
+        return observation
+
+    def test_an_unanswered_probe_is_unknown_not_a_failed_drive(self):
+        # Alerts 455278/455282 (2026-12-10): diskutil timed out under load 231
+        # while df showed the drive mounted. That must not page as unusable.
+        self.assertEqual(self.run_watch(self.unanswered()), 2)
+        self.assertEqual(self.sent, [])
+        saved = self.saved()
+        self.assertEqual(saved['open'], {})
+        self.assertIn('ssd1_archives', saved['unresponsive'])
+        first = saved['unresponsive']['ssd1_archives']
+        self.assertEqual(self.run_watch(self.unanswered()), 2)
+        self.assertEqual(self.saved()['unresponsive']['ssd1_archives'], first)
+        self.assertEqual(self.sent, [])
+
+    def test_a_probe_unanswered_for_thirty_minutes_is_raised_and_says_why(self):
+        since = (datetime.now(watch.timezone.utc) - watch_timedelta(minutes=31)).isoformat()
+        self.state.write_text(json.dumps({'open': {}, 'pending': [], 'unresponsive': {'ssd1_archives': since}}))
+        self.assertEqual(self.run_watch(self.unanswered()), 1)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('SsdVolumeUnusable', self.sent[0])
+        self.assertIn('has not answered for 31 min', self.sent[0])
+        self.assertIn('not measured unusable', self.sent[0])
+        # Raised once, not on every later unanswered run.
+        self.assertEqual(self.run_watch(self.unanswered()), 1)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_an_unanswered_probe_never_clears_an_open_episode(self):
+        self.run_watch(volumes(False))
+        self.sent.clear()
+        self.run_watch(self.unanswered())
+        self.assertIn('volume:ssd1_archives', self.saved()['open'])
+        self.assertFalse(any('ssd1_archives' in sql and 'resolved' in sql for sql in self.sent))
+
+    def test_an_answer_ends_the_unresponsive_record(self):
+        self.run_watch(self.unanswered())
+        self.assertEqual(self.run_watch(volumes()), 0)
+        self.assertEqual(self.saved()['unresponsive'], {})
+        self.assertEqual(self.sent, [])
+
+    def test_the_probe_reports_a_timeout_as_unresponsive(self):
+        def slow(*args, **kwargs):
+            raise subprocess.TimeoutExpired(args[0], 20)
+        with patch.object(watch.subprocess, 'run', side_effect=slow):
+            observed = watch.probe_diskutil()['volumes']
+        self.assertTrue(observed)
+        for volume in observed.values():
+            self.assertIsNone(volume['usable'])
+            self.assertTrue(volume['unresponsive'])
 
     def test_healthy_volume_sends_nothing(self):
         self.assertEqual(self.run_watch(volumes()), 0)
