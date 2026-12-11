@@ -1562,7 +1562,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         let mainNearMissReported = false;
         try {
           const nearMiss = detectBBJNearMiss(
-            this.currentHandShowdownResults,
+            this.showdownResultsWithMuckRuling(),
             this.currentHandWinnerIds[0],
             variant,
             this.currentHandPotSize,
@@ -1635,7 +1635,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           const miniNearMiss = mainNearMissReported
             ? { nearMiss: false as const }
             : detectMiniBBJNearMiss(
-                this.currentHandShowdownResults,
+                this.showdownResultsWithMuckRuling(),
                 this.currentHandWinnerIds,
                 variant,
                 this.currentHandPotSize,
