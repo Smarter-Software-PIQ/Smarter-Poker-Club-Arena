@@ -1460,7 +1460,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   satelliteSeatEquityReachesEveryStack: [
     HOLDEM,
     "No Limit Hold'em satellites: every stack near the seats (seat holders and stacks under the seat line), preflop",
-    'the seat-equity decisions of satelliteSeatEquityDecidesExactly for every stack: a stack under the line folds a jam or call only where folding reaches a seat with more seat equity (blind runway included)',
+    "satelliteSeatEquityDecidesExactly's seat frame for every stack; under the line it only stops a jam or call where folding reaches a seat",
   ],
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
     HOLDEM,
