@@ -925,8 +925,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
     const fingerprint = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // Re-pinned 2026-12-10: the job also runs scripts/ci/gitleaks-pr-scan.sh
+    // (pinned gitleaks over every commit the change adds) and sparse-checks
+    // out that script and .gitleaks.toml.
     const CREDENTIAL_GATE_FINGERPRINT =
-      'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+      '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
