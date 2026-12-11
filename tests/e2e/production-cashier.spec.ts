@@ -735,6 +735,15 @@ test.describe('Production Cashier Certification', () => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(agentWallet).toBeFocused();
+    // Dan 2026-12-10: tickets are found on the top row with their own count,
+    // never only inside the collapsed tools drawer.
+    const ticketsKey = actions.getByRole('button', {
+      name: /^Tickets: (?:None Waiting|[\d,]+ Ready)$/,
+    });
+    await expect(ticketsKey).toBeVisible();
+    await ticketsKey.click();
+    await expect(console.getByRole('heading', { name: 'Ticket Vault', exact: true })).toBeVisible();
+    await expect(ticketsKey).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('records the maintained live role matrix constraint without impersonation', async ({
