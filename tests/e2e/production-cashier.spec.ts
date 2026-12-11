@@ -109,32 +109,39 @@ test.describe('Production Cashier Certification', () => {
     ).toBeVisible();
     await expect(page.getByRole('region', { name: 'Wallet Balances', exact: true })).toBeVisible();
     await expect(page.getByRole('tablist', { name: 'Cashier Actions' })).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'Claim Back', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send Ticket', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Send Out', exact: true })).toBeVisible();
     await expect(page.locator('a[aria-label^="Manage "]').first()).toBeVisible({ timeout: 30_000 });
-    for (const width of [375, 393]) {
+    const launcher = page.getByRole('button', { name: 'Cashier Actions', exact: true });
+    await expect(launcher).toBeVisible();
+    for (const width of [375, 393, 768, 1440]) {
       await page.setViewportSize({ width, height: 852 });
+      await launcher.click();
+      const chooser = page.getByRole('dialog', { name: 'Cashier Actions', exact: true });
+      await expect(chooser.getByRole('button', { name: 'Claim Back', exact: true })).toBeEnabled();
+      for (const name of ['Send Chips', 'Send Ticket', 'Send Diamonds']) {
+        await expect(chooser.getByRole('button', { name, exact: true })).toBeDisabled();
+      }
       const geometry = await page.evaluate(() => ({
         width: document.documentElement.clientWidth,
         scroll: document.documentElement.scrollWidth,
-        actions: Array.from(document.querySelectorAll('[data-cashier-mode="simple"] button'))
-          .filter((button) =>
-            ['Claim Back', 'Send Ticket', 'Send Out'].includes(button.textContent?.trim() || '')
+        actions: Array.from(
+          document.querySelectorAll(
+            '[role="dialog"][aria-labelledby="cashier-actions-title"] button[data-action]'
           )
-          .map((button) => {
-            const rect = button.getBoundingClientRect();
-            return { height: rect.height, top: rect.top, bottom: rect.bottom };
-          }),
+        ).map((button) => {
+          const rect = button.getBoundingClientRect();
+          return { height: rect.height, top: rect.top, bottom: rect.bottom };
+        }),
       }));
       expect(geometry.scroll).toBe(geometry.width);
-      expect(geometry.actions).toHaveLength(3);
+      expect(geometry.actions).toHaveLength(4);
       for (const action of geometry.actions) {
         expect(action.height).toBeGreaterThanOrEqual(44);
         expect(action.top).toBeGreaterThanOrEqual(0);
         expect(action.bottom).toBeLessThanOrEqual(852);
       }
-      await attachCashierScreenshot(page, testInfo, `simple-cashier-${width}`);
+      await attachCashierScreenshot(page, testInfo, `cashier-actions-${width}`);
+      await chooser.getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(launcher).toBeFocused();
     }
     await page
       .getByRole('button', { name: /^Requests, Tickets And Tools(?: \([\d,]+\))?$/ })
@@ -297,9 +304,15 @@ test.describe('Production Cashier Certification', () => {
     await expect(nativeSelect).toBeVisible();
     await nativeSelect.click();
     await expect(nativeSelect).toBeChecked();
-    const sendOutAction = surface.getByRole('button', { name: 'Send Out', exact: true });
-    await sendOutAction.click();
-    const transferDialog = page.getByRole('dialog', { name: 'Send Out', exact: true });
+    await surface.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
+    const chooser = page.getByRole('dialog', { name: 'Cashier Actions', exact: true });
+    await expect(chooser.getByRole('button', { name: 'Send Diamonds', exact: true })).toBeEnabled();
+    await chooser.getByRole('button', { name: 'Send Diamonds', exact: true }).click();
+    const diamond = page.getByRole('dialog', { name: 'Send Diamonds', exact: true });
+    await expect(diamond).toBeVisible();
+    await diamond.getByRole('button', { name: 'Back To Cashier Actions' }).click();
+    await chooser.getByRole('button', { name: 'Send Chips', exact: true }).click();
+    const transferDialog = page.getByRole('dialog', { name: 'Send Chips', exact: true });
     const singleAmount = transferDialog.getByRole('textbox', { name: 'Amount', exact: true });
     await expect(singleAmount).toHaveAttribute('inputmode', 'decimal');
     await singleAmount.fill('100000');
@@ -347,7 +360,11 @@ test.describe('Production Cashier Certification', () => {
     await expect(recipients.nth(1)).toBeVisible();
     await recipients.nth(0).check();
     await recipients.nth(1).check();
-    await surface.getByRole('button', { name: 'Send Out', exact: true }).click();
+    await surface.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cashier Actions' })
+      .getByRole('button', { name: 'Send Chips', exact: true })
+      .click();
     await transferDialog.getByRole('textbox', { name: 'Amount', exact: true }).fill('10');
     const individualAmounts = transferDialog.getByRole('textbox', { name: /^Amount For / });
     await expect(individualAmounts).toHaveCount(2);
@@ -375,7 +392,11 @@ test.describe('Production Cashier Certification', () => {
       }
     };
     page.on('request', observeTicketWrites);
-    await transferDialog.getByRole('button', { name: 'Send Ticket', exact: true }).click();
+    await transferDialog.getByRole('button', { name: 'Back To Cashier Actions' }).click();
+    await page
+      .getByRole('dialog', { name: 'Cashier Actions' })
+      .getByRole('button', { name: 'Send Ticket', exact: true })
+      .click();
     const ticketDialog = page.getByRole('dialog', { name: 'Send Ticket', exact: true });
     // New tickets carry a reusable entry value. Existing event-bound requests
     // keep their original identity only for exact retry; this fresh preview
@@ -621,8 +642,12 @@ test.describe('Production Cashier Certification', () => {
     for (const width of [375, 393]) {
       await page.setViewportSize({ width, height: 852 });
       await recipient.check();
-      await console.getByRole('button', { name: 'Send Out', exact: true }).click();
-      const form = page.getByRole('dialog', { name: 'Send Out', exact: true });
+      await console.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
+      await page
+        .getByRole('dialog', { name: 'Cashier Actions' })
+        .getByRole('button', { name: 'Send Chips', exact: true })
+        .click();
+      const form = page.getByRole('dialog', { name: 'Send Chips', exact: true });
       const field = form.getByRole('textbox', { name: 'Amount', exact: true });
       await expect(field).toHaveAttribute('inputmode', 'decimal');
       await field.fill('100000');
@@ -1219,7 +1244,11 @@ test.describe('Production Cashier Certification', () => {
     const recipient = page.getByRole('checkbox', { name: /^Include / }).first();
     await expect(recipient).toBeVisible({ timeout: 60_000 });
     await recipient.check();
-    await page.getByRole('button', { name: 'Claim Back', exact: true }).click();
+    await page.getByRole('button', { name: 'Cashier Actions', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Cashier Actions' })
+      .getByRole('button', { name: 'Claim Back', exact: true })
+      .click();
     const dialog = page.getByRole('dialog', { name: 'Claim Back', exact: true });
     const source = dialog.getByRole('combobox', { name: 'Claim From', exact: true });
     const destination = dialog.getByRole('combobox', { name: 'Claim Back To', exact: true });
