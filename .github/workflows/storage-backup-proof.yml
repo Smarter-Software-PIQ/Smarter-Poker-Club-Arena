@@ -1,0 +1,54 @@
+name: Storage backup proof
+
+# Runs scripts/dr/test_storage_backup.py: a fake Storage API with a public and
+# a private bucket, a throwaway gpg key and a local target. Proves the copy is
+# encrypted (no plaintext byte and no file name on the target), incremental
+# (an unchanged object is never fetched again, a replaced one keeps its old
+# version), refuses to fill the target, and that the restore puts deleted
+# objects and buckets back byte for byte, as of any earlier manifest, and
+# refuses bytes the manifest does not vouch for. Never production, no secret.
+# No timer (CLAUDE.md 10.85): pull_request and push to main, scoped to the
+# paths it proves.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - scripts/dr/storage_backup.py
+      - scripts/dr/test_storage_backup.py
+      - scripts/dr/storage-backup-public-key.asc
+      - .github/workflows/storage-backup.yml
+      - .github/workflows/storage-backup-proof.yml
+  push:
+    branches: [main]
+    paths:
+      - scripts/dr/storage_backup.py
+      - scripts/dr/test_storage_backup.py
+      - scripts/dr/storage-backup-public-key.asc
+      - .github/workflows/storage-backup-proof.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-backup-proof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: Storage backup is encrypted, incremental and restores byte for byte
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: The backup public key is a public key and nothing else
+        run: |
+          set -euo pipefail
+          grep -q -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' scripts/dr/storage-backup-public-key.asc
+          if grep -q -- 'PRIVATE KEY' scripts/dr/storage-backup-public-key.asc; then echo '::error::a private key was committed'; exit 1; fi
+          g=$(mktemp -d); GNUPGHOME=$g gpg --batch --import scripts/dr/storage-backup-public-key.asc
+          GNUPGHOME=$g gpg --batch --with-colons --list-keys | grep -q '^sub:.*:e:'
+          [ -z "$(GNUPGHOME=$g gpg --batch --list-secret-keys)" ]
+      - name: Storage backup is encrypted, incremental and restores byte for byte
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B -W error::ResourceWarning -m unittest discover -v -s scripts/dr -p test_storage_backup.py

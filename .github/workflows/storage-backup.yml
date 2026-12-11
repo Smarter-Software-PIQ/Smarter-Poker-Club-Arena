@@ -1,0 +1,144 @@
+name: Storage Backup (Encrypted, Incremental)
+
+# ENCRYPTED, INCREMENTAL COPY OF SUPABASE STORAGE (2026-12-11, restore
+# readiness gap 1, docs/audits/2026-12-10-restore-readiness.md).
+#
+# Database backups and PITR hold no Storage object bytes, so the 31 buckets
+# (about 9 GB: avatars, club logos, messenger media, bankroll receipts,
+# operator exports, the horse cold archive) had no copy anywhere but Supabase.
+# This job copies every new or changed object to the Backup host
+# (5.161.236.0, /var/lib/club-arena-storage-backup/current), encrypted on the
+# runner to the backup public key in scripts/dr/storage-backup-public-key.asc,
+# so the host holds ciphertext only and never a file name. The private key is
+# never in GitHub or on the host (docs/dr/STORAGE-BACKUP.md).
+#
+# NO NEW SCHEDULE. It rides the existing nightly Backup Engine schedule: it
+# runs when a SCHEDULED run of that workflow on main completes (any verdict),
+# and on a manual dispatch. GitHub delivers that schedule up to six times a
+# night; every run after the first in six hours ends at its first step.
+#
+# IT NEVER HOLDS THE BACKUP HOST. It takes no certification lease and touches
+# nothing in the standby copy's own directory; the host-side rsync runs at idle
+# I/O priority, and the copy refuses to bring the host under 40 GiB free (the
+# certification itself refuses under 12 GiB, Custodian Checklist rule 11).
+#
+# READS ONLY PRODUCTION. One SELECT on storage.objects / storage.buckets in a
+# read-only transaction, and GETs on the Storage API. Nothing is written to
+# Supabase; nothing is ever deleted from the backup. A red run is read by the
+# production integrity audit (scripts/ci/check-main-is-green.mjs, CLAUDE.md
+# 10.83).
+on:
+  workflow_run:
+    workflows: ['Backup Engine (Clone, Stage, Certify)']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      only_bucket:
+        description: 'Copy one bucket only (proof run); empty copies every bucket'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: 'Run even if a copy finished in the last six hours'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: storage-backup
+  cancel-in-progress: false
+
+env:
+  BACKUP_HOST: 5.161.236.0
+  BACKUP_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRbg+oBuQofVZ4KWwVB9IK0vPU26+DjidHmQQ3Dprom'
+  BACKUP_ROOT: /var/lib/club-arena-storage-backup/current
+
+jobs:
+  copy:
+    name: Copy new and changed Storage objects, encrypted
+    # A workflow_run always executes main's definition; this binds it to the
+    # nightly SCHEDULED Backup Engine run of this repository's main, never a push
+    # run (many a day) or a fork.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/backup-engine.yml' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main') }}
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github/pgdg
+            .github/actions/install-postgres-17
+            scripts/ci/ubuntu-apt.sh
+            scripts/ci/ubuntu-apt-mirror.py
+            scripts/ci/ubuntu-apt-mirrors.txt
+            scripts/dr
+      - name: Pin the Backup host key and the one deploy key
+        env:
+          SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/storage-backup; chmod 600 ~/.ssh/storage-backup
+          printf '%s\n' "$BACKUP_HOST_KEY" > ~/.ssh/storage-backup-known-hosts
+      - name: Skip when a copy finished in the last six hours
+        id: recent
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "${FORCE:-false}" = true ]; then exit 0; fi
+          # One refused login stops the run (CLAUDE.md 1.2.5); an unreadable stamp is "not recent".
+          last=$(ssh -i ~/.ssh/storage-backup -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/storage-backup-known-hosts" "root@$BACKUP_HOST" "cat $BACKUP_ROOT/last-success 2>/dev/null || true")
+          if [ -n "$last" ]; then
+            age=$(( $(date -u +%s) - $(date -u -d "$(printf '%s' "$last" | sed -E 's/^([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})Z$/\1-\2-\3T\4:\5:\6Z/')" +%s) ))
+            if [ "$age" -lt 21600 ]; then
+              echo "skip=1" >> "$GITHUB_OUTPUT"
+              echo "Storage copy $last finished ${age}s ago; nothing to do." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+      - name: Install the PostgreSQL 17 client
+        if: steps.recent.outputs.skip != '1'
+        uses: ./.github/actions/install-postgres-17
+        with:
+          packages: postgresql-client-17
+      - name: List every object and bucket (read-only)
+        if: steps.recent.outputs.skip != '1'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          export PGOPTIONS='-c default_transaction_read_only=on -c statement_timeout=120s'
+          psql -X -A -t -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "$(python3 -B scripts/dr/storage_backup.py listing-sql)" > "$RUNNER_TEMP/listing.jsonl"
+          psql -X -A -t -v ON_ERROR_STOP=1 "$DATABASE_URL" -c "$(python3 -B scripts/dr/storage_backup.py buckets-sql)" > "$RUNNER_TEMP/buckets.jsonl"
+          objects=$(grep -c . "$RUNNER_TEMP/listing.jsonl" || true)
+          buckets=$(grep -c . "$RUNNER_TEMP/buckets.jsonl" || true)
+          # An empty listing is "could not tell", never "nothing to back up" (CLAUDE.md 10.86).
+          [ "${objects:-0}" -gt 0 ] && [ "${buckets:-0}" -gt 0 ] || { echo "::error::the listing came back empty"; exit 1; }
+          echo "Listed $objects object(s) in $buckets bucket(s)." >> "$GITHUB_STEP_SUMMARY"
+      - name: Copy new and changed objects, encrypted, to the Backup host
+        if: steps.recent.outputs.skip != '1'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ONLY_BUCKET: ${{ inputs.only_bucket }}
+        run: |
+          set -euo pipefail
+          only=()
+          if [ -n "${ONLY_BUCKET:-}" ]; then only=(--only-bucket "$ONLY_BUCKET"); fi
+          python3 -B scripts/dr/storage_backup.py backup \
+            --listing "$RUNNER_TEMP/listing.jsonl" --buckets "$RUNNER_TEMP/buckets.jsonl" \
+            --recipient-file scripts/dr/storage-backup-public-key.asc \
+            --host "$BACKUP_HOST" --ssh-key-file ~/.ssh/storage-backup \
+            --known-hosts "$HOME/.ssh/storage-backup-known-hosts" --remote-root "$BACKUP_ROOT" \
+            --summary "$RUNNER_TEMP/summary.json" "${only[@]}"
+      - name: Summary
+        if: always() && steps.recent.outputs.skip != '1'
+        run: |
+          if [ -f "$RUNNER_TEMP/summary.json" ]; then
+            { echo '### Storage backup'; echo '```json'; cat "$RUNNER_TEMP/summary.json"; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          rm -f ~/.ssh/storage-backup
