@@ -122,6 +122,7 @@ import {
   resolveMustMoveRoutingOutcome,
 } from '../lib/mustMoveInviteRouting';
 import {
+  copyText,
   gameInviteText,
   gameInviteUrl,
   shareLink,
@@ -16571,18 +16572,13 @@ function LiveTablePage({
           platform: typeof navigator !== 'undefined' ? navigator.platform || '' : '',
         });
         const formatted = formatDesktopDisplayDiagnostics(diagnostics);
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-          void navigator.clipboard
-            .writeText(formatted)
-            .then(() => {
-              toast?.success?.('Display Info Copied To Clipboard');
-            })
-            .catch(() => {
-              toast?.info?.(formatted.replace(/\n/g, ' | '));
-            });
-        } else {
-          toast?.info?.(formatted.replace(/\n/g, ' | '));
-        }
+        void copyText(formatted, 'TablePage.copy_display_info').then((ok) => {
+          if (ok) {
+            toast?.success?.('Display Info Copied To Clipboard');
+          } else {
+            toast?.info?.(formatted.replace(/\n/g, ' | '));
+          }
+        });
         break;
       }
     }

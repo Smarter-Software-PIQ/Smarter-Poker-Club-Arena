@@ -5427,8 +5427,7 @@ button.post-bb-overlay-button {
 }
 
 .desktop-fit-hint__text {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .desktop-fit-hint__action {
@@ -5444,7 +5443,8 @@ button.post-bb-overlay-button {
   flex-shrink: 0;
 }
 
-.desktop-fit-hint__action:hover {
+.desktop-fit-hint__action:focus-visible,
+.desktop-fit-hint__action:active {
   background: rgba(69, 173, 255, 0.28);
   color: #ffffff;
 }
@@ -5461,7 +5461,8 @@ button.post-bb-overlay-button {
   flex-shrink: 0;
 }
 
-.desktop-fit-hint__dismiss:hover {
+.desktop-fit-hint__dismiss:focus-visible,
+.desktop-fit-hint__dismiss:active {
   color: #ffffff;
 }
 
