@@ -145,6 +145,36 @@ BEGIN
 END
 $function$;
 
+-- Run the new body once before COMMIT, in a subtransaction that is always
+-- undone. With an admin on the copy it runs as that admin and checks the
+-- shape; on a copy with no admin it proves a stranger is refused (42501).
+-- @probe-for: public.fn_notification_health_by_type
+DO $probe$
+DECLARE
+  v_admin uuid;
+  v_out jsonb;
+BEGIN
+  SELECT p.id INTO v_admin FROM public.profiles p WHERE p.role IN ('admin', 'god') ORDER BY p.id LIMIT 1;
+  IF v_admin IS NULL THEN
+    BEGIN
+      PERFORM public.fn_notification_health_by_type(gen_random_uuid());
+      RAISE EXCEPTION 'notification health answered a caller who is not an admin';
+    EXCEPTION WHEN insufficient_privilege THEN
+      NULL;
+    END;
+  ELSE
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', v_admin, 'role', 'authenticated')::text, true);
+    v_out := public.fn_notification_health_by_type(v_admin);
+    IF v_out->>'schemaVersion' IS DISTINCT FROM '1' OR jsonb_typeof(v_out->'rows') IS DISTINCT FROM 'array'
+       OR jsonb_typeof(v_out->'joinReceipts'->'unqueued') IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'notification health returned an unexpected shape';
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMENT ON FUNCTION public.fn_notification_health_by_type(uuid) IS
   'Read-only notification health per type per Chicago day for seven days (created, queued, sent, digested, skipped, failed, waiting, device tracked, device displayed) plus join notice receipts not queued. Admin or god only. 20261211142714.';
 
