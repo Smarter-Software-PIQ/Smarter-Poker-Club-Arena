@@ -9,7 +9,7 @@
  * days, and only at changes whose OFF action is a fold.
  *
  * Two layers, and the report says which judged each option:
- *  - RECORDS: the engine's per-hand records (ca_horse_hand_receipts), last 7 and 28 days and the period before each.
+ *  - RECORDS: the engine's per-hand option records, last 7 and 28 days and the period before each.
  *    Only the options in the engine's per-hand record registry write one.
  *  - REPLAY: horse-live-options-replay.sh. One replay of every decision with production as it is finds where each
  *    option acted; those decisions are replayed with the option off. It covers the options with no per-hand record,
