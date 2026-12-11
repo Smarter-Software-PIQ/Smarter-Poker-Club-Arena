@@ -1735,6 +1735,66 @@ it('Phase 5: reports partial refusals separately from duplicate or missing ackno
   );
 });
 
+it('opens only the exact confirmed ledger row from the batch receipt', async () => {
+  const transactionId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const otherId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  state.roster = [player(0, 75)];
+  state.batch = async () => ({
+    data: {
+      success: true,
+      results: [{ user_id: PLAYER_IDS[0], success: true, transaction_id: transactionId }],
+    },
+    error: null,
+  });
+  const prior = vi.mocked(supabase.rpc).getMockImplementation()!;
+  const ledgerRow = {
+    created_at: '2026-01-01T10:00:00Z',
+    transaction_type: 'transfer',
+    amount: 10,
+    from_user_id: USER_ID,
+    to_user_id: PLAYER_IDS[0],
+    from_name: 'Operator',
+    to_name: 'Exact Recipient',
+    notes: null,
+    metadata: null,
+  };
+  vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+    if (name !== 'fn_cashier_history_feed' || args?.p_search !== transactionId)
+      return prior(name, args);
+    state.rpcCalls.push({ name, args });
+    return Promise.resolve({
+      data: [
+        { ...ledgerRow, id: otherId, to_name: 'Unrelated Recipient' },
+        { ...ledgerRow, id: transactionId },
+      ],
+      error: null,
+    }) as never;
+  });
+  mountCashier();
+  await synchronized();
+  const dialog = await openSendOut('10', 1);
+  fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+  const link = await screen.findByRole('button', {
+    name: 'View In Transaction History For Player 1',
+  });
+  fireEvent.click(link);
+  const row = await screen.findByRole('button', { name: /Open Receipt For .*Exact Recipient/ });
+  expect(row).toBeInTheDocument();
+  expect(
+    screen.queryByRole('button', { name: /Open Receipt For .*Unrelated Recipient/ })
+  ).toBeNull();
+  expect(row.closest('#cashier-panel-record')).toHaveFocus();
+  expect(state.rpcCalls).toContainEqual({
+    name: 'fn_cashier_history_feed',
+    args: expect.objectContaining({
+      p_club_id: CLUB_A,
+      p_scope: 'club',
+      p_search: transactionId,
+      p_before_id: null,
+    }),
+  });
+});
+
 it('requires explicit confirmation on a new draft for confirmed refusals only', async () => {
   state.roster = [player(0, 75), player(1, 50)];
   state.batch = async () => ({
