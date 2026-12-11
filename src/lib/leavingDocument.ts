@@ -54,17 +54,34 @@ export function isDocumentLeaving(): boolean {
   return leaving;
 }
 
-/** A failure that never reached the server: no code, only the browser's transport text. */
-export function isTransportFailure(error: unknown): boolean {
+/**
+ * A failure that never reached the server: no code, only the browser's transport text.
+ *
+ * A WRAPPED TRANSPORT FAILURE IS STILL ONE (2026-12-11). A caller that turns a
+ * failed read into a player-facing message keeps the original as `cause`
+ * (src/components/member-rewards/memberRewards.ts rewardsRpc). Without
+ * following it, the smoke check "No console errors on critical pages" logged
+ * "Daily Rewards Are Temporarily Unavailable" for the daily-rewards read its
+ * own navigation cancelled, in two client certificates, while the API answered
+ * every sp_daily_rewards_v1 call 200. One level of cause is read, only when the
+ * wrapper itself carries no server code.
+ */
+export function isTransportFailure(error: unknown, depth = 0): boolean {
   try {
     if (!error || typeof error !== 'object') return false;
-    const e = error as { code?: unknown; name?: unknown; message?: unknown };
+    const e = error as { code?: unknown; name?: unknown; message?: unknown; cause?: unknown };
     if (typeof e.code === 'string' && e.code !== '' && e.code !== '20') return false;
     if (e.name === 'AbortError') return true;
     const message = typeof e.message === 'string' ? e.message : '';
-    return /failed to fetch|load failed|networkerror when attempting|network connection was lost|fetch is aborted|signal is aborted|aborterror/i.test(
-      message
-    );
+    if (
+      /failed to fetch|load failed|networkerror when attempting|network connection was lost|fetch is aborted|signal is aborted|aborterror/i.test(
+        message
+      )
+    )
+      return true;
+    return depth === 0 && e.cause !== undefined && e.cause !== error
+      ? isTransportFailure(e.cause, 1)
+      : false;
   } catch {
     return false;
   }
