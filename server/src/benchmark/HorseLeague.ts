@@ -5743,6 +5743,16 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     },
     b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
   })),
+  // omahaTurnCallAgainstAnAllInIsFinal (PLO lead-18 worker turn-gap 2026-12-10): a turn call after which nobody can bet
+  // is priced as final, inside the live facing-bet verdict
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_call_against_an_all_in_is_final`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaTurnCallAgainstAnAllInIsFinal: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_bet_size_reads_fold_elasticity`,
     variant,
@@ -5860,6 +5870,27 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     b: {
       omahaFacingBetEv: true,
       omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+    },
+  })),
+  // omahaRiverFacingBetPriorIsPeopleMeasured (PLO lead-17 worker river-restore 2026-12-09): the people-measured facing-bet
+  // price on the river only, the parent option off
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_river_facing_bet_prior_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaRiverFacingBetPriorIsPeopleMeasured: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
       omahaPeoplePriorCountsHiddenBets: true,
       omahaRiverBluffIsPricedOnPeopleFolds: true,
       omahaReraisedPotFoldReraiseIsPriced: true,

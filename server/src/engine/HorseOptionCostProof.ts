@@ -77,6 +77,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaSmallBetRangeIsProtected: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaHudReadsAreRecencyBlended: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaDeepTurnRealizationIsDynamic: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // the final turn call against all-ins (2026-12-10): one pass over the seats when the spot is built; on the rare spot
+  // it acts, a final verdict skips the realization work, plus one telemetry-only verdict for the receipt
+  omahaTurnCallAgainstAnAllInIsFinal: 'engine/aTurnCallAgainstAnAllInIsFinalIsFast.law.test.ts',
   omahaBetSizeReadsFoldElasticity: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaSeatRelativeAggressionIsPriced: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   // 2026-12-06 Mandate #1: removes random/hash/clock mixing draws (strictly cheaper or equal work)
@@ -107,6 +110,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the per-player people tables (2026-12-08): the same reads through one door, one frame per decision; with telemetry
   // armed, one counterfactual decide with the option off for the per-hand receipt
   omahaPeopleTablesArePerPlayer: 'engine/theOmahaPeopleTablesPerPlayerAreFast.law.test.ts',
+  // the river-only people price (2026-12-09): one scan of the public action log for the gate, then the people price
+  // omahaFacingBetPriorIsPeopleMeasured already costs, on river decisions only
+  omahaRiverFacingBetPriorIsPeopleMeasured: 'engine/theRiverOnlyPeoplePriorIsFast.law.test.ts',
   // the per-player call-pricing tables (2026-12-08): the same reads through one door, one frame per facing decision;
   // with telemetry armed, one counterfactual decide with the option off for the per-hand receipt
   omahaFacingBetTablesArePerPlayer: 'engine/theFacingBetTablesPerPlayerAreFast.law.test.ts',

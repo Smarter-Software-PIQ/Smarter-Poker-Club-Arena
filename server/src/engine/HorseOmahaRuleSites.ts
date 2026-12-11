@@ -603,6 +603,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaPeopleTablesArePerPlayer: priced(
     "every live Omaha people table the priced verdicts read (the bettor's non-value cells and their hidden, river pot type, turn pot type and turn line splits, the record references, the river regions, the caller width, people's fold to an opening bet heads-up and multiway, people's fold to a raise) is read from its fit PER PLAYER (each person counted once, a cell one player or three players dominate carries its parent) instead of the pooled count, so the most frequent person no longer prices everyone else; expected value is still computed per hand and the price decides, both directions (default OFF; PLO lead-16 2026-12-08)"
   ),
+  omahaRiverFacingBetPriorIsPeopleMeasured: priced(
+    "on the river only, heads-up, with omahaFacingBetPriorIsPeopleMeasured off: the bettor (a bet or a raise) is priced on the people-only measured river regions moved by his own shown bets, through that option's own code path behind a street gate, except where he raised the flop or the turn of this hand (people's shown river bets after their own earlier raise do not support more calls, so that line keeps today's price); flop and turn decisions are untouched; expected value is still computed per hand and the price decides (default OFF; PLO lead-17 2026-12-09)"
+  ),
   omahaFacingBetTablesArePerPlayer: priced(
     'in a decision that faces a bet, the tables the priced call verdicts read for the bettor (his non-value cells and their hidden, river pot type, turn pot type and turn line splits, the record references, the river regions, the caller width and the multiway continue cells) are read from their fit PER PLAYER (each person counted once, a cell one player or three players dominate carries its parent) instead of the pooled count; every fold table that prices a Horse bet stays live and a decision that does not face a bet is untouched; expected value is still computed per hand and the price decides, both directions (default OFF; PLO lead-16 people-calls 2026-12-08)'
   ),
@@ -680,6 +683,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   ),
   omahaHudReadsAreRecencyBlended: priced(
     'in PLO4/PLO5 cash decisions, decision HUD reads route through 7-day recency-blended eff + live-session ss.st across preflop, flop, turn, and river HUD consumers (default OFF; 2026-12-06)'
+  ),
+  omahaTurnCallAgainstAnAllInIsFinal: priced(
+    'inside omahaFacingBetEv on the PLO4/PLO5 cash turn, a call after which nobody can bet (every other live player is all in, the bettor included) is priced as final: the equity counted against the price is realised in full (realization 1, no river-barrel caps), because the hand is dealt out; the same arithmetic for every bettor (default OFF; PLO lead-18 2026-12-10)'
   ),
   omahaDeepTurnRealizationIsDynamic: priced(
     "inside omahaFacingBetEv on the PLO4/PLO5 cash turn, turn call equity realization is conditioned on effective river SPR after call, nut redraw outs / already-computed runout robustness, and the bettor's public river aggression (r.betCk / r.rBet; default OFF; 2026-12-06)"

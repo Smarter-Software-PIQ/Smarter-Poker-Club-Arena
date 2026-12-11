@@ -385,6 +385,7 @@ import {
   omahaPeopleNonTop20Reference,
   omahaPeopleNonTop20 as omahaOwnRecordPeopleShareOf,
   omahaPeoplePriorShare,
+  omahaRiverOnlyPeoplePriorActs,
   type OmahaPeoplePriorShare,
 } from './HorseOmahaFacingBetPeoplePrior.js';
 import {
@@ -5509,6 +5510,13 @@ export interface HorseDecideOpts {
    */
   omahaDeepTurnRealizationIsDynamic?: boolean;
   /**
+   * A TURN CALL AFTER WHICH NOBODY CAN BET IS FINAL (default OFF, read === true; PLO lead-18 worker turn-gap
+   * 2026-12-10): inside omahaFacingBetEv on the PLO4/PLO5 cash turn, when every other live player is all in (the
+   * bettor included), the call is priced as final: realization 1 and no river-barrel caps, because the hand is dealt
+   * out (HorseOmahaFacingBetEv.omahaFacingBetEvSpot, callEndsTheBettingIsFinal). Off: byte-identical.
+   */
+  omahaTurnCallAgainstAnAllInIsFinal?: boolean;
+  /**
    * BET-SIZING FOLD ELASTICITY (default OFF, read === true; 2026-12-06): keeps small (< 0.50 pot) and big (>= 0.50 pot)
    * opponent fold records independent across candidate bet sizes in HU river opening (HorseOmahaRiverOpeningBet.ts)
    * and HU flop/turn v38 opening bets (HorseOmahaSizingElasticity.ts). Game-scopable
@@ -6199,6 +6207,15 @@ export interface HorseDecideOpts {
    *  non-value share is the balanced share for the price (HorseOmahaEquilibriumAnchor), moved only by his own
    *  shown bets; OMAHA_EV_PRIOR_BLUFF and the public field reads do not act. Default OFF, read `=== true`. */
   omahaFacingBetPriorIsPeopleMeasured?: boolean;
+  /** PLO lead-17 worker river-restore 2026-12-09. PLO4/PLO5 cash, RIVER only, heads-up, inside omahaFacingBetEv, with
+   *  omahaFacingBetPriorIsPeopleMeasured off: the river bettor (a bet or a raise) is priced exactly as that option
+   *  prices him (the same code path, gated by street at its source: the people-only river regions, his own shown
+   *  bets, and every river option stacked on it), EXCEPT where he raised on the flop or the turn of this hand (a
+   *  check-raise included): people's shown river bets after their own earlier raise do not support more calls
+   *  (HorseOmahaFacingBetPeoplePrior.omahaRiverOnlyPeoplePriorActs), so that line keeps today's price. Flop and turn
+   *  decisions are untouched. With the parent option on, the parent decides everywhere and this adds nothing.
+   *  Default OFF, read `=== true`. */
+  omahaRiverFacingBetPriorIsPeopleMeasured?: boolean;
   /** PLO lead-17 worker defend-v1 2026-12-10. PLO4/PLO5 cash, turn and river, heads-up, inside omahaFacingBetEv,
    *  facing a bet or raise (every bettor alike): the bettor's non-value share is people's each-player-once share of this street,
    *  line and size (HorseOmahaDefendPrior; no player above 30% of a cell, no per-player shrinkage), moved by his own
@@ -17914,7 +17931,11 @@ function omahaFacingBetEvRule(
       );
       if (ev.measured?.read) noteFire('omaha_facing_bet_value_share_measured');
       if (ev.measured?.ranged) noteFire('omaha_facing_bet_measured_range_priced');
-      if (ev.anchored) {
+      if (ev.anchored?.riverOnly) {
+        // omahaRiverFacingBetPriorIsPeopleMeasured: its own receipts (the parent is off and fires none)
+        noteFire('omaha_river_only_people_prior_priced');
+        if (ev.anchored.changed) noteFire('omaha_river_only_people_prior_changed');
+      } else if (ev.anchored) {
         noteFire('omaha_people_prior_priced');
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
@@ -17990,6 +18011,9 @@ function omahaFacingBetEvRule(
         noteFire('omaha_river_freq_recency_changed');
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteFire('omaha_deep_turn_realization_changed');
+      if (ev.spot.callEndsTheBetting === true) noteFire('omaha_turn_all_in_call_final_priced');
+      if (ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
+        noteFire('omaha_turn_all_in_call_final_changed');
       if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
         noteFire('omaha_river_mucked_bets_record_changed');
     }
@@ -18033,6 +18057,12 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt(
           'omaha_deep_turn_realization_changed',
           ev.deepTurnRealization.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
+      if (tele && ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_turn_all_in_call_final_changed',
+          ev.allInFinal.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
       if (tele && ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
@@ -18087,6 +18117,8 @@ function omahaFacingBetEvRule(
         noteDecisionRuleReceipt('omaha_river_freq_recency_changed', decision, changedTo);
       if (ev.deepTurnRealization?.changed && evCall !== ev.deepTurnRealization.offCall)
         noteDecisionRuleReceipt('omaha_deep_turn_realization_changed', decision, changedTo);
+      if (ev.allInFinal?.changed && evCall !== ev.allInFinal.offCall)
+        noteDecisionRuleReceipt('omaha_turn_all_in_call_final_changed', decision, changedTo);
       if (ev.riverMuckedRecord?.changed && evCall !== ev.riverMuckedRecord.offCall)
         noteDecisionRuleReceipt('omaha_river_mucked_bets_record_changed', decision, changedTo);
       const by = owfChanged
@@ -18106,7 +18138,9 @@ function omahaFacingBetEvRule(
                   : ev.verdict.giveUp !== undefined && evCall
                     ? 'omaha_hidden_give_up_priced_call'
                     : ev.anchored?.changed
-                      ? 'omaha_people_prior_changed'
+                      ? ev.anchored.riverOnly
+                        ? 'omaha_river_only_people_prior_changed'
+                        : 'omaha_people_prior_changed'
                       : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
@@ -18129,7 +18163,7 @@ type OmahaFacingBetEvAnswer = {
   pricedChanged?: boolean;
   /** omahaFacingBetPriorIsPeopleMeasured: the balanced share priced the bettor (his own shown bets read:
    *  shown), and whether the verdict differs from the one the population prior gives */
-  anchored?: { shown: number; changed: boolean };
+  anchored?: { shown: number; changed: boolean; riverOnly?: true };
   /** omahaMultiwayFieldIsPeopleMeasured: the people-measured field priced the call, and whether the verdict differs
    *  from the one the stated field constants give */
   peopleField?: { changed: boolean };
@@ -18158,6 +18192,9 @@ type OmahaFacingBetEvAnswer = {
   riverFreqRecency?: { changed: boolean; offCall: boolean };
   /** omahaDeepTurnRealizationIsDynamic: SPR + nut-redraw + river-aggression turn realization changed the verdict */
   deepTurnRealization?: { changed: boolean; offCall: boolean };
+  /** omahaTurnCallAgainstAnAllInIsFinal: pricing the turn call as final (every other live player all in) changed the
+   *  verdict (offCall: the verdict on the same spot not final) */
+  allInFinal?: { changed: boolean; offCall: boolean };
   /** opponentWagerFrequencyPricesTheCall: the two-sided frequency price (decided null = within its band) */
   owf?: OwfAnswer;
   /** omahaFacingBetIsDefendedAtIndifference: the defended price decided the call (how), against the served verdict
@@ -18349,6 +18386,8 @@ let omahaFacingBetEvCountMemo: {
   valueShareMeasured: boolean;
   /** omahaFacingBetPriorIsPeopleMeasured */
   equilibriumAnchor: boolean;
+  /** omahaRiverFacingBetPriorIsPeopleMeasured: the river-only gate opened the people price for this decision */
+  riverOnlyPeoplePrior: boolean;
   /** omahaMultiwayRiverBetPriorIsPeopleMeasured */
   riverMultiwayPeople: boolean;
   /** omahaMultiwayFieldIsPeopleMeasured */
@@ -18387,6 +18426,8 @@ let omahaFacingBetEvCountMemo: {
   riverFreqRecency: boolean;
   /** omahaDeepTurnRealizationIsDynamic */
   deepTurnRealization: boolean;
+  /** omahaTurnCallAgainstAnAllInIsFinal */
+  allInFinal: boolean;
   /** omahaHudReadsAreRecencyBlended (ambient HUD recency frame active) */
   hudRecencyBlend: boolean;
   /** omahaRecordReadsItsOwnCell */
@@ -18604,6 +18645,15 @@ function omahaFacingBetEvCount(
   gs: HorseGameStateV2,
   opts: HorseDecideOpts
 ): OmahaFacingBetEvAnswer | null {
+  // omahaRiverFacingBetPriorIsPeopleMeasured (default off; lead-17 river-restore 2026-12-09): THE STREET GATE AT THE
+  // SOURCE. With the parent option off, a river decision against a bettor who raised neither the flop nor the turn is
+  // counted with the parent's flag set for this count only, so every line below that reads the parent (its price and
+  // the river options stacked on it) is the parent's own code path; no other street and no other line is touched.
+  const riverOnlyPeoplePrior =
+    opts.omahaRiverFacingBetPriorIsPeopleMeasured === true &&
+    opts.omahaFacingBetPriorIsPeopleMeasured !== true &&
+    omahaRiverOnlyPeoplePriorActs(gs.stage, gs.actionHistory);
+  if (riverOnlyPeoplePrior) opts = { ...opts, omahaFacingBetPriorIsPeopleMeasured: true };
   const mind = opts.mind !== false;
   const plo6RiverNuts = opts.v58Plo6RiverNuts !== false;
   const plo6RiverUnpaired = opts.v59Plo6RiverUnpaired !== false;
@@ -18740,6 +18790,12 @@ function omahaFacingBetEvCount(
     opts.omahaDeepTurnRealizationIsDynamic === true &&
     !isTournamentMode(gs) &&
     ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  // omahaTurnCallAgainstAnAllInIsFinal (default off): PLO4/PLO5 cash only
+  const allInFinal =
+    opts.omahaTurnCallAgainstAnAllInIsFinal === true &&
+    !isTournamentMode(gs) &&
+    ((player.cards ?? []).length === 4 || (player.cards ?? []).length === 5);
+  const spotScope = allInFinal ? { callEndsTheBettingIsFinal: true } : undefined;
   const hudRecencyBlend = hudRecencyBlendActive();
   const riverMuckedBets = opts.omahaRiverRecordCountsMuckedBets === true && equilibriumAnchor;
   const pricedOn =
@@ -18770,6 +18826,7 @@ function omahaFacingBetEvCount(
     memo.stabDefence === stabDefence &&
     memo.valueShareMeasured === valueShareMeasured &&
     memo.equilibriumAnchor === equilibriumAnchor &&
+    memo.riverOnlyPeoplePrior === riverOnlyPeoplePrior &&
     memo.riverMultiwayPeople === riverMultiwayPeople &&
     memo.multiwayFieldPeople === multiwayFieldPeople &&
     memo.turnLineSplit === turnLineSplit &&
@@ -18791,6 +18848,7 @@ function omahaFacingBetEvCount(
     memo.ownRecordPosterior === ownRecordPosterior &&
     memo.riverFreqRecency === riverFreqRecency &&
     memo.deepTurnRealization === deepTurnRealizationOn &&
+    memo.allInFinal === allInFinal &&
     memo.hudRecencyBlend === hudRecencyBlend &&
     memo.pricedKey === pricedKey
   )
@@ -18820,7 +18878,7 @@ function omahaFacingBetEvCount(
       () => {
         const opts = innerOpts;
         let answer: OmahaFacingBetEvAnswer | null = null;
-        let spotIn = omahaFacingBetEvSpot(player, gs);
+        let spotIn = omahaFacingBetEvSpot(player, gs, spotScope);
         // omahaFacingBetValueShareIsMeasured: the bettor's street record and kind, read once.
         let measured: OmahaFacingBetEvAnswer['measured'] | undefined;
         let measuredG = 1;
@@ -19552,6 +19610,17 @@ function omahaFacingBetEvCount(
           let riverFreqRecencyAnswer: { changed: boolean; offCall: boolean } | null = null;
           let deepTurnRealizationAnswer: { changed: boolean; offCall: boolean } | null = null;
           let verdict = verdictOf(spot, read);
+          // omahaTurnCallAgainstAnAllInIsFinal (telemetry only): the verdict on the same spot priced as not final, to
+          // name the per-hand receipt when the final price changed the call; never alters the decision
+          let allInFinalAnswer: { changed: boolean; offCall: boolean } | null = null;
+          if (telemetryOn(opts) && spot.callEndsTheBetting === true && verdict) {
+            const { callEndsTheBetting: _ended, ...notFinal } = spot;
+            const offFinal = withBrainTelemetrySuspended(() =>
+              verdictOf({ ...notFinal, final: false }, read)
+            );
+            if (offFinal && offFinal.call !== verdict.call)
+              allInFinalAnswer = { changed: true, offCall: offFinal.call };
+          }
           if (telemetryOn(opts) && deepTurnCtx && verdict) {
             const offDeep = withBrainTelemetrySuspended(() =>
               verdictOf(spot, read, false, undefined, true)
@@ -19837,14 +19906,16 @@ function omahaFacingBetEvCount(
             answer = measured ? { spot, verdict, measured } : { spot, verdict };
             // Receipt: the continuous inputs changed the verdict the stepped tables and the label cap give.
             omahaPricedNoteFacingInputs(opts, verdict.call, () => {
-              const stepped = omahaFacingBetEvSpot(player, gs);
+              const stepped = omahaFacingBetEvSpot(player, gs, spotScope);
               return stepped ? (verdictOf(stepped, steppedRead)?.call ?? null) : null;
             });
           }
           if (answer && equilibriumAnchored)
             answer = {
               ...answer,
-              anchored: { shown: equilibriumAnchored.shown, changed: anchorChanged },
+              anchored: riverOnlyPeoplePrior
+                ? { shown: equilibriumAnchored.shown, changed: anchorChanged, riverOnly: true }
+                : { shown: equilibriumAnchored.shown, changed: anchorChanged },
             };
           if (answer && peopleFieldPriced)
             answer = { ...answer, peopleField: { changed: peopleFieldChanged } };
@@ -19860,6 +19931,7 @@ function omahaFacingBetEvCount(
           if (answer && riverFreqCalled) answer = { ...answer, riverFreqCalled: true };
           if (answer && riverFreqRecencyAnswer)
             answer = { ...answer, riverFreqRecency: riverFreqRecencyAnswer };
+          if (answer && allInFinalAnswer) answer = { ...answer, allInFinal: allInFinalAnswer };
           if (answer && deepTurnRealizationAnswer)
             answer = { ...answer, deepTurnRealization: deepTurnRealizationAnswer };
           if (answer && owfAnswer) answer = { ...answer, owf: owfAnswer };
@@ -20091,6 +20163,7 @@ function omahaFacingBetEvCount(
     stabDefence,
     valueShareMeasured,
     equilibriumAnchor,
+    riverOnlyPeoplePrior,
     riverMultiwayPeople,
     multiwayFieldPeople,
     turnLineSplit,
@@ -20112,6 +20185,7 @@ function omahaFacingBetEvCount(
     ownRecordPosterior,
     riverFreqRecency,
     deepTurnRealization: deepTurnRealizationOn,
+    allInFinal,
     hudRecencyBlend,
     pricedKey,
     answer,
