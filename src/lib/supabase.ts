@@ -48,7 +48,11 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * only pays for this shim (Track Bundle Size sits within ~1kB of its 320kB
  * budget).
  */
-async function sendRest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function sendRest(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  stepUp = true
+): Promise<Response> {
   const resp = await globalThis.fetch(input, init);
   // A door that refused a signed-out session (SQLSTATE 28000, answered 403)
   // hands the page to lib/sessionRevoked; the caller still gets this response.
@@ -56,6 +60,19 @@ async function sendRest(input: RequestInfo | URL, init?: RequestInit): Promise<R
     void import('./deadSessionRefusal')
       .then((m) => m.watchForDeadSessionRefusal(resp))
       .catch(() => {});
+  }
+  // A staff door that asks for the second factor (SQLSTATE P0428, migration
+  // 20261211030036) opens the code prompt and, once the session is aal2,
+  // sends the same request again exactly once (stepUp=false on that send).
+  // Lazy: nothing of it is in the entry bundle. lib/secondFactor/stepUpFetch.ts.
+  if (
+    stepUp &&
+    resp.status >= 400 &&
+    resp.status < 500 &&
+    /\/rest\/v1\/rpc\//.test(String(input))
+  ) {
+    const { stepUpWhenAsked } = await import('./secondFactor/stepUpFetch');
+    return stepUpWhenAsked(input, init, resp, (i, n) => sendRest(i, n, false));
   }
   if (resp.status !== 503) return resp;
   let code: unknown;
