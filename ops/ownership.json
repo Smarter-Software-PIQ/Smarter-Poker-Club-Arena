@@ -90,12 +90,17 @@
         "tests/a-club-join-has-a-notification-receipt.law.test.ts",
         "docs/checkpoints/2026-12-10-signup-notifications.md",
         "scripts/ops/recover-kingfish-join-notices-20261210.sql",
+        "supabase/migrations/*_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql",
+        "scripts/ops/recover-missing-join-notices-20261211.sql",
+        "docs/changelog/2026-12-11-join-notices-reach-the-upline.md",
         "docs/laws.d/a-club-join-has-a-notification-receipt.md"
       ],
       "functions": [
         "fn_club_invite_emit_joined",
         "fn_club_invite_notify",
-        "club_invite_join_notification_recipient"
+        "club_invite_join_notification_recipient",
+        "club_invite_join_upline_recipients",
+        "club_invite_join_deliver"
       ]
     },
     {
