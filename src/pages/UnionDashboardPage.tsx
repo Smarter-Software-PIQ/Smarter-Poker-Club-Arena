@@ -233,6 +233,7 @@ export default function UnionDashboardPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  const processingRef = useRef(false);
 
   // Union data
   const [unionId, setUnionId] = useState<string | null>(routeUnionId || null);
@@ -1904,16 +1905,20 @@ export default function UnionDashboardPage() {
                       style={{ background: '#22c55e' }}
                       disabled={processing}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        if (!user?.id) {
+                          setError('You Are Signed Out. Sign In Again To Deposit.');
+                          return;
+                        }
+                        const amt = parseInt(depositForm.amount || '0', 10);
+                        if (isNaN(amt) || amt <= 0) {
+                          setError('Enter A Valid Amount');
+                          return;
+                        }
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(depositForm.amount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter A Valid Amount');
-                            setProcessing(false);
-                            return;
-                          }
-
                           // UNION AUDIT FIX 2026-07-21: was a two-step client-side
                           // chain (wallet debit succeeded, union credit RLS-blocked)
                           // that could strand the owner's chips. Now one atomic
@@ -1932,17 +1937,26 @@ export default function UnionDashboardPage() {
                             throw new Error((depRes as any).error || 'Deposit failed');
                           }
 
-                          setSuccess(`Deposited ${amt.toLocaleString()} chips to Union Bank`);
+                          if (mountedRef.current) {
+                            setSuccess(`Deposited ${amt.toLocaleString()} chips to Union Bank`);
+                            setDepositForm({ amount: '', notes: '' });
+                          }
                           masterBus.emit('BALANCE_UPDATED', {
                             source: 'union_deposit',
-                            userId: user!.id,
+                            userId: user.id,
                           });
-                          setDepositForm({ amount: '', notes: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Deposit failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Deposit failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -1998,28 +2012,38 @@ export default function UnionDashboardPage() {
                       style={{ background: '#39d17a', color: '#000' }}
                       disabled={processing || !spinReserveForm.amount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        const amt = parseInt(spinReserveForm.amount || '0', 10);
+                        if (isNaN(amt) || amt <= 0) {
+                          setError('Enter A Valid Amount');
+                          return;
+                        }
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(spinReserveForm.amount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter A Valid Amount');
-                            setProcessing(false);
-                            return;
-                          }
                           await unionApi.fundSpinReserve(
                             unionId!,
                             amt,
                             spinReserveForm.from as 'promo_wallet' | 'rake_wallet' | 'chip_balance'
                           );
-                          setSuccess(`${amt.toLocaleString()} chips moved to the Spin reserve`);
-                          setSpinReserveForm((f) => ({ ...f, amount: '' }));
+                          if (mountedRef.current) {
+                            setSuccess(`${amt.toLocaleString()} chips moved to the Spin reserve`);
+                            setSpinReserveForm((f) => ({ ...f, amount: '' }));
+                          }
                           masterBus.emit('BALANCE_UPDATED', { source: 'spin_reserve_fund' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Spin reserve funding failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Spin reserve funding failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2060,24 +2084,34 @@ export default function UnionDashboardPage() {
                       style={{ background: '#F7C52A', color: '#000' }}
                       disabled={processing || !bbjFundAmount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        const amt = parseInt(bbjFundAmount || '0', 10);
+                        if (isNaN(amt) || amt <= 0) {
+                          setError('Enter A Valid Amount');
+                          return;
+                        }
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const amt = parseInt(bbjFundAmount || '0', 10);
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter A Valid Amount');
-                            setProcessing(false);
-                            return;
-                          }
                           await unionApi.fundBbjPool(unionId!, amt);
-                          setSuccess(`${amt.toLocaleString()} chips moved to the BBJ pool`);
-                          setBbjFundAmount('');
+                          if (mountedRef.current) {
+                            setSuccess(`${amt.toLocaleString()} chips moved to the BBJ pool`);
+                            setBbjFundAmount('');
+                          }
                           masterBus.emit('BALANCE_UPDATED', { source: 'bbj_fund' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'BBJ funding failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'BBJ funding failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2261,24 +2295,24 @@ export default function UnionDashboardPage() {
                       style={{ background: '#ef4444', color: '#fff' }}
                       disabled={processing}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        const target = clawbackForm.target;
+                        const amt = parseInt(clawbackForm.amount || '0', 10);
+                        const reason = clawbackForm.reason || 'Union clawback';
+
+                        if (!target) {
+                          setError('Select A Target');
+                          return;
+                        }
+                        if (isNaN(amt) || amt <= 0) {
+                          setError('Enter A Valid Amount');
+                          return;
+                        }
+
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const target = clawbackForm.target;
-                          const amt = parseInt(clawbackForm.amount || '0', 10);
-                          const reason = clawbackForm.reason || 'Union clawback';
-
-                          if (!target) {
-                            setError('Select A Target');
-                            setProcessing(false);
-                            return;
-                          }
-                          if (isNaN(amt) || amt <= 0) {
-                            setError('Enter A Valid Amount');
-                            setProcessing(false);
-                            return;
-                          }
-
                           const [targetType, targetId] = target.split(':');
 
                           if (targetType === 'club') {
@@ -2304,28 +2338,38 @@ export default function UnionDashboardPage() {
                             if (cbErr) throw new Error(cbErr.message || 'Clawback failed');
                             if (cbRes && (cbRes as any).success === false) {
                               const msg = (cbRes as any).error || 'Clawback failed';
-                              setError(
-                                msg.includes('insufficient')
-                                  ? 'Club Has Insufficient Treasury Balance'
-                                  : msg
-                              );
-                              setProcessing(false);
+                              if (mountedRef.current) {
+                                setError(
+                                  msg.includes('insufficient')
+                                    ? 'Club Has Insufficient Treasury Balance'
+                                    : msg
+                                );
+                              }
                               return;
                             }
 
-                            setSuccess(
-                              `Clawed back ${amt.toLocaleString()} chips from ${clubName?.name || 'club'}`
-                            );
+                            if (mountedRef.current) {
+                              setSuccess(
+                                `Clawed back ${amt.toLocaleString()} chips from ${clubName?.name || 'club'}`
+                              );
+                            }
                           }
 
                           masterBus.emit('BALANCE_UPDATED', { source: 'clawback' });
                           masterBus.emit('CLUB_UPDATED', { clubId: targetId });
-                          setClawbackForm({ target: '', amount: '', reason: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            setClawbackForm({ target: '', amount: '', reason: '' });
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err, 'Clawback failed'));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err, 'Clawback failed'));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >
@@ -2372,15 +2416,16 @@ export default function UnionDashboardPage() {
                       className="admin-btn admin-btn-primary"
                       disabled={processing || !transferForm.clubId || !transferForm.amount}
                       onClick={async () => {
+                        if (processingRef.current) return;
+                        const chipAmount = parseInt(transferForm.amount, 10);
+                        if (isNaN(chipAmount) || chipAmount <= 0) {
+                          setError('Enter A Valid Chip Amount');
+                          return;
+                        }
+                        processingRef.current = true;
                         setProcessing(true);
                         setError(null);
                         try {
-                          const chipAmount = parseInt(transferForm.amount, 10);
-                          if (isNaN(chipAmount) || chipAmount <= 0) {
-                            setError('Enter A Valid Chip Amount');
-                            setProcessing(false);
-                            return;
-                          }
                           // UNION AUDIT FIX 2026-07-21: fn_union_send_chips_to_club
                           // is not SECURITY DEFINER, so calling it as a browser
                           // user was RLS-blocked (silent no-op). Route through the
@@ -2392,14 +2437,23 @@ export default function UnionDashboardPage() {
                             chipAmount,
                             transferForm.notes || undefined
                           );
-                          setSuccess(`Sent ${chipAmount.toLocaleString()} chips to club`);
+                          if (mountedRef.current) {
+                            setSuccess(`Sent ${chipAmount.toLocaleString()} chips to club`);
+                            setTransferForm({ clubId: '', amount: '', notes: '' });
+                          }
                           masterBus.emit('BALANCE_UPDATED', { source: 'union_transfer' });
-                          setTransferForm({ clubId: '', amount: '', notes: '' });
-                          loadDashboard(unionId);
+                          if (mountedRef.current) {
+                            loadDashboard(unionId);
+                          }
                         } catch (err: any) {
-                          setError(safeErrorMessage(err));
+                          if (mountedRef.current) {
+                            setError(safeErrorMessage(err));
+                          }
                         } finally {
-                          setProcessing(false);
+                          processingRef.current = false;
+                          if (mountedRef.current) {
+                            setProcessing(false);
+                          }
                         }
                       }}
                     >

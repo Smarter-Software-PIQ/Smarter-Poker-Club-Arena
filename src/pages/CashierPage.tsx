@@ -701,6 +701,7 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
             .eq('player_id', user.id)
             .in('status', ['pending'])
             .order('created_at', { ascending: false })
+            .limit(100)
             .then((r) => r),
         { maxRetries: 2, isMountedRef: isMounted }
       );

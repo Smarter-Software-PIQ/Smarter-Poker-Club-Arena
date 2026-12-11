@@ -128,6 +128,7 @@ vi.mock('../../src/lib/supabase', () => {
         return chain;
       },
       eq: () => chain,
+      limit: () => chain,
       maybeSingle: () =>
         Promise.resolve({
           // step 1: the membership lookup
@@ -259,5 +260,12 @@ it('stops after a refund response if the captured account changed', async () => 
     return true;
   });
   await expect(leaveClub('club-1')).rejects.toThrow('Account Changed');
+  expect(supabase.rpc).not.toHaveBeenCalledWith('fn_member_leave_to_treasury', expect.anything());
+});
+
+it('refuses departure after cancelling a full 100-row page so remaining escrow cannot be stranded', async () => {
+  pendingCashoutRows = Array.from({ length: 100 }, (_, i) => row(`cashout-${i + 1}`));
+  await expect(leaveClub('club-1')).rejects.toThrow(/100/i);
+  expect(cancelCashout).toHaveBeenCalledTimes(100);
   expect(supabase.rpc).not.toHaveBeenCalledWith('fn_member_leave_to_treasury', expect.anything());
 });
