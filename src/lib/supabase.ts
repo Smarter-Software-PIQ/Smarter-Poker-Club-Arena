@@ -50,6 +50,13 @@ if (!supabaseUrl || !supabaseAnonKey) {
  */
 async function sendRest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const resp = await globalThis.fetch(input, init);
+  // A door that refused a signed-out session (SQLSTATE 28000, answered 403)
+  // hands the page to lib/sessionRevoked; the caller still gets this response.
+  if (resp.status === 403 || resp.status === 401) {
+    void import('./deadSessionRefusal')
+      .then((m) => m.watchForDeadSessionRefusal(resp))
+      .catch(() => {});
+  }
   if (resp.status !== 503) return resp;
   let code: unknown;
   try {

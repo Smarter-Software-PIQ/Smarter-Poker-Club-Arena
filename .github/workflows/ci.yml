@@ -1925,6 +1925,13 @@ jobs:
           # bounded retries around every apt call): .github/actions/install-postgres-17.
           PG_UBUNTU_MIRROR=true PG_FIXTURE_VERSION="$pg_ci_fixture_version" PG_PACKAGES="${pg_ci_server_packages[*]} ${pg_ci_build_packages[*]-}" \
             bash .github/actions/install-postgres-17/install.sh
+      - name: A message commits notification intent before returning success
+        if: matrix.shard == 8
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-message-notification-intent.py
       - name: MTT lobby entries count committed registrations and rebuys
         if: matrix.shard == 4
         env:
@@ -4191,6 +4198,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: bash scripts/ci/test-horse-option-switch-evidence-postgres.sh
+
+      - name: A club join persists its inviter notification receipt
+        if: matrix.shard == 8
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-recorded-referral-placement.py
 
       - name: Certified V31 PostgreSQL 17 behavior gate
         if: >-

@@ -13,6 +13,9 @@ import {
   readingOf,
   tailCostGaps,
   measureTailCost,
+  perNodeMedian,
+  type TailCost,
+  type TailSample,
 } from './tailCost.js';
 
 /** A clock that is busy work: every read advances it by `tick` after `per` reads. */
@@ -73,5 +76,91 @@ describe('the clock a decide is timed on', () => {
       allocTail: 2,
     });
     expect(r.gaps).toEqual([]);
+  });
+});
+
+/**
+ * 2026-12-10: "tail 2.04 > 2" failed Server Engine on a pull request that touched no engine code. The tail figure is
+ * the mean of the slowest three readings, so per round it was decided by the three readings the shared runner
+ * disturbed most. These synthetic readings pin the repair both ways: runner noise (a disturbed reading on a different
+ * node each round) no longer reads as a slow tail, and a real slowdown (slow on the same nodes every round, or on
+ * every node) still breaks the bar by its full size.
+ */
+describe('the tail is judged on each node across the rounds', () => {
+  const BARS = { tail: 2, max: 3, alloc: 1.5, allocTail: 2 };
+  const NODES = 180;
+  const ROUNDS = 5;
+  /** `ms(round, node, arm)` gives each reading; bytes are flat unless `bytes` is given. */
+  const readings = (
+    ms: (round: number, node: number, arm: 'off' | 'on') => number,
+    bytes: (round: number, node: number, arm: 'off' | 'on') => number = () => 1_000_000
+  ): TailCost => {
+    const rounds = Array.from({ length: ROUNDS }, (_, r) => {
+      const arm = (a: 'off' | 'on'): TailSample[] =>
+        Array.from({ length: NODES }, (_, i) => ({ ms: ms(r, i, a), bytes: bytes(r, i, a) }));
+      return { off: arm('off'), on: arm('on') };
+    });
+    return { off: rounds[0]!.off, on: rounds[0]!.on, rounds };
+  };
+  // the node costs vary as real nodes do: 2-6 ms
+  const base = (i: number) => 2 + ((i * 37) % 41) / 10;
+
+  it('runner noise on a different node in each round is not a slow tail', () => {
+    // every round, three "on" readings are disturbed to four times the slowest node (a stolen slice)
+    const m = readings((r, i, a) => (a === 'on' && i % 36 === r * 3 % 36 && i < 108 ? 4 * 6.1 : base(i)));
+    // the old judgement (the median of the per-round figures) failed this: every round's tail is the noise
+    const perRound = tailCostGaps({ off: m.off, on: m.on, rounds: m.rounds.slice(0, 1) }, BARS);
+    expect(perRound.gaps.join(' ')).toMatch(/tail/);
+    const r = tailCostGaps(m, BARS);
+    expect(r.gaps).toEqual([]);
+    expect(r.tail).toBeCloseTo(1, 5);
+  });
+
+  it('a real 3x slowdown on every node still fails by its full size', () => {
+    const r = tailCostGaps(
+      readings((_, i, a) => (a === 'on' ? 3 : 1) * base(i)),
+      BARS
+    );
+    expect(r.tail).toBeCloseTo(3, 5);
+    expect(r.gaps.join(' ')).toMatch(/tail 3\.00 > 2/);
+  });
+
+  it('a real slow path on 1% of the nodes, slow in every round, still fails', () => {
+    const slow = new Set([17, 101]);
+    const r = tailCostGaps(
+      readings((_, i, a) => (a === 'on' && slow.has(i) ? 3 * 6.1 : base(i))),
+      BARS
+    );
+    expect(r.gaps.join(' ')).toMatch(/tail/);
+    expect(r.gaps.join(' ')).toMatch(/max/);
+  });
+
+  it('a slow path disturbed by noise in one round is still slow', () => {
+    const slow = new Set([17, 101]);
+    // the slow nodes read fast in one round (the slow path skipped once); the median keeps them slow
+    const r = tailCostGaps(
+      readings((round, i, a) => (a === 'on' && slow.has(i) && round !== 2 ? 3 * 6.1 : base(i))),
+      BARS
+    );
+    expect(r.gaps.join(' ')).toMatch(/tail/);
+  });
+
+  it('an allocation burst on a few nodes in every round still breaks the allocation tail', () => {
+    const r = tailCostGaps(
+      readings(
+        (_, i) => base(i),
+        (_, i, a) => (a === 'on' && (i === 11 || i === 23 || i === 41) ? 4_000_000 : 1_000_000)
+      ),
+      BARS
+    );
+    expect(r.gaps.join(' ')).toMatch(/allocation tail/);
+  });
+
+  it('perNodeMedian takes each node and arm on its own', () => {
+    const m = readings((r, i, a) => (a === 'on' ? 10 : 1) * (i + 1) + (r === 4 ? 100 : 0));
+    const med = perNodeMedian(m.rounds);
+    expect(med.off[0]!.ms).toBe(1);
+    expect(med.on[2]!.ms).toBe(30);
+    expect(med.on.length).toBe(NODES);
   });
 });

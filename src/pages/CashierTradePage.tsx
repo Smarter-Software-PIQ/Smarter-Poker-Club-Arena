@@ -46,7 +46,7 @@ import {
  *   List      the viewer's DOWNLINE (whole club for owners/admins, assigned
  *             players for agents) with live balances, search, group-by-role,
  *             sort, and multi-select.
- *   Footer    Cashier Actions — pinned to the bottom.
+ *   Footer    Direct transfer actions for the selection — pinned to the bottom.
  *
  * ── THE MONEY PATH (Dan 2026-08-25, binding) ────────────────────────────────
  *
@@ -5504,8 +5504,6 @@ function CashierTradeWorkspace() {
               decides whether a Claim Back is worth making. All three live in
               the thumb zone, which at 375px is where the hand already is. */}
               <div className={styles.dock}>
-                {/* Keep the selection and action launcher in the same pinned dock. */}
-                {/* Footer actions — pinned */}
                 <div className={`${styles.footer} ${styles.actionBar}`}>
                   <div className={styles.selBar} role="status">
                     <span>
@@ -5523,17 +5521,54 @@ function CashierTradeWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  <button
-                    type="button"
-                    className={styles.actionsLauncher}
-                    disabled={actionChooserLocked}
-                    onClick={(event) => {
-                      dialogTriggerRef.current = event.currentTarget;
-                      setActionsOpen(true);
-                    }}
+                  <div
+                    className={selected.size > 0 ? styles.selectedActions : undefined}
+                    role="group"
+                    aria-label="Cashier Shortcuts"
                   >
-                    Cashier Actions
-                  </button>
+                    {selected.size > 0 &&
+                      (
+                        [
+                          ['send', 'Send Out'],
+                          ['claim', 'Claim Back'],
+                          ['ticket', 'Send Ticket'],
+                        ] as const
+                      ).map(([action, label]) => (
+                        <button
+                          key={action}
+                          type="button"
+                          className={styles.actionsLauncher}
+                          disabled={action === 'claim' ? actionChooserLocked : newTransferLocked}
+                          onClick={(event) => {
+                            dialogTriggerRef.current = event.currentTarget;
+                            chooseCashierAction(action);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    <button
+                      type="button"
+                      className={styles.actionsLauncher}
+                      aria-label="Cashier Actions"
+                      title={selected.size > 0 ? 'Cashier Actions' : undefined}
+                      disabled={actionChooserLocked}
+                      onClick={(event) => {
+                        dialogTriggerRef.current = event.currentTarget;
+                        setActionsOpen(true);
+                      }}
+                    >
+                      {selected.size > 0 ? (
+                        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                          <circle cx="5" cy="12" r="2" fill="currentColor" />
+                          <circle cx="12" cy="12" r="2" fill="currentColor" />
+                          <circle cx="19" cy="12" r="2" fill="currentColor" />
+                        </svg>
+                      ) : (
+                        'Cashier Actions'
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>

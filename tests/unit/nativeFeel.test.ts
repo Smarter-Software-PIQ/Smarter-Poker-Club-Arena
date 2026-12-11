@@ -148,7 +148,9 @@ describe('native feel is gated, and the plugins stay behind src/lib/native/', ()
     // and nowhere else in the global sheet is overscroll disabled for the web
     const before = css.slice(0, css.indexOf('THE APP (2026-09-08)'));
     expect(before).not.toMatch(/overscroll-behavior[a-z-]*:\s*none/);
-    expect(read('index.html')).toContain(
+    // The boot check that sets it lives in public/boot-self-heal.js since
+    // 2026-12-10 (it was inline in index.html; the CSP is moving off inline).
+    expect(read('public/boot-self-heal.js')).toContain(
       "if (NATIVE) document.documentElement.classList.add('ca-native');"
     );
   });

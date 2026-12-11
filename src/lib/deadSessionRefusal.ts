@@ -46,3 +46,28 @@ export function askToSignInAgain(source: string): void {
       /* a chunk that will not load must never sign anyone out */
     });
 }
+
+/**
+ * EVERY DOOR, ONE PLACE (2026-12-10, migration 20261211015845).
+ *
+ * That migration put fn_caller_session_is_live() at 82 more money and role
+ * doors (cashier sends, claim-backs, cash-outs, diamond games, purchases,
+ * tickets, role and membership writers). Wiring each of their screens one by
+ * one is how the buy-in sheet and the Send Diamonds form got it right while
+ * everything else showed a generic error. So the one REST transport in
+ * src/lib/supabase.ts hands every refused RPC here: a body that names a dead
+ * session (SQLSTATE 28000, PostgREST answers it 403) goes to lib/sessionRevoked,
+ * which asks GoTrue first and signs out only on a definite answer. The caller
+ * still gets its own response untouched (this reads a clone), so a screen that
+ * keeps a saved request keeps it.
+ */
+export async function watchForDeadSessionRefusal(resp: Response): Promise<void> {
+  if (resp.status !== 401 && resp.status !== 403) return;
+  let body: unknown;
+  try {
+    body = await resp.clone().json();
+  } catch {
+    return; // not a PostgREST error body
+  }
+  if (isDeadSessionRefusal(body)) askToSignInAgain('rest:dead_session');
+}
