@@ -123,12 +123,17 @@ export async function rewardsRpc(
       study_item_required: 'An Owned Study Item Is Required To Save This Note.',
       stale_day: 'The Reward Date Changed. Refresh Before Trying Again.',
     };
-    throw new Error(
+    // The player sees the friendly message; the report keeps the real cause
+    // (a transport failure, a server refusal or an empty answer), so a read
+    // the page cancelled by navigating away is recognised as exactly that.
+    const failure = new Error(
       messages[String(data?.error)] ||
         (data?.error
           ? String(data.error).replace(/_/g, ' ')
           : 'Daily Rewards Are Temporarily Unavailable')
     );
+    if (error) (failure as Error & { cause?: unknown }).cause = error;
+    throw failure;
   }
   if (
     data.program !== 'legacy' &&

@@ -1,0 +1,3 @@
+# tests/an-ssd-watch-episode-is-proved-by-its-exact-row.law.test.ts
+
+A stale `mac-studio.ssd-watch` incident (SsdVolumeUnusable, Ssd2LowFreeSpace) reconciles to verifying only when every member that fired since it opened is resolved on its exact original row (episode `row:<id>`, member key equal to that row's key): ended by ssd-watch's measured recovery no earlier than the member's last firing, or carrying a verified proof. An appended `:resolved` row, age or silence proves nothing. Migration 20261211142136 adds this branch to `smarter_private.reliability_proved_source_resolution` by pinned substitution and refuses to install if the stall-watch or financial-alerts branches are lost. Found 2026-12-11: incident d7a9fe27 had to be closed by hand.

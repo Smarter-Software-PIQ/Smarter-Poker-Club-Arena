@@ -1545,7 +1545,10 @@ jobs:
           rc=$?
           read_release release-bracket/lightning-after.json
           if [ "$rc" -ne 0 ]; then
-            node scripts/ci/classify-superseded-failure.mjs "$CERT_RELEASE_SHA" release-bracket/lightning-after.json
+            # Re-run the failed tests at the release now live before calling it skew.
+            node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/lightning-operator.json \
+              --expected "$CERT_RELEASE_SHA" --build-info release-bracket/lightning-after.json \
+              -- --project=chromium --reporter=line,json --workers=1 --retries=0
             if [ $? -eq 3 ]; then
               echo 'lightning-operator.json' >> e2e-report/superseded-non-verdicts.txt
               exit 0
@@ -1620,7 +1623,8 @@ jobs:
             --project=chromium --reporter=line,json --workers=1 --retries=0
           rc=$?
           if [ "$rc" -ne 0 ]; then
-            node scripts/ci/classify-superseded-failure.mjs "$EXPECTED_LIVE_SHA"
+            node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/cashier.json \
+              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0
             if [ $? -eq 3 ]; then
               echo 'cashier.json' >> e2e-report/superseded-non-verdicts.txt
               exit 0
@@ -1662,7 +1666,8 @@ jobs:
             --project=chromium --reporter=line,json --workers=1 --retries=0
           rc=$?
           if [ "$rc" -ne 0 ]; then
-            node scripts/ci/classify-superseded-failure.mjs "$EXPECTED_LIVE_SHA"
+            node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/cashier-statements.json \
+              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0
             if [ $? -eq 3 ]; then
               echo 'cashier-statements.json' >> e2e-report/superseded-non-verdicts.txt
               exit 0
@@ -1699,7 +1704,8 @@ jobs:
           if [ '${{ needs.publication-gate.outputs.club_data }}' = true ]; then
             node "$RUNNER_TEMP/client-navigation-certificate.mjs" club-data-report e2e-report/club-data.json
           elif [ "$status" -ne 0 ]; then
-            node scripts/ci/classify-superseded-failure.mjs "$EXPECTED_LIVE_SHA"
+            node scripts/ci/recheck-superseded-failures.mjs --report e2e-report/club-data.json \
+              --expected "$EXPECTED_LIVE_SHA" -- --project=chromium --reporter=line,json --workers=1 --retries=0
             if [ $? -eq 3 ]; then
               echo 'club-data.json' >> e2e-report/superseded-non-verdicts.txt
               status=0
@@ -1845,7 +1851,10 @@ jobs:
               # commit mid-run, failures from $LIVE_SHA specs against the newer
               # site are version-skew non-verdicts, not defects on $LIVE_SHA.
               if [ -n "${LIVE_SHA:-}" ]; then
-                node scripts/ci/classify-superseded-failure.mjs "$LIVE_SHA"
+                # Exit 3 only if the failed tests pass when re-run at the
+                # release now live; 4 (reproduced there) keeps the red.
+                node scripts/ci/recheck-superseded-failures.mjs --report "e2e-report/$json" \
+                  --expected "$LIVE_SHA" -- $flags
                 if [ $? -eq 3 ]; then
                   echo "$json" >> e2e-report/superseded-non-verdicts.txt
                   return 0

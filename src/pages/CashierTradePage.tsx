@@ -11,7 +11,10 @@ import {
   CLAIM_SOURCE_LABELS,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
-import CashierActions, { type CashierAction } from '../components/wallet/CashierActions';
+import CashierActions, {
+  CashierActionForm,
+  type CashierAction,
+} from '../components/wallet/CashierActions';
 // The shared arena kit: arena-ops-primary lights a group's one primary key.
 import '../components/ops/ArenaOps.css';
 import { BUY_IN_LADDER } from '../utils/buyIn';
@@ -4936,6 +4939,8 @@ function CashierTradeWorkspace() {
     setAmountModal(action);
   }
 
+  const CashierAmountFrame = amountModal === 'diamonds' ? SpadeConsole : CashierActionForm;
+
   function returnToCashierActions() {
     setAmountModal(null);
     setClaimOpen(false);
@@ -7286,7 +7291,8 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
+            data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-amount-title"
@@ -7294,7 +7300,7 @@ function CashierTradeWorkspace() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierAmountFrame
               onClose={
                 busy || diamondSending
                   ? undefined
@@ -7314,8 +7320,7 @@ function CashierTradeWorkspace() {
               titleId="cashier-amount-title"
               pill={busy ? 'Working' : 'Ready'}
               pillInk={busy ? 'blue' : 'green'}
-              foot={amountModal === 'diamonds' ? 'foot' : 'plates'}
-              className={styles.console}
+              className={amountModal === 'diamonds' ? styles.console : styles.actionForm}
               plates={
                 amountModal === 'diamonds'
                   ? undefined
@@ -7704,7 +7709,7 @@ function CashierTradeWorkspace() {
                   </>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierAmountFrame>
           </div>
         </div>
       )}
@@ -7723,14 +7728,15 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-claim-title"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={claimingId || mgmtClaiming ? undefined : () => setClaimOpen(false)}
               eyebrow={
                 managementClaimTarget
@@ -7755,7 +7761,6 @@ function CashierTradeWorkspace() {
                     ? 'blue'
                     : 'red'
               }
-              foot={managementClaimTarget ? 'plates' : 'foot'}
               plates={
                 managementClaimTarget
                   ? {
@@ -7780,7 +7785,7 @@ function CashierTradeWorkspace() {
                     }
                   : undefined
               }
-              className={styles.console}
+              className={styles.actionForm}
             >
               <div className={styles.glass}>
                 <button
@@ -8097,7 +8102,7 @@ function CashierTradeWorkspace() {
                   </div>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}

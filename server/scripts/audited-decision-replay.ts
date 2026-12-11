@@ -10,6 +10,7 @@
  *     [--placed <nodes.jsonl>] \
  *     (--replay <replay.jsonl> [--base off] [--json <report.json>] [--line <arm>]
  *        [--allow-unchanged <arm>[,<arm>]] [--row <arm> --set <set name> [--scorer-commit <sha>]]
+ *        [--equal-within-tol [--equal-line <arm>]]
  *      | --emit-nodes <nodes.jsonl>)
  *
  * --placed reads audited decisions already placed at their node (scripts/hvh48-audit-nodes.py writes them for the
@@ -35,12 +36,17 @@
  * --row prints the machine-read Replay row(s) of the option's authority file (docs/horse-option-authority.d/README.md)
  * for one arm; the scorer commit is read from git (the last commit of the two scorer files, which must be clean)
  * unless --scorer-commit names it.
+ * --equal-within-tol (2026-12-11, proposal, off by default) scores the equal class (scoreReplay ScoreOptions): a change
+ * away from an audited-CORRECT action to one the node's own prices put within its tolerance of the best priced action
+ * is counted equal, not newly wrong. Such a report prints the equal counts and --equal-line <arm>; it refuses --line
+ * and --row (no authority line or row is written from it). Without the flag every output is unchanged.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  equalClassLine,
   audit2Decisions,
   harnessRefusals,
   nodeKey,
@@ -141,6 +147,13 @@ if (emit) {
   if (!rp) throw new Error('give --replay <replay.jsonl> or --emit-nodes <out>');
   const base = opt('base') ?? 'off';
   const rowArm = opt('row');
+  const equalOn = args.includes('--equal-within-tol');
+  if (equalOn && (rowArm || opt('line'))) {
+    console.error(
+      'REFUSED: --equal-within-tol is the equal-class proposal; --line and --row (authority output) are written only without it.'
+    );
+    process.exit(2);
+  }
   const file = parseReplayFile(read(rp));
   const validity = replayValidity(file, base);
   for (const v of validity) {
@@ -169,7 +182,7 @@ if (emit) {
     );
     process.exit(2);
   }
-  const report = scoreReplay(audits, file.rows, base);
+  const report = scoreReplay(audits, file.rows, base, equalOn ? { equalWithinTol: true } : {});
   console.log(
     `replay ${rp}: ${report.replayRows} rows, ${report.replayRowsWithoutAudit} without an audited decision, ${report.duplicateReplayNodes.length} duplicate nodes; base arm "${report.base}"`
   );
@@ -210,6 +223,10 @@ if (emit) {
       console.log(
         `  ${a.arm.padEnd(34)} changed ${a.changed} (up ${a.moreAggressive}, down ${a.morePassive}) resized ${a.resized} illegal ${a.illegal} refused ${a.refused} errors ${a.errors} | fixed ${a.fixed} newly wrong ${a.newlyWrong} still wrong ${a.stillWrong} ok->ok ${a.okToOk} unjudged ${a.changedUnjudged} | unchanged ${a.unchanged} (bad unchanged ${a.unchangedBad})${ev}`
       );
+      if (equalOn)
+        console.log(
+          `      equal class (proposal): equal ${a.equal ?? 0}${a.equalNodes?.length ? `; equal nodes: ${a.equalNodes.slice(0, 12).join(' ')}` : ''}`
+        );
       // The priced judgement (nodes carrying the audit's prices), printed AFTER the verdict-only line above: information
       // beside the repo law's reading, never instead of it.
       for (const m of ['oneStreet', 'twoStreet'] as const) {
@@ -226,6 +243,11 @@ if (emit) {
           );
     }
   }
+  const eqLine = opt('equal-line');
+  if (equalOn && eqLine)
+    console.log(
+      `\nEqual-class reading (${eqLine}; proposal, not an authority row): ${equalClassLine(report, eqLine)}`
+    );
   const line = opt('line');
   if (line) console.log(`\nAuthority replay line (${line}): ${replayBarLine(report, line)}`);
   if (rowArm) {

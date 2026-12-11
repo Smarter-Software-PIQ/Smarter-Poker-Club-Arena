@@ -253,3 +253,25 @@ the existing phone Send Test produces a banner and sound. That device result is
 still pending. The connected browser could not
 initialize because the originating extension context was unavailable; no
 self-test push or preference/subscription change was performed.
+
+## Delivery Result (Closed Out December 11, 2026)
+
+The integrated candidate (this branch, the message intent branch of PR #13111
+and protected main) merged as squash `0e4287150` at 22:10 America/Chicago on
+December 10, inside the migration merge window. Apply Merged Migration installed
+`20261210191912_club_invite_join_notification_receipts` and drained
+`20261210202312_messenger_send_commits_notification_intent` in order. Readback:
+all nine changed function bodies match the merged file byte for byte (md5 of
+`prosrc`), and `scripts/ops/verify-message-notification-intent.sql` is true for
+every field. PR #13111 was closed as superseded.
+
+The bounded recovery ran once at 22:24: exactly twelve candidates, twelve
+receipts `queued`, twelve recovered notices and twelve outbox rows. The
+dispatcher sent one digest push at 22:25 and digested the other eleven.
+Membership and award rows were proved unchanged inside the transaction.
+
+Follow-up found on December 11: the recovery cohort named only KingFish as the
+recipient. Four Kings Club joins credited to other inviters, and two player
+number referrals (referrer 4ef2075c, before the install) also lacked notices,
+and the referral branch of the recipient derivation only accepts evidence within
+one hour of `now()`. Both are owned by the signup-chain follow-up lane.
