@@ -1497,6 +1497,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaTurnCallAgainstAnAllInIsFinal',
+    "PLO lead-18 worker turn-gap 2026-12-10 (plo-lead16-01BNteGa/turn-gap/LOG.md; root cause docs/horse-root-causes.d/a-turn-call-against-an-all-in-was-priced-as-if-betting-continued.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Inside omahaFacingBetEv on the turn: when every other live player is all in (the bettor included), the Horse's call ends the betting, so the spot is final (realization 1, no river-barrel caps) instead of taking the 0.85 / 0.92 realization and the paired-turn / unimproved caps as if the bettor could still bet the river. Public stacks only; no identity input. HorseOmahaFacingBetEv.ts (omahaNobodyCanBetAfterTheCall)",
+    'V94'
+  ),
+  flag(
     'omahaDeepTurnRealizationIsDynamic',
     "2026-12-06 horse-recency-wave2 (HorseOmahaDeepTurnRealization.ts + HorseOmahaFacingBetEv.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. Inside omahaFacingBetEv on the turn: conditions turn call equity realization on effective river SPR after call, nut redraw outs / already-computed runout robustness, and the bettor's river aggression (r.betCk / r.rBet). Public actions only; no identity input.",
     'V94'
@@ -7316,6 +7321,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_hud_recency_changed',
     'HorseLogic decide (omahaHudReadsAreRecencyBlended)',
     'unified 7-day recency + live-session HUD blending changed the decision (omahaHudReadsAreRecencyBlended)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_all_in_call_final_priced',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'the turn facing-bet verdict priced the call as final because every other live player is all in (omahaTurnCallAgainstAnAllInIsFinal)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_all_in_call_final_changed',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'pricing the turn call against all-ins as final changed the turn facing-bet verdict (omahaTurnCallAgainstAnAllInIsFinal)',
     'V94'
   ),
   receipt(

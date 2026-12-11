@@ -1468,6 +1468,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaTurnCallAgainstAnAllInIsFinal": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_turn_all_in_call_final_changed", "omaha_turn_all_in_call_final_priced"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaDeepTurnRealizationIsDynamic": {
       "releaseDefault": "off",
       "source": "ledger",

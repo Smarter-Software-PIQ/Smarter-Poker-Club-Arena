@@ -121,6 +121,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_small_bet_range_protected_changed: 'omahaSmallBetRangeIsProtected',
   omaha_hud_recency_changed: 'omahaHudReadsAreRecencyBlended',
   omaha_deep_turn_realization_changed: 'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 turn-gap 2026-12-10: pricing the turn call against all-ins as final changed the verdict
+  omaha_turn_all_in_call_final_changed: 'omahaTurnCallAgainstAnAllInIsFinal',
   omaha_bet_size_elasticity_changed: 'omahaBetSizeReadsFoldElasticity',
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
   // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
@@ -223,6 +225,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   'holdemPremiumFourBetIsOneSize',

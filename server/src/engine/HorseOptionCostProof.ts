@@ -77,6 +77,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   omahaSmallBetRangeIsProtected: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaHudReadsAreRecencyBlended: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaDeepTurnRealizationIsDynamic: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
+  // the final turn call against all-ins (2026-12-10): one pass over the seats when the spot is built; on the rare spot
+  // it acts, a final verdict skips the realization work, plus one telemetry-only verdict for the receipt
+  omahaTurnCallAgainstAnAllInIsFinal: 'engine/aTurnCallAgainstAnAllInIsFinalIsFast.law.test.ts',
   omahaBetSizeReadsFoldElasticity: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   omahaSeatRelativeAggressionIsPriced: 'engine/anOmahaWave2AdaptationIsFast.law.test.ts',
   // 2026-12-06 Mandate #1: removes random/hash/clock mixing draws (strictly cheaper or equal work)

@@ -684,6 +684,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaHudReadsAreRecencyBlended: priced(
     'in PLO4/PLO5 cash decisions, decision HUD reads route through 7-day recency-blended eff + live-session ss.st across preflop, flop, turn, and river HUD consumers (default OFF; 2026-12-06)'
   ),
+  omahaTurnCallAgainstAnAllInIsFinal: priced(
+    'inside omahaFacingBetEv on the PLO4/PLO5 cash turn, a call after which nobody can bet (every other live player is all in, the bettor included) is priced as final: the equity counted against the price is realised in full (realization 1, no river-barrel caps), because the hand is dealt out; the same arithmetic for every bettor (default OFF; PLO lead-18 2026-12-10)'
+  ),
   omahaDeepTurnRealizationIsDynamic: priced(
     "inside omahaFacingBetEv on the PLO4/PLO5 cash turn, turn call equity realization is conditioned on effective river SPR after call, nut redraw outs / already-computed runout robustness, and the bettor's public river aggression (r.betCk / r.rBet; default OFF; 2026-12-06)"
   ),
