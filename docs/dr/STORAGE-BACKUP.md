@@ -7,15 +7,15 @@ but Supabase.
 
 ## What runs
 
-| Piece | Where |
-| --- | --- |
-| Tool (backup and restore) | `scripts/dr/storage_backup.py` (Python stdlib + `gpg`) |
-| Nightly copy | `.github/workflows/storage-backup.yml`, job `copy` |
-| Fixture proof (every change) | `.github/workflows/storage-backup-proof.yml` -> `scripts/dr/test_storage_backup.py` |
-| Law | `tests/storage-backup-is-encrypted-and-rides-the-nightly-backup.law.test.ts` |
-| Encryption key (public) | `scripts/dr/storage-backup-public-key.asc`, fingerprint `8A6C B83B 1A0F C1A8 3CE5 CA9F 0442 9B6E 0830 2347` (encryption subkey `2A396DC3C0548677`) |
-| Encryption key (private) | The owner's Mac only: `GNUPGHOME=~/.smarter-poker/storage-backup-gnupg`, passphrase in the login keychain item `storage-backup-gpg-pass`. Escrow it: `docs/dr/ENGINE-SECRETS-ESCROW.md` step 3. |
-| Target | Backup host `5.161.236.0`, `/var/lib/club-arena-storage-backup/current` (194 GB free on 2026-12-11) |
+| Piece                        | Where                                                                                                                                                                                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tool (backup and restore)    | `scripts/dr/storage_backup.py` (Python stdlib + `gpg`)                                                                                                                                          |
+| Nightly copy                 | `.github/workflows/storage-backup.yml`, job `copy`                                                                                                                                              |
+| Fixture proof (every change) | `.github/workflows/storage-backup-proof.yml` -> `scripts/dr/test_storage_backup.py`                                                                                                             |
+| Law                          | `tests/storage-backup-is-encrypted-and-rides-the-nightly-backup.law.test.ts`                                                                                                                    |
+| Encryption key (public)      | `scripts/dr/storage-backup-public-key.asc`, fingerprint `8A6C B83B 1A0F C1A8 3CE5 CA9F 0442 9B6E 0830 2347` (encryption subkey `2A396DC3C0548677`)                                              |
+| Encryption key (private)     | The owner's Mac only: `GNUPGHOME=~/.smarter-poker/storage-backup-gnupg`, passphrase in the login keychain item `storage-backup-gpg-pass`. Escrow it: `docs/dr/ENGINE-SECRETS-ESCROW.md` step 3. |
+| Target                       | Backup host `5.161.236.0`, `/var/lib/club-arena-storage-backup/current` (194 GB free on 2026-12-11)                                                                                             |
 
 **No new schedule.** The copy runs when a scheduled Backup Engine run of
 `main` completes (that schedule already exists; GitHub delivers it late, often

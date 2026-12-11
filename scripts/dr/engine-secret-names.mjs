@@ -39,7 +39,11 @@ const NAME = /^[A-Z][A-Z0-9_]*$/;
 const REPO = 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 // The engine refuses to serve without these (server/.env.example, src/index.ts);
 // every other secret-like name is optional and its absence is reported only.
-export const REQUIRED = new Set(['SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_ANON_KEY', 'INTERNAL_API_KEY']);
+export const REQUIRED = new Set([
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_ANON_KEY',
+  'INTERNAL_API_KEY',
+]);
 
 function walk(dir, out = []) {
   for (const entry of readdirSync(dir)) {
@@ -48,7 +52,8 @@ function walk(dir, out = []) {
     if (st.isDirectory()) {
       if (entry === 'node_modules' || entry === '__tests__') continue;
       walk(p, out);
-    } else if (/\.(ts|mts|js|mjs)$/.test(entry) && !/\.(test|spec)\.|\.law\./.test(entry)) out.push(p);
+    } else if (/\.(ts|mts|js|mjs)$/.test(entry) && !/\.(test|spec)\.|\.law\./.test(entry))
+      out.push(p);
   }
   return out;
 }
@@ -69,7 +74,8 @@ export function expectedNames(root = ROOT) {
   try {
     for (const line of readFileSync(join(root, 'server/.env.example'), 'utf8').split('\n')) {
       const m = /^([A-Z][A-Z0-9_]*)=/.exec(line);
-      if (m && SECRETISH.test(m[1]) && !names.has(m[1])) names.set(m[1], new Set(['server/.env.example']));
+      if (m && SECRETISH.test(m[1]) && !names.has(m[1]))
+        names.set(m[1], new Set(['server/.env.example']));
     }
   } catch {
     /* the example is optional; the code is the authority */
@@ -153,11 +159,20 @@ export function report(expected, presence, total, actions) {
     if (on === false && REQUIRED.has(name)) missing++;
     rows.push(
       `| \`${name}\` | ${[...files].slice(0, 2).join(', ')}${files.size > 2 ? ` (+${files.size - 2})` : ''} | ${
-        on === undefined ? 'not asked' : on ? 'present' : REQUIRED.has(name) ? '**ABSENT (required)**' : 'absent (optional)'
+        on === undefined
+          ? 'not asked'
+          : on
+            ? 'present'
+            : REQUIRED.has(name)
+              ? '**ABSENT (required)**'
+              : 'absent (optional)'
       } | ${(actions.get(name) ?? []).join(', ') || '-'} |`
     );
   }
-  rows.push('', `Host env file holds ${total} NAME= line(s); ${expected.size} secret-like name(s) are read by the engine code.`);
+  rows.push(
+    '',
+    `Host env file holds ${total} NAME= line(s); ${expected.size} secret-like name(s) are read by the engine code.`
+  );
   return { text: rows.join('\n'), missing };
 }
 
@@ -198,8 +213,11 @@ function main(argv) {
     console.log(text);
     return missing ? 1 : 0;
   }
-  console.error('usage: engine-secret-names.mjs expected | host-probe | report --host-presence <file> [--actions <file> | --gh]');
+  console.error(
+    'usage: engine-secret-names.mjs expected | host-probe | report --host-presence <file> [--actions <file> | --gh]'
+  );
   return 2;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)));
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+  process.exit(main(process.argv.slice(2)));

@@ -32,7 +32,9 @@ describe('engine secret names, never values', () => {
     expect(() => names.parsePresence('SUPABASE_SERVICE_ROLE_KEY=eyJhbGci\n__total 1\n')).toThrow(
       /refusing/
     );
-    expect(() => names.parsePresence('INTERNAL_API_KEY present abc\n__total 1\n')).toThrow(/refusing/);
+    expect(() => names.parsePresence('INTERNAL_API_KEY present abc\n__total 1\n')).toThrow(
+      /refusing/
+    );
     expect(() => names.parsePresence('INTERNAL_API_KEY present\n')).toThrow(/no total/);
     expect(() => names.parsePresence('__unreadable\n')).toThrow(/unreadable/);
     expect(() => names.parseActions('ci-main SECRET=value\n')).toThrow(/refusing/);

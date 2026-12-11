@@ -56,7 +56,9 @@ function world(opts: { bankrollBucket?: boolean; messengerPublic?: boolean } = {
     }
     if ((m = /^\/storage\/v1\/object\/sign\/(.+)$/.exec(path)) && method === 'POST') {
       const key = dec(m[1]);
-      return objects.has(key) ? res(200, { signedURL: `/object/signed/${m[1]}?token=t` }) : res(400, {});
+      return objects.has(key)
+        ? res(200, { signedURL: `/object/signed/${m[1]}?token=t` })
+        : res(400, {});
     }
     if ((m = /^\/storage\/v1\/object\/signed\/(.+)$/.exec(path))) {
       const o = objects.get(dec(m[1]));
@@ -70,7 +72,10 @@ function world(opts: { bankrollBucket?: boolean; messengerPublic?: boolean } = {
     if ((m = /^\/storage\/v1\/object\/(.+)$/.exec(path)) && method === 'POST') {
       const key = dec(m[1]);
       if (objects.has(key)) return res(409, {});
-      objects.set(key, { bytes: Buffer.from(init.body as Uint8Array), type: String((init.headers as Record<string, string>)['Content-Type']) });
+      objects.set(key, {
+        bytes: Buffer.from(init.body as Uint8Array),
+        type: String((init.headers as Record<string, string>)['Content-Type']),
+      });
       return res(200, {});
     }
     if (path === '/rest/v1/social_messages') {
@@ -115,12 +120,18 @@ describe('move old public files private', () => {
     const r = await mv.run({ apply: false, s: w.s, prMerged: false, log: quiet });
     expect(r.every((x: { ok: boolean }) => x.ok)).toBe(true);
     expect(JSON.stringify([...w.objects.keys()])).toBe(before);
-    expect(w.log.filter((l) => /^(POST|PATCH|DELETE) /.test(l) && !l.includes('/object/sign/'))).toEqual([]);
+    expect(
+      w.log.filter((l) => /^(POST|PATCH|DELETE) /.test(l) && !l.includes('/object/sign/'))
+    ).toEqual([]);
   });
 
   it('refuses to apply before World Hub #3913 merges, or when a private bucket is missing or public', async () => {
-    await expect(mv.run({ apply: true, s: world().s, prMerged: false, log: quiet })).rejects.toThrow(/not merged/);
-    await expect(mv.run({ apply: true, s: world().s, prMerged: null, log: quiet })).rejects.toThrow(/unreadable/);
+    await expect(
+      mv.run({ apply: true, s: world().s, prMerged: false, log: quiet })
+    ).rejects.toThrow(/not merged/);
+    await expect(mv.run({ apply: true, s: world().s, prMerged: null, log: quiet })).rejects.toThrow(
+      /unreadable/
+    );
     await expect(
       mv.run({ apply: true, s: world({ bankrollBucket: false }).s, prMerged: true, log: quiet })
     ).rejects.toThrow(/does not exist/);
@@ -132,7 +143,12 @@ describe('move old public files private', () => {
   it('moves every object, repoints each message, deletes the public copy last, and logs no names', async () => {
     const w = world();
     const lines: string[] = [];
-    const r = await mv.run({ apply: true, s: w.s, prMerged: true, log: (l: string) => lines.push(l) });
+    const r = await mv.run({
+      apply: true,
+      s: w.s,
+      prMerged: true,
+      log: (l: string) => lines.push(l),
+    });
     expect(r.filter((x: { ok: boolean }) => !x.ok)).toEqual([]);
     for (const item of mv.PINNED) {
       const [fb, fp] = item.from;
@@ -159,8 +175,14 @@ describe('move old public files private', () => {
     const snapshot = JSON.stringify({ o: [...w.objects.keys()], m: [...w.messages.values()] });
     w.log.length = 0;
     const r = await mv.run({ apply: true, s: w.s, prMerged: true, log: quiet });
-    expect(r.every((x: { ok: boolean; actions: string[] }) => x.ok && x.actions.includes('already-moved'))).toBe(true);
-    expect(JSON.stringify({ o: [...w.objects.keys()], m: [...w.messages.values()] })).toBe(snapshot);
+    expect(
+      r.every(
+        (x: { ok: boolean; actions: string[] }) => x.ok && x.actions.includes('already-moved')
+      )
+    ).toBe(true);
+    expect(JSON.stringify({ o: [...w.objects.keys()], m: [...w.messages.values()] })).toBe(
+      snapshot
+    );
     expect(w.log.filter((l) => /^(PATCH|DELETE) /.test(l))).toEqual([]);
   });
 
