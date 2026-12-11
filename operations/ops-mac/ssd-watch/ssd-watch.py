@@ -25,6 +25,14 @@ SOURCE = "mac-studio.ssd-watch"
 TARGET_TASK = "01a09b86-5ba8-7290-8657-1041f13dd3ca"  # Production Alerts chat
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_STATE = os.path.expanduser("~/.smarter-poker/ssd-watch-state.json")
+# A PROBE THAT DID NOT ANSWER IS NOT A DRIVE THAT FAILED (2026-12-11). Every
+# SsdVolumeUnusable in the 30 days to 2026-12-10 (alerts 455249, 455274-455276,
+# 455278, 455282; incident 126cb728) was `diskutil info` timing out at 20 s while
+# the host load average was 80 to 231. The heartbeat's independent df reading at
+# the same minutes showed every volume mounted with unchanged free space. A
+# timeout is therefore UNKNOWN: it neither opens nor clears an episode. Only a
+# probe that stays unresponsive this long is raised, and the alert says so.
+UNRESPONSIVE_ESCALATE_SECONDS = 30 * 60
 
 def lit(s):
     return "'" + str(s).replace("'", "''") + "'"
@@ -54,6 +62,9 @@ def probe_diskutil():
             free = int(free) if isinstance(free, (int, float)) and not isinstance(free, bool) and math.isfinite(free) and free >= 0 else None
             vols[key] = {"usable": True, "uuid": uuid, "identity": identity, "mount": d.get("MountPoint"),
                          "device": d.get("DeviceNode"), "freeBytes": free}
+        except subprocess.TimeoutExpired:
+            vols[key] = {"usable": None, "unresponsive": True, "uuid": uuid,
+                         "error": "diskutil info did not answer within 20 s"}
         except (OSError, ValueError, subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
             vols[key] = {"usable": False, "uuid": uuid, "error": str(exc)}
     return {"volumes": vols}
@@ -64,12 +75,29 @@ def read_paths(input_file):
             return json.load(observation)
     return probe_diskutil()
 
-def conditions(paths, min_free_gib):
-    """{condition_key: (alertname, payload)} for everything wrong right now."""
+def is_unresponsive(v):
+    return isinstance(v, dict) and v.get('usable') is None and v.get('unresponsive') is True
+
+def conditions(paths, min_free_gib, unresponsive_since=None, now=None):
+    """{condition_key: (alertname, payload)} for everything wrong right now.
+
+    unresponsive_since maps a volume whose probe did not answer to the first
+    observation of that; it is raised only once that is UNRESPONSIVE_ESCALATE_SECONDS old."""
     if not isinstance(paths, dict) or not isinstance(paths.get('volumes'), dict) or not paths['volumes']:
         raise ValueError('volume observation is missing or invalid; retain all open episodes')
+    unresponsive_since = unresponsive_since or {}
     out = {}
     for name, v in sorted((paths.get("volumes") or {}).items()):
+        if is_unresponsive(v):
+            since = unresponsive_since.get(name)
+            if since and now is not None:
+                started = datetime.fromisoformat(since.replace('Z', '+00:00'))
+                waited = (now - started).total_seconds()
+                if waited >= UNRESPONSIVE_ESCALATE_SECONDS:
+                    out["volume:" + name] = ("SsdVolumeUnusable", {"volume": name, "uuid": v.get("uuid"),
+                        "error": f"diskutil has not answered for {int(waited // 60)} min (since {since}); "
+                                 "the drive's state is unknown, not measured unusable"})
+            continue
         if not isinstance(v, dict) or not isinstance(v.get('usable'), bool):
             raise ValueError('volume observation has no known usability: ' + name)
         if not v.get("usable"):
@@ -171,11 +199,11 @@ def send(sql):
         headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json", "User-Agent": "ssd-watch/1"})
     return urllib.request.urlopen(req, timeout=60).read().decode()
 
-def save_state(state_file, opened, pending, now):
+def save_state(state_file, opened, pending, now, unresponsive=None):
     os.makedirs(os.path.dirname(state_file) or ".", exist_ok=True)
     tmp = state_file + ".new"
     with open(tmp, "w") as f:
-        json.dump({"open": opened, "pending": pending, "checked_at": now}, f)
+        json.dump({"open": opened, "pending": pending, "unresponsive": unresponsive or {}, "checked_at": now}, f)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, state_file)
@@ -223,12 +251,19 @@ def run_once(dry, input_file, state_file, floor):
         state = {"open": {}}
     # Corrupt/unreadable state is an error. Resetting it would discard the
     # only durable event identities and recreate the original lost-alert bug.
-    if not isinstance(state, dict) or not isinstance(state.get('open'), dict) or not isinstance(state.get('pending', []), list):
+    if (not isinstance(state, dict) or not isinstance(state.get('open'), dict)
+            or not isinstance(state.get('pending', []), list) or not isinstance(state.get('unresponsive', {}), dict)):
         raise ValueError('invalid saved SSD state; retain it for recovery')
     paths = read_paths(input_file)
-    current = conditions(paths, floor)
     observed_at = datetime.now(timezone.utc)
     now = observed_at.isoformat()
+    # The first observation of each unanswered probe is kept until the probe answers again.
+    unresponsive = {name: since for name, since in state.get('unresponsive', {}).items()
+                    if is_unresponsive(paths.get('volumes', {}).get(name))}
+    for name, v in (paths.get('volumes') or {}).items():
+        if is_unresponsive(v):
+            unresponsive.setdefault(name, now)
+    current = conditions(paths, floor, unresponsive, observed_at)
     opened = state.get("open", {})
     # Events whose send did not finish on an earlier run, oldest first, each with the event key it was
     # first given. 2026-12-10: under load 71 a db.sh send timed out after the row had already landed;
@@ -259,7 +294,7 @@ def run_once(dry, input_file, state_file, floor):
                         "critical" if ep["alertname"] == "SsdVolumeUnusable" else "warning",
                         {"condition": key, "since": ep["since"], "cleared_at": now}])
     if not dry:
-        save_state(state_file, opened, pending, now)
+        save_state(state_file, opened, pending, now, unresponsive)
     while pending:
         ev = pending[0]
         sql = sql_for(*ev)
@@ -269,14 +304,15 @@ def run_once(dry, input_file, state_file, floor):
             print("sent:", ev[0], ev[2], ev[1], send(sql)[:120])
         pending.pop(0)
         if not dry:
-            save_state(state_file, opened, pending, now)
+            save_state(state_file, opened, pending, now, unresponsive)
     work = paths['volumes'].get('ssd2_work', {})
     free = work.get('freeBytes')
     capacity_unknown = (work.get('usable') is True and
         (not isinstance(free, (int, float)) or isinstance(free, bool) or not math.isfinite(free) or free < 0))
     print(f"{now} ssd-watch: {len(opened)} condition(s) firing or unverified: {', '.join(sorted(opened)) or 'none'}" +
-          ('; SSD2 capacity unknown' if capacity_unknown else ''))
-    return 1 if opened else 2 if capacity_unknown else 0
+          ('; SSD2 capacity unknown' if capacity_unknown else '') +
+          (('; probe unanswered: ' + ', '.join(f"{n} since {t}" for n, t in sorted(unresponsive.items()))) if unresponsive else ''))
+    return 1 if opened else 2 if capacity_unknown or unresponsive else 0
 
 if __name__ == "__main__":
     try:
