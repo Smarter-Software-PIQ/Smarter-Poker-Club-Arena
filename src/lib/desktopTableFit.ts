@@ -435,16 +435,34 @@ function notifyInstallListeners(): void {
   for (const listener of installListeners) listener();
 }
 
+type PwaBootWindow = Window & { __spDeferredInstallPrompt?: BeforeInstallPromptEvent | null };
+
+function readBootInstallPrompt(): BeforeInstallPromptEvent | null {
+  if (typeof window === 'undefined') return null;
+  return (window as PwaBootWindow).__spDeferredInstallPrompt ?? null;
+}
+
+function writeBootInstallPrompt(value: BeforeInstallPromptEvent | null): void {
+  if (typeof window === 'undefined') return;
+  (window as PwaBootWindow).__spDeferredInstallPrompt = value;
+}
+
 export function ensureDesktopPwaInstallListener(): void {
   if (installListenerAttached || typeof window === 'undefined') return;
   installListenerAttached = true;
+  const bootPrompt = readBootInstallPrompt();
+  if (bootPrompt && !deferredInstallPrompt) {
+    deferredInstallPrompt = bootPrompt;
+  }
   window.addEventListener('beforeinstallprompt', (event) => {
     event.preventDefault();
     deferredInstallPrompt = event as BeforeInstallPromptEvent;
+    writeBootInstallPrompt(deferredInstallPrompt);
     notifyInstallListeners();
   });
   window.addEventListener('appinstalled', () => {
     deferredInstallPrompt = null;
+    writeBootInstallPrompt(null);
     notifyInstallListeners();
   });
 }
@@ -458,6 +476,10 @@ export function isStandaloneDisplayMode(): boolean {
 }
 
 export function canInstallDesktopPwa(): boolean {
+  if (!deferredInstallPrompt) {
+    const bootPrompt = readBootInstallPrompt();
+    if (bootPrompt) deferredInstallPrompt = bootPrompt;
+  }
   return deferredInstallPrompt !== null && !isStandaloneDisplayMode();
 }
 
@@ -470,6 +492,10 @@ export function subscribeDesktopPwaInstall(listener: () => void): () => void {
 }
 
 export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+  if (!deferredInstallPrompt) {
+    const bootPrompt = readBootInstallPrompt();
+    if (bootPrompt) deferredInstallPrompt = bootPrompt;
+  }
   const promptEvent = deferredInstallPrompt;
   if (!promptEvent) return 'unavailable';
   try {
@@ -477,6 +503,7 @@ export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed
     const choice = await promptEvent.userChoice;
     if (choice.outcome === 'accepted') {
       deferredInstallPrompt = null;
+      writeBootInstallPrompt(null);
       notifyInstallListeners();
     }
     return choice.outcome;

@@ -30464,6 +30464,3785 @@ function LiveTablePage({
     postOrWaitOpen
   );
 
+  // Desktop canonical stage: display:contents when inactive (zero DOM/layout
+  // effect on phones, tablets, tile view, and tall desktop monitors), and
+  // a uniformly scaled canonical flex stage on constrained desktop screens.
+  const tablePageStage = (
+    <div
+      className={
+        desktopFit.fit.active ? 'table-page__stage table-page__stage--active' : 'table-page__stage'
+      }
+      style={desktopFit.stageStyle}
+    >
+      {/* ═══════════════════════════════════════════════════════════════════════
+          HEADER BAR — Compact premium-style with game info
+          ═══════════════════════════════════════════════════════════════════════ */}
+      <div className="table-header">
+        <div className="header-left">
+          <button
+            className="header-btn back-btn"
+            onClick={() => {
+              soundService.playButtonClick();
+              if (tableState.heroSeat > 0) {
+                openLeaveConfirm();
+              } else {
+                navigate(-1);
+              }
+            }}
+            title="Back"
+          >
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+              <path
+                d="M12 4l-6 6 6 6"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          {canTopUpSeat && (
+            <button
+              className="header-btn add-chips-icon"
+              onClick={() => {
+                soundService.playButtonClick();
+                if (tableState.heroSeat > 0) setShowCashier(true);
+              }}
+              title={seatCopy(tableState.arenaAsset).addFunds}
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="1.5" />
+                <path
+                  d="M9 6v6M6 9h6"
+                  stroke="currentColor"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
+        </div>
+        <div className="header-center">
+          <div className="header-center__top-row">
+            {tableState.tableName && (
+              <span className="header-table-name">
+                {tableState.isTournament
+                  ? formatTournamentTitle(tableState.tableName)
+                  : tableState.tableName}
+              </span>
+            )}
+            <span className="header-game-type">
+              {tableState.gameType ? getGameVariantLabel(tableState.gameType) : ''}
+            </span>
+            <span className="header-blinds">{tableState.blinds}</span>
+          </div>
+          <div className="header-center__bottom-row">
+            <span className="header-brand">Smarter.Poker</span>
+            {tableState.clubName && <span className="header-club-name">{tableState.clubName}</span>}
+            {tableState.handNumber != null && tableState.handNumber > 0 && (
+              <span className="header-hand-number">#{tableState.handNumber}</span>
+            )}
+          </div>
+        </div>
+        <div className="header-right" />
+      </div>
+      {/* ═══════════════════════════════════════════════════════════════════════
+          4-CORNER TABLE HUD — Bible V8 §11
+          Upper-left: Hamburger menu | Upper-right: Mini stats card
+          Bottom-left: Previous hand   | Bottom-right: (Chat via TableChat)
+          ═══════════════════════════════════════════════════════════════════════ */}
+      <TableErrorBoundary componentName="TableHUD" subPanel>
+        <TableHUD
+          upperLeft={
+            /* Dan 2026-11-09: "the stand up and leave button for lightning games
+             needs to move to the left side, not in the middle of the table
+             covering the top villain." It used to stand in `centerTop`, which
+             is the middle of the HUD's upper row - directly over the top seat.
+             It is now the second item in THIS corner, under the hamburger,
+             lined up with the rest of the left-hand chrome, and it renders
+             whether or not the table is embedded: `embeddedTableId` nulls the
+             menu column (the tab bar carries that hamburger), and a Lightning
+             table is exactly the case where that is true, so gating the leave
+             control on the same condition would have left it nowhere at all.
+
+             The stack wrapper is pointer-transparent (TablePage.css) for the
+             reason TableHUD.css gives about the upper-RIGHT corner: a corner
+             child is `pointer-events: auto`, and a wrapper as wide as its
+             widest child becomes an invisible slab over the seats below it. */
+            <div className="hud-ul-column hud-ul-column--stack">
+              {/* THE HAMBURGER IS THE TAB BAR'S (2026-11-14). A second TableMenu
+                stood here behind `embeddedTableId ? null :`, and every table
+                is drawn embedded, so it was never on screen. Rows added to it
+                (Straddle on 2026-09-15, Club Marketplace) reached nobody. One
+                menu: TableTabBar's, fed by what this page reports for its tab.
+                tests/the-table-has-one-menu.law.test.ts keeps it that way. */}
+              {lightningRoom && !lightningRoomClosed && userId && userId !== 'guest' ? (
+                <LightningLeaveControl
+                  key={`${lightningRoom.poolSessionId}/${userId}`}
+                  queued={finalLightningDeal.queued || lightningLeaveAfterHand.queued}
+                  pending={finalLightningDeal.pending || resumingLightning}
+                  onLeave={requestLeaveAtNextHand}
+                  waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
+                  onCancel={() => void requestLeaveAtNextHand()}
+                />
+              ) : lightningCapableClusterId && heroIsSeated && userId && userId !== 'guest' ? (
+                /* A feeder uses its ordinary seat leave once the final hand appears. */
+                <LightningFeederLeaveControl
+                  queued={finalLightningDeal.queued || leaveNextHand.queued}
+                  pending={finalLightningDeal.pending || leaveNextHand.pending}
+                  onLeave={requestLeaveAtNextHand}
+                  waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
+                  onCancel={() => void requestLeaveAtNextHand()}
+                />
+              ) : null}
+            </div>
+          }
+          upperRight={
+            /* THE LOBBY BUTTON LEFT THE FELT FOR THE ACTION BAR (Dan 2026-11-01,
+             superseding 2026-10-04): "THE LOBBY BUTTON IS 100% ALWAYS SUPPOSED
+             TO BE IN THE RIGHT CORNER IN THE ACTION BAR AT THE TOP, NOT
+             RANDOMLY INSIDE THE POKER TABLE PAGE." The LOBBY plate now renders
+             in MultiTablePage's tab-bar strip (the same `.mtp-lobby-btn` slot
+             the cash must-move LOBBY uses, hamburger-sized) and reaches this
+             page through OPEN_TOURNAMENT_LOBBY. The tournament info box stays
+             off this corner too (Dan 2026-10-04): it is the dock under the
+             action bar (search `tournament-dock` below). */
+            <div className="hud-ur-column">
+              {/* THE MUST MOVE BOX (Dan 2026-09-05): "JUST LIKE THE TOURNAMENTS
+                WITH A BOX IN THE RIGHT CORNER TO CLICK TO SEE ALL TABLES, CHIP
+                STACKS, HOW MANY PLAYERS ETC." Every must-move table carries
+                it; the SEAT CHANGE button under it appears only while the
+                database says the change is available. */}
+              {/* The feeder dock shares Chat's row on the opposite table edge. */}
+              {!tableState.isTournament &&
+                tableState.clusterId &&
+                !anchorLightningClusterId &&
+                !lightningRoom && (
+                  <div className="hud-seat-change-dock">
+                    <CashClusterHUD
+                      gameId={tableState.clusterId}
+                      refreshKey={clusterRefreshKey}
+                      seatChangeEnabled={seatChangeEnabled}
+                      onOpenLobby={() => setShowMustMoveLobby(true)}
+                      onSeatChange={() => setShowMustMoveLobby(true)}
+                      onGoToTable={(dest) => {
+                        if (dest === tableId) {
+                          autoBuyInFiredRef.current = false;
+                          setAcceptedChair((count) => count + 1);
+                          return;
+                        }
+                        if (heroSeatedOnTable) {
+                          recordWaitlistTransferSource(dest, tableId);
+                        }
+                        if (embeddedTableId) {
+                          onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
+                          return;
+                        }
+                        navigate(`/table/${dest}?buyin=1`);
+                      }}
+                    />
+                  </div>
+                )}
+              {/* The MiniStatsCard stats icon that used to sit under the bar is
+                REMOVED (Dan 2026-08-30): the level bar itself opens the
+                tournament lobby, so a second button here was a duplicate. */}
+            </div>
+          }
+          bottomLeft={
+            /* Dan 2026-11-09: "the action slider menu that pops up when click
+             raise, allows the time bank to appear and bleed through." This
+             corner is inside the open overlay's band, and nothing in it is
+             usable while a bet is being sized, so the corner tiles stand down
+             while LogThisHandControl stays mounted-but-hidden via CSS so an
+             in-flight POST /api/poker/saved-hands is never aborted. */
+            <div className="hud-ul-column hud-bl-row">
+              {raisePanelOpen ? null : (
+                <>
+                  {/* Dan 2026-08-21: "the previous hand should be in the bottom left
+                corner, the time bank icon should be on top of it." Stacked in
+                that exact order — alarm clock above, previous-hand card below.
+
+                Dan 2026-08-26, two rules about THIS slot:
+
+                  "TIME BANK ICON SHOULD ONLY APPEAR WHEN ITS THE USERS TURN TO
+                   ACT, IT SHOULDN'T BE DISPLAYED THERE ALL THE TIME."
+
+                  "THAT ALSO THE EXACT POSITION THAT THE RABBIT HUNT BUTTON
+                   SHOULD APPEAR WHEN THE HAND IS OVER."
+
+                So the slot holds exactly one control at a time and the two
+                conditions cannot overlap: the time bank while the hero is on
+                the clock, Rabbit Hunt once the hand is over. The tile used to
+                render on `heroSeat > 0` alone — present for every hand, every
+                orbit, whether or not it could be used.
+
+                Rabbit Hunt moved here out of TableModalsLayer, where it was
+                `position: fixed; left: 50%; bottom: 22vh` in its own coordinate
+                system. Its fixed positioning is dropped in RabbitHunt.css so it
+                flows in this stack; it keeps its own `pointer-events: auto`,
+                which it needs because `.table-hud` sets `pointer-events: none`.
+
+                Dan 2026-08-26 mobile pass, item 6 (round 2): the slot sits
+                BESIDE the previous-hand box, not on top of it - the container
+                is a row (.hud-bl-row, TablePage.css) with the previous-hand
+                box ordered first.
+
+                2026-08-27, TWO THINGS FIXED HERE.
+
+                (1) WHICH control stands in the slot is decided ONCE, above, by
+                `hudSlotControl`. It used to be two independent conditions in a
+                row, mutually exclusive only by an accident of how each was
+                written. See the derivation for why that was not good enough.
+
+                (2) The control is now the same SIZE as the tile it replaces.
+                Rabbit Hunt was a hardcoded 64px square (54px under 480px) in a
+                row of 36px tiles, so the corner grew by 28px the moment the
+                hand ended and the button overhung the felt's bottom edge -
+                which is exactly the "not in the same position" Dan reported.
+                Fixed in RabbitHunt.css by reading --sp-hud-tile-size like its
+                two slot-mates do. Do not reintroduce a pixel square there.
+
+                THE GATE STAYS; THE WINDOW MOVED (2026-09-05). This branch
+                still keeps `!tableState.isHandInProgress`, and for the reason
+                the previous note gave: a reveal freezes the engine snapshot
+                for 3s and paints cards onto the board, so a button that
+                outlives the hand boundary is a button that can stall a live
+                table. What that note got wrong was the conclusion - it treated
+                the short window as the price of the gate and pointed the next
+                agent at handleRabbitReveal.
+
+                The window was short because the ENGINE never left the player
+                any. The offer lands at settlement, but this gate cannot open
+                until the hand-free broadcast, which came only after the whole
+                completion hold; the button's entire visible life was
+                boardClearMs, half a second on a fold. Dan, 2026-09-05: "IT
+                CURRENTLY DOESN'T REALLY HAVE ENOUGH TIME TO CLICK AND USE."
+                The fix is HAND_COMPLETION.RABBIT_HUNT_WINDOW_MS - a rest
+                AFTER the hand-free broadcast, so the time is given where this
+                gate is already open and where a snapshot freeze has no live
+                hand to starve. Nothing here had to become hand-unsafe.
+                (2026-09-07: the window is the whole two-second rest before
+                the next deal, NEXT_HAND_REST_MS, and the engine's next-hand
+                bookkeeping runs under it rather than after it.)
+
+                `body.ca-raising` (TablePage.css) hides everything in this
+                corner while the raise overlay is open - checked, and it cannot
+                eat the Rabbit Hunt window: ActionPanel owns that body class and
+                removes it on unmount, and ActionPanel only mounts while the
+                hero is to act in a live hand. No hand, no class. */}
+                  {hudSlotControl === 'timebank' && (
+                    <TimebankCounter
+                      /* null = not loaded yet. The tile renders a dash rather
+                     than asserting a number, which is what showed a wrong 4. */
+                      count={timeBanksRemaining}
+                      low={!timeBankUnlimited && (timeBanksRemaining ?? 99) <= 1}
+                      unlimited={timeBankUnlimited}
+                      /* AUDIT 2026-08-25: the tile's accessible label and tooltip say
+                     "N seconds each", and that number was the component's hard
+                     default of 20 because nothing was ever passed. Meanwhile
+                     `timeBankGrantedSeconds` held the figure the ENGINE actually
+                     granted (TIME_BANK_ACTIVATED payload) and was read nowhere.
+                     Wired: a table configured for anything other than 20 no
+                     longer tells a screen-reader user the wrong number. */
+                      bankSeconds={timeBankGrantedSeconds}
+                      /* Dan 2026-08-21, item 3: out of banks → the buy sheet, not
+                     the (empty) time-bank panel.
+
+                     2026-08-24: the OTHER half of that ternary was a dead tap.
+                     It called `setShowTimeBank(true)`, and `showTimeBank` was
+                     written in seven places and READ IN NONE — the floating panel
+                     it used to open was deleted (see the tombstone above the
+                     control strip) and the state outlived it. The state itself
+                     was removed on 2026-08-25. So a player WITH
+                     banks left tapped the counter and nothing happened at all,
+                     which is worse than being sent somewhere. Both arms now open
+                     the store, where the balance is shown and more can be
+                     bought. */
+                      onClick={timeBankUnlimited ? undefined : () => setShowTimeBankStore(true)}
+                    />
+                  )}
+                  {/* The same slot, same tile, once the hand is over. It cannot
+                  render beside the time bank: `hudSlotControl` yields one value,
+                  and 'timebank' wins. */}
+                  {hudSlotControl === 'rabbit' && (
+                    <RabbitHunt
+                      key={rabbitHandNumberRef.current}
+                      isAvailable={isRabbitAvailable}
+                      cardsAvailable={rabbitCardsAvailable}
+                      rabbitDiamondCost={rabbitDiamondCost}
+                      userId={userId === 'guest' ? null : userId}
+                      onReveal={handleRabbitReveal}
+                      registerHotkey={registerRabbitHotkey}
+                      autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
+                    />
+                  )}
+                  <PreviousHandCard
+                    handNumber={reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null}
+                    canReviewHistory={Boolean(userId && userId !== 'guest')}
+                    result={prevHandResult?.result ?? 0}
+                    didWin={prevHandResult?.didWin ?? false}
+                    didFold={prevHandResult?.didFold ?? false}
+                    handDescription={prevHandResult?.handDescription}
+                    onTap={() => {
+                      if (reviewedLightningDeal) {
+                        setPinnedLightningDeal(reviewedLightningDeal);
+                        setPinnedLightningDealStatus('pending');
+                      }
+                      setShowHandDetail(true);
+                    }}
+                    onShareHand={() => {
+                      // The modal renders only when a hand has been captured. Say so
+                      // instead of no-opping — tapping a menu item and getting
+                      // nothing at all is how this looked before today.
+                      const recording = shareRecording.current;
+                      if (recording.pendingHand() == null && !recording.sealed()) {
+                        toast?.info?.('Play a hand to the end, then share it.');
+                        return;
+                      }
+                      offerShareWhenRecorded(null, () => {
+                        const hand = recording.sealed();
+                        if (!hand) return;
+                        setSharedHandId(null);
+                        setSharedHandData(hand);
+                        setShowShareHand(true);
+                      });
+                    }}
+                  />
+                </>
+              )}
+              {heroAtTable &&
+                !lightningObserver &&
+                Boolean(lastCompletedHandId) &&
+                Boolean(userId) &&
+                userId !== 'guest' && (
+                  <LogThisHandControl
+                    variant="hud"
+                    handId={lastCompletedHandId}
+                    accountId={userId}
+                    registerHotkey={registerLogLastHandHotkey}
+                    hidden={raisePanelOpen}
+                  />
+                )}
+            </div>
+          }
+        />
+      </TableErrorBoundary>
+      {/* ═══════════════════════════════════════════════════════════════════════
+          TABLE AREA
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {showAcademyTableStrip && (
+        <Suspense fallback={null}>
+          <LazyAcademyFirstTwentyTableStrip tableId={tableId} />
+        </Suspense>
+      )}
+      <div className="table-container">
+        {/* Dan 2026-08-30, from a live tournament seat: "if its 'reconnecting'
+            it should say that as a pop up on the table". The status was
+            already known and already passed down - but only to TableMenu,
+            which shows it in the DRAWER HEADER, so the one way to learn why
+            your table had gone blank was to open the hamburger menu. When the
+            engine socket is down the felt still paints from the last snapshot
+            (seats and badges, no stacks, no pot, nothing animating) and looks
+            almost exactly like a table that is merely quiet. Say it on the
+            felt. The banner self-delays so a 300ms blip never strobes it, and
+            it is pointer-events: none so it cannot eat a tap on an action
+            button mid-hand.
+
+            2026-08-30, second pass. It shipped pinned to the TOP of this
+            container, which is the same 6px strip the Bad Beat Jackpot plate
+            occupies, so the two drew on top of each other and the BBJ, in a
+            later sibling layer, won. Dan, with the screenshot: "ANY
+            'RELOADING' OR 'DISCONNECTED' NOTIFICATIONS SHOULD APPEAR ON THE
+            TABLE ABOVE THE SMARTER.POKER BADGE ON THE TABLE. (CURRENTLY IT
+            APPEARS AS LAYER 2, BEHIND THE BBJ)". It renders INSIDE
+            .table-surface now, just above the felt wordmark, so it is measured
+            in felt coordinates and cannot collide with the top chrome at all.
+            The fix is the position, not a bigger number in the same lane. */}
+        {/* --table-w: the table's MEASURED width, published to CSS.
+            Dan 2026-08-25 (item 8): the dealer button and the chips are sized
+            as a proportion of this in TableVisualHotfix.css, so one table size
+            gives one consistent set of proportions instead of a per-breakpoint
+            guess. scalerSize comes from the ResizeObserver already on this
+            element, so it is the real painted width - including in landscape,
+            where the table is height-driven and has no width to infer from. */}
+        <TableScene
+          ref={tableScalerRef}
+          observeSeat={observeShareSeat}
+          observeBoard={observeSharedBoard}
+          style={
+            {
+              '--table-w': `${scalerSize.w}px`,
+              /* The dense-ring pods (SeatSlot.css) size from the felt's
+                 height as well as its width. */
+              '--table-h': `${scalerSize.h}px`,
+              '--sp-taper-board-width': `${portraitBoardWidthOfFeltPct(tablePerspectiveTaper)}%`,
+              /* A shown hand is drawn at the board's own card size (Dan
+                 2026-10-22). SeatSlot.css reads it on the revealed row. */
+              '--sp-board-card-w': `${boardCardWidthPx(
+                scalerSize.w,
+                seatViewportWidth,
+                seatViewportWidth <= 480 &&
+                  scalerSize.h > scalerSize.w &&
+                  tablePerspectiveTaper !== 0
+              )}px`,
+              '--sp-tabled-card-w': `${tabledCardWidthPx(
+                scalerSize.w,
+                seatViewportWidth,
+                seatViewportWidth <= 480 &&
+                  scalerSize.h > scalerSize.w &&
+                  tablePerspectiveTaper !== 0,
+                tableState.maxPlayers,
+                /* Portrait viewports to 768px reserve the same dense-ring
+                   PLO5/PLO6 lane as a phone (useProtectedCardLayout). */
+                typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+              )}px`,
+              '--sp-table-taper':
+                seatViewportWidth <= 480 && scalerSize.h > scalerSize.w
+                  ? portraitTableTransform({ ...scalerSize, portraitTaper: tablePerspectiveTaper })
+                  : 'none',
+            } as React.CSSProperties
+          }
+        >
+          {/* Table Felt */}
+          <TableFelt src={tableArt.skinSrc || undefined}>
+            {tableState.tournamentId && (
+              <TournamentStartCountdown
+                key={tableState.tournamentId}
+                tournamentId={tableState.tournamentId}
+                hasLiveHand={(tableState.handNumber ?? 0) > 0}
+              />
+            )}
+            {/* Hand Number — Dan 2026-08-15 (second revision): moved OFF
+                    the upper-right corner and into the felt masthead as line 2,
+                    centred under the date/club/game row. It renders inside
+                    .table-brand now; nothing draws it here. */}
+
+            {/* ── TABLE CENTRE BRAND (Dan 2026-08-15) ──────────────────
+                    "Use the smarter.poker letter logo in the middle of the
+                    table, then under that it should say the date, game,
+                    blinds, and what club or union it's in."
+                    Sits behind the pot and community cards (z-index 1, the
+                    pot area is 2+) and is fully click-through so it can never
+                    intercept a seat or action tap. */}
+            {/* Sits directly above the wordmark, in felt coordinates, and
+                    paints over everything on the surface. See the note in
+                    .table-container above for why it moved off the top rail. */}
+            <TableConnectionBanner
+              status={engineWsStatus}
+              isActive={isActive}
+              authRefused={engineRefusedAuth}
+              accessRefusal={engineAccessRefusal}
+              /* A dealt hand number proves the felt is showing real state,
+                     which silences 'connecting' — see the prop's own doc. */
+              hasLiveState={(tableState.handNumber ?? 0) > 0}
+            />
+            {/* The engine's verdict on THIS seat's presence, on the same
+                    line. Defers to the socket banner whenever the socket is
+                    down (Dan 2026-09-04: every connection message lives on
+                    the felt, and none of them says "refresh"). */}
+            <DisconnectToast
+              heroUserId={userId}
+              disconnectStates={disconnectStates}
+              socketStatus={engineWsStatus}
+              isActive={isActive}
+              /* Dan 2026-10-04: a seat the tournament has just moved here
+                     is not "reconnecting" - say what happened. */
+              movedHereAtMs={followingPlayer ? undefined : arrivedByMoveAtMs}
+              tableName={
+                tableState.tableName && tableState.tableName !== 'Loading...'
+                  ? formatGameTitle(tableState.tableName)
+                  : undefined
+              }
+            />
+            {/* LIGHTNING: THE ROOM'S WORDS ON THE FELT (Lightning transition,
+                    phase 1). "Next Hand..." after a long quiet, and "Lightning
+                    Is Ending" while the Cluster drains, in felt coordinates
+                    just above the wordmark (the band the connection banner
+                    uses), so they read the same between hands and in a hand.
+                    Words only: nothing here navigates (CLAUDE.md 10.6). */}
+            {lightningRoom ? (
+              <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
+                <LightningNextHand
+                  handInProgress={lightningHandLive && tableState.isHandInProgress}
+                  handComplete={tableHandIsOver}
+                  dealing={lightningHandLive && lightningDealPending}
+                  eligible={
+                    engineWsStatus === 'connected' &&
+                    !!engineSnapshot &&
+                    !lightningObserver &&
+                    !lightningRoomClosed &&
+                    !heroIsSittingOut &&
+                    !lightningHold
+                  }
+                />
+                <LightningEndingNotice clusterId={lightningRoom.clusterId} />
+              </div>
+            ) : lightningStartingHere ? (
+              <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
+                <LightningStartingNotice show />
+              </div>
+            ) : null}
+
+            <div
+              className="table-brand"
+              aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
+            >
+              <img
+                className="table-brand__logo"
+                src={smarterPokerLetterLogo}
+                alt=""
+                draggable={false}
+              />
+              {/* Dan 2026-08-15 \u2014 felt masthead, two centered lines.
+                      Was three stacked lines (date / game+blinds / club) plus a
+                      separate .table-game-info strip further down that repeated
+                      the same stakes twice ("NLH 2.00/5.00" and "2/5 NLH").
+                      Now line 1 is date, club and game on one centered row
+                      under the wordmark, and line 2 is the hand number, which
+                      used to float alone in the top-right corner. */}
+              <div className="table-brand__meta">
+                {(() => {
+                  // Shared: the short game label. Dan 2026-08-17 (audit):
+                  // raw DB enums like OFC_PINEAPPLE printed verbatim on
+                  // the felt -- format enums for display.
+                  const gameShort = (
+                    tableState.gameType === "No Limit Hold'em"
+                      ? 'NLH'
+                      : tableState.gameType === 'Pot Limit Omaha'
+                        ? 'PLO'
+                        : tableState.gameType === "Fixed Limit Hold'em"
+                          ? 'FLH'
+                          : (tableState.gameType || 'NLH').replace(/_/g, ' ')
+                  ).toUpperCase();
+                  /* Dan 2026-08-26 mobile pass, item 5: the DATE is gone
+                         from the masthead. Line 1 is club · union, line 2 is
+                         game + stakes + hand number — and the hand number can
+                         never be cut off (it gets a no-shrink span; the club
+                         and union are what ellipsize). */
+
+                  if (tableState.isTournament) {
+                    // Dan 2026-08-20, from a seat at a live Spin: "1st
+                    // line Date, (game type) Poker Spins, Club Name,
+                    // Union Name. 2nd line Level #, Blinds, and the
+                    // clock. 3rd line hand number."
+                    const formatWord =
+                      tournamentFormat === 'spin'
+                        ? 'Poker Spins'
+                        : tournamentFormat === 'sng'
+                          ? 'Poker Heads Up'
+                          : 'Poker Tournament';
+                    const price = tournamentTabBuyInLabel(tournamentBuyInTotal);
+                    const entryLine = [
+                      price && tournamentBuyInTotal ? `${price} Buy-In` : price,
+                      tournamentTypeLine,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <>
+                        <span className="table-brand__line table-brand__line--level">
+                          <span className="table-brand__game">
+                            {tournamentEventName || `${gameShort} ${formatWord}`}
+                          </span>
+                        </span>
+                        {entryLine && (
+                          <span className="table-brand__line" data-testid="tournament-type-line">
+                            {entryLine}
+                          </span>
+                        )}
+                        <span className="table-brand__line table-brand__line--identity">
+                          <span className="table-brand__club">
+                            <span className="table-brand__club-name">
+                              {titleCaseName(tableState.clubName)}
+                            </span>
+                            {tableState.unionName && (
+                              <>
+                                {' '}
+                                {tableState.clubName ? ' - ' : ''}
+                                <span className="table-brand__union">
+                                  {titleCaseName(tableState.unionName)}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </span>
+                        {tournamentFormat === 'spin' ||
+                        (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2) ? (
+                          <>
+                            {!spinDraw &&
+                              (tableState.spinPrizePool ?? 0) > 0 &&
+                              arenaAssetUnitCentsIfRead(tableState.arenaAsset) != null && (
+                                <span className="table-brand__line table-brand__prize">
+                                  {formatPrizeAtUnit(
+                                    tableState.spinPrizePool as number,
+                                    arenaAssetUnitCents(tableState.arenaAsset)
+                                  )}{' '}
+                                  {moneyWordAtUnit(arenaAssetUnitCents(tableState.arenaAsset))}
+                                </span>
+                              )}
+                            {(tableState.handNumber ?? 0) > 0 && (
+                              <span className="table-brand__line table-brand__hand">
+                                Hand #{tableState.handNumber}
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <span className="table-brand__line table-brand__line--level">
+                              {tournamentTableLabel(tableState.tableName) && (
+                                <span
+                                  className="table-brand__line"
+                                  data-testid="tournament-table-number"
+                                >
+                                  {tournamentTableLabel(tableState.tableName)}
+                                </span>
+                              )}
+                              {(tableState.handNumber ?? 0) > 0 && (
+                                <span className="table-brand__hand">
+                                  Hand #{tableState.handNumber}
+                                </span>
+                              )}
+                            </span>
+                          </>
+                        )}
+                      </>
+                    );
+                  }
+
+                  // Cash tables keep the two-line masthead.
+                  /* Dan 2026-08-26 mobile pass, item 5: NO date. Line 1 is
+                         "Club Name" - "Union Name"; line 2 is game + stakes +
+                         hand number, and the hand number may never be cut off
+                         \u2014 it sits in its own no-shrink span while the game
+                         label is the part that ellipsizes (see
+                         .table-brand__hand in TablePage.css). */
+                  return (
+                    <>
+                      {/* ── LINE 1: WHO THIS TABLE BELONGS TO ────────────
+                              Dan 2026-09-07, 7A: "LINE ONE UNDER SMARTER.POKER
+                              IS THE CLUB NAME AND THE UNION NAME, (NEVER
+                              ABBREVIATE ANY NAME, THEY NEED TO BE FULLY SPELT
+                              OUT ON DESK TOP AND MOBILE (NEVER USE ... IT CAN
+                              EXCEED THE LENGTH OF SMARTER.POKER)"
+
+                              So this row alone opts out of the masthead's
+                              ellipsis and out of its width box - see
+                              .table-brand__line--identity in TablePage.css.
+                              "MIDWAY U..." is not a shorter name, it is a
+                              wrong one, and a club paying to be on this felt
+                              should not be truncated to fit a wordmark. */}
+                      {(tableState.clubName || tableState.unionName) && (
+                        <span className="table-brand__line table-brand__line--identity">
+                          <span className="table-brand__club">
+                            {/* A NAME IS ONE WORD TO THE LINE BREAKER (Dan 2026-09-23:
+                                    '"Shark Club" needs to be on the same line, not stacked').
+                                    The union span below is nowrap and carried its own
+                                    separator, so the only break opportunity on the row was
+                                    the space INSIDE the club's name - "SHARK" / "CLUB ·
+                                    MIDWAY UNION" on every phone. The club name is nowrap
+                                    now, and the one breakable space on the row sits between
+                                    the two names, so a row too long for one line breaks
+                                    club / union and never inside either. */}
+                            <span className="table-brand__club-name">
+                              {titleCaseName(tableState.clubName)}
+                            </span>
+                            {tableState.unionName && (
+                              <>
+                                {tableState.clubName ? ' ' : ''}
+                                <span className="table-brand__union">
+                                  {tableState.clubName ? '· ' : ''}
+                                  {titleCaseName(tableState.unionName)}
+                                </span>
+                              </>
+                            )}
+                          </span>
+                        </span>
+                      )}
+                      {/* ── LINE 2: THE GAME, ON ONE LINE ────────────────
+                              Dan 2026-09-07, 7B: "LINE TWO SHOULD HAVE THE
+                              GAME TYPE 'CLASSIC, ACTION, MADNESS' AND THEN THE
+                              GAME AND STAKES. (SO 'ACTION PLO4 2/5' ALL ON ONE
+                              LINE, NOT STACKED. IF ITS AN ACTION OR MADNESS
+                              GAME IT SHOULD HAVE '+ SB ANTE OR + BB ANTE'
+                              ADDED TO THE STAKES."
+
+                              This replaces two stacked rows (style on its own
+                              line above the stakes, from 2026-09-04) with one.
+
+                              ON THE ANTE WORDING: the engine models an ante as
+                              per_player or big_blind (ServerTableEngine
+                              .anteSnapshotFields), and there is no small-blind
+                              ante anywhere in the schema. big_blind prints
+                              "+ BB Ante"; per_player is every seat, so calling
+                              it either blind would be a lie and it prints
+                              "+ Ante". If SB antes are a real format here they
+                              need a column before they can be a label. */}
+                      {/* THE LINE FITS ITS BOX (audit 2026-09-09). The
+                              10.5cqw size above was measured for "NLH
+                              0.10/0.25" alone; with the style in front and the
+                              ante behind, a 375px phone ellipsized this row to
+                              "MADNESS NLH 1/..." - the stakes gone. The span
+                              measures itself and scales down to fit, and wraps
+                              at the floor rather than cutting the stakes off.
+                              See MastheadGameLine. */}
+                      <span className="table-brand__line table-brand__line--level">
+                        <MastheadGameLine className="table-brand__game">
+                          {lightningRoom
+                            ? 'Lightning Games '
+                            : tableState.gameStyle
+                              ? `${tableState.gameStyle} `
+                              : ''}
+                          {gameShort} {tableState.blinds || '1/2'}
+                          {tableState.ante > 0 &&
+                            (tableState.anteMode === 'big_blind' ? ' + BB Ante' : ' + Ante')}
+                        </MastheadGameLine>
+                      </span>
+                      {customCashGameName(tableState.tableName) && (
+                        <span className="table-brand__line table-brand__line--level">
+                          <MastheadGameLine className="table-brand__game">
+                            {titleCaseName(customCashGameName(tableState.tableName))}
+                          </MastheadGameLine>
+                        </span>
+                      )}
+                      {/* THE JACKPOT ROW IS GONE (Dan 2026-09-07, item 6).
+                              "YOU'VE ADDED THE BOMBPOT TOTAL TO ALL OF THE
+                              TABLES, THAT SHOULD NEVER BE THERE."
+
+                              He is describing this line. It was the BAD BEAT
+                              JACKPOT, not the bomb pot (BBJ phase 3.3,
+                              2026-09-05) - and the reason it read as a stray
+                              number is that the SAME figure is already on
+                              screen, in the BAD BEAT JACKPOT pill above the
+                              table, four rows higher. The felt was printing
+                              one club's jackpot twice and calling it two
+                              different things.
+                              The pill stays; it is the one that says what the
+                              number is. If the placard idea comes back it
+                              belongs in the jackpot widget, not on the felt
+                              between the stakes and the hand number. */}
+                      {(tableState.handNumber ?? 0) > 0 && (
+                        <span className="table-brand__line table-brand__line--hand">
+                          <span className="table-brand__hand">Hand #{tableState.handNumber}</span>
+                        </span>
+                      )}
+                      <HitRunCountPill
+                        retryRead={heroHandCount.retryRead}
+                        hands={heroHandsOwed}
+                        reason={heroHandCount.reason ?? null}
+                        paused={heroHandCount.paused ?? null}
+                      />
+                    </>
+                  );
+                })()}
+                {/* THE BOMB POT CLOCK, UNDER THE BLINDS (Dan 2026-09-05):
+                        "THE 'DOUBLE BOARD BOMB POT NEXT HAND' DISPLAY AND
+                        COUNTDOWN CLOCK NEEDS TO BE MUCH SMALLER ... IT SHOULD
+                        BE UNDER THE BLINDS WHERE 'ACTION' IS LOCATED. AND
+                        SHOULD JUST BE A SMALL COUNTDOWN CLOCK."
+
+                        So it is a masthead line like ANTE and VPIP, not a pill
+                        on the felt: same tiny type scale, same column, and it
+                        moves with --sp-brand-top when a two- or three-board
+                        stack pushes the masthead down. It sits below ACTION on
+                        both a cash table and a tournament because it lives in
+                        .table-brand__meta, outside the branch above. The live
+                        state is NOT here - it hangs off the board (see
+                        .bomb-pot-live). */}
+                {bombPotBadge && bombPotBadge.state !== 'live' && (
+                  <span
+                    className={`table-brand__line table-brand__line--bomb${
+                      bombPotBadge.state === 'next' ? ' table-brand__line--bomb-next' : ''
+                    }`}
+                  >
+                    <span className="table-brand__bomb">{bombPotBadge.text}</span>
+                  </span>
+                )}
+                {!lightningRoom && <LightningStartTicker state={tableGameLightningState} />}
+                {/* THE CLOSED MAINTENANCE BREAK (Dan 2026-10-14): "THIS
+                        NEEDS TO APPEAR BELOW 'BOMB POT IN 2:47' NOT UNDER THE
+                        HERO." Shown once the player closes the break card,
+                        and on every background tile of a multi-table view,
+                        where the card itself is not drawn. */}
+                {maintenanceBreak.active &&
+                  (maintenanceBreakClosed || (isMultiTable && !isActive)) && (
+                    <MaintenanceBreakLine
+                      phase={maintenanceBreak.phase}
+                      breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
+                      onOpen={() => setMaintenanceBreakClosed(false)}
+                    />
+                  )}
+                {/* KILL POTS (kill-v1): the next hand is a kill hand. The
+                        bomb clock's line, word for word the same pattern: a
+                        masthead line under the blinds, not a pill on the felt.
+                        The engine says so (kill_next); nothing here predicts. */}
+                {tableState.killNext && (
+                  <span
+                    className="table-brand__line table-brand__line--bomb table-brand__line--bomb-next table-brand__line--kill"
+                    aria-live="polite"
+                  >
+                    <span className="table-brand__bomb">
+                      {killNextAnnouncement(tableState.killNext)}
+                    </span>
+                  </span>
+                )}
+              </div>
+            </div>
+            {/* Dan 2026-08-19 item 15: the pot moved OUT of .table-surface.
+                    That element sets z-index:1 and so creates a stacking
+                    context, which trapped the pot below the chip-flight layer
+                    no matter what z-index it was given - every chip flying to
+                    the pot landed on top of the total. It is now a sibling of
+                    the chip layer (see .pot-area in TablePage.css, whose
+                    percentages are converted so it does not move a pixel). */}
+
+            {/* Community Cards.
+                    When the hand is run twice or three times, all boards render
+                    directly on the table felt with run badges, winning hand names,
+                    winner labels, and winning card highlights. */}
+            <div className="community-area">
+              {/* The offer belongs above the board, never over player cards. */}
+              {ritFeltBanner && (
+                <div className="rit-felt-banner" role="status" aria-live="polite">
+                  <span className="rit-felt-banner__text">{ritFeltBanner}</span>
+                </div>
+              )}
+              {ritBoardsView.length >= 2 ? (
+                ritBoardsView.map((board) => (
+                  <div
+                    className={`community-area__run community-area__run--board-${board.boardIndex + 1}${
+                      board.boardIndex > 0 ? ' community-area__run--extra' : ''
+                    }`}
+                    key={`rit-run-${board.boardIndex + 1}`}
+                    /* RIT BOARD FIX (Dan 2026-08-30): runs 2+ render the
+                           FULL board — the shared flop/turn appear on every
+                           run exactly as dealt, plus that run's re-dealt
+                           streets. CSS previously hid the shared prefix on
+                           extra runs (a turn all-in run 3x showed runs 2/3 as
+                           a lone river card); that rule is deleted.
+                           data-base-count remains as data only. */
+                    data-base-count={board.boardIndex > 0 ? (ritResult?.baseBoardCount ?? 0) : 0}
+                    style={
+                      {
+                        '--rit-run-delay': `${board.boardIndex * 0.4}s`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    <div className="community-area__run-header">
+                      <span className="community-area__run-badge">RUN {board.boardIndex + 1}</span>
+                      {board.winnerNames.length > 0 && (
+                        <span
+                          className="community-area__run-winner"
+                          title={board.winnerNames.join(', ')}
+                        >
+                          {/* HOUSE RULE (Dan 2026-08-26): First Letter Of
+                                  Every Word — the evaluator's "Three of a
+                                  Kind" renders "Three Of A Kind". Names keep
+                                  their interior capitals. */}
+                          {formatPopupText(
+                            /* The engine's line wins when the wire has it
+                                   (hi-lo halves named, no "Chop" on a split).
+                                   The local evaluation is the fallback for
+                                   older payloads only. */
+                            board.engineLabel
+                              ? board.engineLabel
+                              : board.winnerNames.length > 1
+                                ? `${board.winnerNames.join(' & ')} • ${board.winnerHandName ? `${board.winnerHandName} (Chop)` : 'Chop'}`
+                                : `${board.winnerNames[0]}${board.winnerHandName ? ` • ${board.winnerHandName}` : ''}`
+                          )}
+                        </span>
+                      )}
+                      {/* Share %/amount only once the reveal has finished —
+                              the reference shows nothing on a board still
+                              dealing. Tournament chips carry no currency mark
+                              (RIT ALL FORMATS 2026-08-26). */}
+                      {board.revealed && (
+                        <span className="community-area__run-equity">
+                          {board.sharePct}%
+                          {board.shareAmount > 0 ? ` (${board.shareAmount.toLocaleString()})` : ''}
+                        </span>
+                      )}
+                    </div>
+                    {/* POKERBROS PARITY 2026-08-26: each run deals street
+                            by street on the reveal timeline — the cards and
+                            stage below advance flop → turn → river per run,
+                            so CommunityCards plays its own deal animation for
+                            every street exactly like a live board. */}
+                    <CommunityCards
+                      cards={board.cards.slice(0, board.visibleCount)}
+                      rabbitCards={board.revealed ? liveRabbitCards : []}
+                      stage={
+                        board.visibleCount >= 5
+                          ? 'river'
+                          : board.visibleCount === 4
+                            ? 'turn'
+                            : board.visibleCount >= 3
+                              ? 'flop'
+                              : 'preflop'
+                      }
+                      highlightedIndices={board.highlightedIndices}
+                      winningHandName={board.winnerHandName}
+                      deckStyle={activeDeckStyle}
+                      cardBack={activeCardBack}
+                      playSounds={board.boardIndex === 0 && ambientSoundsAllowed}
+                      /* RIVER SQUEEZE 2026-09-04: presentation identity
+                             and focus for the card presentation engine. Each
+                             run is its own board lane. */
+                      tableId={tableId}
+                      handId={tableState.handNumber}
+                      boardIndex={board.boardIndex}
+                      onRiverPresented={() =>
+                        markRitBoardPresented(board.boardIndex, tableState.handNumber ?? 0)
+                      }
+                      /* VIP ALL-IN SQUEEZE 2026-09-05: a re-run board is
+                             told it is one of several, so it can never
+                             squeeze whatever else it is handed. */
+                      runs={Math.max(2, ritBoardsView.length)}
+                      gameMode={boardPresentationMode}
+                      isFocused={isActive}
+                      isVisible={isVisible}
+                    />
+                  </div>
+                ))
+              ) : (
+                <>
+                  <CommunityCards
+                    /* P1 2026-09-05: while a reveal's retained board is
+                           showing, the felt paints THAT copy (cards, stage,
+                           ghost cards, hand id) and the live hand plays on
+                           around it. See retainedBoardShows. */
+                    rabbitStartIndex={
+                      showRetainedRabbitGhosts ? retainedRabbitBoard!.cards.length : undefined
+                    }
+                    rabbitHandId={retainedRabbitBoard?.handNumber ?? rabbitRevealedHandNumber}
+                    cards={showRetainedRabbitBoard ? retainedCards : tableState.communityCards}
+                    rabbitCards={
+                      showRetainedRabbitBoard || showRetainedRabbitGhosts
+                        ? retainedRabbitCards
+                        : liveRabbitCards
+                    }
+                    stage={
+                      showRetainedRabbitBoard
+                        ? retainedRabbitBoard!.stage
+                        : bombPotHoldFlop && tableState.boardStage === 'flop'
+                          ? 'preflop'
+                          : tableState.boardStage
+                    }
+                    highlightedIndices={winnerBandActive ? winnerInfo.cardIndices : []}
+                    winningHandName={
+                      winnerBandActive
+                        ? winnerInfo.boardHandNames?.[0] || winnerInfo.handName
+                        : undefined
+                    }
+                    /* SHOWDOWN SYSTEM 2026-08-25 (spec section 14): the
+                           engine's descriptive line under the hand name.
+                           Single-board only — per-board labels already carry
+                           their own hand names. */
+                    winningHandDescription={
+                      !winnerBandActive || winnerInfo.boardHandNames
+                        ? undefined
+                        : winnerInfo.handDescription
+                    }
+                    /* SHOWDOWN POLISH 2026-08-25 (spec 33): the hi-lo
+                           split's LOW WINNER line. Review fix: NOT gated on
+                           boardHandNames — a double-board hi-lo hand has both
+                           per-board names AND a low winner, and suppressing
+                           the label hid a real winner's credit line. */
+                    lowWinnerLabel={winnerBandActive ? winnerInfo.lowWinnerLabel : ''}
+                    /* Dan 2026-10-24: the band names WHO won a contested
+                           single-board showdown. A fold-around win already
+                           reads "Wins The Pot" on the winner's seat, and a
+                           per-board label carries its own names. */
+                    winningPlayerLabel={
+                      winnerBandActive &&
+                      !winnerInfo.boardHandNames &&
+                      tableState.boardStage === 'showdown'
+                        ? showdownWinnerLine(
+                            winnerInfo.playerIds.map(
+                              (id) => tableState.players.find((p) => p?.id === id)?.name || ''
+                            )
+                          )
+                        : undefined
+                    }
+                    deckStyle={activeDeckStyle}
+                    cardBack={activeCardBack}
+                    playSounds={ambientSoundsAllowed}
+                    /* POKERBROS PARITY 2026-08-26: during the all-in
+                           runout (equity overlay live) the turn/river land
+                           face down and flip - the reference slowed reveal. */
+                    slowReveal={allInEquities.length > 0}
+                    /* VIP ALL-IN SQUEEZE 2026-09-05: this viewer's right
+                           to squeeze, and the run count so a re-run never
+                           does (see heroSqueezeEligible). */
+                    squeezeEligible={heroSqueezeEligible}
+                    runs={ritRunsThisHand}
+                    onSqueezeHold={setSqueezeHolding}
+                    /* RIVER SQUEEZE 2026-09-04: presentation identity and
+                           focus. The engine keys the river by table + hand +
+                           board so a duplicate snapshot never replays it and
+                           a background table gets the compact profile. */
+                    tableId={tableId}
+                    handId={
+                      showRetainedRabbitBoard
+                        ? retainedRabbitBoard!.handNumber
+                        : tableState.handNumber
+                    }
+                    boardIndex={0}
+                    gameMode={boardPresentationMode}
+                    isFocused={isActive}
+                    isVisible={isVisible}
+                  />
+                  {/* DOUBLE-BOARD BOMB POT 2026-08-20: board 2, stacked
+                          directly under board 1 like the reference — no label,
+                          same stage (both boards deal in lockstep), silent so
+                          each street sounds once. */}
+                  {/* RABBIT FIX 2026-08-28 (spec §19): a rabbit hunt is
+                          board-1's would-have-come cards — appending them to
+                          board 2/3 drew the same cards on two boards. The
+                          engine no longer offers rabbits on multi-board hands
+                          at all; the empty rabbitCards here are defence. */}
+                  {tableState.communityCards2.length > 0 && (
+                    <div className="community-area__board2">
+                      <CommunityCards
+                        cards={tableState.communityCards2}
+                        rabbitCards={[]}
+                        stage={
+                          bombPotHoldFlop && tableState.boardStage === 'flop'
+                            ? 'preflop'
+                            : tableState.boardStage
+                        }
+                        winningHandName={
+                          winnerBandActive ? winnerInfo.boardHandNames?.[1] || undefined : undefined
+                        }
+                        /* POKERBROS PARITY 2026-08-26 (round 3): board 2
+                               dims and lights exactly like board 1. */
+                        highlightedIndices={board2HighlightedIndices}
+                        deckStyle={activeDeckStyle}
+                        cardBack={activeCardBack}
+                        playSounds={false}
+                        slowReveal={allInEquities.length > 0}
+                        tableId={tableId}
+                        handId={tableState.handNumber}
+                        boardIndex={1}
+                        gameMode={boardPresentationMode}
+                        isFocused={isActive}
+                        isVisible={isVisible}
+                      />
+                    </div>
+                  )}
+                  {/* TRIPLE-BOARD BOMB POT 2026-08-27: board 3, stacked
+                          under board 2, same lockstep stage and silence. */}
+                  {tableState.communityCards3.length > 0 && (
+                    <div className="community-area__board2 community-area__board3">
+                      <CommunityCards
+                        cards={tableState.communityCards3}
+                        rabbitCards={[]}
+                        stage={
+                          bombPotHoldFlop && tableState.boardStage === 'flop'
+                            ? 'preflop'
+                            : tableState.boardStage
+                        }
+                        winningHandName={
+                          winnerBandActive ? winnerInfo.boardHandNames?.[2] || undefined : undefined
+                        }
+                        highlightedIndices={board3HighlightedIndices}
+                        deckStyle={activeDeckStyle}
+                        cardBack={activeCardBack}
+                        playSounds={false}
+                        slowReveal={allInEquities.length > 0}
+                        tableId={tableId}
+                        handId={tableState.handNumber}
+                        boardIndex={2}
+                        gameMode={boardPresentationMode}
+                        isFocused={isActive}
+                        isVisible={isVisible}
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+
+              {/* SCOOP LABELS (spec §9.2/§13.3): one player swept the
+                      multi-board bomb pot — announced only after the awards
+                      have pushed, never before.
+
+                      2026-08-29: MOVED INSIDE .community-area. As a sibling of
+                      it, absolutely positioned at top:21% of the whole table
+                      surface, this banner landed ON the boards. It only ever
+                      appears on a multi-board hand — the one case where the
+                      stack is tall enough to reach it — so the celebration for
+                      the biggest moment in the feature reliably covered the
+                      board that proved it. At 375px the three-board stack spans
+                      roughly 17.5%..69% of the surface and the banner occupied
+                      21%..33%: squarely over board 1.
+
+                      Anchoring it to the community area instead of to the felt
+                      makes the collision impossible rather than unlikely. It
+                      now hangs off the stack's own bottom edge (top: 100% in
+                      CSS), so it sits under the last board for one, two or
+                      three boards, at any width, without a single magic
+                      percentage to go stale the next time the stack is
+                      resized. */}
+              {scoopBanner && scoopBanner.handNumber === tableState.handNumber && (
+                <div className="bomb-scoop-banner" aria-live="polite">
+                  <span className="bomb-scoop-banner__label">{scoopBanner.text}</span>
+                  {scoopBanner.name && (
+                    <span className="bomb-scoop-banner__name">{scoopBanner.name}</span>
+                  )}
+                </div>
+              )}
+
+              {/* THE BOMB HAND ITSELF. Dan 2026-09-05: "THE 'DOUBLE BOARD
+                      BOMB POT' IS COVERING THE TOP OF THE CARDS ... IT NEEDS
+                      TO BE HIGHER, AND SMALLER, AND IT NEEDS TO BE
+                      SMARTER.POKER COLOR SCHEMA, NOT PINK."
+
+                      Only the LIVE state hangs on the felt now - every
+                      countdown state moved into the masthead under the blinds
+                      (.table-brand__line--bomb). And it is INSIDE
+                      .community-area, hanging off the stack's own top edge
+                      (bottom: 100% in CSS), for exactly the reason the scoop
+                      banner was moved in here on 2026-08-29: pinned at 27% of
+                      the felt it sat inside the two- and three-board stack,
+                      which is the only time this label is ever shown. An
+                      anchor cannot go stale; a percentage can. */}
+              {bombPotBadge?.state === 'live' && (
+                <div className="bomb-pot-live" aria-live="polite">
+                  <span className="bomb-pot-live__dot" />
+                  {bombPotBadge.text}
+                </div>
+              )}
+              {/* KILL POTS (kill-v1): THIS hand is a kill hand. Same pill,
+                      same anchor as the live bomb (the two never share a hand:
+                      a kill table runs no bomb pots). It states the hand's
+                      effective limits as the engine published them, "Kill Pot
+                      8/16" or "Half Kill 6/12"; the killer's seat carries the
+                      matching marker. */}
+              {tableState.killHand && bombPotBadge?.state !== 'live' && (
+                <div
+                  className="bomb-pot-live kill-pot-live"
+                  aria-live="polite"
+                  aria-label={`${killPotPillText(tableState.killHand)}, Killer In Seat ${tableState.killHand.killerSeat}`}
+                >
+                  <span className="bomb-pot-live__dot" aria-hidden="true" />
+                  {killPotPillText(tableState.killHand)}
+                </div>
+              )}
+            </div>
+
+            {/* Dan 2026-08-15: the "Game Info Strip" that lived here is
+                    gone. It printed the stakes a second and third time
+                    ("NLH 2.00/5.00", then "2/5 NLH" in yellow) right under the
+                    masthead that already states them. Date, club and game now
+                    appear once, on one centered line in .table-brand. */}
+
+            {/* Spectator Badge + Overlay REMOVED from table surface.
+                    Observer count belongs inside the chat panel, not on the felt.
+                    SpectatorBadge and SpectatorOverlay components still exist for
+                    future integration into the chat panel. */}
+
+            {/* FIX 194: HandStrengthIndicator REMOVED — not allowed for live online gameplay */}
+          </TableFelt>
+
+          {/* Dealer Button — Animated "D" chip */}
+          <DealerButton
+            dealerVisualIndex={dealerVisualIndex}
+            seatPositions={seatPositions}
+            isVisible={dealerVisualIndex >= 0}
+            playSounds={ambientSoundsAllowed}
+            scalerSize={sharedScalerSize}
+          />
+
+          {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
+              This used to render from TableModalsLayer, a SIBLING of
+              .table-scaler, so its `position:absolute; inset:0` resolved
+              against the wrong ancestor and the coordinates meant nothing.
+              Mounted here it shares the seats' own coordinate space. */}
+          {/* Bible V8 §11.1 emoji_enabled — FAIL-SAFE (Dan 2026-11-12). The
+              real gate is at ingest in useTableChat, which is what stops the
+              playback queue filling in the first place. This second gate
+              exists because a throw already mid-flight when the player flips
+              the switch would otherwise finish its arc on a felt the player
+              just asked to be clean, and because any future inbound path that
+              forgets the ingest gate still cannot paint here.
+
+              It feeds an EMPTY list rather than unmounting: unmounting kills
+              the per-event onEventComplete callback, and that callback is
+              what drains both `events` and the FIFO `pending` backlog in
+              useTableAnimations. A container torn down mid-flight would leave
+              the queue holding events forever — they would all replay the
+              moment the player switched reactions back on, and at
+              MAX_ACTIVE_THROWS the backlog would stop accepting new ones.
+              The drain effect below empties it instead. */}
+          <ThrowAnimationContainer
+            events={v8Settings.emoji_enabled ? activeThrows : EMPTY_THROW_EVENTS}
+            seatPositions={throwSeatPositions}
+            onEventComplete={handleThrowComplete}
+          />
+
+          {/* ── The knockout, on the chair it happened to (Dan 2026-08-28) ──
+              INSIDE .table-scaler, and that placement is the whole design.
+              It reads the same hero-rotated `seatPositions` percentages the
+              seat ring, the dealer button and the deal animation render from,
+              so the glove lands on the busted player's plate at every
+              breakpoint and follows the table through a resize or a
+              multi-table rescale. A sibling of the scaler — where the retired
+              full-screen overlay lived — would resolve those percentages
+              against the wrong box and put the glove on the board.
+
+              A SIBLING OF THE SEATS, not a child of one. The stamp has to
+              outlive the seat: `player_eliminated` sets that seat to null
+              within milliseconds, and a child of SeatSlot would be unmounted
+              mid-punch. Here, the chair empties underneath a KO that is still
+              burning — exactly what the reference does. */}
+          <SeatKnockoutLayer
+            hits={mysteryChest ? [] : koHits}
+            seatPositions={seatPositions}
+            onDone={handleSeatKnockoutDone}
+            playSounds={ambientSoundsAllowed}
+          />
+
+          {/* Deal Animation — card backs flying from dealer to players on new hand */}
+          {/* Bible V8 §11.1: card_slide toggle gates the deal animation */}
+          {/* No longer gated on v8Settings.card_slide. Dan 2026-08-23: the deal
+              is not decoration, it is how a player is told a hand has begun and
+              which seats are in it - "there MUST BE a deal animation" before
+              any hand. The setting still scales speed elsewhere; it can no
+              longer remove the deal entirely. */}
+          {dealAnimationKey > 0 && (
+            <DealAnimation
+              key={dealAnimationKey}
+              onPaint={observeDeal}
+              handNumber={dealPresentationHandRef.current}
+              cardsPerSeat={lightningRoom ? seatHoleCardCount : undefined}
+              active={true}
+              /* Dan 2026-08-21 (item 14): "cards actually dealt to ALL the
+                 players to start a new hand." The `status !== 'folded'` test
+                 was wrong at this exact moment: HAND_STARTED often lands before
+                 the fresh roster does, so the seats still carry LAST hand's
+                 folded flags and everyone who folded the previous hand was
+                 skipped by the deal. Nobody has folded a hand that has not been
+                 dealt yet — the only players who genuinely get no cards are
+                 those sitting out or away. */
+              activeSeats={
+                lightningRoom &&
+                (Number(engineSnapshot?.hand_number) !== dealPresentationHandRef.current ||
+                  appliedExitSnapshot?.snapshot !== engineSnapshot ||
+                  tableState.handNumber !== dealPresentationHandRef.current)
+                  ? []
+                  : tableState.players
+                      .map((p, i) =>
+                        p && p.status !== 'sitting_out' && p.status !== 'away' ? i : -1
+                      )
+                      .filter((i) => i >= 0)
+              }
+              dealerSeatIndex={Math.max(0, tableState.dealerSeat - 1)}
+              seatPositions={seatPositions}
+              onComplete={() => {
+                setDealAnimationKey(0);
+                endDealHold();
+                settleHeroDealSound(dealPresentationHandRef.current);
+              }}
+              playSounds={ambientSoundsAllowed}
+            />
+          )}
+
+          {/* Dan 2026-08-21: floating pot-win amount — "+N" rides the pushed
+              pot to the winner, then rises and fades above their avatar
+              (PokerBros reference). Pure CSS animation, self-cleaning. */}
+
+          {/* COMPETITOR-PARITY 2026-08-19: table-level ALL IN banner — fires
+              once when the runout locks in (first equity broadcast). */}
+          {showAllInBanner && (
+            <div className="allin-banner" role="status" aria-label="All In">
+              <span className="allin-banner__text">ALL IN</span>
+            </div>
+          )}
+
+          {/* POKERBROS PARITY 2026-08-26: while the leader holds an insurance
+              offer, everyone else sees the reference flow's quiet status bar -
+              the runout is visibly paused, not hung. */}
+          {insuranceWaitingOn && !showInsurance && (
+            <div className="insurance-waiting-bar" role="status" aria-live="polite">
+              Waiting For Insurance Decision From {insuranceWaitingOn.username}
+            </div>
+          )}
+
+          {/* REFERENCE PARITY 2026-08-26: the shield banner that sweeps the
+              felt when the insurance phase opens — every seat and observer
+              sees it, exactly like the ALL IN slam above. */}
+          {showInsuranceBanner && (
+            <div className="insurance-banner" role="status" aria-label="Insurance Offered">
+              <span className="insurance-banner__shield">{'⛨'}</span>
+              <span className="insurance-banner__text">INSURANCE</span>
+            </div>
+          )}
+
+          {/* Pot Display — click to toggle chips/BB */}
+          <div className="pot-area">
+            <PotDisplay
+              /* PokerBros parity 2026-09-05: during a sequenced award every
+                 pot this hand played for keeps its own row at its FULL
+                 contested amount, and a row disappears the moment that pot is
+                 fully paid across every run. The counter does not tick down
+                 and the side-pot rows are not hidden — see the potShipView
+                 declaration for the frame evidence. */
+              mainPot={
+                potShipView
+                  ? potShipView.retired.includes(0)
+                    ? 0
+                    : potShipView.main
+                  : tableState.pot
+              }
+              sidePots={
+                potShipView
+                  ? potShipView.sides.filter((_, i) => !potShipView.retired.includes(i + 1))
+                  : tableState.sidePots
+              }
+              /* Dan 2026-10-24: "WHEN YOU CHANGE YOUR STACK FROM A TOTAL TO BB
+                 IT SHOW THE TOTAL POT AMOUNT IN THE POT AS TOTAL CHIPS INSTEAD
+                 OF BB'S." The pot read the big blind with a 0 fallback while
+                 every seat and the raise panel read it with safeBB's own, so
+                 whenever the blinds string was not yet a clean pair (a
+                 Lightning room seeds "?/?", an auto-seat has no lobby card)
+                 the stacks switched to BB and the pot, holding a big blind of
+                 0, stayed in chips. The pot reads the seats' figure: one big
+                 blind, one setting, every number on the felt follows it. */
+              bigBlind={seatBigBlind}
+              displayMode={effectiveShowStackInBB ? 'bb' : 'chips'}
+              showChipsFallbackLabel={v8Settings.show_stack_in_bb && !effectiveShowStackInBB}
+              onToggleDisplayMode={() => toggleV8Setting('show_stack_in_bb')}
+              collectTo={potCollectTo}
+              /* Dan 2026-08-20: live bets still in front of players — shown as
+                 a second thin pill under the POT pill; they merge into the pot
+                 total when the street's chips sweep to the middle. */
+              streetBets={(tableState.lastBetAmounts || []).reduce((s, a) => s + (a || 0), 0)}
+              /* Expires the carried pot amount when the hand changes. Without it
+                 a folded-around blind hand shows the PREVIOUS hand's pot sliding
+                 to the winner - see lastNonZeroPotRef in PotDisplay. */
+              handNumber={tableState.handNumber ?? 0}
+              /* Dan 2026-08-26: what the engine says was won, so the push has
+                 a true number to carry on a fold-around — where the running
+                 total is 0 all hand and the pill used to slide a zero. Last
+                 resort only; a live pot still wins. */
+              awardedPot={
+                winnerBandActive
+                  ? Object.values(winnerInfo.amounts || {}).reduce(
+                      (s, a) => s + (Number(a) || 0),
+                      0
+                    )
+                  : 0
+              }
+            />
+            {/* AUDIT FIX 2026-07-19: removed the duplicate PremiumPot —
+                it rendered the SAME pot total in the same .pot-area as
+                PotDisplay, drawing the number twice (stacked). PotDisplay
+                already shows the amount + a chip stack next to it + side
+                pots, which is the single authoritative pot display. */}
+            {/* REFERENCE PARITY 2026-08-26: after a purchase the fee sits
+                beside the pot as its own chip pill until the hand resolves —
+                the reference holds "2.30" next to POT the same way. */}
+            {insurancePremiumHeld != null && insurancePremiumHeld > 0 && (
+              <div
+                className="insurance-premium-chip"
+                role="status"
+                aria-label={`Insurance Fee Held: ${insurancePremiumHeld}`}
+              >
+                <span className="insurance-premium-chip__icon">{'⛨'}</span>
+                <span className="insurance-premium-chip__amount">
+                  {insurancePremiumHeld.toLocaleString()}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* THE FLOATING TIME BANK PANEL IS GONE. Do not re-add it.
+              ─────────────────────────────────────────────────────────────────
+              Dan 2026-08-23, two complaints that turned out to be one object:
+              "when you use a time bank, it gives you this generic pop up,
+              instead of resetting the countdown clock on the hero's box", and
+              "when you use a time bank, it makes your cards disappear or not
+              appear for a couple hands."
+
+              This panel was both. It was a fixed overlay at
+              `bottom: calc(150px + safe-area)`, which on a 375x812 phone is the
+              hero seat band - its own comment conceded the previous position
+              landed "squarely ON the hero's avatar and hole cards" and moved it
+              105px, which was not far enough. `pointerEvents: none` meant it
+              never blocked a tap, so the cards were not gone, they were
+              underneath it. And because `timeBankActive` has only one working
+              clear path, it could stay latched across hands - which is exactly
+              "for a couple hands".
+
+              The hero's own seat ring is the right surface and was already
+              wired for this: SeatSlot takes turnDeadlineMs / turnStartTimeMs
+              from the engine and already handles a bank-extended turn (yellow
+              owns the first 15 seconds, the borrowed seconds run red). A second
+              countdown floating over the felt was never additional information,
+              only a duplicate placed on top of the cards.
+
+              The banks-remaining counter (TimebankCounter) is a separate
+              component and still shows. */}
+
+          {/* Player Seats */}
+          {seatPositions.map((pos, idx) => {
+            const seatNumber = idx + 1;
+            const player = getPlayerAtSeat(seatNumber);
+            // SPOTLIGHT (Dan 2026-08-15, verbatim: "spotlight on the player's
+            // turn isn't working, even if hero folds — that functionality must
+            // always be ON AT ALL TIMES").
+            //
+            // Two gates were suppressing it. `v8Settings.highlight_active_players`
+            // let a stale/absent user setting switch the whole effect off, and
+            // `isHandInProgress` is false during the snapshot races between
+            // streets — so the spotlight dropped out exactly when the action
+            // was moving, which is when it matters. currentPlayerSeat > 0 is
+            // the authoritative "someone is on the clock" signal and is the
+            // only condition kept. The effect now runs whether or not hero is
+            // still in the hand.
+            const someoneActing = tableState.currentPlayerSeat > 0;
+            const isActingSeat = someoneActing && seatNumber === tableState.currentPlayerSeat;
+            // Dan 2026-08-25: NOBODY holding a live hand is ever faded — hero and
+            // villain alike. Fading is reserved for players who are out: folded,
+            // sitting out, or away. The spotlight dim used to apply to every seat
+            // that was not the actor, which greyed live villains for ~83% of a
+            // 6-max hand and made them read as folded.
+            const hasLiveHand =
+              !!player &&
+              player.status !== 'folded' &&
+              player.status !== 'sitting_out' &&
+              player.status !== 'away';
+            const seatDimmed = someoneActing && !isActingSeat && !hasLiveHand;
+
+            // FIX: Apply use_alias and table_alias from settings directly to the hero's rendered name
+            let derivedHeroName = player?.name;
+            if (player?.isHero) {
+              if (v8Settings.use_alias && v8Settings.table_alias) {
+                // User explicitly set a table alias — always use it
+                derivedHeroName = v8Settings.table_alias;
+              } else if (heroProfile) {
+                /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE
+                   TIME USE THE POKER ALIAS AND NOT THE REAL NAME." This used
+                   to branch on `useRealName` and, failing that, fall through
+                   to display_name anyway — which is an exact copy of full_name
+                   on 264 of 1,308 production rows, so the "off" path leaked
+                   too. One resolver, no branch. */
+                derivedHeroName = playerDisplayName(heroProfile);
+              }
+              // If still "Player X" pattern and we have ANY profile info, use it
+              if (derivedHeroName?.startsWith('Player ') && heroProfile) {
+                derivedHeroName = playerDisplayName(heroProfile);
+              }
+            }
+            let displayPlayer = player
+              ? {
+                  ...player,
+                  name: derivedHeroName!,
+                }
+              : null;
+            /* SHOWDOWN follow-up 2026-08-25 (Dan spec section 21): do not show
+               the winner's stack increasing before the pot has visibly reached
+               them. The engine credits stacks the moment the hand settles, so
+               the snapshot that reveals the showdown already carries POST-win
+               totals — the number jumped a full pot before the chips moved.
+               Until the pot-push animation lands (stackHoldReleased, set on a
+               timer from POT_WIN, backstopped at HAND_STARTED), each winner's
+               seat displays their stack minus the share they were just paid.
+               Authoritative state is untouched — this is presentation only. */
+            if (displayPlayer) {
+              // SHOWDOWN POLISH 2026-08-25: hold amount from the pure module
+              // (unit-tested in tests/unit/showdownPresentation.test.ts).
+              const held = pendingStackHold(
+                tableState.engineWinners,
+                displayPlayer.id,
+                stackHoldReleased,
+                // 2026-09-05: what this player has already been PAID on screen.
+                // On a multi-board hand the hold shrinks board by board, so the
+                // seat steps up with each fan instead of jumping once at the end.
+                stackReleasedByPlayer
+              );
+              if (held > 0) {
+                displayPlayer = {
+                  ...displayPlayer,
+                  stack: Math.max(0, displayPlayer.stack - held),
+                };
+              }
+            }
+            /* Dan 2026-10-04: "THEY SHOULD NOT BE DISPLAYED WHEN ON BREAK OR
+               WHEN THE HAND IS OVER." A hand whose result hold has ended, or
+               any hand while the tables are parked for the break, is not
+               drawn. Presentation only - see `finishedHand`. */
+            if (
+              displayPlayer &&
+              displayPlayer.holeCards &&
+              displayPlayer.holeCards.length > 0 &&
+              (breakHidesCards || (displayPlayer.isHero ? heroHandIsOver : tableHandIsOver))
+            ) {
+              displayPlayer = {
+                ...displayPlayer,
+                holeCards: [],
+                showCards: false,
+                /* A seat the engine left `all_in` between hands would still be
+                   drawn a fan of card backs (SeatSlot treats all-in as "in a
+                   hand" on its own). The hand is over; so is the all-in. */
+                status: displayPlayer.status === 'all_in' ? 'active' : displayPlayer.status,
+              };
+            }
+            // The seat hero just tapped: show them SITTING immediately, with a
+            // pending stack, while the buy-in modal is still open. Replaced by
+            // real server data the moment the buy-in lands.
+            // Dan 2026-08-18: the hero occupies their chair from the moment
+            // they tap "+" and STAYS there through buy-in and through the
+            // wait-to-be-dealt-in window. Previously the placeholder covered
+            // only the modal, so the avatar vanished the instant chips were
+            // confirmed and the seat read EMPTY until the next hand.
+            if (
+              !displayPlayer &&
+              (pendingSeat === seatNumber || tableState.heroSeat === seatNumber)
+            ) {
+              /* A Lightning player between hands keeps the face the hand
+                 showed: table alias, frame and aura (Lightning transition,
+                 phase 1). A Classic stand-in is unchanged (null). */
+              const standIn = lightningStandIn;
+              displayPlayer = {
+                id: userId,
+                name: standIn ? standIn.name : username || 'You',
+                avatar: standIn ? standIn.avatar : heroAvatarUrl || '',
+                ...(standIn?.frame ? { frame: standIn.frame } : {}),
+                ...(standIn?.aura ? { aura: standIn.aura } : {}),
+                // A confirmed seat balance supersedes the original buy-in,
+                // including zero. The buy-in is only a pre-row placeholder.
+                // A balance nobody has confirmed yet is pending, never 0
+                // (Dan 2026-11-18, lib/standInStack).
+                ...standInStack({
+                  lightningStack: lightningWaitingSeat ? lightningWaitingSeat.stack : undefined,
+                  rowStack: heroRowStack,
+                  paidBuyIn: pendingSeatStackRef.current,
+                }),
+                /* A Lightning player between hands is in the pool, not sitting
+                   out, unless they asked to be (Dan 2026-10-24). */
+                status: lightningWaitingSeat
+                  ? lightningWaitingSeat.status
+                  : heroRowStack !== null && !heroSitsOutPerRow
+                    ? 'active'
+                    : 'sitting_out',
+                isHero: true,
+                showCards: false,
+              } as any;
+            }
+
+            // THE CHIP RAIL. Dan 2026-08-21: every player's chips sit the
+            // same distance from them, whatever seat they are in.
+            //
+            // This used to scale each axis independently by how far the seat
+            // was from centre ON THAT AXIS, so a top-centre seat's chips
+            // dropped straight down a long way, a side seat's slid inward a
+            // long way, and a corner seat's did a bit of both - three
+            // different distances. betChipOffsetPx() steps a fixed number of
+            // pixels along the line to the middle instead, which puts every
+            // seat's chips on one rail running parallel to the seats.
+            //
+            // AUDIT 2026-08-25: both of these used to take a third
+            // `isDealerSeat` argument so the button seat could step its chips
+            // out further. The geometry module stopped honouring it — the rail
+            // is now one distance for every seat, dealer included — and the
+            // parameter has been dropped there, so the argument is gone here
+            // too. The button's own clearance is handled by dealerButtonPos().
+            // Still needed by the deal/muck keyframes below, which fly cards
+            // from and toward the centre and want the full run, not the rail.
+            //
+            // 2026-08-26: the rail also has to CLEAR THIS SEAT'S POD, and the
+            // pod is sized in pixels off --seat-avatar-base while the rail is a
+            // percentage of the table - so on a phone the plate had grown past
+            // the rail and the chips were landing on it. tableGeometry needs the
+            // pod's pixel size to walk them off it, and the ladder that number
+            // comes from (SeatSlot.css) keys off the VIEWPORT, which is why it
+            // is measured here rather than derived from scalerSize: a 381px
+            // table is what a 480px phone renders AND what a 1440x900 laptop
+            // renders, with 58px and 84px avatars respectively.
+            //
+            // Hero-ness comes from the ring POSITION, exactly as the
+            // .seat-wrapper--hero tag below does, never from a seat index - an
+            // index means a different chair on every ring.
+            const seatPod = seatPodPx(
+              typeof window === 'undefined' ? Infinity : window.innerWidth,
+              pos.y >= 100 && pos.x === 50,
+              scalerSize.w,
+              { seats: seatPositions.length, canvasHeightPx: scalerSize.h }
+            );
+            const dx = 50 - pos.x;
+            const dy = 50 - pos.y;
+            const markerSize = {
+              ...scalerSize,
+              railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+              portraitTags:
+                seatViewportWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+                typeof window !== 'undefined' &&
+                window.innerHeight > window.innerWidth,
+              portraitTaper: tablePerspectiveTaper,
+            };
+            const betOffset = betChipOffsetPx(pos, markerSize, seatPod);
+            const betOffsetX = betOffset.x;
+            const betOffsetY = betOffset.y;
+            // Bible V8 §1.16 — on collect, bet chips fly from their resting
+            // spot the rest of the way toward the pot. Expressed as the
+            // remainder to a common endpoint, so chips from every seat
+            // converge on the same place however far out they started.
+            const collectOffset = chipCollectOffsetPx(pos, markerSize, seatPod);
+            const collectDx = collectOffset.x;
+            /* Dan 2026-08-28: the HERO's bet chips render 30px above their
+               geometry rest point (SeatSlot.css `.seat--hero .seat__bet-chips`
+               — the badge/chips swap), so their remaining flight to the pot is
+               30px shorter. Without this term the collect animation overshoots
+               the pot pill by exactly that lift. */
+            const collectDy =
+              collectOffset.y + (!markerSize.railBets && pos.y >= 100 && pos.x === 50 ? 30 : 0);
+            const headSeenNow = Date.now();
+            const seatBounty = seatBountyBadge({
+              isBountyTournament: Boolean(tableState.isBountyTournament),
+              mysteryChestsLive,
+              chestsOnly: mysteryChestsOnly,
+              playerId: player?.id,
+              playerStatus: player?.status,
+              bountyMap: tableState.bountyMap,
+              engineBounty: player?.bounty,
+              engineSeenAt: observeHead(
+                engineHeadSeenRef.current,
+                player?.id,
+                player?.bounty,
+                headSeenNow
+              ),
+              mapSeenAt: observeHead(
+                mapHeadSeenRef.current,
+                player?.id,
+                player?.id ? tableState.bountyMap?.[player.id] : undefined,
+                headSeenNow
+              ),
+            });
+
+            return (
+              <div
+                key={lightningSeatKey(!!lightningRoom, seatNumber, tableState.heroSeat)}
+                /* Dan 2026-08-19, bug list item 10: the TOP-CENTRE seat is the
+                   one with nothing above it but the BBJ banner, so it gets the
+                   compact treatment (smaller avatar + capped bust art) that
+                   lets its box rest ON the rail. See .seat-wrapper--top in
+                   SeatSlot.css for the measurements behind it. Top DIAGONAL
+                   seats sit lower on the cap curve and already clear the
+                   banner at full size, so they are deliberately excluded - and
+                   no layout has both, so nothing looks mismatched. */
+                className={`seat-wrapper${seatDimmed ? ' seat-wrapper--dim' : ''}${
+                  isActingSeat ? ' seat-wrapper--spot' : ''
+                }${pos.y < 20 && !tableState.isTournament ? ' seat-wrapper--top' : ''}${
+                  /* Dan 2026-10-21: every top-cap chair, tournament or cash,
+                     keeps its action tag below the plate on a phone, so it is
+                     never cut off above the head (SeatSlot.css). */
+                  pos.y < 20 ? ' seat-wrapper--cap' : ''
+                }${
+                  /* Dan 2026-08-23: "you can never see the hero's stack, it's
+                     always cut off by the footer." Hero sits at y:100 in every
+                     ring in tableSeatGeometry.ts - avatar CENTRE on the
+                     scaler's bottom edge - and .seat-wrapper is
+                     translate(-50%,-50%), so the whole lower half of the
+                     hero stack (the info box carrying the stack size) hangs
+                     below the felt, straight behind the fixed 96px action bar.
+
+                     Tagging the seat rather than editing the ring on purpose:
+                     those percentages are measured against the table artwork
+                     and moving hero off 100 would drag the rail alignment with
+                     it. The lift is a CSS transform keyed to the action bar's
+                     own height, so the two can never drift apart. */
+                  pos.y >= 100 && pos.x === 50 ? ' seat-wrapper--hero' : ''
+                }${
+                  /* Dan 2026-08-23: "when cards are displayed for showdown,
+                     they need to be layer one on top of the avatars...
+                     currently the avatars appear over the cards at showdown."
+
+                     The z-index inside the seat was never the problem: revealed
+                     cards already sit at 14, well above the avatar's 2. But a
+                     revealed row is deliberately drawn ABOVE its own plate
+                     (`bottom: calc(100% - 10px)`), which puts it in the
+                     NEIGHBOURING seat's airspace - and every .seat-wrapper is
+                     z-index 10, while .seat-wrapper's transform and .seat's
+                     will-change each open a stacking context that seals those
+                     14s inside. Between two sealed boxes of equal z-index, DOM
+                     order decides, so the seat rendered later simply painted
+                     its avatar over the cards.
+
+                     A card face-up at showdown is the most important thing on
+                     the table, so the seat showing one is lifted out of the tie
+                     entirely.
+
+                     Dan 2026-08-28: "ALL CARDS SHOULD ALWAYS BE DISPLAYED ON
+                     TOP OF VILLAIN AVATAR, NEVER BELOW THEM." The gate used to
+                     be showCards alone, and showCards can drop for a frame
+                     mid-runout on the partial-player merge path — the seat
+                     fell from 30 back to 10 and a DOM-later neighbour's avatar
+                     painted over its face-up hand. An all-in seat with dealt
+                     cards is tabling its hand by definition (the same rule
+                     heroHandIsTabled applies), so it holds the lift for the
+                     whole runout regardless of merge jitter. */
+                  !feltShowsNoHand &&
+                  player?.holeCards?.length &&
+                  (player?.showCards || player?.status === 'all_in')
+                    ? ' seat-wrapper--showing'
+                    : ''
+                }${
+                  /* The `seat-wrapper--equity` lift that lived here is gone
+                     (2026-10-04). It raised a badge-carrying seat to z 28 so
+                     its badge beat a neighbour; the badge is in
+                     EquityBadgeLayer now, and all the lift still did was
+                     paint that seat over its neighbours' chips. */
+                  ''
+                }`}
+                /* The handle EquityBadgeLayer measures this seat by. */
+                data-seat-wrapper={seatNumber}
+                style={
+                  {
+                    left: `${pos.x}%`,
+                    top: `${pos.y}%`,
+                    '--bet-offset-x': `${betOffsetX}px`,
+                    '--bet-offset-y': `${betOffsetY}px`,
+                    '--collect-dx': `${collectDx}px`,
+                    '--collect-dy': `${collectDy}px`,
+                    /* ANIMATION AUDIT 2026-08-19: cardDealIn and cardFoldOut
+                       have always taken direction from --deal-from-x/y and
+                       --fold-to-x/y, and NOTHING ever set them — every seat's
+                       cards dropped straight down on the deal and floated
+                       straight up on the fold. Deal FROM the table centre
+                       (the dealer), muck TOWARD it. */
+                    '--deal-from-x': `${Math.round((dx * scalerSize.w) / 100)}px`,
+                    '--deal-from-y': `${Math.round((dy * scalerSize.h) / 100)}px`,
+                    '--fold-to-x': `${Math.round((dx * scalerSize.w * 0.8) / 100)}px`,
+                    '--fold-to-y': `${Math.round((dy * scalerSize.h * 0.8) / 100)}px`,
+                  } as React.CSSProperties
+                }
+              >
+                <SeatSlot
+                  seatNumber={seatNumber}
+                  player={displayPlayer}
+                  hasNote={
+                    !!displayPlayer &&
+                    !displayPlayer.isHero &&
+                    displayPlayer.id !== userId &&
+                    notedPlayerIds.has(displayPlayer.id)
+                  }
+                  noteColor={displayPlayer ? notedPlayerIds.get(displayPlayer.id) : undefined}
+                  /* TAP THE POST-IT (2026-12-03): the post-it is a button
+                     wherever it is painted, and opens the note preview. The
+                     map is empty at an anonymous table, so no seat there has
+                     a post-it or a handler. */
+                  onNoteOpen={
+                    displayPlayer &&
+                    !displayPlayer.isHero &&
+                    displayPlayer.id !== userId &&
+                    notedPlayerIds.has(displayPlayer.id)
+                      ? (anchor) => seatNotePreview.toggle(displayPlayer, anchor)
+                      : undefined
+                  }
+                  noteOpen={
+                    !!displayPlayer && seatNotePreview.target?.playerId === displayPlayer.id
+                  }
+                  arrival={lightningRoom ? seatArrivals[seatNumber] : undefined}
+                  foldCommitted={
+                    lightningRoom != null &&
+                    hasCommittedSeatFold(
+                      engineSnapshot,
+                      tableId,
+                      tableState.handNumber,
+                      seatNumber,
+                      displayPlayer?.id
+                    ) &&
+                    foldRevealed(foldReveal, seatNumber)
+                  }
+                  /* The sit-out deadline for THIS seat, and only where a
+                     deadline applies — a tournament player (a spin is one) may
+                     sit out as long as they like. Withheld here rather than
+                     branched on inside SeatSlot, which carries a standing rule
+                     that nothing in it may branch a visual on tournament-ness. */
+                  sitOutAt={
+                    tableState.isTournament || !displayPlayer?.id
+                      ? null
+                      : (sitOutStamps.get(displayPlayer.id) ?? null)
+                  }
+                  /* Dan 2026-09-23: a cash entrant the engine is holding for
+                     the big blind is "Waiting For BB", and one who agreed to
+                     post it is not sitting out at all. The three engine lists
+                     (post_bb_deferred_user_ids, posting_bb_user_ids and
+                     waiting_for_bb_user_ids); the hero's own local agreement
+                     covers the round trip before the engine echoes it. The
+                     posting list was missing on 2026-09-23: a player released
+                     to post on the next deal is in neither of the other two,
+                     so that window still read SITTING OUT. */
+                  entryWait={
+                    /* Dan 2026-11-17: a chair is shown the moment it is
+                       taken (engine SeatArrivalDisplay). */
+                    displayPlayer?.seatArrival === 'buying_in'
+                      ? 'buying_in'
+                      : displayPlayer?.seatArrival === 'seated'
+                        ? 'joining'
+                        : displayPlayer?.waitingForButton
+                          ? tableState.isTournament
+                            ? null
+                            : 'waiting_for_button'
+                          : !displayPlayer?.id || tableState.isTournament
+                            ? null
+                            : (tableState.postBBDeferredUserIds ?? []).includes(displayPlayer.id) ||
+                                (tableState.postingBBUserIds ?? []).includes(displayPlayer.id) ||
+                                (displayPlayer.isHero && bbPostAgreed)
+                              ? 'posting_bb'
+                              : (tableState.waitingForBBUserIds ?? []).includes(displayPlayer.id)
+                                ? 'waiting_for_bb'
+                                : null
+                  }
+                  /* Dan 2026-08-18: only the hero can mark their own cards. */
+                  showPickedCardIndexes={displayPlayer?.isHero ? shownCardIndexes : undefined}
+                  onToggleShowCard={displayPlayer?.isHero ? handleToggleShowCard : undefined}
+                  position={tableState.positions[idx] || null}
+                  killMarker={tableState.killHand?.killerSeat === seatNumber ? 'Kill Blind' : null}
+                  /* Always on: the acting seat is always marked active. The
+                     v8Settings.highlight_active_players gate is gone — see the
+                     spotlight note above. */
+                  isActive={
+                    seatNumber === tableState.currentPlayerSeat &&
+                    /* Dan 2026-09-04: on the HERO'S OWN screen, a turn the
+                       engine is taking for them (armed pre-action) does not
+                       light their seat or start their ring - see
+                       heroPromptedToAct. Every other player's screen still
+                       shows the seat on the clock for the engine's beat,
+                       which is what keeps a pre-action from being a tell. */
+                    !(displayPlayer?.isHero && suppressPanelForPreAction)
+                  }
+                  lastAction={tableState.lastActions[idx] || null}
+                  lastBetAmount={tableState.lastBetAmounts[idx] || 0}
+                  isCollectingChips={collectingChipSeats[idx] || false}
+                  turnDeadlineMs={
+                    seatNumber === tableState.currentPlayerSeat &&
+                    !(displayPlayer?.isHero && suppressPanelForPreAction)
+                      ? tableState.actionTimerDeadline
+                      : undefined
+                  }
+                  turnStartTimeMs={
+                    seatNumber === tableState.currentPlayerSeat &&
+                    !(displayPlayer?.isHero && suppressPanelForPreAction)
+                      ? tableState.actionTimerStartTime
+                      : undefined
+                  }
+                  /* Only meaningful on the seat that is actually acting; a
+                     stale arm must never light up a seat whose turn has
+                     already passed. */
+                  isTimeBankActive={
+                    seatNumber === tableState.currentPlayerSeat
+                      ? tableState.isTimeBankActive
+                      : false
+                  }
+                  timeBankArmed={
+                    seatNumber === tableState.currentPlayerSeat ? timeBankArmed : false
+                  }
+                  /* PERF 2026-08-25: `timerProgress` and `secondsLeft` used to
+                     be passed here from this component's state, which is the
+                     single reason the countdown had to live on TablePage at
+                     all. The seat subscribes to the clock itself and only
+                     while it is the one acting — see the note beside
+                     `isActingNow` in SeatSlot.tsx. The store's identity never
+                     changes, so this prop costs the memo comparator nothing. */
+                  actionClock={actionClock}
+                  bigBlind={seatBigBlind}
+                  /* Dan 2026-08-21, item 15: hero's live made hand. */
+                  /* ...and it leaves with its cards: "Pair" under a plate with
+                     no cards beside it is the same finished hand still on
+                     show (2026-10-04). */
+                  handStrength={
+                    displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
+                      ? heroHandStrength
+                      : null
+                  }
+                  isTournament={tableState.isTournament}
+                  bountyValue={seatBounty.value}
+                  bountyIsMystery={seatBounty.mystery}
+                  /* THE GRID THIS TABLE PAYS ON (2026-09-20). `arenaAsset` has
+                     been through `parseArenaIdentity`, which writes 'diamonds'
+                     only for a row satisfying all three conditions
+                     `fn_ca_tournament_unit_cents` tests, so it IS the unit. */
+                  bountyUnitCents={feltUnitCents}
+                  isWinner={
+                    winnerBandActive && player ? winnerInfo.playerIds.includes(player.id) : false
+                  }
+                  /* POKERBROS PARITY 2026-08-26: table-wide dim flag — while
+                     any winner is on display, every face-up card outside the
+                     winning five dims to half brightness (losing shown hands
+                     whole, the winner's unused cards around the lit ones). */
+                  /* AND IT MUST BELONG TO THE HAND ON THE FELT (2026-08-27).
+                     Dan: "cards dim like you folded even though you are live
+                     in a hand - that should never happen while you still have
+                     a hand." The dim is driven from here, so the guarantee is
+                     enforced here too: winners stamped with a different hand
+                     than the one being played light nothing and dim nothing.
+                     Belt and braces with the fence on the merge itself - this
+                     one holds even if some future path writes winnerInfo
+                     without going through that merge. */
+                  /* ONE EXPRESSION OF THE RULE (2026-09-06). This test used to
+                     be written out a second time, here. It is `winnerBandActive`
+                     now - the same const the board, the felt flash, the pot
+                     award and this seat's other winner props all read - because
+                     two copies of one rule is how the board kept lighting up
+                     after the seats had gone quiet. */
+                  winnerDisplayActive={winnerBandActive}
+                  /* CHOP PARITY 2026-08-26: each winner's OWN hand name —
+                     a hi-lo low winner labels as its low, a chopped pot
+                     labels both seats with their (identical) rank, and a
+                     double-board split names each winner's hand. Falls back
+                     to the shared name for older payloads. */
+                  /* PER-RUN SEAT LABELS 2026-09-05: on a run-it-twice hand the
+                     seat names the hand this player made on the run currently
+                     on stage. A player who takes run 1 with Two Pair and run 3
+                     with a Flush used to show one of those for both, beside a
+                     board row naming the other. `ritRevealedRuns` is 1-based
+                     and gates each run's own turn; before any run has taken
+                     the stage, and on every single-board hand, this falls
+                     through to the merged name exactly as before. */
+                  winningHandName={
+                    winnerBandActive && player && winnerInfo.playerIds.includes(player.id)
+                      ? winnerInfo.boardHandNamesByPlayer?.[ritRevealedRuns - 1]?.[player.id] ||
+                        winnerInfo.handNames[player.id] ||
+                        winnerInfo.handName
+                      : undefined
+                  }
+                  /* Dan 2026-10-24: every tabled hand names itself at its seat.
+                     Single board only: on a run-it-multiple hand or a double
+                     board the engine's name is board 1's, which would label a
+                     seat with a hand it did not make on the board in view. */
+                  shownHandName={
+                    player &&
+                    ritRunsThisHand <= 1 &&
+                    !ritResult &&
+                    tableState.communityCards2.length === 0
+                      ? showdownHandNames[player.id]
+                      : undefined
+                  }
+                  /* SHOWDOWN SYSTEM 2026-08-25 (spec section 15): light
+                     exactly the hole cards that belong to the winning five.
+                     MULTI-BOARD PARITY 2026-08-26: on a run-it-multiple hand
+                     the union of every board's winning hole cards. */
+                  winningHoleCardIndexes={
+                    winnerBandActive && player && winnerInfo.playerIds.includes(player.id)
+                      ? player.isHero
+                        ? heroWinningHoleCardIndexes(
+                            winnerInfo.holeCardIndices[player.id],
+                            ritWinnerHoleIndices[player.id],
+                            player.holeCards ?? [],
+                            heroEngineCardOrderRef.current
+                          )
+                        : ritWinnerHoleIndices[player.id]
+                          ? [
+                              ...new Set([
+                                ...(winnerInfo.holeCardIndices[player.id] ?? []),
+                                ...ritWinnerHoleIndices[player.id],
+                              ]),
+                            ]
+                          : winnerInfo.holeCardIndices[player.id]
+                      : undefined
+                  }
+                  /* SHOWDOWN SYSTEM 2026-08-25 (spec section 4): the engine
+                     ruled this hand muckable — cards stay private, seat says
+                     MUCKED. */
+                  /* AUDIT FIX 2026-08-25: union of the showdown event's mask
+                     and the snapshot's is_mucked (covers a reconnect that
+                     missed the event), suppressed the moment the hand is
+                     actually revealed — a voluntary or autoMuck-off show must
+                     not leave a MUCKED label under face-up cards. */
+                  isMuckedShowdown={
+                    (muckedLabelSeats[idx] || player?.isMucked === true) &&
+                    !(player?.showCards && (player?.holeCards?.length ?? 0) > 0)
+                  }
+                  /* SHOWDOWN SYSTEM 2026-08-25 (spec section 3): stagger the
+                     flip by reveal order — aggressor first, then clockwise. */
+                  showdownRevealDelayMs={
+                    (showdownRevealOrderRef.current[idx] ?? 0) *
+                    HAND_COMPLETION.SHOWDOWN_REVEAL_STAGGER_MS
+                  }
+                  // Phase 2 T1-01: net-profit +N floating text. Look up this
+                  // seat's winner record (if any) from the engine snapshot.
+                  netWinAmount={
+                    player
+                      ? tableState.engineWinners?.find((w) => w.userId === player.id)?.netAmount
+                      : undefined
+                  }
+                  bbjCreditAmount={player ? bbjSeatCredits[player.id] : undefined}
+                  deckStyle={activeDeckStyle}
+                  cardBack={activeCardBack}
+                  /* Dan 2026-08-23: an opponent's hidden hand drew exactly two
+                     backs on every variant, so a PLO6 seat looked like Hold'em.
+                     The seat cannot work this out for itself - a hidden hand's
+                     holeCards array is empty, so there is nothing there to
+                     count. Only the table knows the variant. */
+                  /* PHASE 3 2026-08-31 (Crazy Pineapple): minus the card this
+                     seat has already thrown. seatHoleCardCount is the VARIANT's
+                     hand size, so without this a villain kept three backs on
+                     the felt for the whole hand after discarding one - the
+                     table never showed that anybody's hand had got smaller.
+                     Floored at one by SeatSlot's own sane-band clamp. */
+                  holeCardCount={seatHoleCardCount - (seatHasDiscarded(seatNumber) ? 1 : 0)}
+                  /* Hero's own discarded card, for the ghost that flies to the
+                     muck after the row has already shrunk. Never set for a
+                     villain: their discard is not revealed in this variant, so
+                     their ghost is a card back. */
+                  discardFlightCard={
+                    player?.isHero &&
+                    heroDiscardFlight &&
+                    heroDiscardFlight.hand === (tableState.handNumber ?? 0)
+                      ? heroDiscardFlight.card
+                      : null
+                  }
+                  /* Dan 2026-08-28: a Spin waiting on its third seat drew the
+                     two seated players holding face-down hands. A villain's
+                     fan belongs to a HAND — see SeatSlot's `handInPlay`. The
+                     hand number is included because it survives the gaps
+                     between streets where isHandInProgress can dip. */
+                  /* Dan 2026-10-04: a finished hand leaves the felt for EVERY
+                     seat. Blanking the cards alone left each opponent a fan of
+                     card backs (this flag stays true after the reset - the
+                     hand number is still > 0), and a tabled hand turned back
+                     face-down for the whole break. */
+                  handInPlay={
+                    (tableState.isHandInProgress || (tableState.handNumber ?? 0) > 0) &&
+                    !feltShowsNoHand
+                  }
+                  showStackInBB={effectiveShowStackInBB}
+                  showAvatar={v8Settings.show_avatars}
+                  avatarLoading={isVisible ? 'eager' : 'lazy'}
+                  showBadges={v8Settings.show_badges}
+                  gesturesEnabled={v8Settings.gestures_enabled}
+                  onSit={() => handleSeatClick(seatNumber)}
+                  /* Dan 2026-08-15: "when a player is seated at the table, the
+                     open seats that were a + should now say EMPTY. A user
+                     should never be able to sit at multiple seats." Three
+                     independent signals, because each lands at a different
+                     moment: heroSeat (snapshot), a scan of the players array
+                     (realtime INSERT), and pendingSeat (this frame, before any
+                     network call). Any one of them means "already seated". */
+                  canSit={
+                    tableState.heroSeat <= 0 &&
+                    pendingSeat === null &&
+                    !lightningRoom &&
+                    /* A Lightning game's own tables: Join Lightning assigns the
+                       seat (the entry door holds it and opens the buy-in). */
+                    !anchorLightningClusterId &&
+                    !tableState.players.some((pl) => pl && pl.id === userId) &&
+                    /* A tournament seat is not for sale - EXCEPT in the
+                       seat-first formats, where buying the seat IS how you
+                       enter. handleSeatClick already has the branch; without
+                       this the seat renders as a passive EMPTY marker and the
+                       footer's "Tap An Open Seat To Join" is a dead letter. */
+                    (!tableState.isTournament || !!seatFirstBuyIn)
+                  }
+                  /* Lightning transition, phase 1: a Lightning room's open
+                     chairs draw nothing (nobody can sit there). Classic
+                     tables never pass it and keep EMPTY. */
+                  hideEmptyChair={!!lightningRoom}
+                  /* Dan 2026-08-18: the hero's own reserved seat reads
+                     "YOUR SEAT" instead of the generic EMPTY. */
+                  isHeroReservedSeat={
+                    tableState.heroSeat === seatNumber || pendingSeat === seatNumber
+                  }
+                  onAvatarClick={() => {
+                    /* Dan 2026-08-29: the hero/villain decision is the pure
+                       rule in src/lib/heroSeatTap.ts, pinned by
+                       tests/hero-avatar-opens-hero-hub.law.test.ts. It MUST
+                       read displayPlayer, not the raw snapshot player — the
+                       seat renders displayPlayer, whose synthesized
+                       placeholder window is exactly where reading the raw
+                       player's isHero flag used to send the hero's own tap
+                       down the villain branch (throwable-only selector, no
+                       Stats/Profile/Table tabs). Your own avatar opens YOUR
+                       hub, always, on every page and variant. */
+                    if (seatTapTarget(displayPlayer, userId) === 'hero-hub') {
+                      /* Dan 2026-08-28: the hero's avatar opens the tabbed
+                         HERO HUB — Throwables / Stats / Profile / Table
+                         Settings. (It used to open the read-only profile
+                         modal, still reachable from the hub's Profile tab.)
+                         The throw target defaults to the hero's own seat so
+                         a throwable picked from the hub lands somewhere. */
+                      setThrowTargetSeat(seatNumber);
+                      setShowHeroHub(true);
+                    } else {
+                      // Open throwable selector targeting this seat
+                      setThrowTargetSeat(seatNumber);
+                      setSelectedPlayerForNotes(
+                        displayPlayer ? { id: displayPlayer.id, name: displayPlayer.name } : null
+                      );
+                      if (v8Settings.emoji_enabled || !tableState.tournamentId)
+                        setShowThrowableSelector(true);
+                      else if (displayPlayer && !tableIsAnonymous) setShowPlayerNotes(true);
+                    }
+                  }}
+                  isDealing={isSeatDealing}
+                  dealPending={lightningDealPending}
+                  isMucking={muckingSeats[idx] || false}
+                  /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
+                     Force-reveal conditions (showdown stage) are folded in
+                     here; SeatSlot adds the per-seat ones (all-in, winner).
+                     Reads card_slide; card_squeeze is retired. */
+                  cardSqueezeActive={
+                    !!displayPlayer?.isHero &&
+                    v8Settings.card_slide &&
+                    tableState.boardStage !== 'showdown'
+                  }
+                  handNumber={tableState.handNumber ?? 0}
+                  playSounds={ambientSoundsAllowed}
+                />
+
+                {/* Chat bubble over this seat. Mounted as a SIBLING of the seat
+                    rather than inside it: `.seat-wrapper` is already absolutely
+                    positioned, so the bubble follows the seat with no coordinate
+                    maths and SeatSlot needs no knowledge of chat at all. */}
+                {(() => {
+                  /* The add-on notice takes the slot over a chat line: it is
+                     the newer fact, it flies up briefly, and two notices over one plate
+                     is how you cover the seat above. */
+                  const bubble =
+                    bubbleForSeat(seatAddOnBubbles, seatNumber) ??
+                    bubbleForSeat(seatChatBubbles, seatNumber);
+                  if (!bubble) return null;
+                  return (
+                    <ChatBubble
+                      key={bubble.id}
+                      text={bubble.content}
+                      playerName={bubble.playerName}
+                      isOwn={bubble.playerId === userId}
+                      /* Top-arc seats have the BBJ banner directly overhead, so
+                         their bubble drops below the plate instead of colliding
+                         with it. Same threshold `.seat-wrapper--top` uses. */
+                      placement={pos.y < 22 ? 'below' : 'above'}
+                      /* 'speaking' when the microphone raised it: three pulsing
+                         dots and a green rim instead of words, and no 5s life -
+                         it lasts exactly as long as the voice session says that
+                         player is audible. */
+                      variant={bubble.variant}
+                    />
+                  );
+                })()}
+
+                {/* The all-in win percentage is NOT drawn here any more (Dan
+                    2026-10-04). A badge inside this wrapper can never be on
+                    top of a neighbouring seat - see EquityBadgeLayer, mounted
+                    once after the seats. */}
+              </div>
+            );
+          })}
+          {/* ALL-IN WIN PERCENTAGES - ONE LAYER ABOVE EVERY SEAT (Dan 2026-10-04):
+              "THE '50%' TO WIN SHOULD NEVER BE 'IN THE BACKGROUND' OR HAVE
+              ANYTHING OVER IT ... ALWAYS LAYER ONE ON TOP, BUT CAN NEVER COVER
+              A PLAYERS DISPLAYED CARDS." The why is at the top of
+              EquityBadgeLayer.tsx.
+
+              FIX 89 history kept: shown per seat during an all-in runout.
+              VIP ALL-IN SQUEEZE 2026-09-05: reads displayedEquities, which is
+              allInEquities except while THIS viewer's squeezed card is still
+              face down (see squeezeHolding). */}
+          <EquityBadgeLayer
+            boardCardCounts={boardCardCountsFromKey(displayedEquities[0]?.boardKey ?? '')}
+            remeasureKey={`${tableState.boardStage}:${tableState.communityCards.length}:${tableState.communityCards2.length}:${tableState.communityCards3.length}:${tableState.handNumber ?? 0}`}
+            badges={
+              displayedEquities.length === 0
+                ? NO_EQUITY_BADGES
+                : seatPositions.flatMap((pos, idx) => {
+                    const seatNumber = idx + 1;
+                    const player = getPlayerAtSeat(seatNumber);
+                    if (!player) return [];
+                    // AUDIT-2 FIX 2026-08-20: this was `seat === seatNumber ||
+                    // userId === player.id` — an OR across two identity keys
+                    // returns the FIRST entry matching EITHER, so any seat-
+                    // numbering disagreement silently showed another player's
+                    // equity on this seat. userId is authoritative; seat is
+                    // only a fallback for entries with no userId.
+                    const eq =
+                      displayedEquities.find((e) => e.userId === player.id) ??
+                      displayedEquities.find((e) => !e.userId && e.seat === seatNumber);
+                    if (!eq) return [];
+                    /* Dan 2026-08-28 (smart placement): "PERCENTAGES SHOULD
+                       ALWAYS BE ABOVE THE AVATAR WHEN POSSIBLE, NOT BELOW,
+                       AND NOT TO THE RIGHT. ONLY EXCEPTION IS THE TOP AVATAR
+                       — LEFT OR RIGHT — BUT IF A PLAYER TO THEIR LEFT OR
+                       RIGHT IS ALSO ALL IN, IT NEEDS TO BE SMART ENOUGH TO
+                       PUT IT ON THE OPEN SPACE."
+
+                       That is the ORDER each seat's spots are tried in. The
+                       top-cap seats cannot go above - the BBJ banner is
+                       there - so they start on the inboard side. The layer
+                       then takes the first spot that covers no displayed
+                       card and no badge already placed, which is what makes
+                       "smart enough to put it on the open space" true for
+                       every seat rather than for the top row only. */
+                    const inboard: 'left' | 'right' = pos.x <= 50 ? 'right' : 'left';
+                    const outboard: 'left' | 'right' = inboard === 'right' ? 'left' : 'right';
+                    const order: EquitySpot[] =
+                      pos.y < 20
+                        ? [inboard, outboard, 'below']
+                        : ['above', inboard, outboard, 'below'];
+                    return [{ seatNumber, equity: eq.equity, exact: eq.exact, order }];
+                  })
+            }
+          />
+          {/* THE HERO'S VPIP TRACKER (Dan 2026-09-04): to the left of the
+              hero, hero only, the judged figure. A sibling of the seats at
+              the hero seat's own point; HeroVpipTracker.css pushes it left of
+              the pod. Nothing renders for a spectator or on a tournament. */}
+          <HeroVpipTracker
+            tableId={tableId}
+            lightningClusterId={lightningRoom?.clusterId}
+            heroSeated={tableState.heroSeat > 0}
+            isTournament={tableState.isTournament}
+            lightningLayout={Boolean(lightningRoom || lightningCapableClusterId)}
+            handNumber={tableState.handNumber ?? 0}
+            heroPos={
+              tableState.heroSeat > 0 ? (seatPositions[tableState.heroSeat - 1] ?? null) : null
+            }
+          />
+        </TableScene>
+
+        {/* AUDIT FIX 2026-07-19: mount the chip-flight layer. Every wager
+            (bet/raise/call/all-in) + blinds + pot-to-winner pushes events into
+            `chipAnimations`; without this mount no chips ever flew.
+            ANIMATION AUDIT 2026-08-27: moved OUT of .table-scaler to a sibling.
+            The layer is position:fixed and positioned in true viewport pixels;
+            the win/throw screen shakes put a transform on the scaler, and a
+            transformed ancestor re-anchors fixed descendants — every chip in
+            flight was displaced by the table's page offset for the duration of
+            the shake, which fires exactly while the pot ships. As a sibling of
+            the scaler it keeps viewport coordinates through any shake, and
+            still hides with the table in multi-table mode. */}
+        <ChipAnimationManager
+          animations={chipAnimations}
+          onPaint={observeChipFlights}
+          floats={potWinFloats}
+          onAnimationComplete={handleAnimationComplete}
+        />
+        {/* LIGHTNING: THE ROOM AFTER IT ENDS, OVER THE TABLE AREA (Lightning
+            transition, phase 1). Mounted here, not in the footer chain, so the
+            notice and its VIEW GAME are on screen whatever the footer shows:
+            the between-hands bar used to shadow them for exactly the player
+            who had just folded. */}
+        {/* LIGHTNING PHASE 7: Lightning ended (the Cluster is MUST MOVE)
+            and this room will deal no more. Never a dead felt: the notice
+            and the player's own way back to their seat. The player moves
+            themselves, by the button (CLAUDE.md 10.6). */}
+        {lightningRoom && lightningReversion.seatTableId ? (
+          <LightningEndedNotice
+            session={
+              tableId
+                ? {
+                    poolSessionId: tableId,
+                    clusterId: lightningRoom.clusterId,
+                    name: lightningRoom.meta?.name ?? null,
+                  }
+                : null
+            }
+            onViewGame={() => {
+              const seatTable = lightningReversion.seatTableId;
+              if (!seatTable) return;
+              if (embeddedTableId) {
+                onTableInfoUpdate?.({ movedToTableId: seatTable });
+                return;
+              }
+              navigate(lightningReturnPath(seatTable), { replace: true });
+            }}
+          />
+        ) : null}
+        {/* LIGHTNING PHASE 9: the session ended while the player was away
+            (the disconnect reaper timed it out, or a queued leave
+            finished) and this room is gone. Never a dead felt and never a
+            spinner that cannot end: the ending's words, the session
+            summary, and VIEW GAME to the seat that remains, or to the
+            Cluster's entry. The player moves themselves (CLAUDE.md 10.6). */}
+        {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
+          <LightningEndedNotice
+            eyebrow="Lightning"
+            text={lightningSessionEndText(lightningSessionEnd.ended)}
+            session={
+              tableId
+                ? {
+                    poolSessionId: tableId,
+                    clusterId: lightningRoom.clusterId,
+                    name: lightningRoom.meta?.name ?? null,
+                  }
+                : null
+            }
+            onViewGame={() => {
+              const seatTable = lightningSessionEnd.ended?.seatTableId ?? null;
+              if (seatTable) {
+                if (embeddedTableId) {
+                  onTableInfoUpdate?.({ movedToTableId: seatTable });
+                  return;
+                }
+                navigate(lightningReturnPath(seatTable), { replace: true });
+                return;
+              }
+              navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
+            }}
+          />
+        ) : null}
+      </div>
+      {/* ═══════════════════════════════════════════════════════════════════════
+          SEAT-FIRST BUY-IN CONFIRMATION (Dan 2026-08-23)
+          "you should sit down, then confirm 'buy in amount'. once the user
+          confirms, chips taken from player [wallet] and seat access granted."
+          Nothing above this sheet spends money. The seat is held by nobody
+          until Buy In is pressed and the debit succeeds.
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {seatFirstBuyIn && seatFirstConfirm !== null && (
+        <div
+          ref={seatBuyInDialogRef}
+          className="seat-buyin-confirm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="seat-buyin-confirm-title"
+        >
+          <div
+            className="seat-buyin-confirm__backdrop"
+            onClick={() => !seatFirstPending && setSeatFirstConfirm(null)}
+          />
+          {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). This card was an
+              18px radius, its own two-stop gradient and two drawn buttons - the
+              exact shape the standard forbids, on the sheet that stands between
+              a tap and a debit. It is the spade console now: the seat and the
+              game are the eyebrow, the countdown is the painted pill, the
+              figures print as rows on the black glass with an engraved rule
+              between them, and Cancel / Buy In are the two plates the foot
+              already paints. Every guard, every disabled branch and every
+              literal below is unchanged. */}
+          <div className="seat-buyin-confirm__card">
+            <SpadeConsole
+              as="div"
+              /* The X is Cancel (Dan 2026-09-23: every popup closes from its
+                 top-right corner). Withheld while the debit is in flight, the
+                 same guard the backdrop and the Cancel plate carry. */
+              onClose={seatFirstPending ? undefined : () => setSeatFirstConfirm(null)}
+              eyebrow={`Seat ${seatFirstConfirm} · ${seatFirstBuyIn.label}`}
+              title="Buy In"
+              titleId="seat-buyin-confirm-title"
+              /* ROUND 14: the 60-second window, made VISIBLE. It has always
+                 applied to this sheet, but nothing on it said so - the player
+                 simply vanished to the lobby mid-decision, which is precisely
+                 the "it never works" surprise. Counting down is the honest
+                 version. Last ten seconds go red. It prints in the header's
+                 PAINTED pill slot now rather than as a coloured line of meta,
+                 and the row below repeats it for a screen reader.
+
+                 "SEC", NOT "S". The pill slot prints in the master's own
+                 condensed CAPS, so a bare unit came out as "8S" - a letter
+                 nobody means, on the one figure the player is racing. The pill
+                 never sits empty either: before the clock is known it names
+                 the state instead, because the slot is PAINTED whether or not
+                 anything is printed into it and an empty one reads as a
+                 control that failed to load. */
+              pill={buyInSecondsLeft !== null ? `${buyInSecondsLeft} Sec` : 'Seat Held'}
+              pillInk={buyInSecondsLeft !== null && buyInSecondsLeft <= 10 ? 'red' : 'gold'}
+              plates={{
+                secondary: {
+                  label: 'Cancel',
+                  disabled: seatFirstPending,
+                  onClick: () => setSeatFirstConfirm(null),
+                },
+                primary: {
+                  ink: 'white',
+                  /* AN UNKNOWN BALANCE IS NOT AN EMPTY ONE (2026-08-28).
+                     `accountBalance` starts at 0 and is only ever written when
+                     the wallet read SUCCEEDS ("keep the last known figure on
+                     unknown") - but on first load the last known figure IS
+                     zero, so one transient read failure left a funded player
+                     staring at a permanently disabled button reading "Not
+                     Enough Chips", on a page with no refresh path. The RPC is
+                     the real authority and refuses an underfunded entry with a
+                     toast, so a known-short balance still blocks the tap while
+                     an unknown one lets them try. */
+                  disabled:
+                    seatFirstPending ||
+                    (accountBalance !== null && Number(accountBalance) < seatFirstBuyIn.cost),
+                  onClick: () => void commitSeatFirstBuyIn(seatFirstConfirm),
+                  label: seatFirstPending
+                    ? seatCopy(tableState.arenaAsset).takingYourFunds
+                    : accountBalance !== null && Number(accountBalance) < seatFirstBuyIn.cost
+                      ? seatCopy(tableState.arenaAsset).notEnoughFunds
+                      : `Buy In ${seatFirstBuyIn.cost.toLocaleString()}`,
+                },
+              }}
+            >
+              <div className="seat-buyin-confirm__row">
+                <span className="sc-label sc-ink--blue">Buy In</span>
+                <span className="seat-buyin-confirm__amount sc-ink--silver">
+                  {seatFirstBuyIn.cost.toLocaleString()}
+                </span>
+              </div>
+              <div className="seat-buyin-confirm__row">
+                <span className="sc-label sc-ink--blue">Your Balance</span>
+                {/* An unknown balance prints as "Unknown", never as a confident
+                    0 (2026-08-28 audit). `accountBalance` is deliberately left
+                    null when the wallet read fails, and the Buy In plate above
+                    already respects that - so this line was the one place still
+                    telling a funded player "Your Balance 0" beside an enabled
+                    spend button. */}
+                <span className="sc-label sc-ink--silver">
+                  {accountBalance === null
+                    ? 'Unknown'
+                    : tableState.arenaAsset === 'diamonds'
+                      ? Number(accountBalance).toLocaleString()
+                      : formatWalletChips(accountBalance)}
+                </span>
+              </div>
+              {buyInSecondsLeft !== null && (
+                <div className="seat-buyin-confirm__row" aria-live="polite">
+                  <span className="sc-label sc-ink--blue">Seat Held For</span>
+                  {/* "Sec" rather than "s": every label on the glass prints in
+                      the master's condensed caps, and a bare unit rendered as
+                      "8S". */}
+                  <span
+                    className={`sc-label ${buyInSecondsLeft <= 10 ? 'sc-ink--red' : 'sc-ink--gold'}`}
+                  >
+                    {buyInSecondsLeft} Sec
+                  </span>
+                </div>
+              )}
+              <p className="sc-copy sc-copy--center seat-buyin-confirm__note">
+                This {seatFirstBuyIn.label} Starts When All {seatFirstBuyIn.seats} Seats Are Bought
+              </p>
+              {/* ── NOBODY EVER SEES THE ODDS (Dan 2026-09-05, binding) ──────
+                Dan, verbatim: "HIDE THE MULTIPLIER ODDS, GET RIDE OF THAT ALL
+                TOGETHER, NOBODY SHOULD EVER VISIBLY SEE THAT."
+
+                A show/hide disclosure lived here from 2026-08-29 and printed
+                the whole ladder - every tier, its prize at this stake, its
+                frequency and its payout shape. It is gone, not collapsed and
+                not defaulted-closed: a toggle is still something a player can
+                see. (The retired strings are named in the spec, not here: a
+                comment quoting them verbatim defeats the grep that keeps them
+                out, and trips the guard itself.)
+
+                The ladder helper itself survives in src/config/spinSpec.ts,
+                because the fairness and ladder guards derive from it - it is
+                how the platform checks ITSELF. What it no longer has is a
+                render path, and tests/unit/spinOddsOnBuyInSheet.test.ts is
+                what stops it getting one back. */}
+            </SpadeConsole>
+          </div>
+        </div>
+      )}
+      {seatFirstBuyIn && tableId && (
+        <HeadsUpWaitingModal
+          isOpen={headsUpPromptOpen && isVisible}
+          initialStep={headsUpPromptStep}
+          tableName={tournamentEventName || tableState.tableName || 'Heads Up Sit N Go'}
+          inviteUrl={appendHeadsUpInviteToken(
+            tableShareUrl(tableId, { inviteCode: senderInviteCode }),
+            headsUpInviteToken
+          )}
+          friendInviteTarget={{
+            tableId,
+            tournamentId: tableState.tournamentId,
+            clubId: lobbyClubId ?? (actualClubIdRef.current || null),
+            inviteCode: senderInviteCode,
+            inviteToken: headsUpInviteToken,
+          }}
+          busy={headsUpModeSaving}
+          errorMessage={headsUpModeError}
+          onChooseSpecific={() => persistHeadsUpWaitMode('specific')}
+          onChooseAnyone={() => persistHeadsUpWaitMode('anyone')}
+          onClose={handleCloseHeadsUpPrompt}
+          onNotify={(kind, msg) => {
+            if (kind === 'success') toast?.success?.(msg);
+            else toast?.info?.(msg);
+          }}
+        />
+      )}
+      {seatFirstBuyIn && tableId && privateStep && (
+        <PrivateGameInviteModal
+          isOpen={isVisible}
+          step={privateStep}
+          formatLabel={
+            seatFirstBuyIn.label === 'Heads Up' ? 'Heads Up Sit N Go' : seatFirstBuyIn.label
+          }
+          tableName={tournamentEventName || tableState.tableName || seatFirstBuyIn.label}
+          costLabel={Number(seatFirstBuyIn.cost || 0).toLocaleString()}
+          maxHoldable={
+            tableState.heroSeat > 0
+              ? Math.max(
+                  1,
+                  Math.min(
+                    privateSeatsHoldable(seatFirstBuyIn.seats),
+                    seatFirstBuyIn.seats - seatFirstOccupiedCount
+                  )
+                )
+              : privateSeatsHoldable(seatFirstBuyIn.seats)
+          }
+          alreadySeated={tableState.heroSeat > 0}
+          hold={privateHold}
+          inviteUrl={
+            privateHold?.isCreator
+              ? privateGameInviteUrl({
+                  tableId: privateHold.tableId ?? tableId,
+                  tournamentId: privateHold.tournamentId,
+                  inviteToken: privateHold.inviteToken,
+                  inviteCode: senderInviteCode,
+                })
+              : ''
+          }
+          friendInviteTarget={
+            privateHold?.isCreator
+              ? {
+                  tableId: privateHold.tableId ?? tableId,
+                  tournamentId: privateHold.tournamentId,
+                  clubId: lobbyClubId ?? (actualClubIdRef.current || null),
+                  inviteCode: senderInviteCode,
+                  inviteToken: privateHold.inviteToken,
+                }
+              : null
+          }
+          busy={privateBusy}
+          errorMessage={privateError}
+          onStart={(seats) => void handlePrivateStart(seats)}
+          onCancelHold={() => void handlePrivateCancel()}
+          onTakeSeat={handlePrivateTakeSeat}
+          onClose={() => {
+            setPrivateStep(null);
+            setPrivateError(null);
+          }}
+          onNotify={(kind, msg) => {
+            if (kind === 'success') toast?.success?.(msg);
+            else toast?.info?.(msg);
+          }}
+        />
+      )}
+      {tableId && (
+        <OnlineFriendInvitePicker
+          mode="modal"
+          isOpen={showFriendInvitePicker && isVisible}
+          onClose={() => setShowFriendInvitePicker(false)}
+          kind={
+            lightningRoom?.clusterId ? 'lightning' : tableState.isTournament ? 'tournament' : 'cash'
+          }
+          /* The in-app invite names the same game the link does
+             (tableInviteTarget): a tournament by its id, never by the table
+             the inviter happens to sit at, unless a Heads Up seat is being
+             held for the invited player. */
+          tableId={
+            lightningRoom?.clusterId || currentInviteTarget().kind === 'tournament' ? null : tableId
+          }
+          tournamentId={tableState.isTournament ? tableState.tournamentId : null}
+          clusterId={
+            lightningRoom?.clusterId ?? (!tableState.isTournament ? tableState.clusterId : null)
+          }
+          clubId={lightningClubId ?? lobbyClubId ?? (actualClubIdRef.current || null)}
+          tableName={
+            (tableState.isTournament ? tournamentEventName : '') ||
+            lightningRoom?.meta?.name ||
+            tableState.tableName ||
+            'Club Arena Game'
+          }
+          inviteCode={senderInviteCode}
+          inviteToken={headsUpWaitMode === 'specific' ? headsUpInviteToken : null}
+          onShareLink={() => {
+            setShowFriendInvitePicker(false);
+            void handleInviteToGame();
+          }}
+          onInviteSent={(contact) => {
+            toast?.success?.(`Invite Sent To ${contact.displayName}`);
+          }}
+        />
+      )}
+      {tableInviteFallbackUrl && (
+        <div className="table-invite-fallback" role="region" aria-label="Game Invite Link">
+          <ShareLinkFallback url={tableInviteFallbackUrl} label="Game Invite Link" />
+          <button
+            type="button"
+            className="table-invite-fallback__close"
+            aria-label="Dismiss Game Invite Link"
+            onClick={() => setTableInviteFallbackUrl('')}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          BOTTOM CONTROLS + ACTION PANEL
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {/* No ref. Nothing measures this box any more, and nothing may: its height
+          changes several times a hand and four rules used to resize the felt and
+          the HUD from it. See the note where the observer used to be, above. */}
+      {/* THE TOURNAMENT INFO DOCK (Dan 2026-10-04): level, blinds, ante, the
+          countdown, rank, players left and average stack, "UNDER THE 'ACTION
+          BAR' ON THE BOTTOM OF THE PAGE (UNDER FOLD CHECK BET)", collapsible.
+          It is position: fixed beneath the wrapper below; the wrapper and both
+          bottom rows pad themselves by its height (TournamentHUD.css). On
+          every MTT, Spin and heads-up match alike (isTournament covers all
+          three). Never render it on the felt again. */}
+      {tableState.isTournament && tableState.tournamentId && (
+        <TableErrorBoundary componentName="TournamentHUD" subPanel>
+          <TournamentHUD
+            tournamentId={tableState.tournamentId}
+            spinPrizePool={tournamentFormat === 'spin' ? tableState.spinPrizePool : undefined}
+            /* A background slot stays mounted (PersistentTableLayer), so
+               its dock must know it is off screen and stop asking. */
+            hidden={!isVisible}
+            collapsed={tournamentDockCollapsed}
+            closed={tournamentDockClosed}
+            onToggleCollapsed={toggleTournamentDock}
+            onClose={() => setTournamentDockClosed(true)}
+          />
+        </TableErrorBoundary>
+      )}
+      <div className="action-panel-wrapper">
+        {/* POKERBROS-spec: persistent footer bar — NEVER empty. Dan rule
+            2026-04-17: action bar fixed to footer at all times, every state. */}
+        {lightningRoom &&
+        !lightningHeroInRoster &&
+        lightningSitOut.readError &&
+        !heroIsSittingOut ? (
+          <div className="spectator-footer-bar" data-state="seat-status-unavailable">
+            <span className="spectator-footer-bar__label" role="status" aria-live="polite">
+              Seat Status Unavailable
+            </span>
+            <button
+              type="button"
+              className="spectator-footer-bar__cta"
+              disabled={lightningSitOut.reading}
+              onClick={lightningSitOut.retryRead}
+            >
+              Retry Seat Status
+            </button>
+          </div>
+        ) : heroWaitingForButton && !heroSitsOutPerRow ? (
+          <div className="spectator-footer-bar" data-state="waiting-for-button" role="status">
+            <span className="spectator-footer-bar__label">
+              {tableState.isTournament ? 'Sitting Out' : 'Waiting For The Button To Pass'}
+            </span>
+          </div>
+        ) : lightningRoom && !lightningHeroInRoster && !heroIsSittingOut ? (
+          /* LIGHTNING BETWEEN HANDS (Dan 2026-10-24). The player is in the pool
+             and is dealt the next hand at once: not a spectator, not a reserved
+             seat waiting on a deal. The bar stays (it is never removed) and says
+             nothing; "Next Hand..." on the felt covers a long gap. An explicit
+             Sit Out falls through to the sitting-out bar and its I'm Back. */
+          <div className="spectator-footer-bar" data-state="lightning-between-hands">
+            <span className="spectator-footer-bar__label" />
+          </div>
+        ) : !tableState.players.some((p) => p?.isHero) &&
+          tableState.heroSeat <= 0 &&
+          awaitingTournamentSeat &&
+          !heroIsSittingOut ? (
+          /**
+           * PAID, ON THE ROSTER, NOT YET SEATED (Dan 2026-08-23).
+           *
+           * "IT TOOK ME TO THE PAGE, BUT DIDN'T SIT ME, GIVE ME CHIPS OR
+           *  ANYTHING." This is that player, and he must not be told he is a
+           * spectator who can tap a seat — `canSit` is false for every MTT
+           * table, so those seats are inert divs and the instruction was
+           * impossible to follow. The seat is coming from the server
+           * (fn_seat_late_registrant at registration, or the engine's 5s
+           * seating sweep once a table has room); say so instead.
+           */
+          <div className="spectator-footer-bar" data-state="reserved">
+            <span className="spectator-footer-bar__label">
+              You Are Registered, Your Seat Is Being Assigned
+            </span>
+          </div>
+        ) : !tableState.players.some((p) => p?.isHero) &&
+          tableState.heroSeat <= 0 &&
+          !heroIsSittingOut ? (
+          /* ── THE FOOTER TELLS THE TRUTH ABOUT *THIS* TABLE (Dan 2026-09-07,
+                item 9) ──────────────────────────────────────────────────────
+             "THE 'CHAIR OPEN, TAKE A SEAT' SHOULD BE ON THE BOTTOM, WHERE
+              'SPECTATING, TAP AN OPEN SEAT TO JOIN' IS, BUT THESE AREN'T TRUE
+              AND THE DISPLAYS NEED TO BE DYNAMIC AND SMART... THERE CURRENTLY
+              ISN'T A SEAT OPEN IN THIS GAME, SO IT SHOULD SAY JOIN THE WAITING
+              LIST"
+
+             Two separate wrongs in his screenshot. CashClusterHUD's floating
+             "Chair Open: Take A Seat" was computing `chairOpen` across every
+             table in the CLUSTER, so a free seat two tables away invited him
+             to sit at a full one — that is fixed at its source in
+             CashClusterHUD. And this line invited a tap on an open seat
+             without ever checking whether one existed.
+
+             Both said their piece at once, in opposite corners, and neither
+             was about the table on screen. So there is one line now, at the
+             bottom, and it counts the seats in front of it. */
+          <div
+            className="spectator-footer-bar"
+            data-state={spectatorSeatState}
+            data-testid="spectator-footer-bar"
+          >
+            {/* Dan 2026-10-21: "THIS 'TABLE FULL JOIN THE WAITING LIST' SHOULD
+                NEVER BE DISPLAYED WHEN WATCHING A TOURNAMENT." A tournament
+                has no waiting list; a spectator there can only enter the event
+                while late registration is open, so an MTT table prints the
+                time left before registration closes and a register button
+                (TournamentLateRegCallToAction), and nothing else. */}
+            {tableState.isTournament && tableState.tournamentId && !seatFirstBuyIn ? (
+              <TournamentLateRegCallToAction
+                tournamentId={tableState.tournamentId}
+                refreshKey={tableState.handNumber}
+                hidden={!isVisible}
+                onRegister={() => navigate(`/tournaments/${tableState.tournamentId}`)}
+                fallback={<span className="spectator-footer-bar__label">Spectating</span>}
+              />
+            ) : tableState.isTournament && spectatorSeatState === 'no-seats-here' ? (
+              <span className="spectator-footer-bar__label">Spectating · All Seats Taken</span>
+            ) : !tableState.isTournament && anchorLightningClusterId ? (
+              <WaitlistCallToAction
+                lightning
+                onClick={openLightningAnchorEntry}
+                waitingCount={0}
+                position={null}
+              />
+            ) : spectatorSeatState === 'no-seats-here' ? (
+              /* A button, not a sentence: "join the waiting list" is an
+                 action he asked for, and the waitlist modal is already
+                 built and wired (handleOpenWaitlist). Telling a player a
+                 table is full and leaving them to find the hamburger menu
+                 is how the old copy ended up lying instead.
+
+                 Dan 2026-10-15: "THIS IS TOO CHEAP, IT NEEDS A PREMIUM LOOK
+                 AND FEEL TO IT." It is the painted action shell now, with
+                 the queue printed into it (WaitlistCallToAction). It sits
+                 outside the label span, whose one-line ellipsis would clip
+                 the shell's shadow. */
+              tableState.clusterId ? (
+                <ClusterWaitlistCallToAction
+                  gameId={tableState.clusterId}
+                  onClick={handleOpenWaitlist}
+                  refreshKey={
+                    clusterRefreshKey + (tableState.handNumber ?? 0) + Number(showMustMoveLobby)
+                  }
+                  enabled={isVisible}
+                />
+              ) : (
+                <WaitlistCallToAction
+                  onClick={handleOpenWaitlist}
+                  waitingCount={waitListPlayers.length}
+                  position={heroWaitlistPosition}
+                />
+              )
+            ) : (
+              <span className="spectator-footer-bar__label">
+                <>
+                  {/* An MTT table has no seat a spectator may take — `canSit`
+                      is false for every one of them (see the SeatSlot `canSit`
+                      prop below), so telling them to tap one is an instruction
+                      the same screen refuses. Only a table that actually sells
+                      seats gets the invitation. */}
+                  {tableState.isTournament && !seatFirstBuyIn
+                    ? 'Spectating'
+                    : /* Seat-first: carry the live fill state so a spectator
+                         can see how close the game is to firing without
+                         counting avatars (Dan 2026-08-28 polish pass). The
+                         roster live-sync keeps players[] current pre-start, so
+                         this number moves the moment a seat sells. */
+                      seatFirstBuyIn
+                      ? `Spectating, Tap An Open Seat To Join · ${tableState.players.filter(Boolean).length} Of ${seatFirstBuyIn.seats} Seats Taken`
+                      : 'Spectating, Tap An Open Seat To Join'}
+                </>
+              </span>
+            )}
+          </div>
+        ) : !tableState.players.some((p) => p?.isHero) &&
+          /* ── THIS GUARD IS WHY LEAVE SEAT IS REACHABLE (2026-08-28) ──────
+             commitSeatFirstBuyIn sets `heroSeat` and nothing else; `players[]`
+             only catches up when the roster round-trip lands (realtime, a
+             250ms coalesce, then a query). In that window this branch matched
+             — `players` has no hero yet — and it SHADOWED the seat-first
+             branch below, so a player who had just been DEBITED read the bare
+             word "Spectating" with no way to release the seat they had paid
+             for. If the roster read then failed or was RLS-denied, that state
+             lasted the whole session. A held seat-first seat is never a
+             spectator; say so here rather than racing a query. */
+          !(seatFirstBuyIn && tableState.heroSeat > 0) &&
+          /* I'M BACK IS NEVER SHADOWED (Dan 2026-10-12): "THERE IS NO 'I'M
+             BACK' BUTTON TO CLICK FOR THE DIAMOND ARENA WHEN YOU ARE SITTING
+             OUT." A sat-out hero is not in the hand's player list, so this
+             branch matched first and printed "Seat Reserved, You'll Be Dealt
+             In Next Hand" while the seat itself read SITTING OUT - and the
+             sitting-out bar with its I'm Back button further down the chain
+             was never reached. The seat row says they are sitting out; that
+             bar owns this state. */
+          !heroIsSittingOut ? (
+          /* Dan 2026-08-17 (audit): heroSeat is reserved but the server hasn't
+             dealt the hero in yet (waiting on next hand / BB post). The old
+             branch fell through to "Spectating - tap an open seat" which
+             contradicted the reserved seat + "Post BB to Enter" CTA on felt. */
+          <div className="spectator-footer-bar" data-state="reserved">
+            <span className="spectator-footer-bar__label">
+              {(() => {
+                /* ═══ SAY WHICH STATE YOU ARE ACTUALLY IN (Dan 2026-08-30) ═══
+                   This read "Seat Reserved, You'll Be Dealt In Next Hand" for
+                   every non-tournament seat, unconditionally — including the
+                   one case where it is FALSE and the felt was already saying
+                   so two inches higher up.
+
+                   In the screenshot Dan sent on 2026-08-29 the overlay says
+                   "Post Big Blind To Enter" and this bar says "you'll be dealt
+                   in next hand" AT THE SAME TIME. They cannot both be right,
+                   and this one is the wrong one: a player between the blinds
+                   waits for the button to pass, which is two or three hands,
+                   not one. Of the two the footer sounds the more authoritative
+                   because it is not a button, so it is what people believe.
+
+                   Three honest states, in the order they can be true. */
+                if (tableState.isTournament) return 'Spectating';
+
+                const held =
+                  !!userId &&
+                  Array.isArray(tableState.waitingForBBUserIds) &&
+                  tableState.waitingForBBUserIds.includes(userId);
+                if (!held) {
+                  // Not held by the engine at all — the seat is theirs and the
+                  // next deal includes them. The original sentence, now only
+                  // said when it is true.
+                  return "Seat Reserved, You'll Be Dealt In Next Hand";
+                }
+
+                const agreed =
+                  bbPostAgreed || (tableState.postBBDeferredUserIds ?? []).includes(userId!);
+                if (agreed) {
+                  // They answered. The engine holds the agreement and posts it
+                  // the moment the seat clears, so nothing is being asked of
+                  // them and the bar must not imply otherwise.
+                  return 'Posting The Big Blind, You Are Dealt In When The Button Passes';
+                }
+
+                // Held and unanswered: the overlay above is asking a real
+                // question, and this bar now agrees with it instead of
+                // contradicting it.
+                return 'Seat Reserved, Post The Big Blind Or Wait For It';
+              })()}
+            </span>
+          </div>
+        ) : seatFirstBuyIn && tableState.heroSeat > 0 ? (
+          /* SEAT RESERVED (Dan 2026-08-21). The buy-in secured a seat; no
+             chips exist yet and no hand is running. Say so, and offer the way
+             out — "IF THEY LEAVE THE SEAT THEY ARE FULLY REFUNDED." */
+          <div className="spectator-footer-bar" data-state="reserved">
+            <span className="spectator-footer-bar__label">
+              {(() => {
+                /* Live countdown to the deal: the buy-in toast says this once,
+                   the footer keeps saying it as seats fill (roster live-sync
+                   updates players[] pre-start). */
+                const left = Math.max(
+                  0,
+                  seatFirstBuyIn.seats - tableState.players.filter(Boolean).length
+                );
+                /* 2026-10-04: the open seats are being kept for other
+                   people - say so, so a two-player table waiting for its
+                   second player never reads as a frozen one. Checked before
+                   the generic 30s stall copy so a player explicitly waiting on
+                   an invited friend keeps seeing that status. */
+                if (left > 0 && headsUpWaitMode === 'specific') {
+                  return 'Waiting For Your Invited Player';
+                }
+                /* Round 13: a wait past 30s says so, and says the seat is
+                   safe - a stalled room must read differently from a normal
+                   one, or leaving looks like the rational move (it did, at
+                   18:06Z today). */
+                if (left > 0 && seatFirstWaitLong) {
+                  return seatCopy(tableState.arenaAsset).stillFillingSeatIsSafe;
+                }
+                if (
+                  left > 0 &&
+                  partnerHoldEndsLocalMs(seatFirstBuyIn.startTimeMs) > seatFillClock
+                ) {
+                  return seatFirstPartnerHoldLabel(left);
+                }
+                return left === 1
+                  ? 'Seat Reserved, Waiting For 1 More Player'
+                  : left > 1
+                    ? `Seat Reserved, Waiting For ${left} More Players`
+                    : 'Seat Reserved, Game Starting';
+              })()}
+            </span>
+            <span className="seat-fill-status">
+              {seatFillDots(tableState.players.filter(Boolean).length, seatFirstBuyIn.seats)}
+              {' · '}
+              {(() => {
+                if (privateHold?.permanentPrivate && privateHold?.live) {
+                  return seatFirstBuyIn.seats > 2
+                    ? 'Private Spin: Waiting For Invited Players'
+                    : 'Private Match: Waiting For Invited Player';
+                }
+                const holdEnds = partnerHoldEndsLocalMs(seatFirstBuyIn.startTimeMs);
+                const openSeats = seatFirstBuyIn.seats - tableState.players.filter(Boolean).length;
+                if (openSeats > 0 && holdEnds > seatFillClock) {
+                  return seatFirstPartnerHoldStatus(holdEnds - seatFillClock);
+                }
+                return seatFillEtaLabel(
+                  Math.max(0, seatFillClock - (seatAcquiredAtRef.current ?? seatFillClock))
+                );
+              })()}
+            </span>
+            <button
+              type="button"
+              className="spectator-footer-bar__cta spectator-footer-bar__cta--invite"
+              onClick={() => {
+                if (privateHold?.permanentPrivate && privateHold?.isCreator) {
+                  setPrivateError(null);
+                  setPrivateStep('held');
+                } else if (seatFirstBuyIn.label === 'Heads Up') {
+                  setHeadsUpPromptStep(headsUpWaitMode === null ? 'choice' : 'invite');
+                  setHeadsUpPromptOpen(true);
+                } else {
+                  void handleInviteToGame();
+                }
+              }}
+            >
+              Invite
+            </button>
+            <button
+              type="button"
+              className="spectator-footer-bar__cta spectator-footer-bar__cta--leave"
+              disabled={seatFirstPending}
+              onClick={() => {
+                if (!tableId || seatFirstPending) return;
+                setSeatFirstPending(true);
+                void (async () => {
+                  try {
+                    if (
+                      privateHold?.permanentPrivate &&
+                      privateHold?.isCreator &&
+                      tableState.tournamentId
+                    ) {
+                      const closed = await closePrivateSeatFirstMatch(tableState.tournamentId);
+                      if (!closed.ok) {
+                        throw new Error(closed.reason || 'close_refused');
+                      }
+                      heroSeatRef.current = 0;
+                      setPendingSeat(null);
+                      setSeatFirstConfirm(null);
+                      setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+                      toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.');
+                    } else {
+                      const result = await tournamentService.leaveTournamentSeatAndRefund(
+                        tableId,
+                        userId!
+                      );
+                      heroSeatRef.current = 0;
+                      setPendingSeat(null);
+                      setSeatFirstConfirm(null);
+                      setTableState((prev) => ({ ...prev, heroSeat: 0 }));
+                      toast?.success?.(`Seat Released. ${tournamentUnregisterSuccessText(result)}`);
+                    }
+                    // UNION LAW (Dan 2026-08-23): the union-filtered lobby club,
+                    // not actualClubIdRef — that is the union's hub club on a
+                    // union game and must never be a player destination.
+                    const backTo = lobbyClubIdRef.current;
+                    if (backTo) navigate(`/clubs/${backTo}`);
+                  } catch (err) {
+                    const alreadyStarted = tournamentUnregisterWasAlreadyStarted(err);
+                    if (!alreadyStarted) {
+                      reportError(err as Error, 'TablePage.leave_seat_refund', {
+                        tableId,
+                        tournamentId: tableState.tournamentId,
+                      });
+                    }
+                    toast?.error?.(
+                      alreadyStarted
+                        ? 'The Game Has Started, Your Seat Is In Play'
+                        : 'Could Not Confirm That Seat Release. Refresh The Table Before Trying Again.'
+                    );
+                  } finally {
+                    setSeatFirstPending(false);
+                  }
+                })();
+              }}
+            >
+              {privateHold?.permanentPrivate && privateHold?.isCreator
+                ? 'Unregister & Close'
+                : 'Leave Seat'}
+            </button>
+          </div>
+        ) : /* STATE, NOT A REF READ AT RENDER TIME.
+               This said `sittingOutIdsRef.current.has(userId || '')`. A ref
+               mutation schedules nothing, so when the eviction recovery deleted
+               the hero from that Set the footer had no reason to re-render —
+               and every other line of that recovery was a `setState` already at
+               its target value, so nothing else forced one either. The bar went
+               on saying "You Are Sitting Out", with an I'm Back button, over a
+               seat the player no longer held, for the rest of the session.
+               `heroSitsOutPerRow` is the same fact as state; `heroIsSittingOut`
+               was converted to it on 2026-08-29 and this, the surface the
+               player actually looks at, was missed. */
+        heroIsSittingOut ? (
+          /* SIT-OUT VISIBILITY 2026-08-21: whether the hero sat out from the
+             settings panel or was force-sat-out after 3 straight timeouts,
+             the footer says so plainly and offers the way back. In
+             tournaments the seat keeps posting blinds while sat out (Dan:
+             "they just get blinded out") — all the more reason the CTA must
+             be impossible to miss. */
+          <div className="spectator-footer-bar" data-state="sitting-out">
+            {/* THE DEADLINE, on the bar the player is actually looking at.
+                Dan 2026-08-28: a cash player has five minutes. Until 2026-08-29
+                this said "You Are Sitting Out" and nothing else, on a seat that
+                was going to be taken from them — the countdown existed only in
+                the engine. Worded as an upper bound because the rule is "2
+                orbits or 5 minutes, whichever comes first" and the orbit half is
+                engine state no client can see. Tournaments get the plain label:
+                they sit out as long as they like. */}
+            {/* ANNOUNCED. Dan's own screen reads a bomb-pot flavour banner
+                aloud (aria-live, further down this file) and said nothing at
+                all about a seat thirty seconds from being cashed out.
+
+                ONE live region, here, on the hero's own bar — not on the seat
+                badges too, or a table with three sat-out players would read the
+                same sentence three times a second. `polite` so it waits for a
+                gap rather than interrupting an action announcement; the label
+                only changes once a second and the wording carries its own
+                urgency. */}
+            <span
+              className="spectator-footer-bar__label"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {lightningSitOut.blindOff
+                ? 'Posting Blinds Until Your Hand Count Ends'
+                : sitOutBadgeLabel(
+                    sitOutMsRemaining({
+                      sitOutSince,
+                      isTournament: tableState.isTournament,
+                      now: sitOutTick,
+                    }),
+                    /* 2026-09-04 (audit item 3): the engine says whether this
+                   sit-out was forced (two timeouts) or chosen, and the bar
+                   says so too. Same I'm Back either way. */
+                    disconnectStates[userId ?? '']?.sitOutReason === 'forced'
+                      ? 'You Timed Out Two Times, So You Are Sitting Out'
+                      : 'You Are Sitting Out'
+                  )}
+            </span>
+            <button
+              type="button"
+              className="spectator-footer-bar__cta"
+              onClick={() => void handleSitBackIn()}
+            >
+              {disconnectStates[userId ?? '']?.sitOutReason === 'forced'
+                ? 'Resume Play'
+                : "I'm Back"}
+            </button>
+          </div>
+        ) : !tableState.isHandInProgress &&
+          !isRabbitAvailable ? null : tableState.isHandInProgress &&
+          (getPlayerAtSeat(tableState.heroSeat)?.status === 'folded' ||
+            getPlayerAtSeat(tableState.heroSeat)?.status ===
+              'away') /* Dan: "YOU DO NOT NEED TO HAVE THIS DISPLAY ON THE BOTTOM... ITS
+             POINTLESS. REMOVE THIS." Both bars said only that nothing was
+             happening, which the table already shows: your cards are gone and
+             no action buttons are up. They cost a permanent strip of screen on
+             a phone to repeat it. */ ? null : (
+          <>
+            {/* The legacy stopwatch/countdown strip is intentionally absent.
+                It mounted before the action panel and flashed below the hero.
+                The seat owns the live clock; the HUD owns the bank balance. */}
+
+            {/* Rabbit Hunt lives in the bottom-left HUD corner, in the slot it
+                shares with the time-bank tile (`hudSlotControl`, above). It has
+                NOT been in TableModalsLayer since 2026-08-26 — that layer has
+                neither the import nor the JSX — and this comment said it did
+                until 2026-08-27.
+
+                A second button used to sit here calling handleRabbitReveal
+                directly and throwing the result away — it spent the reveal (and,
+                now, the player's diamonds) and displayed nothing. Removed
+                2026-08-25; the twin of it was removed from the ActionPanel on
+                2026-08-15 for exactly the same reason. There is one button. */}
+
+            {/* The Lightning room's own notices ("Next Hand...", "Lightning Is
+                Ending" and the ended notices with VIEW GAME) are felt-level
+                overlays now, mounted in the table area below the seats, so
+                they show between hands too (Lightning transition, phase 1).
+                They used to live here, in a branch the between-hands bar
+                shadowed, and centred in this fixed bar instead of the felt. */}
+            {/* JOIN LIGHTNING completing: the anchor table never deals this
+                player a hand, so it says one neutral line until the tab
+                moves on, rather than showing a dead felt. */}
+            {lightningHandoff.joining && !lightningRoom ? (
+              <LightningJoining onCancel={lightningHandoff.cancel} />
+            ) : null}
+            {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
+              <LightningEndedNotice
+                eyebrow="Lightning Games"
+                text="Your Game Is Now Lightning. Your Seat Is Ready."
+                onViewGame={lightningHandoff.viewReady}
+              />
+            ) : null}
+
+            {/* ─── ACTION PANEL — Premium 3-button layout ─── */}
+            {/* QuickActionsBar REMOVED — Auto-Rebuy is a hamburger menu setting,
+                Chat and Stats have their own dedicated locations */}
+
+            {/* 2026-04-14 CRITICAL FIX: require both seats > 0 so the
+                 between-hands 0===0 case doesn't briefly mount ActionPanel. */}
+            {tableState.heroSeat > 0 &&
+            tableState.currentPlayerSeat > 0 &&
+            tableState.currentPlayerSeat === tableState.heroSeat &&
+            tableState.isHandInProgress &&
+            heroDecisionReady &&
+            /* "only after all cards are dealt out does the action start" —
+               released by DealAnimation.onComplete, or by the 2.6s ceiling in
+               beginDealHold if the animation never reports back. */
+            !dealInFlight &&
+            /* Dan 2026-08-29: an armed pre-action the engine is about to
+               execute must not flash this panel up for the round-trip gap.
+               See suppressPanelForPreAction above — it self-releases if the
+               engine does not act inside the grace window. */
+            !suppressPanelForPreAction
+              ? (() => {
+                  /* PHASE 2 (2026-08-31): THE ONE PLACE THAT KNOWS.
+                     Everything above this line is the real, complete gate for
+                     the action controls - every clause of it, including the
+                     deal-animation hold and the pre-action suppression. Being
+                     inside this arm is the only honest proof the player is
+                     being shown their options, which is why the heartbeat's
+                     `turnRendered` flag is written HERE rather than re-derived
+                     next to the heartbeat. A second copy of this condition
+                     would drift, and a false "they can see it" silences the
+                     canary for exactly the player it exists to catch. */
+                  heroActionRenderedRef.current = true;
+                  // Bible V8 §1.4: Use SERVER-AUTHORITATIVE values, not local calculations
+                  const heroPlayer = getPlayerAtSeat(tableState.heroSeat);
+                  const heroStack = heroPlayer?.stack || 0;
+                  const heroBet = tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0;
+                  const bb = safeBB(tableState.blinds);
+
+                  // Derive callAmount from server's currentBet minus hero's current bet
+                  const serverCurrentBet = tableState.currentBet || 0;
+                  const callAmount = Math.min(Math.max(0, serverCurrentBet - heroBet), heroStack);
+
+                  // AUDIT FIX 2026-07-19 (client-2): the server's `min_raise` is
+                  // the raise *increment* (max(BB, lastRaise)), but ActionPanel
+                  // treats its `minRaise`/`maxRaise` props as raise-TO absolute
+                  // amounts (matching the engine, which reads `raise` amounts as
+                  // raise-TO with floor currentBet + min_raise). Passing the bare
+                  // increment made the slider bottom out BELOW the current bet, so
+                  // confirming committed far more than the button showed. Convert
+                  // to raise-TO here.
+                  const raiseIncrement =
+                    tableState.minRaise && tableState.minRaise > 0 ? tableState.minRaise : bb;
+
+                  // Bible V8 §4.14: raise-TO ceiling. All-in-to = stack + own
+                  // current bet (engine: maxRaiseTo = player.stack + player.bet).
+                  const allInTo = heroStack + heroBet;
+                  const gameVariant = tableState.gameType?.toLowerCase() || '';
+                  // 2026-08-23: prefer the engine's published structure; fall
+                  // back to deriving it locally only for a snapshot from an
+                  // older build. The old test here was
+                  // `gameVariant.startsWith('plo')`, which calls EVERY non-PLO
+                  // variant no-limit — so a fixed-limit table drew a full
+                  // no-limit slider and the server rejected every position on
+                  // it except one.
+                  const structure = tableState.bettingStructure ?? bettingStructureFor(gameVariant);
+                  const isPotLimit = structure === 'pot_limit';
+                  const isFixedLimit = structure === 'fixed_limit';
+
+                  // Pot-limit raise-TO cap = currentBet + (pot + toCall). Matches
+                  // engine FIX 142 (never over-offer past the server's clamp).
+                  const potLimitRaiseTo = potSizedRaiseTo(
+                    serverCurrentBet,
+                    tableState.potLimitPot ?? tableState.pot,
+                    callAmount
+                  );
+
+                  // Fixed limit: one legal wager, so the floor and the ceiling
+                  // are the same number and there is no range to drag through.
+                  // A short stack clamps to its all-in.
+                  // KILL POTS (kill-v1): the server's size wins; on a kill
+                  // hand from an older engine the fallback reads the kill
+                  // limits the snapshot published, never bb x a multiplier.
+                  const flBetSize = fixedLimitStreetBet({
+                    serverBetSize: tableState.fixedBetSize,
+                    killHand: tableState.killHand,
+                    bigBlind: bb,
+                    stage: tableState.boardStage,
+                  });
+                  const flWagerTo = Math.min(
+                    allInTo,
+                    serverCurrentBet + (tableState.fixedRaiseSize ?? flBetSize)
+                  );
+                  const wagersCapped = isFixedLimit && tableState.wagersCapped === true;
+
+                  // Raise-TO floor. When currentBet===0 (first bet of a street)
+                  // this is the min bet (= one increment = BB).
+                  const minRaise = isFixedLimit ? flWagerTo : serverCurrentBet + raiseIncrement;
+                  /* Dan 2026-10-22: a short all-in does not reopen the betting.
+                     A player it does not reopen for may call or fold, never
+                     raise and never shove past the call. src/lib/raiseReopen.ts */
+                  const mayReopen = heroMayReopenBetting({
+                    heroLastAction: tableState.lastActions?.[tableState.heroSeat - 1],
+                    currentBet: serverCurrentBet,
+                    heroBet,
+                    raiseIncrement,
+                    bigBlind: bb,
+                    isFixedLimit,
+                    fixedBetSize: flBetSize,
+                  });
+                  const maxRaise = isFixedLimit
+                    ? flWagerTo
+                    : isPotLimit
+                      ? Math.min(allInTo, potLimitRaiseTo)
+                      : allInTo;
+
+                  return (
+                    <>
+                      {/* VISIBLE FIX 2026-08-15: a second Rabbit Hunt button
+                          used to live here, calling handleRabbitReveal directly
+                          and DISCARDING the returned cards. It consumed
+                          serverRabbitCardsRef for free and showed nothing — and
+                          the real paid RabbitHunt panel then charged 5 diamonds
+                          and revealed an empty board. The RabbitHunt component
+                          in the bottom-left HUD slot is the single entry point.
+                          (It was in TableModalsLayer when this was written; it
+                          moved on 2026-08-26 and this line was corrected on
+                          2026-08-27.) */}
+                      {/* THE NOTE AT THE DECISION (2026-12-03): one line of
+                          the hero's note on the opponent whose bet is being
+                          faced. Out of the flow and not tappable; taken down
+                          while the raise panel is open, which grows up
+                          through the band it stands in. */}
+                      {facedNotedOpponent && !raisePanelOpen && (
+                        <DecisionNoteStrip
+                          viewerId={userId}
+                          opponentId={facedNotedOpponent.id}
+                          opponentName={facedNotedOpponent.name}
+                          color={notedPlayerIds.get(facedNotedOpponent.id)}
+                        />
+                      )}
+                      <ActionPanel
+                        controllerSettings={actionControllerSettings}
+                        maxPlayers={tableState.maxPlayers}
+                        onRaiseModeChange={setRaisePanelOpen}
+                        canFold={true}
+                        canCheck={callAmount === 0}
+                        canCall={callAmount > 0}
+                        /* 2026-08-23: a capped fixed-limit round (bet + three
+                           raises) takes no further wager — fold or call only.
+                           The engine refuses a raise there; the button must not
+                           offer one. */
+                        canRaise={
+                          heroStack > callAmount &&
+                          allInTo >= minRaise &&
+                          !wagersCapped &&
+                          mayReopen
+                        }
+                        /* Dan 2026-08-21, BINDING: "IN PLO YOU CAN NEVER GO
+                           ALL IN IF THE POT IS LESS THAN THE CHIPS YOU HAVE."
+                           The engine refuses it; the button must not offer it.
+                           Fixed limit is stricter still: a shove is legal only
+                           when the whole stack fits inside the street's bet,
+                           and not at all once the round is capped. */
+                        canAllIn={
+                          heroStack > 0 &&
+                          (mayReopen || allInTo <= serverCurrentBet + 0.005) &&
+                          (!isPotLimit || allInTo <= maxRaise + 0.005) &&
+                          (!isFixedLimit || (!wagersCapped && allInTo <= maxRaise + 0.005))
+                        }
+                        callAmount={callAmount}
+                        minRaise={minRaise}
+                        maxRaise={maxRaise}
+                        /* Dan 2026-08-18: in PLO maxRaise is the POT CAP, so
+                           the panel needs the real all-in threshold separately
+                           or a pot-sized bet reads as a shove. */
+                        allInTo={allInTo}
+                        pot={tableState.pot}
+                        bigBlind={bb}
+                        smallBlind={safeSB(tableState.blinds, bb / 2)}
+                        /* A Diamond does not divide, and the engine refuses a
+                           fractional one outright, so every preset has to land
+                           on a whole Diamond. Both the indivisible unit and
+                           the denomination the derived sizings snap to are one
+                           Diamond; a chip table keeps the cent and the small
+                           blind it has always had. */
+                        unit={
+                          tableState.arenaAsset === 'diamonds' || tableState.isTournament ? 1 : 0.01
+                        }
+                        /* Multiplier presets are multiples of the bet being
+                           faced, not of the blind — without this they all
+                           clamped to minRaise and 2X/3X/4X/5X produced the
+                           same number. See ActionPanel presets. */
+                        currentBet={serverCurrentBet}
+                        shoveOrFold={shoveOrFold}
+                        onAction={handleActionPanelAction}
+                        /* The documented R / E hotkey and the 1/2/3/4 pot-fraction
+                           keys arrive here. Before 2026-08-20 they set a
+                           `showRaiseSlider` flag that nothing rendered. */
+                        raiseIntent={raiseIntent}
+                        allInIntent={allInIntent}
+                        /* Dan 2026-08-25 (binding): amounts are ACTUAL TOTALS
+                           unless this player turned BB on. The panel used to
+                           print BB unconditionally while every seat next to it
+                           printed chips. Same setting the seats and pot read. */
+                        showStackInBB={effectiveShowStackInBB}
+                        displayBigBlind={seatBigBlind}
+                        isMyTurn={true}
+                        /* 2026-09-04 (audit item 6): the row is marked while
+                           the socket is down. See ActionPanel.connectionStale. */
+                        connectionStale={engineWsStatus !== 'connected'}
+                        isPreflop={tableState.boardStage === 'preflop'}
+                        /* Dan 2026-08-26: cash sliders step by whole dollars,
+                           tournament sliders by the level's chip unit. */
+                        isTournament={tableState.isTournament}
+                        /* Dan 2026-08-19 item 4b: PLO must always offer
+                           RAISE POT - preflop had no POT button at all. */
+                        isPotLimit={isPotLimit}
+                        /* 2026-08-23: fixed limit has one legal wager per
+                           street, so the panel skips the sizing step entirely
+                           and prints the amount on the button instead. */
+                        isFixedLimit={isFixedLimit}
+                        showPotOdds={userSettings.showPotOdds}
+                        confirmAllIn={userSettings.confirmAllIn}
+                        /* 2026-08-26: never passed, so ActionPanel always used
+                           its `= true` default and the "Bet Size Presets"
+                           toggle in the settings panel was decorative — it
+                           flipped, persisted nothing anyone read, and snapped
+                           back on reopen. */
+                        showBetSizePresets={userSettings.showBetSizePresets}
+                      />
+                    </>
+                  );
+                })()
+              : null}
+
+            {/* ─── SHOW HAND BUTTON — Bible V8 §4.21: Voluntary show at showdown.
+                 Dan rule 2026-04-17: ALL action buttons live in the footer, never
+                 floating above it. Rendered as a footer bar, flow positioned. */}
+            {tableState.boardStage === 'showdown' &&
+              tableState.heroSeat > 0 &&
+              tableId &&
+              /* Dan 2026-08-30, verbatim: "A PLAYER NEVER NEEDS TO 'SHOW HIS
+                 CARDS' IN A TOURNAMENT, ANYTIME THERE IS AN ALL IN, ALL CARDS
+                 ARE ALWAYS SHOW[N]" — an all-in tournament showdown is already
+                 public, so the voluntary-show button has nothing to offer. */
+              !(tableState.isTournament && handHadAllInRef.current) &&
+              getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' && (
+                <div className="footer-action-bar">
+                  <button
+                    className="footer-action-bar__btn"
+                    onClick={async () => {
+                      const result = await serverShowHand(tableId);
+                      if (!result.success) {
+                        reportError(result.error, 'TablePage.Failed');
+                        // The tap used to appear to do nothing at all.
+                        toast?.error('Your Hand Could Not Be Shown');
+                      }
+                    }}
+                  >
+                    Show Hand
+                  </button>
+                </div>
+              )}
+
+            {/* ─── PRE-ACTION BAR — Show when hero is seated AND not their turn.
+                 2026-04-14 fix: also require heroSeat > 0 so observers (heroSeat=0)
+                 don't see the pre-action bar.
+
+                 ═══ AND IT NO LONGER ASKS WHETHER ANYBODY IS ON THE CLOCK ═══
+                 Dan 2026-09-07, verbatim: "THE ACTION TAB CONSTANTLY DISAPPEARS
+                 AND REAPPEARS ON THE BOTTOM, WHEN ACTION MOVES, EVEN IF THE
+                 ACTION HAS NOT CHANGED ... PRE ACTION SELECTOR SHOULD STAY ON
+                 THE BOTTOM, AND DYNAMICALLY CHANGE IF THE ACTION CHANGES, NOT
+                 KEEP RE APPEARING EACH TIME."
+
+                 This gate used to carry `currentPlayerSeat > 0`, and that one
+                 clause is the whole bug. EVERY action by EVERY player blanks the
+                 seat before the next one is known - `handleHandEvent` does it on
+                 the acting seat (search `currentPlayerSeat: 0`), and so does the
+                 hero's own optimistic apply - so the live value goes
+                 `seat N -> 0 -> seat M` on every single action at the table.
+                 With `> 0` in the gate the bar unmounted in that gap and
+                 remounted a moment later, replaying its 300ms preActionCrossFade
+                 entrance. Nothing about the hero's options had changed; the bar
+                 was blinking at the reconciler.
+
+                 CORRECTED THE SAME DAY. The first version of this fix simply
+                 deleted the clause, and `0 !== heroSeat` is true in two very
+                 different situations: between two actors (where the bar
+                 belongs) and after the hand has stopped taking action (where
+                 it does not). `isHandInProgress` does not separate them - it
+                 is `boardStage !== 'waiting'`, so it stays true through
+                 showdown and the whole 2.1-3.5s HAND_COMPLETE hold, and
+                 HAND_COMPLETE blanks the seat without clearing it. The bar
+                 sat over every winner presentation and every all-in runout,
+                 offering pre-actions that could never be armed. A blink traded
+                 for a persistent lie is not a fix.
+
+                 `handStillTakingAction` is the honest question - see it above:
+                 an EXACT settling flag off the engine's own HAND_COMPLETE, and
+                 a BOUNDED bridge for the one silence that has no event. */}
+            {handStillTakingAction &&
+              !lightningDealPending &&
+              tableState.heroSeat > 0 &&
+              /* ...or it IS the hero's seat and the engine is taking the
+                 turn with the armed pre-action (2026-09-08 sweep): the bar
+                 stays up, pressed button and all, through the beat, instead
+                 of an empty strip between "armed" and "unarmed". */
+              (tableState.currentPlayerSeat !== tableState.heroSeat || suppressPanelForPreAction) &&
+              /* Dan 2026-10-18: never while the hero has already answered
+                 this street and owes nothing - no decision is coming. */
+              (heroFacesADecision || suppressPanelForPreAction) &&
+              /* Dan 2026-04-17: after hero folds, hide PreActionBar — the
+                 "weird lingering bar" bug. Folded hero has no pre-turn action. */
+              getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' &&
+              getPlayerAtSeat(tableState.heroSeat)?.status !== 'away' &&
+              /* 2026-08-27: and NOT all-in. A player with no chips behind has
+                 no pre-action to arm — check/fold is meaningless once the last
+                 chip is in the middle — and this bar was still offering one.
+                 It is also the case `data-hero-action="none"` is required to
+                 describe ("hero all-in with nothing left to do"), so the bar
+                 and the attribute now agree instead of contradicting. */
+              getPlayerAtSeat(tableState.heroSeat)?.status !== 'all_in' && (
+                <PreActionBar
+                  canCheck={
+                    // Bible V8: Check is available when there's no outstanding bet to call
+                    // Compare server's currentBet to hero's current bet. A
+                    // Lightning room reads the engine's own pair (2026-11-10):
+                    // the bet display can trail the big blind's posted chips.
+                    lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
+                      ? lightningHeroToCall(engineSnapshot, userId)! <= 0
+                      : (tableState.currentBet || 0) <=
+                        (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
+                  }
+                  isMyTurn={false}
+                  preAction={preAction}
+                  onPreActionChange={(next) => {
+                    // The shared handler queues a priced preflop Fold until
+                    // its turn; postflop Lightning Fold releases immediately.
+                    // CHECK/FOLD NEVER FOLDS A FREE CHECK (2026-10-24): while
+                    // the hero owes nothing the button is Check/Fold, and it
+                    // arms the ordinary auto check/fold; if that ends in a
+                    // fold the host releases the player at once anyway.
+                    // One source in a Lightning room (2026-11-10): the
+                    // engine's current bet and the hero's bet, read now. The
+                    // per-seat bet display can trail the hero's posted big
+                    // blind, which turned a free Check/Fold into a fold
+                    // request the engine held until the turn.
+                    const lightningOwes = lightningRoom
+                      ? lightningHeroToCall(engineSnapshotRef.current, userId)
+                      : null;
+                    const heroOwesNothing =
+                      lightningOwes !== null
+                        ? lightningOwes <= 0
+                        : (tableState.currentBet || 0) <=
+                          (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+                    if (shoveOrFold && next && (next !== 'fold' || heroOwesNothing))
+                      return explainShoveOrFold();
+                    if (lightningRoom && next === 'fold' && !heroOwesNothing) {
+                      void handleLightningFold('fast_fold');
+                      return;
+                    }
+                    // A free Check/Fold is bound to its hand and carries
+                    // across its streets; every other choice ends that.
+                    lightningCheckFoldArmRef.current =
+                      lightningRoom && next === 'fold' ? lightningHandKeyNow : null;
+                    // An undelivered clear may restore the held choice. Keep
+                    // its hand-bound mode until another explicit choice replaces it.
+                    if (next !== null) preActionFoldOnTurnHandRef.current = null;
+                    preActionPriorHeroActionAtRef.current = next
+                      ? latestHeroActionTimestamp(
+                          engineSnapshotRef.current?.action_history,
+                          tableStateRef.current.heroSeat
+                        )
+                      : 0;
+                    // Snapshot whether checking was free at arm time so the
+                    // effect above can send auto_check_fold vs auto_fold.
+                    preActionCanCheckRef.current =
+                      lightningOwes !== null
+                        ? lightningOwes <= 0
+                        : (tableStateRef.current.currentBet || 0) <=
+                          (tableStateRef.current.lastBetAmounts?.[
+                            tableStateRef.current.heroSeat - 1
+                          ] || 0);
+                    /* Dan 2026-08-28 (CRITICAL): snapshot the PRICE at arm
+                       time too. This is the number printed on the "Call N"
+                       button the player pressed, and it rides to the engine
+                       as auto_call's cap — a raise past it invalidates
+                       instead of calling. */
+                    preActionSeenContextRef.current = tableStateRef.current.actionContext ?? null;
+                    preActionCallAmountRef.current =
+                      lightningOwes !== null
+                        ? lightningOwes
+                        : Math.max(
+                            0,
+                            (tableStateRef.current.currentBet || 0) -
+                              (tableStateRef.current.lastBetAmounts?.[
+                                tableStateRef.current.heroSeat - 1
+                              ] || 0)
+                          );
+                    setPreAction(next);
+                  }}
+                  currentBet={Math.max(
+                    0,
+                    (tableState.currentBet || 0) -
+                      (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
+                  )}
+                />
+              )}
+          </>
+        )}
+      </div>
+      {/* ═══════════════════════════════════════════════════════════════════════
+          POST-BB-TO-ENTER OVERLAY (Bible V8 §4.2)
+          Walkthrough Step 4 fix 2026-04-29 — engine has tracked waiting-for-BB
+          state for a long time but had no client UI control. This overlay
+          renders a small button when the hero is in waitingForBBUserIds, so
+          they can pay the BB to enter the next hand instead of waiting for
+          the BB to rotate to their seat naturally.
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          POST OR WAIT FOR BB — the popup that follows the buy-in confirm.
+          Dan 2026-08-26, binding: "as soon as you confirm your buy in at a
+          cash table, the next pop up must be Post Or Wait For BB. Then that
+          decides if the player will be dealt in or is waiting."
+          The engine holds every cash entrant in waitingForBB until they post
+          or the blind reaches them; this dialog is that choice, asked once,
+          up front. The persistent pill below stays for anyone who dismissed
+          the dialog and changes their mind mid-wait.
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {postOrWaitOpen && userId && tableId && !tableState.isTournament && (
+        <div className="post-or-wait__backdrop">
+          {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). This was a 14px
+              rounded card with its own cyan border and a teal gradient button -
+              a second frame drawn in CSS over a live felt. It is the spade
+              console now: the question is the title, the explanation prints on
+              the black glass between the rails, and the two ways out are the
+              two plates the foot already paints. Every branch of the post
+              handler below is unchanged. */}
+          <div
+            className="post-or-wait"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="post-or-wait-title"
+          >
+            <SpadeConsole
+              as="div"
+              /* The X is Wait For BB (Dan 2026-09-23: every popup closes from
+                 its top-right corner) - the same thing the secondary plate
+                 does, and the engine keeps holding the seat either way. */
+              onClose={() => setPostOrWaitOpen(false)}
+              eyebrow="Your Entry"
+              title="Post Or Wait"
+              titleId="post-or-wait-title"
+              pill="Big Blind"
+              pillInk="blue"
+              plates={{
+                secondary: {
+                  label: 'Wait For BB',
+                  onClick: () => setPostOrWaitOpen(false),
+                },
+                primary: {
+                  label: isPostingBB ? 'Posting' : 'Post Big Blind',
+                  ink: 'white',
+                  disabled: isPostingBB,
+                  onClick: async () => {
+                    if (isPostingBB || !tableId) return;
+                    setIsPostingBB(true);
+                    try {
+                      /* POST-TO-ENTER RACE FIX 2026-08-27 (Dan: "the post to
+                       get dealt in feature isn't working... you also get a
+                       pop up that says you're being dealt in for free...
+                       that must be removed. all players must post or wait
+                       for BB. period.")
+
+                       The server now QUEUES a post tapped before the dealing
+                       loop has registered the joiner and applies it at the
+                       next hand - so the 2s retry dance is gone, and with it
+                       the "dealt in for free" message, which was a lie twice
+                       over: nobody is ever dealt in free, and the failed
+                       post left the player waiting. One call, three honest
+                       outcomes. */
+                      const res = await serverPostBBToEnter(tableId);
+                      if (res?.deferred) {
+                        /* Dan 2026-08-29: HELD, NOT REFUSED. They are in
+                         between the blinds. The agreement is kept by the
+                         engine and posted for them the moment the button is
+                         past, so this says what happens next and never asks
+                         again. */
+                        setBBPostAgreed(true);
+                        toast.info(
+                          res?.error ||
+                            'You Are In Between The Blinds, And Will Be Dealt In When The Button Passes.'
+                        );
+                      } else if (res?.success) {
+                        toast.success('Posting The Big Blind. You Are Dealt Into The Next Hand.');
+                      } else if (res?.error === 'Player is not waiting for BB') {
+                        // Already known to the engine and not held out: they
+                        // are in the rotation and post blinds like everyone.
+                        toast.info('You Are Already In The Hand Rotation.');
+                      } else {
+                        toast.info(
+                          res?.error ||
+                            'Could Not Post The Big Blind. You Will Wait For It Instead.'
+                        );
+                      }
+                      setPostOrWaitOpen(false);
+                    } catch (e) {
+                      reportError(e, 'TablePage.postOrWaitPostBB');
+                      toast.error('Could Not Post The Big Blind.');
+                    } finally {
+                      setIsPostingBB(false);
+                    }
+                  },
+                },
+              }}
+            >
+              <p className="sc-copy sc-copy--center post-or-wait__body">
+                Post The Big Blind Now And You Are Dealt Into The Next Hand. Or Wait, And You Are
+                Dealt In When The Big Blind Reaches Your Seat.
+              </p>
+            </SpadeConsole>
+          </div>
+        </div>
+      )}
+      {!postOrWaitOpen &&
+        userId &&
+        tableId &&
+        !tableState.isTournament &&
+        Array.isArray(tableState.waitingForBBUserIds) &&
+        tableState.waitingForBBUserIds.includes(userId) &&
+        /* Dan 2026-08-29, binding: ASK ONCE. A hero who has already agreed to
+           post is not asked again while the seat clears — not on the next
+           snapshot, and not after a reload, because the engine republishes
+           the agreement in postBBDeferredUserIds and the local flag covers
+           the poll between the tap and that snapshot. They keep their place,
+           the engine posts for them, and the two positional house rules are
+           still what decides WHEN. */
+        !bbPostAgreed &&
+        !(tableState.postBBDeferredUserIds ?? []).includes(userId) && (
+          /* Dan 2026-08-26, binding: a cash entrant either waits for the big
+             blind or posts it. There is no free hand and no coming in behind
+             the blinds, so this is a real choice again rather than the notice
+             it briefly became on 2026-08-25.
+
+             The engine refuses the post from two seats - the one the small
+             blind is about to reach and the one the button is about to reach -
+             because posting skips the wait, not a house rule. The refusal
+             comes back as a toast and the player simply keeps waiting; the big
+             blind reaches them shortly and they post it as their own. */
+          <button
+            type="button"
+            className="post-bb-overlay-button"
+            disabled={isPostingBB}
+            onClick={async () => {
+              if (isPostingBB || !tableId) return;
+              setIsPostingBB(true);
+              try {
+                const res = await serverPostBBToEnter(tableId);
+                if (res?.deferred) {
+                  // Dan 2026-08-29 — see the identical branch on the
+                  // post-or-wait modal above. Held, not refused.
+                  setBBPostAgreed(true);
+                  toast.info(
+                    res?.error ||
+                      'You Are In Between The Blinds, And Will Be Dealt In When The Button Passes.'
+                  );
+                } else if (res?.success) {
+                  toast.success('Posting The Big Blind. You Are Dealt Into The Next Hand.');
+                } else if (res?.error === 'Player is not waiting for BB') {
+                  toast.info('You Are Already In The Hand Rotation.');
+                } else {
+                  toast.error(res?.error || 'Could Not Post The Big Blind.');
+                }
+              } catch (e) {
+                reportError(e, 'TablePage.postBBToEnter');
+                toast.error('Could Not Post The Big Blind.');
+              } finally {
+                setIsPostingBB(false);
+              }
+            }}
+          >
+            <span className="post-bb-overlay-button__title">
+              {isPostingBB ? 'Posting...' : 'Post Big Blind To Enter'}
+            </span>
+            <span className="post-bb-overlay-button__sub">
+              Or Wait. You Are Dealt In When The Big Blind Reaches Your Seat.
+            </span>
+          </button>
+        )}
+      {/* ═══════════════════════════════════════════════════════════════════════
+          SIDE MENU (Slide-in)
+          ═══════════════════════════════════════════════════════════════════════ */}
+      {/* THE SIDE MENU IS GONE (2026-09-15). It could not be opened: the only reference to
+          `toggleSideMenu` was the overlay's own close handler, inside the block the overlay itself
+          rendered, so nothing anywhere could set `isSideMenuOpen` true. The felt's menu is `TableMenu`
+          in the HUD - the trigger `approvedHamburgerGearGuard` pins - and this was its superseded
+          predecessor left behind with 241 lines of JSX and its own stylesheet. The hamburger is
+          untouched (CLAUDE.md 10.7): what went is a menu no player could reach.
+
+          2026-09-23: this note shipped as a BARE block comment in JSX, and JSX has no such thing -
+          between two elements the text of a comment is a text node, so every live table printed
+          the paragraph above under the felt (Dan's screenshot). A JSX comment lives inside braces.
+          tests/unit/noBareCommentsInJsx.test.ts now fails the build on the next one. */}
+      {/* Observing / Join indicators REMOVED — empty seats already show "+ SIT" */}
+      {/* THE FLOATING "I'M BACK" IS GONE (Dan 2026-09-04: "there shouldn't be
+          two 'im back' buttons"). It hung bottom-right over the hero's cards
+          while the footer bar directly under it said "You Are Sitting Out"
+          with its own I'm Back - his screenshot, two green buttons a thumb
+          apart. Worse, this one called setSitOut() directly, skipping
+          `sitOutRequestInFlightRef` and `clearLocalSitOutState`, so it
+          re-opened the out -> in -> out race the footer's handleSitBackIn
+          was built to close. One button, one implementation: the bar. */}
+      {/*
+        Bible V8 §11.1: text_message toggle — hide chat entirely when off.
+        The underlying messages keep streaming into chatMessages so when the
+        user re-enables, their history isn't lost.
+
+        voice_message used to be OR'd into isMuted below. There is no voice
+        chat at the table, so all that switch did was silently mute TEXT chat
+        under a label that said "voice" — text_message already owns that, and
+        owning it twice meant a player could turn text chat on and still not
+        have it. The toggle is gone from TABLE_SETTINGS_META; when voice chat
+        actually ships it gets its own gate here.
+      */}
+      {/*
+        CASH GAMES ONLY (Dan 2026-08-27, binding): table chat must not appear on
+        an MTT, a Spin, a Sit-n-Go or a heads-up table. The test itself lives at
+        `socialFeaturesAllowed` (declared beside the seat bubbles), because the
+        chat sheet, the seat bubbles and the voice mesh mounted inside this same
+        sheet must never disagree about where they are allowed to exist — three
+        copies of one condition is three places for it to be edited apart.
+      */}
+      {socialFeaturesAllowed && (
+        <TableErrorBoundary componentName="TableChat" subPanel>
+          <TableChat
+            messages={chatMessages}
+            onSendMessage={handleSendChatMessage}
+            myPlayerId={userId}
+            tableId={tableId}
+            isCollapsed={isChatCollapsed}
+            onToggleCollapse={() => setIsChatCollapsed(!isChatCollapsed)}
+            placeholder={
+              isChatBanned
+                ? 'Chat Is Off At This Table'
+                : canChatAsObserver
+                  ? 'Say Something...'
+                  : 'Observers Cannot Chat'
+            }
+            isMuted={isChatMuted}
+            onUnmute={() => setIsChatMuted(false)}
+            isDisabled={isChatBanned || !canChatAsObserver}
+            unreadCount={unreadCount}
+          />
+        </TableErrorBoundary>
+      )}
+      {/* Bible V8 §11.1: emoji_enabled gate — skips reactions overlay entirely. */}
+      {v8Settings.emoji_enabled && (
+        <TableErrorBoundary componentName="TableReactions">
+          <TableReactions
+            tableId={tableId}
+            userId={userId}
+            heroSeat={tableState.heroSeat}
+            isOpen={isReactionPickerOpen}
+            onClose={() => setIsReactionPickerOpen(false)}
+            activeReactions={activeReactions}
+          />
+        </TableErrorBoundary>
+      )}
+    </div>
+  );
+
   const tablePage = (
     <div
       ref={pageRootRef}
@@ -30818,3817 +34597,7 @@ function LiveTablePage({
           }
         }}
       />
-      {/* Desktop canonical stage: display:contents when inactive (zero DOM/layout
-          effect on phones, tablets, tile view, and tall desktop monitors), and
-          a uniformly scaled canonical flex stage on constrained desktop screens. */}
-      <div
-        className={
-          desktopFit.fit.active
-            ? 'table-page__stage table-page__stage--active'
-            : 'table-page__stage'
-        }
-        style={desktopFit.stageStyle}
-      >
-        {/* ═══════════════════════════════════════════════════════════════════════
-          HEADER BAR — Compact premium-style with game info
-          ═══════════════════════════════════════════════════════════════════════ */}
-        <div className="table-header">
-          <div className="header-left">
-            <button
-              className="header-btn back-btn"
-              onClick={() => {
-                soundService.playButtonClick();
-                if (tableState.heroSeat > 0) {
-                  openLeaveConfirm();
-                } else {
-                  navigate(-1);
-                }
-              }}
-              title="Back"
-            >
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                <path
-                  d="M12 4l-6 6 6 6"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </button>
-            {canTopUpSeat && (
-              <button
-                className="header-btn add-chips-icon"
-                onClick={() => {
-                  soundService.playButtonClick();
-                  if (tableState.heroSeat > 0) setShowCashier(true);
-                }}
-                title={seatCopy(tableState.arenaAsset).addFunds}
-              >
-                <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
-                  <circle cx="9" cy="9" r="7" stroke="currentColor" strokeWidth="1.5" />
-                  <path
-                    d="M9 6v6M6 9h6"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            )}
-          </div>
-          <div className="header-center">
-            <div className="header-center__top-row">
-              {tableState.tableName && (
-                <span className="header-table-name">
-                  {tableState.isTournament
-                    ? formatTournamentTitle(tableState.tableName)
-                    : tableState.tableName}
-                </span>
-              )}
-              <span className="header-game-type">
-                {tableState.gameType ? getGameVariantLabel(tableState.gameType) : ''}
-              </span>
-              <span className="header-blinds">{tableState.blinds}</span>
-            </div>
-            <div className="header-center__bottom-row">
-              <span className="header-brand">Smarter.Poker</span>
-              {tableState.clubName && (
-                <span className="header-club-name">{tableState.clubName}</span>
-              )}
-              {tableState.handNumber != null && tableState.handNumber > 0 && (
-                <span className="header-hand-number">#{tableState.handNumber}</span>
-              )}
-            </div>
-          </div>
-          <div className="header-right" />
-        </div>
-        {/* ═══════════════════════════════════════════════════════════════════════
-          4-CORNER TABLE HUD — Bible V8 §11
-          Upper-left: Hamburger menu | Upper-right: Mini stats card
-          Bottom-left: Previous hand   | Bottom-right: (Chat via TableChat)
-          ═══════════════════════════════════════════════════════════════════════ */}
-        <TableErrorBoundary componentName="TableHUD" subPanel>
-          <TableHUD
-            upperLeft={
-              /* Dan 2026-11-09: "the stand up and leave button for lightning games
-             needs to move to the left side, not in the middle of the table
-             covering the top villain." It used to stand in `centerTop`, which
-             is the middle of the HUD's upper row - directly over the top seat.
-             It is now the second item in THIS corner, under the hamburger,
-             lined up with the rest of the left-hand chrome, and it renders
-             whether or not the table is embedded: `embeddedTableId` nulls the
-             menu column (the tab bar carries that hamburger), and a Lightning
-             table is exactly the case where that is true, so gating the leave
-             control on the same condition would have left it nowhere at all.
-
-             The stack wrapper is pointer-transparent (TablePage.css) for the
-             reason TableHUD.css gives about the upper-RIGHT corner: a corner
-             child is `pointer-events: auto`, and a wrapper as wide as its
-             widest child becomes an invisible slab over the seats below it. */
-              <div className="hud-ul-column hud-ul-column--stack">
-                {/* THE HAMBURGER IS THE TAB BAR'S (2026-11-14). A second TableMenu
-                stood here behind `embeddedTableId ? null :`, and every table
-                is drawn embedded, so it was never on screen. Rows added to it
-                (Straddle on 2026-09-15, Club Marketplace) reached nobody. One
-                menu: TableTabBar's, fed by what this page reports for its tab.
-                tests/the-table-has-one-menu.law.test.ts keeps it that way. */}
-                {lightningRoom && !lightningRoomClosed && userId && userId !== 'guest' ? (
-                  <LightningLeaveControl
-                    key={`${lightningRoom.poolSessionId}/${userId}`}
-                    queued={finalLightningDeal.queued || lightningLeaveAfterHand.queued}
-                    pending={finalLightningDeal.pending || resumingLightning}
-                    onLeave={requestLeaveAtNextHand}
-                    waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
-                    onCancel={() => void requestLeaveAtNextHand()}
-                  />
-                ) : lightningCapableClusterId && heroIsSeated && userId && userId !== 'guest' ? (
-                  /* A feeder uses its ordinary seat leave once the final hand appears. */
-                  <LightningFeederLeaveControl
-                    queued={finalLightningDeal.queued || leaveNextHand.queued}
-                    pending={finalLightningDeal.pending || leaveNextHand.pending}
-                    onLeave={requestLeaveAtNextHand}
-                    waitingForDeal={finalLightningDeal.queued && !finalLightningDeal.pending}
-                    onCancel={() => void requestLeaveAtNextHand()}
-                  />
-                ) : null}
-              </div>
-            }
-            upperRight={
-              /* THE LOBBY BUTTON LEFT THE FELT FOR THE ACTION BAR (Dan 2026-11-01,
-             superseding 2026-10-04): "THE LOBBY BUTTON IS 100% ALWAYS SUPPOSED
-             TO BE IN THE RIGHT CORNER IN THE ACTION BAR AT THE TOP, NOT
-             RANDOMLY INSIDE THE POKER TABLE PAGE." The LOBBY plate now renders
-             in MultiTablePage's tab-bar strip (the same `.mtp-lobby-btn` slot
-             the cash must-move LOBBY uses, hamburger-sized) and reaches this
-             page through OPEN_TOURNAMENT_LOBBY. The tournament info box stays
-             off this corner too (Dan 2026-10-04): it is the dock under the
-             action bar (search `tournament-dock` below). */
-              <div className="hud-ur-column">
-                {/* THE MUST MOVE BOX (Dan 2026-09-05): "JUST LIKE THE TOURNAMENTS
-                WITH A BOX IN THE RIGHT CORNER TO CLICK TO SEE ALL TABLES, CHIP
-                STACKS, HOW MANY PLAYERS ETC." Every must-move table carries
-                it; the SEAT CHANGE button under it appears only while the
-                database says the change is available. */}
-                {/* The feeder dock shares Chat's row on the opposite table edge. */}
-                {!tableState.isTournament &&
-                  tableState.clusterId &&
-                  !anchorLightningClusterId &&
-                  !lightningRoom && (
-                    <div className="hud-seat-change-dock">
-                      <CashClusterHUD
-                        gameId={tableState.clusterId}
-                        refreshKey={clusterRefreshKey}
-                        seatChangeEnabled={seatChangeEnabled}
-                        onOpenLobby={() => setShowMustMoveLobby(true)}
-                        onSeatChange={() => setShowMustMoveLobby(true)}
-                        onGoToTable={(dest) => {
-                          if (dest === tableId) {
-                            autoBuyInFiredRef.current = false;
-                            setAcceptedChair((count) => count + 1);
-                            return;
-                          }
-                          if (heroSeatedOnTable) {
-                            recordWaitlistTransferSource(dest, tableId);
-                          }
-                          if (embeddedTableId) {
-                            onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
-                            return;
-                          }
-                          navigate(`/table/${dest}?buyin=1`);
-                        }}
-                      />
-                    </div>
-                  )}
-                {/* The MiniStatsCard stats icon that used to sit under the bar is
-                REMOVED (Dan 2026-08-30): the level bar itself opens the
-                tournament lobby, so a second button here was a duplicate. */}
-              </div>
-            }
-            bottomLeft={
-              /* Dan 2026-11-09: "the action slider menu that pops up when click
-             raise, allows the time bank to appear and bleed through." This
-             corner is inside the open overlay's band, and nothing in it is
-             usable while a bet is being sized, so the corner tiles stand down
-             while LogThisHandControl stays mounted-but-hidden via CSS so an
-             in-flight POST /api/poker/saved-hands is never aborted. */
-              <div className="hud-ul-column hud-bl-row">
-                {raisePanelOpen ? null : (
-                  <>
-                    {/* Dan 2026-08-21: "the previous hand should be in the bottom left
-                corner, the time bank icon should be on top of it." Stacked in
-                that exact order — alarm clock above, previous-hand card below.
-
-                Dan 2026-08-26, two rules about THIS slot:
-
-                  "TIME BANK ICON SHOULD ONLY APPEAR WHEN ITS THE USERS TURN TO
-                   ACT, IT SHOULDN'T BE DISPLAYED THERE ALL THE TIME."
-
-                  "THAT ALSO THE EXACT POSITION THAT THE RABBIT HUNT BUTTON
-                   SHOULD APPEAR WHEN THE HAND IS OVER."
-
-                So the slot holds exactly one control at a time and the two
-                conditions cannot overlap: the time bank while the hero is on
-                the clock, Rabbit Hunt once the hand is over. The tile used to
-                render on `heroSeat > 0` alone — present for every hand, every
-                orbit, whether or not it could be used.
-
-                Rabbit Hunt moved here out of TableModalsLayer, where it was
-                `position: fixed; left: 50%; bottom: 22vh` in its own coordinate
-                system. Its fixed positioning is dropped in RabbitHunt.css so it
-                flows in this stack; it keeps its own `pointer-events: auto`,
-                which it needs because `.table-hud` sets `pointer-events: none`.
-
-                Dan 2026-08-26 mobile pass, item 6 (round 2): the slot sits
-                BESIDE the previous-hand box, not on top of it - the container
-                is a row (.hud-bl-row, TablePage.css) with the previous-hand
-                box ordered first.
-
-                2026-08-27, TWO THINGS FIXED HERE.
-
-                (1) WHICH control stands in the slot is decided ONCE, above, by
-                `hudSlotControl`. It used to be two independent conditions in a
-                row, mutually exclusive only by an accident of how each was
-                written. See the derivation for why that was not good enough.
-
-                (2) The control is now the same SIZE as the tile it replaces.
-                Rabbit Hunt was a hardcoded 64px square (54px under 480px) in a
-                row of 36px tiles, so the corner grew by 28px the moment the
-                hand ended and the button overhung the felt's bottom edge -
-                which is exactly the "not in the same position" Dan reported.
-                Fixed in RabbitHunt.css by reading --sp-hud-tile-size like its
-                two slot-mates do. Do not reintroduce a pixel square there.
-
-                THE GATE STAYS; THE WINDOW MOVED (2026-09-05). This branch
-                still keeps `!tableState.isHandInProgress`, and for the reason
-                the previous note gave: a reveal freezes the engine snapshot
-                for 3s and paints cards onto the board, so a button that
-                outlives the hand boundary is a button that can stall a live
-                table. What that note got wrong was the conclusion - it treated
-                the short window as the price of the gate and pointed the next
-                agent at handleRabbitReveal.
-
-                The window was short because the ENGINE never left the player
-                any. The offer lands at settlement, but this gate cannot open
-                until the hand-free broadcast, which came only after the whole
-                completion hold; the button's entire visible life was
-                boardClearMs, half a second on a fold. Dan, 2026-09-05: "IT
-                CURRENTLY DOESN'T REALLY HAVE ENOUGH TIME TO CLICK AND USE."
-                The fix is HAND_COMPLETION.RABBIT_HUNT_WINDOW_MS - a rest
-                AFTER the hand-free broadcast, so the time is given where this
-                gate is already open and where a snapshot freeze has no live
-                hand to starve. Nothing here had to become hand-unsafe.
-                (2026-09-07: the window is the whole two-second rest before
-                the next deal, NEXT_HAND_REST_MS, and the engine's next-hand
-                bookkeeping runs under it rather than after it.)
-
-                `body.ca-raising` (TablePage.css) hides everything in this
-                corner while the raise overlay is open - checked, and it cannot
-                eat the Rabbit Hunt window: ActionPanel owns that body class and
-                removes it on unmount, and ActionPanel only mounts while the
-                hero is to act in a live hand. No hand, no class. */}
-                    {hudSlotControl === 'timebank' && (
-                      <TimebankCounter
-                        /* null = not loaded yet. The tile renders a dash rather
-                     than asserting a number, which is what showed a wrong 4. */
-                        count={timeBanksRemaining}
-                        low={!timeBankUnlimited && (timeBanksRemaining ?? 99) <= 1}
-                        unlimited={timeBankUnlimited}
-                        /* AUDIT 2026-08-25: the tile's accessible label and tooltip say
-                     "N seconds each", and that number was the component's hard
-                     default of 20 because nothing was ever passed. Meanwhile
-                     `timeBankGrantedSeconds` held the figure the ENGINE actually
-                     granted (TIME_BANK_ACTIVATED payload) and was read nowhere.
-                     Wired: a table configured for anything other than 20 no
-                     longer tells a screen-reader user the wrong number. */
-                        bankSeconds={timeBankGrantedSeconds}
-                        /* Dan 2026-08-21, item 3: out of banks → the buy sheet, not
-                     the (empty) time-bank panel.
-
-                     2026-08-24: the OTHER half of that ternary was a dead tap.
-                     It called `setShowTimeBank(true)`, and `showTimeBank` was
-                     written in seven places and READ IN NONE — the floating panel
-                     it used to open was deleted (see the tombstone above the
-                     control strip) and the state outlived it. The state itself
-                     was removed on 2026-08-25. So a player WITH
-                     banks left tapped the counter and nothing happened at all,
-                     which is worse than being sent somewhere. Both arms now open
-                     the store, where the balance is shown and more can be
-                     bought. */
-                        onClick={timeBankUnlimited ? undefined : () => setShowTimeBankStore(true)}
-                      />
-                    )}
-                    {/* The same slot, same tile, once the hand is over. It cannot
-                  render beside the time bank: `hudSlotControl` yields one value,
-                  and 'timebank' wins. */}
-                    {hudSlotControl === 'rabbit' && (
-                      <RabbitHunt
-                        key={rabbitHandNumberRef.current}
-                        isAvailable={isRabbitAvailable}
-                        cardsAvailable={rabbitCardsAvailable}
-                        rabbitDiamondCost={rabbitDiamondCost}
-                        userId={userId === 'guest' ? null : userId}
-                        onReveal={handleRabbitReveal}
-                        registerHotkey={registerRabbitHotkey}
-                        autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
-                      />
-                    )}
-                    <PreviousHandCard
-                      handNumber={
-                        reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null
-                      }
-                      canReviewHistory={Boolean(userId && userId !== 'guest')}
-                      result={prevHandResult?.result ?? 0}
-                      didWin={prevHandResult?.didWin ?? false}
-                      didFold={prevHandResult?.didFold ?? false}
-                      handDescription={prevHandResult?.handDescription}
-                      onTap={() => {
-                        if (reviewedLightningDeal) {
-                          setPinnedLightningDeal(reviewedLightningDeal);
-                          setPinnedLightningDealStatus('pending');
-                        }
-                        setShowHandDetail(true);
-                      }}
-                      onShareHand={() => {
-                        // The modal renders only when a hand has been captured. Say so
-                        // instead of no-opping — tapping a menu item and getting
-                        // nothing at all is how this looked before today.
-                        const recording = shareRecording.current;
-                        if (recording.pendingHand() == null && !recording.sealed()) {
-                          toast?.info?.('Play a hand to the end, then share it.');
-                          return;
-                        }
-                        offerShareWhenRecorded(null, () => {
-                          const hand = recording.sealed();
-                          if (!hand) return;
-                          setSharedHandId(null);
-                          setSharedHandData(hand);
-                          setShowShareHand(true);
-                        });
-                      }}
-                    />
-                  </>
-                )}
-                {heroAtTable &&
-                  !lightningObserver &&
-                  Boolean(lastCompletedHandId) &&
-                  Boolean(userId) &&
-                  userId !== 'guest' && (
-                    <LogThisHandControl
-                      variant="hud"
-                      handId={lastCompletedHandId}
-                      accountId={userId}
-                      registerHotkey={registerLogLastHandHotkey}
-                      hidden={raisePanelOpen}
-                    />
-                  )}
-              </div>
-            }
-          />
-        </TableErrorBoundary>
-        {/* ═══════════════════════════════════════════════════════════════════════
-          TABLE AREA
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {showAcademyTableStrip && (
-          <Suspense fallback={null}>
-            <LazyAcademyFirstTwentyTableStrip tableId={tableId} />
-          </Suspense>
-        )}
-        <div className="table-container">
-          {/* Dan 2026-08-30, from a live tournament seat: "if its 'reconnecting'
-            it should say that as a pop up on the table". The status was
-            already known and already passed down - but only to TableMenu,
-            which shows it in the DRAWER HEADER, so the one way to learn why
-            your table had gone blank was to open the hamburger menu. When the
-            engine socket is down the felt still paints from the last snapshot
-            (seats and badges, no stacks, no pot, nothing animating) and looks
-            almost exactly like a table that is merely quiet. Say it on the
-            felt. The banner self-delays so a 300ms blip never strobes it, and
-            it is pointer-events: none so it cannot eat a tap on an action
-            button mid-hand.
-
-            2026-08-30, second pass. It shipped pinned to the TOP of this
-            container, which is the same 6px strip the Bad Beat Jackpot plate
-            occupies, so the two drew on top of each other and the BBJ, in a
-            later sibling layer, won. Dan, with the screenshot: "ANY
-            'RELOADING' OR 'DISCONNECTED' NOTIFICATIONS SHOULD APPEAR ON THE
-            TABLE ABOVE THE SMARTER.POKER BADGE ON THE TABLE. (CURRENTLY IT
-            APPEARS AS LAYER 2, BEHIND THE BBJ)". It renders INSIDE
-            .table-surface now, just above the felt wordmark, so it is measured
-            in felt coordinates and cannot collide with the top chrome at all.
-            The fix is the position, not a bigger number in the same lane. */}
-          {/* --table-w: the table's MEASURED width, published to CSS.
-            Dan 2026-08-25 (item 8): the dealer button and the chips are sized
-            as a proportion of this in TableVisualHotfix.css, so one table size
-            gives one consistent set of proportions instead of a per-breakpoint
-            guess. scalerSize comes from the ResizeObserver already on this
-            element, so it is the real painted width - including in landscape,
-            where the table is height-driven and has no width to infer from. */}
-          <TableScene
-            ref={tableScalerRef}
-            observeSeat={observeShareSeat}
-            observeBoard={observeSharedBoard}
-            style={
-              {
-                '--table-w': `${scalerSize.w}px`,
-                /* The dense-ring pods (SeatSlot.css) size from the felt's
-                 height as well as its width. */
-                '--table-h': `${scalerSize.h}px`,
-                '--sp-taper-board-width': `${portraitBoardWidthOfFeltPct(tablePerspectiveTaper)}%`,
-                /* A shown hand is drawn at the board's own card size (Dan
-                 2026-10-22). SeatSlot.css reads it on the revealed row. */
-                '--sp-board-card-w': `${boardCardWidthPx(
-                  scalerSize.w,
-                  seatViewportWidth,
-                  seatViewportWidth <= 480 &&
-                    scalerSize.h > scalerSize.w &&
-                    tablePerspectiveTaper !== 0
-                )}px`,
-                '--sp-tabled-card-w': `${tabledCardWidthPx(
-                  scalerSize.w,
-                  seatViewportWidth,
-                  seatViewportWidth <= 480 &&
-                    scalerSize.h > scalerSize.w &&
-                    tablePerspectiveTaper !== 0,
-                  tableState.maxPlayers,
-                  /* Portrait viewports to 768px reserve the same dense-ring
-                   PLO5/PLO6 lane as a phone (useProtectedCardLayout). */
-                  typeof window !== 'undefined' && window.innerHeight > window.innerWidth
-                )}px`,
-                '--sp-table-taper':
-                  seatViewportWidth <= 480 && scalerSize.h > scalerSize.w
-                    ? portraitTableTransform({
-                        ...scalerSize,
-                        portraitTaper: tablePerspectiveTaper,
-                      })
-                    : 'none',
-              } as React.CSSProperties
-            }
-          >
-            {/* Table Felt */}
-            <TableFelt src={tableArt.skinSrc || undefined}>
-              {tableState.tournamentId && (
-                <TournamentStartCountdown
-                  key={tableState.tournamentId}
-                  tournamentId={tableState.tournamentId}
-                  hasLiveHand={(tableState.handNumber ?? 0) > 0}
-                />
-              )}
-              {/* Hand Number — Dan 2026-08-15 (second revision): moved OFF
-                    the upper-right corner and into the felt masthead as line 2,
-                    centred under the date/club/game row. It renders inside
-                    .table-brand now; nothing draws it here. */}
-
-              {/* ── TABLE CENTRE BRAND (Dan 2026-08-15) ──────────────────
-                    "Use the smarter.poker letter logo in the middle of the
-                    table, then under that it should say the date, game,
-                    blinds, and what club or union it's in."
-                    Sits behind the pot and community cards (z-index 1, the
-                    pot area is 2+) and is fully click-through so it can never
-                    intercept a seat or action tap. */}
-              {/* Sits directly above the wordmark, in felt coordinates, and
-                    paints over everything on the surface. See the note in
-                    .table-container above for why it moved off the top rail. */}
-              <TableConnectionBanner
-                status={engineWsStatus}
-                isActive={isActive}
-                authRefused={engineRefusedAuth}
-                accessRefusal={engineAccessRefusal}
-                /* A dealt hand number proves the felt is showing real state,
-                     which silences 'connecting' — see the prop's own doc. */
-                hasLiveState={(tableState.handNumber ?? 0) > 0}
-              />
-              {/* The engine's verdict on THIS seat's presence, on the same
-                    line. Defers to the socket banner whenever the socket is
-                    down (Dan 2026-09-04: every connection message lives on
-                    the felt, and none of them says "refresh"). */}
-              <DisconnectToast
-                heroUserId={userId}
-                disconnectStates={disconnectStates}
-                socketStatus={engineWsStatus}
-                isActive={isActive}
-                /* Dan 2026-10-04: a seat the tournament has just moved here
-                     is not "reconnecting" - say what happened. */
-                movedHereAtMs={followingPlayer ? undefined : arrivedByMoveAtMs}
-                tableName={
-                  tableState.tableName && tableState.tableName !== 'Loading...'
-                    ? formatGameTitle(tableState.tableName)
-                    : undefined
-                }
-              />
-              {/* LIGHTNING: THE ROOM'S WORDS ON THE FELT (Lightning transition,
-                    phase 1). "Next Hand..." after a long quiet, and "Lightning
-                    Is Ending" while the Cluster drains, in felt coordinates
-                    just above the wordmark (the band the connection banner
-                    uses), so they read the same between hands and in a hand.
-                    Words only: nothing here navigates (CLAUDE.md 10.6). */}
-              {lightningRoom ? (
-                <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
-                  <LightningNextHand
-                    handInProgress={lightningHandLive && tableState.isHandInProgress}
-                    handComplete={tableHandIsOver}
-                    dealing={lightningHandLive && lightningDealPending}
-                    eligible={
-                      engineWsStatus === 'connected' &&
-                      !!engineSnapshot &&
-                      !lightningObserver &&
-                      !lightningRoomClosed &&
-                      !heroIsSittingOut &&
-                      !lightningHold
-                    }
-                  />
-                  <LightningEndingNotice clusterId={lightningRoom.clusterId} />
-                </div>
-              ) : lightningStartingHere ? (
-                <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
-                  <LightningStartingNotice show />
-                </div>
-              ) : null}
-
-              <div
-                className="table-brand"
-                aria-hidden={!(lightningRoom || lightningCapableClusterId || heroHandsOwed)}
-              >
-                <img
-                  className="table-brand__logo"
-                  src={smarterPokerLetterLogo}
-                  alt=""
-                  draggable={false}
-                />
-                {/* Dan 2026-08-15 \u2014 felt masthead, two centered lines.
-                      Was three stacked lines (date / game+blinds / club) plus a
-                      separate .table-game-info strip further down that repeated
-                      the same stakes twice ("NLH 2.00/5.00" and "2/5 NLH").
-                      Now line 1 is date, club and game on one centered row
-                      under the wordmark, and line 2 is the hand number, which
-                      used to float alone in the top-right corner. */}
-                <div className="table-brand__meta">
-                  {(() => {
-                    // Shared: the short game label. Dan 2026-08-17 (audit):
-                    // raw DB enums like OFC_PINEAPPLE printed verbatim on
-                    // the felt -- format enums for display.
-                    const gameShort = (
-                      tableState.gameType === "No Limit Hold'em"
-                        ? 'NLH'
-                        : tableState.gameType === 'Pot Limit Omaha'
-                          ? 'PLO'
-                          : tableState.gameType === "Fixed Limit Hold'em"
-                            ? 'FLH'
-                            : (tableState.gameType || 'NLH').replace(/_/g, ' ')
-                    ).toUpperCase();
-                    /* Dan 2026-08-26 mobile pass, item 5: the DATE is gone
-                         from the masthead. Line 1 is club · union, line 2 is
-                         game + stakes + hand number — and the hand number can
-                         never be cut off (it gets a no-shrink span; the club
-                         and union are what ellipsize). */
-
-                    if (tableState.isTournament) {
-                      // Dan 2026-08-20, from a seat at a live Spin: "1st
-                      // line Date, (game type) Poker Spins, Club Name,
-                      // Union Name. 2nd line Level #, Blinds, and the
-                      // clock. 3rd line hand number."
-                      const formatWord =
-                        tournamentFormat === 'spin'
-                          ? 'Poker Spins'
-                          : tournamentFormat === 'sng'
-                            ? 'Poker Heads Up'
-                            : 'Poker Tournament';
-                      const price = tournamentTabBuyInLabel(tournamentBuyInTotal);
-                      const entryLine = [
-                        price && tournamentBuyInTotal ? `${price} Buy-In` : price,
-                        tournamentTypeLine,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ');
-                      return (
-                        <>
-                          <span className="table-brand__line table-brand__line--level">
-                            <span className="table-brand__game">
-                              {tournamentEventName || `${gameShort} ${formatWord}`}
-                            </span>
-                          </span>
-                          {entryLine && (
-                            <span className="table-brand__line" data-testid="tournament-type-line">
-                              {entryLine}
-                            </span>
-                          )}
-                          <span className="table-brand__line table-brand__line--identity">
-                            <span className="table-brand__club">
-                              <span className="table-brand__club-name">
-                                {titleCaseName(tableState.clubName)}
-                              </span>
-                              {tableState.unionName && (
-                                <>
-                                  {' '}
-                                  {tableState.clubName ? ' - ' : ''}
-                                  <span className="table-brand__union">
-                                    {titleCaseName(tableState.unionName)}
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                          </span>
-                          {tournamentFormat === 'spin' ||
-                          (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2) ? (
-                            <>
-                              {!spinDraw &&
-                                (tableState.spinPrizePool ?? 0) > 0 &&
-                                arenaAssetUnitCentsIfRead(tableState.arenaAsset) != null && (
-                                  <span className="table-brand__line table-brand__prize">
-                                    {formatPrizeAtUnit(
-                                      tableState.spinPrizePool as number,
-                                      arenaAssetUnitCents(tableState.arenaAsset)
-                                    )}{' '}
-                                    {moneyWordAtUnit(arenaAssetUnitCents(tableState.arenaAsset))}
-                                  </span>
-                                )}
-                              {(tableState.handNumber ?? 0) > 0 && (
-                                <span className="table-brand__line table-brand__hand">
-                                  Hand #{tableState.handNumber}
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <>
-                              <span className="table-brand__line table-brand__line--level">
-                                {tournamentTableLabel(tableState.tableName) && (
-                                  <span
-                                    className="table-brand__line"
-                                    data-testid="tournament-table-number"
-                                  >
-                                    {tournamentTableLabel(tableState.tableName)}
-                                  </span>
-                                )}
-                                {(tableState.handNumber ?? 0) > 0 && (
-                                  <span className="table-brand__hand">
-                                    Hand #{tableState.handNumber}
-                                  </span>
-                                )}
-                              </span>
-                            </>
-                          )}
-                        </>
-                      );
-                    }
-
-                    // Cash tables keep the two-line masthead.
-                    /* Dan 2026-08-26 mobile pass, item 5: NO date. Line 1 is
-                         "Club Name" - "Union Name"; line 2 is game + stakes +
-                         hand number, and the hand number may never be cut off
-                         \u2014 it sits in its own no-shrink span while the game
-                         label is the part that ellipsizes (see
-                         .table-brand__hand in TablePage.css). */
-                    return (
-                      <>
-                        {/* ── LINE 1: WHO THIS TABLE BELONGS TO ────────────
-                              Dan 2026-09-07, 7A: "LINE ONE UNDER SMARTER.POKER
-                              IS THE CLUB NAME AND THE UNION NAME, (NEVER
-                              ABBREVIATE ANY NAME, THEY NEED TO BE FULLY SPELT
-                              OUT ON DESK TOP AND MOBILE (NEVER USE ... IT CAN
-                              EXCEED THE LENGTH OF SMARTER.POKER)"
-
-                              So this row alone opts out of the masthead's
-                              ellipsis and out of its width box - see
-                              .table-brand__line--identity in TablePage.css.
-                              "MIDWAY U..." is not a shorter name, it is a
-                              wrong one, and a club paying to be on this felt
-                              should not be truncated to fit a wordmark. */}
-                        {(tableState.clubName || tableState.unionName) && (
-                          <span className="table-brand__line table-brand__line--identity">
-                            <span className="table-brand__club">
-                              {/* A NAME IS ONE WORD TO THE LINE BREAKER (Dan 2026-09-23:
-                                    '"Shark Club" needs to be on the same line, not stacked').
-                                    The union span below is nowrap and carried its own
-                                    separator, so the only break opportunity on the row was
-                                    the space INSIDE the club's name - "SHARK" / "CLUB ·
-                                    MIDWAY UNION" on every phone. The club name is nowrap
-                                    now, and the one breakable space on the row sits between
-                                    the two names, so a row too long for one line breaks
-                                    club / union and never inside either. */}
-                              <span className="table-brand__club-name">
-                                {titleCaseName(tableState.clubName)}
-                              </span>
-                              {tableState.unionName && (
-                                <>
-                                  {tableState.clubName ? ' ' : ''}
-                                  <span className="table-brand__union">
-                                    {tableState.clubName ? '· ' : ''}
-                                    {titleCaseName(tableState.unionName)}
-                                  </span>
-                                </>
-                              )}
-                            </span>
-                          </span>
-                        )}
-                        {/* ── LINE 2: THE GAME, ON ONE LINE ────────────────
-                              Dan 2026-09-07, 7B: "LINE TWO SHOULD HAVE THE
-                              GAME TYPE 'CLASSIC, ACTION, MADNESS' AND THEN THE
-                              GAME AND STAKES. (SO 'ACTION PLO4 2/5' ALL ON ONE
-                              LINE, NOT STACKED. IF ITS AN ACTION OR MADNESS
-                              GAME IT SHOULD HAVE '+ SB ANTE OR + BB ANTE'
-                              ADDED TO THE STAKES."
-
-                              This replaces two stacked rows (style on its own
-                              line above the stakes, from 2026-09-04) with one.
-
-                              ON THE ANTE WORDING: the engine models an ante as
-                              per_player or big_blind (ServerTableEngine
-                              .anteSnapshotFields), and there is no small-blind
-                              ante anywhere in the schema. big_blind prints
-                              "+ BB Ante"; per_player is every seat, so calling
-                              it either blind would be a lie and it prints
-                              "+ Ante". If SB antes are a real format here they
-                              need a column before they can be a label. */}
-                        {/* THE LINE FITS ITS BOX (audit 2026-09-09). The
-                              10.5cqw size above was measured for "NLH
-                              0.10/0.25" alone; with the style in front and the
-                              ante behind, a 375px phone ellipsized this row to
-                              "MADNESS NLH 1/..." - the stakes gone. The span
-                              measures itself and scales down to fit, and wraps
-                              at the floor rather than cutting the stakes off.
-                              See MastheadGameLine. */}
-                        <span className="table-brand__line table-brand__line--level">
-                          <MastheadGameLine className="table-brand__game">
-                            {lightningRoom
-                              ? 'Lightning Games '
-                              : tableState.gameStyle
-                                ? `${tableState.gameStyle} `
-                                : ''}
-                            {gameShort} {tableState.blinds || '1/2'}
-                            {tableState.ante > 0 &&
-                              (tableState.anteMode === 'big_blind' ? ' + BB Ante' : ' + Ante')}
-                          </MastheadGameLine>
-                        </span>
-                        {customCashGameName(tableState.tableName) && (
-                          <span className="table-brand__line table-brand__line--level">
-                            <MastheadGameLine className="table-brand__game">
-                              {titleCaseName(customCashGameName(tableState.tableName))}
-                            </MastheadGameLine>
-                          </span>
-                        )}
-                        {/* THE JACKPOT ROW IS GONE (Dan 2026-09-07, item 6).
-                              "YOU'VE ADDED THE BOMBPOT TOTAL TO ALL OF THE
-                              TABLES, THAT SHOULD NEVER BE THERE."
-
-                              He is describing this line. It was the BAD BEAT
-                              JACKPOT, not the bomb pot (BBJ phase 3.3,
-                              2026-09-05) - and the reason it read as a stray
-                              number is that the SAME figure is already on
-                              screen, in the BAD BEAT JACKPOT pill above the
-                              table, four rows higher. The felt was printing
-                              one club's jackpot twice and calling it two
-                              different things.
-                              The pill stays; it is the one that says what the
-                              number is. If the placard idea comes back it
-                              belongs in the jackpot widget, not on the felt
-                              between the stakes and the hand number. */}
-                        {(tableState.handNumber ?? 0) > 0 && (
-                          <span className="table-brand__line table-brand__line--hand">
-                            <span className="table-brand__hand">Hand #{tableState.handNumber}</span>
-                          </span>
-                        )}
-                        <HitRunCountPill
-                          retryRead={heroHandCount.retryRead}
-                          hands={heroHandsOwed}
-                          reason={heroHandCount.reason ?? null}
-                          paused={heroHandCount.paused ?? null}
-                        />
-                      </>
-                    );
-                  })()}
-                  {/* THE BOMB POT CLOCK, UNDER THE BLINDS (Dan 2026-09-05):
-                        "THE 'DOUBLE BOARD BOMB POT NEXT HAND' DISPLAY AND
-                        COUNTDOWN CLOCK NEEDS TO BE MUCH SMALLER ... IT SHOULD
-                        BE UNDER THE BLINDS WHERE 'ACTION' IS LOCATED. AND
-                        SHOULD JUST BE A SMALL COUNTDOWN CLOCK."
-
-                        So it is a masthead line like ANTE and VPIP, not a pill
-                        on the felt: same tiny type scale, same column, and it
-                        moves with --sp-brand-top when a two- or three-board
-                        stack pushes the masthead down. It sits below ACTION on
-                        both a cash table and a tournament because it lives in
-                        .table-brand__meta, outside the branch above. The live
-                        state is NOT here - it hangs off the board (see
-                        .bomb-pot-live). */}
-                  {bombPotBadge && bombPotBadge.state !== 'live' && (
-                    <span
-                      className={`table-brand__line table-brand__line--bomb${
-                        bombPotBadge.state === 'next' ? ' table-brand__line--bomb-next' : ''
-                      }`}
-                    >
-                      <span className="table-brand__bomb">{bombPotBadge.text}</span>
-                    </span>
-                  )}
-                  {!lightningRoom && <LightningStartTicker state={tableGameLightningState} />}
-                  {/* THE CLOSED MAINTENANCE BREAK (Dan 2026-10-14): "THIS
-                        NEEDS TO APPEAR BELOW 'BOMB POT IN 2:47' NOT UNDER THE
-                        HERO." Shown once the player closes the break card,
-                        and on every background tile of a multi-table view,
-                        where the card itself is not drawn. */}
-                  {maintenanceBreak.active &&
-                    (maintenanceBreakClosed || (isMultiTable && !isActive)) && (
-                      <MaintenanceBreakLine
-                        phase={maintenanceBreak.phase}
-                        breakEndsAtMs={maintenanceBreak.breakEndsAtMs}
-                        onOpen={() => setMaintenanceBreakClosed(false)}
-                      />
-                    )}
-                  {/* KILL POTS (kill-v1): the next hand is a kill hand. The
-                        bomb clock's line, word for word the same pattern: a
-                        masthead line under the blinds, not a pill on the felt.
-                        The engine says so (kill_next); nothing here predicts. */}
-                  {tableState.killNext && (
-                    <span
-                      className="table-brand__line table-brand__line--bomb table-brand__line--bomb-next table-brand__line--kill"
-                      aria-live="polite"
-                    >
-                      <span className="table-brand__bomb">
-                        {killNextAnnouncement(tableState.killNext)}
-                      </span>
-                    </span>
-                  )}
-                </div>
-              </div>
-              {/* Dan 2026-08-19 item 15: the pot moved OUT of .table-surface.
-                    That element sets z-index:1 and so creates a stacking
-                    context, which trapped the pot below the chip-flight layer
-                    no matter what z-index it was given - every chip flying to
-                    the pot landed on top of the total. It is now a sibling of
-                    the chip layer (see .pot-area in TablePage.css, whose
-                    percentages are converted so it does not move a pixel). */}
-
-              {/* Community Cards.
-                    When the hand is run twice or three times, all boards render
-                    directly on the table felt with run badges, winning hand names,
-                    winner labels, and winning card highlights. */}
-              <div className="community-area">
-                {/* The offer belongs above the board, never over player cards. */}
-                {ritFeltBanner && (
-                  <div className="rit-felt-banner" role="status" aria-live="polite">
-                    <span className="rit-felt-banner__text">{ritFeltBanner}</span>
-                  </div>
-                )}
-                {ritBoardsView.length >= 2 ? (
-                  ritBoardsView.map((board) => (
-                    <div
-                      className={`community-area__run community-area__run--board-${board.boardIndex + 1}${
-                        board.boardIndex > 0 ? ' community-area__run--extra' : ''
-                      }`}
-                      key={`rit-run-${board.boardIndex + 1}`}
-                      /* RIT BOARD FIX (Dan 2026-08-30): runs 2+ render the
-                           FULL board — the shared flop/turn appear on every
-                           run exactly as dealt, plus that run's re-dealt
-                           streets. CSS previously hid the shared prefix on
-                           extra runs (a turn all-in run 3x showed runs 2/3 as
-                           a lone river card); that rule is deleted.
-                           data-base-count remains as data only. */
-                      data-base-count={board.boardIndex > 0 ? (ritResult?.baseBoardCount ?? 0) : 0}
-                      style={
-                        {
-                          '--rit-run-delay': `${board.boardIndex * 0.4}s`,
-                        } as React.CSSProperties
-                      }
-                    >
-                      <div className="community-area__run-header">
-                        <span className="community-area__run-badge">
-                          RUN {board.boardIndex + 1}
-                        </span>
-                        {board.winnerNames.length > 0 && (
-                          <span
-                            className="community-area__run-winner"
-                            title={board.winnerNames.join(', ')}
-                          >
-                            {/* HOUSE RULE (Dan 2026-08-26): First Letter Of
-                                  Every Word — the evaluator's "Three of a
-                                  Kind" renders "Three Of A Kind". Names keep
-                                  their interior capitals. */}
-                            {formatPopupText(
-                              /* The engine's line wins when the wire has it
-                                   (hi-lo halves named, no "Chop" on a split).
-                                   The local evaluation is the fallback for
-                                   older payloads only. */
-                              board.engineLabel
-                                ? board.engineLabel
-                                : board.winnerNames.length > 1
-                                  ? `${board.winnerNames.join(' & ')} • ${board.winnerHandName ? `${board.winnerHandName} (Chop)` : 'Chop'}`
-                                  : `${board.winnerNames[0]}${board.winnerHandName ? ` • ${board.winnerHandName}` : ''}`
-                            )}
-                          </span>
-                        )}
-                        {/* Share %/amount only once the reveal has finished —
-                              the reference shows nothing on a board still
-                              dealing. Tournament chips carry no currency mark
-                              (RIT ALL FORMATS 2026-08-26). */}
-                        {board.revealed && (
-                          <span className="community-area__run-equity">
-                            {board.sharePct}%
-                            {board.shareAmount > 0
-                              ? ` (${board.shareAmount.toLocaleString()})`
-                              : ''}
-                          </span>
-                        )}
-                      </div>
-                      {/* POKERBROS PARITY 2026-08-26: each run deals street
-                            by street on the reveal timeline — the cards and
-                            stage below advance flop → turn → river per run,
-                            so CommunityCards plays its own deal animation for
-                            every street exactly like a live board. */}
-                      <CommunityCards
-                        cards={board.cards.slice(0, board.visibleCount)}
-                        rabbitCards={board.revealed ? liveRabbitCards : []}
-                        stage={
-                          board.visibleCount >= 5
-                            ? 'river'
-                            : board.visibleCount === 4
-                              ? 'turn'
-                              : board.visibleCount >= 3
-                                ? 'flop'
-                                : 'preflop'
-                        }
-                        highlightedIndices={board.highlightedIndices}
-                        winningHandName={board.winnerHandName}
-                        deckStyle={activeDeckStyle}
-                        cardBack={activeCardBack}
-                        playSounds={board.boardIndex === 0 && ambientSoundsAllowed}
-                        /* RIVER SQUEEZE 2026-09-04: presentation identity
-                             and focus for the card presentation engine. Each
-                             run is its own board lane. */
-                        tableId={tableId}
-                        handId={tableState.handNumber}
-                        boardIndex={board.boardIndex}
-                        onRiverPresented={() =>
-                          markRitBoardPresented(board.boardIndex, tableState.handNumber ?? 0)
-                        }
-                        /* VIP ALL-IN SQUEEZE 2026-09-05: a re-run board is
-                             told it is one of several, so it can never
-                             squeeze whatever else it is handed. */
-                        runs={Math.max(2, ritBoardsView.length)}
-                        gameMode={boardPresentationMode}
-                        isFocused={isActive}
-                        isVisible={isVisible}
-                      />
-                    </div>
-                  ))
-                ) : (
-                  <>
-                    <CommunityCards
-                      /* P1 2026-09-05: while a reveal's retained board is
-                           showing, the felt paints THAT copy (cards, stage,
-                           ghost cards, hand id) and the live hand plays on
-                           around it. See retainedBoardShows. */
-                      rabbitStartIndex={
-                        showRetainedRabbitGhosts ? retainedRabbitBoard!.cards.length : undefined
-                      }
-                      rabbitHandId={retainedRabbitBoard?.handNumber ?? rabbitRevealedHandNumber}
-                      cards={showRetainedRabbitBoard ? retainedCards : tableState.communityCards}
-                      rabbitCards={
-                        showRetainedRabbitBoard || showRetainedRabbitGhosts
-                          ? retainedRabbitCards
-                          : liveRabbitCards
-                      }
-                      stage={
-                        showRetainedRabbitBoard
-                          ? retainedRabbitBoard!.stage
-                          : bombPotHoldFlop && tableState.boardStage === 'flop'
-                            ? 'preflop'
-                            : tableState.boardStage
-                      }
-                      highlightedIndices={winnerBandActive ? winnerInfo.cardIndices : []}
-                      winningHandName={
-                        winnerBandActive
-                          ? winnerInfo.boardHandNames?.[0] || winnerInfo.handName
-                          : undefined
-                      }
-                      /* SHOWDOWN SYSTEM 2026-08-25 (spec section 14): the
-                           engine's descriptive line under the hand name.
-                           Single-board only — per-board labels already carry
-                           their own hand names. */
-                      winningHandDescription={
-                        !winnerBandActive || winnerInfo.boardHandNames
-                          ? undefined
-                          : winnerInfo.handDescription
-                      }
-                      /* SHOWDOWN POLISH 2026-08-25 (spec 33): the hi-lo
-                           split's LOW WINNER line. Review fix: NOT gated on
-                           boardHandNames — a double-board hi-lo hand has both
-                           per-board names AND a low winner, and suppressing
-                           the label hid a real winner's credit line. */
-                      lowWinnerLabel={winnerBandActive ? winnerInfo.lowWinnerLabel : ''}
-                      /* Dan 2026-10-24: the band names WHO won a contested
-                           single-board showdown. A fold-around win already
-                           reads "Wins The Pot" on the winner's seat, and a
-                           per-board label carries its own names. */
-                      winningPlayerLabel={
-                        winnerBandActive &&
-                        !winnerInfo.boardHandNames &&
-                        tableState.boardStage === 'showdown'
-                          ? showdownWinnerLine(
-                              winnerInfo.playerIds.map(
-                                (id) => tableState.players.find((p) => p?.id === id)?.name || ''
-                              )
-                            )
-                          : undefined
-                      }
-                      deckStyle={activeDeckStyle}
-                      cardBack={activeCardBack}
-                      playSounds={ambientSoundsAllowed}
-                      /* POKERBROS PARITY 2026-08-26: during the all-in
-                           runout (equity overlay live) the turn/river land
-                           face down and flip - the reference slowed reveal. */
-                      slowReveal={allInEquities.length > 0}
-                      /* VIP ALL-IN SQUEEZE 2026-09-05: this viewer's right
-                           to squeeze, and the run count so a re-run never
-                           does (see heroSqueezeEligible). */
-                      squeezeEligible={heroSqueezeEligible}
-                      runs={ritRunsThisHand}
-                      onSqueezeHold={setSqueezeHolding}
-                      /* RIVER SQUEEZE 2026-09-04: presentation identity and
-                           focus. The engine keys the river by table + hand +
-                           board so a duplicate snapshot never replays it and
-                           a background table gets the compact profile. */
-                      tableId={tableId}
-                      handId={
-                        showRetainedRabbitBoard
-                          ? retainedRabbitBoard!.handNumber
-                          : tableState.handNumber
-                      }
-                      boardIndex={0}
-                      gameMode={boardPresentationMode}
-                      isFocused={isActive}
-                      isVisible={isVisible}
-                    />
-                    {/* DOUBLE-BOARD BOMB POT 2026-08-20: board 2, stacked
-                          directly under board 1 like the reference — no label,
-                          same stage (both boards deal in lockstep), silent so
-                          each street sounds once. */}
-                    {/* RABBIT FIX 2026-08-28 (spec §19): a rabbit hunt is
-                          board-1's would-have-come cards — appending them to
-                          board 2/3 drew the same cards on two boards. The
-                          engine no longer offers rabbits on multi-board hands
-                          at all; the empty rabbitCards here are defence. */}
-                    {tableState.communityCards2.length > 0 && (
-                      <div className="community-area__board2">
-                        <CommunityCards
-                          cards={tableState.communityCards2}
-                          rabbitCards={[]}
-                          stage={
-                            bombPotHoldFlop && tableState.boardStage === 'flop'
-                              ? 'preflop'
-                              : tableState.boardStage
-                          }
-                          winningHandName={
-                            winnerBandActive
-                              ? winnerInfo.boardHandNames?.[1] || undefined
-                              : undefined
-                          }
-                          /* POKERBROS PARITY 2026-08-26 (round 3): board 2
-                               dims and lights exactly like board 1. */
-                          highlightedIndices={board2HighlightedIndices}
-                          deckStyle={activeDeckStyle}
-                          cardBack={activeCardBack}
-                          playSounds={false}
-                          slowReveal={allInEquities.length > 0}
-                          tableId={tableId}
-                          handId={tableState.handNumber}
-                          boardIndex={1}
-                          gameMode={boardPresentationMode}
-                          isFocused={isActive}
-                          isVisible={isVisible}
-                        />
-                      </div>
-                    )}
-                    {/* TRIPLE-BOARD BOMB POT 2026-08-27: board 3, stacked
-                          under board 2, same lockstep stage and silence. */}
-                    {tableState.communityCards3.length > 0 && (
-                      <div className="community-area__board2 community-area__board3">
-                        <CommunityCards
-                          cards={tableState.communityCards3}
-                          rabbitCards={[]}
-                          stage={
-                            bombPotHoldFlop && tableState.boardStage === 'flop'
-                              ? 'preflop'
-                              : tableState.boardStage
-                          }
-                          winningHandName={
-                            winnerBandActive
-                              ? winnerInfo.boardHandNames?.[2] || undefined
-                              : undefined
-                          }
-                          highlightedIndices={board3HighlightedIndices}
-                          deckStyle={activeDeckStyle}
-                          cardBack={activeCardBack}
-                          playSounds={false}
-                          slowReveal={allInEquities.length > 0}
-                          tableId={tableId}
-                          handId={tableState.handNumber}
-                          boardIndex={2}
-                          gameMode={boardPresentationMode}
-                          isFocused={isActive}
-                          isVisible={isVisible}
-                        />
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* SCOOP LABELS (spec §9.2/§13.3): one player swept the
-                      multi-board bomb pot — announced only after the awards
-                      have pushed, never before.
-
-                      2026-08-29: MOVED INSIDE .community-area. As a sibling of
-                      it, absolutely positioned at top:21% of the whole table
-                      surface, this banner landed ON the boards. It only ever
-                      appears on a multi-board hand — the one case where the
-                      stack is tall enough to reach it — so the celebration for
-                      the biggest moment in the feature reliably covered the
-                      board that proved it. At 375px the three-board stack spans
-                      roughly 17.5%..69% of the surface and the banner occupied
-                      21%..33%: squarely over board 1.
-
-                      Anchoring it to the community area instead of to the felt
-                      makes the collision impossible rather than unlikely. It
-                      now hangs off the stack's own bottom edge (top: 100% in
-                      CSS), so it sits under the last board for one, two or
-                      three boards, at any width, without a single magic
-                      percentage to go stale the next time the stack is
-                      resized. */}
-                {scoopBanner && scoopBanner.handNumber === tableState.handNumber && (
-                  <div className="bomb-scoop-banner" aria-live="polite">
-                    <span className="bomb-scoop-banner__label">{scoopBanner.text}</span>
-                    {scoopBanner.name && (
-                      <span className="bomb-scoop-banner__name">{scoopBanner.name}</span>
-                    )}
-                  </div>
-                )}
-
-                {/* THE BOMB HAND ITSELF. Dan 2026-09-05: "THE 'DOUBLE BOARD
-                      BOMB POT' IS COVERING THE TOP OF THE CARDS ... IT NEEDS
-                      TO BE HIGHER, AND SMALLER, AND IT NEEDS TO BE
-                      SMARTER.POKER COLOR SCHEMA, NOT PINK."
-
-                      Only the LIVE state hangs on the felt now - every
-                      countdown state moved into the masthead under the blinds
-                      (.table-brand__line--bomb). And it is INSIDE
-                      .community-area, hanging off the stack's own top edge
-                      (bottom: 100% in CSS), for exactly the reason the scoop
-                      banner was moved in here on 2026-08-29: pinned at 27% of
-                      the felt it sat inside the two- and three-board stack,
-                      which is the only time this label is ever shown. An
-                      anchor cannot go stale; a percentage can. */}
-                {bombPotBadge?.state === 'live' && (
-                  <div className="bomb-pot-live" aria-live="polite">
-                    <span className="bomb-pot-live__dot" />
-                    {bombPotBadge.text}
-                  </div>
-                )}
-                {/* KILL POTS (kill-v1): THIS hand is a kill hand. Same pill,
-                      same anchor as the live bomb (the two never share a hand:
-                      a kill table runs no bomb pots). It states the hand's
-                      effective limits as the engine published them, "Kill Pot
-                      8/16" or "Half Kill 6/12"; the killer's seat carries the
-                      matching marker. */}
-                {tableState.killHand && bombPotBadge?.state !== 'live' && (
-                  <div
-                    className="bomb-pot-live kill-pot-live"
-                    aria-live="polite"
-                    aria-label={`${killPotPillText(tableState.killHand)}, Killer In Seat ${tableState.killHand.killerSeat}`}
-                  >
-                    <span className="bomb-pot-live__dot" aria-hidden="true" />
-                    {killPotPillText(tableState.killHand)}
-                  </div>
-                )}
-              </div>
-
-              {/* Dan 2026-08-15: the "Game Info Strip" that lived here is
-                    gone. It printed the stakes a second and third time
-                    ("NLH 2.00/5.00", then "2/5 NLH" in yellow) right under the
-                    masthead that already states them. Date, club and game now
-                    appear once, on one centered line in .table-brand. */}
-
-              {/* Spectator Badge + Overlay REMOVED from table surface.
-                    Observer count belongs inside the chat panel, not on the felt.
-                    SpectatorBadge and SpectatorOverlay components still exist for
-                    future integration into the chat panel. */}
-
-              {/* FIX 194: HandStrengthIndicator REMOVED — not allowed for live online gameplay */}
-            </TableFelt>
-
-            {/* Dealer Button — Animated "D" chip */}
-            <DealerButton
-              dealerVisualIndex={dealerVisualIndex}
-              seatPositions={seatPositions}
-              isVisible={dealerVisualIndex >= 0}
-              playSounds={ambientSoundsAllowed}
-              scalerSize={sharedScalerSize}
-            />
-
-            {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
-              This used to render from TableModalsLayer, a SIBLING of
-              .table-scaler, so its `position:absolute; inset:0` resolved
-              against the wrong ancestor and the coordinates meant nothing.
-              Mounted here it shares the seats' own coordinate space. */}
-            {/* Bible V8 §11.1 emoji_enabled — FAIL-SAFE (Dan 2026-11-12). The
-              real gate is at ingest in useTableChat, which is what stops the
-              playback queue filling in the first place. This second gate
-              exists because a throw already mid-flight when the player flips
-              the switch would otherwise finish its arc on a felt the player
-              just asked to be clean, and because any future inbound path that
-              forgets the ingest gate still cannot paint here.
-
-              It feeds an EMPTY list rather than unmounting: unmounting kills
-              the per-event onEventComplete callback, and that callback is
-              what drains both `events` and the FIFO `pending` backlog in
-              useTableAnimations. A container torn down mid-flight would leave
-              the queue holding events forever — they would all replay the
-              moment the player switched reactions back on, and at
-              MAX_ACTIVE_THROWS the backlog would stop accepting new ones.
-              The drain effect below empties it instead. */}
-            <ThrowAnimationContainer
-              events={v8Settings.emoji_enabled ? activeThrows : EMPTY_THROW_EVENTS}
-              seatPositions={throwSeatPositions}
-              onEventComplete={handleThrowComplete}
-            />
-
-            {/* ── The knockout, on the chair it happened to (Dan 2026-08-28) ──
-              INSIDE .table-scaler, and that placement is the whole design.
-              It reads the same hero-rotated `seatPositions` percentages the
-              seat ring, the dealer button and the deal animation render from,
-              so the glove lands on the busted player's plate at every
-              breakpoint and follows the table through a resize or a
-              multi-table rescale. A sibling of the scaler — where the retired
-              full-screen overlay lived — would resolve those percentages
-              against the wrong box and put the glove on the board.
-
-              A SIBLING OF THE SEATS, not a child of one. The stamp has to
-              outlive the seat: `player_eliminated` sets that seat to null
-              within milliseconds, and a child of SeatSlot would be unmounted
-              mid-punch. Here, the chair empties underneath a KO that is still
-              burning — exactly what the reference does. */}
-            <SeatKnockoutLayer
-              hits={mysteryChest ? [] : koHits}
-              seatPositions={seatPositions}
-              onDone={handleSeatKnockoutDone}
-              playSounds={ambientSoundsAllowed}
-            />
-
-            {/* Deal Animation — card backs flying from dealer to players on new hand */}
-            {/* Bible V8 §11.1: card_slide toggle gates the deal animation */}
-            {/* No longer gated on v8Settings.card_slide. Dan 2026-08-23: the deal
-              is not decoration, it is how a player is told a hand has begun and
-              which seats are in it - "there MUST BE a deal animation" before
-              any hand. The setting still scales speed elsewhere; it can no
-              longer remove the deal entirely. */}
-            {dealAnimationKey > 0 && (
-              <DealAnimation
-                key={dealAnimationKey}
-                onPaint={observeDeal}
-                handNumber={dealPresentationHandRef.current}
-                cardsPerSeat={lightningRoom ? seatHoleCardCount : undefined}
-                active={true}
-                /* Dan 2026-08-21 (item 14): "cards actually dealt to ALL the
-                 players to start a new hand." The `status !== 'folded'` test
-                 was wrong at this exact moment: HAND_STARTED often lands before
-                 the fresh roster does, so the seats still carry LAST hand's
-                 folded flags and everyone who folded the previous hand was
-                 skipped by the deal. Nobody has folded a hand that has not been
-                 dealt yet — the only players who genuinely get no cards are
-                 those sitting out or away. */
-                activeSeats={
-                  lightningRoom &&
-                  (Number(engineSnapshot?.hand_number) !== dealPresentationHandRef.current ||
-                    appliedExitSnapshot?.snapshot !== engineSnapshot ||
-                    tableState.handNumber !== dealPresentationHandRef.current)
-                    ? []
-                    : tableState.players
-                        .map((p, i) =>
-                          p && p.status !== 'sitting_out' && p.status !== 'away' ? i : -1
-                        )
-                        .filter((i) => i >= 0)
-                }
-                dealerSeatIndex={Math.max(0, tableState.dealerSeat - 1)}
-                seatPositions={seatPositions}
-                onComplete={() => {
-                  setDealAnimationKey(0);
-                  endDealHold();
-                  settleHeroDealSound(dealPresentationHandRef.current);
-                }}
-                playSounds={ambientSoundsAllowed}
-              />
-            )}
-
-            {/* Dan 2026-08-21: floating pot-win amount — "+N" rides the pushed
-              pot to the winner, then rises and fades above their avatar
-              (PokerBros reference). Pure CSS animation, self-cleaning. */}
-
-            {/* COMPETITOR-PARITY 2026-08-19: table-level ALL IN banner — fires
-              once when the runout locks in (first equity broadcast). */}
-            {showAllInBanner && (
-              <div className="allin-banner" role="status" aria-label="All In">
-                <span className="allin-banner__text">ALL IN</span>
-              </div>
-            )}
-
-            {/* POKERBROS PARITY 2026-08-26: while the leader holds an insurance
-              offer, everyone else sees the reference flow's quiet status bar -
-              the runout is visibly paused, not hung. */}
-            {insuranceWaitingOn && !showInsurance && (
-              <div className="insurance-waiting-bar" role="status" aria-live="polite">
-                Waiting For Insurance Decision From {insuranceWaitingOn.username}
-              </div>
-            )}
-
-            {/* REFERENCE PARITY 2026-08-26: the shield banner that sweeps the
-              felt when the insurance phase opens — every seat and observer
-              sees it, exactly like the ALL IN slam above. */}
-            {showInsuranceBanner && (
-              <div className="insurance-banner" role="status" aria-label="Insurance Offered">
-                <span className="insurance-banner__shield">{'⛨'}</span>
-                <span className="insurance-banner__text">INSURANCE</span>
-              </div>
-            )}
-
-            {/* Pot Display — click to toggle chips/BB */}
-            <div className="pot-area">
-              <PotDisplay
-                /* PokerBros parity 2026-09-05: during a sequenced award every
-                 pot this hand played for keeps its own row at its FULL
-                 contested amount, and a row disappears the moment that pot is
-                 fully paid across every run. The counter does not tick down
-                 and the side-pot rows are not hidden — see the potShipView
-                 declaration for the frame evidence. */
-                mainPot={
-                  potShipView
-                    ? potShipView.retired.includes(0)
-                      ? 0
-                      : potShipView.main
-                    : tableState.pot
-                }
-                sidePots={
-                  potShipView
-                    ? potShipView.sides.filter((_, i) => !potShipView.retired.includes(i + 1))
-                    : tableState.sidePots
-                }
-                /* Dan 2026-10-24: "WHEN YOU CHANGE YOUR STACK FROM A TOTAL TO BB
-                 IT SHOW THE TOTAL POT AMOUNT IN THE POT AS TOTAL CHIPS INSTEAD
-                 OF BB'S." The pot read the big blind with a 0 fallback while
-                 every seat and the raise panel read it with safeBB's own, so
-                 whenever the blinds string was not yet a clean pair (a
-                 Lightning room seeds "?/?", an auto-seat has no lobby card)
-                 the stacks switched to BB and the pot, holding a big blind of
-                 0, stayed in chips. The pot reads the seats' figure: one big
-                 blind, one setting, every number on the felt follows it. */
-                bigBlind={seatBigBlind}
-                displayMode={effectiveShowStackInBB ? 'bb' : 'chips'}
-                showChipsFallbackLabel={v8Settings.show_stack_in_bb && !effectiveShowStackInBB}
-                onToggleDisplayMode={() => toggleV8Setting('show_stack_in_bb')}
-                collectTo={potCollectTo}
-                /* Dan 2026-08-20: live bets still in front of players — shown as
-                 a second thin pill under the POT pill; they merge into the pot
-                 total when the street's chips sweep to the middle. */
-                streetBets={(tableState.lastBetAmounts || []).reduce((s, a) => s + (a || 0), 0)}
-                /* Expires the carried pot amount when the hand changes. Without it
-                 a folded-around blind hand shows the PREVIOUS hand's pot sliding
-                 to the winner - see lastNonZeroPotRef in PotDisplay. */
-                handNumber={tableState.handNumber ?? 0}
-                /* Dan 2026-08-26: what the engine says was won, so the push has
-                 a true number to carry on a fold-around — where the running
-                 total is 0 all hand and the pill used to slide a zero. Last
-                 resort only; a live pot still wins. */
-                awardedPot={
-                  winnerBandActive
-                    ? Object.values(winnerInfo.amounts || {}).reduce(
-                        (s, a) => s + (Number(a) || 0),
-                        0
-                      )
-                    : 0
-                }
-              />
-              {/* AUDIT FIX 2026-07-19: removed the duplicate PremiumPot —
-                it rendered the SAME pot total in the same .pot-area as
-                PotDisplay, drawing the number twice (stacked). PotDisplay
-                already shows the amount + a chip stack next to it + side
-                pots, which is the single authoritative pot display. */}
-              {/* REFERENCE PARITY 2026-08-26: after a purchase the fee sits
-                beside the pot as its own chip pill until the hand resolves —
-                the reference holds "2.30" next to POT the same way. */}
-              {insurancePremiumHeld != null && insurancePremiumHeld > 0 && (
-                <div
-                  className="insurance-premium-chip"
-                  role="status"
-                  aria-label={`Insurance Fee Held: ${insurancePremiumHeld}`}
-                >
-                  <span className="insurance-premium-chip__icon">{'⛨'}</span>
-                  <span className="insurance-premium-chip__amount">
-                    {insurancePremiumHeld.toLocaleString()}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* THE FLOATING TIME BANK PANEL IS GONE. Do not re-add it.
-              ─────────────────────────────────────────────────────────────────
-              Dan 2026-08-23, two complaints that turned out to be one object:
-              "when you use a time bank, it gives you this generic pop up,
-              instead of resetting the countdown clock on the hero's box", and
-              "when you use a time bank, it makes your cards disappear or not
-              appear for a couple hands."
-
-              This panel was both. It was a fixed overlay at
-              `bottom: calc(150px + safe-area)`, which on a 375x812 phone is the
-              hero seat band - its own comment conceded the previous position
-              landed "squarely ON the hero's avatar and hole cards" and moved it
-              105px, which was not far enough. `pointerEvents: none` meant it
-              never blocked a tap, so the cards were not gone, they were
-              underneath it. And because `timeBankActive` has only one working
-              clear path, it could stay latched across hands - which is exactly
-              "for a couple hands".
-
-              The hero's own seat ring is the right surface and was already
-              wired for this: SeatSlot takes turnDeadlineMs / turnStartTimeMs
-              from the engine and already handles a bank-extended turn (yellow
-              owns the first 15 seconds, the borrowed seconds run red). A second
-              countdown floating over the felt was never additional information,
-              only a duplicate placed on top of the cards.
-
-              The banks-remaining counter (TimebankCounter) is a separate
-              component and still shows. */}
-
-            {/* Player Seats */}
-            {seatPositions.map((pos, idx) => {
-              const seatNumber = idx + 1;
-              const player = getPlayerAtSeat(seatNumber);
-              // SPOTLIGHT (Dan 2026-08-15, verbatim: "spotlight on the player's
-              // turn isn't working, even if hero folds — that functionality must
-              // always be ON AT ALL TIMES").
-              //
-              // Two gates were suppressing it. `v8Settings.highlight_active_players`
-              // let a stale/absent user setting switch the whole effect off, and
-              // `isHandInProgress` is false during the snapshot races between
-              // streets — so the spotlight dropped out exactly when the action
-              // was moving, which is when it matters. currentPlayerSeat > 0 is
-              // the authoritative "someone is on the clock" signal and is the
-              // only condition kept. The effect now runs whether or not hero is
-              // still in the hand.
-              const someoneActing = tableState.currentPlayerSeat > 0;
-              const isActingSeat = someoneActing && seatNumber === tableState.currentPlayerSeat;
-              // Dan 2026-08-25: NOBODY holding a live hand is ever faded — hero and
-              // villain alike. Fading is reserved for players who are out: folded,
-              // sitting out, or away. The spotlight dim used to apply to every seat
-              // that was not the actor, which greyed live villains for ~83% of a
-              // 6-max hand and made them read as folded.
-              const hasLiveHand =
-                !!player &&
-                player.status !== 'folded' &&
-                player.status !== 'sitting_out' &&
-                player.status !== 'away';
-              const seatDimmed = someoneActing && !isActingSeat && !hasLiveHand;
-
-              // FIX: Apply use_alias and table_alias from settings directly to the hero's rendered name
-              let derivedHeroName = player?.name;
-              if (player?.isHero) {
-                if (v8Settings.use_alias && v8Settings.table_alias) {
-                  // User explicitly set a table alias — always use it
-                  derivedHeroName = v8Settings.table_alias;
-                } else if (heroProfile) {
-                  /* Dan 2026-09-02: "THE CLUB ARENA SHOULD ALWAYS 100% OF THE
-                   TIME USE THE POKER ALIAS AND NOT THE REAL NAME." This used
-                   to branch on `useRealName` and, failing that, fall through
-                   to display_name anyway — which is an exact copy of full_name
-                   on 264 of 1,308 production rows, so the "off" path leaked
-                   too. One resolver, no branch. */
-                  derivedHeroName = playerDisplayName(heroProfile);
-                }
-                // If still "Player X" pattern and we have ANY profile info, use it
-                if (derivedHeroName?.startsWith('Player ') && heroProfile) {
-                  derivedHeroName = playerDisplayName(heroProfile);
-                }
-              }
-              let displayPlayer = player
-                ? {
-                    ...player,
-                    name: derivedHeroName!,
-                  }
-                : null;
-              /* SHOWDOWN follow-up 2026-08-25 (Dan spec section 21): do not show
-               the winner's stack increasing before the pot has visibly reached
-               them. The engine credits stacks the moment the hand settles, so
-               the snapshot that reveals the showdown already carries POST-win
-               totals — the number jumped a full pot before the chips moved.
-               Until the pot-push animation lands (stackHoldReleased, set on a
-               timer from POT_WIN, backstopped at HAND_STARTED), each winner's
-               seat displays their stack minus the share they were just paid.
-               Authoritative state is untouched — this is presentation only. */
-              if (displayPlayer) {
-                // SHOWDOWN POLISH 2026-08-25: hold amount from the pure module
-                // (unit-tested in tests/unit/showdownPresentation.test.ts).
-                const held = pendingStackHold(
-                  tableState.engineWinners,
-                  displayPlayer.id,
-                  stackHoldReleased,
-                  // 2026-09-05: what this player has already been PAID on screen.
-                  // On a multi-board hand the hold shrinks board by board, so the
-                  // seat steps up with each fan instead of jumping once at the end.
-                  stackReleasedByPlayer
-                );
-                if (held > 0) {
-                  displayPlayer = {
-                    ...displayPlayer,
-                    stack: Math.max(0, displayPlayer.stack - held),
-                  };
-                }
-              }
-              /* Dan 2026-10-04: "THEY SHOULD NOT BE DISPLAYED WHEN ON BREAK OR
-               WHEN THE HAND IS OVER." A hand whose result hold has ended, or
-               any hand while the tables are parked for the break, is not
-               drawn. Presentation only - see `finishedHand`. */
-              if (
-                displayPlayer &&
-                displayPlayer.holeCards &&
-                displayPlayer.holeCards.length > 0 &&
-                (breakHidesCards || (displayPlayer.isHero ? heroHandIsOver : tableHandIsOver))
-              ) {
-                displayPlayer = {
-                  ...displayPlayer,
-                  holeCards: [],
-                  showCards: false,
-                  /* A seat the engine left `all_in` between hands would still be
-                   drawn a fan of card backs (SeatSlot treats all-in as "in a
-                   hand" on its own). The hand is over; so is the all-in. */
-                  status: displayPlayer.status === 'all_in' ? 'active' : displayPlayer.status,
-                };
-              }
-              // The seat hero just tapped: show them SITTING immediately, with a
-              // pending stack, while the buy-in modal is still open. Replaced by
-              // real server data the moment the buy-in lands.
-              // Dan 2026-08-18: the hero occupies their chair from the moment
-              // they tap "+" and STAYS there through buy-in and through the
-              // wait-to-be-dealt-in window. Previously the placeholder covered
-              // only the modal, so the avatar vanished the instant chips were
-              // confirmed and the seat read EMPTY until the next hand.
-              if (
-                !displayPlayer &&
-                (pendingSeat === seatNumber || tableState.heroSeat === seatNumber)
-              ) {
-                /* A Lightning player between hands keeps the face the hand
-                 showed: table alias, frame and aura (Lightning transition,
-                 phase 1). A Classic stand-in is unchanged (null). */
-                const standIn = lightningStandIn;
-                displayPlayer = {
-                  id: userId,
-                  name: standIn ? standIn.name : username || 'You',
-                  avatar: standIn ? standIn.avatar : heroAvatarUrl || '',
-                  ...(standIn?.frame ? { frame: standIn.frame } : {}),
-                  ...(standIn?.aura ? { aura: standIn.aura } : {}),
-                  // A confirmed seat balance supersedes the original buy-in,
-                  // including zero. The buy-in is only a pre-row placeholder.
-                  // A balance nobody has confirmed yet is pending, never 0
-                  // (Dan 2026-11-18, lib/standInStack).
-                  ...standInStack({
-                    lightningStack: lightningWaitingSeat ? lightningWaitingSeat.stack : undefined,
-                    rowStack: heroRowStack,
-                    paidBuyIn: pendingSeatStackRef.current,
-                  }),
-                  /* A Lightning player between hands is in the pool, not sitting
-                   out, unless they asked to be (Dan 2026-10-24). */
-                  status: lightningWaitingSeat
-                    ? lightningWaitingSeat.status
-                    : heroRowStack !== null && !heroSitsOutPerRow
-                      ? 'active'
-                      : 'sitting_out',
-                  isHero: true,
-                  showCards: false,
-                } as any;
-              }
-
-              // THE CHIP RAIL. Dan 2026-08-21: every player's chips sit the
-              // same distance from them, whatever seat they are in.
-              //
-              // This used to scale each axis independently by how far the seat
-              // was from centre ON THAT AXIS, so a top-centre seat's chips
-              // dropped straight down a long way, a side seat's slid inward a
-              // long way, and a corner seat's did a bit of both - three
-              // different distances. betChipOffsetPx() steps a fixed number of
-              // pixels along the line to the middle instead, which puts every
-              // seat's chips on one rail running parallel to the seats.
-              //
-              // AUDIT 2026-08-25: both of these used to take a third
-              // `isDealerSeat` argument so the button seat could step its chips
-              // out further. The geometry module stopped honouring it — the rail
-              // is now one distance for every seat, dealer included — and the
-              // parameter has been dropped there, so the argument is gone here
-              // too. The button's own clearance is handled by dealerButtonPos().
-              // Still needed by the deal/muck keyframes below, which fly cards
-              // from and toward the centre and want the full run, not the rail.
-              //
-              // 2026-08-26: the rail also has to CLEAR THIS SEAT'S POD, and the
-              // pod is sized in pixels off --seat-avatar-base while the rail is a
-              // percentage of the table - so on a phone the plate had grown past
-              // the rail and the chips were landing on it. tableGeometry needs the
-              // pod's pixel size to walk them off it, and the ladder that number
-              // comes from (SeatSlot.css) keys off the VIEWPORT, which is why it
-              // is measured here rather than derived from scalerSize: a 381px
-              // table is what a 480px phone renders AND what a 1440x900 laptop
-              // renders, with 58px and 84px avatars respectively.
-              //
-              // Hero-ness comes from the ring POSITION, exactly as the
-              // .seat-wrapper--hero tag below does, never from a seat index - an
-              // index means a different chair on every ring.
-              const seatPod = seatPodPx(
-                typeof window === 'undefined' ? Infinity : window.innerWidth,
-                pos.y >= 100 && pos.x === 50,
-                scalerSize.w,
-                { seats: seatPositions.length, canvasHeightPx: scalerSize.h }
-              );
-              const dx = 50 - pos.x;
-              const dy = 50 - pos.y;
-              const markerSize = {
-                ...scalerSize,
-                railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
-                portraitTags:
-                  seatViewportWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-                  typeof window !== 'undefined' &&
-                  window.innerHeight > window.innerWidth,
-                portraitTaper: tablePerspectiveTaper,
-              };
-              const betOffset = betChipOffsetPx(pos, markerSize, seatPod);
-              const betOffsetX = betOffset.x;
-              const betOffsetY = betOffset.y;
-              // Bible V8 §1.16 — on collect, bet chips fly from their resting
-              // spot the rest of the way toward the pot. Expressed as the
-              // remainder to a common endpoint, so chips from every seat
-              // converge on the same place however far out they started.
-              const collectOffset = chipCollectOffsetPx(pos, markerSize, seatPod);
-              const collectDx = collectOffset.x;
-              /* Dan 2026-08-28: the HERO's bet chips render 30px above their
-               geometry rest point (SeatSlot.css `.seat--hero .seat__bet-chips`
-               — the badge/chips swap), so their remaining flight to the pot is
-               30px shorter. Without this term the collect animation overshoots
-               the pot pill by exactly that lift. */
-              const collectDy =
-                collectOffset.y + (!markerSize.railBets && pos.y >= 100 && pos.x === 50 ? 30 : 0);
-              const headSeenNow = Date.now();
-              const seatBounty = seatBountyBadge({
-                isBountyTournament: Boolean(tableState.isBountyTournament),
-                mysteryChestsLive,
-                chestsOnly: mysteryChestsOnly,
-                playerId: player?.id,
-                playerStatus: player?.status,
-                bountyMap: tableState.bountyMap,
-                engineBounty: player?.bounty,
-                engineSeenAt: observeHead(
-                  engineHeadSeenRef.current,
-                  player?.id,
-                  player?.bounty,
-                  headSeenNow
-                ),
-                mapSeenAt: observeHead(
-                  mapHeadSeenRef.current,
-                  player?.id,
-                  player?.id ? tableState.bountyMap?.[player.id] : undefined,
-                  headSeenNow
-                ),
-              });
-
-              const singleBoardShowdown =
-                ritRunsThisHand <= 1 && !ritResult && tableState.communityCards2.length === 0;
-
-              return (
-                <div
-                  key={lightningSeatKey(!!lightningRoom, seatNumber, tableState.heroSeat)}
-                  /* Dan 2026-08-19, bug list item 10: the TOP-CENTRE seat is the
-                   one with nothing above it but the BBJ banner, so it gets the
-                   compact treatment (smaller avatar + capped bust art) that
-                   lets its box rest ON the rail. See .seat-wrapper--top in
-                   SeatSlot.css for the measurements behind it. Top DIAGONAL
-                   seats sit lower on the cap curve and already clear the
-                   banner at full size, so they are deliberately excluded - and
-                   no layout has both, so nothing looks mismatched. */
-                  className={`seat-wrapper${seatDimmed ? ' seat-wrapper--dim' : ''}${
-                    isActingSeat ? ' seat-wrapper--spot' : ''
-                  }${pos.y < 20 && !tableState.isTournament ? ' seat-wrapper--top' : ''}${
-                    /* Dan 2026-10-21: every top-cap chair, tournament or cash,
-                     keeps its action tag below the plate on a phone, so it is
-                     never cut off above the head (SeatSlot.css). */
-                    pos.y < 20 ? ' seat-wrapper--cap' : ''
-                  }${
-                    /* Dan 2026-08-23: "you can never see the hero's stack, it's
-                     always cut off by the footer." Hero sits at y:100 in every
-                     ring in tableSeatGeometry.ts - avatar CENTRE on the
-                     scaler's bottom edge - and .seat-wrapper is
-                     translate(-50%,-50%), so the whole lower half of the
-                     hero stack (the info box carrying the stack size) hangs
-                     below the felt, straight behind the fixed 96px action bar.
-
-                     Tagging the seat rather than editing the ring on purpose:
-                     those percentages are measured against the table artwork
-                     and moving hero off 100 would drag the rail alignment with
-                     it. The lift is a CSS transform keyed to the action bar's
-                     own height, so the two can never drift apart. */
-                    pos.y >= 100 && pos.x === 50 ? ' seat-wrapper--hero' : ''
-                  }${
-                    /* Dan 2026-08-23: "when cards are displayed for showdown,
-                     they need to be layer one on top of the avatars...
-                     currently the avatars appear over the cards at showdown."
-
-                     The z-index inside the seat was never the problem: revealed
-                     cards already sit at 14, well above the avatar's 2. But a
-                     revealed row is deliberately drawn ABOVE its own plate
-                     (`bottom: calc(100% - 10px)`), which puts it in the
-                     NEIGHBOURING seat's airspace - and every .seat-wrapper is
-                     z-index 10, while .seat-wrapper's transform and .seat's
-                     will-change each open a stacking context that seals those
-                     14s inside. Between two sealed boxes of equal z-index, DOM
-                     order decides, so the seat rendered later simply painted
-                     its avatar over the cards.
-
-                     A card face-up at showdown is the most important thing on
-                     the table, so the seat showing one is lifted out of the tie
-                     entirely.
-
-                     Dan 2026-08-28: "ALL CARDS SHOULD ALWAYS BE DISPLAYED ON
-                     TOP OF VILLAIN AVATAR, NEVER BELOW THEM." The gate used to
-                     be showCards alone, and showCards can drop for a frame
-                     mid-runout on the partial-player merge path — the seat
-                     fell from 30 back to 10 and a DOM-later neighbour's avatar
-                     painted over its face-up hand. An all-in seat with dealt
-                     cards is tabling its hand by definition (the same rule
-                     heroHandIsTabled applies), so it holds the lift for the
-                     whole runout regardless of merge jitter. */
-                    !feltShowsNoHand &&
-                    player?.holeCards?.length &&
-                    (player?.showCards || player?.status === 'all_in')
-                      ? ' seat-wrapper--showing'
-                      : ''
-                  }${
-                    /* The `seat-wrapper--equity` lift that lived here is gone
-                     (2026-10-04). It raised a badge-carrying seat to z 28 so
-                     its badge beat a neighbour; the badge is in
-                     EquityBadgeLayer now, and all the lift still did was
-                     paint that seat over its neighbours' chips. */
-                    ''
-                  }`}
-                  /* The handle EquityBadgeLayer measures this seat by. */
-                  data-seat-wrapper={seatNumber}
-                  style={
-                    {
-                      left: `${pos.x}%`,
-                      top: `${pos.y}%`,
-                      '--bet-offset-x': `${betOffsetX}px`,
-                      '--bet-offset-y': `${betOffsetY}px`,
-                      '--collect-dx': `${collectDx}px`,
-                      '--collect-dy': `${collectDy}px`,
-                      /* ANIMATION AUDIT 2026-08-19: cardDealIn and cardFoldOut
-                       have always taken direction from --deal-from-x/y and
-                       --fold-to-x/y, and NOTHING ever set them — every seat's
-                       cards dropped straight down on the deal and floated
-                       straight up on the fold. Deal FROM the table centre
-                       (the dealer), muck TOWARD it. */
-                      '--deal-from-x': `${Math.round((dx * scalerSize.w) / 100)}px`,
-                      '--deal-from-y': `${Math.round((dy * scalerSize.h) / 100)}px`,
-                      '--fold-to-x': `${Math.round((dx * scalerSize.w * 0.8) / 100)}px`,
-                      '--fold-to-y': `${Math.round((dy * scalerSize.h * 0.8) / 100)}px`,
-                    } as React.CSSProperties
-                  }
-                >
-                  <SeatSlot
-                    seatNumber={seatNumber}
-                    player={displayPlayer}
-                    hasNote={
-                      !!displayPlayer &&
-                      !displayPlayer.isHero &&
-                      displayPlayer.id !== userId &&
-                      notedPlayerIds.has(displayPlayer.id)
-                    }
-                    noteColor={displayPlayer ? notedPlayerIds.get(displayPlayer.id) : undefined}
-                    /* TAP THE POST-IT (2026-12-03): the post-it is a button
-                     wherever it is painted, and opens the note preview. The
-                     map is empty at an anonymous table, so no seat there has
-                     a post-it or a handler. */
-                    onNoteOpen={
-                      displayPlayer &&
-                      !displayPlayer.isHero &&
-                      displayPlayer.id !== userId &&
-                      notedPlayerIds.has(displayPlayer.id)
-                        ? (anchor) => seatNotePreview.toggle(displayPlayer, anchor)
-                        : undefined
-                    }
-                    noteOpen={
-                      !!displayPlayer && seatNotePreview.target?.playerId === displayPlayer.id
-                    }
-                    arrival={lightningRoom ? seatArrivals[seatNumber] : undefined}
-                    foldCommitted={
-                      lightningRoom != null &&
-                      hasCommittedSeatFold(
-                        engineSnapshot,
-                        tableId,
-                        tableState.handNumber,
-                        seatNumber,
-                        displayPlayer?.id
-                      ) &&
-                      foldRevealed(foldReveal, seatNumber)
-                    }
-                    /* The sit-out deadline for THIS seat, and only where a
-                     deadline applies — a tournament player (a spin is one) may
-                     sit out as long as they like. Withheld here rather than
-                     branched on inside SeatSlot, which carries a standing rule
-                     that nothing in it may branch a visual on tournament-ness. */
-                    sitOutAt={
-                      tableState.isTournament || !displayPlayer?.id
-                        ? null
-                        : (sitOutStamps.get(displayPlayer.id) ?? null)
-                    }
-                    /* Dan 2026-09-23: a cash entrant the engine is holding for
-                     the big blind is "Waiting For BB", and one who agreed to
-                     post it is not sitting out at all. The three engine lists
-                     (post_bb_deferred_user_ids, posting_bb_user_ids and
-                     waiting_for_bb_user_ids); the hero's own local agreement
-                     covers the round trip before the engine echoes it. The
-                     posting list was missing on 2026-09-23: a player released
-                     to post on the next deal is in neither of the other two,
-                     so that window still read SITTING OUT. */
-                    entryWait={
-                      /* Dan 2026-11-17: a chair is shown the moment it is
-                       taken (engine SeatArrivalDisplay). */
-                      displayPlayer?.seatArrival === 'buying_in'
-                        ? 'buying_in'
-                        : displayPlayer?.seatArrival === 'seated'
-                          ? 'joining'
-                          : displayPlayer?.waitingForButton
-                            ? tableState.isTournament
-                              ? null
-                              : 'waiting_for_button'
-                            : !displayPlayer?.id || tableState.isTournament
-                              ? null
-                              : (tableState.postBBDeferredUserIds ?? []).includes(
-                                    displayPlayer.id
-                                  ) ||
-                                  (tableState.postingBBUserIds ?? []).includes(displayPlayer.id) ||
-                                  (displayPlayer.isHero && bbPostAgreed)
-                                ? 'posting_bb'
-                                : (tableState.waitingForBBUserIds ?? []).includes(displayPlayer.id)
-                                  ? 'waiting_for_bb'
-                                  : null
-                    }
-                    /* Dan 2026-08-18: only the hero can mark their own cards. */
-                    showPickedCardIndexes={displayPlayer?.isHero ? shownCardIndexes : undefined}
-                    onToggleShowCard={displayPlayer?.isHero ? handleToggleShowCard : undefined}
-                    position={tableState.positions[idx] || null}
-                    killMarker={
-                      tableState.killHand?.killerSeat === seatNumber ? 'Kill Blind' : null
-                    }
-                    /* Always on: the acting seat is always marked active. The
-                     v8Settings.highlight_active_players gate is gone — see the
-                     spotlight note above. */
-                    isActive={
-                      seatNumber === tableState.currentPlayerSeat &&
-                      /* Dan 2026-09-04: on the HERO'S OWN screen, a turn the
-                       engine is taking for them (armed pre-action) does not
-                       light their seat or start their ring - see
-                       heroPromptedToAct. Every other player's screen still
-                       shows the seat on the clock for the engine's beat,
-                       which is what keeps a pre-action from being a tell. */
-                      !(displayPlayer?.isHero && suppressPanelForPreAction)
-                    }
-                    lastAction={tableState.lastActions[idx] || null}
-                    lastBetAmount={tableState.lastBetAmounts[idx] || 0}
-                    isCollectingChips={collectingChipSeats[idx] || false}
-                    turnDeadlineMs={
-                      seatNumber === tableState.currentPlayerSeat &&
-                      !(displayPlayer?.isHero && suppressPanelForPreAction)
-                        ? tableState.actionTimerDeadline
-                        : undefined
-                    }
-                    turnStartTimeMs={
-                      seatNumber === tableState.currentPlayerSeat &&
-                      !(displayPlayer?.isHero && suppressPanelForPreAction)
-                        ? tableState.actionTimerStartTime
-                        : undefined
-                    }
-                    /* Only meaningful on the seat that is actually acting; a
-                     stale arm must never light up a seat whose turn has
-                     already passed. */
-                    isTimeBankActive={
-                      seatNumber === tableState.currentPlayerSeat
-                        ? tableState.isTimeBankActive
-                        : false
-                    }
-                    timeBankArmed={
-                      seatNumber === tableState.currentPlayerSeat ? timeBankArmed : false
-                    }
-                    /* PERF 2026-08-25: `timerProgress` and `secondsLeft` used to
-                     be passed here from this component's state, which is the
-                     single reason the countdown had to live on TablePage at
-                     all. The seat subscribes to the clock itself and only
-                     while it is the one acting — see the note beside
-                     `isActingNow` in SeatSlot.tsx. The store's identity never
-                     changes, so this prop costs the memo comparator nothing. */
-                    actionClock={actionClock}
-                    bigBlind={seatBigBlind}
-                    /* Dan 2026-08-21, item 15: hero's live made hand. */
-                    /* ...and it leaves with its cards: "Pair" under a plate with
-                     no cards beside it is the same finished hand still on
-                     show (2026-10-04). */
-                    handStrength={
-                      displayPlayer?.isHero && !heroHandIsOver && !breakHidesCards
-                        ? heroHandStrength
-                        : null
-                    }
-                    isTournament={tableState.isTournament}
-                    bountyValue={seatBounty.value}
-                    bountyIsMystery={seatBounty.mystery}
-                    /* THE GRID THIS TABLE PAYS ON (2026-09-20). `arenaAsset` has
-                     been through `parseArenaIdentity`, which writes 'diamonds'
-                     only for a row satisfying all three conditions
-                     `fn_ca_tournament_unit_cents` tests, so it IS the unit. */
-                    bountyUnitCents={feltUnitCents}
-                    isWinner={
-                      winnerBandActive && player ? winnerInfo.playerIds.includes(player.id) : false
-                    }
-                    /* POKERBROS PARITY 2026-08-26: table-wide dim flag — while
-                     any winner is on display, every face-up card outside the
-                     winning five dims to half brightness (losing shown hands
-                     whole, the winner's unused cards around the lit ones). */
-                    /* AND IT MUST BELONG TO THE HAND ON THE FELT (2026-08-27).
-                     Dan: "cards dim like you folded even though you are live
-                     in a hand - that should never happen while you still have
-                     a hand." The dim is driven from here, so the guarantee is
-                     enforced here too: winners stamped with a different hand
-                     than the one being played light nothing and dim nothing.
-                     Belt and braces with the fence on the merge itself - this
-                     one holds even if some future path writes winnerInfo
-                     without going through that merge. */
-                    /* ONE EXPRESSION OF THE RULE (2026-09-06). This test used to
-                     be written out a second time, here. It is `winnerBandActive`
-                     now - the same const the board, the felt flash, the pot
-                     award and this seat's other winner props all read - because
-                     two copies of one rule is how the board kept lighting up
-                     after the seats had gone quiet. */
-                    winnerDisplayActive={winnerBandActive}
-                    /* CHOP PARITY 2026-08-26: each winner's OWN hand name —
-                     a hi-lo low winner labels as its low, a chopped pot
-                     labels both seats with their (identical) rank, and a
-                     double-board split names each winner's hand. Falls back
-                     to the shared name for older payloads. */
-                    /* PER-RUN SEAT LABELS 2026-09-05: on a run-it-twice hand the
-                     seat names the hand this player made on the run currently
-                     on stage. A player who takes run 1 with Two Pair and run 3
-                     with a Flush used to show one of those for both, beside a
-                     board row naming the other. `ritRevealedRuns` is 1-based
-                     and gates each run's own turn; before any run has taken
-                     the stage, and on every single-board hand, this falls
-                     through to the merged name exactly as before. */
-                    winningHandName={
-                      winnerBandActive && player && winnerInfo.playerIds.includes(player.id)
-                        ? winnerInfo.boardHandNamesByPlayer?.[ritRevealedRuns - 1]?.[player.id] ||
-                          winnerInfo.handNames[player.id] ||
-                          winnerInfo.handName
-                        : undefined
-                    }
-                    /* Dan 2026-10-24: every tabled hand names itself at its seat.
-                     Single board only: on a run-it-multiple hand or a double
-                     board the engine's name is board 1's, which would label a
-                     seat with a hand it did not make on the board in view. */
-                    shownHandName={
-                      player && singleBoardShowdown ? showdownHandNames[player.id] : undefined
-                    }
-                    /* SHOWDOWN SYSTEM 2026-08-25 (spec section 15): light
-                     exactly the hole cards that belong to the winning five.
-                     MULTI-BOARD PARITY 2026-08-26: on a run-it-multiple hand
-                     the union of every board's winning hole cards. */
-                    winningHoleCardIndexes={
-                      winnerBandActive && player && winnerInfo.playerIds.includes(player.id)
-                        ? player.isHero
-                          ? heroWinningHoleCardIndexes(
-                              winnerInfo.holeCardIndices[player.id],
-                              ritWinnerHoleIndices[player.id],
-                              player.holeCards ?? [],
-                              heroEngineCardOrderRef.current
-                            )
-                          : ritWinnerHoleIndices[player.id]
-                            ? [
-                                ...new Set([
-                                  ...(winnerInfo.holeCardIndices[player.id] ?? []),
-                                  ...ritWinnerHoleIndices[player.id],
-                                ]),
-                              ]
-                            : winnerInfo.holeCardIndices[player.id]
-                        : undefined
-                    }
-                    /* SHOWDOWN SYSTEM 2026-08-25 (spec section 4): the engine
-                     ruled this hand muckable — cards stay private, seat says
-                     MUCKED. */
-                    /* AUDIT FIX 2026-08-25: union of the showdown event's mask
-                     and the snapshot's is_mucked (covers a reconnect that
-                     missed the event), suppressed the moment the hand is
-                     actually revealed — a voluntary or autoMuck-off show must
-                     not leave a MUCKED label under face-up cards. */
-                    isMuckedShowdown={
-                      (muckedLabelSeats[idx] || player?.isMucked === true) &&
-                      !(player?.showCards && (player?.holeCards?.length ?? 0) > 0)
-                    }
-                    /* SHOWDOWN SYSTEM 2026-08-25 (spec section 3): stagger the
-                     flip by reveal order — aggressor first, then clockwise. */
-                    showdownRevealDelayMs={
-                      (showdownRevealOrderRef.current[idx] ?? 0) *
-                      HAND_COMPLETION.SHOWDOWN_REVEAL_STAGGER_MS
-                    }
-                    // Phase 2 T1-01: net-profit +N floating text. Look up this
-                    // seat's winner record (if any) from the engine snapshot.
-                    netWinAmount={
-                      player
-                        ? tableState.engineWinners?.find((w) => w.userId === player.id)?.netAmount
-                        : undefined
-                    }
-                    bbjCreditAmount={player ? bbjSeatCredits[player.id] : undefined}
-                    deckStyle={activeDeckStyle}
-                    cardBack={activeCardBack}
-                    /* Dan 2026-08-23: an opponent's hidden hand drew exactly two
-                     backs on every variant, so a PLO6 seat looked like Hold'em.
-                     The seat cannot work this out for itself - a hidden hand's
-                     holeCards array is empty, so there is nothing there to
-                     count. Only the table knows the variant. */
-                    /* PHASE 3 2026-08-31 (Crazy Pineapple): minus the card this
-                     seat has already thrown. seatHoleCardCount is the VARIANT's
-                     hand size, so without this a villain kept three backs on
-                     the felt for the whole hand after discarding one - the
-                     table never showed that anybody's hand had got smaller.
-                     Floored at one by SeatSlot's own sane-band clamp. */
-                    holeCardCount={seatHoleCardCount - (seatHasDiscarded(seatNumber) ? 1 : 0)}
-                    /* Hero's own discarded card, for the ghost that flies to the
-                     muck after the row has already shrunk. Never set for a
-                     villain: their discard is not revealed in this variant, so
-                     their ghost is a card back. */
-                    discardFlightCard={
-                      player?.isHero &&
-                      heroDiscardFlight &&
-                      heroDiscardFlight.hand === (tableState.handNumber ?? 0)
-                        ? heroDiscardFlight.card
-                        : null
-                    }
-                    /* Dan 2026-08-28: a Spin waiting on its third seat drew the
-                     two seated players holding face-down hands. A villain's
-                     fan belongs to a HAND — see SeatSlot's `handInPlay`. The
-                     hand number is included because it survives the gaps
-                     between streets where isHandInProgress can dip. */
-                    /* Dan 2026-10-04: a finished hand leaves the felt for EVERY
-                     seat. Blanking the cards alone left each opponent a fan of
-                     card backs (this flag stays true after the reset - the
-                     hand number is still > 0), and a tabled hand turned back
-                     face-down for the whole break. */
-                    handInPlay={
-                      (tableState.isHandInProgress || (tableState.handNumber ?? 0) > 0) &&
-                      !feltShowsNoHand
-                    }
-                    showStackInBB={effectiveShowStackInBB}
-                    showAvatar={v8Settings.show_avatars}
-                    avatarLoading={isVisible ? 'eager' : 'lazy'}
-                    showBadges={v8Settings.show_badges}
-                    gesturesEnabled={v8Settings.gestures_enabled}
-                    onSit={() => handleSeatClick(seatNumber)}
-                    /* Dan 2026-08-15: "when a player is seated at the table, the
-                     open seats that were a + should now say EMPTY. A user
-                     should never be able to sit at multiple seats." Three
-                     independent signals, because each lands at a different
-                     moment: heroSeat (snapshot), a scan of the players array
-                     (realtime INSERT), and pendingSeat (this frame, before any
-                     network call). Any one of them means "already seated". */
-                    canSit={
-                      tableState.heroSeat <= 0 &&
-                      pendingSeat === null &&
-                      !lightningRoom &&
-                      /* A Lightning game's own tables: Join Lightning assigns the
-                       seat (the entry door holds it and opens the buy-in). */
-                      !anchorLightningClusterId &&
-                      !tableState.players.some((pl) => pl && pl.id === userId) &&
-                      /* A tournament seat is not for sale - EXCEPT in the
-                       seat-first formats, where buying the seat IS how you
-                       enter. handleSeatClick already has the branch; without
-                       this the seat renders as a passive EMPTY marker and the
-                       footer's "Tap An Open Seat To Join" is a dead letter. */
-                      (!tableState.isTournament || !!seatFirstBuyIn)
-                    }
-                    /* Lightning transition, phase 1: a Lightning room's open
-                     chairs draw nothing (nobody can sit there). Classic
-                     tables never pass it and keep EMPTY. */
-                    hideEmptyChair={!!lightningRoom}
-                    /* Dan 2026-08-18: the hero's own reserved seat reads
-                     "YOUR SEAT" instead of the generic EMPTY. */
-                    isHeroReservedSeat={
-                      tableState.heroSeat === seatNumber || pendingSeat === seatNumber
-                    }
-                    onAvatarClick={() => {
-                      /* Dan 2026-08-29: the hero/villain decision is the pure
-                       rule in src/lib/heroSeatTap.ts, pinned by
-                       tests/hero-avatar-opens-hero-hub.law.test.ts. It MUST
-                       read displayPlayer, not the raw snapshot player — the
-                       seat renders displayPlayer, whose synthesized
-                       placeholder window is exactly where reading the raw
-                       player's isHero flag used to send the hero's own tap
-                       down the villain branch (throwable-only selector, no
-                       Stats/Profile/Table tabs). Your own avatar opens YOUR
-                       hub, always, on every page and variant. */
-                      if (seatTapTarget(displayPlayer, userId) === 'hero-hub') {
-                        /* Dan 2026-08-28: the hero's avatar opens the tabbed
-                         HERO HUB — Throwables / Stats / Profile / Table
-                         Settings. (It used to open the read-only profile
-                         modal, still reachable from the hub's Profile tab.)
-                         The throw target defaults to the hero's own seat so
-                         a throwable picked from the hub lands somewhere. */
-                        setThrowTargetSeat(seatNumber);
-                        setShowHeroHub(true);
-                      } else {
-                        // Open throwable selector targeting this seat
-                        setThrowTargetSeat(seatNumber);
-                        setSelectedPlayerForNotes(
-                          displayPlayer ? { id: displayPlayer.id, name: displayPlayer.name } : null
-                        );
-                        if (v8Settings.emoji_enabled || !tableState.tournamentId)
-                          setShowThrowableSelector(true);
-                        else if (displayPlayer && !tableIsAnonymous) setShowPlayerNotes(true);
-                      }
-                    }}
-                    isDealing={isSeatDealing}
-                    dealPending={lightningDealPending}
-                    isMucking={muckingSeats[idx] || false}
-                    /* CARD SLIDE (Dan 2026-09-04): the corner peel — hero only.
-                     Force-reveal conditions (showdown stage) are folded in
-                     here; SeatSlot adds the per-seat ones (all-in, winner).
-                     Reads card_slide; card_squeeze is retired. */
-                    cardSqueezeActive={
-                      !!displayPlayer?.isHero &&
-                      v8Settings.card_slide &&
-                      tableState.boardStage !== 'showdown'
-                    }
-                    handNumber={tableState.handNumber ?? 0}
-                    playSounds={ambientSoundsAllowed}
-                  />
-
-                  {/* Chat bubble over this seat. Mounted as a SIBLING of the seat
-                    rather than inside it: `.seat-wrapper` is already absolutely
-                    positioned, so the bubble follows the seat with no coordinate
-                    maths and SeatSlot needs no knowledge of chat at all. */}
-                  {(() => {
-                    /* The add-on notice takes the slot over a chat line: it is
-                     the newer fact, it flies up briefly, and two notices over one plate
-                     is how you cover the seat above. */
-                    const bubble =
-                      bubbleForSeat(seatAddOnBubbles, seatNumber) ??
-                      bubbleForSeat(seatChatBubbles, seatNumber);
-                    if (!bubble) return null;
-                    return (
-                      <ChatBubble
-                        key={bubble.id}
-                        text={bubble.content}
-                        playerName={bubble.playerName}
-                        isOwn={bubble.playerId === userId}
-                        /* Top-arc seats have the BBJ banner directly overhead, so
-                         their bubble drops below the plate instead of colliding
-                         with it. Same threshold `.seat-wrapper--top` uses. */
-                        placement={pos.y < 22 ? 'below' : 'above'}
-                        /* 'speaking' when the microphone raised it: three pulsing
-                         dots and a green rim instead of words, and no 5s life -
-                         it lasts exactly as long as the voice session says that
-                         player is audible. */
-                        variant={bubble.variant}
-                      />
-                    );
-                  })()}
-
-                  {/* The all-in win percentage is NOT drawn here any more (Dan
-                    2026-10-04). A badge inside this wrapper can never be on
-                    top of a neighbouring seat - see EquityBadgeLayer, mounted
-                    once after the seats. */}
-                </div>
-              );
-            })}
-            {/* ALL-IN WIN PERCENTAGES - ONE LAYER ABOVE EVERY SEAT (Dan 2026-10-04):
-              "THE '50%' TO WIN SHOULD NEVER BE 'IN THE BACKGROUND' OR HAVE
-              ANYTHING OVER IT ... ALWAYS LAYER ONE ON TOP, BUT CAN NEVER COVER
-              A PLAYERS DISPLAYED CARDS." The why is at the top of
-              EquityBadgeLayer.tsx.
-
-              FIX 89 history kept: shown per seat during an all-in runout.
-              VIP ALL-IN SQUEEZE 2026-09-05: reads displayedEquities, which is
-              allInEquities except while THIS viewer's squeezed card is still
-              face down (see squeezeHolding). */}
-            <EquityBadgeLayer
-              boardCardCounts={boardCardCountsFromKey(displayedEquities[0]?.boardKey ?? '')}
-              remeasureKey={`${tableState.boardStage}:${tableState.communityCards.length}:${tableState.communityCards2.length}:${tableState.communityCards3.length}:${tableState.handNumber ?? 0}`}
-              badges={
-                displayedEquities.length === 0
-                  ? NO_EQUITY_BADGES
-                  : seatPositions.flatMap((pos, idx) => {
-                      const seatNumber = idx + 1;
-                      const player = getPlayerAtSeat(seatNumber);
-                      if (!player) return [];
-                      // AUDIT-2 FIX 2026-08-20: this was `seat === seatNumber ||
-                      // userId === player.id` — an OR across two identity keys
-                      // returns the FIRST entry matching EITHER, so any seat-
-                      // numbering disagreement silently showed another player's
-                      // equity on this seat. userId is authoritative; seat is
-                      // only a fallback for entries with no userId.
-                      const eq =
-                        displayedEquities.find((e) => e.userId === player.id) ??
-                        displayedEquities.find((e) => !e.userId && e.seat === seatNumber);
-                      if (!eq) return [];
-                      /* Dan 2026-08-28 (smart placement): "PERCENTAGES SHOULD
-                       ALWAYS BE ABOVE THE AVATAR WHEN POSSIBLE, NOT BELOW,
-                       AND NOT TO THE RIGHT. ONLY EXCEPTION IS THE TOP AVATAR
-                       — LEFT OR RIGHT — BUT IF A PLAYER TO THEIR LEFT OR
-                       RIGHT IS ALSO ALL IN, IT NEEDS TO BE SMART ENOUGH TO
-                       PUT IT ON THE OPEN SPACE."
-
-                       That is the ORDER each seat's spots are tried in. The
-                       top-cap seats cannot go above - the BBJ banner is
-                       there - so they start on the inboard side. The layer
-                       then takes the first spot that covers no displayed
-                       card and no badge already placed, which is what makes
-                       "smart enough to put it on the open space" true for
-                       every seat rather than for the top row only. */
-                      const inboard: 'left' | 'right' = pos.x <= 50 ? 'right' : 'left';
-                      const outboard: 'left' | 'right' = inboard === 'right' ? 'left' : 'right';
-                      const order: EquitySpot[] =
-                        pos.y < 20
-                          ? [inboard, outboard, 'below']
-                          : ['above', inboard, outboard, 'below'];
-                      return [{ seatNumber, equity: eq.equity, exact: eq.exact, order }];
-                    })
-              }
-            />
-            {/* THE HERO'S VPIP TRACKER (Dan 2026-09-04): to the left of the
-              hero, hero only, the judged figure. A sibling of the seats at
-              the hero seat's own point; HeroVpipTracker.css pushes it left of
-              the pod. Nothing renders for a spectator or on a tournament. */}
-            <HeroVpipTracker
-              tableId={tableId}
-              lightningClusterId={lightningRoom?.clusterId}
-              heroSeated={tableState.heroSeat > 0}
-              isTournament={tableState.isTournament}
-              lightningLayout={Boolean(lightningRoom || lightningCapableClusterId)}
-              handNumber={tableState.handNumber ?? 0}
-              heroPos={
-                tableState.heroSeat > 0 ? (seatPositions[tableState.heroSeat - 1] ?? null) : null
-              }
-            />
-          </TableScene>
-
-          {/* AUDIT FIX 2026-07-19: mount the chip-flight layer. Every wager
-            (bet/raise/call/all-in) + blinds + pot-to-winner pushes events into
-            `chipAnimations`; without this mount no chips ever flew.
-            ANIMATION AUDIT 2026-08-27: moved OUT of .table-scaler to a sibling.
-            The layer is position:fixed and positioned in true viewport pixels;
-            the win/throw screen shakes put a transform on the scaler, and a
-            transformed ancestor re-anchors fixed descendants — every chip in
-            flight was displaced by the table's page offset for the duration of
-            the shake, which fires exactly while the pot ships. As a sibling of
-            the scaler it keeps viewport coordinates through any shake, and
-            still hides with the table in multi-table mode. */}
-          <ChipAnimationManager
-            animations={chipAnimations}
-            onPaint={observeChipFlights}
-            floats={potWinFloats}
-            onAnimationComplete={handleAnimationComplete}
-          />
-          {/* LIGHTNING: THE ROOM AFTER IT ENDS, OVER THE TABLE AREA (Lightning
-            transition, phase 1). Mounted here, not in the footer chain, so the
-            notice and its VIEW GAME are on screen whatever the footer shows:
-            the between-hands bar used to shadow them for exactly the player
-            who had just folded. */}
-          {/* LIGHTNING PHASE 7: Lightning ended (the Cluster is MUST MOVE)
-            and this room will deal no more. Never a dead felt: the notice
-            and the player's own way back to their seat. The player moves
-            themselves, by the button (CLAUDE.md 10.6). */}
-          {lightningRoom && lightningReversion.seatTableId ? (
-            <LightningEndedNotice
-              session={
-                tableId
-                  ? {
-                      poolSessionId: tableId,
-                      clusterId: lightningRoom.clusterId,
-                      name: lightningRoom.meta?.name ?? null,
-                    }
-                  : null
-              }
-              onViewGame={() => {
-                const seatTable = lightningReversion.seatTableId;
-                if (!seatTable) return;
-                if (embeddedTableId) {
-                  onTableInfoUpdate?.({ movedToTableId: seatTable });
-                  return;
-                }
-                navigate(lightningReturnPath(seatTable), { replace: true });
-              }}
-            />
-          ) : null}
-          {/* LIGHTNING PHASE 9: the session ended while the player was away
-            (the disconnect reaper timed it out, or a queued leave
-            finished) and this room is gone. Never a dead felt and never a
-            spinner that cannot end: the ending's words, the session
-            summary, and VIEW GAME to the seat that remains, or to the
-            Cluster's entry. The player moves themselves (CLAUDE.md 10.6). */}
-          {lightningRoom && !lightningReversion.seatTableId && lightningSessionEnd.ended ? (
-            <LightningEndedNotice
-              eyebrow="Lightning"
-              text={lightningSessionEndText(lightningSessionEnd.ended)}
-              session={
-                tableId
-                  ? {
-                      poolSessionId: tableId,
-                      clusterId: lightningRoom.clusterId,
-                      name: lightningRoom.meta?.name ?? null,
-                    }
-                  : null
-              }
-              onViewGame={() => {
-                const seatTable = lightningSessionEnd.ended?.seatTableId ?? null;
-                if (seatTable) {
-                  if (embeddedTableId) {
-                    onTableInfoUpdate?.({ movedToTableId: seatTable });
-                    return;
-                  }
-                  navigate(lightningReturnPath(seatTable), { replace: true });
-                  return;
-                }
-                navigate(lightningRoute(lightningRoom.clusterId), { replace: true });
-              }}
-            />
-          ) : null}
-        </div>
-        {/* ═══════════════════════════════════════════════════════════════════════
-          SEAT-FIRST BUY-IN CONFIRMATION (Dan 2026-08-23)
-          "you should sit down, then confirm 'buy in amount'. once the user
-          confirms, chips taken from player [wallet] and seat access granted."
-          Nothing above this sheet spends money. The seat is held by nobody
-          until Buy In is pressed and the debit succeeds.
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {seatFirstBuyIn && seatFirstConfirm !== null && (
-          <div
-            ref={seatBuyInDialogRef}
-            className="seat-buyin-confirm"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="seat-buyin-confirm-title"
-          >
-            <div
-              className="seat-buyin-confirm__backdrop"
-              onClick={() => !seatFirstPending && setSeatFirstConfirm(null)}
-            />
-            {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). This card was an
-              18px radius, its own two-stop gradient and two drawn buttons - the
-              exact shape the standard forbids, on the sheet that stands between
-              a tap and a debit. It is the spade console now: the seat and the
-              game are the eyebrow, the countdown is the painted pill, the
-              figures print as rows on the black glass with an engraved rule
-              between them, and Cancel / Buy In are the two plates the foot
-              already paints. Every guard, every disabled branch and every
-              literal below is unchanged. */}
-            <div className="seat-buyin-confirm__card">
-              <SpadeConsole
-                as="div"
-                /* The X is Cancel (Dan 2026-09-23: every popup closes from its
-                 top-right corner). Withheld while the debit is in flight, the
-                 same guard the backdrop and the Cancel plate carry. */
-                onClose={seatFirstPending ? undefined : () => setSeatFirstConfirm(null)}
-                eyebrow={`Seat ${seatFirstConfirm} · ${seatFirstBuyIn.label}`}
-                title="Buy In"
-                titleId="seat-buyin-confirm-title"
-                /* ROUND 14: the 60-second window, made VISIBLE. It has always
-                 applied to this sheet, but nothing on it said so - the player
-                 simply vanished to the lobby mid-decision, which is precisely
-                 the "it never works" surprise. Counting down is the honest
-                 version. Last ten seconds go red. It prints in the header's
-                 PAINTED pill slot now rather than as a coloured line of meta,
-                 and the row below repeats it for a screen reader.
-
-                 "SEC", NOT "S". The pill slot prints in the master's own
-                 condensed CAPS, so a bare unit came out as "8S" - a letter
-                 nobody means, on the one figure the player is racing. The pill
-                 never sits empty either: before the clock is known it names
-                 the state instead, because the slot is PAINTED whether or not
-                 anything is printed into it and an empty one reads as a
-                 control that failed to load. */
-                pill={buyInSecondsLeft !== null ? `${buyInSecondsLeft} Sec` : 'Seat Held'}
-                pillInk={buyInSecondsLeft !== null && buyInSecondsLeft <= 10 ? 'red' : 'gold'}
-                plates={{
-                  secondary: {
-                    label: 'Cancel',
-                    disabled: seatFirstPending,
-                    onClick: () => setSeatFirstConfirm(null),
-                  },
-                  primary: {
-                    ink: 'white',
-                    /* AN UNKNOWN BALANCE IS NOT AN EMPTY ONE (2026-08-28).
-                     `accountBalance` starts at 0 and is only ever written when
-                     the wallet read SUCCEEDS ("keep the last known figure on
-                     unknown") - but on first load the last known figure IS
-                     zero, so one transient read failure left a funded player
-                     staring at a permanently disabled button reading "Not
-                     Enough Chips", on a page with no refresh path. The RPC is
-                     the real authority and refuses an underfunded entry with a
-                     toast, so a known-short balance still blocks the tap while
-                     an unknown one lets them try. */
-                    disabled:
-                      seatFirstPending ||
-                      (accountBalance !== null && Number(accountBalance) < seatFirstBuyIn.cost),
-                    onClick: () => void commitSeatFirstBuyIn(seatFirstConfirm),
-                    label: seatFirstPending
-                      ? seatCopy(tableState.arenaAsset).takingYourFunds
-                      : accountBalance !== null && Number(accountBalance) < seatFirstBuyIn.cost
-                        ? seatCopy(tableState.arenaAsset).notEnoughFunds
-                        : `Buy In ${seatFirstBuyIn.cost.toLocaleString()}`,
-                  },
-                }}
-              >
-                <div className="seat-buyin-confirm__row">
-                  <span className="sc-label sc-ink--blue">Buy In</span>
-                  <span className="seat-buyin-confirm__amount sc-ink--silver">
-                    {seatFirstBuyIn.cost.toLocaleString()}
-                  </span>
-                </div>
-                <div className="seat-buyin-confirm__row">
-                  <span className="sc-label sc-ink--blue">Your Balance</span>
-                  {/* An unknown balance prints as "Unknown", never as a confident
-                    0 (2026-08-28 audit). `accountBalance` is deliberately left
-                    null when the wallet read fails, and the Buy In plate above
-                    already respects that - so this line was the one place still
-                    telling a funded player "Your Balance 0" beside an enabled
-                    spend button. */}
-                  <span className="sc-label sc-ink--silver">
-                    {accountBalance === null
-                      ? 'Unknown'
-                      : tableState.arenaAsset === 'diamonds'
-                        ? Number(accountBalance).toLocaleString()
-                        : formatWalletChips(accountBalance)}
-                  </span>
-                </div>
-                {buyInSecondsLeft !== null && (
-                  <div className="seat-buyin-confirm__row" aria-live="polite">
-                    <span className="sc-label sc-ink--blue">Seat Held For</span>
-                    {/* "Sec" rather than "s": every label on the glass prints in
-                      the master's condensed caps, and a bare unit rendered as
-                      "8S". */}
-                    <span
-                      className={`sc-label ${buyInSecondsLeft <= 10 ? 'sc-ink--red' : 'sc-ink--gold'}`}
-                    >
-                      {buyInSecondsLeft} Sec
-                    </span>
-                  </div>
-                )}
-                <p className="sc-copy sc-copy--center seat-buyin-confirm__note">
-                  This {seatFirstBuyIn.label} Starts When All {seatFirstBuyIn.seats} Seats Are
-                  Bought
-                </p>
-                {/* ── NOBODY EVER SEES THE ODDS (Dan 2026-09-05, binding) ──────
-                Dan, verbatim: "HIDE THE MULTIPLIER ODDS, GET RIDE OF THAT ALL
-                TOGETHER, NOBODY SHOULD EVER VISIBLY SEE THAT."
-
-                A show/hide disclosure lived here from 2026-08-29 and printed
-                the whole ladder - every tier, its prize at this stake, its
-                frequency and its payout shape. It is gone, not collapsed and
-                not defaulted-closed: a toggle is still something a player can
-                see. (The retired strings are named in the spec, not here: a
-                comment quoting them verbatim defeats the grep that keeps them
-                out, and trips the guard itself.)
-
-                The ladder helper itself survives in src/config/spinSpec.ts,
-                because the fairness and ladder guards derive from it - it is
-                how the platform checks ITSELF. What it no longer has is a
-                render path, and tests/unit/spinOddsOnBuyInSheet.test.ts is
-                what stops it getting one back. */}
-              </SpadeConsole>
-            </div>
-          </div>
-        )}
-        {seatFirstBuyIn && tableId && (
-          <HeadsUpWaitingModal
-            isOpen={headsUpPromptOpen && isVisible}
-            initialStep={headsUpPromptStep}
-            tableName={tournamentEventName || tableState.tableName || 'Heads Up Sit N Go'}
-            inviteUrl={appendHeadsUpInviteToken(
-              tableShareUrl(tableId, { inviteCode: senderInviteCode }),
-              headsUpInviteToken
-            )}
-            friendInviteTarget={{
-              tableId,
-              tournamentId: tableState.tournamentId,
-              clubId: lobbyClubId ?? (actualClubIdRef.current || null),
-              inviteCode: senderInviteCode,
-              inviteToken: headsUpInviteToken,
-            }}
-            busy={headsUpModeSaving}
-            errorMessage={headsUpModeError}
-            onChooseSpecific={() => persistHeadsUpWaitMode('specific')}
-            onChooseAnyone={() => persistHeadsUpWaitMode('anyone')}
-            onClose={handleCloseHeadsUpPrompt}
-            onNotify={(kind, msg) => {
-              if (kind === 'success') toast?.success?.(msg);
-              else toast?.info?.(msg);
-            }}
-          />
-        )}
-        {seatFirstBuyIn && tableId && privateStep && (
-          <PrivateGameInviteModal
-            isOpen={isVisible}
-            step={privateStep}
-            formatLabel={
-              seatFirstBuyIn.label === 'Heads Up' ? 'Heads Up Sit N Go' : seatFirstBuyIn.label
-            }
-            tableName={tournamentEventName || tableState.tableName || seatFirstBuyIn.label}
-            costLabel={Number(seatFirstBuyIn.cost || 0).toLocaleString()}
-            maxHoldable={
-              tableState.heroSeat > 0
-                ? Math.max(
-                    1,
-                    Math.min(
-                      privateSeatsHoldable(seatFirstBuyIn.seats),
-                      seatFirstBuyIn.seats - seatFirstOccupiedCount
-                    )
-                  )
-                : privateSeatsHoldable(seatFirstBuyIn.seats)
-            }
-            alreadySeated={tableState.heroSeat > 0}
-            hold={privateHold}
-            inviteUrl={
-              privateHold?.isCreator
-                ? privateGameInviteUrl({
-                    tableId: privateHold.tableId ?? tableId,
-                    tournamentId: privateHold.tournamentId,
-                    inviteToken: privateHold.inviteToken,
-                    inviteCode: senderInviteCode,
-                  })
-                : ''
-            }
-            friendInviteTarget={
-              privateHold?.isCreator
-                ? {
-                    tableId: privateHold.tableId ?? tableId,
-                    tournamentId: privateHold.tournamentId,
-                    clubId: lobbyClubId ?? (actualClubIdRef.current || null),
-                    inviteCode: senderInviteCode,
-                    inviteToken: privateHold.inviteToken,
-                  }
-                : null
-            }
-            busy={privateBusy}
-            errorMessage={privateError}
-            onStart={(seats) => void handlePrivateStart(seats)}
-            onCancelHold={() => void handlePrivateCancel()}
-            onTakeSeat={handlePrivateTakeSeat}
-            onClose={() => {
-              setPrivateStep(null);
-              setPrivateError(null);
-            }}
-            onNotify={(kind, msg) => {
-              if (kind === 'success') toast?.success?.(msg);
-              else toast?.info?.(msg);
-            }}
-          />
-        )}
-        {tableId && (
-          <OnlineFriendInvitePicker
-            mode="modal"
-            isOpen={showFriendInvitePicker && isVisible}
-            onClose={() => setShowFriendInvitePicker(false)}
-            kind={
-              lightningRoom?.clusterId
-                ? 'lightning'
-                : tableState.isTournament
-                  ? 'tournament'
-                  : 'cash'
-            }
-            /* The in-app invite names the same game the link does
-             (tableInviteTarget): a tournament by its id, never by the table
-             the inviter happens to sit at, unless a Heads Up seat is being
-             held for the invited player. */
-            tableId={
-              lightningRoom?.clusterId || currentInviteTarget().kind === 'tournament'
-                ? null
-                : tableId
-            }
-            tournamentId={tableState.isTournament ? tableState.tournamentId : null}
-            clusterId={
-              lightningRoom?.clusterId ?? (!tableState.isTournament ? tableState.clusterId : null)
-            }
-            clubId={lightningClubId ?? lobbyClubId ?? (actualClubIdRef.current || null)}
-            tableName={
-              (tableState.isTournament ? tournamentEventName : '') ||
-              lightningRoom?.meta?.name ||
-              tableState.tableName ||
-              'Club Arena Game'
-            }
-            inviteCode={senderInviteCode}
-            inviteToken={headsUpWaitMode === 'specific' ? headsUpInviteToken : null}
-            onShareLink={() => {
-              setShowFriendInvitePicker(false);
-              void handleInviteToGame();
-            }}
-            onInviteSent={(contact) => {
-              toast?.success?.(`Invite Sent To ${contact.displayName}`);
-            }}
-          />
-        )}
-        {tableInviteFallbackUrl && (
-          <div className="table-invite-fallback" role="region" aria-label="Game Invite Link">
-            <ShareLinkFallback url={tableInviteFallbackUrl} label="Game Invite Link" />
-            <button
-              type="button"
-              className="table-invite-fallback__close"
-              aria-label="Dismiss Game Invite Link"
-              onClick={() => setTableInviteFallbackUrl('')}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-        {/* ═══════════════════════════════════════════════════════════════════════
-          BOTTOM CONTROLS + ACTION PANEL
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {/* No ref. Nothing measures this box any more, and nothing may: its height
-          changes several times a hand and four rules used to resize the felt and
-          the HUD from it. See the note where the observer used to be, above. */}
-        {/* THE TOURNAMENT INFO DOCK (Dan 2026-10-04): level, blinds, ante, the
-          countdown, rank, players left and average stack, "UNDER THE 'ACTION
-          BAR' ON THE BOTTOM OF THE PAGE (UNDER FOLD CHECK BET)", collapsible.
-          It is position: fixed beneath the wrapper below; the wrapper and both
-          bottom rows pad themselves by its height (TournamentHUD.css). On
-          every MTT, Spin and heads-up match alike (isTournament covers all
-          three). Never render it on the felt again. */}
-        {tableState.isTournament && tableState.tournamentId && (
-          <TableErrorBoundary componentName="TournamentHUD" subPanel>
-            <TournamentHUD
-              tournamentId={tableState.tournamentId}
-              spinPrizePool={tournamentFormat === 'spin' ? tableState.spinPrizePool : undefined}
-              /* A background slot stays mounted (PersistentTableLayer), so
-               its dock must know it is off screen and stop asking. */
-              hidden={!isVisible}
-              collapsed={tournamentDockCollapsed}
-              closed={tournamentDockClosed}
-              onToggleCollapsed={toggleTournamentDock}
-              onClose={() => setTournamentDockClosed(true)}
-            />
-          </TableErrorBoundary>
-        )}
-        <div className="action-panel-wrapper">
-          {/* POKERBROS-spec: persistent footer bar — NEVER empty. Dan rule
-            2026-04-17: action bar fixed to footer at all times, every state. */}
-          {lightningRoom &&
-          !lightningHeroInRoster &&
-          lightningSitOut.readError &&
-          !heroIsSittingOut ? (
-            <div className="spectator-footer-bar" data-state="seat-status-unavailable">
-              <span className="spectator-footer-bar__label" role="status" aria-live="polite">
-                Seat Status Unavailable
-              </span>
-              <button
-                type="button"
-                className="spectator-footer-bar__cta"
-                disabled={lightningSitOut.reading}
-                onClick={lightningSitOut.retryRead}
-              >
-                Retry Seat Status
-              </button>
-            </div>
-          ) : heroWaitingForButton && !heroSitsOutPerRow ? (
-            <div className="spectator-footer-bar" data-state="waiting-for-button" role="status">
-              <span className="spectator-footer-bar__label">
-                {tableState.isTournament ? 'Sitting Out' : 'Waiting For The Button To Pass'}
-              </span>
-            </div>
-          ) : lightningRoom && !lightningHeroInRoster && !heroIsSittingOut ? (
-            /* LIGHTNING BETWEEN HANDS (Dan 2026-10-24). The player is in the pool
-             and is dealt the next hand at once: not a spectator, not a reserved
-             seat waiting on a deal. The bar stays (it is never removed) and says
-             nothing; "Next Hand..." on the felt covers a long gap. An explicit
-             Sit Out falls through to the sitting-out bar and its I'm Back. */
-            <div className="spectator-footer-bar" data-state="lightning-between-hands">
-              <span className="spectator-footer-bar__label" />
-            </div>
-          ) : !tableState.players.some((p) => p?.isHero) &&
-            tableState.heroSeat <= 0 &&
-            awaitingTournamentSeat &&
-            !heroIsSittingOut ? (
-            /**
-             * PAID, ON THE ROSTER, NOT YET SEATED (Dan 2026-08-23).
-             *
-             * "IT TOOK ME TO THE PAGE, BUT DIDN'T SIT ME, GIVE ME CHIPS OR
-             *  ANYTHING." This is that player, and he must not be told he is a
-             * spectator who can tap a seat — `canSit` is false for every MTT
-             * table, so those seats are inert divs and the instruction was
-             * impossible to follow. The seat is coming from the server
-             * (fn_seat_late_registrant at registration, or the engine's 5s
-             * seating sweep once a table has room); say so instead.
-             */
-            <div className="spectator-footer-bar" data-state="reserved">
-              <span className="spectator-footer-bar__label">
-                You Are Registered, Your Seat Is Being Assigned
-              </span>
-            </div>
-          ) : !tableState.players.some((p) => p?.isHero) &&
-            tableState.heroSeat <= 0 &&
-            !heroIsSittingOut ? (
-            /* ── THE FOOTER TELLS THE TRUTH ABOUT *THIS* TABLE (Dan 2026-09-07,
-                item 9) ──────────────────────────────────────────────────────
-             "THE 'CHAIR OPEN, TAKE A SEAT' SHOULD BE ON THE BOTTOM, WHERE
-              'SPECTATING, TAP AN OPEN SEAT TO JOIN' IS, BUT THESE AREN'T TRUE
-              AND THE DISPLAYS NEED TO BE DYNAMIC AND SMART... THERE CURRENTLY
-              ISN'T A SEAT OPEN IN THIS GAME, SO IT SHOULD SAY JOIN THE WAITING
-              LIST"
-
-             Two separate wrongs in his screenshot. CashClusterHUD's floating
-             "Chair Open: Take A Seat" was computing `chairOpen` across every
-             table in the CLUSTER, so a free seat two tables away invited him
-             to sit at a full one — that is fixed at its source in
-             CashClusterHUD. And this line invited a tap on an open seat
-             without ever checking whether one existed.
-
-             Both said their piece at once, in opposite corners, and neither
-             was about the table on screen. So there is one line now, at the
-             bottom, and it counts the seats in front of it. */
-            <div
-              className="spectator-footer-bar"
-              data-state={spectatorSeatState}
-              data-testid="spectator-footer-bar"
-            >
-              {/* Dan 2026-10-21: "THIS 'TABLE FULL JOIN THE WAITING LIST' SHOULD
-                NEVER BE DISPLAYED WHEN WATCHING A TOURNAMENT." A tournament
-                has no waiting list; a spectator there can only enter the event
-                while late registration is open, so an MTT table prints the
-                time left before registration closes and a register button
-                (TournamentLateRegCallToAction), and nothing else. */}
-              {tableState.isTournament && tableState.tournamentId && !seatFirstBuyIn ? (
-                <TournamentLateRegCallToAction
-                  tournamentId={tableState.tournamentId}
-                  refreshKey={tableState.handNumber}
-                  hidden={!isVisible}
-                  onRegister={() => navigate(`/tournaments/${tableState.tournamentId}`)}
-                  fallback={<span className="spectator-footer-bar__label">Spectating</span>}
-                />
-              ) : tableState.isTournament && spectatorSeatState === 'no-seats-here' ? (
-                <span className="spectator-footer-bar__label">Spectating · All Seats Taken</span>
-              ) : !tableState.isTournament && anchorLightningClusterId ? (
-                <WaitlistCallToAction
-                  lightning
-                  onClick={openLightningAnchorEntry}
-                  waitingCount={0}
-                  position={null}
-                />
-              ) : spectatorSeatState === 'no-seats-here' ? (
-                /* A button, not a sentence: "join the waiting list" is an
-                 action he asked for, and the waitlist modal is already
-                 built and wired (handleOpenWaitlist). Telling a player a
-                 table is full and leaving them to find the hamburger menu
-                 is how the old copy ended up lying instead.
-
-                 Dan 2026-10-15: "THIS IS TOO CHEAP, IT NEEDS A PREMIUM LOOK
-                 AND FEEL TO IT." It is the painted action shell now, with
-                 the queue printed into it (WaitlistCallToAction). It sits
-                 outside the label span, whose one-line ellipsis would clip
-                 the shell's shadow. */
-                tableState.clusterId ? (
-                  <ClusterWaitlistCallToAction
-                    gameId={tableState.clusterId}
-                    onClick={handleOpenWaitlist}
-                    refreshKey={
-                      clusterRefreshKey + (tableState.handNumber ?? 0) + Number(showMustMoveLobby)
-                    }
-                    enabled={isVisible}
-                  />
-                ) : (
-                  <WaitlistCallToAction
-                    onClick={handleOpenWaitlist}
-                    waitingCount={waitListPlayers.length}
-                    position={heroWaitlistPosition}
-                  />
-                )
-              ) : (
-                <span className="spectator-footer-bar__label">
-                  <>
-                    {/* An MTT table has no seat a spectator may take — `canSit`
-                      is false for every one of them (see the SeatSlot `canSit`
-                      prop below), so telling them to tap one is an instruction
-                      the same screen refuses. Only a table that actually sells
-                      seats gets the invitation. */}
-                    {tableState.isTournament && !seatFirstBuyIn
-                      ? 'Spectating'
-                      : /* Seat-first: carry the live fill state so a spectator
-                         can see how close the game is to firing without
-                         counting avatars (Dan 2026-08-28 polish pass). The
-                         roster live-sync keeps players[] current pre-start, so
-                         this number moves the moment a seat sells. */
-                        seatFirstBuyIn
-                        ? `Spectating, Tap An Open Seat To Join · ${tableState.players.filter(Boolean).length} Of ${seatFirstBuyIn.seats} Seats Taken`
-                        : 'Spectating, Tap An Open Seat To Join'}
-                  </>
-                </span>
-              )}
-            </div>
-          ) : !tableState.players.some((p) => p?.isHero) &&
-            /* ── THIS GUARD IS WHY LEAVE SEAT IS REACHABLE (2026-08-28) ──────
-             commitSeatFirstBuyIn sets `heroSeat` and nothing else; `players[]`
-             only catches up when the roster round-trip lands (realtime, a
-             250ms coalesce, then a query). In that window this branch matched
-             — `players` has no hero yet — and it SHADOWED the seat-first
-             branch below, so a player who had just been DEBITED read the bare
-             word "Spectating" with no way to release the seat they had paid
-             for. If the roster read then failed or was RLS-denied, that state
-             lasted the whole session. A held seat-first seat is never a
-             spectator; say so here rather than racing a query. */
-            !(seatFirstBuyIn && tableState.heroSeat > 0) &&
-            /* I'M BACK IS NEVER SHADOWED (Dan 2026-10-12): "THERE IS NO 'I'M
-             BACK' BUTTON TO CLICK FOR THE DIAMOND ARENA WHEN YOU ARE SITTING
-             OUT." A sat-out hero is not in the hand's player list, so this
-             branch matched first and printed "Seat Reserved, You'll Be Dealt
-             In Next Hand" while the seat itself read SITTING OUT - and the
-             sitting-out bar with its I'm Back button further down the chain
-             was never reached. The seat row says they are sitting out; that
-             bar owns this state. */
-            !heroIsSittingOut ? (
-            /* Dan 2026-08-17 (audit): heroSeat is reserved but the server hasn't
-             dealt the hero in yet (waiting on next hand / BB post). The old
-             branch fell through to "Spectating - tap an open seat" which
-             contradicted the reserved seat + "Post BB to Enter" CTA on felt. */
-            <div className="spectator-footer-bar" data-state="reserved">
-              <span className="spectator-footer-bar__label">
-                {(() => {
-                  /* ═══ SAY WHICH STATE YOU ARE ACTUALLY IN (Dan 2026-08-30) ═══
-                   This read "Seat Reserved, You'll Be Dealt In Next Hand" for
-                   every non-tournament seat, unconditionally — including the
-                   one case where it is FALSE and the felt was already saying
-                   so two inches higher up.
-
-                   In the screenshot Dan sent on 2026-08-29 the overlay says
-                   "Post Big Blind To Enter" and this bar says "you'll be dealt
-                   in next hand" AT THE SAME TIME. They cannot both be right,
-                   and this one is the wrong one: a player between the blinds
-                   waits for the button to pass, which is two or three hands,
-                   not one. Of the two the footer sounds the more authoritative
-                   because it is not a button, so it is what people believe.
-
-                   Three honest states, in the order they can be true. */
-                  if (tableState.isTournament) return 'Spectating';
-
-                  const held =
-                    !!userId &&
-                    Array.isArray(tableState.waitingForBBUserIds) &&
-                    tableState.waitingForBBUserIds.includes(userId);
-                  if (!held) {
-                    // Not held by the engine at all — the seat is theirs and the
-                    // next deal includes them. The original sentence, now only
-                    // said when it is true.
-                    return "Seat Reserved, You'll Be Dealt In Next Hand";
-                  }
-
-                  const agreed =
-                    bbPostAgreed || (tableState.postBBDeferredUserIds ?? []).includes(userId!);
-                  if (agreed) {
-                    // They answered. The engine holds the agreement and posts it
-                    // the moment the seat clears, so nothing is being asked of
-                    // them and the bar must not imply otherwise.
-                    return 'Posting The Big Blind, You Are Dealt In When The Button Passes';
-                  }
-
-                  // Held and unanswered: the overlay above is asking a real
-                  // question, and this bar now agrees with it instead of
-                  // contradicting it.
-                  return 'Seat Reserved, Post The Big Blind Or Wait For It';
-                })()}
-              </span>
-            </div>
-          ) : seatFirstBuyIn && tableState.heroSeat > 0 ? (
-            /* SEAT RESERVED (Dan 2026-08-21). The buy-in secured a seat; no
-             chips exist yet and no hand is running. Say so, and offer the way
-             out — "IF THEY LEAVE THE SEAT THEY ARE FULLY REFUNDED." */
-            <div className="spectator-footer-bar" data-state="reserved">
-              <span className="spectator-footer-bar__label">
-                {(() => {
-                  /* Live countdown to the deal: the buy-in toast says this once,
-                   the footer keeps saying it as seats fill (roster live-sync
-                   updates players[] pre-start). */
-                  const left = Math.max(
-                    0,
-                    seatFirstBuyIn.seats - tableState.players.filter(Boolean).length
-                  );
-                  /* 2026-10-04: the open seats are being kept for other
-                   people - say so, so a two-player table waiting for its
-                   second player never reads as a frozen one. Checked before
-                   the generic 30s stall copy so a player explicitly waiting on
-                   an invited friend keeps seeing that status. */
-                  if (left > 0 && headsUpWaitMode === 'specific') {
-                    return 'Waiting For Your Invited Player';
-                  }
-                  /* Round 13: a wait past 30s says so, and says the seat is
-                   safe - a stalled room must read differently from a normal
-                   one, or leaving looks like the rational move (it did, at
-                   18:06Z today). */
-                  if (left > 0 && seatFirstWaitLong) {
-                    return seatCopy(tableState.arenaAsset).stillFillingSeatIsSafe;
-                  }
-                  if (
-                    left > 0 &&
-                    partnerHoldEndsLocalMs(seatFirstBuyIn.startTimeMs) > seatFillClock
-                  ) {
-                    return seatFirstPartnerHoldLabel(left);
-                  }
-                  return left === 1
-                    ? 'Seat Reserved, Waiting For 1 More Player'
-                    : left > 1
-                      ? `Seat Reserved, Waiting For ${left} More Players`
-                      : 'Seat Reserved, Game Starting';
-                })()}
-              </span>
-              <span className="seat-fill-status">
-                {seatFillDots(tableState.players.filter(Boolean).length, seatFirstBuyIn.seats)}
-                {' · '}
-                {(() => {
-                  if (privateHold?.permanentPrivate && privateHold?.live) {
-                    return seatFirstBuyIn.seats > 2
-                      ? 'Private Spin: Waiting For Invited Players'
-                      : 'Private Match: Waiting For Invited Player';
-                  }
-                  const holdEnds = partnerHoldEndsLocalMs(seatFirstBuyIn.startTimeMs);
-                  const openSeats =
-                    seatFirstBuyIn.seats - tableState.players.filter(Boolean).length;
-                  if (openSeats > 0 && holdEnds > seatFillClock) {
-                    return seatFirstPartnerHoldStatus(holdEnds - seatFillClock);
-                  }
-                  return seatFillEtaLabel(
-                    Math.max(0, seatFillClock - (seatAcquiredAtRef.current ?? seatFillClock))
-                  );
-                })()}
-              </span>
-              <button
-                type="button"
-                className="spectator-footer-bar__cta spectator-footer-bar__cta--invite"
-                onClick={() => {
-                  if (privateHold?.permanentPrivate && privateHold?.isCreator) {
-                    setPrivateError(null);
-                    setPrivateStep('held');
-                  } else if (seatFirstBuyIn.label === 'Heads Up') {
-                    setHeadsUpPromptStep(headsUpWaitMode === null ? 'choice' : 'invite');
-                    setHeadsUpPromptOpen(true);
-                  } else {
-                    void handleInviteToGame();
-                  }
-                }}
-              >
-                Invite
-              </button>
-              <button
-                type="button"
-                className="spectator-footer-bar__cta spectator-footer-bar__cta--leave"
-                disabled={seatFirstPending}
-                onClick={() => {
-                  if (!tableId || seatFirstPending) return;
-                  setSeatFirstPending(true);
-                  void (async () => {
-                    try {
-                      if (
-                        privateHold?.permanentPrivate &&
-                        privateHold?.isCreator &&
-                        tableState.tournamentId
-                      ) {
-                        const closed = await closePrivateSeatFirstMatch(tableState.tournamentId);
-                        if (!closed.ok) {
-                          throw new Error(closed.reason || 'close_refused');
-                        }
-                        heroSeatRef.current = 0;
-                        setPendingSeat(null);
-                        setSeatFirstConfirm(null);
-                        setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-                        toast?.success?.('Private Match Closed. Your Buy-In Has Been Refunded.');
-                      } else {
-                        const result = await tournamentService.leaveTournamentSeatAndRefund(
-                          tableId,
-                          userId!
-                        );
-                        heroSeatRef.current = 0;
-                        setPendingSeat(null);
-                        setSeatFirstConfirm(null);
-                        setTableState((prev) => ({ ...prev, heroSeat: 0 }));
-                        toast?.success?.(
-                          `Seat Released. ${tournamentUnregisterSuccessText(result)}`
-                        );
-                      }
-                      // UNION LAW (Dan 2026-08-23): the union-filtered lobby club,
-                      // not actualClubIdRef — that is the union's hub club on a
-                      // union game and must never be a player destination.
-                      const backTo = lobbyClubIdRef.current;
-                      if (backTo) navigate(`/clubs/${backTo}`);
-                    } catch (err) {
-                      const alreadyStarted = tournamentUnregisterWasAlreadyStarted(err);
-                      if (!alreadyStarted) {
-                        reportError(err as Error, 'TablePage.leave_seat_refund', {
-                          tableId,
-                          tournamentId: tableState.tournamentId,
-                        });
-                      }
-                      toast?.error?.(
-                        alreadyStarted
-                          ? 'The Game Has Started, Your Seat Is In Play'
-                          : 'Could Not Confirm That Seat Release. Refresh The Table Before Trying Again.'
-                      );
-                    } finally {
-                      setSeatFirstPending(false);
-                    }
-                  })();
-                }}
-              >
-                {privateHold?.permanentPrivate && privateHold?.isCreator
-                  ? 'Unregister & Close'
-                  : 'Leave Seat'}
-              </button>
-            </div>
-          ) : /* STATE, NOT A REF READ AT RENDER TIME.
-               This said `sittingOutIdsRef.current.has(userId || '')`. A ref
-               mutation schedules nothing, so when the eviction recovery deleted
-               the hero from that Set the footer had no reason to re-render —
-               and every other line of that recovery was a `setState` already at
-               its target value, so nothing else forced one either. The bar went
-               on saying "You Are Sitting Out", with an I'm Back button, over a
-               seat the player no longer held, for the rest of the session.
-               `heroSitsOutPerRow` is the same fact as state; `heroIsSittingOut`
-               was converted to it on 2026-08-29 and this, the surface the
-               player actually looks at, was missed. */
-          heroIsSittingOut ? (
-            /* SIT-OUT VISIBILITY 2026-08-21: whether the hero sat out from the
-             settings panel or was force-sat-out after 3 straight timeouts,
-             the footer says so plainly and offers the way back. In
-             tournaments the seat keeps posting blinds while sat out (Dan:
-             "they just get blinded out") — all the more reason the CTA must
-             be impossible to miss. */
-            <div className="spectator-footer-bar" data-state="sitting-out">
-              {/* THE DEADLINE, on the bar the player is actually looking at.
-                Dan 2026-08-28: a cash player has five minutes. Until 2026-08-29
-                this said "You Are Sitting Out" and nothing else, on a seat that
-                was going to be taken from them — the countdown existed only in
-                the engine. Worded as an upper bound because the rule is "2
-                orbits or 5 minutes, whichever comes first" and the orbit half is
-                engine state no client can see. Tournaments get the plain label:
-                they sit out as long as they like. */}
-              {/* ANNOUNCED. Dan's own screen reads a bomb-pot flavour banner
-                aloud (aria-live, further down this file) and said nothing at
-                all about a seat thirty seconds from being cashed out.
-
-                ONE live region, here, on the hero's own bar — not on the seat
-                badges too, or a table with three sat-out players would read the
-                same sentence three times a second. `polite` so it waits for a
-                gap rather than interrupting an action announcement; the label
-                only changes once a second and the wording carries its own
-                urgency. */}
-              <span
-                className="spectator-footer-bar__label"
-                role="status"
-                aria-live="polite"
-                aria-atomic="true"
-              >
-                {lightningSitOut.blindOff
-                  ? 'Posting Blinds Until Your Hand Count Ends'
-                  : sitOutBadgeLabel(
-                      sitOutMsRemaining({
-                        sitOutSince,
-                        isTournament: tableState.isTournament,
-                        now: sitOutTick,
-                      }),
-                      /* 2026-09-04 (audit item 3): the engine says whether this
-                   sit-out was forced (two timeouts) or chosen, and the bar
-                   says so too. Same I'm Back either way. */
-                      disconnectStates[userId ?? '']?.sitOutReason === 'forced'
-                        ? 'You Timed Out Two Times, So You Are Sitting Out'
-                        : 'You Are Sitting Out'
-                    )}
-              </span>
-              <button
-                type="button"
-                className="spectator-footer-bar__cta"
-                onClick={() => void handleSitBackIn()}
-              >
-                {disconnectStates[userId ?? '']?.sitOutReason === 'forced'
-                  ? 'Resume Play'
-                  : "I'm Back"}
-              </button>
-            </div>
-          ) : !tableState.isHandInProgress &&
-            !isRabbitAvailable ? null : tableState.isHandInProgress &&
-            (getPlayerAtSeat(tableState.heroSeat)?.status === 'folded' ||
-              getPlayerAtSeat(tableState.heroSeat)?.status ===
-                'away') /* Dan: "YOU DO NOT NEED TO HAVE THIS DISPLAY ON THE BOTTOM... ITS
-             POINTLESS. REMOVE THIS." Both bars said only that nothing was
-             happening, which the table already shows: your cards are gone and
-             no action buttons are up. They cost a permanent strip of screen on
-             a phone to repeat it. */ ? null : (
-            <>
-              {/* The legacy stopwatch/countdown strip is intentionally absent.
-                It mounted before the action panel and flashed below the hero.
-                The seat owns the live clock; the HUD owns the bank balance. */}
-
-              {/* Rabbit Hunt lives in the bottom-left HUD corner, in the slot it
-                shares with the time-bank tile (`hudSlotControl`, above). It has
-                NOT been in TableModalsLayer since 2026-08-26 — that layer has
-                neither the import nor the JSX — and this comment said it did
-                until 2026-08-27.
-
-                A second button used to sit here calling handleRabbitReveal
-                directly and throwing the result away — it spent the reveal (and,
-                now, the player's diamonds) and displayed nothing. Removed
-                2026-08-25; the twin of it was removed from the ActionPanel on
-                2026-08-15 for exactly the same reason. There is one button. */}
-
-              {/* The Lightning room's own notices ("Next Hand...", "Lightning Is
-                Ending" and the ended notices with VIEW GAME) are felt-level
-                overlays now, mounted in the table area below the seats, so
-                they show between hands too (Lightning transition, phase 1).
-                They used to live here, in a branch the between-hands bar
-                shadowed, and centred in this fixed bar instead of the felt. */}
-              {/* JOIN LIGHTNING completing: the anchor table never deals this
-                player a hand, so it says one neutral line until the tab
-                moves on, rather than showing a dead felt. */}
-              {lightningHandoff.joining && !lightningRoom ? (
-                <LightningJoining onCancel={lightningHandoff.cancel} />
-              ) : null}
-              {lightningHandoff.readyPoolSessionId &&
-              !lightningRoom &&
-              !lightningHandoff.joining ? (
-                <LightningEndedNotice
-                  eyebrow="Lightning Games"
-                  text="Your Game Is Now Lightning. Your Seat Is Ready."
-                  onViewGame={lightningHandoff.viewReady}
-                />
-              ) : null}
-
-              {/* ─── ACTION PANEL — Premium 3-button layout ─── */}
-              {/* QuickActionsBar REMOVED — Auto-Rebuy is a hamburger menu setting,
-                Chat and Stats have their own dedicated locations */}
-
-              {/* 2026-04-14 CRITICAL FIX: require both seats > 0 so the
-                 between-hands 0===0 case doesn't briefly mount ActionPanel. */}
-              {tableState.heroSeat > 0 &&
-              tableState.currentPlayerSeat > 0 &&
-              tableState.currentPlayerSeat === tableState.heroSeat &&
-              tableState.isHandInProgress &&
-              heroDecisionReady &&
-              /* "only after all cards are dealt out does the action start" —
-               released by DealAnimation.onComplete, or by the 2.6s ceiling in
-               beginDealHold if the animation never reports back. */
-              !dealInFlight &&
-              /* Dan 2026-08-29: an armed pre-action the engine is about to
-               execute must not flash this panel up for the round-trip gap.
-               See suppressPanelForPreAction above — it self-releases if the
-               engine does not act inside the grace window. */
-              !suppressPanelForPreAction
-                ? (() => {
-                    /* PHASE 2 (2026-08-31): THE ONE PLACE THAT KNOWS.
-                     Everything above this line is the real, complete gate for
-                     the action controls - every clause of it, including the
-                     deal-animation hold and the pre-action suppression. Being
-                     inside this arm is the only honest proof the player is
-                     being shown their options, which is why the heartbeat's
-                     `turnRendered` flag is written HERE rather than re-derived
-                     next to the heartbeat. A second copy of this condition
-                     would drift, and a false "they can see it" silences the
-                     canary for exactly the player it exists to catch. */
-                    heroActionRenderedRef.current = true;
-                    // Bible V8 §1.4: Use SERVER-AUTHORITATIVE values, not local calculations
-                    const heroPlayer = getPlayerAtSeat(tableState.heroSeat);
-                    const heroStack = heroPlayer?.stack || 0;
-                    const heroBet = tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0;
-                    const bb = safeBB(tableState.blinds);
-
-                    // Derive callAmount from server's currentBet minus hero's current bet
-                    const serverCurrentBet = tableState.currentBet || 0;
-                    const callAmount = Math.min(Math.max(0, serverCurrentBet - heroBet), heroStack);
-
-                    // AUDIT FIX 2026-07-19 (client-2): the server's `min_raise` is
-                    // the raise *increment* (max(BB, lastRaise)), but ActionPanel
-                    // treats its `minRaise`/`maxRaise` props as raise-TO absolute
-                    // amounts (matching the engine, which reads `raise` amounts as
-                    // raise-TO with floor currentBet + min_raise). Passing the bare
-                    // increment made the slider bottom out BELOW the current bet, so
-                    // confirming committed far more than the button showed. Convert
-                    // to raise-TO here.
-                    const raiseIncrement =
-                      tableState.minRaise && tableState.minRaise > 0 ? tableState.minRaise : bb;
-
-                    // Bible V8 §4.14: raise-TO ceiling. All-in-to = stack + own
-                    // current bet (engine: maxRaiseTo = player.stack + player.bet).
-                    const allInTo = heroStack + heroBet;
-                    const gameVariant = tableState.gameType?.toLowerCase() || '';
-                    // 2026-08-23: prefer the engine's published structure; fall
-                    // back to deriving it locally only for a snapshot from an
-                    // older build. The old test here was
-                    // `gameVariant.startsWith('plo')`, which calls EVERY non-PLO
-                    // variant no-limit — so a fixed-limit table drew a full
-                    // no-limit slider and the server rejected every position on
-                    // it except one.
-                    const structure =
-                      tableState.bettingStructure ?? bettingStructureFor(gameVariant);
-                    const isPotLimit = structure === 'pot_limit';
-                    const isFixedLimit = structure === 'fixed_limit';
-
-                    // Pot-limit raise-TO cap = currentBet + (pot + toCall). Matches
-                    // engine FIX 142 (never over-offer past the server's clamp).
-                    const potLimitRaiseTo = potSizedRaiseTo(
-                      serverCurrentBet,
-                      tableState.potLimitPot ?? tableState.pot,
-                      callAmount
-                    );
-
-                    // Fixed limit: one legal wager, so the floor and the ceiling
-                    // are the same number and there is no range to drag through.
-                    // A short stack clamps to its all-in.
-                    // KILL POTS (kill-v1): the server's size wins; on a kill
-                    // hand from an older engine the fallback reads the kill
-                    // limits the snapshot published, never bb x a multiplier.
-                    const flBetSize = fixedLimitStreetBet({
-                      serverBetSize: tableState.fixedBetSize,
-                      killHand: tableState.killHand,
-                      bigBlind: bb,
-                      stage: tableState.boardStage,
-                    });
-                    const flWagerTo = Math.min(
-                      allInTo,
-                      serverCurrentBet + (tableState.fixedRaiseSize ?? flBetSize)
-                    );
-                    const wagersCapped = isFixedLimit && tableState.wagersCapped === true;
-
-                    // Raise-TO floor. When currentBet===0 (first bet of a street)
-                    // this is the min bet (= one increment = BB).
-                    const minRaise = isFixedLimit ? flWagerTo : serverCurrentBet + raiseIncrement;
-                    /* Dan 2026-10-22: a short all-in does not reopen the betting.
-                     A player it does not reopen for may call or fold, never
-                     raise and never shove past the call. src/lib/raiseReopen.ts */
-                    const mayReopen = heroMayReopenBetting({
-                      heroLastAction: tableState.lastActions?.[tableState.heroSeat - 1],
-                      currentBet: serverCurrentBet,
-                      heroBet,
-                      raiseIncrement,
-                      bigBlind: bb,
-                      isFixedLimit,
-                      fixedBetSize: flBetSize,
-                    });
-                    const maxRaise = isFixedLimit
-                      ? flWagerTo
-                      : isPotLimit
-                        ? Math.min(allInTo, potLimitRaiseTo)
-                        : allInTo;
-
-                    return (
-                      <>
-                        {/* VISIBLE FIX 2026-08-15: a second Rabbit Hunt button
-                          used to live here, calling handleRabbitReveal directly
-                          and DISCARDING the returned cards. It consumed
-                          serverRabbitCardsRef for free and showed nothing — and
-                          the real paid RabbitHunt panel then charged 5 diamonds
-                          and revealed an empty board. The RabbitHunt component
-                          in the bottom-left HUD slot is the single entry point.
-                          (It was in TableModalsLayer when this was written; it
-                          moved on 2026-08-26 and this line was corrected on
-                          2026-08-27.) */}
-                        {/* THE NOTE AT THE DECISION (2026-12-03): one line of
-                          the hero's note on the opponent whose bet is being
-                          faced. Out of the flow and not tappable; taken down
-                          while the raise panel is open, which grows up
-                          through the band it stands in. */}
-                        {facedNotedOpponent && !raisePanelOpen && (
-                          <DecisionNoteStrip
-                            viewerId={userId}
-                            opponentId={facedNotedOpponent.id}
-                            opponentName={facedNotedOpponent.name}
-                            color={notedPlayerIds.get(facedNotedOpponent.id)}
-                          />
-                        )}
-                        <ActionPanel
-                          controllerSettings={actionControllerSettings}
-                          maxPlayers={tableState.maxPlayers}
-                          onRaiseModeChange={setRaisePanelOpen}
-                          canFold={true}
-                          canCheck={callAmount === 0}
-                          canCall={callAmount > 0}
-                          /* 2026-08-23: a capped fixed-limit round (bet + three
-                           raises) takes no further wager — fold or call only.
-                           The engine refuses a raise there; the button must not
-                           offer one. */
-                          canRaise={
-                            heroStack > callAmount &&
-                            allInTo >= minRaise &&
-                            !wagersCapped &&
-                            mayReopen
-                          }
-                          /* Dan 2026-08-21, BINDING: "IN PLO YOU CAN NEVER GO
-                           ALL IN IF THE POT IS LESS THAN THE CHIPS YOU HAVE."
-                           The engine refuses it; the button must not offer it.
-                           Fixed limit is stricter still: a shove is legal only
-                           when the whole stack fits inside the street's bet,
-                           and not at all once the round is capped. */
-                          canAllIn={
-                            heroStack > 0 &&
-                            (mayReopen || allInTo <= serverCurrentBet + 0.005) &&
-                            (!isPotLimit || allInTo <= maxRaise + 0.005) &&
-                            (!isFixedLimit || (!wagersCapped && allInTo <= maxRaise + 0.005))
-                          }
-                          callAmount={callAmount}
-                          minRaise={minRaise}
-                          maxRaise={maxRaise}
-                          /* Dan 2026-08-18: in PLO maxRaise is the POT CAP, so
-                           the panel needs the real all-in threshold separately
-                           or a pot-sized bet reads as a shove. */
-                          allInTo={allInTo}
-                          pot={tableState.pot}
-                          bigBlind={bb}
-                          smallBlind={safeSB(tableState.blinds, bb / 2)}
-                          /* A Diamond does not divide, and the engine refuses a
-                           fractional one outright, so every preset has to land
-                           on a whole Diamond. Both the indivisible unit and
-                           the denomination the derived sizings snap to are one
-                           Diamond; a chip table keeps the cent and the small
-                           blind it has always had. */
-                          unit={
-                            tableState.arenaAsset === 'diamonds' || tableState.isTournament
-                              ? 1
-                              : 0.01
-                          }
-                          /* Multiplier presets are multiples of the bet being
-                           faced, not of the blind — without this they all
-                           clamped to minRaise and 2X/3X/4X/5X produced the
-                           same number. See ActionPanel presets. */
-                          currentBet={serverCurrentBet}
-                          shoveOrFold={shoveOrFold}
-                          onAction={handleActionPanelAction}
-                          /* The documented R / E hotkey and the 1/2/3/4 pot-fraction
-                           keys arrive here. Before 2026-08-20 they set a
-                           `showRaiseSlider` flag that nothing rendered. */
-                          raiseIntent={raiseIntent}
-                          allInIntent={allInIntent}
-                          /* Dan 2026-08-25 (binding): amounts are ACTUAL TOTALS
-                           unless this player turned BB on. The panel used to
-                           print BB unconditionally while every seat next to it
-                           printed chips. Same setting the seats and pot read. */
-                          showStackInBB={effectiveShowStackInBB}
-                          displayBigBlind={seatBigBlind}
-                          isMyTurn={true}
-                          /* 2026-09-04 (audit item 6): the row is marked while
-                           the socket is down. See ActionPanel.connectionStale. */
-                          connectionStale={engineWsStatus !== 'connected'}
-                          isPreflop={tableState.boardStage === 'preflop'}
-                          /* Dan 2026-08-26: cash sliders step by whole dollars,
-                           tournament sliders by the level's chip unit. */
-                          isTournament={tableState.isTournament}
-                          /* Dan 2026-08-19 item 4b: PLO must always offer
-                           RAISE POT - preflop had no POT button at all. */
-                          isPotLimit={isPotLimit}
-                          /* 2026-08-23: fixed limit has one legal wager per
-                           street, so the panel skips the sizing step entirely
-                           and prints the amount on the button instead. */
-                          isFixedLimit={isFixedLimit}
-                          showPotOdds={userSettings.showPotOdds}
-                          confirmAllIn={userSettings.confirmAllIn}
-                          /* 2026-08-26: never passed, so ActionPanel always used
-                           its `= true` default and the "Bet Size Presets"
-                           toggle in the settings panel was decorative — it
-                           flipped, persisted nothing anyone read, and snapped
-                           back on reopen. */
-                          showBetSizePresets={userSettings.showBetSizePresets}
-                        />
-                      </>
-                    );
-                  })()
-                : null}
-
-              {/* ─── SHOW HAND BUTTON — Bible V8 §4.21: Voluntary show at showdown.
-                 Dan rule 2026-04-17: ALL action buttons live in the footer, never
-                 floating above it. Rendered as a footer bar, flow positioned. */}
-              {tableState.boardStage === 'showdown' &&
-                tableState.heroSeat > 0 &&
-                tableId &&
-                /* Dan 2026-08-30, verbatim: "A PLAYER NEVER NEEDS TO 'SHOW HIS
-                 CARDS' IN A TOURNAMENT, ANYTIME THERE IS AN ALL IN, ALL CARDS
-                 ARE ALWAYS SHOW[N]" — an all-in tournament showdown is already
-                 public, so the voluntary-show button has nothing to offer. */
-                !(tableState.isTournament && handHadAllInRef.current) &&
-                getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' && (
-                  <div className="footer-action-bar">
-                    <button
-                      className="footer-action-bar__btn"
-                      onClick={async () => {
-                        const result = await serverShowHand(tableId);
-                        if (!result.success) {
-                          reportError(result.error, 'TablePage.Failed');
-                          // The tap used to appear to do nothing at all.
-                          toast?.error('Your Hand Could Not Be Shown');
-                        }
-                      }}
-                    >
-                      Show Hand
-                    </button>
-                  </div>
-                )}
-
-              {/* ─── PRE-ACTION BAR — Show when hero is seated AND not their turn.
-                 2026-04-14 fix: also require heroSeat > 0 so observers (heroSeat=0)
-                 don't see the pre-action bar.
-
-                 ═══ AND IT NO LONGER ASKS WHETHER ANYBODY IS ON THE CLOCK ═══
-                 Dan 2026-09-07, verbatim: "THE ACTION TAB CONSTANTLY DISAPPEARS
-                 AND REAPPEARS ON THE BOTTOM, WHEN ACTION MOVES, EVEN IF THE
-                 ACTION HAS NOT CHANGED ... PRE ACTION SELECTOR SHOULD STAY ON
-                 THE BOTTOM, AND DYNAMICALLY CHANGE IF THE ACTION CHANGES, NOT
-                 KEEP RE APPEARING EACH TIME."
-
-                 This gate used to carry `currentPlayerSeat > 0`, and that one
-                 clause is the whole bug. EVERY action by EVERY player blanks the
-                 seat before the next one is known - `handleHandEvent` does it on
-                 the acting seat (search `currentPlayerSeat: 0`), and so does the
-                 hero's own optimistic apply - so the live value goes
-                 `seat N -> 0 -> seat M` on every single action at the table.
-                 With `> 0` in the gate the bar unmounted in that gap and
-                 remounted a moment later, replaying its 300ms preActionCrossFade
-                 entrance. Nothing about the hero's options had changed; the bar
-                 was blinking at the reconciler.
-
-                 CORRECTED THE SAME DAY. The first version of this fix simply
-                 deleted the clause, and `0 !== heroSeat` is true in two very
-                 different situations: between two actors (where the bar
-                 belongs) and after the hand has stopped taking action (where
-                 it does not). `isHandInProgress` does not separate them - it
-                 is `boardStage !== 'waiting'`, so it stays true through
-                 showdown and the whole 2.1-3.5s HAND_COMPLETE hold, and
-                 HAND_COMPLETE blanks the seat without clearing it. The bar
-                 sat over every winner presentation and every all-in runout,
-                 offering pre-actions that could never be armed. A blink traded
-                 for a persistent lie is not a fix.
-
-                 `handStillTakingAction` is the honest question - see it above:
-                 an EXACT settling flag off the engine's own HAND_COMPLETE, and
-                 a BOUNDED bridge for the one silence that has no event. */}
-              {handStillTakingAction &&
-                !lightningDealPending &&
-                tableState.heroSeat > 0 &&
-                /* ...or it IS the hero's seat and the engine is taking the
-                 turn with the armed pre-action (2026-09-08 sweep): the bar
-                 stays up, pressed button and all, through the beat, instead
-                 of an empty strip between "armed" and "unarmed". */
-                (tableState.currentPlayerSeat !== tableState.heroSeat ||
-                  suppressPanelForPreAction) &&
-                /* Dan 2026-10-18: never while the hero has already answered
-                 this street and owes nothing - no decision is coming. */
-                (heroFacesADecision || suppressPanelForPreAction) &&
-                /* Dan 2026-04-17: after hero folds, hide PreActionBar — the
-                 "weird lingering bar" bug. Folded hero has no pre-turn action. */
-                getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' &&
-                getPlayerAtSeat(tableState.heroSeat)?.status !== 'away' &&
-                /* 2026-08-27: and NOT all-in. A player with no chips behind has
-                 no pre-action to arm — check/fold is meaningless once the last
-                 chip is in the middle — and this bar was still offering one.
-                 It is also the case `data-hero-action="none"` is required to
-                 describe ("hero all-in with nothing left to do"), so the bar
-                 and the attribute now agree instead of contradicting. */
-                getPlayerAtSeat(tableState.heroSeat)?.status !== 'all_in' && (
-                  <PreActionBar
-                    canCheck={
-                      // Bible V8: Check is available when there's no outstanding bet to call
-                      // Compare server's currentBet to hero's current bet. A
-                      // Lightning room reads the engine's own pair (2026-11-10):
-                      // the bet display can trail the big blind's posted chips.
-                      lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
-                        ? lightningHeroToCall(engineSnapshot, userId)! <= 0
-                        : (tableState.currentBet || 0) <=
-                          (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
-                    }
-                    isMyTurn={false}
-                    preAction={preAction}
-                    onPreActionChange={(next) => {
-                      // The shared handler queues a priced preflop Fold until
-                      // its turn; postflop Lightning Fold releases immediately.
-                      // CHECK/FOLD NEVER FOLDS A FREE CHECK (2026-10-24): while
-                      // the hero owes nothing the button is Check/Fold, and it
-                      // arms the ordinary auto check/fold; if that ends in a
-                      // fold the host releases the player at once anyway.
-                      // One source in a Lightning room (2026-11-10): the
-                      // engine's current bet and the hero's bet, read now. The
-                      // per-seat bet display can trail the hero's posted big
-                      // blind, which turned a free Check/Fold into a fold
-                      // request the engine held until the turn.
-                      const lightningOwes = lightningRoom
-                        ? lightningHeroToCall(engineSnapshotRef.current, userId)
-                        : null;
-                      const heroOwesNothing =
-                        lightningOwes !== null
-                          ? lightningOwes <= 0
-                          : (tableState.currentBet || 0) <=
-                            (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
-                      if (shoveOrFold && next && (next !== 'fold' || heroOwesNothing))
-                        return explainShoveOrFold();
-                      if (lightningRoom && next === 'fold' && !heroOwesNothing) {
-                        void handleLightningFold('fast_fold');
-                        return;
-                      }
-                      // A free Check/Fold is bound to its hand and carries
-                      // across its streets; every other choice ends that.
-                      lightningCheckFoldArmRef.current =
-                        lightningRoom && next === 'fold' ? lightningHandKeyNow : null;
-                      // An undelivered clear may restore the held choice. Keep
-                      // its hand-bound mode until another explicit choice replaces it.
-                      if (next !== null) preActionFoldOnTurnHandRef.current = null;
-                      preActionPriorHeroActionAtRef.current = next
-                        ? latestHeroActionTimestamp(
-                            engineSnapshotRef.current?.action_history,
-                            tableStateRef.current.heroSeat
-                          )
-                        : 0;
-                      // Snapshot whether checking was free at arm time so the
-                      // effect above can send auto_check_fold vs auto_fold.
-                      preActionCanCheckRef.current =
-                        lightningOwes !== null
-                          ? lightningOwes <= 0
-                          : (tableStateRef.current.currentBet || 0) <=
-                            (tableStateRef.current.lastBetAmounts?.[
-                              tableStateRef.current.heroSeat - 1
-                            ] || 0);
-                      /* Dan 2026-08-28 (CRITICAL): snapshot the PRICE at arm
-                       time too. This is the number printed on the "Call N"
-                       button the player pressed, and it rides to the engine
-                       as auto_call's cap — a raise past it invalidates
-                       instead of calling. */
-                      preActionSeenContextRef.current = tableStateRef.current.actionContext ?? null;
-                      preActionCallAmountRef.current =
-                        lightningOwes !== null
-                          ? lightningOwes
-                          : Math.max(
-                              0,
-                              (tableStateRef.current.currentBet || 0) -
-                                (tableStateRef.current.lastBetAmounts?.[
-                                  tableStateRef.current.heroSeat - 1
-                                ] || 0)
-                            );
-                      setPreAction(next);
-                    }}
-                    currentBet={Math.max(
-                      0,
-                      (tableState.currentBet || 0) -
-                        (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
-                    )}
-                  />
-                )}
-            </>
-          )}
-        </div>
-        {/* ═══════════════════════════════════════════════════════════════════════
-          POST-BB-TO-ENTER OVERLAY (Bible V8 §4.2)
-          Walkthrough Step 4 fix 2026-04-29 — engine has tracked waiting-for-BB
-          state for a long time but had no client UI control. This overlay
-          renders a small button when the hero is in waitingForBBUserIds, so
-          they can pay the BB to enter the next hand instead of waiting for
-          the BB to rotate to their seat naturally.
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {/* ═══════════════════════════════════════════════════════════════════════
-          POST OR WAIT FOR BB — the popup that follows the buy-in confirm.
-          Dan 2026-08-26, binding: "as soon as you confirm your buy in at a
-          cash table, the next pop up must be Post Or Wait For BB. Then that
-          decides if the player will be dealt in or is waiting."
-          The engine holds every cash entrant in waitingForBB until they post
-          or the blind reaches them; this dialog is that choice, asked once,
-          up front. The persistent pill below stays for anyone who dismissed
-          the dialog and changes their mind mid-wait.
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {postOrWaitOpen && userId && tableId && !tableState.isTournament && (
-          <div className="post-or-wait__backdrop">
-            {/* ON THE MASTER (#ClubArenaConsole, 2026-09-14). This was a 14px
-              rounded card with its own cyan border and a teal gradient button -
-              a second frame drawn in CSS over a live felt. It is the spade
-              console now: the question is the title, the explanation prints on
-              the black glass between the rails, and the two ways out are the
-              two plates the foot already paints. Every branch of the post
-              handler below is unchanged. */}
-            <div
-              className="post-or-wait"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="post-or-wait-title"
-            >
-              <SpadeConsole
-                as="div"
-                /* The X is Wait For BB (Dan 2026-09-23: every popup closes from
-                 its top-right corner) - the same thing the secondary plate
-                 does, and the engine keeps holding the seat either way. */
-                onClose={() => setPostOrWaitOpen(false)}
-                eyebrow="Your Entry"
-                title="Post Or Wait"
-                titleId="post-or-wait-title"
-                pill="Big Blind"
-                pillInk="blue"
-                plates={{
-                  secondary: {
-                    label: 'Wait For BB',
-                    onClick: () => setPostOrWaitOpen(false),
-                  },
-                  primary: {
-                    label: isPostingBB ? 'Posting' : 'Post Big Blind',
-                    ink: 'white',
-                    disabled: isPostingBB,
-                    onClick: async () => {
-                      if (isPostingBB || !tableId) return;
-                      setIsPostingBB(true);
-                      try {
-                        /* POST-TO-ENTER RACE FIX 2026-08-27 (Dan: "the post to
-                       get dealt in feature isn't working... you also get a
-                       pop up that says you're being dealt in for free...
-                       that must be removed. all players must post or wait
-                       for BB. period.")
-
-                       The server now QUEUES a post tapped before the dealing
-                       loop has registered the joiner and applies it at the
-                       next hand - so the 2s retry dance is gone, and with it
-                       the "dealt in for free" message, which was a lie twice
-                       over: nobody is ever dealt in free, and the failed
-                       post left the player waiting. One call, three honest
-                       outcomes. */
-                        const res = await serverPostBBToEnter(tableId);
-                        if (res?.deferred) {
-                          /* Dan 2026-08-29: HELD, NOT REFUSED. They are in
-                         between the blinds. The agreement is kept by the
-                         engine and posted for them the moment the button is
-                         past, so this says what happens next and never asks
-                         again. */
-                          setBBPostAgreed(true);
-                          toast.info(
-                            res?.error ||
-                              'You Are In Between The Blinds, And Will Be Dealt In When The Button Passes.'
-                          );
-                        } else if (res?.success) {
-                          toast.success('Posting The Big Blind. You Are Dealt Into The Next Hand.');
-                        } else if (res?.error === 'Player is not waiting for BB') {
-                          // Already known to the engine and not held out: they
-                          // are in the rotation and post blinds like everyone.
-                          toast.info('You Are Already In The Hand Rotation.');
-                        } else {
-                          toast.info(
-                            res?.error ||
-                              'Could Not Post The Big Blind. You Will Wait For It Instead.'
-                          );
-                        }
-                        setPostOrWaitOpen(false);
-                      } catch (e) {
-                        reportError(e, 'TablePage.postOrWaitPostBB');
-                        toast.error('Could Not Post The Big Blind.');
-                      } finally {
-                        setIsPostingBB(false);
-                      }
-                    },
-                  },
-                }}
-              >
-                <p className="sc-copy sc-copy--center post-or-wait__body">
-                  Post The Big Blind Now And You Are Dealt Into The Next Hand. Or Wait, And You Are
-                  Dealt In When The Big Blind Reaches Your Seat.
-                </p>
-              </SpadeConsole>
-            </div>
-          </div>
-        )}
-        {!postOrWaitOpen &&
-          userId &&
-          tableId &&
-          !tableState.isTournament &&
-          Array.isArray(tableState.waitingForBBUserIds) &&
-          tableState.waitingForBBUserIds.includes(userId) &&
-          /* Dan 2026-08-29, binding: ASK ONCE. A hero who has already agreed to
-           post is not asked again while the seat clears — not on the next
-           snapshot, and not after a reload, because the engine republishes
-           the agreement in postBBDeferredUserIds and the local flag covers
-           the poll between the tap and that snapshot. They keep their place,
-           the engine posts for them, and the two positional house rules are
-           still what decides WHEN. */
-          !bbPostAgreed &&
-          !(tableState.postBBDeferredUserIds ?? []).includes(userId) && (
-            /* Dan 2026-08-26, binding: a cash entrant either waits for the big
-             blind or posts it. There is no free hand and no coming in behind
-             the blinds, so this is a real choice again rather than the notice
-             it briefly became on 2026-08-25.
-
-             The engine refuses the post from two seats - the one the small
-             blind is about to reach and the one the button is about to reach -
-             because posting skips the wait, not a house rule. The refusal
-             comes back as a toast and the player simply keeps waiting; the big
-             blind reaches them shortly and they post it as their own. */
-            <button
-              type="button"
-              className="post-bb-overlay-button"
-              disabled={isPostingBB}
-              onClick={async () => {
-                if (isPostingBB || !tableId) return;
-                setIsPostingBB(true);
-                try {
-                  const res = await serverPostBBToEnter(tableId);
-                  if (res?.deferred) {
-                    // Dan 2026-08-29 — see the identical branch on the
-                    // post-or-wait modal above. Held, not refused.
-                    setBBPostAgreed(true);
-                    toast.info(
-                      res?.error ||
-                        'You Are In Between The Blinds, And Will Be Dealt In When The Button Passes.'
-                    );
-                  } else if (res?.success) {
-                    toast.success('Posting The Big Blind. You Are Dealt Into The Next Hand.');
-                  } else if (res?.error === 'Player is not waiting for BB') {
-                    toast.info('You Are Already In The Hand Rotation.');
-                  } else {
-                    toast.error(res?.error || 'Could Not Post The Big Blind.');
-                  }
-                } catch (e) {
-                  reportError(e, 'TablePage.postBBToEnter');
-                  toast.error('Could Not Post The Big Blind.');
-                } finally {
-                  setIsPostingBB(false);
-                }
-              }}
-            >
-              <span className="post-bb-overlay-button__title">
-                {isPostingBB ? 'Posting...' : 'Post Big Blind To Enter'}
-              </span>
-              <span className="post-bb-overlay-button__sub">
-                Or Wait. You Are Dealt In When The Big Blind Reaches Your Seat.
-              </span>
-            </button>
-          )}
-        {/* ═══════════════════════════════════════════════════════════════════════
-          SIDE MENU (Slide-in)
-          ═══════════════════════════════════════════════════════════════════════ */}
-        {/* THE SIDE MENU IS GONE (2026-09-15). It could not be opened: the only reference to
-          `toggleSideMenu` was the overlay's own close handler, inside the block the overlay itself
-          rendered, so nothing anywhere could set `isSideMenuOpen` true. The felt's menu is `TableMenu`
-          in the HUD - the trigger `approvedHamburgerGearGuard` pins - and this was its superseded
-          predecessor left behind with 241 lines of JSX and its own stylesheet. The hamburger is
-          untouched (CLAUDE.md 10.7): what went is a menu no player could reach.
-
-          2026-09-23: this note shipped as a BARE block comment in JSX, and JSX has no such thing -
-          between two elements the text of a comment is a text node, so every live table printed
-          the paragraph above under the felt (Dan's screenshot). A JSX comment lives inside braces.
-          tests/unit/noBareCommentsInJsx.test.ts now fails the build on the next one. */}
-        {/* Observing / Join indicators REMOVED — empty seats already show "+ SIT" */}
-        {/* THE FLOATING "I'M BACK" IS GONE (Dan 2026-09-04: "there shouldn't be
-          two 'im back' buttons"). It hung bottom-right over the hero's cards
-          while the footer bar directly under it said "You Are Sitting Out"
-          with its own I'm Back - his screenshot, two green buttons a thumb
-          apart. Worse, this one called setSitOut() directly, skipping
-          `sitOutRequestInFlightRef` and `clearLocalSitOutState`, so it
-          re-opened the out -> in -> out race the footer's handleSitBackIn
-          was built to close. One button, one implementation: the bar. */}
-        {/*
-        Bible V8 §11.1: text_message toggle — hide chat entirely when off.
-        The underlying messages keep streaming into chatMessages so when the
-        user re-enables, their history isn't lost.
-
-        voice_message used to be OR'd into isMuted below. There is no voice
-        chat at the table, so all that switch did was silently mute TEXT chat
-        under a label that said "voice" — text_message already owns that, and
-        owning it twice meant a player could turn text chat on and still not
-        have it. The toggle is gone from TABLE_SETTINGS_META; when voice chat
-        actually ships it gets its own gate here.
-      */}
-        {/*
-        CASH GAMES ONLY (Dan 2026-08-27, binding): table chat must not appear on
-        an MTT, a Spin, a Sit-n-Go or a heads-up table. The test itself lives at
-        `socialFeaturesAllowed` (declared beside the seat bubbles), because the
-        chat sheet, the seat bubbles and the voice mesh mounted inside this same
-        sheet must never disagree about where they are allowed to exist — three
-        copies of one condition is three places for it to be edited apart.
-      */}
-        {socialFeaturesAllowed && (
-          <TableErrorBoundary componentName="TableChat" subPanel>
-            <TableChat
-              messages={chatMessages}
-              onSendMessage={handleSendChatMessage}
-              myPlayerId={userId}
-              tableId={tableId}
-              isCollapsed={isChatCollapsed}
-              onToggleCollapse={() => setIsChatCollapsed(!isChatCollapsed)}
-              placeholder={
-                isChatBanned
-                  ? 'Chat Is Off At This Table'
-                  : canChatAsObserver
-                    ? 'Say Something...'
-                    : 'Observers Cannot Chat'
-              }
-              isMuted={isChatMuted}
-              onUnmute={() => setIsChatMuted(false)}
-              isDisabled={isChatBanned || !canChatAsObserver}
-              unreadCount={unreadCount}
-            />
-          </TableErrorBoundary>
-        )}
-        {/* Bible V8 §11.1: emoji_enabled gate — skips reactions overlay entirely. */}
-        {v8Settings.emoji_enabled && (
-          <TableErrorBoundary componentName="TableReactions">
-            <TableReactions
-              tableId={tableId}
-              userId={userId}
-              heroSeat={tableState.heroSeat}
-              isOpen={isReactionPickerOpen}
-              onClose={() => setIsReactionPickerOpen(false)}
-              activeReactions={activeReactions}
-            />
-          </TableErrorBoundary>
-        )}
-      </div>
+      {tablePageStage}
       {isActive && desktopFit.zoomHint.showHint && (
         <div className="desktop-fit-hint" role="status" aria-live="polite">
           <span className="desktop-fit-hint__text">
