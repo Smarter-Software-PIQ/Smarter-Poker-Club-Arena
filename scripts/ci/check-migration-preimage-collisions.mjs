@@ -21,6 +21,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  classifyMigration,
+  loadManifest,
+  migrationVersion as recordedVersion,
+} from './recording-only.mjs';
 
 export const PREIMAGE_COLLISION_CHECKED_FROM = '20261120000000';
 
@@ -459,6 +464,52 @@ export function extractMigrationMd5Pins(sql) {
 }
 
 /**
+ * WHAT A RECORDING LEFT INSTALLED IS DECLARED IN ITS MANIFEST ROW (2026-12-11).
+ *
+ * A verified recording (scripts/ci/recording-only.mjs: a manifest row, and the
+ * file byte-identical to the SQL production ran) cannot gain a post-image
+ * declaration in its own text without ceasing to be byte-identical. Three
+ * recordings of 2026-12-10 (20261210160620, 20261210163403, 20261210164850)
+ * pin functions by pre-image md5 and were refused by the post-image law for a
+ * declaration they can never carry in-file. The declaration lives beside the
+ * rest of the recording's live evidence instead: the manifest row's
+ * `postImages`, a list of `{ "function": "schema.fn(args)", "md5": "<md5>" }`
+ * read from production (md5(pg_get_functiondef(...))) when the row was written.
+ * Only the classifier's exact "recorded" answer admits a row: for new work, an
+ * edited recording or an unreadable manifest this returns nothing and the
+ * in-file rule binds unchanged.
+ */
+export function recordedPostImages(file, { repo, manifest } = {}) {
+  const name = basename(String(file));
+  const rel = `supabase/migrations/${name}`;
+  let loaded;
+  try {
+    loaded = manifest ?? loadManifest(repo ?? process.cwd());
+    if (loaded.error) return [];
+    if (classifyMigration(rel, { repo, manifest: loaded })?.state !== 'recorded') return [];
+  } catch {
+    return [];
+  }
+  const row = loaded.rows.get(String(recordedVersion(rel)));
+  const list = Array.isArray(row?.postImages) ? row.postImages : [];
+  const out = [];
+  for (const entry of list) {
+    const sig = typeof entry?.function === 'string' ? entry.function : '';
+    const md5 = String(entry?.md5 ?? '').toLowerCase();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\(.*\)$/.test(sig)) continue;
+    if (!/^[0-9a-f]{32}$/.test(md5)) continue;
+    out.push({
+      sig,
+      normalizedSig: normalizeSignature(sig),
+      md5,
+      line: 0,
+      kind: 'recorded-manifest',
+    });
+  }
+  return out;
+}
+
+/**
  * Analyze an ordered list of `{ file, sql }` migrations for pre-image MD5
  * collisions. Only migrations matching `isPreimageCollisionChecked(file)`
  * (timestamp >= 20261120000000) are flagged, while earlier migrations still
@@ -470,7 +521,10 @@ export function findPreimageCollisions(migrations) {
   const collisions = [];
 
   for (const migration of ordered) {
-    const { preImages, postImages, redefinedSigs } = extractMigrationMd5Pins(migration.sql);
+    const pins = extractMigrationMd5Pins(migration.sql);
+    const { preImages, redefinedSigs } = pins;
+    // A recording's manifest row declares what it left installed (recordedPostImages).
+    const postImages = [...pins.postImages, ...(migration.recordedPostImages ?? [])];
 
     if (isPreimageCollisionChecked(migration.file)) {
       // Collect all accepted pre-image MD5s per normalized signature in this migration.
@@ -582,9 +636,17 @@ export function checkMigrationsDir(migrationsDir) {
   }
 
   // Always read all checked migrations (>= 20261120000000) directly from disk.
+  const repo = join(migrationsDir, '..', '..');
+  let manifest;
+  try {
+    manifest = loadManifest(repo);
+  } catch {
+    manifest = undefined;
+  }
   const checkedMigrations = checkedNames.map((name) => ({
     file: `supabase/migrations/${name}`,
     sql: readFileSync(join(migrationsDir, name), 'utf8'),
+    recordedPostImages: manifest ? recordedPostImages(name, { repo, manifest }) : [],
   }));
 
   const pinnedFnNames = new Set();
