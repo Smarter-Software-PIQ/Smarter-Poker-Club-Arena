@@ -285,11 +285,18 @@ export function replayRecordOf(root, optionNames = []) {
 /**
  * The estimator's calibration for a run (calibrationTable in the v2 lib) from a full-hands file: the replay root's
  * base/full/f-all.jsonl.gz unless a file is named. No file: an empty table, so every estimated line is uncalibrated
- * and only changes whose arms need no estimate (a fold against the realised live arm) are judged.
+ * and only changes whose arms need no estimate (a fold against the realised live arm) are judged. A .json file is a
+ * page's own --json output: its calibration is read as it was computed.
  */
 export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }) {
   const f = file ?? (replayRoot ? join(replayRoot, 'base/full/f-all.jsonl.gz') : null);
   if (!f || !existsSync(f)) return { table: new Map(), file: null };
+  // a page's own --json output carries its calibration: the text page of the same run reads it instead of recomputing
+  if (f.endsWith('.json')) {
+    const c = JSON.parse(readFileSync(f, 'utf8')).calibration;
+    if (!c || !c.lines) throw new Error(`${f} holds no calibration`);
+    return { table: new Map(Object.entries(c.lines)), file: c.file, hands: c.hands };
+  }
   const hands = [];
   forEachJsonl(f, (h) => hands.push(h));
   return { table: calibrate(hands, ctx), file: f, hands: hands.length };
