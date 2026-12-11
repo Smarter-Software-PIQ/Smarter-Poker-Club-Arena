@@ -146,7 +146,9 @@ const BASELINE = new Map<string, number>([
   // the dropped column it was reading, and its replacement binds the error.
   ['src/components/agent/AgentCommissionDashboard.tsx', 0],
   ['src/utils/settlementLock.ts', 2],
-  ['src/stores/useHeaderDataStore.ts', 1],
+  // 1 -> 0 on 2026-12-11 (Wave N): realtime debounced notification count now
+  // binds and reports its error instead of zeroing the unread & OS badge.
+  ['src/stores/useHeaderDataStore.ts', 0],
   // The bank-scoped mint now uses the permission RPC and binds its error.
   ['src/services/WalletService.ts', 0],
   // TournamentTimerService now binds and reports both observer read errors.

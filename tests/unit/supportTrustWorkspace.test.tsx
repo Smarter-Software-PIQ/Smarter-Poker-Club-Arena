@@ -199,6 +199,41 @@ describe('Support And Trust Workspace', () => {
     );
   });
 
+  it('blocks Escape, backdrop, X, Cancel, and double-submit while FeedbackForm is sending', async () => {
+    let resolveInsert!: (v: { error: null }) => void;
+    mocks.insert.mockImplementationOnce(
+      () =>
+        new Promise<{ error: null }>((resolve) => {
+          resolveInsert = resolve;
+        })
+    );
+    const onClose = vi.fn();
+    const { container } = render(<FeedbackForm isOpen onClose={onClose} />);
+
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Double click test report.' },
+    });
+    const form = container.querySelector('form')!;
+    fireEvent.submit(form);
+    // Second submit while in-flight is ignored
+    fireEvent.submit(form);
+    expect(mocks.insert).toHaveBeenCalledTimes(1);
+
+    // Escape, backdrop click, X button, and Cancel must not dismiss while loading
+    fireEvent.keyDown(document, { key: 'Escape' });
+    fireEvent.mouseDown(container.querySelector('.feedback-overlay')!);
+    fireEvent.click(screen.getByRole('button', { name: 'Close Support Request' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveInsert({ error: null });
+    await screen.findByRole('heading', { name: 'Support Request Sent' });
+
+    // Escape works again after submission settles
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('sets a useful document title for support', async () => {
     // Derived from the route's own head rather than pinned: the point is
     // that the page sets the title its head declares, so the tab does not

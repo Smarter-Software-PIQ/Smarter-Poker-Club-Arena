@@ -164,10 +164,11 @@ describe('a guarded door that answers SECOND_FACTOR_REQUIRED', () => {
     expect(fetchSrc).not.toMatch(/import\(['"]\.\/stepUpHost['"]\)/);
   });
 
-  it('src/lib/supabase.ts keeps the step-up lazy and the resend without it', () => {
+  it('src/lib/supabase.ts keeps the step-up lazy, extracts Request.url, and resends without it', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/lib/supabase.ts'), 'utf8');
     expect(src).toMatch(/await import\('\.\/secondFactor\/stepUpFetch'\)/);
     expect(src).toMatch(/sendRest\(i, n, false\)/);
     expect(src).not.toMatch(/^import .*secondFactor/m);
+    expect(src).not.toMatch(/\/rest\/v1\/rpc\/.*\.test\(String\(input\)\)/);
   });
 });

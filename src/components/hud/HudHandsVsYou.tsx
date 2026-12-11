@@ -10,6 +10,7 @@
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { handHistoryService, type HandRecord } from '../../services/HandHistoryService';
 import { moneyForHand, stamp } from '../../utils/handFormat';
 import { reportError } from '../../utils/errorReporter';
@@ -136,6 +137,7 @@ export function HudHandsVsYou({ viewerId, targetId, targetName, onReplay }: HudH
  * sheet's focus trap never fights the replayer's controls; Back and Escape return to the list.
  */
 export function HudHandReplayLayer({ handId, onBack }: { handId: string; onBack: () => void }) {
+  const trapRef = useFocusTrap<HTMLDivElement>(true);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -148,6 +150,7 @@ export function HudHandReplayLayer({ handId, onBack }: { handId: string; onBack:
   }, [onBack]);
   return createPortal(
     <div
+      ref={trapRef}
       className="hud-replay-layer"
       role="dialog"
       aria-modal="true"
