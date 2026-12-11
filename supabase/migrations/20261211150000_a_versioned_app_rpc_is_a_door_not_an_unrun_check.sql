@@ -1,3 +1,5 @@
+-- 20261211150000_a_versioned_app_rpc_is_a_door_not_an_unrun_check
+--
 -- A VERSIONED APP RPC IS A DOOR, NOT AN UNRUN CHECK (2026-12-11)
 --
 -- Why it broke
@@ -32,6 +34,22 @@
 -- explicit exemption row with its reason, so the audit trail names it.
 --
 -- Law: tests/a-versioned-app-rpc-is-a-door-not-an-unrun-check.law.test.ts
+
+-- @replaces-md5: public.fn_ca_orphaned_checks()=3d338bd281c8521fbf546f897e1716bd
+-- @live-proof: position('_v[0-9]+$' in pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) > 0
+-- @live-proof: EXISTS (SELECT 1 FROM public.ca_check_sweep_exemptions WHERE proname = 'reward_integrity_snapshot_v1')
+
+BEGIN;
+SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
+
+DO $pre$
+BEGIN
+  IF md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) <> '3d338bd281c8521fbf546f897e1716bd' THEN
+    RAISE EXCEPTION 'fn_ca_orphaned_checks pre-image drifted; merge the newer body before replacing it';
+  END IF;
+END
+$pre$;
 
 CREATE OR REPLACE FUNCTION public.fn_ca_orphaned_checks()
  RETURNS TABLE(proname text, args text, why text)
@@ -92,3 +110,5 @@ ON CONFLICT (proname) DO NOTHING;
 
 REVOKE ALL ON FUNCTION public.fn_ca_orphaned_checks() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_ca_orphaned_checks() TO service_role;
+
+COMMIT;
