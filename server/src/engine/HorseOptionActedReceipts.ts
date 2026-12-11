@@ -229,3 +229,119 @@ export function optionActedReceiptsJson(
     ) + '\n'
   );
 }
+
+/**
+ * Every object key that appears more than once in the same object of a JSON text, as `path.to.key` (2026-12-10).
+ * JSON.parse keeps the last of two equal keys, so a comparison of parsed data cannot see a duplicate: a git
+ * auto-merge that kept both main's entry and a branch's moved copy of omahaFacingBetIsDefendedAtIndifference passed
+ * the generator's --check and this file's law. Scans the text itself; malformed text throws.
+ */
+export function jsonDuplicateKeys(text: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const ws = () => {
+    while (i < text.length && ' \t\n\r'.includes(text[i]!)) i++;
+  };
+  const fail = (what: string): never => {
+    throw new SyntaxError(`${what} at offset ${i}`);
+  };
+  const str = (): string => {
+    if (text[i] !== '"') fail('expected a string');
+    const start = i++;
+    while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    if (i >= text.length) fail('unterminated string');
+    i++;
+    return JSON.parse(text.slice(start, i)) as string;
+  };
+  const value = (path: string): void => {
+    ws();
+    const c = text[i];
+    if (c === '{') {
+      i++;
+      const seen = new Set<string>();
+      ws();
+      if (text[i] === '}') {
+        i++;
+        return;
+      }
+      for (;;) {
+        ws();
+        const key = str();
+        const at = path ? `${path}.${key}` : key;
+        if (seen.has(key)) out.push(at);
+        seen.add(key);
+        ws();
+        if (text[i++] !== ':') fail('expected :');
+        value(at);
+        ws();
+        const sep = text[i++];
+        if (sep === '}') return;
+        if (sep !== ',') fail('expected , or }');
+      }
+    } else if (c === '[') {
+      i++;
+      ws();
+      if (text[i] === ']') {
+        i++;
+        return;
+      }
+      for (let n = 0; ; n++) {
+        value(`${path}[${n}]`);
+        ws();
+        const sep = text[i++];
+        if (sep === ']') return;
+        if (sep !== ',') fail('expected , or ]');
+      }
+    } else if (c === '"') str();
+    else {
+      const m = /^(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/.exec(text.slice(i, i + 64));
+      if (!m) fail('expected a value');
+      i += m![0].length;
+    }
+  };
+  value('');
+  ws();
+  if (i !== text.length) fail('trailing text');
+  return out;
+}
+
+/**
+ * Why scripts/ops/horse-option-acted-receipts.json is not the derivation, or [] when it is (2026-12-10). Used by the
+ * generator's --check and the law. The data are compared parsed (the repository's formatter may lay the file out
+ * differently from JSON.stringify), and the file TEXT is scanned for duplicate keys, which parsing would hide.
+ */
+export function actedReceiptsFileProblems(fileText: string | null, expectedText: string): string[] {
+  if (fileText === null) return ['the file is missing or unreadable'];
+  let parsed: unknown;
+  let dups: string[];
+  try {
+    parsed = JSON.parse(fileText);
+    dups = jsonDuplicateKeys(fileText);
+  } catch (e) {
+    return [`the file is not valid JSON (${(e as Error).message})`];
+  }
+  const problems = dups.map((k) => `duplicate key ${k}`);
+  if (!isDeepEqualJson(parsed, JSON.parse(expectedText)))
+    problems.push('its data differ from the ledger derivation');
+  return problems;
+}
+
+function isDeepEqualJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    return a.length === bb.length && a.every((v, k) => isDeepEqualJson(v, bb[k]));
+  }
+  const ak = Object.keys(a as object);
+  const bk = Object.keys(b as object);
+  return (
+    ak.length === bk.length &&
+    ak.every(
+      (k) =>
+        Object.prototype.hasOwnProperty.call(b, k) &&
+        isDeepEqualJson((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
+    )
+  );
+}

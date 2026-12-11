@@ -586,6 +586,14 @@
       "why": "SeededRandom (fixed seed per spot): deterministic equity estimate"
     },
     {
+      "file": "engine/HorseHoldemTournamentAllInCall.ts",
+      "fn": "holdemRangeEquityUntilSettled",
+      "kind": "draw",
+      "text": "const rng = new SeededRandom(seed);",
+      "cls": "B",
+      "why": "SeededRandom (fixed seed per spot): holdemRangeEquity's deterministic equity estimate, the same draws, stopped once the caller's verdict is settled (satelliteSeatEquityDecidesOnce)"
+    },
+    {
       "file": "engine/HorseLogic.ts",
       "fn": "vpipFloorCallDown",
       "kind": "draw",
@@ -685,7 +693,7 @@
     },
     {
       "file": "engine/HorseLogic.ts",
-      "fn": "decideInternal",
+      "fn": "timingStep",
       "kind": "draw",
       "text": "fastRandom();",
       "cls": "C",
@@ -693,7 +701,7 @@
     },
     {
       "file": "engine/HorseLogic.ts",
-      "fn": "decideInternal",
+      "fn": "timingStep",
       "kind": "draw",
       "text": "if (useTiming87) fastRandom();",
       "cls": "C",

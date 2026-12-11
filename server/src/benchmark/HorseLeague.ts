@@ -3760,6 +3760,18 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { ...OMAHA_LIVE_OPTIONS_20261126, omahaCheapCallEquityIsNodeKeyed: true },
     b: { ...OMAHA_LIVE_OPTIONS_20261126 },
   })),
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (plo6RiverFacingBetIsCompositionPriced, default OFF, dark, PLO6 only): the
+  // heads-up PLO6 river answer to a wager priced on the measured composition; a adds the option, b the same field,
+  // both at the measured PLO6 equity budget (docs/horse-option-authority.d/plo6RiverFacingBetIsCompositionPriced.md).
+  {
+    name: 'plo6_river_facing_bet_is_composition_priced_hu',
+    variant: 'plo6',
+    seats: 2,
+    pairs: 3000,
+    productionStyles: true,
+    a: { plo6EquityBudgetIsMeasured: true, plo6RiverFacingBetIsCompositionPriced: true },
+    b: { plo6EquityBudgetIsMeasured: true },
+  },
   // 2026-12-08 PLO lead-16 plo6-bluff (plo6EquityBudgetIsMeasured, default OFF, dark, PLO6 only): PLO6 postflop
   // Monte Carlo at the measured depth 2.5x; a adds the option, b is the same field without it. Graded on real PLO6
   // nodes against a 20x reference (docs/horse-option-authority.d/plo6EquityBudgetIsMeasured.md).
@@ -4145,6 +4157,70 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     moodClock: 'deal_seed',
     handIdentity: 'deal_seed',
     a: { holdemTournamentIcmCacheIsTableShared: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-sat2 (satelliteSeatEquityDecidesOnce, default OFF; it replaces the card of
+  // satelliteSeatEquityDecidesBeforeChips, now held OFF-ONLY): the option reads a satellite context (seats, stack
+  // vector, award ladder). The league deals no satellite, so this big-blind-ante MTT card is inert by construction and
+  // says so; the option's evidence is the satellite replay in its authority document.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_once',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesOnce: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-sat3 (satelliteSeatEquityDecidesExactly, default OFF): the same decisions as
+  // satelliteSeatEquityDecidesOnce (now held OFF-ONLY, which keeps its card above), the heads-up equity taken exact
+  // first. The league deals no satellite: this card is inert by construction; the evidence is the satellite replay.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_exactly',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesExactly: true },
+    b: {},
+  },
+  // The graded record (satelliteSeatEquityDecidesBeforeChips, OFF-ONLY since 2026-12-10) keeps its inert card.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_before_chips',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesBeforeChips: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-icm (holdemTournamentAllInIsPricedOnOpponentPrizeEquity, default OFF): the option reads a pay-jump
+  // context (stacks, payouts, identities, players left against places paid). The league's big-blind-ante MTT deals
+  // no pay jump, so this card is inert by construction and says so; the option's evidence is the real-hand pay-jump
+  // replay in its authority document.
+  {
+    name: 'mtt6_all_in_priced_on_opponent_prize_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true },
     b: {},
   },
 ]);
@@ -5482,6 +5558,16 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   })),
   // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): the bettor's non-value share anchored to the balanced
   // share for the price, moved only by his own shown bets (HorseOmahaEquilibriumAnchor).
+  // 2026-12-10 PLO lead-17 defend-v1 (default OFF, PLO4/PLO5 cash): the facing-bet call or fold against a person on
+  // people's each-player-once share, defended at the price-indifference frequency inside the estimate's band
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_is_defended_at_indifference`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetIsDefendedAtIndifference: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_facing_bet_prior_is_people_measured`,
     variant,
@@ -5711,6 +5797,16 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     },
     b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
   })),
+  // omahaTurnCallAgainstAnAllInIsFinal (PLO lead-18 worker turn-gap 2026-12-10): a turn call after which nobody can bet
+  // is priced as final, inside the live facing-bet verdict
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_call_against_an_all_in_is_final`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaTurnCallAgainstAnAllInIsFinal: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_bet_size_reads_fold_elasticity`,
     variant,
@@ -5828,6 +5924,27 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     b: {
       omahaFacingBetEv: true,
       omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+    },
+  })),
+  // omahaRiverFacingBetPriorIsPeopleMeasured (PLO lead-17 worker river-restore 2026-12-09): the people-measured facing-bet
+  // price on the river only, the parent option off
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_river_facing_bet_prior_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaRiverFacingBetPriorIsPeopleMeasured: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
       omahaPeoplePriorCountsHiddenBets: true,
       omahaRiverBluffIsPricedOnPeopleFolds: true,
       omahaReraisedPotFoldReraiseIsPriced: true,

@@ -181,16 +181,22 @@ if ! RELOAD="$("$SYSTEMCTL" reload caddy 2>&1)"; then
   put_back 'Caddy refused to reload the target'
 fi
 
-# Local proof, on the host, of what the reload now serves. Unreadable is not
-# missing: the publisher's own read from outside decides that case.
+# Local proof, on the host, of what the reload now serves. The header block is
+# read through here-strings, never piped into `head -1` or `grep -q`: under
+# pipefail a reader that exits on its first match can close the pipe before the
+# writer finishes, the writer dies of SIGPIPE, and a served header reads as
+# missing (seen on 2026-12-10, PR #13092 Client Unit Tests shard 1: 'restored'
+# where 'installed' was right; reproduced at a few per 10,000 such pipelines
+# under load on Linux). Unreadable is not missing: the publisher's own read from
+# outside decides that case.
 PROOF=could-not-read
 for _ in 1 2 3 4 5; do
   if HEADERS="$("$CURL" -sS -o /dev/null -D - --max-time 5 --resolve "$SITE:443:127.0.0.1" \
     "https://$SITE/build-info.json" 2>/dev/null | tr -d '\r')" \
-    && printf '%s\n' "$HEADERS" | head -1 | grep -q ' 200'; then
+    && grep -q ' 200' <<< "${HEADERS%%$'\n'*}"; then
     PROOF=present
     for NAME in strict-transport-security x-content-type-options referrer-policy; do
-      if ! printf '%s\n' "$HEADERS" | grep -qi "^$NAME:"; then PROOF=missing; fi
+      if ! grep -qi "^$NAME:" <<< "$HEADERS"; then PROOF=missing; fi
     done
     break
   fi
