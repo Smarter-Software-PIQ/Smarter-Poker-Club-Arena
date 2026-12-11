@@ -453,6 +453,9 @@ import {
   omahaBetReadVersion,
   omahaBetReadWithRecency,
   omahaBetReadWithoutRecordRows,
+  omahaBetReadActiveWindow,
+  omahaBetReadLifetimeReady,
+  omahaBetReadWithLifetime,
   omahaOwnRecordIncludedHidden,
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
@@ -24887,6 +24890,32 @@ export class HorseLogic {
     // the lifetime store on and omahaOpponentLifetimeHudDecides or omahaPreflopReadIsPricedFromLifetime on, every
     // HUD read of this decision shrinks toward the equilibrium anchor
     // (k >= 20) instead of the population row. Off (every production decision today): the mode is not set.
+    // THE LIFETIME BET RECORD (omahaBetReadIsLifetime, default OFF; lead-19 record19 2026-12-11; HorseOmahaBetRead):
+    // with the option on in a PLO4/PLO5 decision whose game's lifetime layer is committed, every read of the
+    // per-opponent bet record in this decision adds that layer (every hand before the boot read, unweighted), so it reads
+    // every hand settled before the decision. On but not committed yet: the recent store, as before, and a receipt says
+    // so. Off (every production decision today): nothing here runs.
+    if (opts.omahaBetReadIsLifetime === true && omahaBetReadActiveWindow() === null) {
+      const game = String(gameState.gameVariant ?? '').toLowerCase();
+      if (game === 'plo4' || game === 'plo5') {
+        if (omahaBetReadLifetimeReady(game)) {
+          if (telemetryOn(opts)) noteFire('omaha_bet_read_lifetime_read_seen');
+          return omahaBetReadWithLifetime(true, game, () =>
+            HorseLogic.decide(
+              player,
+              gameState,
+              style,
+              mods,
+              opts,
+              rangeCapture,
+              planReadCapture,
+              deepDiveCapture
+            )
+          );
+        }
+        if (telemetryOn(opts)) noteFire('omaha_bet_read_lifetime_not_ready_seen');
+      }
+    }
     // OPPONENT RECORD LONG WINDOW (2026-12-01, lane INFRA; HorseOwnRecordLongWindow.ts): with its option on (the
     // omaha one inside its game scope) and the worker's long layer loaded, every read of that per-opponent record in
     // this decision adds the long layer and states its window. Off (every production decision today), or no layer

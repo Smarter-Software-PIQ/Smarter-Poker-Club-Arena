@@ -7,7 +7,13 @@ import {
 import { withIcmTableSharedCacheReadOnly } from '../IcmModel.js';
 import { installOmahaTurn4bHudProviders } from '../opponentHud/OmahaTurn4bHudProviders.js';
 import { warmOmahaMathCore } from '../omahaMathCore/OmahaMathCoreWarmUp.js';
-import { omahaBetReadLearn, omahaBetReadLongBuilder } from '../HorseOmahaBetRead.js';
+import {
+  OMAHA_BET_READ_LIFETIME_GAMES,
+  omahaBetReadLearn,
+  omahaBetReadLifetimeBuilder,
+  omahaBetReadLongBuilder,
+  type OmahaBetReadLifetimeGame,
+} from '../HorseOmahaBetRead.js';
 import { holdemBetReadLearn, holdemBetReadLongBuilder } from '../HorseHoldemBetRead.js';
 import {
   opponentRecordWindowOf,
@@ -517,7 +523,10 @@ export interface HorseDecisionWorkerDependencies {
   readOwnRecordPage?(
     fromMs: number,
     throughMs: number,
-    after: { atMs: number; key: string } | null
+    after: { atMs: number; key: string } | null,
+    limit?: number,
+    /** the lifetime layer's chain that asks (omahaBetReadIsLifetime): one chain per game; absent for the long layer */
+    chain?: string
   ): Promise<OwnRecordRow[] | null>;
   /** The boot read's start (epoch ms); production: HorseExploitHydrator.exploitHydrationSinceMs. */
   ownRecordThroughMs?(): number | null;
@@ -1402,6 +1411,17 @@ export class HorseDecisionWorkerRuntime {
   /** OPPONENT RECORD LONG WINDOW: the window the runtime settings named (null: the default, nothing written or loaded). */
   private ownRecordWindow: { longDays: number; halfLifeDays: number } | null = null;
   private ownRecordLoad: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle';
+  /** omahaBetReadIsLifetime (lead-19 record19 2026-12-11): set the first time a decision names the option on (or stages it
+   *  in shadow); from then the hands this worker owns are written to the durable record and each game's lifetime layer
+   *  loads once, on its own chain. */
+  private lifetimeOn = false;
+  private readonly lifetimeLoad: Record<
+    OmahaBetReadLifetimeGame,
+    'idle' | 'loading' | 'loaded' | 'failed'
+  > = {
+    plo4: 'idle',
+    plo5: 'idle',
+  };
   private ownRecordQueue: OwnRecordRow[] = [];
   private ownRecordFlushing = false;
   private ownRecordLastFlushMs = 0;
@@ -4154,6 +4174,22 @@ export class HorseDecisionWorkerRuntime {
       // OPPONENT RECORD LONG WINDOW (2026-12-01): the window this hand's runtime settings name (absent at the default:
       // nothing). The first time a long window is named the worker starts writing and loads the long layer, after the
       // answer and off the decision path (loadOwnRecordLongLayer).
+      // THE LIFETIME BET RECORD (2026-12-11): the first decision that names omahaBetReadIsLifetime on (or stages it in
+      // shadow) starts the durable record's writer and each game's lifetime layer load, after the answer and off the
+      // decision path (loadLifetimeLayer). Off: nothing.
+      try {
+        if (
+          !this.lifetimeOn &&
+          ((request.opts as { omahaBetReadIsLifetime?: unknown } | undefined)
+            ?.omahaBetReadIsLifetime === true ||
+            shadowPick === 'omahaBetReadIsLifetime')
+        ) {
+          this.lifetimeOn = true;
+          for (const g of OMAHA_BET_READ_LIFETIME_GAMES) void this.loadLifetimeLayer(g);
+        }
+      } catch {
+        this.deps.noteFeature('omaha_bet_read_lifetime_start_failed_seen');
+      }
       try {
         const w = opponentRecordWindowOf(request.opts ?? {});
         if (w) {
@@ -4720,6 +4756,91 @@ export class HorseDecisionWorkerRuntime {
         if (this.ownRecordQueue.length >= OWN_RECORD_APPEND_MAX) this.flushOwnRecordRows();
       })
       .catch(() => this.deps.noteFeature('own_record_write_failed_seen'));
+  }
+
+  /**
+   * THE LIFETIME BET RECORD (omahaBetReadIsLifetime; lead-19 record19 2026-12-11): loads ONE game's lifetime layer once
+   * per worker: every stored hand of that game from the first one up to the boot read's start, read in pages off the
+   * decision path on this game's own chain (a slow, failed or hung read of one game delays that game only), applied on
+   * the worker's lane in slices of OWN_RECORD_BUILD_SLICE hands (a request waits behind at most one slice), committed
+   * in one step. Until then, and on any failure, that game's decisions read the recent store, as before.
+   */
+  private async loadLifetimeLayer(game: OmahaBetReadLifetimeGame): Promise<void> {
+    if (this.lifetimeLoad[game] !== 'idle') return;
+    this.lifetimeLoad[game] = 'loading';
+    const clock = (): number => (this.deps.wallClockMs ?? Date.now)();
+    const fail = (): void => {
+      this.lifetimeLoad[game] = 'failed';
+      this.deps.noteFeature(`omaha_bet_read_lifetime_failed_${game}_seen`);
+    };
+    try {
+      const startMs = clock();
+      const throughMs =
+        (this.deps.ownRecordThroughMs ?? exploitHydrationSinceMs)() ?? startMs - 72 * 3600_000;
+      const read =
+        this.deps.readOwnRecordPage ??
+        ((
+          f: number,
+          t: number,
+          a: { atMs: number; key: string } | null,
+          l?: number
+        ): Promise<OwnRecordRow[] | null> => readOwnRecordPage(f, t, a, l));
+      const rows: OwnRecordRow[] = [];
+      let after: { atMs: number; key: string } | null = null;
+      let pages = 0;
+      for (; pages < OWN_RECORD_MAX_PAGES; pages++) {
+        const got = await read(0, throughMs, after, OWN_RECORD_PAGE_ROWS, game);
+        if (got === null) return fail();
+        for (const r of got) if (r.family === game) rows.push(r);
+        if (got.length < OWN_RECORD_PAGE_ROWS) break;
+        const last = got[got.length - 1]!;
+        after = { atMs: last.at_ms, key: last.hand_key };
+      }
+      this.deps.noteDecision(`omaha_bet_read_lifetime_read_${game}`, clock() - startMs);
+      const { omaha, refused } = ownRecordStoredHandsOf(rows);
+      for (let i = 0; i < refused; i++) this.deps.noteFeature('own_record_row_refused_seen');
+      let b: ReturnType<typeof omahaBetReadLifetimeBuilder> = null;
+      const built = { ms: 0 };
+      const step = (fn: () => void): void => {
+        this.operation = this.operation
+          .then(async () => {
+            try {
+              await this.turnEventLoop();
+            } catch {
+              /* a failed yield must never stall or reject the only lane */
+            }
+          })
+          .then(() => {
+            if (this.lifetimeLoad[game] !== 'loading') return;
+            try {
+              fn();
+            } catch {
+              fail();
+            }
+          });
+      };
+      step(() => {
+        b = omahaBetReadLifetimeBuilder(game, { throughMs, nowMs: startMs });
+        if (!b) fail();
+      });
+      for (let i = 0; i < omaha.length; i += OWN_RECORD_BUILD_SLICE)
+        step(() => {
+          const s0 = performance.now();
+          b?.add(omaha.slice(i, i + OWN_RECORD_BUILD_SLICE));
+          const ms = performance.now() - s0;
+          built.ms += ms;
+          this.deps.noteDecision('omaha_bet_read_lifetime_slice', ms);
+        });
+      step(() => {
+        if (!b || b.commit() === null) return fail();
+        this.lifetimeLoad[game] = 'loaded';
+        this.deps.noteFeature(`omaha_bet_read_lifetime_loaded_${game}_seen`);
+        this.deps.noteDecision(`omaha_bet_read_lifetime_build_${game}`, built.ms);
+        this.deps.noteDecision(`omaha_bet_read_lifetime_ready_${game}`, clock() - startMs);
+      });
+    } catch {
+      fail();
+    }
   }
 
   /**
@@ -5639,7 +5760,7 @@ export class HorseDecisionWorkerRuntime {
     }
     // OPPONENT RECORD LONG WINDOW (2026-12-01): with a long window configured, the learners hand this hand's
     // increments to the durable record's writer (only a hand this worker owns, with a person dealt in, is written)
-    const capture: OwnRecordRow[] | null = this.ownRecordWindow ? [] : null;
+    const capture: OwnRecordRow[] | null = this.ownRecordWindow || this.lifetimeOn ? [] : null;
     ownRecordCapture = capture;
     let learned: number;
     let owned: boolean;
