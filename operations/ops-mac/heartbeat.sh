@@ -67,6 +67,35 @@ echo "SELECT count(public.fn_resolve_operational_alerts('install-queue', j->>'ke
   FROM jsonb_array_elements(:'f'::jsonb) j
  WHERE (j->>'closed')::boolean
     OR EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations m WHERE m.version = j->>'version');" | $O/db.sh -v "f=$F" -f - >> $L 2>&1
+# THE AGENTS' CREDENTIALS ARE STILL ACCEPTED (2026-12-11). On 2026-12-10 the
+# primary .env's SUPABASE_SERVICE_ROLE_KEY was refused by Supabase (401
+# "Unregistered API key") and nothing noticed until an agent's production test
+# failed on it. Once per Chicago day env_credentials.py asks Supabase whether
+# each key is accepted (no value is ever printed). A rejected or missing key
+# raises HostEnvCredentialRejected (one row per variable per day); an accepted
+# one resolves every earlier row for that variable; "unknown" (network, 5xx)
+# does neither.
+CD=$(TZ=America/Chicago date +%Y%m%d); CM="$O/work/env-credentials-$CD.done"
+if [ ! -f "$CM" ] && [ -f "$O/env_credentials.py" ]; then
+  C=$(python3 -B "$O/env_credentials.py" 2>/dev/null) || C=''
+  if [ -n "$C" ]; then
+    print -r -- "$C" | python3 -c 'import json,sys
+d=json.load(sys.stdin)
+for name, v in d.get("checks", {}).items():
+    print(name, v.get("verdict"), v.get("status") or "")' | while read -r CN CV CS; do
+      CK="env-credential-rejected:ops-mac-studio:$CN"
+      case "$CV" in
+        rejected|missing)
+          echo "SELECT public.fn_record_operational_alert('host-heartbeat', :'k', 'HostEnvCredentialRejected', 'firing', 'warning', jsonb_build_object('target_task_id','01a09b86-5ba8-7290-8657-1041f13dd3ca','host','ops-mac-studio','variable',:'n','verdict',:'v','http_status',:'s','file','~/Documents/club-arena/.env','action','replace the value from the Supabase dashboard (Project Settings, API keys); never paste it into chat'));" | $O/db.sh -v "k=$CK:$CD" -v "n=$CN" -v "v=$CV" -v "s=$CS" -f - >> $L 2>&1 ;;
+        accepted)
+          # fn_resolve_operational_alerts accepts only its own two sources, so
+          # end exactly this check's firing rows for this variable.
+          echo "UPDATE public.operational_alert_events SET status = 'resolved', payload = payload || jsonb_build_object('resolved_at', clock_timestamp(), 'resolution', 'credential accepted by Supabase at heartbeat') WHERE source = 'host-heartbeat' AND alertname = 'HostEnvCredentialRejected' AND status = 'firing' AND left(event_key, length(:'p')) = :'p';" | $O/db.sh -v "p=$CK:" -f - >> $L 2>&1 ;;
+      esac
+    done
+    touch "$CM"
+  fi
+fi
 # DATABASE INFRASTRUCTURE SAMPLE (cost review 2026-12-10): CPU, memory, swap,
 # disk operations and space, connections and realtime from the project's
 # metrics endpoint, plus (at most hourly) the Management API's compute tier,

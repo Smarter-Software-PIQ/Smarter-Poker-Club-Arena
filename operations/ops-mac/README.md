@@ -186,6 +186,15 @@ under the same key on the next heartbeat. An unknown level opens and clears noth
 job runs (`CA_HEAVY_QUEUE_MEMORY_GUARD=off` disables it). The first job always starts, an unknown level
 never holds, and `CA_HEAVY_QUEUE_MAX_WAIT` still bounds the wait.
 
+## The agents' credentials are checked daily (2026-12-11)
+
+Once per Chicago day the heartbeat runs `env_credentials.py`, which asks Supabase whether each key in
+`~/Documents/club-arena/.env` (`SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_ANON_KEY`) is still accepted.
+A refused (401/403) or missing key raises `HostEnvCredentialRejected` (warning, class `security_access`)
+naming the variable, never its value; an accepted key resolves that variable's rows; a network or server
+error does neither. A key is only sent to the production project URL. On 2026-12-10 the service key was
+refused ("Unregistered API key") and nothing noticed until an agent's production test failed on it.
+
 ## Heartbeat deadline and installation proof
 
 `heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;

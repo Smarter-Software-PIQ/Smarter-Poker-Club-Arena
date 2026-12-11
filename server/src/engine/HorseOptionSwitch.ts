@@ -770,6 +770,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'satelliteAllInIsPricedOnSeatEquity',
   // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
   'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+  // 2026-12-10 lane lead-18 trn-prize: every NLH MTT stack-off priced on prizes per decision (ships dark; off-only
+  // under the owner preflop range hold)
+  'holdemTournamentPrizePressureIsPricedPerDecision',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -896,6 +899,9 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   ),
   // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
   satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 lane lead-18 trn-prize: it stops first-in jams, re-jams and committing calls and adds covering jams
+  // near the money (preflop ranges)
+  holdemTournamentPrizePressureIsPricedPerDecision: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -947,6 +953,15 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   // asked only against an opponent the engine LABELS a measured value leader, so the label decides which bluffs are
   // priced. Carried off-only until it is rewritten as a priced comparison for every opponent (his measured fold to a
   // river bet and the Horse's blockers) and that form passes its own evaluation.
+  // 2026-12-11 CI-reliability lane (coordinator ruling on PR #13153): its own pricing is the slow tail of the
+  // staged-option tail law on the hosted runners (tail 2.04-2.08 against the bar of 2, once the meter's clock read
+  // real time; 1.85-1.88 in the full law file on a CI-class container). Default OFF, Evidence NOT MET, no switch row in
+  // production, so nothing live changes. Held off-only until its cost is cut (reuse one joint sample across bet sizes
+  // and caller counts, with a regrade proof); it is unstaged (HorseOptionShadowStage.ts) until it meets the bars.
+  omahaMultiwayValueBetIsPriced: hold(
+    'coordinator ruling 2026-12-11 (CI-reliability lane, PR #13153): a staged option over the tail bar takes no switch row',
+    'its own pricing doubles the slowest multiway decides (tail 2.04-2.08 > 2 on CI): held until its cost is cut and it meets the bars'
+  ),
   omahaNoRiverBluffIntoValueLeader: hold(
     'owner order 2026-11-17 11:49 America/Chicago (no blanket rules: every decision by math, ranges, equity and EV)',
     'its check is gated by an opponent label (measured value leader): held until rewritten as a priced comparison'
@@ -1540,6 +1555,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
     'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
+  ],
+  holdemTournamentPrizePressureIsPricedPerDecision: [
+    HOLDEM,
+    "No Limit Hold'em MTTs (regular, PKO, bounty, mystery; not satellites, not All-In-Or-Fold): every stack-off",
+    'priced in prize equity per decision against the players in the hand and to act (continuous; forced bets to the next jump; no bubble while entry is open)',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

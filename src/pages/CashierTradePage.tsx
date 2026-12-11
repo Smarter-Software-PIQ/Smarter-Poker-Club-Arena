@@ -34,6 +34,7 @@ import CashierPendingOperations from '../components/wallet/CashierPendingOperati
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  releaseCashierWalletOperationInFlight,
 } from '../services/CashierWalletRecovery';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -2406,6 +2407,12 @@ function CashierTradeWorkspace() {
       const book = await readTicketBook(clubUuid);
       if (!isMounted.current || seq !== ticketBookSeqRef.current) return false;
       setTicketBook(book);
+      if (book) {
+        // Server-side aggregate across all open tickets in this club (not
+        // capped by loadTickets's 100-row history window).
+        setHeldTicketCount(book.heldCount);
+        setHeldTicketValue(book.heldValue);
+      }
       if (book?.dailyLimit != null) setLimitDraft((draft) => draft || String(book.dailyLimit));
       return book !== null;
     } catch (e) {
@@ -2527,6 +2534,7 @@ function CashierTradeWorkspace() {
       announceTicketsChanged();
       // A cancelled promo ticket lands back in the promo wallet.
       void loadBankBalance();
+      void loadHeldTicketCount();
       void loadTickets();
       void loadTicketBook();
     } catch (e) {
@@ -3859,6 +3867,12 @@ function CashierTradeWorkspace() {
       void loadClub(true);
       // The promo and bank figures an open dialog quotes are read again too.
       void loadBankBalance();
+      if (kind === 'ticket') {
+        announceTicketsChanged();
+        void loadHeldTicketCount();
+        void loadTicketBook();
+        if (tab === 'tickets') void loadTickets();
+      }
       masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade', userId: user.id });
     }
     if (failed.length > 0) {
@@ -3934,6 +3948,7 @@ function CashierTradeWorkspace() {
       ? mgmtClaimDestination
       : returnWallets[0];
     const returnLabel = CLAIM_DESTINATION_LABELS[returnWallet];
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user?.id || '',
@@ -3950,6 +3965,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const heldOpId = operation.operationId;
       claimOpIdsRef.current.set(row.transaction_id, heldOpId);
@@ -4006,6 +4022,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.claimBack');
       toast?.error?.((e as Error).message || 'Claim Back Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setClaimingId(null);
     }
@@ -4248,6 +4265,7 @@ function CashierTradeWorkspace() {
       transferAuthorityEpoch.current === owningAuthority;
     busyRef.current = true;
     setBusy(true);
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user.id,
@@ -4262,6 +4280,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const { data, error } = await supabase.rpc('fn_club_bank_send', {
         p_club_id: clubUuid,
@@ -4299,6 +4318,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.sendToSelf');
       toast?.error?.((e as Error).message || 'Send Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setBusy(false);
     }
@@ -4333,6 +4353,7 @@ function CashierTradeWorkspace() {
       transferAuthorityEpoch.current === owningAuthority;
     busyRef.current = true;
     setMgmtClaiming(true);
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user.id,
@@ -4348,6 +4369,7 @@ function CashierTradeWorkspace() {
         }
       );
       if (!operation) throw new Error('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!current()) return;
       const { data, error } = await supabase.rpc(managementClaimAction, {
         p_club_id: clubUuid,
@@ -4394,6 +4416,7 @@ function CashierTradeWorkspace() {
       reportError(e, 'CashierTradePage.claimToBank');
       toast?.error?.((e as Error).message || 'Claim Back Failed');
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setMgmtClaiming(false);
     }
@@ -5367,7 +5390,6 @@ function CashierTradeWorkspace() {
           )}
 
           <CashierPendingOperations
-            actionClassName={styles.footerBtn}
             key={`${user?.id}:${clubUuid}`}
             userId={user?.id}
             clubId={clubUuid}
@@ -5482,46 +5504,52 @@ function CashierTradeWorkspace() {
                     Players
                   </h2>
                 </div>
-                {/* Dan 2026-10-24: "INSTEAD OF IT SAYING 575 AVAILABLE - 0
-                SELECTED. THAT SHOULD BE THE 'TRANSACTION HISTORY'". The
-                selection count still lives in the dock below. */}
+              </div>
+              {/* Dan 2026-12-11: "FOR 'TRANSACTION HISTORY' 'TRANSFER BETWEEN MY
+                WALLETS' MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST
+                CLICKABLE TEXT". Both were lit words on the glass; they are now
+                one row of raised steel keys under the Players heading, cut
+                from the same plate as the Requests key above. Transaction
+                History still replaces the old "Available - Selected" count
+                (Dan 2026-10-24); the count lives in the dock below. */}
+              <div className={styles.workspaceKeys}>
                 <button
                   type="button"
-                  className={styles.historyLink}
+                  className={styles.workspaceKey}
                   onClick={() => setTab('record')}
                 >
                   Transaction History
                 </button>
+                {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
+                  <button
+                    type="button"
+                    className={styles.workspaceKey}
+                    disabled={
+                      busy ||
+                      loading ||
+                      !roleResolved ||
+                      Boolean(transferRecovery) ||
+                      !downline.some((row) => row.userId === user?.id)
+                    }
+                    onClick={() => {
+                      const own = downline.find((row) => row.userId === user?.id);
+                      if (!own) return;
+                      setSearch(own.name);
+                      setMineOnly(false);
+                      setRoleFilter('all');
+                      setSelected(new Set([own.userId]));
+                      setAmount('');
+                      setRecipientAmounts({});
+                      setRecipientWallets({});
+                      setSendSource('agent_wallet');
+                      setTransferFailures([]);
+                      setAmountModal('send');
+                    }}
+                  >
+                    Transfer Between My Wallets
+                  </button>
+                )}
               </div>
-              {canHoldAgentWallet(myRole) && holdsPlayerWallet(myRole) && (
-                <button
-                  type="button"
-                  className={styles.historyLink}
-                  disabled={
-                    busy ||
-                    loading ||
-                    !roleResolved ||
-                    Boolean(transferRecovery) ||
-                    !downline.some((row) => row.userId === user?.id)
-                  }
-                  onClick={() => {
-                    const own = downline.find((row) => row.userId === user?.id);
-                    if (!own) return;
-                    setSearch(own.name);
-                    setMineOnly(false);
-                    setRoleFilter('all');
-                    setSelected(new Set([own.userId]));
-                    setAmount('');
-                    setRecipientAmounts({});
-                    setRecipientWallets({});
-                    setSendSource('agent_wallet');
-                    setTransferFailures([]);
-                    setAmountModal('send');
-                  }}
-                >
-                  Transfer Between My Wallets
-                </button>
-              )}
               {/* Balance strip */}
               <div className={styles.strip}>
                 <div className={styles.stripCell}>

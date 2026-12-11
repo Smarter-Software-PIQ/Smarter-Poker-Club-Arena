@@ -23,7 +23,11 @@ import {
   type RecordReadContext,
 } from './OpponentRecordRead.js';
 import { OPPONENT_RECORD_CONSTANTS } from './OpponentRecordConstants.js';
-import { clearDecisionRecord, installDecisionRecord } from './OpponentRecordDecision.js';
+import {
+  clearDecisionRecord,
+  installDecisionRecord,
+  recordExploitCounters,
+} from './OpponentRecordDecision.js';
 
 const MANIAC = '50000000-0000-4000-8000-0000000000b1';
 const STRANGER = '50000000-0000-4000-8000-0000000000b2';
@@ -146,6 +150,32 @@ describe('LAW: a known player is read from his one record on his first hand at a
       /!oneRecord &&\s*\n\s*this\.decisionReadOptions\.opponentWagerFrequencyPricesTheCall === true/
     );
   });
+  it('his counters are built once per decision: every caller gets its own copy, a new packet is read afresh', () => {
+    install(
+      { plo4: plo4FullTable },
+      { family: 'plo4', mode: 'cash', size: 'full', speed: 'table' }
+    );
+    const a = recordExploitCounters(MANIAC)!;
+    const b = recordExploitCounters(MANIAC)!;
+    expect(a).not.toBe(b);
+    expect(b).toEqual(a);
+    expect(a.hands).toBeGreaterThan(100);
+    a.hands = -1; // a caller that writes its copy never reaches the next read
+    expect(recordExploitCounters(MANIAC)!.hands).toBe(b.hands);
+    expect(recordExploitCounters(STRANGER)).toBeUndefined();
+    // the next decision installs another packet: his counters are that packet's, never the previous decision's
+    install(
+      { plo4: record({ mode: 'cash', size: 'full', speed: 'table' }, 120, 0.2) },
+      { family: 'plo4', mode: 'cash', size: 'full', speed: 'table' }
+    );
+    const c = recordExploitCounters(MANIAC)!;
+    expect(c.pfr / c.hands).toBeLessThan(b.pfr / b.hands);
+    clearDecisionRecord();
+    expect(recordExploitCounters(MANIAC)).toBeUndefined();
+  });
+  // 41 ROUNDS (2026-12-11, lane L4): 15 rounds read 3.10 and 3.14 on main's exact-engine qualification. Most of that was
+  // the read's own cost on x86 (2.7-2.9x before the counters were built once per decision, now 1.75-2.0x); the rest is
+  // that a round is 1-3 ms, so a busy runner can disturb all fifteen. Forty-one rounds are well under a second.
   it('cost: a record read is below 3x the read it replaces', () => {
     install(
       { plo4: plo4FullTable },
@@ -158,7 +188,10 @@ describe('LAW: a known player is read from his one record on his first hand at a
       () => {
         for (let i = 0; i < 400; i++) readFor('omaha:full', 'plo4', false, MANIAC);
       },
-      { warmupRounds: 3, rounds: 15 }
+      { warmupRounds: 3, rounds: 41 }
+    );
+    console.info(
+      `[one record read cost] on ${cost.subjectMs.toFixed(3)} ms, off ${cost.referenceMs.toFixed(3)} ms, ratio ${cost.ratio.toFixed(2)} (limit 3)`
     );
     expect(cost.ratio).toBeLessThan(3);
   });
