@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import signal
 import sys
@@ -59,6 +60,91 @@ def queue_snapshot(queue_dir):
         return counts
     except (OSError, ValueError, subprocess.SubprocessError):
         return {'pending': None, 'running': None}
+
+
+# WHO HELD THE MEMORY (2026-12-11). On 2026-12-10 07:48-07:59Z macOS killed
+# processes under memory pressure, the load reached 231, diskutil timed out
+# (false SsdVolumeUnusable, incident 126cb728) and the heartbeat went silent
+# (100b050f). The Jetsam reports showed 121 node processes in one coalition
+# holding ~135 GiB on a 96 GiB host, but carry no command line, so the jobs
+# could not be named. Every heartbeat now records the pressure level, swap and
+# the largest process FAMILIES by resident memory. A family is the program name
+# plus the script file name only (`node vitest.mjs`, `node horse-memory-replay.ts`):
+# never an argument, path or environment value, because this goes to the database.
+PRESSURE_LEVELS = {1: 'normal', 2: 'warn', 4: 'critical'}
+SCRIPT_RE = re.compile(r'[^/\\\s]+\.(?:m?js|cjs|m?ts|cts|tsx|py)$')
+INTERPRETERS = {'node', 'python', 'python3', 'Python', 'bun', 'deno', 'tsx'}
+TOP_FAMILIES = 8
+
+
+def process_family(args):
+    args = args.strip()
+    if not args:
+        return '?'
+    # An app bundle path may contain spaces: name the outermost .app.
+    bundle = re.match(r'^/(?:[^/]+/)*?([^/]+)\.app/', args)
+    if bundle:
+        return bundle.group(1)[:40]
+    tokens = args.split()
+    exe = os.path.basename(tokens[0])
+    if re.fullmatch(r'python3(\.\d+)?', exe):
+        exe = 'python3'
+    if exe in ('npm', 'npx') and len(tokens) > 2 and tokens[1] == 'exec':
+        package = next((t for t in tokens[2:] if not t.startswith('-')), '')
+        package = re.sub(r'(?<=.)@[^/@]*$', '', package)  # drop @version, keep @scope/
+        if re.fullmatch(r'[@A-Za-z0-9._/-]+', package):
+            return (exe + ' exec ' + package)[:60]
+        return exe
+    if exe not in INTERPRETERS:
+        return exe[:40]
+    # The program is the first argument that is a script file or a path
+    # (an extension-less entry point such as node_modules/.bin/vitest); a
+    # test file or other script passed to it later never replaces it.
+    for token in tokens[1:]:
+        if token.startswith('-'):
+            continue
+        name = os.path.basename(token)
+        if SCRIPT_RE.fullmatch(name) or ('/' in token and re.fullmatch(r'[A-Za-z0-9._-]+', name)):
+            return (exe + ' ' + name)[:60]
+    return exe
+
+
+def memory_snapshot(ps_output=None):
+    try:
+        level = int(command(['sysctl', '-n', 'kern.memorystatus_vm_pressure_level']).stdout.strip())
+    except (OSError, ValueError, subprocess.SubprocessError):
+        level = None
+    try:
+        used = re.search(r'used = ([0-9.]+)M', command(['sysctl', '-n', 'vm.swapusage']).stdout)
+        swap_used_mb = round(float(used.group(1))) if used else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        swap_used_mb = None
+    result = {'pressure': PRESSURE_LEVELS.get(level, None if level is None else str(level)),
+              'swap_used_mb': swap_used_mb}
+    try:
+        if ps_output is None:
+            listed = command(['ps', '-axww', '-o', 'rss=,args='])
+            if listed.returncode:
+                raise ValueError('ps exited ' + str(listed.returncode))
+            ps_output = listed.stdout
+        families = {}
+        count = 0
+        for line in ps_output.splitlines():
+            rss, _, args = line.strip().partition(' ')
+            if not rss.isdigit():
+                continue
+            count += 1
+            family = families.setdefault(process_family(args.strip()), [0, 0])
+            family[0] += 1
+            family[1] += int(rss)
+        ranked = sorted(families.items(), key=lambda item: -item[1][1])[:TOP_FAMILIES]
+        result['processes'] = count
+        result['top'] = [{'family': name, 'count': n, 'rss_gib': round(kib / 2**20, 1)} for name, (n, kib) in ranked]
+    except subprocess.TimeoutExpired:
+        result['error'] = 'ps timed out'
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        result['error'] = ('ps: ' + str(exc))[:120]
+    return result
 
 
 def run_job(command_args, timeout=JOB_TIMEOUT, grace=3):
@@ -129,6 +215,7 @@ def snapshot(ops_dir=None, queue_dir=None):
             **queue_snapshot(queue_dir),
         },
         'claude_app_running': process_running(['pgrep', '-x', 'Claude']),
+        'memory': memory_snapshot(),
     }
 
 
