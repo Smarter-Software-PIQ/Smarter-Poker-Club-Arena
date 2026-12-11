@@ -770,6 +770,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'satelliteAllInIsPricedOnSeatEquity',
   // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
   'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+  // 2026-12-10 lane lead-18 trn-prize: every NLH MTT stack-off priced on prizes per decision (ships dark; off-only
+  // under the owner preflop range hold)
+  'holdemTournamentPrizePressureIsPricedPerDecision',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -896,6 +899,9 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   ),
   // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
   satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 lane lead-18 trn-prize: it stops first-in jams, re-jams and committing calls and adds covering jams
+  // near the money (preflop ranges)
+  holdemTournamentPrizePressureIsPricedPerDecision: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1549,6 +1555,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
     'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
+  ],
+  holdemTournamentPrizePressureIsPricedPerDecision: [
+    HOLDEM,
+    "No Limit Hold'em MTTs (regular, PKO, bounty, mystery; not satellites, not All-In-Or-Fold): every stack-off",
+    'priced in prize equity per decision against the players in the hand and to act (continuous; forced bets to the next jump; no bubble while entry is open)',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

@@ -881,6 +881,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the default-off NLH cash Wave-2 adaptation parity helpers (2026-12-06, holdemCashAdaptationParityIsPriced): all-lines turn bluffing with lifetime+7d+session fold reads, deterministic EV light 3-bets/squeezes replacing !tightOpener, sizing elasticity, small-bet range protection, deep-stack turn realization, and seat-relative IP/OOP aggression; pure arithmetic, no clock, no random draw',
     'src/engine/HorseHoldemTournamentPostflopParity.ts':
       'default-off NLH tournament postflop parity (holdemTournamentPostflopParityIsPriced): two-sided turn/river facing-bet & raise EV pricing with ICM & PKO bounty overlay, recency + lifetime opponent reads, PKO style unblock helpers, and Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression',
+    'src/engine/HorseHoldemTournamentPrizePrice.ts':
+      "the default-off hold'em MTT prize price per decision (lane lead-18 trn-prize 2026-12-10, holdemTournamentPrizePressureIsPricedPerDecision): a stack-off priced in Malmuth-Harville prize equity on the real field against the players in the hand, the forced bets to the next pay jump in every branch; seeded, no clock; off never runs",
     'src/engine/HorseHoldemTournamentShortStackBounty.ts':
       'default-off NLH tournament short-stack & bounty parity (holdemTournamentShortStackAndBountyIsPriced): all-seat <=25bb EV(fold, call, jam) raise defence retiring jamCallThresh, exact PKO bounty chip overlay, continuous tight-jammer range shrinkage, and deterministic EV-priced light 3-bets vs tight high-fold openers',
     'src/engine/HorseEstimateNodeSeed.ts':
