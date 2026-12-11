@@ -32,20 +32,20 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Use the production Node major
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.2'
           cache: npm
           cache-dependency-path: server/package-lock.json
       - name: Restore server node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: server/node_modules
           key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
@@ -83,6 +83,15 @@ jobs:
           if [ "$RELEASE_TEST_SHARD" = 8 ]; then
             npm test -- src/handlers/playerHudLoad.test.ts
           fi
+          # A timing law (a cost quotient or a time bar; server/src/testing/timingLaws.ts derives the set) is a
+          # measurement of this runner. Inside the sharded run its worker shared four cores with the shard's
+          # other workers, and from 2026-12-10 10:10 to 2026-12-11 07:11 Chicago six runs failed a bar by at most
+          # 6% on commits that had not touched the measured code (runs 48589354419, 48688543156, 48711245229,
+          # 48789459283, 48789469201, 48789593703). This shard's share of the timing laws runs first, one file
+          # at a time in one worker; the parallel run that follows leaves them out, so each runs exactly once.
+          export SERVER_TIMING_LAWS=alone
+          npm test -- --shard="$RELEASE_TEST_SHARD/8"
+          export SERVER_TIMING_LAWS=apart
           npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$RELEASE_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
   prestage:
@@ -95,7 +104,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -162,7 +171,7 @@ jobs:
           exit 0
       - name: Upload prestage evidence artifact
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: prestaged-image-${{ github.sha }}
           path: ${{ runner.temp }}/prestage-evidence/prestage.json
@@ -264,7 +273,7 @@ jobs:
       contents: read
       actions: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         continue-on-error: true
         with:
           ref: ${{ github.sha }}

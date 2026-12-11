@@ -66,6 +66,7 @@ import {
   perOptionStageCountersServing,
   snapshotFromRows,
 } from './horse-option-switch-lib.mjs';
+import { declaredReleaseDefault } from './horse-option-declarations.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -204,7 +205,24 @@ function loadInboxText(inboxFile, readFile) {
   }
 }
 
-function resolveReleaseDefaultOn(option, readFile) {
+/**
+ * The options whose release default is ON among the DECLARED options (server/src/engine/horseOptions/declared/,
+ * 2026-12-10): a declared option is not in the literal this script parses, so it is read from its own file.
+ */
+export function defaultReadDeclaredReleaseDefaultOn() {
+  return declaredReleaseDefault('on', REPO_ROOT);
+}
+
+function declaredOnOf(readDeclaredOn) {
+  try {
+    return readDeclaredOn();
+  } catch {
+    return new Set();
+  }
+}
+
+function resolveReleaseDefaultOn(option, readFile, readDeclaredOn = defaultReadDeclaredReleaseDefaultOn) {
+  if (declaredOnOf(readDeclaredOn).has(option)) return true;
   try {
     const resolved = resolve(REPO_ROOT, HORSE_OPTION_SWITCH_SOURCE_PATH);
     if (readFile === defaultReadFile && !existsSync(resolved)) return false;
@@ -401,7 +419,11 @@ async function runPreflightCore(option, targetState, flags, deps) {
     const evRows = deps.queryDb(buildEvidenceLookupSql(safeOpt, resolvedEvidenceSha));
     evidenceRecorded = evRows.length > 0;
   }
-  const releaseDefaultOn = resolveReleaseDefaultOn(safeOpt, deps.readFile);
+  const releaseDefaultOn = resolveReleaseDefaultOn(
+    safeOpt,
+    deps.readFile,
+    deps.readDeclaredReleaseDefaultOn
+  );
   let authorityEvidence = EVIDENCE_REQUIRED_STATES.includes(safeState)
     ? resolveAuthorityEvidence(flags, deps.readFileBuffer)
     : null;
@@ -805,10 +827,14 @@ async function handleSnapshot(flags, deps) {
 }
 
 function readReleaseDefaultOn(deps) {
+  const declared = declaredOnOf(deps.readDeclaredReleaseDefaultOn);
   try {
-    return parseReleaseDefaultOnOptions(deps.readFile(HORSE_OPTION_SWITCH_SOURCE_PATH));
+    return new Set([
+      ...parseReleaseDefaultOnOptions(deps.readFile(HORSE_OPTION_SWITCH_SOURCE_PATH)),
+      ...declared,
+    ]);
   } catch {
-    return new Set();
+    return new Set(declared);
   }
 }
 
@@ -902,6 +928,8 @@ export async function runCli(argv, injectedDeps = {}) {
     fetchHealth: defaultFetchHealth,
     readFile: defaultReadFile,
     readFileBuffer: defaultReadFileBuffer,
+    // the declared options' release-default-ON names (their own files; 2026-12-10)
+    readDeclaredReleaseDefaultOn: defaultReadDeclaredReleaseDefaultOn,
     appendLogLine: defaultAppendLogLine,
     // Only a direct CLI run writes the committed snapshot; tests and library callers inject their own.
     writeStateFile: null,

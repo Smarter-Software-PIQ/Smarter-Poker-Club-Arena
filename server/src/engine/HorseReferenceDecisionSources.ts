@@ -16,9 +16,26 @@
  * past it again.
  *
  * Not hashed itself: it only names paths, and the paths enter every digest.
+ *
+ * DECLARED OPTIONS (2026-12-10): a new option names its new decision sources in its declaration
+ * (horseOptions/declared/<option>.json, "referenceDecisionSources"); they are appended below in declaration order,
+ * and every declaration file is hashed too (a declaration can put an option in the Omaha game scope).
  */
+import {
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
+
+const DECLARED_REFERENCE_DECISION_SOURCES: readonly (readonly [string, string])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) => [
+    [
+      d.file,
+      `the declaration of ${d.name} (${d.kind}; horseOptions/HorseOptionDeclarations.ts): its registry entries, the Omaha game scope among them`,
+    ] as const,
+    ...Object.entries(d.referenceDecisionSources ?? {}).map(([p, r]) => [p, r] as const),
+  ]);
 export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, string>> =
-  Object.freeze({
+  withDeclaredEntries('HORSE_REFERENCE_DECISION_SOURCE_REASONS', {
     'src/engine/HorseQuickCheckFold.ts':
       'the fixed tournament Horse check/fold cohort and current all-in price used by the reference timing decision',
     'src/engine/HorseNonBottomRiverValue.ts':
@@ -881,11 +898,16 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'the default-off NLH cash Wave-2 adaptation parity helpers (2026-12-06, holdemCashAdaptationParityIsPriced): all-lines turn bluffing with lifetime+7d+session fold reads, deterministic EV light 3-bets/squeezes replacing !tightOpener, sizing elasticity, small-bet range protection, deep-stack turn realization, and seat-relative IP/OOP aggression; pure arithmetic, no clock, no random draw',
     'src/engine/HorseHoldemTournamentPostflopParity.ts':
       'default-off NLH tournament postflop parity (holdemTournamentPostflopParityIsPriced): two-sided turn/river facing-bet & raise EV pricing with ICM & PKO bounty overlay, recency + lifetime opponent reads, PKO style unblock helpers, and Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression',
+    'src/engine/HorseHoldemTournamentPrizePrice.ts':
+      "the default-off hold'em MTT prize price per decision (lane lead-18 trn-prize 2026-12-10, holdemTournamentPrizePressureIsPricedPerDecision): a stack-off priced in Malmuth-Harville prize equity on the real field against the players in the hand, the forced bets to the next pay jump in every branch; seeded, no clock; off never runs",
     'src/engine/HorseHoldemTournamentShortStackBounty.ts':
       'default-off NLH tournament short-stack & bounty parity (holdemTournamentShortStackAndBountyIsPriced): all-seat <=25bb EV(fold, call, jam) raise defence retiring jamCallThresh, exact PKO bounty chip overlay, continuous tight-jammer range shrinkage, and deterministic EV-priced light 3-bets vs tight high-fold openers',
     'src/engine/HorseEstimateNodeSeed.ts':
       "the default-off seeded estimates node seed (horseEstimatesAreSeededPerNode, PLO-OWNER lead-14 lane MCSEED): the seed of a postflop decision's estimate frame from its own cards and the public state, which fixes which Monte Carlo sample every equity and range estimate of that decision reads",
-  });
+    'src/engine/horseOptions/HorseOptionDeclarations.ts':
+      'the declared Horse options (2026-12-10, registry-split): reads horseOptions/declared/*.json once at load, validates them and appends each declared option to the registries it names (the Omaha game scope among them); every declaration file is hashed beside it',
+    // FROZEN ABOVE THIS LINE (2026-12-10): a new source is named in its option's declaration (referenceDecisionSources)
+  }, DECLARED_REFERENCE_DECISION_SOURCES);
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(
   Object.keys(HORSE_REFERENCE_DECISION_SOURCE_REASONS)

@@ -621,23 +621,36 @@ describe('condition 8: the database whitelist is the engine registry', () => {
   });
 });
 
-/** The on/off type of every member of HorseDecideOpts, read from the interface source. */
+/**
+ * The on/off type of every member of HorseDecideOpts, read from the interface source: HorseLogic.ts and, since
+ * 2026-12-10, each declared option's module augmentation (server/src/engine/horseOptions/declared/<option>.opts.ts),
+ * where a new option's field lives (CLAUDE.md 10.89). A field declared in both places is a duplicate and fails here.
+ */
 function decideOptTypes(): Map<string, string> {
-  const file = ts.createSourceFile(
-    'HorseLogic.ts',
-    read('server/src/engine/HorseLogic.ts'),
-    ts.ScriptTarget.Latest,
-    true
-  );
+  const declaredDir = 'server/src/engine/horseOptions/declared';
+  const sources = [
+    'server/src/engine/HorseLogic.ts',
+    ...readdirSync(join(REPO, declaredDir))
+      .filter((f) => f.endsWith('.opts.ts'))
+      .sort()
+      .map((f) => `${declaredDir}/${f}`),
+  ];
   const types = new Map<string, string>();
-  const walk = (node: ts.Node): void => {
-    if (ts.isInterfaceDeclaration(node) && node.name.text === 'HorseDecideOpts')
-      for (const member of node.members)
-        if (member.name && ts.isPropertySignature(member))
-          types.set(member.name.getText(file), member.type?.getText(file) ?? '');
-    ts.forEachChild(node, walk);
-  };
-  walk(file);
+  for (const path of sources) {
+    const file = ts.createSourceFile(path, read(path), ts.ScriptTarget.Latest, true);
+    const walk = (node: ts.Node): void => {
+      if (ts.isInterfaceDeclaration(node) && node.name.text === 'HorseDecideOpts')
+        for (const member of node.members)
+          if (member.name && ts.isPropertySignature(member)) {
+            const name = member.name.getText(file);
+            if (types.has(name))
+              throw new Error(`HorseDecideOpts.${name} is declared twice (${path})`);
+            types.set(name, member.type?.getText(file) ?? '');
+          }
+      ts.forEachChild(node, walk);
+    };
+    walk(file);
+  }
   return types;
 }
 /** boolean, or a union with boolean in it (boolean | <object>). */

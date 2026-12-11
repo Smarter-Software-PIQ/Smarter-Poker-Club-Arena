@@ -83,9 +83,24 @@
     "signup-notifications": {
       "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
       "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
+    },
+    "account-security": {
+      "description": "Player account protection: new-device sign-in notices, the sign-in device record, Sign Out Everywhere and its audit.",
+      "sources": ["docs/checkpoints/2026-12-11-player-protection.md"]
     }
   },
   "areas": [
+    {
+      "lane": "account-security",
+      "paths": [
+        "supabase/migrations/*_a_player_is_told_when_a_new_device_signs_in_and_can_sign_out.sql",
+        "tests/sql/player-protection-2026-12-11/**",
+        "tests/a-sign-in-device-record-stays-off-the-browser.law.test.ts",
+        "docs/laws.d/a-sign-in-device-record-stays-off-the-browser.md",
+        "docs/checkpoints/2026-12-11-player-protection.md"
+      ],
+      "functions": ["fn_account_sign_in_device*", "fn_account_sign_out_everywhere*"]
+    },
     {
       "lane": "signup-notifications",
       "paths": [
@@ -160,7 +175,10 @@
     },
     {
       "lane": "commander-membership",
-      "paths": ["supabase/migrations/20261211152000_commander_venue_membership_rewards.sql"],
+      "paths": [
+        "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
+        "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql"
+      ],
       "functions": ["commander_member_play_rewards", "commander_record_reward_seat"]
     },
     {

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { pinnedSource } from './support/pinnedActions';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -40,7 +41,9 @@ describe('no commit left behind means exact, fail-closed release events', () => 
 
   it('checks out, stamps, and transports the same immutable target', () => {
     const checkoutBlocks = [
-      ...publisher.matchAll(/uses: actions\/checkout@v5\n((?:\s{8,}.*\n)*)/g),
+      ...publisher.matchAll(
+        new RegExp(`uses: ${pinnedSource('actions/checkout@v5')}\\n((?:\\s{8,}.*\\n)*)`, 'g')
+      ),
     ].map((match) => match[1]);
     expect(checkoutBlocks.length).toBeGreaterThanOrEqual(2);
     expect(checkoutBlocks[0]).toContain('ref: ${{ steps.target.outputs.sha }}');

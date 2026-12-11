@@ -24,8 +24,15 @@
  * ever will; a database read inside server/src/engine is a ledger violation.
  *
  * Pure data. No imports from the engine, so the sync service and the tests
- * can load it without the supabase client.
+ * can load it without the supabase client. (2026-12-10: the one import is the
+ * declared options, horseOptions/HorseOptionDeclarations.ts, which reads its
+ * JSON files once at load and imports nothing from the engine either.)
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export type LedgerKind =
   /** a HorseDecideOpts control read by decide() / decidePreflopV7; this also
@@ -575,6 +582,17 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
     'V49'
   ),
 ];
+
+/**
+ * THE DECLARED ROWS (2026-12-10): each declared option's flag row, then its receipts, then each amendment's receipts,
+ * in declaration order (name, file), built with the same constructors as the rows above.
+ */
+const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap((d) => [
+  ...(d.kind === 'option'
+    ? [flag(d.name, d.ledger.note ?? '', d.ledger.since ?? '', d.ledger.consumer ?? 'HorseLogic.decide')]
+    : []),
+  ...d.ledger.receipts.map((r) => receipt(r.key, r.consumer, r.note, r.since, r.ratioOf, r.minRatio)),
+]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // ─────────────────────────────────────────────────────────────────────────
@@ -3903,6 +3921,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
     "PLO lead-17 worker nlh-icm 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). AUDIT2: at pay jumps Horses called jams at about the chip frequency (BB vs jam last 15% before the money 30.6% vs Malmuth-Harville 18.1%, n 134; covered BB on the bubble 26.8% vs 8.1%, n 41). On: within 1.4x the paid places, in the money or at a final table (not satellites) the call against a lone jam, the priced all-in call and the ante-aware open jam read the bubble factor between the Horse and the opponent in the hand (IcmModel.pairwiseBubbleFactor on the real stacks and payouts, moved toward 1 by the prize share; a covered bounty enters the call price); the open jam values its fold after one orbit of forced bets; icmRisk risks against the deepest player in the hand. Under 1.05 nothing changes.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentPrizePressureIsPricedPerDecision',
+    "Lane lead-18 worker trn-prize 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). trn-bubble: icmRisk read the largest stack in the field at a quarter to a seventh of the real price, the readers were steps (1.15x, 1.4x), no postflop stack-off read a price, and first-in jams near the bubble lost prize equity (1.0-1.1x -0.106 +/- 0.016 % pool, n 207). On: in an NLH MTT (not satellites, not AoF) every stack-off (first-in jam or committing open, re-jam, committing call, postflop bet, raise or call for stacks) is priced in Malmuth-Harville prize equity on the real field against the players in the hand and to act (callers at their own bubble factor), with the forced bets to the next pay jump and a covered bounty; stopped where the prize price itself makes it a loss, a covering stack's first-in fold jams where it makes the jam worth more. Off while late registration or re-entry is open.",
     "Hold'em Strategy"
   ),
   flag(
@@ -11338,6 +11361,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'holdem_tournament_prize_price_stop_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    'a stack-off the engine chose in an NLH MTT was stopped (fold or check) because its prize price, not its chips, made it a loss; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_prize_price_add_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    "a covering stack's first-in fold in an NLH MTT became a jam because its prize price (the covered stacks call tighter) made the jam worth more; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_tournament_opponent_prize_equity_jam_seen',
     'HorseLogic V71 open jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
     'the ante-aware open jam at a pay jump read the bubble factor against the deepest stack behind (fold valued after one orbit of forced bets) instead of the chip table; occurrence counter',
@@ -13305,7 +13340,23 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // TAGS. Every leak tag the review system emits, with its reader.
   ...RETIRED_RECEIPTS,
   ...TAG_CONSUMERS,
+  // FROZEN ABOVE THIS LINE for flags and receipts (2026-12-10): a new option, or a new receipt of an existing one,
+  // declares itself in horseOptions/declared/ (HorseOptionDeclarations.ts); its rows are appended here in name order.
+  ...DECLARED_LEDGER_ENTRIES,
 ];
+// A declared flag or receipt is the only row of its key: never beside a legacy row of the same key.
+{
+  const declaredKeys = DECLARED_LEDGER_ENTRIES.map((e) => `${e.kind}:${e.key}`);
+  const wanted = new Set(declaredKeys);
+  const count = new Map<string, number>();
+  for (const e of HORSE_DATA_LEDGER) {
+    const k = `${e.kind}:${e.key}`;
+    if (wanted.has(k)) count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  for (const k of declaredKeys)
+    if (count.get(k) !== 1)
+      throw new Error(`HORSE_DATA_LEDGER: ${k} is declared in horseOptions/declared and also held by the legacy ledger`);
+}
 
 /** Receipt families: `prefix_*` entries cover every telemetry key sharing the prefix. */
 export function ledgerReceiptFor(feature: string): LedgerEntry | undefined {
@@ -13379,13 +13430,19 @@ export type OptionActedReceiptsDeclaration =
   | { readonly prefixes: readonly string[]; readonly unlessOn?: readonly string[] }
   | { readonly none: string };
 
+/** The declared options' acted receipts (their declaration's "actedReceipts"), in name order. */
+const DECLARED_ACTED_RECEIPTS: readonly (readonly [string, OptionActedReceiptsDeclaration])[] =
+  DECLARED_OPTIONS.flatMap((d) =>
+    d.actedReceipts ? [[d.name, d.actedReceipts as OptionActedReceiptsDeclaration] as const] : []
+  );
+
 const NO_OWN_RECEIPT = (what: string): { readonly none: string } => ({
   none: `fires no receipt of its own: ${what}; an acted leak cannot be read from receipts (read the trial's agree/disagree counters)`,
 });
 
 export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
-> = Object.freeze({
+> = withDeclaredEntries('OPTION_ACTED_RECEIPTS_DECLARED', {
   // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
   omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
   // the hold'em bluff-roll price on people names its answers by prefix (lead-14 VALUE-RANDVAL)
@@ -13551,4 +13608,5 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
     prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
     unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
   },
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option's acted receipts are its declaration's "actedReceipts"
+}, DECLARED_ACTED_RECEIPTS);

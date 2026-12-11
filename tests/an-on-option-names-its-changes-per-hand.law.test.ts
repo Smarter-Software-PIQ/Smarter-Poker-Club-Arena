@@ -17,6 +17,7 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readDeclaredHorseOptions } from '../scripts/ops/horse-option-declarations.mjs';
 
 const ROOT = resolve(__dirname, '..');
 const RECEIPTS_SRC = 'server/src/engine/HorseHandOptionReceipts.ts';
@@ -93,11 +94,27 @@ const PER_HAND_RECEIPT_OWED: readonly string[] = Object.freeze([]);
 
 const ACTING = new Set(['on', 'on_shadow']);
 
-/** The options the hand receipts name, read from the source text (the module imports nothing, so text is exact). */
-function perHandReceiptOptions(source: string): Set<string> {
+/**
+ * The options the hand receipts name, read from the source text (the module imports only the declarations, so the
+ * literal is exact) plus the DECLARED options that record per hand (2026-12-10: their declaration's "handReceipts",
+ * server/src/engine/horseOptions/declared/<option>.json; the literal ends with their spread).
+ */
+function perHandReceiptOptions(
+  source: string,
+  declared: readonly {
+    name: string;
+    kind?: string;
+    handReceipts?: unknown;
+  }[] = readDeclaredHorseOptions(ROOT)
+): Set<string> {
   const m = /export const HAND_OPTION_RECEIPT_OPTIONS = \[([\s\S]*?)\] as const;/.exec(source);
   if (!m) throw new Error(`HAND_OPTION_RECEIPT_OPTIONS not found in ${RECEIPTS_SRC}`);
-  return new Set([...m[1]!.matchAll(/'([A-Za-z0-9]+)'/g)].map((x) => x[1]!));
+  return new Set([
+    ...[...m[1]!.matchAll(/'([A-Za-z0-9]+)'/g)].map((x) => x[1]!),
+    ...declared
+      .filter((d) => d.kind !== 'amendment' && d.handReceipts !== undefined)
+      .map((d) => d.name),
+  ]);
 }
 
 /** Options ON (or on_shadow) in the snapshot that name no per-hand change and are on neither closed list. */

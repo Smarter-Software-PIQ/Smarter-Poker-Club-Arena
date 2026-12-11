@@ -1302,7 +1302,9 @@ export interface BusPayloadMap {
       | 'INVITE_TO_GAME'
       | 'INVITE_ONLINE_FRIEND'
       /** Dan 2026-08-19: close a table's tab after the player leaves it. */
-      | 'CLOSE_TABLE_TAB';
+      | 'CLOSE_TABLE_TAB'
+      /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */
+      | 'COPY_DISPLAY_INFO';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };

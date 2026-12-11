@@ -2,8 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { unpinUses } from '../support/pinnedActions';
 
-const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs
+// enforces it). The fingerprints below were reviewed against tags, so the
+// parsed ci.yml reads each pin back as its tag before it is compared.
+const ci = unpinUses(parse(readFileSync('.github/workflows/ci.yml', 'utf8')));
+// component-fixture-native-smoke.yml was already SHA-pinned; only comments were added.
 const native = parse(readFileSync('.github/workflows/component-fixture-native-smoke.yml', 'utf8'));
 const trusted =
   "github.repository_owner == 'Smarter-Software-PIQ' && github.repository_id == '1132369872'";
@@ -79,6 +84,13 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
       'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
       `  npm test -- ${hudWrapper}\n` +
       'fi\n' +
+      // 2026-12-11: the shard's timing laws are measured alone, in their own sharded run, before the
+      // parallel run, which leaves them out (tests/a-timing-law-is-measured-alone.law.test.ts runs both).
+      "# Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are\n" +
+      '# measured first, one file at a time in one worker, and left out of the parallel run that follows.\n' +
+      'export SERVER_TIMING_LAWS=alone\n' +
+      'npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+      'export SERVER_TIMING_LAWS=apart\n' +
       `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';
@@ -997,6 +1009,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
+    {
+      // Added 2026-12-11 (security lane X2): two dependency-free guardrail
+      // steps before any install. Pin their exact shape, then normalize them
+      // away so every prior fingerprint below stays as reviewed.
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const at = steps.findIndex(
+        (step: { name?: string }) =>
+          step.name === 'Every action is pinned to a commit SHA and every lockfile entry is sound'
+      );
+      expect(at).toBe(3);
+      expect(steps[at]).toStrictEqual({
+        name: 'Every action is pinned to a commit SHA and every lockfile entry is sound',
+        run:
+          'node scripts/ci/check-actions-pinned.mjs\n' +
+          'node scripts/ci/check-lockfile-integrity.mjs\n' +
+          'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
+      });
+      expect(steps[at + 1]).toStrictEqual({
+        name: 'sensitive-paths-reviewed',
+        if: "github.event_name == 'pull_request'",
+        env: {
+          PR_BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+          PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+          PR_NUMBER: '${{ github.event.pull_request.number }}',
+          PR_BODY: '${{ github.event.pull_request.body }}',
+          GITHUB_TOKEN: '${{ github.token }}',
+        },
+        run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
+      });
+      steps.splice(at, 2);
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(

@@ -75,6 +75,7 @@
  */
 import { HORSE_DATA_LEDGER } from './HorseDataLedger.js';
 import { HORSE_FEATURE_FLAGS } from './HorseFeatureAuthority.js';
+import { DECLARED_OPTIONS } from './horseOptions/HorseOptionDeclarations.js';
 import type { HorseDecideOpts } from './HorseLogic.js';
 import {
   STYLE_SWITCH_OPTIONS,
@@ -207,6 +208,18 @@ export const OPTION_SWITCH_NOT_A_SWITCH: Readonly<Record<string, string>> = Obje
     ).map((name) => [name, PARAMETER])
   ),
 });
+
+/**
+ * DECLARED OPTIONS (2026-12-10, horseOptions/HorseOptionDeclarations.ts): a new option declares its release default
+ * in its own file and is appended to that list below, after the frozen literal (legacyRegistryNames.json; the law
+ * aNewOptionDeclaresItselfInItsOwnFile). The text readers (scripts/ops/horse-option-switch.mjs and the scoreboards)
+ * read the literal AND the declared files (scripts/ops/horse-option-declarations.mjs).
+ */
+const declaredWithReleaseDefault = (r: string): readonly string[] =>
+  Object.freeze(DECLARED_OPTIONS.filter((d) => d.releaseDefault === r).map((d) => d.name));
+const DECLARED_RELEASE_DEFAULT_ON = declaredWithReleaseDefault('on');
+const DECLARED_RELEASE_DEFAULT_OFF = declaredWithReleaseDefault('off');
+const DECLARED_RELEASE_DEFAULT_CODE = declaredWithReleaseDefault('code');
 
 /**
  * RELEASE DEFAULTS, read from the code's own reads of each option (server/src/engine, tests aside): ON when every
@@ -350,6 +363,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_ON: readonly string[] = Object.freeze
   'v86PloOverhaul',
   'omahaEvFoldModel',
   'facingClosedAllIn',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_ON,
 ]);
 export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freeze([
   'omahaNoCategoricalRules',
@@ -770,6 +785,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'satelliteAllInIsPricedOnSeatEquity',
   // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
   'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+  // 2026-12-10 lane lead-18 trn-prize: every NLH MTT stack-off priced on prizes per decision (ships dark; off-only
+  // under the owner preflop range hold)
+  'holdemTournamentPrizePressureIsPricedPerDecision',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -825,6 +843,8 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // responseValidation.ts admission), so unset is off at every read site. Listed so the registry takes the
   // `shadow` state for it (OPTION_SHADOW_STAGE entry, companion omahaMathCore); alone it changes no decision.
   'omahaMathCorePlo5Flop',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_OFF,
 ]);
 /** Decided by code: a parent option, a variant gate or a mixed read (see each ledger note). */
 export const OPTION_SWITCH_RELEASE_DEFAULT_CODE: readonly string[] = Object.freeze([
@@ -836,7 +856,21 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_CODE: readonly string[] = Object.free
   'v8Nlh',
   'v15Boats',
   'v24PloDefense',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_RELEASE_DEFAULT_CODE,
 ]);
+// a declared option sits in exactly one release-default list, never beside a legacy entry of the same name
+for (const d of DECLARED_OPTIONS) {
+  const n = [
+    OPTION_SWITCH_RELEASE_DEFAULT_ON,
+    OPTION_SWITCH_RELEASE_DEFAULT_OFF,
+    OPTION_SWITCH_RELEASE_DEFAULT_CODE,
+  ].reduce((a, l) => a + l.filter((x) => x === d.name).length, 0);
+  if (n !== 1)
+    throw new Error(
+      `${d.file}: ${d.name} is also held by a legacy release-default list (${n} entries)`
+    );
+}
 const releaseDefaultOf = (name: string): OptionSwitchReleaseDefault =>
   OPTION_SWITCH_RELEASE_DEFAULT_ON.includes(name)
     ? 'on'
@@ -896,6 +930,9 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   ),
   // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
   satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
+  // 2026-12-10 lane lead-18 trn-prize: it stops first-in jams, re-jams and committing calls and adds covering jams
+  // near the money (preflop ranges)
+  holdemTournamentPrizePressureIsPricedPerDecision: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1549,6 +1586,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
     'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
+  ],
+  holdemTournamentPrizePressureIsPricedPerDecision: [
+    HOLDEM,
+    "No Limit Hold'em MTTs (regular, PKO, bounty, mystery; not satellites, not All-In-Or-Fold): every stack-off",
+    'priced in prize equity per decision against the players in the hand and to act (continuous; forced bets to the next jump; no bubble while entry is open)',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

@@ -23,6 +23,15 @@ Lane: <!-- one lane id from ops/ownership.json, e.g. club-arena-client, tourname
 
 If this PR changes an engine launch command, certificate, window or recovery procedure, update the [daily launch runbook](../PUBLISHING.md#backup-and-daily-engine-launch) and verify its affected instructions against the workflow.
 
+## Security review:
+
+<!-- REQUIRED when this pull request touches a path listed in .github/CODEOWNERS
+(migrations, auth and sessions, money, workflows, headers, engine settlement,
+lockfiles). The sensitive-paths-reviewed check fails without it. Name what you
+checked: who can call the changed code, what it can move or expose, which
+grants, policies or guards apply, and which test proves the refusal. Leave the
+section out (or write "not applicable") only when no listed path is touched. -->
+
 ## Screenshots
 
 <!-- If UI changes, paste screenshots here -->

@@ -123,6 +123,7 @@ import { reportError } from '../../utils/errorReporter';
 import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
+  releaseCashierWalletOperationInFlight,
 } from '../../services/CashierWalletRecovery';
 import { readCashierBalances } from '../../services/cashierBalanceRead';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
@@ -1299,6 +1300,7 @@ export default function WalletCashierModal({
     setSendError(null);
     setSendReceipt(null);
     let closeAfterSuccess = false;
+    let reservedOperationId: string | null = null;
     try {
       const action =
         tab === 'claim'
@@ -1321,6 +1323,7 @@ export default function WalletCashierModal({
         p_reason: reason.trim() || null,
       });
       if (!operation) throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!isMounted.current || actionView.current !== owningView) return;
       opIdRef.current = operation.operationId;
       let res:
@@ -1391,6 +1394,8 @@ export default function WalletCashierModal({
       // The RPCs return refusals as { success: false, error } rather than
       // throwing. Toasting success over a refusal is how a cashier lies.
       if (!res?.success) {
+        // A definitive refusal moved nothing, so its journal entry is closed.
+        if (res && res.success === false) await clearCashierWalletOperation(operation);
         throw new CashierRefusal(res?.error || 'The Cashier Refused That Movement');
       }
 
@@ -1451,6 +1456,7 @@ export default function WalletCashierModal({
         refresh();
       }
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setSending(false);
     }
@@ -1488,6 +1494,7 @@ export default function WalletCashierModal({
     const returnWallets = claimReturnWallets(row.destination, viewerRole);
     const returnWallet = returnWallets.includes(claimReturn) ? claimReturn : returnWallets[0];
     const returnLabel = CLAIM_DESTINATION_LABELS[returnWallet];
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user?.id || '',
@@ -1504,6 +1511,7 @@ export default function WalletCashierModal({
         }
       );
       if (!operation) throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!isMounted.current || actionView.current !== owningView) return;
       const opId = operation.operationId;
       claimOpIdsRef.current.set(row.transaction_id, opId);
@@ -1524,8 +1532,14 @@ export default function WalletCashierModal({
         replayed?: boolean;
         amount?: number;
       } | null;
-      if (!res?.success)
+      if (!res?.success) {
+        // A definitive refusal moved nothing, so its journal entry is closed.
+        if (res && res.success === false) {
+          await clearCashierWalletOperation(operation);
+          claimOpIdsRef.current.delete(row.transaction_id);
+        }
         throw new CashierRefusal(res?.error || 'Those Chips Could Not Be Claimed Back');
+      }
       await clearCashierWalletOperation(operation);
       if (!isMounted.current || actionView.current !== owningView) return;
       toast?.success?.(
@@ -1556,6 +1570,7 @@ export default function WalletCashierModal({
         refresh();
       }
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setClaimingId(null);
     }
@@ -1567,6 +1582,7 @@ export default function WalletCashierModal({
     const owningView = actionView.current;
     busyRef.current = true;
     setReversingId(row.id);
+    let reservedOperationId: string | null = null;
     try {
       const operation = await reserveCashierWalletOperation(
         user?.id || '',
@@ -1575,6 +1591,7 @@ export default function WalletCashierModal({
         { p_transaction_id: row.id, p_reason: 'Reversed From The Club Bank Cashier' }
       );
       if (!operation) throw new CashierRefusal('Cashier Safety Storage Is Unavailable. Try Again');
+      reservedOperationId = operation.operationId;
       if (!isMounted.current || actionView.current !== owningView) return;
       const opId = operation.operationId;
       reverseOpIdsRef.current.set(row.id, opId);
@@ -1589,7 +1606,14 @@ export default function WalletCashierModal({
         error?: string;
         return_destination?: string;
       } | null;
-      if (!res?.success) throw new CashierRefusal(res?.error || 'That Send Could Not Be Reversed');
+      if (!res?.success) {
+        // A definitive refusal moved nothing, so its journal entry is closed.
+        if (res && res.success === false) {
+          await clearCashierWalletOperation(operation);
+          reverseOpIdsRef.current.delete(row.id);
+        }
+        throw new CashierRefusal(res?.error || 'That Send Could Not Be Reversed');
+      }
       await clearCashierWalletOperation(operation);
       if (!isMounted.current || actionView.current !== owningView) return;
       const returnedWallet =
@@ -1608,6 +1632,7 @@ export default function WalletCashierModal({
         refresh();
       }
     } finally {
+      if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
       if (isMounted.current) setReversingId(null);
     }

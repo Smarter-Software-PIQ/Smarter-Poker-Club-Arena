@@ -76,6 +76,48 @@ const channel = () => {
 const user = { id: fixtures.ownerId, email: 'owner@kings.club', user_metadata: {} };
 const session = { access_token: 'h', refresh_token: 'h', expires_at: 4e9, user };
 
+/* Two-factor (staff step-up, 2026-12-11). localStorage
+   `harness_mfa_verified` = '1' renders an enrolled account; anything else an
+   account with no factor. No secret here is real: a fixed demo key. */
+const mfaVerified = () => {
+  try {
+    return localStorage.getItem('harness_mfa_verified') === '1';
+  } catch {
+    return false;
+  }
+};
+const secondFactorStatus = () => ({
+  signed_in: true,
+  aal: 'aal1',
+  staff: true,
+  has_verified_factor: mfaVerified(),
+  required: false,
+  prompt_enrollment: !mfaVerified(),
+  blocked: false,
+});
+/* The shape supabase-js returns: the raw SVG after an unescaped prefix. */
+const DEMO_QR =
+  'data:image/svg+xml;utf-8,' +
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z" fill="#000"/><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z" fill="#fff"/><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM8 8h2v2H8zM12 9h3v1h-3zM9 12h1v3H9zM14 14h2v2h-2zM17 12h2v1h-2zM12 17h3v1h-3zM18 17h2v3h-2z" fill="#000"/></svg>';
+const mfa = {
+  listFactors: () =>
+    Promise.resolve({
+      data: { all: mfaVerified() ? [{ id: 'demo', factor_type: 'totp', status: 'verified' }] : [] },
+      error: null,
+    }),
+  challenge: () => Promise.resolve({ data: { id: 'demo-challenge' }, error: null }),
+  verify: () => Promise.resolve({ data: null, error: { message: 'Invalid TOTP code entered' } }),
+  enroll: () =>
+    Promise.resolve({
+      data: {
+        id: 'demo',
+        totp: { qr_code: DEMO_QR, secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', uri: '' },
+      },
+      error: null,
+    }),
+  unenroll: () => Promise.resolve({ data: {}, error: null }),
+};
+
 export const supabase: any = {
   from: (table: string) => {
     const b: any = EQ_KEYED.has(table)
@@ -83,7 +125,10 @@ export const supabase: any = {
       : chain(fixtures.tables[table] ?? []);
     return b;
   },
-  rpc: (name: string) => chain(rpcFixtures[name] ?? null),
+  rpc: (name: string) =>
+    chain(
+      name === 'fn_ca_my_second_factor_status' ? secondFactorStatus() : (rpcFixtures[name] ?? null)
+    ),
   channel,
   removeChannel: () => Promise.resolve('ok'),
   removeAllChannels: () => Promise.resolve([]),
@@ -102,6 +147,7 @@ export const supabase: any = {
     refreshSession: () => Promise.resolve({ data: { session }, error: null }),
     onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
     signOut: () => Promise.resolve({ error: null }),
+    mfa,
   },
 };
 export const REQUEST_TOKEN_MARGIN_MS = 90_000;

@@ -1,0 +1,4 @@
+{
+  "_owner": "Installed by migration 20261211030036 (staff second factor policy and gate, PR #13145); the base snapshot predates it. Read by the club staff Two-Factor Sign In section (src/components/security/SecondFactorSettings.tsx).",
+  "functions": ["fn_ca_my_second_factor_status"]
+}
