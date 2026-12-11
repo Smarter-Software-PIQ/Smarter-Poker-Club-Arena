@@ -67,6 +67,10 @@ import './NotificationsPage.css';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
 import { isChatMessageNotificationType } from '../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../services/NotificationService';
+import JoinNoticeActions, {
+  readJoinNotice,
+  type JoinNoticeState,
+} from '../components/notifications/JoinNoticeActions';
 
 /** The WEB path Club Arena lives under. A notification's destination is
     written by the server as a web URL, so this is the prefix to strip before
@@ -109,6 +113,8 @@ interface FeedNotification {
   /** Destination, resolved server-side by the one canonical resolver. */
   link?: string | null;
   action_url?: string | null;
+  /** A join notice's club, player and CURRENT membership state (feed-read). */
+  joinNotice?: unknown;
   _cache_ts?: number;
 }
 
@@ -345,6 +351,20 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       if (cache) writeCache(userId, visible);
     },
     [userId]
+  );
+
+  /** A join decision's answer is the membership's state now; show it at once. */
+  const setJoinState = useCallback(
+    (id: string, state: JoinNoticeState) => {
+      const notice = readJoinNotice(rowsRef.current.find((row) => row.id === id)?.joinNotice);
+      if (!notice) return;
+      applyRows(
+        rowsRef.current.map((row) =>
+          row.id === id ? { ...row, joinNotice: { ...notice, state } } : row
+        )
+      );
+    },
+    [applyRows]
   );
 
   useEffect(() => {
@@ -814,6 +834,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           visibleNotifications.map((n, index) => {
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
+            const joinNotice = readJoinNotice(n.joinNotice);
             const { glyph, bg } = categorise(n.type, n.message);
             const rowClass = [
               'ca-notif__row arena-ledger-row',
@@ -918,6 +939,13 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       <path d="M18 6L6 18M6 6l12 12" />
                     </svg>
                   </button>
+                  {joinNotice && (
+                    <JoinNoticeActions
+                      notice={joinNotice}
+                      playerName={n.actor_name}
+                      onState={(state) => setJoinState(n.id, state)}
+                    />
+                  )}
                 </article>
               </Fragment>
             );

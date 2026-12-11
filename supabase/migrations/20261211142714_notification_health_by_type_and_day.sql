@@ -39,6 +39,8 @@
 -- already sees in every operator view.
 --
 -- No hot table is locked: CREATE FUNCTION touches only the catalog.
+--
+-- @live-proof: (SELECT to_regprocedure('public.fn_notification_health_by_type(uuid)') IS NOT NULL AND position('smarter_private.push_device_receipts' in pg_get_functiondef('public.fn_notification_health_by_type(uuid)'::regprocedure)) > 0 AND position('admin_required' in pg_get_functiondef('public.fn_notification_health_by_type(uuid)'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_notification_health_by_type(uuid)', 'EXECUTE'))
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
