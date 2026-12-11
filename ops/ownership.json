@@ -160,7 +160,10 @@
     },
     {
       "lane": "commander-membership",
-      "paths": ["supabase/migrations/20261211152000_commander_venue_membership_rewards.sql"],
+      "paths": [
+        "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
+        "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql"
+      ],
       "functions": ["commander_member_play_rewards", "commander_record_reward_seat"]
     },
     {
