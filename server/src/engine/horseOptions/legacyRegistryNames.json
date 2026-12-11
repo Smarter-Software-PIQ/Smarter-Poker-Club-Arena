@@ -409,10 +409,12 @@
       "riverFastCalldown",
       "riverLeadRange",
       "riverPositionDefense",
+      "satelliteAllInIsPricedOnSeatEquity",
       "satelliteSeatEquityDecidesBeforeChips",
       "satelliteSeatEquityDecidesExactly",
       "satelliteSeatEquityDecidesOnce",
       "satelliteSeatEquityReachesEveryStack",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity",
       "smallPotNearNutRiverValue",
       "streetIQ",
       "styleBigBetHonesty",
@@ -1921,6 +1923,8 @@
       "river_nuts_wager_superseded",
       "river_position_defense_call",
       "river_position_defense_evaluated",
+      "satellite_all_in_seat_price_declined_seen",
+      "satellite_all_in_seat_priced_seen",
       "satellite_provisional_context_seen",
       "satellite_seat_equity_call_seen",
       "satellite_seat_equity_declined_seen",
@@ -1928,6 +1932,8 @@
       "satellite_seat_equity_open_folded_seen",
       "satellite_seat_equity_open_kept_seen",
       "satellite_seat_equity_under_line_seen",
+      "satellite_seat_holder_all_in_price_declined_seen",
+      "satellite_seat_holder_all_in_priced_seen",
       "second_look_*",
       "short_all_in_call_floor",
       "short_all_in_call_floor_commit",
@@ -2588,8 +2594,10 @@
       "readPostflopFoldRate",
       "readScopedShrink",
       "readShrinkResponse",
+      "satelliteAllInIsPricedOnSeatEquity",
       "satelliteSeatEquityDecidesExactly",
       "satelliteSeatEquityReachesEveryStack",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity",
       "styleLongShownMemory",
       "styleShiftReleaseIsNoiseAware",
       "styleTightMethodLine",
@@ -2794,7 +2802,9 @@
       "plo6_river_bluff_priced_v2",
       "plo6_river_facing_composition_changed",
       "preflop_deterministic_decided",
+      "satellite_all_in_seat_priced_decided",
       "satellite_seat_equity_decided",
+      "satellite_seat_holder_all_in_priced_decided",
       "vpip_floor_limp_raised_fold"
     ],
     "handReceiptOptions": [
@@ -2879,7 +2889,9 @@
       "plo6RiverBluffIsPricedOnPeopleFoldsV2",
       "plo6RiverFacingBetIsCompositionPriced",
       "preflopDecisionIsDeterministic",
+      "satelliteAllInIsPricedOnSeatEquity",
       "satelliteSeatEquityDecidesExactly",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity",
       "vpipFloorLimpFoldsToARaise"
     ],
     "omahaGameScope": [
@@ -3930,7 +3942,9 @@
       "plo6RiverBluffIsPricedOnPeopleFoldsV2",
       "plo6RiverFacingBetIsCompositionPriced",
       "preflopDecisionIsDeterministic",
-      "satelliteSeatEquityDecidesExactly"
+      "satelliteAllInIsPricedOnSeatEquity",
+      "satelliteSeatEquityDecidesExactly",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity"
     ],
     "optionShadowStage": [
       "cashDefenceTrimColdCalls",
@@ -4061,7 +4075,9 @@
       "omahaValueRollIsPriced",
       "opponentWagerFrequencyPricesTheCall",
       "preflopDecisionIsDeterministic",
-      "satelliteSeatEquityDecidesExactly"
+      "satelliteAllInIsPricedOnSeatEquity",
+      "satelliteSeatEquityDecidesExactly",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity"
     ],
     "leagueMatchups": [
       "break_even_bluff",
@@ -5534,10 +5550,12 @@
       "riverFastCalldown",
       "riverLeadRange",
       "riverPositionDefense",
+      "satelliteAllInIsPricedOnSeatEquity",
       "satelliteSeatEquityDecidesBeforeChips",
       "satelliteSeatEquityDecidesExactly",
       "satelliteSeatEquityDecidesOnce",
       "satelliteSeatEquityReachesEveryStack",
+      "satelliteSeatHolderAllInIsPricedOnSeatEquity",
       "smallPotNearNutRiverValue",
       "streetIQ",
       "styleBigBetHonesty",
