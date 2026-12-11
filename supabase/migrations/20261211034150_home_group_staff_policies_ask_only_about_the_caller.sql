@@ -231,7 +231,7 @@ CREATE OR REPLACE VIEW public.home_game_members
 -- SELECT). It joins two tables, so it is not updatable: SELECT is the only
 -- operation any role could use, service_role included.
 REVOKE ALL ON public.home_game_members FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON public.home_game_members TO anon, authenticated, service_role;
+GRANT SELECT ON public.home_game_members TO anon, authenticated, service_role; -- security-ok: restates the existing anon SELECT; the view is security_invoker, so anon sees only approved members of public active groups, the same rows the RLS on its tables allows
 
 REVOKE EXECUTE ON FUNCTION public.fn_home_is_group_staff(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_home_is_group_staff(uuid, uuid) TO service_role;
