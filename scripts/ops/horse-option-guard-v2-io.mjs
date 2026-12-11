@@ -69,11 +69,50 @@ export function fetchBundle({ sinceMs, untilMs, historySinceMs, options, recentD
   return { options: g.options, hands: g.hands, shown, freq, hasPointers };
 }
 
-const readJsonl = (f) =>
-  (f.endsWith('.gz') ? gunzipSync(readFileSync(f)).toString('utf8') : readFileSync(f, 'utf8'))
-    .split('\n')
-    .filter((l) => l.trim())
-    .map((l) => JSON.parse(l));
+/**
+ * Each JSON line of a file, one at a time. The file is never turned into one string: a whole-game replay writes
+ * several hundred MB (700 MB for one option on Dec 11), past the engine's longest string (0x1fffffe8 characters).
+ * A plain file is read in 64 MB chunks; a .gz file is unzipped to one Buffer (it holds the small export only).
+ */
+export function forEachJsonl(f, fn, chunkBytes = 64 << 20) {
+  const CHUNK = chunkBytes;
+  let carry = Buffer.alloc(0);
+  const eat = (buf, last) => {
+    let s = 0;
+    for (let i = buf.indexOf(10, s); i !== -1; i = buf.indexOf(10, s)) {
+      const l = buf.toString('utf8', s, i);
+      if (l.trim()) fn(JSON.parse(l));
+      s = i + 1;
+    }
+    if (last) {
+      const l = buf.toString('utf8', s);
+      if (l.trim()) fn(JSON.parse(l));
+      return Buffer.alloc(0);
+    }
+    return buf.subarray(s);
+  };
+  if (f.endsWith('.gz')) {
+    eat(gunzipSync(readFileSync(f)), true);
+    return;
+  }
+  const fd = openSync(f, 'r');
+  try {
+    const chunk = Buffer.alloc(CHUNK);
+    for (;;) {
+      const n = readSync(fd, chunk, 0, CHUNK, null);
+      if (n <= 0) break;
+      carry = eat(Buffer.concat([carry, chunk.subarray(0, n)]), false);
+    }
+    eat(carry, true);
+  } finally {
+    closeSync(fd);
+  }
+}
+const readJsonl = (f) => {
+  const out = [];
+  forEachJsonl(f, (r) => out.push(r));
+  return out;
+};
 
 /** The valuation hands of a replay directory, read once per file (the weekly report's options share one file). */
 const _full = new Map();
@@ -127,27 +166,28 @@ export function armChange(line, base = 'off', arm = 'on') {
  * sinceMs / untilMs keep only hands in [since, until).
  */
 export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infinity, onoff = 'replay/out/people-onoff.jsonl' } = {}) {
-  const rows = readJsonl(join(dir, onoff)).filter((r) => r.arms);
   const full = fullHands(join(dir, 'full/f-all.jsonl.gz'));
   const hands = [];
   let nodes = 0;
   let neither = 0;
   let changed = 0;
-  for (const r of rows) {
+  // one line at a time: a whole-game replay file is larger than one string can hold
+  forEachJsonl(join(dir, onoff), (r) => {
+    if (!r.arms) return;
     const h = full.get(r.hand);
-    if (!h) continue;
+    if (!h) return;
     const t = Date.parse(h.ca);
-    if (!(t >= sinceMs && t < untilMs)) continue;
+    if (!(t >= sinceMs && t < untilMs)) return;
     nodes++;
     const ch = armChange(r);
-    if (!ch) continue;
+    if (!ch) return;
     changed++;
     const bb = Number(h.bb);
     const acts = (h.act ?? []).map((a) => a.slice(0, 5));
     const e = walkHand(acts).find((x) => x.i === Number(r.ord) - 1);
     if (!e || !(bb > 0)) {
       neither++;
-      continue;
+      return;
     }
     const rec = r.recorded === 'allin' || r.recorded === 'all_in' ? 'jam' : r.recorded;
     const pot = Number(r.potBb) > 0 ? Number(r.potBb) : 0;
@@ -163,7 +203,7 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
     }
     if (!live) {
       neither++;
-      continue;
+      return;
     }
     // the guard's words: a wager with nothing to call is a bet; a jam is all_in
     const word = (k) => (k === 'jam' ? 'all_in' : k === 'raise' && e.toCall <= 1e-9 ? 'bet' : k);
@@ -187,7 +227,7 @@ export function replayHands(dir, option, { sinceMs = -Infinity, untilMs = Infini
         { receipt, ord: Number(r.ord) - 1, street: r.street, seat: r.seat, off: word(fromK), offTo: fromBb === null ? null : fromBb * bb },
       ],
     });
-  }
+  });
   return { hands, nodes, neither, changed };
 }
 

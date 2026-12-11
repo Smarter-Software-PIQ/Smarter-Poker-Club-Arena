@@ -41,6 +41,7 @@ import {
 } from '../../scripts/ops/horse-option-guard-v2-lib.mjs';
 import {
   armChange,
+  forEachJsonl,
   replayHands,
   replayRecordOf,
 } from '../../scripts/ops/horse-option-guard-v2-io.mjs';
@@ -710,5 +711,24 @@ describe('the page says which bet-read record the replay read', () => {
     const m = root();
     put(m, { betReadBoots: 9 }, {});
     expect(replayRecordOf(m, ['optR']).kind).toBe('mixed');
+  });
+});
+
+describe('a replay file is read one line at a time (a whole-game replay is larger than one string)', () => {
+  it('returns every line across chunk edges, skips blank lines, and reads a last line with no newline', () => {
+    const d = mkdtempSync(join(tmpdir(), 'jsonl-'));
+    const rows = Array.from({ length: 50 }, (_, i) => ({ i, pad: 'x'.repeat(i % 7), s: 'é' }));
+    const f = join(d, 'a.jsonl');
+    writeFileSync(f, rows.map((r) => JSON.stringify(r)).join('\n\n'));
+    for (const chunk of [1, 3, 17, 64, 1 << 20]) {
+      const got: unknown[] = [];
+      forEachJsonl(f, (r: unknown) => got.push(r), chunk);
+      expect(got).toEqual(rows);
+    }
+    const g = join(d, 'a.jsonl.gz');
+    writeFileSync(g, gzipSync(rows.map((r) => JSON.stringify(r)).join('\n') + '\n'));
+    const got: unknown[] = [];
+    forEachJsonl(g, (r: unknown) => got.push(r));
+    expect(got).toEqual(rows);
   });
 });
