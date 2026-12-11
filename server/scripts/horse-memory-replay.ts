@@ -48,6 +48,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
   AsOfBetRead,
   engineBootInstantsOf,
@@ -175,7 +176,7 @@ const { meta } = replayJob(job, rows, {
 });
 out.write(`${JSON.stringify({ meta })}\n`);
 for (const l of lines) out.write(`${l}\n`);
-out.end(() =>
+out.end(() => {
   console.error(
     `done ${lines.length} nodes; memory ${meta.memory}, bet-read ${meta.betRead}` +
       (betRead
@@ -187,5 +188,8 @@ out.end(() =>
             ? `; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`
             : '')
         : '')
-  )
-);
+  );
+  // The engine modules loaded above hold the process open; release them now
+  // that the output is flushed, or this script never exits (ReplayProcessEnd).
+  void releaseReplayProcess();
+});

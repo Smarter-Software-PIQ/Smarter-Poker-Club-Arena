@@ -4376,6 +4376,23 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { satelliteSeatEquityReachesEveryStack: true },
     b: {},
   },
+  // 2026-12-10 lane lead-18 worker trn-prize (holdemTournamentPrizePressureIsPricedPerDecision, default OFF): the option
+  // prices stack-offs on the real field and payout ladder of an MTT context. The league's big-blind-ante MTT deals no
+  // field or payout ladder, so this card is inert by construction and says so; the option's evidence is the real-hand
+  // replay in its authority document.
+  {
+    name: 'mtt6_prize_pressure_priced_per_decision',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemTournamentPrizePressureIsPricedPerDecision: true },
+    b: {},
+  },
 ]);
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },

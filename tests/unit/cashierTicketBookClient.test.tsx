@@ -145,4 +145,54 @@ describe('the footer Cashier door counts waiting tickets', () => {
     expect(nav).toMatch(/destination\.key === 'cashier' && heldTickets > 0/);
     expect(nav).toContain('Tickets Ready In The Cashier');
   });
+
+  it('is announced by tournament ticket registration and unregistration ticket returns', () => {
+    const tournamentSvc = readFileSync(
+      resolve(__dirname, '../../src/services/TournamentService.ts'),
+      'utf8'
+    );
+    expect(tournamentSvc).toContain(
+      "import { announceTicketsChanged } from '../hooks/useHeldTicketCount'"
+    );
+    // Registration with a ticket announces the ticket change directly.
+    expect(tournamentSvc).toMatch(/if \(usesTournamentTicket\) \{\s*announceTicketsChanged\(\);/);
+    // Both unregisterFromTournament and leaveTournamentSeatAndRefund announce returned tickets.
+    const returnMatches = tournamentSvc.match(
+      /if \(result\.returnedTicketValue > 0\) \{\s*announceTicketsChanged\(\);/g
+    );
+    expect(returnMatches?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('refreshes the Ticket Vault, Tickets key, and footer badge on Send Ticket and redeem/cancel without 100-row truncation', () => {
+    const cashier = readFileSync(
+      resolve(__dirname, '../../src/pages/CashierTradePage.tsx'),
+      'utf8'
+    );
+    // Server-side ticket book aggregate updates held count and value past loadTickets's 100-row limit.
+    expect(cashier).toMatch(
+      /setTicketBook\(book\);\s*if \(book\) \{[\s\S]*?setHeldTicketCount\(book\.heldCount\);\s*setHeldTicketValue\(book\.heldValue\);/
+    );
+    // Redeem/cancel reloads held ticket count explicitly alongside tickets and book.
+    expect(cashier).toMatch(
+      /announceTicketsChanged\(\);[\s\S]*?void loadHeldTicketCount\(\);\s*void loadTickets\(\);\s*void loadTicketBook\(\);/
+    );
+    // Send Ticket batch completion announces and reloads ticket state immediately.
+    expect(cashier).toMatch(
+      /if \(kind === 'ticket'\) \{\s*announceTicketsChanged\(\);\s*void loadHeldTicketCount\(\);\s*void loadTicketBook\(\);\s*if \(tab === 'tickets'\) void loadTickets\(\);/
+    );
+  });
+
+  it('surfaces club ticket chip liability on the Finance & Risk workspace and refreshes on ticket changes', () => {
+    const workspace = readFileSync(
+      resolve(__dirname, '../../src/pages/workspaces/ArenaWorkspacePages.tsx'),
+      'utf8'
+    );
+    expect(workspace).toContain("from '../../services/CashierTicketBook'");
+    expect(workspace).toContain('readTicketBook(clubId)');
+    expect(workspace).toContain('window.addEventListener(TICKETS_CHANGED_EVENT, onChanged)');
+    expect(workspace).toContain('ticketBook?.clubOutstandingCount != null');
+    expect(workspace).toContain('ticketBook?.clubOutstandingValue != null');
+    expect(workspace).toContain('compactChips(ticketBook.clubOutstandingValue!)');
+    expect(workspace).toContain("label: 'Tickets Outstanding'");
+  });
 });

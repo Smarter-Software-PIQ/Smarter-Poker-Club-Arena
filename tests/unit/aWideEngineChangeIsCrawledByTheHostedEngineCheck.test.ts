@@ -115,7 +115,16 @@ describe('a wide engine change is crawled by the hosted engine check', () => {
     expect(config).toContain(
       "include: ['src/**/*.test.ts', 'src/testing/horseRegression/**/*.test.mjs']"
     );
-    expect(config).not.toMatch(/\bexclude\s*:/);
+    // The one exclusion is the timing laws, and only in the half of a gate that follows their own solo run
+    // (2026-12-11, tests/a-timing-law-is-measured-alone.law.test.ts proves the two halves are the whole project).
+    expect(config.match(/\bexclude\s*:/g) ?? []).toHaveLength(1);
+    expect(config).toContain(
+      "...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {})"
+    );
+    expect(shards).toContain(
+      'export SERVER_TIMING_LAWS=alone\n          npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+        '          export SERVER_TIMING_LAWS=apart\n          npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8"'
+    );
   });
 
   it('the shards are admitted for a server path and feed a required aggregate that fails closed', () => {

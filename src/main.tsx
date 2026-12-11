@@ -147,6 +147,11 @@ initWebVitals();
 // PHASE 1: AntiGravity env-var check (synchronous — no network calls)
 const bootStatus = initAntiGravity();
 
+// The staff second-factor prompt, loaded only when a guarded door answers
+// P0428 (lib/secondFactor/stepUpFetch.ts reads this slot).
+(globalThis as Record<string, unknown>).__caAskSecondFactor = () =>
+  import('./lib/secondFactor/stepUpHost').then((m) => m.askForSecondFactor());
+
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 
 /**

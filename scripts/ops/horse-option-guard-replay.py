@@ -232,15 +232,34 @@ def eq_at(table, p, k=8):
 
 # ---------------------------------------------------------------- value
 def boot_total(calls, meth, B=1000, seed=7):
-    """total EV of the selected calls, SE by resampling each bettor mix independently (the tripwire's bootstrap)."""
+    """total EV of the selected calls, SE by resampling each bettor mix independently (the tripwire's bootstrap).
+    A mix is resampled once per round and every call that prices against it reads that same draw. When a call carries
+    the ids of its mix entries (meth + 'h'), the mix is the union of the ids of every call under its key, and each call
+    reads only the drawn entries it holds: a call's own hand is left out of its own list, so two calls under one key can
+    hold lists of different lengths. A call that holds none of the drawn entries keeps its own mean for that round."""
     if not calls: return 0, 0.0, 0.0
     base = sum(sum(d[meth]) / len(d[meth]) for d in calls)
-    keys = {}
-    for d in calls: keys.setdefault(d[meth + 'key'], len(d[meth]))
+    pops, vals = {}, []
+    for d in calls:
+        ids = d.get(meth + 'h')
+        k = (d[meth + 'key'], None if ids else len(d[meth]))
+        pop = pops.setdefault(k, {})
+        if ids:
+            assert len(ids) == len(d[meth]), 'each mix entry needs one id'
+            for i in ids: pop.setdefault(i, len(pop))
+            vals.append((k, {pop[i]: x for i, x in zip(ids, d[meth])}, sum(d[meth]) / len(d[meth])))
+        else:
+            pop.setdefault('n', len(d[meth]))
+            vals.append((k, dict(enumerate(d[meth])), None))
+    sizes = {k: (p['n'] if k[1] is not None else len(p)) for k, p in pops.items()}
     rnd = random.Random(seed); tots = []
     for _ in range(B):
-        idx = {k: [rnd.randrange(n) for _ in range(n)] for k, n in keys.items()}
-        tots.append(sum(sum(d[meth][i] for i in idx[d[meth + 'key']]) / len(d[meth]) for d in calls))
+        idx = {k: [rnd.randrange(n) for _ in range(n)] for k, n in sizes.items()}
+        tot = 0.0
+        for k, m, own in vals:
+            got = [m[i] for i in idx[k] if i in m]
+            tot += sum(got) / len(got) if got else own
+        tots.append(tot)
     m = sum(tots) / B; se = math.sqrt(sum((x - m) ** 2 for x in tots) / (B - 1))
     return len(calls), base, se
 
@@ -368,6 +387,8 @@ def value(a):
                     P, C = dd['P'], dd['C']
                     sign = 1 if dd['live'] == 'off' else -1
                     dd['X'] = [sign * (eq_at(tab, p) * (P + C) - C) for _, p in L]
+                    seen = collections.Counter(); dd['Xh'] = []
+                    for hid, _ in L: dd['Xh'].append(f'{hid}#{seen[hid]}'); seen[hid] += 1
                     dd['Xkey'] = (bettor if src.startswith('own') else 'POOL', st, kind, sz if src == 'own cell' else 'ALL')
                     dd['src'] = f'{src} n {len(L)}'
             # legacy method A (tripwire), fold->call only
@@ -439,7 +460,7 @@ def value(a):
         lines.append(f"  legacy tripwire method A ({gv}, top person, never the verdict): added turn/river calls n={l['added_calls']} (turn {l['turn']}, river {l['river']}); priced {l['priced']} {ms}")
     print('\n'.join(lines))
     if a.json:
-        json.dump(dict(res, decisions=[{k: v for k, v in d.items() if k not in ('X', 'A', 'Xkey', 'Akey', 'bettor')} | {'bettor_key': hashlib_key(d['bettor']) if d['bettor'] else None} for d in D]),
+        json.dump(dict(res, decisions=[{k: v for k, v in d.items() if k not in ('X', 'Xh', 'A', 'Xkey', 'Akey', 'bettor')} | {'bettor_key': hashlib_key(d['bettor']) if d['bettor'] else None} for d in D]),
                   open(a.json, 'w'), default=str, indent=1)
 
 
@@ -462,6 +483,15 @@ def selftest():
     assert [(x[1], x[3], x[4]) for x in ag] == [(1, 'bet', '56-80'), (2, 'raise', '81-100')], ag
     n, tot, se = boot_total([{'X': [1.0, 3.0], 'Xkey': 'a'}, {'X': [2.0], 'Xkey': 'b'}], 'X', B=200)
     assert n == 2 and abs(tot - 4.0) < 1e-9 and se > 0
+    # two calls priced against one bettor cell h1..h4: the first call's own hand h1 is in the cell and left out of its
+    # list, the second call's own hand is not, so their lists differ in length (main read past the shorter one)
+    one = {'X': [1.0, 2.0, 3.0], 'Xh': ['h2#0', 'h3#0', 'h4#0'], 'Xkey': ('p', 'river', 'bet', '81-100')}
+    two = {'X': [5.0, 1.0, 2.0, 3.0], 'Xh': ['h1#0', 'h2#0', 'h3#0', 'h4#0'], 'Xkey': ('p', 'river', 'bet', '81-100')}
+    for calls in ([one, two], [two, one]):
+        n, tot, se = boot_total(calls, 'X', B=300)
+        assert n == 2 and abs(tot - (2.0 + 2.75)) < 1e-9 and 0 < se < 3, (tot, se)
+    lone = {'X': [7.0], 'Xh': ['h9#0'], 'Xkey': 'q'}   # a one-entry list keeps its value whatever the draw
+    assert boot_total([lone, {'X': [1.0], 'Xh': ['h8#0'], 'Xkey': 'q'}], 'X', B=50)[1] == 8.0
     print('selftest ok')
 
 

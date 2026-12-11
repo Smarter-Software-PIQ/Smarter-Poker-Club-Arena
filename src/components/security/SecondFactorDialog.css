@@ -1,0 +1,133 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   STEP-UP AND ENROLMENT DIALOG (2026-12-11)
+
+   The console (SpadeConsole) in its #SmarterDesign dress brings the frame,
+   the head, the X and the plates. This sheet places it on the backdrop and
+   dresses only what prints on its glass: the QR well, the manual key and
+   the code field (the workspace search well, ArenaWorkspace.css section 2.7).
+   Inks are the Smarter.Poker schema tokens; nothing new is drawn.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.second-factor-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 90%);
+}
+
+.second-factor-dialog.ac-popup {
+  width: min(100%, 400px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.second-factor__copy {
+  margin: 0 0 10px;
+  color: #dce5ef;
+  font:
+    14px/1.4 Arial,
+    sans-serif;
+}
+
+.second-factor__enrol {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.second-factor__qr {
+  display: block;
+  width: 176px;
+  height: 176px;
+  padding: 8px;
+  margin: 2px auto 10px;
+  background: #fff;
+}
+
+.second-factor__key-label,
+.second-factor__label {
+  display: block;
+  margin: 0 0 4px;
+  color: #9fbacc;
+  font:
+    700 11px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.second-factor__key {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 8px;
+  margin: 0 0 12px;
+  background: #040d17;
+  border: 1px solid #476079;
+  color: #74dfff;
+  font:
+    700 15px/1.3 ui-monospace,
+    Menlo,
+    monospace;
+  letter-spacing: 0.06em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.second-factor__form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.second-factor__code {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 8px;
+  background: #040d17;
+  border: 1px solid #476079;
+  border-radius: 0;
+  color: #f1f5fc;
+  color-scheme: dark;
+  font:
+    700 24px/1.2 ui-monospace,
+    Menlo,
+    monospace;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.second-factor__code:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+.second-factor__code[aria-invalid='true'] {
+  border-color: #f02849;
+}
+
+.second-factor__refusal {
+  margin: 8px 0 0;
+  color: #ff5b6e;
+  font:
+    700 13px/1.35 Arial,
+    sans-serif;
+  text-align: center;
+}
+
+.second-factor__cancel,
+.second-factor__primary {
+  min-height: 44px;
+}
