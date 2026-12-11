@@ -1373,13 +1373,6 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
-    "omahaFacingBetIsDefendedAtIndifference": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": [],
-      "prefixes": ["omaha_defend_"],
-      "unlessOn": []
-    },
     "omahaPeoplePriorCountsHiddenBets": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1864,6 +1857,13 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
@@ -3369,6 +3369,20 @@
       ],
       "prefixes": [],
       "unlessOn": []
+    },
+    "satelliteSeatEquityDecidesExactly": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_provisional_context_seen",
+        "satellite_seat_equity_call_seen",
+        "satellite_seat_equity_declined_seen",
+        "satellite_seat_equity_fold_seen",
+        "satellite_seat_equity_open_folded_seen",
+        "satellite_seat_equity_open_kept_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": ["satelliteSeatEquityDecidesBeforeChips", "satelliteSeatEquityDecidesOnce"]
     },
     "holdemTournamentShortStackAndBountyIsPriced": {
       "releaseDefault": "off",

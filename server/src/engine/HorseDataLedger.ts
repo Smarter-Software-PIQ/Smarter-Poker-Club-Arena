@@ -3821,6 +3821,21 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteSeatEquityDecidesBeforeChips',
+    "PLO lead-17 worker nlh-sat 2026-12-10 (lead order after AUDIT2 section E). Default off (read === true). No Limit Hold'em satellites. (1) The award plan is frozen only when entry closes, so before it the context was incomplete (satellite_award_depth_unavailable) and no satellite read ran: 4,713 of 5,581 hands of the 15 Horse-only satellites after the seat-line change. On, a context whose only gap is that plan is completed from the plan the pool funds now (TournamentBrainContext.satelliteProvisionalPlan, the materializer's arithmetic on the pool so far and the ticket value frozen at the start). (2) A stack that holds a seat near the seats with entry closed, facing a preflop all-in, is decided on seat equity (HorseSatelliteSeatEquity: Plackett-Luce on the stacks above the blind runway, the award ladder in seats) over the engine's own all-in call scenarios, in the outermost frame of the decision, before the Nash call table, the all-in call price or any later path can answer; its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesOnce',
+    "PLO lead-17 worker nlh-sat2 2026-12-10 (lead order after nlh-sat's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesBeforeChips (graded once: every decision bar passed, speed failed, Evidence NOT MET; held OFF-ONLY as the record), with the SAME decisions (identical on every node of its 12,168-replica satellite grade set and 323 controls) at a bounded cost. (1) A satellite context whose only gap is the not yet frozen award plan is completed from the plan the pool funds now. (2) A satellite seat holder near the seats with entry closed, facing a preflop all-in, is decided on seat equity over the engine's own all-in call scenarios before any chip path, ONCE: the verdict is final and the rest of the decision is not asked again (the think time is the final action's own, no longer the replaced inner action's), and each range-equity estimate stops as soon as the interval its full estimate must land in cannot change the verdict (holdemRangeEquityUntilSettled, the same seeded draws). Its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold, the caller-range estimate settled the same way. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesExactly',
+    "PLO lead-17 worker nlh-sat3 2026-12-10 (lead order after nlh-sat2's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesOnce (graded once: decisions identical to the graded option on all 12,168 + 323 nodes, every bar passed but speed, B9 p99 3.61 against 3; held OFF-ONLY as the record), with the SAME decisions. Its p99 tail was the spots the production path answers from the Nash chart with no equity, where the seat frame's settled range-equity estimate still drew up to 3,000 deals. Here each heads-up preflop estimate of the seat frame (the all-in call's first scenario, the first-in jam's caller) is first the EXACT equity of the Horse's two cards against the range (HorseHoldemPreflopExactEquity: 169 x 169 integers from full board enumeration, card removal exact); where every value the settled estimate can land on (the exact value +/- 5 standard errors of its draws) gives one verdict, that verdict is final with no draw. Elsewhere, and for every multiway estimate, the settled estimate of satelliteSeatEquityDecidesOnce decides unchanged. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentShortStackAndBountyIsPriced',
     '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -12871,6 +12886,42 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'HorseLogic facing-a-bet river block-bet site (v67RiverBetRaisedOnePairIsPriced)',
     'a single-board 2-card NLH river block-bet-then-raised bluff-catcher called deterministically because risk-adjusted EV(call) > 0 (replacing the blanket block-bet fold)',
     'Horse Switch'
+  ),
+  receipt(
+    'satellite_provisional_context_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite decision context whose only gap was the not yet frozen award plan was completed from the plan the pool funds now; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_call_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in called because its seat equity beat the fold (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_fold_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in folded because the fold kept more seat equity (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_kept_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam was kept: the seat is safe if it loses, or its seat equity beats the fold; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_folded_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam put the seat at risk and its seat equity did not beat the fold: folded (or checked); occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_declined_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat-equity decision was in scope but the context could not place the stack or price it: the decision kept its paths; occurrence counter',
+    "Hold'em Strategy"
   ),
   receipt(
     'v67_river_bet_raised_one_pair_priced_block_bet_fold_taken',
