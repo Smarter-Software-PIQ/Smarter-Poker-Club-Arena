@@ -299,6 +299,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn', 'river']),
   }),
+  // PLO lead-17 defend-v2 2026-12-10: the shown-strength facing-bet defence (inside omahaFacingBetEv's verdict)
+  omahaFacingBetDefenceIsShownStrengthPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn', 'river']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
   omahaFacingBetIsDefendedAtIndifference: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -399,6 +405,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['turn']),
     companions: Object.freeze(['omahaFacingBetEv']),
   }),
+  // PLO lead-18 worker turn-gap 2026-12-10: the final turn call against all-ins (inside omahaFacingBetEv's verdict)
+  omahaTurnCallAgainstAnAllInIsFinal: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   omahaBetSizeReadsFoldElasticity: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),
@@ -457,6 +469,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   omahaPeopleTablesArePerPlayer: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
+  omahaRiverFacingBetPriorIsPeopleMeasured: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['river']),
   }),
   omahaFacingBetTablesArePerPlayer: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -621,6 +637,14 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentHeadsUpBigBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
   holdemTournamentBlindDefenceIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
   holdemTournamentCommittedRaiseIsPriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-rejam 2026-12-10: the preflop all-in call against a re-jam, read from the measured re-jam range
+  holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
+  holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
+  holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
+  holdemTournamentShortHandedBlindsReadTheOpener: holdemStage(['nlh_tournament'], ['preflop']),
   // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
   holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold
@@ -645,6 +669,14 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['flop', 'turn', 'river']
   ),
   holdemTournamentShortStackAndBountyIsPriced: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
+  // 2026-12-10 PLO lead-17 nlh-sat2: satellite context completion (every street) and the seat-equity gate (preflop),
+  // decided once (satelliteSeatEquityDecidesBeforeChips, its graded record, is held OFF-ONLY)
+  // 2026-12-10 PLO lead-17 nlh-sat3: the same, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce held
+  // OFF-ONLY)
+  satelliteSeatEquityDecidesExactly: holdemStage(
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']
   ),

@@ -15,6 +15,9 @@ const fixture = vi.hoisted(() => ({
   role: 'owner',
   mintScope: 'club' as string | null,
   reads: [] as string[],
+  tickets: [] as Record<string, unknown>[],
+  book: null as Record<string, unknown> | null,
+  rpcCalls: [] as Array<{ name: string; args: unknown }>,
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({
   useAuthUser: () => ({ user: { id: fixture.actor }, isHydrating: false }),
@@ -73,6 +76,9 @@ beforeEach(() => {
   fixture.role = 'owner';
   fixture.mintScope = 'club';
   fixture.reads = [];
+  fixture.tickets = [];
+  fixture.book = null;
+  fixture.rpcCalls = [];
   localStorage.clear();
   vi.clearAllMocks();
   const club = {
@@ -85,6 +91,11 @@ beforeEach(() => {
     },
   };
   vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+    fixture.rpcCalls.push({ name: name as string, args });
+    if (name === 'fn_cashier_ticket_book')
+      return Promise.resolve({ data: fixture.book, error: null }) as never;
+    if (name === 'fn_cashier_set_ticket_send_limit')
+      return Promise.resolve({ data: { success: true }, error: null }) as never;
     if (name === 'fn_cashier_mint_scope')
       return Promise.resolve({ data: fixture.mintScope, error: null }) as never;
     if (name === 'get_my_full_profile') return supabase.from('profiles') as never;
@@ -156,14 +167,151 @@ beforeEach(() => {
         data:
           table === 'club_members' && columns.includes('clubs:club_id')
             ? [{ club_id: fixture.club, role: fixture.role, chip_balance: 250, clubs: club }]
-            : [],
+            : table === 'tournament_tickets'
+              ? fixture.tickets
+              : [],
         error: null,
-        count: 0,
+        count: table === 'tournament_tickets' ? fixture.tickets.length : 0,
       }).then(resolve, reject);
     return q as never;
   });
 });
 afterEach(cleanup);
+
+describe('the Tickets key (Dan 2026-12-10)', () => {
+  it.each(['owner', 'player'])(
+    'shows %s where the tickets are and how many are waiting, on the top row',
+    async (role) => {
+      fixture.role = role;
+      fixture.tickets = [
+        {
+          id: 'bc7f9789-090d-42b3-8243-6658a8203363',
+          holder_id: fixture.actor,
+          issued_by: '47965354-0e56-43ef-931c-ddaab82af765',
+          value: 35,
+          note: 'Cashier Ticket',
+          status: 'issued',
+          redemption_mode: 'wallet_chips',
+          created_at: '2026-12-10T18:46:00Z',
+        },
+      ];
+      mount('/clubs/' + fixture.club + '/cashier');
+      const actions = await screen.findByRole('group', { name: 'Wallet Actions' });
+      // Never behind the collapsed tools drawer: the key is on the top row.
+      const key = await within(actions).findByRole('button', { name: 'Tickets: 1 Ready' });
+      expect(key).toHaveTextContent('1 Ready');
+      fireEvent.click(key);
+      expect(key).toHaveAttribute('aria-pressed', 'true');
+      const title = await screen.findByRole('heading', { name: 'Ticket Vault' });
+      const vault = title.closest('section')!;
+      expect(vault).toHaveAttribute('id', 'cashier-panel-tickets');
+      await waitFor(() => expect(vault).toHaveTextContent('1 Ready · 35.00 Chips'));
+      expect(within(vault).getByRole('button', { name: 'Redeem' })).toBeTruthy();
+    }
+  );
+
+  it('opens straight on the Ticket Vault from a ticket notice link', async () => {
+    fixture.role = 'player';
+    mount('/clubs/' + fixture.club + '/cashier?tab=tickets');
+    expect(await screen.findByRole('heading', { name: 'Ticket Vault' })).toBeTruthy();
+    const actions = await screen.findByRole('group', { name: 'Wallet Actions' });
+    expect(within(actions).getByRole('button', { name: /^Tickets:/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
+
+  it('no longer counts tickets on the tools drawer, so nothing is counted twice', async () => {
+    fixture.role = 'player';
+    fixture.tickets = [
+      {
+        id: 'bc7f9789-090d-42b3-8243-6658a8203363',
+        holder_id: fixture.actor,
+        issued_by: '47965354-0e56-43ef-931c-ddaab82af765',
+        value: 35,
+        note: 'Cashier Ticket',
+        status: 'issued',
+        redemption_mode: 'wallet_chips',
+        created_at: '2026-12-10T18:46:00Z',
+      },
+    ];
+    mount('/clubs/' + fixture.club + '/cashier');
+    const actions = await screen.findByRole('group', { name: 'Wallet Actions' });
+    await within(actions).findByRole('button', { name: 'Tickets: 1 Ready' });
+    expect(
+      screen.getByRole('button', { name: /^Requests, Tickets And Tools/ })
+    ).toHaveAccessibleName('Requests, Tickets And Tools');
+  });
+
+  it('shows the book on chrome readouts and lets the owner set the daily limit', async () => {
+    fixture.role = 'owner';
+    fixture.book = {
+      ok: true,
+      held_count: 2,
+      held_value: 45,
+      sent_open_count: 3,
+      sent_open_value: 120,
+      is_owner: true,
+      is_management: true,
+      club_outstanding_count: 9,
+      club_outstanding_value: 410,
+      daily_limit: null,
+      limit_applies: false,
+      sent_today: 0,
+      cancel_reasons: [],
+    };
+    mount('/clubs/' + fixture.club + '/cashier?tab=tickets');
+    const totals = await screen.findByLabelText('Ticket Totals');
+    expect(totals).toHaveTextContent('Ready To Use245.00 Chips');
+    expect(totals).toHaveTextContent('Sent Out, Unused3120.00 Chips');
+    expect(totals).toHaveTextContent('Club Outstanding9410.00 Chips');
+    const limit = screen.getByRole('form', { name: 'Daily Ticket Limit' });
+    expect(limit).toHaveTextContent('No Limit Is Set');
+    fireEvent.change(within(limit).getByRole('textbox', { name: 'Daily Ticket Limit In Chips' }), {
+      target: { value: '250' },
+    });
+    fireEvent.click(within(limit).getByRole('button', { name: 'Save Limit' }));
+    await waitFor(() =>
+      expect(fixture.rpcCalls).toContainEqual({
+        name: 'fn_cashier_set_ticket_send_limit',
+        args: { p_club_id: fixture.club, p_daily_limit: 250 },
+      })
+    );
+  });
+
+  it('shows a limited agent what is left today, and no limit form', async () => {
+    fixture.role = 'player';
+    fixture.book = {
+      ok: true,
+      held_count: 0,
+      held_value: 0,
+      sent_open_count: 1,
+      sent_open_value: 30,
+      is_owner: false,
+      is_management: false,
+      club_outstanding_count: null,
+      club_outstanding_value: null,
+      daily_limit: 50,
+      limit_applies: true,
+      sent_today: 30,
+      cancel_reasons: [],
+    };
+    mount('/clubs/' + fixture.club + '/cashier?tab=tickets');
+    const totals = await screen.findByLabelText('Ticket Totals');
+    expect(totals).toHaveTextContent('Sent Today30.00Of 50.00 Daily Limit');
+    expect(totals).not.toHaveTextContent('Club Outstanding');
+    expect(screen.queryByRole('form', { name: 'Daily Ticket Limit' })).toBeNull();
+  });
+
+  it('says None Waiting when the player holds no ticket', async () => {
+    fixture.role = 'player';
+    mount('/clubs/' + fixture.club + '/cashier');
+    const actions = await screen.findByRole('group', { name: 'Wallet Actions' });
+    expect(
+      await within(actions).findByRole('button', { name: 'Tickets: None Waiting' })
+    ).toHaveTextContent('None Waiting');
+  });
+});
 
 describe('one mounted club cashier', () => {
   it.each([

@@ -392,12 +392,24 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/ci/live-credential-scan.mjs
+            /scripts/ci/gitleaks-pr-scan.sh
+            /.gitleaks.toml
           persist-credentials: false
       - name: Refuse a change that adds a live credential
         env:
           CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
           CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
         run: node scripts/ci/live-credential-scan.mjs --diff "$CI_BASE_SHA" "$CI_HEAD_SHA"
+      # 2026-12-10: the night's manual gitleaks sweep made permanent. Every
+      # commit the change adds (not only its net diff) is scanned with the
+      # full default gitleaks rule set, pinned and checksum-verified, after
+      # the script proves it refuses a freshly generated key. Byte-identical
+      # to World Hub CHECK 31a and Club Commander's build step.
+      - name: Refuse a commit that adds a secret (gitleaks)
+        env:
+          CI_BASE_SHA: ${{ (github.event.pull_request.base.sha || github.event.merge_group.base_sha) }}
+          CI_HEAD_SHA: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
+        run: bash scripts/ci/gitleaks-pr-scan.sh "$CI_BASE_SHA" "$CI_HEAD_SHA"
 
   # Keep the existing required check name, but never allow a skipped native
   # prerequisite to masquerade as successful verification of affected source.
@@ -1913,6 +1925,13 @@ jobs:
           # bounded retries around every apt call): .github/actions/install-postgres-17.
           PG_UBUNTU_MIRROR=true PG_FIXTURE_VERSION="$pg_ci_fixture_version" PG_PACKAGES="${pg_ci_server_packages[*]} ${pg_ci_build_packages[*]-}" \
             bash .github/actions/install-postgres-17/install.sh
+      - name: A message commits notification intent before returning success
+        if: matrix.shard == 8
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-message-notification-intent.py
       - name: MTT lobby entries count committed registrations and rebuys
         if: matrix.shard == 4
         env:
@@ -4170,6 +4189,14 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
           TMPDIR: ${{ runner.temp }}
         run: bash scripts/ci/test-horse-option-switch-evidence-postgres.sh
+
+      - name: A club join persists its inviter notification receipt
+        if: matrix.shard == 8
+        timeout-minutes: 15
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -B scripts/ci/test-recorded-referral-placement.py
 
       - name: Certified V31 PostgreSQL 17 behavior gate
         if: >-

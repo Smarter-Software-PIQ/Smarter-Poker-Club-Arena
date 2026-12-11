@@ -10,7 +10,7 @@
  */
 
 import type { IncomingMessage, ServerResponse } from 'http';
-import { CORS_HEADERS, sendJSON } from '../http/respond.js';
+import { corsHeaders, sendJSON } from '../http/respond.js';
 import { tableStateHub } from '../transport/TableStateHub.js';
 import { authenticateRequest } from '../http/auth.js';
 import { isUuidShape } from '../lib/uuidShape.js';
@@ -114,6 +114,6 @@ export async function handleGetState(
 
   // Anonymous table (review F4.3): the resync leaves through the same alias
   // book as the live stream, so the two name every seat identically.
-  res.writeHead(200, { 'Content-Type': 'application/json', ...CORS_HEADERS });
+  res.writeHead(200, { 'Content-Type': 'application/json', ...corsHeaders(req) });
   res.end(tableStateHub.viewerText(tableId, JSON.stringify(state), auth.userId, state));
 }

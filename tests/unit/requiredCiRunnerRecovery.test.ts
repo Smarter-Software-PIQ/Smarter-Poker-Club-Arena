@@ -590,6 +590,52 @@ const horseOptionSwitchEvidenceStep = {
   env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
   run: 'bash scripts/ci/test-horse-option-switch-evidence-postgres.sh',
 };
+// Signup notification repair (PR #13109): the club join receipt proof runs on accounting shard 8
+// directly after the Horse option switch evidence proof and before the V31 behavior gate.
+const clubJoinNotificationStep = {
+  name: 'A club join persists its inviter notification receipt',
+  if: 'matrix.shard == 8',
+  'timeout-minutes': 15,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
+  run: 'python3 -B scripts/ci/test-recorded-referral-placement.py',
+};
+const normalizeClubJoinNotificationAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === clubJoinNotificationStep.name);
+  expect(job.steps.filter((step) => step.name === clubJoinNotificationStep.name)).toHaveLength(1);
+  expect(job.steps[index - 1]?.name).toBe(horseOptionSwitchEvidenceStep.name);
+  expect(job.steps[index]).toStrictEqual(clubJoinNotificationStep);
+  expect(job.steps[index + 1]?.name).toBe('Certified V31 PostgreSQL 17 behavior gate');
+  // Enforce the exact added native gate, preserving every historical job fingerprint.
+  job.steps.splice(index, 1);
+};
+
+// Message notification repair (PR #13111): the send intent proof runs on accounting shard 8
+// directly after the shared PostgreSQL 17 installation and before the MTT lobby entries proof.
+const messageNotificationIntentStep = {
+  name: 'A message commits notification intent before returning success',
+  if: 'matrix.shard == 8',
+  'timeout-minutes': 15,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
+  run: 'python3 -B scripts/ci/test-message-notification-intent.py',
+};
+const normalizeMessageNotificationIntentAddition = (job: {
+  steps: Array<Record<string, unknown>>;
+}) => {
+  const index = job.steps.findIndex((step) => step.name === messageNotificationIntentStep.name);
+  expect(job.steps.filter((step) => step.name === messageNotificationIntentStep.name)).toHaveLength(
+    1
+  );
+  expect(job.steps[index - 1]?.name).toBe(
+    'Install PostgreSQL 17 tools without a default database service'
+  );
+  expect(job.steps[index]).toStrictEqual(messageNotificationIntentStep);
+  expect(job.steps[index + 1]?.name).toBe(
+    'MTT lobby entries count committed registrations and rebuys'
+  );
+  // Enforce the exact added native gate, preserving every historical job fingerprint.
+  job.steps.splice(index, 1);
+};
+
 const normalizeHorseOptionSwitchEvidenceAddition = (job: {
   steps: Array<Record<string, unknown>>;
 }) => {
@@ -925,8 +971,11 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
     const fingerprint = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // Re-pinned 2026-12-10: the job also runs scripts/ci/gitleaks-pr-scan.sh
+    // (pinned gitleaks over every commit the change adds) and sparse-checks
+    // out that script and .gitleaks.toml.
     const CREDENTIAL_GATE_FINGERPRINT =
-      'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+      '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
@@ -1157,6 +1206,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     );
     // Enforce the exact added native gate before checking every prior workflow fingerprint.
     bountySteps.splice(bountyIndex, 1);
+    normalizeMessageNotificationIntentAddition(normalized.jobs.accounting_postgres);
+    normalizeClubJoinNotificationAddition(normalized.jobs.accounting_postgres);
     const entriesStep = {
       name: 'MTT lobby entries count committed registrations and rebuys',
       if: 'matrix.shard == 4',
@@ -1828,6 +1879,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       },
     ];
     const pristine = structuredClone(ci.jobs.accounting_postgres);
+    normalizeClubJoinNotificationAddition(pristine);
     expect(() =>
       normalizeHorseOptionSwitchEvidenceAddition(structuredClone(pristine))
     ).not.toThrow();
@@ -1838,6 +1890,43 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       );
       mutate(job.steps, index);
       expect(() => normalizeHorseOptionSwitchEvidenceAddition(job)).toThrow();
+    }
+  });
+
+  it('rejects missing, duplicate, displaced or weakened notification receipt proofs', () => {
+    const cases: Array<[(job: { steps: Array<Record<string, unknown>> }) => void, string]> = [
+      [normalizeClubJoinNotificationAddition, clubJoinNotificationStep.name],
+      [normalizeMessageNotificationIntentAddition, messageNotificationIntentStep.name],
+    ];
+    const mutations = [
+      (steps: Array<Record<string, unknown>>, index: number) => steps.splice(index, 1),
+      (steps: Array<Record<string, unknown>>, index: number) =>
+        steps.splice(index, 0, structuredClone(steps[index])),
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        [steps[index], steps[index + 1]] = [steps[index + 1], steps[index]];
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index].if = 'false';
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index].run = String(steps[index].run) + ' || true';
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index]['continue-on-error'] = true;
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        delete steps[index]['timeout-minutes'];
+      },
+    ];
+    for (const [normalize, name] of cases) {
+      const pristine = structuredClone(ci.jobs.accounting_postgres);
+      expect(() => normalize(structuredClone(pristine))).not.toThrow();
+      for (const mutate of mutations) {
+        const job = structuredClone(pristine);
+        const index = job.steps.findIndex((step: Record<string, unknown>) => step.name === name);
+        mutate(job.steps, index);
+        expect(() => normalize(job)).toThrow();
+      }
     }
   });
 

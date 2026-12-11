@@ -37,8 +37,12 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
   // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
   omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
+  // lead-17 defend-v2 2026-12-10: the shown-strength price's call or fold differs from the served verdict's
+  omaha_shown_defence_changed: 'omahaFacingBetDefenceIsShownStrengthPriced',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
+  // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
+  omaha_river_only_people_prior_changed: 'omahaRiverFacingBetPriorIsPeopleMeasured',
   // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
   omaha_facing_bet_tables_per_player_changed: 'omahaFacingBetTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
@@ -119,6 +123,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_small_bet_range_protected_changed: 'omahaSmallBetRangeIsProtected',
   omaha_hud_recency_changed: 'omahaHudReadsAreRecencyBlended',
   omaha_deep_turn_realization_changed: 'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 turn-gap 2026-12-10: pricing the turn call against all-ins as final changed the verdict
+  omaha_turn_all_in_call_final_changed: 'omahaTurnCallAgainstAnAllInIsFinal',
   omaha_bet_size_elasticity_changed: 'omahaBetSizeReadsFoldElasticity',
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
   // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
@@ -129,6 +135,20 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 holdem-honest-v2 2026-12-08: the facing bet priced on the bettor's own evidence (call -> fold, fold -> call)
   holdem_own_evidence_call: 'holdemFacingBetIsPlannedOnOwnEvidence',
   holdem_own_evidence_fold: 'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call priced on the measured re-jam range (fold -> call, call -> fold)
+  holdem_tournament_rejam_measured_call: 'holdemTournamentRejamCallReadsMeasuredRange',
+  holdem_tournament_rejam_measured_fold: 'holdemTournamentRejamCallReadsMeasuredRange',
+  // PLO lead-17 nlh-rejam2 2026-12-10: the successor (same decision, lower cost)
+  holdem_tournament_rejam_precomputed_call: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  holdem_tournament_rejam_precomputed_fold: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
+  holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_jam: 'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: the successor (reads the opener's own record; the solved jam-or-fold structure)
+  holdem_tournament_short_handed_ro_fold: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_call: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_jam: 'holdemTournamentShortHandedBlindsReadTheOpener',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
@@ -137,6 +157,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tourney_postflop_parity_changed: 'holdemTournamentPostflopParityIsPriced',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
+  // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
+  // nlh-sat2 2026-12-10: named for the successor; the graded satelliteSeatEquityDecidesBeforeChips is OFF-ONLY
+  // nlh-sat3 2026-12-10: named for its successor satelliteSeatEquityDecidesExactly; satelliteSeatEquityDecidesOnce is OFF-ONLY
+  satellite_seat_equity_decided: 'satelliteSeatEquityDecidesExactly',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
@@ -161,7 +185,9 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetIsDefendedAtIndifference',
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   'omahaPeopleTablesArePerPlayer',
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',
@@ -216,16 +242,26 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   'holdemPremiumFourBetIsOneSize',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // PLO lead-16 holdem-honest-v2 2026-12-08: the successor, priced on the bettor's own evidence
   'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call read from the measured re-jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
+  // PLO lead-17 nlh-rejam2 2026-12-10: the successor, same decision at lower cost
+  'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
+  'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: its successor
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
+  'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',

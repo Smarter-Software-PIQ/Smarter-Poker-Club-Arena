@@ -5,7 +5,8 @@ export type CashierBatchOutcome =
   | 'Confirmed'
   | 'Refused'
   | 'Outcome Needs Verification'
-  | 'Not Submitted';
+  | 'Not Submitted'
+  | 'Receipt Unavailable';
 export interface CashierBatchReceiptRow {
   userId: string;
   name: string;
@@ -13,6 +14,9 @@ export interface CashierBatchReceiptRow {
   destination: string;
   outcome: CashierBatchOutcome;
   reference: string;
+  transactionId?: string;
+  ticketKey?: string;
+  destinationWallet?: 'agent_wallet' | 'player_wallet' | 'promo_wallet';
 }
 
 /** Retain original receipts and replace only recipients from this same batch retry. */
@@ -41,6 +45,11 @@ export function cashierBatchAmounts(
   return { ok: true as const, amounts, total: sumChips(Object.values(amounts)) };
 }
 
+/** SQLSTATE the ticket table raises past an owner's daily ticket limit (20261211012558). */
+export const TICKET_LIMIT_SQLSTATE = 'CATL1';
+export const TICKET_LIMIT_MESSAGE =
+  'Daily Ticket Limit Reached. No Chips Were Moved. The Club Owner Sets This Limit';
+
 /** Match exactly one acknowledgement per requested recipient; ambiguity stays unknown. */
 export function cashierBatchAcknowledgement(
   results: unknown[],
@@ -48,6 +57,7 @@ export function cashierBatchAcknowledgement(
 ): {
   outcome: CashierBatchOutcome;
   reference?: string;
+  transactionId?: string;
   message?: string;
 } {
   const matches = results.filter(
@@ -58,6 +68,7 @@ export function cashierBatchAcknowledgement(
   if (row.success === true)
     return {
       outcome: 'Confirmed',
+      ...(typeof row.transaction_id === 'string' ? { transactionId: row.transaction_id } : {}),
       reference:
         typeof row.transaction_id === 'string'
           ? row.transaction_id
@@ -70,12 +81,17 @@ export function cashierBatchAcknowledgement(
       outcome: 'Refused',
       // fn_cashier_batch_transfer reports a maintenance-break refusal as
       // "Transfer Failed" with error_code 55006 (2026-10-16): name the break.
+      // A ticket past the owner's daily limit is refused by the ticket table's
+      // own guard with SQLSTATE CATL1 (20261211012558); the batch reports it
+      // as "Transfer Failed", so name the limit instead.
       message:
         row.error_code === '55006' || row.reason === 'platform_frozen'
           ? PLATFORM_FROZEN_MESSAGE
-          : typeof row.error === 'string'
-            ? row.error
-            : 'Transfer Was Refused',
+          : row.error_code === TICKET_LIMIT_SQLSTATE
+            ? TICKET_LIMIT_MESSAGE
+            : typeof row.error === 'string'
+              ? row.error
+              : 'Transfer Was Refused',
     };
   return { outcome: 'Outcome Needs Verification' };
 }
@@ -94,6 +110,8 @@ export function cashierBatchReceiptText(
         `${row.name}: ${row.amount.toFixed(2)} Chips | ${row.destination} | ${row.outcome} | Reference: ${row.reference}`
     ),
     `Confirmed Total: ${sumChips(rows.filter((row) => row.outcome === 'Confirmed').map((row) => row.amount)).toFixed(2)} Chips`,
-    'Unconfirmed Outcomes Must Be Verified Before Starting A New Transfer.',
+    ...(rows.some((row) => row.outcome === 'Outcome Needs Verification')
+      ? ['Verify Pending Outcomes Before Resuming This Transfer.']
+      : []),
   ].join('\n');
 }

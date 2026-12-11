@@ -12,14 +12,11 @@
 }
 
 engine.smarter.poker {
+    # CORS is the engine's own answer (server/src/http/respond.ts): it names
+    # the requesting origin only when it is one of ours and answers its own
+    # OPTIONS preflight. This file used to stamp `Access-Control-Allow-Origin *`
+    # over every response and answer every preflight 204 itself, which let any
+    # site read engine answers (2026-12-10, ZAP "Cross-Domain Misconfiguration";
+    # server/src/transport/onlyOurOriginsReachTheEngine.law.test.ts).
     reverse_proxy localhost:8080
-
-    header {
-        Access-Control-Allow-Origin *
-        Access-Control-Allow-Methods "GET, POST, PUT, DELETE, OPTIONS"
-        Access-Control-Allow-Headers "Content-Type, Authorization"
-    }
-
-    @options method OPTIONS
-    respond @options 204
 }

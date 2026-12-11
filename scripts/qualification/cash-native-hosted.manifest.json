@@ -41,7 +41,7 @@
   },
   "schemaVersion": 1,
   "diamondLaunchMainInputMerge20261013": {
-    "reason": "Preserve protected-main0152591fbeb scoped reset/recovery and measured unchanged25-step Lightning reallocation1\u21923. Peer run38319524263 measured692s family, shard3previous878s; balanced40min cap supersedes dated unbalanced50min allowance. Historical50audit is retained as dated evidence. Current source identity only; financial pins/assertions and qualification states unchanged.",
+    "reason": "Preserve protected-main0152591fbeb scoped reset/recovery and measured unchanged25-step Lightning reallocation1→3. Peer run38319524263 measured692s family, shard3previous878s; balanced40min cap supersedes dated unbalanced50min allowance. Historical50audit is retained as dated evidence. Current source identity only; financial pins/assertions and qualification states unchanged.",
     "changes": {
       ".github/workflows/ci.yml": {
         "previous": {
@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 152718,
-      "sha256": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+      "bytes": 153327,
+      "sha256": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -4244,7 +4244,7 @@
       "bytes": 239646,
       "sha256": "32d7bebc69d6147ffc71c5183f09d4939da7437ddd842beee0bf1ac9ad1e1469"
     },
-    "review": "Only accounting job40\u219250minutes and measured rationale; every step selector, command, assertion, statement deadline and cleanup unchanged. Canceled40528107352 remains failed; last successful comparable Spin40520906517 took323seconds. No qualification or production proof inferred.",
+    "review": "Only accounting job40→50minutes and measured rationale; every step selector, command, assertion, statement deadline and cleanup unchanged. Canceled40528107352 remains failed; last successful comparable Spin40520906517 took323seconds. No qualification or production proof inferred.",
     "composition": "Preserves all current protected-main CI steps plus the measured50minute job budget; only this workflow pin conflicted."
   },
   "riverPersistenceBudgetIntegration20261027": {
@@ -7434,6 +7434,51 @@
         "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
         "previousBytes": 151963,
         "currentBytes": 152718
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "signupNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated club-join notification receipt PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5",
+        "previousBytes": 152718,
+        "currentBytes": 153019
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated message notification intent PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "5aea2272f689bd9fa48bb38b2032d4213f9f7904349b2387241b774a1e7470ff",
+        "previousBytes": 152718,
+        "currentBytes": 153026
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageSignupIntegration20261210": {
+    "reason": "Reviewed three-way integration of the signup notification (PR #13109) and message notification intent (PR #13111) candidates. The maintained execution projection was regenerated with qualification-input-projections.py --write; relative to the reviewed signup head its only change is the message branch's already-reviewed additive shard 8 step, so both native proofs now run on the required accounting shard. The admission projection is unchanged. Nested binding updates carry only these reviewed identities and their audits. Existing commands, assertions, budgets and historical financial outcomes are unchanged. Source identity only, not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5",
+        "current": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
+        "previousBytes": 153019,
+        "currentBytes": 153327
       }
     ],
     "financialRecertification": false,

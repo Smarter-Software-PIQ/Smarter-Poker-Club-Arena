@@ -654,6 +654,14 @@ class EngineSocketMuxImpl {
   /** A socket is authenticated at its handshake, not by changing these fields. */
   private useTransportIdentity(baseUrl: string, token: string): void {
     if (this.baseUrl === baseUrl && this.token === token) return;
+    // A refreshed token for the SAME signed-in session is not a new caller:
+    // renew the open socket instead of tearing it down under every other table
+    // (2026-12-10, lib/socketTokenRenewal). A different user or session still
+    // retires the transport below.
+    if (this.baseUrl === baseUrl && this.renewal?.isSameSessionToken(this.token, token)) {
+      this.renewToken(token);
+      return;
+    }
     this.baseUrl = baseUrl;
     this.token = token;
     // Retire the old transport and its facades before checking adoption or
@@ -798,7 +806,38 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /** Loaded lazily on the first socket: it is not first-paint code. */
+  private renewal: typeof import('../lib/socketTokenRenewal') | null = null;
+  private renewRegistered = false;
+
+  /** Adopt a newer token for the same session and tell the engine (AUTH_RENEW). */
+  private renewToken(token: string): void {
+    this.token = token;
+    if (this.renewal && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(this.renewal.authRenewFrame(token));
+      } catch {
+        /* the next re-check or reconnect carries the new token */
+      }
+    }
+  }
+
   private ensureSocket(): void {
+    if (!this.renewRegistered) {
+      this.renewRegistered = true;
+      void import('../lib/socketTokenRenewal')
+        .then((m) => {
+          this.renewal = m;
+          m.onSessionTokenRefreshed((token) => {
+            if (this.token && token !== this.token && m.isSameSessionToken(this.token, token)) {
+              this.renewToken(token);
+            }
+          });
+        })
+        .catch(() => {
+          this.renewRegistered = false; // the next socket tries again
+        });
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const waiting = [...this.facades.values()];
       this.facades.clear();

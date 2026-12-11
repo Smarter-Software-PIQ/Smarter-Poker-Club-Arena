@@ -41,6 +41,7 @@ const USER_TABLE_SETTING_COLUMNS = [
   'animation_speed',
   'color_theme',
   'four_color_deck',
+  'color_blind_deck',
   'show_pot_odds',
   'show_bet_size_presets',
   'auto_muck',
