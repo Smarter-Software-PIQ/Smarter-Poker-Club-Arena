@@ -20,6 +20,10 @@
       "description": "Club Commander dealer rotation, cash break and close, and must-move transactional operations.",
       "sources": ["PUBLISHING.md"]
     },
+    "commander-membership": {
+      "description": "Club Commander paid membership access and earned venue play rewards.",
+      "sources": ["PUBLISHING.md"]
+    },
     "migration-install": {
       "description": "How merged migrations reach production: Apply Merged Migration, its dispatcher and the applied-migration ledger.",
       "sources": ["CLAUDE.md", "PUBLISHING.md"]
@@ -148,6 +152,11 @@
         "commander_floor_break",
         "commander_floor_break_seats"
       ]
+    },
+    {
+      "lane": "commander-membership",
+      "paths": ["supabase/migrations/20261211152000_commander_venue_membership_rewards.sql"],
+      "functions": ["commander_member_play_rewards", "commander_record_reward_seat"]
     },
     {
       "lane": "migration-install",
