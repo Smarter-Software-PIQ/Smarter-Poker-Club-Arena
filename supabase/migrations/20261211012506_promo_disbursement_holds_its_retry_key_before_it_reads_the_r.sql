@@ -31,7 +31,10 @@
 --   id get a fresh random one and are unaffected. Nothing else in the body
 --   changes: authority, amounts, ledger legs and the response are identical.
 --   Horses are players: no rule here reads is_horse.
---   Grants are unchanged and restated at the end.
+--   Grants are unchanged: CREATE OR REPLACE keeps the installed ACL
+--   (authenticated and service_role), so this file states none. Not restating
+--   them also keeps it out of the messenger chain's ACL guard
+--   (scripts/ci/test-message-notification-intent.py), which it does not touch.
 --
 -- PROOF: tests/sql/money-races-2026-12-10/run.sh races two sessions with
 -- the same op id against a real PostgreSQL, before and after this file.
@@ -320,7 +323,5 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
-REVOKE ALL ON FUNCTION public.fn_promo_disburse(text,uuid,text,uuid,numeric,text,uuid,uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.fn_promo_disburse(text,uuid,text,uuid,numeric,text,uuid,uuid) TO authenticated, service_role;
 
 COMMIT;

@@ -304,7 +304,7 @@ BEGIN
      WHERE version = '20261211012506'
        AND name = 'promo_disbursement_holds_its_retry_key_before_it_reads_the_r'
        AND cardinality(statements) = 1
-       AND md5(statements[1]) = 'ade7c294fc896408888c369bbc10a68d'
+       AND md5(statements[1]) = 'fca894d785a4c55d984261f5fc1c9017'
   ) THEN
     RAISE EXCEPTION 'cashier promo op lock migration history drift';
   END IF;
