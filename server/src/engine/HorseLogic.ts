@@ -18921,6 +18921,18 @@ function omahaFacingBetEvRule(
           ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
+      // omahaFacingBetPriorIsPeopleMeasured / omahaRiverFacingBetPriorIsPeopleMeasured (lead-19 record19 2026-12-11):
+      // the people-measured share kept the incoming action that the verdict on the old population prior would have
+      // changed. A KEPT receipt (before = after = the incoming action), distinct from the changed receipt (before !=
+      // after): a call that arrived as a call and that the people prior kept left no receipt before (7 of 8
+      // receipt-less live calls on Dec 10-11). Written only where the prior's own verdict is the action served (no
+      // wager-frequency override, no PLO6 river fold block). Telemetry only: the action is untouched.
+      if (tele && ev.anchored?.changed && evCall === ev.verdict.call)
+        noteDecisionRuleReceipt(
+          ev.anchored.riverOnly ? 'omaha_river_only_people_prior_kept' : 'omaha_people_prior_kept',
+          decision,
+          decision
+        );
       // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
       if (tele && ev.defend?.changed && evCall !== ev.defend.offCall)
         noteDecisionRuleReceipt(
