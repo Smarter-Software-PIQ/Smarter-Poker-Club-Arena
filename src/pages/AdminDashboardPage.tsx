@@ -791,6 +791,13 @@ interface DbHeadroomMetrics {
   unused_large_indexes_bytes?: number;
   database_size_bytes?: number;
   bloat_and_txn_healthy?: boolean;
+  infra_day?: string | null;
+  mem_used_peak_pct?: number | null;
+  swap_used_peak_mb?: number | null;
+  read_iops_peak?: number | null;
+  connections_peak?: number | null;
+  fs_avail_gb_min?: number | null;
+  ready_for_2xl_compute?: boolean | null;
 }
 
 interface DbHeadroomPayload {
@@ -924,6 +931,25 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
               : `${formatCompactBytes(headroom.unused_large_indexes_bytes ?? 0)} Reclaimable`}
           </div>
         </div>
+        {headroom.ready_for_2xl_compute != null && (
+          <div className="admin-stat-card">
+            <div className="admin-stat-label">2XL Compute Gate</div>
+            <div className="admin-stat-value">
+              {headroom.ready_for_2xl_compute ? 'Ready For 2XL' : 'Hold On 4XL'}
+            </div>
+            <div className="admin-stat-detail">
+              {`Peak Mem: ${
+                headroom.mem_used_peak_pct != null
+                  ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
+                  : 'N/A'
+              } | Read IOPS: ${
+                headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
+              } | Peak Conns: ${
+                headroom.connections_peak != null ? fmt(headroom.connections_peak) : 'N/A'
+              }`}
+            </div>
+          </div>
+        )}
       </div>
 
       {topTables.length > 0 && (
