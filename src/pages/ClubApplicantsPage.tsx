@@ -3,7 +3,7 @@ import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaState } from '../components/ops/ArenaOps';
 import '../components/lobby/ArenaWorkspace.css';
 import '../components/ops/ArenaOps.css';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useClubNavigationAccess } from '../hooks/useClubNavigationAccess';
@@ -178,34 +178,6 @@ function ApplicantQueue({ clubId }: { clubId: string }) {
       if (mounted.current) setBusy(null);
     }
   };
-  // A push notice's Approve / Deny opens this page as
-  // ?review=<player>&decision=approve|deny (World Hub push-actions.mjs). The
-  // button decided nothing: here the operator is asked, under their own
-  // session, exactly as for a tap on the row. A request already answered says
-  // so. The parameters are consumed once so a reload never asks again.
-  const [params, setParams] = useSearchParams();
-  const pushReview = useRef<string | null>(null);
-  useEffect(() => {
-    const target = params.get('review');
-    const decision = params.get('decision');
-    if (!target || (decision !== 'approve' && decision !== 'deny')) return;
-    if (queue.loading || queue.error) return;
-    const key = `${target}:${decision}`;
-    if (pushReview.current === key) return;
-    pushReview.current = key;
-    const next = new URLSearchParams(params);
-    next.delete('review');
-    next.delete('decision');
-    setParams(next, { replace: true });
-    const applicant = queue.rows.find((row) => row.user_id === target);
-    if (!applicant) {
-      toast.info('This Request Is No Longer Pending');
-      return;
-    }
-    void review(applicant, decision === 'approve');
-    // review and toast are stable for this queue; the guard above runs once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, queue.loading, queue.error, queue.rows]);
   return (
     <section className="arena-case arena-ops-case" aria-label="Pending Requests">
       <h2 className="arena-section-title">
