@@ -38,6 +38,7 @@ import { drainFires, enableBrainTelemetry } from './BrainTelemetry.js';
 import { HORSE_HYBRID_PROFILES } from './HorseHybridProfile.js';
 import { omahaCallClass } from './HorseOmahaBigBetCalls.js';
 import type { ActionType, Card, CardRank, CardSuit, HorseStyle, SeatPlayer } from '../types.js';
+import { RANKS as DECK_RANKS, SUITS as DECK_SUITS } from './PokerEngine.js';
 import type { HorsePublicDeductions } from './HorsePublicDeductions.js';
 import {
   publicMemoryDomainIsValid,
@@ -179,6 +180,47 @@ export function replayProfiles(mode: 'cash' | 'tournament'): ReplayProfile[] {
 
 const SUIT: Record<string, CardSuit> = { c: 'clubs', d: 'diamonds', h: 'hearts', s: 'spades' };
 
+/**
+ * A REPLAYED CARD IS SPELLED AS THE LIVE DECK SPELLS IT (2026-12-10). Live hole cards and boards come only from
+ * PokerEngine's Deck: rank one of '2'..'9','T','J','Q','K','A' and a full lower-case suit name (a recovered deck holding
+ * anything else is refused there). Replay jobs are built by scripts that may spell the ten '10' (a re-dealt deck did,
+ * and the Hold'em all-in call price's cardId cannot place '10', so the spot came back "unpriced" in every arm while
+ * live would have priced it). Every card a replayed node carries passes through here once, when the node is built:
+ * '10' / 't' become 'T', a suit letter becomes its name, and a card the evaluator still cannot place (or a hole card
+ * given twice) is REFUSED (thrown, the arm records an error), never handed to the brain to come back silently unpriced.
+ */
+export function replayCard(c: unknown): Card {
+  const o = (c ?? {}) as { rank?: unknown; suit?: unknown };
+  let rank = String(o.rank ?? '')
+    .trim()
+    .toUpperCase();
+  if (rank === '10') rank = 'T';
+  const rawSuit = String(o.suit ?? '')
+    .trim()
+    .toLowerCase();
+  const suit = (SUIT[rawSuit] ?? rawSuit) as CardSuit;
+  if (
+    !(DECK_RANKS as readonly string[]).includes(rank) ||
+    !(DECK_SUITS as readonly string[]).includes(suit)
+  )
+    throw new Error(
+      `unplaceable replay card ${JSON.stringify(c)}: refused (the evaluator cannot place it)`
+    );
+  return { rank: rank as CardRank, suit };
+}
+
+/** Every card once, in the live deck's spelling; a repeated card is refused. */
+export function replayCards(cards: readonly unknown[], what: string): Card[] {
+  const out = cards.map(replayCard);
+  const seen = new Set<string>();
+  for (const c of out) {
+    const key = `${c.rank}${c.suit}`;
+    if (seen.has(key)) throw new Error(`${what}: card ${c.rank}${c.suit} appears twice: refused`);
+    seen.add(key);
+  }
+  return out;
+}
+
 /** "Td6cJc" -> cards (the publicNode board encoding). */
 export function parseBoard(s: string | null | undefined): Card[] {
   const out: Card[] = [];
@@ -186,7 +228,7 @@ export function parseBoard(s: string | null | undefined): Card[] {
   for (let i = 0; i + 1 < b.length; i += 2) {
     const suit = SUIT[b[i + 1]];
     if (!suit) throw new Error(`unreadable board card ${b.slice(i, i + 2)}`);
-    out.push({ rank: b[i] as CardRank, suit });
+    out.push(replayCard({ rank: b[i], suit }));
   }
   return out;
 }
@@ -238,9 +280,10 @@ export function horseNodes(hand: {
 }
 
 function heroCards(hand: ExtractedHand | ComplaintFixture, seat: number): Card[] {
-  if ('hole' in hand) return hand.hole[String(seat)] ?? [];
+  if ('hole' in hand)
+    return replayCards(hand.hole[String(seat)] ?? [], `hole cards of seat ${seat}`);
   const uid = hand.players.find((p) => p.seat === seat)?.userId;
-  return (uid && hand.horseHoleCards[uid]) || [];
+  return replayCards((uid && hand.horseHoleCards[uid]) || [], `hole cards of seat ${seat}`);
 }
 
 /** The seats that posted the live small and big blind, read from the posts. */
@@ -284,11 +327,71 @@ function replayFormat(pn: ComplaintPublicNode): 'mtt' | 'spin' | 'sng' | 'hu_sng
   return f === 'mtt' || f === 'spin' || f === 'sng' || f === 'hu_sng' ? f : undefined;
 }
 
+/**
+ * Bounty figures for a node recorded without them (before 2026-12-10 the
+ * public stage carried the bounty FLAGS but none of the FIGURES), rebuilt as of
+ * the decision from the database (benchmark/ReplayBountyAsOf.ts). Heads are
+ * keyed by the real user id; stateAt maps the seated ones to their seats.
+ */
+export interface ReplayBountyFigures {
+  bountyFactor: number;
+  prizePoolCents: number;
+  bountyPoolCents: number;
+  meanBountyCents: number;
+  mysteryChestsLeft: number;
+  mysteryMeanCents: number;
+  mysteryTopCents: number;
+  mysteryTopLive: boolean;
+  bountyByUser: Record<string, number>;
+}
+
+/**
+ * What a replayed node knows about bounties. A grading replay must refuse a
+ * 'missing' node (a bounty event replayed without its figures runs as a
+ * regular event: the defect of docs/horse-root-causes.d/a-replayed-bounty-node-carried-no-bounty-figures.md).
+ *  - not_bounty: the recorded stage is not a bounty event (or there is no stage and no caller said it is one)
+ *  - recorded: the node carries the figures the live decision read (tournament-bounty-public-v1)
+ *  - reconstructed: rebuilt as of the decision and handed in by the caller
+ *  - missing: a bounty event whose figures are neither recorded nor handed in
+ */
+export type ReplayBountyState = 'not_bounty' | 'recorded' | 'reconstructed' | 'missing';
+
+const BOUNTY_NUMBERS = [
+  'bountyFactor',
+  'prizePoolCents',
+  'bountyPoolCents',
+  'meanBountyCents',
+  'mysteryChestsLeft',
+  'mysteryMeanCents',
+  'mysteryTopCents',
+] as const;
+
+function validBountyNumbers(b: Record<string, unknown> | null | undefined): boolean {
+  return (
+    !!b &&
+    BOUNTY_NUMBERS.every((k) => typeof b[k] === 'number' && Number.isFinite(b[k]) && b[k] >= 0) &&
+    typeof b.mysteryTopLive === 'boolean'
+  );
+}
+
+/** True when the recorded stage names a bounty event (PKO, bounty or mystery). */
+export function recordedBountyEvent(pn: ComplaintPublicNode | undefined): boolean {
+  const ts = pn?.tournamentStage as Record<string, unknown> | null | undefined;
+  return !!ts && (ts.isPko === true || ts.isBounty === true || ts.isMysteryBounty === true);
+}
+
 /** Retained public state at `node`, with history strictly before it.
  * This is not the original private worker request, memory, RNG or runtime.
  * Missing canonical fields remain missing; never forge original-input custody.
+ * `opts.bountyAsOf`: the caller's rebuilt bounty figures for a node that did
+ * not record them; null = the caller knows the node is in a bounty event and
+ * could not rebuild them. `bounty` on the result names what the state holds.
  */
-export function stateAt(hand: ExtractedHand | ComplaintFixture, node: ComplaintAction) {
+export function stateAt(
+  hand: ExtractedHand | ComplaintFixture,
+  node: ComplaintAction,
+  opts: { bountyAsOf?: ReplayBountyFigures | null } = {}
+) {
   const pn = node.publicNode;
   if (!pn) throw new Error(`action ${node.ord} has no recorded snapshot`);
   const heroSeat = pn.actorSeat ?? node.seat;
@@ -322,6 +425,57 @@ export function stateAt(hand: ExtractedHand | ComplaintFixture, node: ComplaintA
   // hole cards on it never reach the public seat list.
   const hero: SeatPlayer = { ...heroRow, cards: [...hole] };
   const ts = pn.tournamentStage ?? undefined;
+  // BOUNTY FIGURES (2026-12-10). The live decision context of a bounty event
+  // carries bountyFactor, the pools, the mean head, the mystery inventory and
+  // each seat's head (ServerTableEngineTurns); the recorded stage carries them
+  // as `bounty` from 2026-12-10, older nodes only through opts.bountyAsOf.
+  const { bounty: recordedBounty, ...tsWithoutBounty } = (ts ?? {}) as Record<string, unknown> & {
+    bounty?: Record<string, unknown> & { headsBySeat?: unknown };
+  };
+  const seatIds = new Set(pn.seats.map((s) => s[0]));
+  const bountyEvent = recordedBountyEvent(pn);
+  // A caller that hands figures (or null) names the node a bounty event even
+  // where the stage was not captured; without a captured stage they cannot be
+  // installed, so that node is missing them too.
+  let bounty: ReplayBountyState =
+    bountyEvent || opts.bountyAsOf !== undefined ? 'missing' : 'not_bounty';
+  let bountyFields: Record<string, unknown> = {};
+  if (
+    ts &&
+    bountyEvent &&
+    recordedBounty?.rules === 'tournament-bounty-public-v1' &&
+    validBountyNumbers(recordedBounty) &&
+    Array.isArray(recordedBounty.headsBySeat)
+  ) {
+    const bountyByUser: Record<string, number> = {};
+    for (const h of recordedBounty.headsBySeat as unknown[]) {
+      const [seat, head] = Array.isArray(h) ? h : [];
+      if (seatIds.has(seat) && typeof head === 'number' && Number.isFinite(head) && head > 0)
+        bountyByUser[`p${seat}`] = head;
+    }
+    bountyFields = {
+      ...Object.fromEntries(BOUNTY_NUMBERS.map((k) => [k, recordedBounty[k]])),
+      mysteryTopLive: recordedBounty.mysteryTopLive,
+      bountyByUser,
+    };
+    bounty = 'recorded';
+  } else if (ts && bountyEvent && opts.bountyAsOf && validBountyNumbers(opts.bountyAsOf as never)) {
+    const b = opts.bountyAsOf;
+    const bountyByUser: Record<string, number> = {};
+    const players = (hand as ExtractedHand).players ?? [];
+    for (const p of players as Array<{ seat: number; userId?: string }>) {
+      if (!seatIds.has(p.seat) || typeof p.userId !== 'string') continue;
+      const head = b.bountyByUser?.[p.userId];
+      if (typeof head === 'number' && Number.isFinite(head) && head > 0)
+        bountyByUser[`p${p.seat}`] = head;
+    }
+    bountyFields = {
+      ...Object.fromEntries(BOUNTY_NUMBERS.map((k) => [k, b[k]])),
+      mysteryTopLive: b.mysteryTopLive,
+      bountyByUser,
+    };
+    bounty = 'reconstructed';
+  }
   const humans = hand.players.filter((p) => !p.isHorse).map((p) => `p${p.seat}`);
   const gs = {
     // The live engine stamps every decision state (ServerTableEngineTurns);
@@ -406,7 +560,8 @@ export function stateAt(hand: ExtractedHand | ComplaintFixture, node: ComplaintA
     ...(pn.mode === 'tournament' && ts
       ? {
           tournament: {
-            ...ts,
+            ...tsWithoutBounty,
+            ...bountyFields,
             currentBigBlind: pn.bigBlind,
             currentSmallBlind: pn.smallBlind,
             currentAnte: pn.ante ?? 0,
@@ -416,7 +571,7 @@ export function stateAt(hand: ExtractedHand | ComplaintFixture, node: ComplaintA
         }
       : {}),
   } as unknown as HorseGameStateV2;
-  return { hero, gs, pn };
+  return { hero, gs, pn, bounty };
 }
 
 /** fold / check / call / raise / jam. An all-in that cannot raise is a call. */

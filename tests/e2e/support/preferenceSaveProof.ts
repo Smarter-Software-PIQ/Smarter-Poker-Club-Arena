@@ -13,7 +13,99 @@
  *
  * Observe only: nothing here issues, routes or retries a request.
  */
-import type { Request, Response } from '@playwright/test';
+import type { Frame, Page, Request, Response } from '@playwright/test';
+
+/**
+ * Observe the read made by the new document, not an automatic read left over
+ * from the page being replaced. In post-deploy run 48588123193 a successful
+ * unfavorite started a read just before reload. Its headers arrived first,
+ * but Chromium discarded its body during navigation. An async response-only
+ * predicate then failed while reading that old response.
+ *
+ * Request identity is captured only after the main-frame navigation commits.
+ * A body failure from the selected document remains a failure. The 30s budget
+ * is the existing waitForResponse default; no request is issued or retried.
+ */
+export async function readPreferenceAfterNavigation<T>(
+  page: Page,
+  matches: (response: Response) => boolean,
+  read: (response: Response) => Promise<T>,
+  navigate: () => Promise<unknown>
+): Promise<T> {
+  const mainFrame = page.mainFrame();
+  const requests = new WeakMap<Request, number>();
+  let generation = 0;
+  let committed = false;
+  let selected = false;
+  let selectedGeneration: number | undefined;
+  let closedError: Error | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let accept!: (value: T) => void;
+  let refuse!: (error: unknown) => void;
+  const response = new Promise<T>((resolve, reject) => {
+    accept = resolve;
+    refuse = reject;
+  });
+  const requested = (request: Request) => {
+    if (request.serviceWorker() || request.frame() !== mainFrame) return;
+    if (request.isNavigationRequest()) {
+      generation++;
+      committed = false;
+    } else if (committed) {
+      requests.set(request, generation);
+    }
+  };
+  const navigated = (frame: Frame) => {
+    if (frame === mainFrame && generation > 0) committed = true;
+  };
+  const responded = (candidate: Response) => {
+    const requestedGeneration = requests.get(candidate.request());
+    if (selected || !committed || requestedGeneration !== generation) return;
+    try {
+      if (!matches(candidate)) return;
+    } catch (error) {
+      refuse(error);
+      return;
+    }
+    selected = true;
+    selectedGeneration = requestedGeneration;
+    // Select one exact request before decoding. A later good response cannot
+    // hide this request's unreadable body or refused authoritative result.
+    void Promise.resolve()
+      .then(() => read(candidate))
+      .then((value) => {
+        if (!committed || requestedGeneration !== generation)
+          throw new Error('Preference navigation changed before its read was verified');
+        accept(value);
+      })
+      .catch(refuse);
+  };
+  const closed = () => {
+    closedError = new Error('Page closed before its navigation preference read');
+    refuse(closedError);
+  };
+  page.on('request', requested);
+  page.on('framenavigated', navigated);
+  page.on('response', responded);
+  page.on('close', closed);
+  try {
+    timer = setTimeout(
+      () => refuse(new Error('Navigation preference read did not finish within 30s')),
+      30_000
+    );
+    const [value] = await Promise.all([response, Promise.resolve().then(navigate)]);
+    if (closedError) throw closedError;
+    if (!committed || selectedGeneration !== generation)
+      throw new Error('Preference navigation changed before its read was verified');
+    return value;
+  } finally {
+    clearTimeout(timer);
+    page.off('request', requested);
+    page.off('framenavigated', navigated);
+    page.off('response', responded);
+    page.off('close', closed);
+  }
+}
 
 export type PreferenceFunction =
   | 'fn_save_lobby_preferences'
@@ -114,7 +206,10 @@ export async function accountAccepted(
 }
 
 /** The change in `call` for `field`, if the call carries one. */
-export function changeFor(call: PreferenceCall | null, field: string): PreferenceChange | undefined {
+export function changeFor(
+  call: PreferenceCall | null,
+  field: string
+): PreferenceChange | undefined {
   return call?.changes.find((c) =>
     c.field !== undefined ? c.field === field : `${String(c.kind)}:${String(c.game_id)}` === field
   );

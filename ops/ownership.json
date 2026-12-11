@@ -156,9 +156,20 @@
         ".github/workflows/estate-digest*.yml",
         ".github/workflows/digest-*.yml",
         ".github/scripts/domain-registration-readiness.mjs",
-        "tests/operations/domain-registration-readiness.test.mjs"
+        "tests/operations/domain-registration-readiness.test.mjs",
+        "scripts/ci/test-digest-synthetic-drills.mjs",
+        "tests/digest-explicit-synthetic-drills.law.test.ts",
+        "tests/fixtures/digest-explicit-synthetic-drill-preimages.sql",
+        "docs/laws.d/digest-explicit-synthetic-drills.md"
       ],
-      "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
+      "functions": [
+        "fn_sp_daily_digest*",
+        "fn_sp_digest_*",
+        "*_digest",
+        "*_digest_payload",
+        "fn_sp_daily_metrics_compute",
+        "fn_sp_original_alert_proof"
+      ]
     },
     {
       "lane": "engine-maintenance",
@@ -187,7 +198,8 @@
         ".github/workflows/ownership-map.yml",
         "tests/a-hud-load-budget-runs-alone-before-engine-qualification.law.test.ts",
         "docs/agent-policy/**",
-        "ops/ownership.json"
+        "ops/ownership.json",
+        "tests/engine-public-path-diagnostic.law.test.ts"
       ],
       "functions": []
     },
@@ -286,9 +298,13 @@
         "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md",
         "tests/table-entry-retains-recovery.law.test.ts",
         "docs/laws.d/table-entry-retains-recovery.md",
-        "docs/changelog/2026-12-09-spectator-entry-recovery.md"
+        "docs/changelog/2026-12-09-spectator-entry-recovery.md",
+        "scripts/ci/test-account-settings-contract.mjs",
+        "tests/fixtures/account-settings-contract/**",
+        "supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql",
+        "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
       ],
-      "functions": []
+      "functions": ["fn_patch_account_settings"]
     }
   ]
 }

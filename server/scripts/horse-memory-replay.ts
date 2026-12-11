@@ -5,7 +5,18 @@
  *   npx tsx scripts/horse-memory-replay.ts --job job.json --switch switch-rows.json --out out.jsonl \
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
  *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
- *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]]
+ *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
+ *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof]
+ *
+ * --betread-hand-asof: the bet-read learner learns each export hand once the decision is later than the hand's settled
+ * time (from --history, the rule the opponent memory keeps), with that time as the hand's time, never the hand being
+ * decided, instead of whole UTC days two days late (meta.betReadAsOf 'hand'). Without it the learner is fed as before
+ * (a record that follows a player's change lags a day or two). Hands not in --history keep the day rule.
+ * Record: docs/horse-root-causes.d/replay-betread-learns-whole-days-two-days-late.md
+ *
+ * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
+ * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
+ * a bounty event with neither recorded nor rebuilt figures is refused (line.refused 'bounty_figures_missing').
  *
  * --hud-asof: install, for every decision of every arm, the lifetime HUD packet production would have attached
  * (MemoryOnRealNodeReplay.ts hudPacketAsOf; OpponentHudAsOf): every live opponent's profile from the rows of every hand
@@ -28,6 +39,7 @@ import { createWriteStream, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
+import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import {
   AsOfBetRead,
   replayJob,
@@ -64,6 +76,8 @@ const armSpecs = Object.fromEntries(
 );
 
 let history: AsOfOpponentMemory | null = null;
+/** every history hand's settled time (the clock --betread-hand-asof learns the bet-read export on) */
+const handTimes = new Map<string, number>();
 const hd = opt('history');
 if (hd) {
   const hands = [];
@@ -75,7 +89,10 @@ if (hd) {
       .split('\n')) {
       if (!l.trim()) continue;
       const h = historyHandOf(JSON.parse(l) as Record<string, unknown>);
-      if (h) hands.push(h);
+      if (h) {
+        hands.push(h);
+        handTimes.set(h.id, h.settledAtMs);
+      }
     }
   history = new AsOfOpponentMemory(hands);
   console.error(`history hands ${hands.length}`);
@@ -90,7 +107,9 @@ if (bd) {
       dayMs: Date.parse(`${n.slice(2, 12)}T00:00:00Z`),
       hands: JSON.parse(readFileSync(join(bd, n), 'utf8')),
     }));
-  betRead = new AsOfBetRead(days);
+  if (args.includes('--betread-hand-asof') && handTimes.size === 0)
+    throw new Error("--betread-hand-asof needs --history (the hands' settled times)");
+  betRead = new AsOfBetRead(days, args.includes('--betread-hand-asof') ? handTimes : null);
 }
 
 let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
@@ -121,6 +140,11 @@ if (hu) {
   console.error(`hud as-of rows ${rowsIn.length}, hands kept ${asOf.size}`);
 } else if (opt('hud-population')) throw new Error('--hud-population needs --hud-asof');
 
+const bountyFile = opt('bounty-asof');
+const bounty = bountyFile
+  ? new ReplayBountyAsOf(JSON.parse(readFileSync(bountyFile, 'utf8')))
+  : null;
+
 const bf = opt('bands');
 const bands = bf ? trafficBandMapsOf(JSON.parse(readFileSync(bf, 'utf8'))) : null;
 
@@ -129,7 +153,7 @@ const lines: string[] = [];
 const { meta } = replayJob(job, rows, {
   seeds,
   armSpecs,
-  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud },
+  memory: { history, betRead, allowMemoryOff: args.includes('--allow-memory-off'), hud, bounty },
   bands,
   onLine: (line) => lines.push(JSON.stringify(line)),
 });
@@ -139,7 +163,10 @@ out.end(() =>
   console.error(
     `done ${lines.length} nodes; memory ${meta.memory}, bet-read ${meta.betRead}` +
       (betRead
-        ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card)`
+        ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card)` +
+          (betRead.handAsOf
+            ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time on the day rule`
+            : '')
         : '')
   )
 );

@@ -116,6 +116,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: warning
@@ -997,6 +1004,13 @@ groups:
           poker_settlement_window_hands == 0
           and poker_settlement_metrics_stale_seconds < 300
           unless on() max_over_time(poker_maintenance_break_active[6m]) == 1
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 10m
         labels:
           severity: critical
@@ -2125,6 +2139,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2367,6 +2388,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 30m
         labels:
           severity: critical
@@ -2421,6 +2449,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2462,6 +2497,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 15m
         labels:
           severity: critical
@@ -2519,6 +2561,13 @@ groups:
           # or below, so a smaller park cannot explain it. Derivation:
           # server/src/services/FloorParkWatch.ts, migration 20261015181538.
           unless on() max_over_time(poker_operator_floor_park_share[6m]) >= 0.5
+          # THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10): 04:00-05:59
+          # Chicago fn_cash_hourly_table_range answers table_cap 0 and the database
+          # closes every horse-only cash table by design. The engine publishes 1
+          # only from a fresh good read (a failed read is 0 and silences nothing);
+          # 30m covers the floor refilling from 06:00. server/src/services/
+          # cashDesignedClosedWindow.ts.
+          unless on() max_over_time(poker_cash_designed_closed_window[30m]) == 1
         for: 20m
         labels:
           severity: critical
@@ -2883,7 +2932,16 @@ groups:
             team `smarter-poker`, https://vercel.com/smarter-poker/~/settings/invoices
             - 2026-12-02 incident e00ab6af), then 401/403 bearer secret drift
             (/opt/smarter-poker-monitoring/cron_secret against World Hub
-            CRON_SECRET). This alert goes to email for the same reason.
+            CRON_SECRET). A failure with NO HTTP status (reason `other`: DNS,
+            connect, TLS handshake, timeout) means the request never reached
+            Vercel: check WorldHubUnreachableFromMonitoring and
+            smarter_poker_web_probe_failure{kind=...} FIRST. On 2026-12-09
+            09:58-12:06 Chicago (incident 567fc8dd) the smarter.poker
+            registration had lapsed and the registrar parked the name, so
+            every POST died in the TLS handshake while Vercel and the database
+            were healthy; check https://rdap.namecheap.com/domain/smarter.poker
+            (expiration) and that NS is ns1/ns2.vercel-dns.com.
+            This alert goes to email for the same reason.
           runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/changelog/2026-09-11-the-pager-is-watched.md'
 
       - alert: CriticalEmailDeliveryFailing
@@ -2919,6 +2977,40 @@ groups:
             notified even while the World Hub alertmanager-page webhook is paused.
             Check Vercel team billing and open invoices at
             https://vercel.com/smarter-poker/~/settings/invoices.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      # THE PAGER'S OWN ROAD IS WATCHED BY NAME (2026-12-09, incident 567fc8dd).
+      # Alertmanager reaches the operational inbox only through
+      # https://smarter.poker. When that name stops answering with an HTTP
+      # status at all (lapsed registration, parked or wrong NS, bad
+      # certificate, no route), PagerDeliveryFailing can say only that
+      # deliveries fail. This says why, from the same host, using the probe
+      # collect-monitoring-health.sh already runs every minute.
+      - alert: WorldHubUnreachableFromMonitoring
+        expr: |
+          smarter_poker_web_health_collect_ok == 0
+        for: 5m
+        labels:
+          severity: critical
+          component: web
+          reason: world_hub_unreachable
+        annotations:
+          summary: 'smarter.poker has not answered the monitoring host for 5 minutes; the operational inbox webhook cannot deliver'
+          description: |
+            The independent probe of https://smarter.poker/api/health from
+            engine-01 got no HTTP status for at least 5 minutes, so every
+            Alertmanager delivery to /api/internal/alertmanager-page is failing
+            the same way (PagerDeliveryFailing follows). The failure kind is in
+            smarter_poker_web_probe_failure{kind="dns|connect|tls|timeout|other"}
+            and smarter_poker_web_probe_curl_exit_code. `tls` or `dns` with a
+            healthy Vercel deployment means the NAME is wrong: on 2026-12-09
+            (incident 567fc8dd) the registration lapsed at 09:58:59 Chicago and
+            the registrar parked smarter.poker. Check
+            https://rdap.namecheap.com/domain/smarter.poker for the expiration
+            date and that the nameservers are ns1/ns2.vercel-dns.com. `connect`
+            or `timeout` with other hosts also failing means engine-01's own
+            network. Alerts are held by Alertmanager and delivered on recovery;
+            nothing needs replaying unless the inbox shows gaps afterwards.
           runbook: 'docs/runbooks/operational-alert-intake.md'
 
   - name: monitoring-canary
@@ -3521,3 +3613,79 @@ groups:
             outside a maintenance break. Inspect sp-engine-health-exporter logs
             and engine /health reachability.
           runbook: docs/runbooks/engine-and-realtime-diagnostics.md
+
+  # ── DOMAIN REGISTRATIONS (2026-12-10, incident 567fc8dd) ─────────────
+  # The smarter.poker registration lapsed at 09:58:59 Chicago on 2026-12-09
+  # and the registrar (NameCheap) parked the name: the site, every API call
+  # and every Alertmanager delivery failed until it was renewed. The date had
+  # been public for a year. server/scripts/collect-monitoring-health.sh now
+  # reads every production domain's expiration from RDAP at most every six
+  # hours (smarter_poker_domain_expiry.prom). Routing (alertmanager.yml): all
+  # three reach the operational inbox; the 30-day notice and the unreadable
+  # warning send no email; the 7-day alert also emails the owner once a day
+  # (email-delivery-loss), because only a renewal payment ends it and the
+  # lapse itself takes the pager down.
+  - name: domain-registration
+    interval: 5m
+    rules:
+      - alert: DomainRegistrationExpiresWithin30Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 30 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}'
+          description: |
+            Public RDAP says the registration of {{ $labels.domain }} expires
+            in under 30 days. When it lapses the registrar parks the name and
+            everything served from it stops, the pager included (2026-12-09,
+            incident 567fc8dd). Confirm the expiration at
+            https://client.rdap.org/?type=domain&object={{ $labels.domain }} and
+            whether the registrar's auto-renew is on and its payment method
+            current. smarter.poker, pepnationlab(s).com and pepnationrx.com are
+            registered at NameCheap; bekavactrading.com at Network Solutions.
+            Vercel only hosts the smarter.poker DNS zone, so Vercel's renew
+            flag does not renew it.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: DomainRegistrationExpiresWithin7Days
+        expr: |
+          smarter_poker_domain_expiry_timestamp_seconds - time() < 7 * 86400
+        for: 1h
+        labels:
+          severity: critical
+          component: domain
+        annotations:
+          summary: 'The {{ $labels.domain }} registration expires in {{ $value | humanizeDuration }}; renew it at the registrar'
+          description: |
+            The registration of {{ $labels.domain }} expires in under 7 days
+            and has not been renewed. A lapse parks the name and takes the
+            site, the API and the pager down with it (2026-12-09, incident
+            567fc8dd). Renewal is a payment at the registrar (NameCheap for
+            smarter.poker and the PepNationLab names, Network Solutions for
+            bekavactrading.com). This alert also emails the owner once a day.
+          runbook: 'docs/runbooks/operational-alert-intake.md'
+
+      - alert: DomainRegistrationExpiryUnreadable
+        expr: |
+          max_over_time(smarter_poker_domain_expiry_check_ok[2d]) == 0
+          or (time() - smarter_poker_domain_expiry_collected_timestamp_seconds) > 2 * 86400
+          or absent(smarter_poker_domain_expiry_collected_timestamp_seconds)
+        for: 1h
+        labels:
+          severity: warning
+          component: domain
+        annotations:
+          summary: 'A production domain expiration has not been readable for two days'
+          description: |
+            collect-monitoring-health.sh could not read an RDAP expiration for
+            {{ if $labels.domain }}{{ $labels.domain }}{{ else }}any domain{{ end }}
+            for two days, or the domain textfile stopped updating, so
+            DomainRegistrationExpiresWithin30Days cannot fire for it. Check
+            /var/lib/node-exporter-textfile/smarter_poker_domain_expiry.prom on
+            engine-01 and the RDAP server named for the TLD in
+            https://data.iana.org/rdap/dns.json (a 429 is a rate limit and
+            clears on its own).
+          runbook: 'docs/runbooks/operational-alert-intake.md'

@@ -17,6 +17,10 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 # it also proves Stale names its cause (controller_not_ticking or
 # health_textfile_frozen) and that series which existed and then disappear
 # page once, as MetricsAbsent.
+# designed-cash-closed-window.test.yml (2026-12-10, owner order) proves the
+# fleet-floor rules stay quiet while fn_cash_hourly_table_range closes
+# horse-only cash (poker_cash_designed_closed_window 1), page on the same stop
+# without that read, and page a floor still dark 30 minutes after the window.
 # hand-memory-domain-missing.test.yml (2026-11-12, HVH2D-EXE-002) proves the
 # missing-domain alarm fires on the every-cash-showdown-hand shape and on a
 # partial share, and stays quiet on a healthy fleet, below its 50-hand floor
@@ -30,7 +34,8 @@ docker run --rm --network none --read-only \
     fleet-relative-throughput.test.yml lightning-abandoned-and-engine-memory.test.yml \
     mtt-started-late.test.yml engine-release-owner.test.yml database-replies-lost.test.yml \
     reliability-controller-health.test.yml hand-memory-domain-missing.test.yml \
-    event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml
+    event-db-bulkhead.test.yml engine-main-event-loop-lag.test.yml \
+    designed-cash-closed-window.test.yml
 
 # The Spin stall and human-wait rules against synthetic series (2026-11-11,
 # incident f1b14fca): below, at and above the ladder envelope, recovery, the

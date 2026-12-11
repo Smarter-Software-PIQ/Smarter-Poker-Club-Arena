@@ -118,6 +118,17 @@ const BOMB_POT_CONTENDERS: OmahaPricedBasis = {
     'the call against the pot grown by the expected further calls, after the projected rake; a change only beyond the sample error',
 };
 /** the card-impact model (HorseOmahaCardImpact.ts, HorseOmahaPricedSites.ts) */
+/** the presumption tested on his own preflop raise record (HorseOmahaPresumptionMeasured.ts) */
+const PRESUMPTION_MEASURED: OmahaPricedBasis = {
+  kind: 'priced',
+  range:
+    "his preflop raise rate: his lifetime pf.pfr in this game (decision HUD packet) or the worker's counters over every table size, on people's per-player Beta prior (opponent_hud_profiles 2026-12-08, each player once)",
+  equity:
+    'the presumption decides no equity; it keeps or withholds the maniac raise read the downstream prices consume',
+  realization: 'unchanged (the downstream rules price their own realization)',
+  price:
+    'the presumed maniac read stands only when P(pfr >= MANIAC_MIN_RAISE_WIDTH) >= 0.5 under his posterior',
+};
 /** the realised call value of a re-raised flop class (HorseOmahaReraisedFlopRealisedPrice.ts) */
 const REALISED_CALL: OmahaPricedBasis = {
   kind: 'priced',
@@ -210,6 +221,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'EV(3-bet) against the admitted call and 0, binding with weight w = min(1, his 4-bet rate / 0.10); a rejected 3-bet stands at the seeded frequency 1 - w',
   },
+  omahaPresumptionReadsHisRecord: PRESUMPTION_MEASURED,
   omahaOpponentLifetimeHudDecides: exempt(
     'input',
     'OPPONENT-HUD-9 consumer flag: reads lifetime public HUD counters shrunk n/(n+k) into HorseMind.opponentRead; decides nothing by itself'
@@ -308,6 +320,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   },
   omahaFacingBetMinimumDefencePrior: FACING_BET_EV,
   omahaFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetIsDefendedAtIndifference: FACING_BET_EV,
   omahaMultiwayFieldIsPeopleMeasured: FACING_BET_EV,
   omahaPeoplePriorCountsHiddenBets: FACING_BET_EV,
   omahaRiverRecordCountsMuckedBets: FACING_BET_EV,
@@ -326,6 +339,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaPeopleTablesArePerPlayer: FACING_BET_EV,
+  omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
   omahaCheapCallEquityIsNodeKeyed: {
     kind: 'priced',
     range: 'no new range: the token-call bar keeps the range model it already prices against',
@@ -1047,6 +1061,28 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'two-way EV(call) and river EV(raise) against the pot after projected rake and jackpot deduction',
   },
+  plo6RiverFacingBetIsCompositionPriced: {
+    kind: 'priced',
+    range:
+      "the bettor's measured composition: strength histogram of people's shown river wagers by kind, line and size, each player counted once, merged until the cell passes the dominance rule (PLO6, then PLO4+PLO5, PLO4, PLO5)",
+    equity:
+      'exact six-card card removal over his holdings (omahaOpeningBinsOnBoard six); standard error = spread over the per-player histograms / sqrt(players) (HorsePlo6RiverFacingComposition.ts)',
+    realization:
+      'river showdown against his whole composition (no later street, no realization factor)',
+    price:
+      'call / (pot including his wager + call); fold <-> call only when the alternative is better by >= 0.674 standard errors (P >= 0.75)',
+  },
+  plo6RiverBluffIsPricedOnPeopleFoldsV2: {
+    kind: 'priced',
+    range:
+      "his river range: v1's PLO6 people range cell unless one person dominates it, then the PLO5 people cell; exact six-card card removal over his holdings",
+    equity:
+      'omahaRiverOpeningPrice on the legal amounts: his fold share = the first dominance-passing per-player people fold cell (PLO6, PLO4+PLO5, PLO4, PLO5) times his relative river record, at the lower 0.75 bound of its uncertainty (HorsePlo6RiverBluffV2.ts)',
+    realization:
+      'river showdown against the hands that continue (no later street, no realization factor)',
+    price:
+      'EV of each legal bet against the check; bet only when it beats the check at the lower 0.75 bound of his fold multiplier',
+  },
   plo6FacingBetIsLinePriced: {
     kind: 'priced',
     range:
@@ -1216,6 +1252,14 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_people_prior_priced: FACING_BET_EV,
   omaha_people_prior_record_read: FACING_BET_EV,
   omaha_people_prior_changed: FACING_BET_EV,
+  omaha_defend_priced: FACING_BET_EV,
+  omaha_defend_band_call: FACING_BET_EV,
+  omaha_defend_band_fold: FACING_BET_EV,
+  omaha_defend_indifference_call: FACING_BET_EV,
+  omaha_defend_indifference_fold: FACING_BET_EV,
+  omaha_defend_parent_cell: FACING_BET_EV,
+  omaha_defend_record_read: FACING_BET_EV,
+  omaha_defend_changed: FACING_BET_EV,
   omaha_mw_people_field_priced: FACING_BET_EV,
   omaha_turn_line_prior_priced: FACING_BET_EV,
   omaha_turn_line_prior_checked_flop: FACING_BET_EV,
@@ -1261,6 +1305,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_checked_flop_record_call: FACING_BET_EV,
   omaha_turn_pot_prior_read: FACING_BET_EV,
   omaha_record_own_cell_read: FACING_BET_EV,
+  omaha_presumption_measured_withheld: PRESUMPTION_MEASURED,
+  omaha_presumption_measured_kept: PRESUMPTION_MEASURED,
   omaha_turn_pot_prior_priced: FACING_BET_EV,
   omaha_turn_pot_prior_multiway: FACING_BET_EV,
   omaha_turn_pot_prior_record_read: FACING_BET_EV,
@@ -1268,6 +1314,8 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_pot_prior_call: FACING_BET_EV,
   // omahaPeopleTablesArePerPlayer (2026-12-08): the per-hand receipt of the decision frame (the per-player tables changed it)
   omaha_people_tables_per_player_changed: FACING_BET_EV,
+  // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
+  omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_fold: FACING_BET_EV,
   omaha_flop_people_priced_equity: FACING_BET_EV,
@@ -1683,7 +1731,7 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'a fixed +0.04 equity implied credit only with a physical draw and equity >= 0.25'
   ),
   plo_opponent_presumed_aggressive: partly(
-    ['omahaNeutralUnknown', 'omahaMathCore'],
+    ['omahaNeutralUnknown', 'omahaMathCore', 'omahaPresumptionReadsHisRecord'],
     'every unknown Omaha opponent is presumed a maniac (raise width, call-down) until his record disproves it (owner update 2026-10-27); a label prior, not a measured population prior'
   ),
   maniac_pressure_preflop: partly(

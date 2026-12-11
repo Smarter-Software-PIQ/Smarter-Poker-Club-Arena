@@ -1320,11 +1320,29 @@
       "prefixes": ["omaha_flop_people_priced_equity"],
       "unlessOn": []
     },
+    "plo6RiverFacingBetIsCompositionPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "plo6_river_facing_composition_called",
+        "plo6_river_facing_composition_folded",
+        "plo6_river_facing_composition_paired_fold_not_run"
+      ],
+      "prefixes": ["plo6_river_facing_composition"],
+      "unlessOn": []
+    },
     "plo6EquityBudgetIsMeasured": {
       "releaseDefault": "off",
       "source": "declared",
       "keys": ["plo6_equity_budget_measured"],
       "prefixes": ["plo6_equity_budget_measured"],
+      "unlessOn": []
+    },
+    "plo6RiverBluffIsPricedOnPeopleFoldsV2": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["plo6_river_bluff_priced_v2"],
+      "prefixes": ["plo6_river_bluff_priced_v2"],
       "unlessOn": []
     },
     "omahaCheapCallEquityIsNodeKeyed": {
@@ -1538,6 +1556,13 @@
       "source": "declared",
       "keys": ["omaha_people_tables_per_player_changed"],
       "prefixes": ["omaha_people_tables_per_player_"],
+      "unlessOn": []
+    },
+    "omahaFacingBetTablesArePerPlayer": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": ["omaha_facing_bet_tables_per_player_changed"],
+      "prefixes": ["omaha_facing_bet_tables_per_player_"],
       "unlessOn": []
     },
     "omahaTurnBetPriorIsPotTypeSplit": {
@@ -1825,6 +1850,20 @@
       "source": "ledger",
       "keys": ["omaha_river_first_to_act_bet_priced"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaPresumptionReadsHisRecord": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
@@ -3297,6 +3336,22 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemTournamentShortHandedBlindsArePriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_call",
+        "holdem_tournament_short_handed_fold",
+        "holdem_tournament_short_handed_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_jam",
+        "holdem_tournament_short_handed_own_record_seen",
+        "holdem_tournament_short_handed_reraise_kept_seen",
+        "holdem_tournament_short_handed_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentShortHandedBlindsReadTheOpener": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -3311,22 +3366,6 @@
         "holdem_tournament_short_handed_ro_sb_first_in_priced_seen",
         "holdem_tournament_short_handed_ro_sb_structure_kept_seen",
         "holdem_tournament_short_handed_ro_unpriced_seen"
-      ],
-      "prefixes": [],
-      "unlessOn": []
-    },
-    "holdemTournamentShortHandedBlindsArePriced": {
-      "releaseDefault": "off",
-      "source": "ledger",
-      "keys": [
-        "holdem_tournament_short_handed_call",
-        "holdem_tournament_short_handed_fold",
-        "holdem_tournament_short_handed_hu_bb_priced_seen",
-        "holdem_tournament_short_handed_jam",
-        "holdem_tournament_short_handed_own_record_seen",
-        "holdem_tournament_short_handed_reraise_kept_seen",
-        "holdem_tournament_short_handed_sb_first_in_priced_seen",
-        "holdem_tournament_short_handed_unpriced_seen"
       ],
       "prefixes": [],
       "unlessOn": []

@@ -9,6 +9,14 @@
  * Controller, with a follow-up when the engine comes back. Alertmanager also
  * emails the owner for the three engine crash alerts.
  *
+ * OWNER DECISION 2026-12-10 ("NARROW", migration 20261210073140): the owner
+ * no longer receives engine crash messages in Messenger. The watch, the cause,
+ * the one-incident-per-episode grouping and the rendered crash message all
+ * stay exactly as pinned here, so agents read and work every crash from the
+ * Reliability Controller's tables; only the owner DM and push stop
+ * (tests/the-owner-hears-only-money.law.test.ts pins that, and the last case
+ * below pins that the crash status changes are born suppressed).
+ *
  * This law keeps the alarm from silently stopping: the 15-second job, the
  * self-check that pages when that job stops, the engine_crash class for every
  * engine crash signal, the crash message branch in the escalation renderer,
@@ -19,7 +27,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { sliceBetween, sliceYamlEntry } from './helpers/sourceWindow';
+import { sliceYamlEntry } from './helpers/sourceWindow';
 
 const ROOT_DIR = join(__dirname, '..');
 const DIR = join(ROOT_DIR, 'supabase', 'migrations');
@@ -164,21 +172,18 @@ describe('an engine crash reaches the owner with its cause', () => {
     }
   });
 
-  it('Alertmanager emails the owner for the three engine crash alerts, then keeps the critical email', () => {
-    expect(AM).toContain('alertname=~"EngineDown|EngineScrapeDown|EngineRestartedOutsideTheBreak"');
-    expect(AM).toContain('receiver: email-engine-crash');
-    // The recipient is named once, in the law's own entry (docs/laws.d), and
-    // the email-engine-crash receiver must send to exactly that address.
-    const owner = /Alertmanager also emails (\S+@\S+) for/.exec(LAW_DOC)?.[1];
-    expect(owner, 'docs/laws.d entry names the owner address').toBeTruthy();
-    expect(sliceYamlEntry(AM, '- name: email-engine-crash')).toContain(`- to: '${owner}'`);
-    // The route entry runs from its receiver line to the next sibling route.
-    const route = sliceBetween(AM, 'receiver: email-engine-crash', '\n    - matchers:');
-    expect(route).toContain('continue: true');
-    expect(AM.indexOf('receiver: email-engine-crash')).toBeLessThan(
-      AM.lastIndexOf('receiver: email-critical\n      group_wait: 10s')
+  it('an engine crash reaches the inbox and the critical email, and no longer emails the owner (2026-12-10)', () => {
+    // Owner decision 2026-12-10 ("NARROW"): the 2026-12-03 owner email route
+    // is retired; the three crash alerts keep the operational inbox and the
+    // critical email to admin@smarter.poker. The receiver name stays empty
+    // only because deploy-monitoring.yml refuses to drop a live receiver name.
+    expect(AM).not.toContain('receiver: email-engine-crash');
+    expect(sliceYamlEntry(AM, '- name: email-engine-crash')).not.toMatch(/email_configs|- to:/);
+    expect(LAW_DOC).not.toMatch(/Alertmanager also emails \S+@\S+ for/);
+    expect(ROUTES).toContain(
+      '--verify.receivers=codex-inbox,email-critical \\\n    alertname="$name" component=engine severity=critical'
     );
-    expect(ROUTES).toContain('--verify.receivers=codex-inbox,email-engine-crash,email-critical');
+    expect(ROUTES).not.toContain('email-engine-crash');
   });
 
   it('no later migration unschedules the watch, drops its functions, or removes the crash branch', () => {
@@ -201,6 +206,26 @@ describe('an engine crash reaches the owner with its cause', () => {
         );
       }
     }
+  });
+
+  it('a crash status change is recorded for agents and never sent to the owner (20261210073140)', () => {
+    const later = files
+      .slice(files.indexOf(ROOT) + 1)
+      .map((f) => readFileSync(join(DIR, f), 'utf8'))
+      .filter((txt) =>
+        /CREATE OR REPLACE FUNCTION smarter_private\.reliability_enqueue_notification\(/.test(txt)
+      )
+      .at(-1)!;
+    const start = later.indexOf(
+      'CREATE OR REPLACE FUNCTION smarter_private.reliability_enqueue_notification('
+    );
+    const enqueue = later.slice(start, later.indexOf('$function$;', start));
+    // Only a critical money-integrity escalation is ever queued; an engine
+    // crash status change (kind status_change) is born suppressed.
+    expect(enqueue).toContain("v_state text := 'suppressed_observe';");
+    expect(enqueue).toContain(
+      "IF p_kind = 'escalation' AND smarter_private.reliability_owner_hears(p_incident_id) THEN"
+    );
   });
 
   it('the external watcher keeps the full connection timeout, records elapsed_ms, and leaves missing exit records as unknown rather than killed (20261204172049)', () => {
