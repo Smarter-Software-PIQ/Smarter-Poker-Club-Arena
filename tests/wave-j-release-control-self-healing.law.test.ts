@@ -1099,11 +1099,23 @@ esac
           cutoff: number;
           readiness: string;
           activeBackup: number;
+          backupRuns?: Array<Record<string, unknown>>;
+          jobsCount?: string;
           priorRescue: boolean;
         }) => {
           const binDir = mkdtempSync(join(tmpdir(), 'wave-j-rescue-bin-'));
           try {
             const fakeGh = join(binDir, 'gh');
+            const runsPayload = JSON.stringify({
+              workflow_runs:
+                opts.backupRuns ??
+                Array.from({ length: opts.activeBackup }, (_, i) => ({
+                  id: 9001 + i,
+                  status: 'in_progress',
+                  created_at: new Date().toISOString(),
+                })),
+            });
+            const jobsCount = opts.jobsCount ?? '1';
             writeFileSync(
               fakeGh,
               `#!/usr/bin/env bash
@@ -1111,8 +1123,15 @@ case "$*" in
   *runs/7001/jobs*)
     echo '{"jobs":[{"name":"Prove Whether The Server Tree Changed","status":"in_progress","conclusion":null,"steps":[{"name":"Wait once for the reserved cutoff and bind protected source","status":"in_progress","conclusion":null}]}]}'
     ;;
+  */actions/runs/*/jobs*)
+    if [ "${jobsCount}" = "unreadable" ]; then
+      echo "HTTP 502" >&2
+      exit 1
+    fi
+    echo "${jobsCount}"
+    ;;
   *workflows/backup-engine.yml/runs?branch=main*)
-    echo "${opts.activeBackup}"
+    printf '%s' '${runsPayload}'
     ;;
   *workflows/backup-engine.yml/runs?event=workflow_dispatch*)
     if [ "${opts.priorRescue ? '1' : '0'}" = "1" ]; then
@@ -1160,6 +1179,7 @@ esac
                 THIS_RUN_ID: '7001',
                 GITHUB_RUN_ID: '7001',
                 GITHUB_RUN_ATTEMPT: '1',
+                GH_RETRY_BASE_SLEEP_SEC: '0',
                 PATH: `${binDir}:${process.env.PATH ?? ''}`,
               },
               ROOT
@@ -1200,6 +1220,45 @@ esac
         });
         expect(active.status, active.stderr).toBe(0);
         expect(active.output).toContain('rescue=false');
+
+        // Ghost-queued Backup run (>600s old, /jobs total_count == 0) is ignored -> rescue=true
+        const ghostQueued = await makeRunner({
+          cutoff: cutoffPlenty,
+          readiness: 'AT_RISK',
+          activeBackup: 0,
+          backupRuns: [{ id: 47899596928, status: 'queued', created_at: '2026-12-07T19:12:57Z' }],
+          jobsCount: '0',
+          priorRescue: false,
+        });
+        expect(ghostQueued.status, ghostQueued.stderr).toBe(0);
+        expect(ghostQueued.output).toContain('rescue=true');
+        expect(ghostQueued.stderr).toContain(
+          'Ignoring ghost-queued backup-engine.yml run 47899596928'
+        );
+
+        // Queued Backup run (>600s old) with unreadable /jobs stays active (fail-closed) -> rescue=false
+        const ghostUnreadable = await makeRunner({
+          cutoff: cutoffPlenty,
+          readiness: 'AT_RISK',
+          activeBackup: 0,
+          backupRuns: [{ id: 47899596928, status: 'queued', created_at: '2026-12-07T19:12:57Z' }],
+          jobsCount: 'unreadable',
+          priorRescue: false,
+        });
+        expect(ghostUnreadable.status, ghostUnreadable.stderr).toBe(0);
+        expect(ghostUnreadable.output).toContain('rescue=false');
+
+        // Recently queued Backup run (<=600s old, even with 0 jobs) stays active -> rescue=false
+        const freshQueued = await makeRunner({
+          cutoff: cutoffPlenty,
+          readiness: 'AT_RISK',
+          activeBackup: 0,
+          backupRuns: [{ id: 47899596929, status: 'queued', created_at: new Date().toISOString() }],
+          jobsCount: '0',
+          priorRescue: false,
+        });
+        expect(freshQueued.status, freshQueued.stderr).toBe(0);
+        expect(freshQueued.output).toContain('rescue=false');
 
         // Prior rescue already dispatched for this cycle -> deduplicated (rescue=false)
         const dedup = await makeRunner({

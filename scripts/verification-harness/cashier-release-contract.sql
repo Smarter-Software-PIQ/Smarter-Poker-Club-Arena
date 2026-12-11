@@ -31,6 +31,11 @@ DECLARE
     || E'  PERFORM public.fn_ca_require_second_factor();';
   v_receipt_lookup_installed boolean;
   v_session_gate_installed boolean;
+  v_dec11_session_gate_installed boolean;
+  c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
+    || E'  IF NOT public.fn_caller_session_is_live() THEN\n'
+    || E'    RAISE EXCEPTION ''SESSION_REVOKED: this session is signed out - sign in again'' USING ERRCODE = ''28000'';\n'
+    || E'  END IF;';
   v_promo_op_lock_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
@@ -325,6 +330,16 @@ BEGIN
     SELECT FROM supabase_migrations.schema_migrations
      WHERE version = '20261211015845'
   ) INTO v_session_gate_installed;
+
+  -- 20261211232145 (Wave N): adds the live-session guard as the first statement
+  -- of fn_promo_disburse and six other Dec 11 SECURITY DEFINER RPCs. Once that
+  -- exact version is recorded, definitions are hashed with exactly that guard
+  -- removed so fn_promo_disburse still matches its pinned op_lock_successor_hash.
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211232145'
+       AND name = 'live_session_gate_on_dec11_security_definer_rpcs'
+  ) INTO v_dec11_session_gate_installed;
 
   -- 20261211012506 (security lane W1-C, 2026-12-10): fn_promo_disburse takes
   -- a transaction lock on its op id before it reads its receipt, so one retry
@@ -819,6 +834,14 @@ BEGIN
     SELECT md5(pg_get_functiondef(v_oid)) INTO v_actual_hash;
     IF v_staff_2fa_installed THEN
       v_def := replace(pg_get_functiondef(v_oid), c_staff_2fa_guard, '');
+      v_actual_hash := md5(v_def);
+    END IF;
+    IF v_dec11_session_gate_installed THEN
+      v_def := replace(
+        CASE WHEN v_staff_2fa_installed THEN v_def ELSE pg_get_functiondef(v_oid) END,
+        c_dec11_session_gate_guard,
+        ''
+      );
       v_actual_hash := md5(v_def);
     END IF;
     IF v_actual_hash <> v_item ->> 'hash'

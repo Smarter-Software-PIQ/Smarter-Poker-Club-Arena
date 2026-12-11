@@ -350,18 +350,18 @@ def main():
                 where, exclusions = playable_memberships(where)
             if int(nbytes) > BYTE_CAP and key not in (("public", "profiles"), ("public", "tables"), ("public", "table_seats"), ("public", "clubs"), ("public", "unions"), ("public", "union_clubs")):
                 if key in (("public", "club_members"), ("public", "cash_games")):
-                    raise SeedEligibilityError("club_members exceeds the seed byte budget")
+                    raise SeedEligibilityError(f"{name} exceeds the seed byte budget")
                 return ("skipped", {"table": name, "why": f"large_{int(nbytes)//1048576}_MB"})
             if key not in person_cols and key not in (("public", "profiles"), ("public", "clubs"), ("public", "unions"), ("public", "union_clubs")) and int(est) > ROW_CAP:
                 if key in (("public", "club_members"), ("public", "cash_games")):
-                    raise SeedEligibilityError("club_members exceeds the seed row budget")
+                    raise SeedEligibilityError(f"{name} exceeds the seed row budget")
                 return ("skipped", {"table": name, "why": f"large_{est}_rows"})
             if int(nbytes) <= 16384 and int(est) <= 0 and key not in (("public", "profiles"), ("public", "club_members")):
                 return None  # empty table
             count = int(q(f'select count(*) from "{s}"."{t}" where {where}')[0][0])
             if count > ROW_CAP * 4:
                 if key in (("public", "club_members"), ("public", "cash_games")):
-                    raise SeedEligibilityError("club_members exceeds the filtered seed row budget")
+                    raise SeedEligibilityError(f"{name} exceeds the filtered seed row budget")
                 return ("skipped", {"table": name, "why": f"filtered_still_{count}_rows"})
             if count == 0:
                 return ("skipped", {"table": name, "why": "no_playable_memberships", "excludedRows": exclusions, "excludedRowCount": len(exclusions)}) if exclusions else None
@@ -370,14 +370,14 @@ def main():
             if key in followers:
                 # Parent and children leave production in one snapshot. Row
                 # counts are read back from the files, so the manifest and the
-                # conservation proof describe the same bytes.
+                # conservation proof describe the same bytes. Conserved children
+                # are filtered to their copied Horse parents rather than skipped
+                # on unfiltered production table size; budget caps are enforced
+                # post-export on the filtered child CSV so an oversized filtered
+                # horse slice fails closed instead of leaving an orphan parent.
                 exports, extra = [(f'select * from "{s}"."{t}" where {where}', out)], []
                 for child in followers[key]:
                     child_name = ".".join(child)
-                    child_bytes = next(int(r[3]) for r in tables if (r[0], r[1]) == child)
-                    if child_bytes > BYTE_CAP:
-                        extra.append((child_name, None, [], ("skipped", {"table": child_name, "why": f"large_{child_bytes//1048576}_MB"})))
-                        continue
                     child_col, parent_col = follows[child][3:]
                     child_out = os.path.join(OUT, child_name + ".csv")
                     child_where = (f'"{child_col}" in '
@@ -386,13 +386,33 @@ def main():
                         person_pred = " and ".join(f'("{c}" is null or "{c}" in {horses})' for c in person_cols[child])
                         child_where = f"({child_where}) and ({person_pred})"
                     exports.append((f'select * from "{child[0]}"."{child[1]}" where {child_where}', child_out))
-                    extra.append((child_name, child_out, person_cols.get(child, []), None))
+                    extra.append((child_name, child_out, person_cols.get(child, [])))
                 copy_out_together(exports)
                 copied[1]["rows"] = len(csv_rows(out))
-                return [copied] + [skipped or ("copied", {"table": child_name, "rows": len(csv_rows(child_out)),
-                                                          "excludedRows": [], "excludedRowCount": 0, "personFilter": child_person_filter,
-                                                          "followsParent": name})
-                                   for child_name, child_out, child_person_filter, skipped in extra]
+                child_entries = []
+                for child_name, child_out, child_person_filter in extra:
+                    child_row_count = len(csv_rows(child_out))
+                    child_file_bytes = os.path.getsize(child_out) if os.path.exists(child_out) else 0
+                    if child_row_count > ROW_CAP * 4 or child_file_bytes > BYTE_CAP:
+                        for stale in [out] + [c_out for _, c_out, _ in extra]:
+                            if os.path.exists(stale):
+                                os.remove(stale)
+                        if child_row_count > ROW_CAP * 4:
+                            raise SeedEligibilityError(
+                                f"{child_name} exceeds the filtered seed row budget ({child_row_count} > {ROW_CAP * 4})"
+                            )
+                        raise SeedEligibilityError(
+                            f"{child_name} exceeds the filtered seed byte budget ({child_file_bytes} > {BYTE_CAP})"
+                        )
+                    child_entries.append(("copied", {
+                        "table": child_name,
+                        "rows": child_row_count,
+                        "excludedRows": [],
+                        "excludedRowCount": 0,
+                        "personFilter": child_person_filter,
+                        "followsParent": name,
+                    }))
+                return [copied] + child_entries
             if key == ("public", "club_members") or not (os.path.exists(out) and os.path.getsize(out) > 0 and os.path.exists(out + ".done")):
                 copy_out(f'select * from "{s}"."{t}" where {where}', out)
                 open(out + ".done", "w").close()
@@ -401,7 +421,7 @@ def main():
             raise
         except Exception as exc:  # optional non-membership tables retain their existing policy
             if key in (("public", "club_members"), ("public", "cash_games")):
-                raise SeedEligibilityError("club_members extraction failed") from exc
+                raise SeedEligibilityError(f"{name} extraction failed") from exc
             for child in followers.get(key, []):
                 # A failed joint export leaves no half of a conserved pair behind.
                 for stale in (out, os.path.join(OUT, ".".join(child) + ".csv")):
