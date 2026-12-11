@@ -5,7 +5,13 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createIntake, TARGET } from './core.mjs';
-import { createNativeTurnProbe, lastRecordEndsTurnAfter, uuidV7Millis } from './native-turn.mjs';
+import {
+  createNativeStrandProbe,
+  createNativeTurnProbe,
+  lastRecordEndsTurnAfter,
+  lastRecordIdleAfter,
+  uuidV7Millis,
+} from './native-turn.mjs';
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 const C = '00000000-0000-4000-8000-00000000000c';
@@ -166,6 +172,116 @@ test('the probe reads the native queue and rollout read-only and refuses a still
     assert.equal(await probe(requested), false);
     assert.equal(
       await createNativeTurnProbe({ codexHome: join(home, 'missing') })(requested),
+      false
+    );
+  } finally {
+    await rm(home, { recursive: true });
+  }
+});
+
+// 2026-12-03: the wake for a freshly queued message landed while an earlier turn
+// was running; that turn ended turn_aborted 33 s later and the message stayed queued.
+const aborted = (iso) =>
+  JSON.stringify({
+    timestamp: iso,
+    type: 'event_msg',
+    payload: { type: 'turn_aborted', reason: 'interrupted', started_at: 1794618800 },
+  });
+const AFTER = new Date(1794618930000 + 33_000).toISOString();
+const BEFORE = new Date(1794618930000 - 1_000).toISOString();
+
+test('a stranded queued message is re-woken exactly once, without a new message', async () => {
+  let saved = structuredClone(requested);
+  const wakes = [];
+  let queued = 0;
+  const intake = createIntake({
+    load: async () => saved,
+    save: async (value) => {
+      saved = value;
+    },
+    pending: async () => ({ version: 1, active_acknowledged: false, pending: [A, B] }),
+    queue: async () => {
+      queued++;
+      throw new Error('no queue authorized');
+    },
+    wake: async (args) => {
+      wakes.push(args);
+    },
+    nativeTurnEnded: async () => false,
+    nativeQueueStranded: async (active) => active.messageId === MSG,
+  });
+  await intake.event();
+  await intake.event();
+  assert.equal(queued, 0);
+  assert.equal(wakes.length, 1);
+  assert.deepEqual(saved, { ...requested, rewake: 'requested' });
+  assert.equal(intake.status().strandedRewakes, 1);
+});
+
+test('an uncertain re-wake is retained and never attempted again', async () => {
+  let saved = structuredClone(requested);
+  let wakes = 0;
+  const make = () =>
+    createIntake({
+      load: async () => saved,
+      save: async (value) => {
+        saved = value;
+      },
+      pending: async () => ({ version: 1, active_acknowledged: false, pending: [A, B] }),
+      queue: async () => {
+        throw new Error('no queue authorized');
+      },
+      wake: async () => {
+        wakes++;
+        throw new Error('open failed');
+      },
+      nativeTurnEnded: async () => false,
+      nativeQueueStranded: async () => true,
+    });
+  await assert.rejects(make().event(), /re-wake outcome uncertain/);
+  assert.equal(saved.rewake, 'uncertain');
+  await make().event();
+  assert.equal(wakes, 1);
+});
+
+test('the idle proof needs a finished turn recorded after the queued message', () => {
+  const since = uuidV7Millis(MSG);
+  assert.equal(lastRecordIdleAfter(`${aborted(AFTER)}\n`, since), true);
+  assert.equal(lastRecordIdleAfter(`${aborted(BEFORE)}\n`, since), false);
+  assert.equal(
+    lastRecordIdleAfter(
+      `${aborted(AFTER)}\n${JSON.stringify({ timestamp: AFTER, type: 'response_item', payload: {} })}\n`,
+      since
+    ),
+    false
+  );
+  assert.equal(lastRecordIdleAfter('not json', since), false);
+});
+
+test('the strand probe requires exactly the operation message still queued for the thread', async () => {
+  const home = await mkdtemp(join(process.env.RUNNER_TEMP || tmpdir(), 'native-strand-'));
+  try {
+    const rollout = join(home, 'rollout.jsonl');
+    await writeFile(rollout, `${aborted(AFTER)}\n`);
+    const queue = new DatabaseSync(join(home, 'queue_1.sqlite'));
+    queue.exec('CREATE TABLE queued_items (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL)');
+    queue.close();
+    const state = new DatabaseSync(join(home, 'state_5.sqlite'));
+    state.exec('CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT)');
+    state.prepare('INSERT INTO threads VALUES (?, ?)').run(TARGET, rollout);
+    state.close();
+    const probe = createNativeStrandProbe({ codexHome: home });
+    assert.equal(await probe(requested), false);
+    const writer = new DatabaseSync(join(home, 'queue_1.sqlite'));
+    writer.prepare('INSERT INTO queued_items VALUES (?, ?)').run(MSG, TARGET);
+    assert.equal(await probe(requested), true);
+    writer
+      .prepare('INSERT INTO queued_items VALUES (?, ?)')
+      .run('00000000-0000-4000-8000-0000000000ee', TARGET);
+    writer.close();
+    assert.equal(await probe(requested), false);
+    assert.equal(
+      await createNativeStrandProbe({ codexHome: join(home, 'missing') })(requested),
       false
     );
   } finally {
