@@ -95,7 +95,7 @@ export function pinnedLine(tagRef: string): string {
 
 /** pinnedLine escaped for use inside a RegExp source. */
 export function pinnedSource(tagRef: string): string {
-  return pinnedLine(tagRef).replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+  return pinnedLine(tagRef).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 const TAG_OF_PIN = new Map(Object.entries(PINS).map(([tag, [ref]]) => [ref, tag]));

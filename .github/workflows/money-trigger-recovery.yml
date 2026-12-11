@@ -71,7 +71,7 @@ jobs:
           CANDIDATE_BUNDLE: ${{ inputs.candidate_bundle }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/ci/produce-money-trigger-recovery.mjs
       # GitHub reveals bypass_actors only to a ruleset writer. This existing
       # infrastructure App is restricted to this repository and Administration;
@@ -159,7 +159,7 @@ jobs:
           GROUP_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           GROUP_BRANCH: ${{ github.event.workflow_run.head_branch }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/ci/produce-money-trigger-recovery.mjs
       - name: Mint short-lived protection reader
         if: success()

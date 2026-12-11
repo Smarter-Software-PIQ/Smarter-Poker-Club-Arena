@@ -52,7 +52,7 @@ jobs:
       - name: Run opponent-hud-build.ts
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           BACKFILL_MODE: ${{ inputs.mode }}
           BACKFILL_SLOW_MS: ${{ inputs.slow_ms }}
         run: |

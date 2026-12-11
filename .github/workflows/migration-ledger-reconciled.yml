@@ -99,7 +99,7 @@ jobs:
       - name: Every installed migration has a file (24h grace for work in flight)
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           GH_TOKEN: ${{ steps.estate-token.outputs.token }}
         run: |
           set -uo pipefail

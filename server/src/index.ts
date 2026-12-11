@@ -1,3 +1,6 @@
+// First: this app's own named Supabase secret key, when configured, replaces
+// the shared legacy key before any module reads it (config/supabaseSecretKey.ts).
+import './installSupabaseSecretKey.js';
 import {
   startLightningBankTheWin,
   stopLightningBankTheWin,

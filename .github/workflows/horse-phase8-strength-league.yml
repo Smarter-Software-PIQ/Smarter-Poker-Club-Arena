@@ -123,7 +123,7 @@ jobs:
           SEED: ${{ matrix.seed }}
           POLICY_FAMILY: ${{ inputs.policy_family || 'continuation_v2' }}
           SUPABASE_URL: https://kuklfnapbkmacvwxktbh.supabase.co
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           OUT="$RUNNER_TEMP/p82"
           set +e

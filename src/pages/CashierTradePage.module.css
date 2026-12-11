@@ -2464,10 +2464,58 @@ arrow says the direction in force. */
   min-width: 0;
 }
 
-/* Transaction History (Dan 2026-10-24): the lit word that replaced the
-   "Available · Selected" count in the Players heading, and the way back to
-   Players from the history in the Simple view. Same lit-word control as every
-   other button on the glass, at the heading meta's size. */
+/* Transaction History and Transfer Between My Wallets (Dan 2026-12-11:
+   "MAKE THOSE LOOK LIKE ACTUAL BUTTONS, AND NOT JUST CLICKABLE TEXT"). One row
+   of raised keys under the Players heading, painted with the same steel plate
+   and tile as the Requests key (.toolsTrigger), so no new paint lands on the
+   Cashier glass. Two keys share the row; one key alone takes it all. */
+.workspaceKeys {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.page .workspaceKey {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 48px;
+  padding: 7px 10px;
+  color: #ecf6ff;
+  background: var(--arena-tile);
+  border: 5px solid transparent;
+  border-image: var(--arena-stat) 11 / 6px stretch;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    inset 0 -2px 0 rgb(0 0 0 / 0.45),
+    0 3px 8px rgb(0 0 0 / 0.55);
+  font:
+    700 13px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.1em;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: normal;
+  cursor: pointer;
+}
+.page .workspaceKey:active:not(:disabled) {
+  border-image-source: var(--arena-active);
+  background: #084397;
+  box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.6);
+}
+.page .workspaceKey:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.page .workspaceKey:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+/* The lit-word links left on the glass: the way back to Players from the
+   history, and View In Transaction History on a batch receipt. */
 .historyLink {
   flex: 0 0 auto;
   min-height: 44px;
@@ -2849,8 +2897,7 @@ arrow says the direction in force. */
   color: #aec4d8;
 }
 /* Existing security notices stay ahead of the ledger; the cashier selector and support actions follow it. */
-.page:global(.arena-trade) .glass > [role='alert'],
-.page:global(.arena-trade) .glass > [aria-label='Interrupted Wallet Transfers'] {
+.page:global(.arena-trade) .glass > [role='alert'] {
   order: -2;
 }
 .page:global(.arena-trade) .hero {

@@ -93,7 +93,7 @@ jobs:
           EQUITY_GOVERNOR: 'off'
           GIT_COMMIT_SHA: ${{ inputs.source_sha }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/league-card"

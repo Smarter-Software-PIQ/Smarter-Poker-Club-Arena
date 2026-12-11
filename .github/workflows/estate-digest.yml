@@ -88,5 +88,5 @@ jobs:
           REPO: ${{ github.repository }}
           WH_REPO: Smarter-Poker/Smarter-Poker-World-Hub
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node .github/scripts/estate-digest.mjs

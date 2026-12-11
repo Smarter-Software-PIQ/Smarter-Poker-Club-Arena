@@ -3,6 +3,7 @@
 Security programme lane X2 (World Hub, Commander, Club Arena, workers).
 
 ## Supply chain
+
 - Every `uses:` in `.github/` (975 here) is pinned to a full commit SHA with
   its release as a trailing comment. Tags were resolved with `git ls-remote`;
   each SHA is the commit the tag pointed at on 2026-12-11, so behaviour is
@@ -22,16 +23,17 @@ Security programme lane X2 (World Hub, Commander, Club Arena, workers).
   only `uses:` values changed). Restamped bindings: the nine under
   `scripts/ci/fixtures/*/source-binding.json` that bind workflows,
   `scripts/qualification/{approved-agent-adjustment,original-retirement-boundary,
-  cash-original17,original-flow-eligibility,weekly-cohort-cutoff,
-  weekly-initial-selector,weekly-standalone-selector}/source-binding.json`,
+cash-original17,original-flow-eligibility,weekly-cohort-cutoff,
+weekly-initial-selector,weekly-standalone-selector}/source-binding.json`,
   `scripts/qualification/cash-native-hosted.manifest.json`,
   `tests/fixtures/{earlybird-fee-custody,full-weekly-accounting,
-  legacy-fee-finality,sep8-spin-custody}/source-binding.json`, and the
+legacy-fee-finality,sep8-spin-custody}/source-binding.json`, and the
   `DSS_WORKFLOW_SHA256` constant in `scripts/ci/spent-dss-recording.mjs`.
   `python3 scripts/ci/verify-source-bindings.py`: 1856 pins in 54 files, all
   match.
 
 ## Agent guardrails
+
 - `.github/CODEOWNERS` is the sensitive-path register (still no owners, per the
   2026-11-11 decision). `scripts/ci/check-sensitive-paths-reviewed.mjs`
   (step `sensitive-paths-reviewed`) fails a pull request that touches one of
@@ -43,6 +45,7 @@ Security programme lane X2 (World Hub, Commander, Club Arena, workers).
   `docs/security/anon-executable-definers.json` (new reason `freeze-predicate`).
 
 ## Incident plan
+
 - `docs/security/INCIDENT-RUNBOOK.md`.
 - Migration `20261211141935`: an owner-only emergency money freeze that makes
   `fn_platform_frozen()` true until cleared. **Needs installing** (ordinary

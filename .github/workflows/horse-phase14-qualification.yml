@@ -162,7 +162,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           PLAN_COMMIT: ${{ inputs.plan_commit }}
           PLAN_PATH: ${{ inputs.plan_path }}
           PLAN_SHA256: ${{ inputs.plan_sha256 }}
@@ -242,7 +242,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           HORSE_PHASE14_QUALIFICATION_SIGNING_KEY: ${{ secrets.HORSE_PHASE14_QUALIFICATION_SIGNING_KEY }}
           PLAN_COMMIT: ${{ inputs.plan_commit }}
           PLAN_PATH: ${{ inputs.plan_path }}
