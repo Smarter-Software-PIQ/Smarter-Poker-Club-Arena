@@ -39565,30 +39565,20 @@ export class HorseLogic {
         ) {
           // omahaBluffRollIsPriced: neither the continuation roll nor the give-up roll; the turn meets the V38 EV
           // engine, the river the priced river bluff rules.
-        } else if (barrelPlan && !dangered && oppCount <= 2 && (equity >= 0.15 || blocker)) {
-          // TUNED (duplicate-deal ablation): continuation frequencies cut
-          // (turn 0.75->0.60, river 0.55->0.42) and total-air no-blocker
-          // barrels abandoned — the original volume measurably lost.
-          const continueBase = tourneyAggro ? (isRiver ? 0.42 : 0.66) : isRiver ? 0.35 : 0.52;
-          const continueP39 = continueBase * Math.min(1.25, bluffScale);
-          const roll39 = noCoin ? 1 : fastRandom();
-          const continues39 = noCoin
-            ? noCoinBets(sizeBase + 0.2, equity)
-            : roll39 < continueP39 * outlookMul39;
-          if (tourneyAggro && tele15) noteDecisionSource('v57_continuation_roll');
-          // Receipt: the outlook changed the barrel (applied) or the same
-          // draw would have made the same choice without it (considered).
-          if (!noCoin && outlookReceipt39 && continues39 !== roll39 < continueP39)
-            barrelOutlookAppliedPending = true;
-          else if (outlookReceipt39 && tele15) noteFire('barrel_continuation_outlook_considered');
-          if (continues39) {
-            // The turn continuation used to return before recording its
-            // river outlook. Keep the existing plan and RNG untouched; the
-            // worker commits this private effect only for the exact action.
+        } else if (
+          noCoin &&
+          ((barrelPlan && !dangered && oppCount <= 2 && (equity >= 0.15 || blocker)) ||
+            (!barrelPlan && equity < 0.52))
+        ) {
+          // horseBluffIsPricedNeverRolled: neither the continuation roll nor the give-up roll; one price decides both.
+          // A planned barrel the price backs continues at the continuation band's midpoint; an unplanned one the price
+          // does not back gives up; otherwise the decision falls through as a failed roll did.
+          const pricedBarrel = noCoinBets(sizeBase + 0.2, equity);
+          if (barrelPlan && pricedBarrel) {
             if (opts.barrelContinuationOutlook === true && street === 'turn') {
               recordBarrelOutlook();
             }
-            const baseBarrelFrac = sizeBase + 0.15 + (noCoin ? 0.05 : fastRandom() * 0.1);
+            const baseBarrelFrac = sizeBase + 0.2;
             const dynFrac86 =
               dynamicPlan86?.reevaluated &&
               raisedAfterAggr &&
@@ -39598,13 +39588,39 @@ export class HorseLogic {
                 : baseBarrelFrac;
             return this.betSize(planHandKey, pot, dynFrac86, player, gs, vi, params, useSizing);
           }
-        } else if (
-          !barrelPlan &&
-          equity < 0.52 &&
-          (noCoin
-            ? !noCoinBets(sizeBase + 0.2, equity)
-            : fastRandom() < (tourneyAggro ? 0.65 : 0.8))
-        ) {
+          if (!barrelPlan && !pricedBarrel) return { action: 'check', thinkTime: 0 };
+        } else if (barrelPlan && !dangered && oppCount <= 2 && (equity >= 0.15 || blocker)) {
+          // TUNED (duplicate-deal ablation): continuation frequencies cut
+          // (turn 0.75->0.60, river 0.55->0.42) and total-air no-blocker
+          // barrels abandoned — the original volume measurably lost.
+          const continueBase = tourneyAggro ? (isRiver ? 0.42 : 0.66) : isRiver ? 0.35 : 0.52;
+          const continueP39 = continueBase * Math.min(1.25, bluffScale);
+          const roll39 = fastRandom();
+          const continues39 = roll39 < continueP39 * outlookMul39;
+          if (tourneyAggro && tele15) noteDecisionSource('v57_continuation_roll');
+          // Receipt: the outlook changed the barrel (applied) or the same
+          // draw would have made the same choice without it (considered).
+          if (outlookReceipt39 && continues39 !== roll39 < continueP39)
+            barrelOutlookAppliedPending = true;
+          else if (outlookReceipt39 && tele15) noteFire('barrel_continuation_outlook_considered');
+          if (continues39) {
+            // The turn continuation used to return before recording its
+            // river outlook. Keep the existing plan and RNG untouched; the
+            // worker commits this private effect only for the exact action.
+            if (opts.barrelContinuationOutlook === true && street === 'turn') {
+              recordBarrelOutlook();
+            }
+            const baseBarrelFrac = sizeBase + 0.15 + fastRandom() * 0.1;
+            const dynFrac86 =
+              dynamicPlan86?.reevaluated &&
+              raisedAfterAggr &&
+              typeof dynamicPlan86.recommendedSizingFraction === 'number' &&
+              dynamicPlan86.recommendedSizingFraction > 0
+                ? 0.5 * baseBarrelFrac + 0.5 * dynamicPlan86.recommendedSizingFraction
+                : baseBarrelFrac;
+            return this.betSize(planHandKey, pot, dynFrac86, player, gs, vi, params, useSizing);
+          }
+        } else if (!barrelPlan && equity < 0.52 && fastRandom() < (tourneyAggro ? 0.65 : 0.8)) {
           if (tourneyAggro && tele15) noteDecisionSource('v57_give_up_roll');
           return { action: 'check', thinkTime: 0 }; // one-and-done — give up
         } else if (outlookReceipt39 && tele15) {
