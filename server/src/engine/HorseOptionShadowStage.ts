@@ -668,6 +668,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_tournament'],
     ['flop', 'turn', 'river']
   ),
+  // 2026-12-10 PLO lead-17 nlh-phase2: the style reads kept in NLH bounty events (every street; tournaments only)
+  holdemStyleReadsStayInBountyEvents: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   holdemTournamentShortStackAndBountyIsPriced: holdemStage(
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']

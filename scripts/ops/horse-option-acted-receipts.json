@@ -3451,6 +3451,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemStyleReadsStayInBountyEvents": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["holdem_style_read_kept_in_bounty_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "satelliteSeatEquityDecidesExactly": {
       "releaseDefault": "off",
       "source": "ledger",

@@ -3856,6 +3856,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemStyleReadsStayInBountyEvents',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em bounty, PKO and mystery-bounty events: the per-player style reads (styleValueBettorNotManiac, styleTightReRaiserRespect, styleTightPlayerExploit, styleStealTightBlinds, styleFoldBluff, styleValueExtraction, styleBigBetHonesty) stood down for the whole event (styleBountyContext), 55% of people's tournament hands. On: they stand down only where the bounty arithmetic replaces them, an all-in opponent the Horse covers (styleBountyStandsDown, styleBountyKnockoutLive); a bluff the read widens is discounted when the opponent covers the Horse (holdemTourneyBountyBluffDiscount). Split out of holdemTournamentPostflopParityIsPriced, which bundled this unblock with ungraded pricing.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'satelliteSeatEquityDecidesBeforeChips',
     "PLO lead-17 worker nlh-sat 2026-12-10 (lead order after AUDIT2 section E). Default off (read === true). No Limit Hold'em satellites. (1) The award plan is frozen only when entry closes, so before it the context was incomplete (satellite_award_depth_unavailable) and no satellite read ran: 4,713 of 5,581 hands of the 15 Horse-only satellites after the seat-line change. On, a context whose only gap is that plan is completed from the plan the pool funds now (TournamentBrainContext.satelliteProvisionalPlan, the materializer's arithmetic on the pool so far and the ticket value frozen at the start). (2) A stack that holds a seat near the seats with entry closed, facing a preflop all-in, is decided on seat equity (HorseSatelliteSeatEquity: Plackett-Luce on the stacks above the blind runway, the award ladder in seats) over the engine's own all-in call scenarios, in the outermost frame of the decision, before the Nash call table, the all-in call price or any later path can answer; its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold. Stacks under the seat line keep every path they had.",
     "Hold'em Strategy"
@@ -11273,6 +11278,12 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_style_read_kept_in_bounty_seen',
+    'HorseLogic.noteStyleReadKeptInBounty (holdemStyleReadsStayInBountyEvents)',
+    "a per-player style read engaged in a No Limit Hold'em bounty, PKO or mystery-bounty event where no all-in opponent the Horse covers was in the hand (with the option off every style read stands down for the whole event); occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(

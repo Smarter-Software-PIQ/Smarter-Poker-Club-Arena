@@ -4216,6 +4216,41 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { bountyOverlayCountsLiveBounties: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (holdemStyleReadsStayInBountyEvents, default OFF): a PKO event mid-field
+  // at 40 bb (above the push/fold depth where style reads stand down anyway), both arms with the production style
+  // reads on; arm a keeps them available in the bounty event except where the Horse covers an all-in opponent.
+  // Against a Horse field the style reads rarely reach their evidence standard, so this card is expected to be near
+  // inert; the option's evidence is the real-hand replay in its authority document.
+  {
+    name: 'mtt6_pko_holdem_style_reads_stay_in_bounty_events',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 40,
+    context: pkoMttContext(6, 40),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+      holdemStyleReadsStayInBountyEvents: true,
+    },
+    b: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+    },
+  },
   {
     name: 'mtt6_holdem_tournament_icm_cache_is_table_shared',
     variant: 'nlh',

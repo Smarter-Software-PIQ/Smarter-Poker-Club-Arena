@@ -234,6 +234,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdemTournamentPostflopParityIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
   holdemTournamentShortStackAndBountyIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-phase2: one seat scan per gated style consumer; the reads it keeps are the ones regular events run
+  holdemStyleReadsStayInBountyEvents:
+    'engine/aHoldemStyleReadsStayInBountyEventsIsFast.law.test.ts',
   // 2026-12-10 nlh-rejam: the re-jam call on the measured range against the same call on the solved range
   holdemTournamentRejamCallReadsMeasuredRange:
     'engine/aHoldemTournamentRejamCallReadsTheMeasuredRange.law.test.ts',

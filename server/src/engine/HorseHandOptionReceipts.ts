@@ -155,6 +155,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdem_tourney_postflop_parity_changed: 'holdemTournamentPostflopParityIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision in which a style read was kept in a bounty event (before none)
+  holdem_style_read_kept_in_bounty_decided: 'holdemStyleReadsStayInBountyEvents',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
   // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
@@ -259,6 +261,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'satelliteSeatEquityDecidesExactly',

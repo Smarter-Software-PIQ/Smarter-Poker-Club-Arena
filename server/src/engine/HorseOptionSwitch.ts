@@ -744,6 +744,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'horseSlowplayIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM cache Steps 2&3 + aggression registration (all ship dark)
   'holdemTournamentPostflopParityIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-phase2: the per-player style reads stay available in NLH bounty, PKO and mystery
+  // events and stand down only where the Horse covers an all-in opponent (split out of the parity bundle; ships dark)
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   // 2026-12-10 PLO lead-17 nlh-sat2: a satellite seat holder's preflop all-in is decided on seat equity before any chip
@@ -1479,6 +1482,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), single-board postflop",
     'two-sided turn/river facing-bet & raise EV with ICM/PKO, recency+lifetime reads, PKO style unblock, and Wave-2 elasticity/small-bet/OOP parity',
+  ],
+  holdemStyleReadsStayInBountyEvents: [
+    HOLDEM,
+    "No Limit Hold'em bounty, PKO and mystery-bounty tournaments, every street",
+    'per-player style reads stay available in bounty events; they stand down only where the Horse covers an all-in opponent (the knockout price decides)',
   ],
   holdemTournamentShortStackAndBountyIsPriced: [
     HOLDEM,
