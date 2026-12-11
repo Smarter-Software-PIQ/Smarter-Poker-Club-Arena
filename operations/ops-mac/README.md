@@ -155,6 +155,18 @@ controller input change: both SSD Python suites, `test_heartbeat_snapshot.py`, a
 through the maintained inbox writer and Reliability Controller intake, including the original
 appended-resolution failure, exact-row recovery, lost acknowledgements and later episodes.
 
+## The heartbeat names who holds the memory (2026-12-11)
+
+Each heartbeat also carries `memory`: the macOS pressure level (`normal`, `warn`, `critical`), swap used
+in MB, the process count, and the eight largest process families by resident memory. A family is the
+program name plus the script or entry-point file name only (`node vitest`, `node horse-memory-replay.ts`,
+`npm exec @playwright/mcp`, an app bundle's name); no argument, path or environment value is recorded,
+because the snapshot is stored in the database. On 2026-12-10 07:48-07:59Z macOS killed processes under
+memory pressure while 121 node processes of one coalition held ~135 GiB on this 96 GiB Mac, the load
+reached 231, diskutil timed out and the heartbeat went silent; the Jetsam reports carry no command lines,
+so the jobs could not be named. `ps` is bounded like every other probe: a timeout records an error and
+the pressure and swap readings are kept.
+
 ## Heartbeat deadline and installation proof
 
 `heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;
