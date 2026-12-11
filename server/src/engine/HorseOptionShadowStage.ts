@@ -498,10 +498,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),
   }),
-  omahaMultiwayValueBetIsPriced: Object.freeze({
-    games: Object.freeze([4, 5] as const),
-    streets: Object.freeze(['flop', 'turn', 'river']),
-  }),
+  // omahaMultiwayValueBetIsPriced: UNSTAGED 2026-12-11 (coordinator ruling on #13153). Its own pricing reads tail
+  // 2.04-2.08 on CI against the tail law's bar of 2, so it is held off-only (HorseOptionSwitch.ts) and an off-only
+  // option takes no shadow. Re-stage it here when its cost is cut (reuse one joint sample across bet sizes and caller
+  // counts, with a regrade proof): aStagedOmahaOptionHasNoSlowTail then measures it again before any switch row.
   omahaRiverBetFoldIsHisRecord: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['river']),

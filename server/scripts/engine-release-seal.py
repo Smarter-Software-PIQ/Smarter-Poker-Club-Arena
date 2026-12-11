@@ -1057,7 +1057,8 @@ def terminal_owner_proof(state: dict[str, Any], cycle: dict[str, Any], deadline:
         for prefix, extension in (('release', 'service'), ('intake', 'service'), ('intake', 'path')):
             unit = f'club-arena-engine-{prefix}-v1@{run_id}.{extension}'
             # Shared bounded reader: inactive/failed, disabled, job-free, PID-free,
-            # exact fragment, no drop-ins; services also prove an empty cgroup.
+            # exact fragment, no drop-in but the reviewed release pair; services
+            # also prove an empty cgroup.
             value = failed_routine_unit_snapshot(unit, deadline)
             if extension == 'service':
                 failed_routine_service_empty(unit, value, deadline)
@@ -3827,6 +3828,38 @@ def failed_routine_source_proof() -> dict[str, str]:
     return dict(FAILED_ROUTINE_SOURCES)
 
 
+# A RELEASE UNIT PROVES CUSTODY UNDER ITS REVIEWED DROP-INS (2026-12-11).
+# This proof demanded an empty drop-in list because a drop-in can change what
+# a frozen unit executes. Since 2026-11-06 (#9669, then #12620 on 2026-12-03)
+# install-engine-supervisor.sh itself writes two drop-ins beside the frozen v1
+# release template, so every release unit on the host lists them and the
+# proof could never succeed for one, not even for a run that ended cleanly.
+# Dropping the check would admit any drop-in. Instead: an empty list proves
+# as before, and a release service unit (never an intake unit) may list only
+# these paths, each at most once, each a root-owned regular file read through
+# the no-follow reader whose bytes hash to the reviewed value. Anything else
+# keeps the owner retained. The same two constants stand in
+# scripts/ci/withdraw-waiting-engine-release.py; the law test
+# tests/a-release-unit-proves-custody-under-its-reviewed-drop-ins.law.test.ts
+# derives both hashes from the installer heredocs so they cannot drift.
+RELEASE_V1_DROPIN_DIR = '/etc/systemd/system/club-arena-engine-release-v1@.service.d'
+RELEASE_V1_REVIEWED_DROPINS = {
+    RELEASE_V1_DROPIN_DIR + '/bounded-restarts.conf': '0b5a0c55fabb00c2de349bded3043eb7163dd5ca9890449261a847e7002728e3',
+    RELEASE_V1_DROPIN_DIR + '/hygiene-write-paths.conf': 'f69ce24ece5c45f5702652a8560edac0387a65682d50f3093cf600c304ee4539'}
+
+
+def failed_routine_dropins_reviewed(prefix: str, extension: str, listed: str) -> bool:
+    if listed == '':
+        return True
+    if (prefix, extension) != ('club-arena-engine-release-v1', 'service'):
+        return False
+    paths = listed.split(' ')
+    if len(set(paths)) != len(paths) or any(path not in RELEASE_V1_REVIEWED_DROPINS for path in paths):
+        return False
+    return all(hashlib.sha256(failed_routine_bytes(Path(path))).hexdigest() == RELEASE_V1_REVIEWED_DROPINS[path]
+               for path in paths)
+
+
 def failed_routine_unit_snapshot(unit: str, deadline: float) -> dict[str, str]:
     # The production caller below selects only its three original fixed units.
     # A unique isolated systemd fixture uses this same read-only algorithm.
@@ -3843,7 +3876,8 @@ def failed_routine_unit_snapshot(unit: str, deadline: float) -> dict[str, str]:
     failed_routine_require(set(value) == set(properties) and value['LoadState'] in {'loaded', 'not-found'} and
         value['ActiveState'] in {'inactive', 'failed'} and value['SubState'] in {'dead', 'failed'} and
         value['UnitFileState'] in {'', 'disabled', 'static'} and value['Job'] in {'', '0'} and
-        value['DropInPaths'] == '' and value['FragmentPath'] == f'/etc/systemd/system/{prefix}@.{extension}')
+        value['FragmentPath'] == f'/etc/systemd/system/{prefix}@.{extension}' and
+        failed_routine_dropins_reviewed(prefix, extension, value['DropInPaths']))
     if extension == 'service':
         expected_slice = 'system-' + prefix.replace('-', r'\x2d') + '.slice'
         expected_group = '/system.slice/' + expected_slice + '/' + unit

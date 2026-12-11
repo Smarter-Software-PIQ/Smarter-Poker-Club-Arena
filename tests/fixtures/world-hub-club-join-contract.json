@@ -1,0 +1,39 @@
+{
+  "contract": "world-hub-club-join-rpc",
+  "version": 1,
+  "why": "Dec 3 2026: World Hub #3612 joined Kings Club through fn_join_club_atomic without the invite, and each repository's tests passed alone. This file is byte-identical in both repositories: Club Arena proves its newest migrations still define these exact signatures, World Hub proves every signup and join path calls them with these argument names and carries the invite.",
+  "rpcs": {
+    "fn_club_invite_claim": {
+      "args": [
+        { "name": "p_code", "type": "text" },
+        { "name": "p_device_id", "type": "text", "default": true },
+        { "name": "p_first_clicked_at", "type": "timestamp with time zone", "default": true }
+      ],
+      "carries_invite": "p_code"
+    },
+    "fn_join_club_atomic": {
+      "args": [
+        { "name": "p_identifier", "type": "text" },
+        { "name": "p_request_id", "type": "uuid" },
+        { "name": "p_referral_code", "type": "text", "default": true }
+      ],
+      "carries_invite": "p_referral_code",
+      "without_invite_reads_recorded_claim": true
+    },
+    "fn_club_invite_pending": {
+      "args": []
+    },
+    "fn_club_invite_resolve": {
+      "args": [
+        { "name": "p_code", "type": "text" },
+        { "name": "p_count_click", "type": "boolean", "default": true }
+      ],
+      "carries_invite": "p_code"
+    },
+    "fn_settle_signup_referral": {
+      "args": [
+        { "name": "p_referee", "type": "uuid" }
+      ]
+    }
+  }
+}

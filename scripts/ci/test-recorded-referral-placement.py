@@ -23,9 +23,12 @@ LABELS = MIG / '20261207193153_members_who_joined_from_an_invite_read_as_joined.
 NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
 # A later migration that changes any of these bodies must join this executable
 # chain (including its dependency fixtures), rather than passing on old code.
-NOTIFICATION_SUCCESSORS = []
+UPLINE = MIG / '20261211142400_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql'
+RECOVERY_ALL = ROOT / 'scripts/ops/recover-missing-join-notices-20261211.sql'
+NOTIFICATION_SUCCESSORS = [UPLINE.name]
 NOTIFICATION_FUNCTIONS = (
-    'club_invite_join_notification_recipient',
+    'club_invite_join_notification_recipient', 'club_invite_join_upline_recipients',
+    'club_invite_join_deliver',
     'fn_club_invite_emit_joined', 'fn_club_invite_notify', 'fn_club_invite_claim',
     'fn_redeem_club_invite_code', 'fn_join_club_atomic', 'fn_join_club',
     'fn_join_club_membership_impl', 'fn_ca_signup_bonus',
@@ -195,18 +198,43 @@ def invite(u, club=KINGS):
     return q(f"SELECT status FROM club_invite_attributions WHERE club_id='{club}' AND user_id='{u}';")
 
 
+# The inviter's notice. Agent and super agent notices (Dec 11) carry
+# data.recipient_role and are counted separately by upline_notices().
+INVITER_NOTICE = "COALESCE(n.data->>'recipient_role','inviter')='inviter'"
+
+
 def notices(u):
-    return int(q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{u}';"))
+    return int(q(f"SELECT count(*) FROM notifications n WHERE data->>'referee_id'='{u}' AND {INVITER_NOTICE};"))
 
 
 def pushes(u):
     return int(q(f"SELECT count(*) FROM push_outbox o JOIN notifications n ON n.id=o.related_entity_id "
-                 f"WHERE n.data->>'referee_id'='{u}' AND o.event='club_invite_joined';"))
+                 f"WHERE n.data->>'referee_id'='{u}' AND o.event='club_invite_joined' AND {INVITER_NOTICE};"))
+
+
+def upline_notices(u, recipient=None, role=None):
+    extra = (f" AND n.user_id='{recipient}'" if recipient else '') + (f" AND n.data->>'recipient_role'='{role}'" if role else '')
+    return int(q(f"SELECT count(*) FROM notifications n JOIN push_outbox o ON o.related_entity_id=n.id "
+                 f"AND o.recipient_user_id=n.user_id AND o.event='club_invite_joined' "
+                 f"WHERE n.data->>'referee_id'='{u}' AND n.type='club_invite_joined' "
+                 f"AND n.data->>'recipient_role' IN ('agent','super_agent'){extra};"))
+
+
+def all_join_notices(u):
+    return int(q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{u}';"))
+
+
+def upline_receipts(u, club=KINGS):
+    rows = q(f"SELECT coalesce(json_agg(json_build_object('recipient',recipient_user_id,'role',recipient_role,"
+             f"'state',state,'notification_id',notification_id,'attempts',attempts) ORDER BY recipient_role,recipient_user_id),'[]') "
+             f"FROM smarter_private.club_invite_join_notifications WHERE club_id='{club}' AND member_user_id='{u}' "
+             f"AND recipient_role<>'inviter';")
+    return json.loads(rows)
 
 
 def notification_receipt(u, club=KINGS):
     rows = q(f"SELECT to_jsonb(r) FROM smarter_private.club_invite_join_notifications r "
-             f"WHERE club_id='{club}' AND member_user_id='{u}';")
+             f"WHERE club_id='{club}' AND member_user_id='{u}' AND recipient_role='inviter';")
     return json.loads(rows) if rows else None
 
 
@@ -604,8 +632,35 @@ try:
           refused and q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)") == existing_trigger)
     notification_writer_coverage()
     q(NOTICES.read_text())
+    print('-- Dec 11: a recorded referral whose first emit never ran is lost after an hour')
+    lost = player('referral-lost-first-emit', FRIEND)
+    join(lost)
+    q(f"DO $f$ DECLARE t timestamptz := now()-interval '5 hours'; BEGIN "
+      f"UPDATE profiles SET created_at=t WHERE id='{lost}'; UPDATE auth.users SET created_at=t WHERE id='{lost}'; "
+      f"UPDATE referrals SET created_at=t, status='completed' WHERE referee_id='{lost}'; "
+      f"UPDATE club_members SET created_at=t+interval '1 minute', joined_at=t+interval '1 minute' "
+      f"WHERE club_id='{KINGS}' AND user_id='{lost}'; END $f$;")
+    # The production shape: placement recorded, no notice, no receipt
+    # (joins on Dec 10 23:51Z and Dec 11 00:38Z, before the receipt install).
+    q(f"DELETE FROM push_outbox o USING notifications n WHERE o.related_entity_id=n.id AND n.data->>'referee_id'='{lost}'; "
+      f"DELETE FROM notifications WHERE data->>'referee_id'='{lost}'; "
+      f"DELETE FROM smarter_private.club_invite_join_notifications WHERE member_user_id='{lost}'; "
+      f"DELETE FROM smarter_private.club_referral_placements WHERE user_id='{lost}'; "
+      f"INSERT INTO smarter_private.club_referral_placements(club_id,user_id,member_created_at,referrer_id,agent_id) "
+      f"SELECT club_id,user_id,created_at,'{FRIEND}',agent_id FROM club_members WHERE club_id='{KINGS}' AND user_id='{lost}'")
+    check('BEFORE: the one-hour referral window cannot see a recorded placement after an hour',
+          q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}') IS NULL") == 't'
+          and emit(lost) == '' and q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{lost}'") == '0')
     for successor in NOTIFICATION_SUCCESSORS:
         q((MIG / successor).read_text())
+    check('AFTER: the recorded placement names its referrer for the attribution horizon',
+          q(f"SELECT smarter_private.club_invite_join_notification_recipient('{KINGS}','{lost}')") == FRIEND)
+    emitted = emit(lost)
+    check('AFTER: the lost referral notice is queued once, marked delayed, with its agent told once',
+          bool(emitted) and notices(lost) == 1 and pushes(lost) == 1
+          and notification_receipt(lost)['recipient_user_id'] == FRIEND
+          and q(f"SELECT data->>'recovered' FROM notifications WHERE id='{emitted}'") == 'true'
+          and upline_notices(lost, AGENT, 'agent') == 1 and all_join_notices(lost) == 2)
     check('the corrected trigger installs with the production guard enabled and no registry exemption',
           q("SELECT evtenabled FROM pg_event_trigger WHERE evtname='ab_ca_money_rpc_registered'") == 'O'
           and q("SELECT count(*) FROM ca_money_rpc_registry WHERE proname='tr_referral_recorded_settles_referral'") == '0'
@@ -643,7 +698,7 @@ try:
                 join(p, request_id=request); claim(p, code)
             before_member = member(p)
             join(p, request_id=request)
-            notice = q(f"SELECT user_id::text || ':' || actor_id::text FROM notifications WHERE data->>'referee_id'='{p}'")
+            notice = q(f"SELECT user_id::text || ':' || actor_id::text FROM notifications n WHERE data->>'referee_id'='{p}' AND {INVITER_NOTICE}")
             check(label + ' ' + order + ' and cached retry emit exactly once to the inviter',
                   invite(p) == 'joined' and notices(p) == 1 and pushes(p) == 1
                   and notice == recipient + ':' + p and member(p) == before_member)
@@ -924,6 +979,229 @@ try:
     check('a repeated finite recovery is a no-op on already queued historical events',
           q('SELECT count(*) FROM notifications') == notification_snapshot
           and q('SELECT count(*) FROM push_outbox') == push_snapshot)
+
+    print('-- Dec 11: the agent and super agent responsible for the new member are told once each')
+    SUBAG, PLAYERX, SUBAG2 = uid(6), uid(7), uid(8)
+    q(f"INSERT INTO profiles(id,username,player_number,created_at) VALUES ('{SUBAG}','subagent','1004117',now()-interval '1 year'),"
+      f"('{PLAYERX}','playerx','1004118',now()-interval '1 year'),('{SUBAG2}','subagent2','1004119',now()-interval '1 year'); "
+      f"INSERT INTO auth.users(id,email) VALUES ('{SUBAG}','subagent@fixture.test'),('{PLAYERX}','playerx@fixture.test'),('{SUBAG2}','subagent2@fixture.test'); "
+      f"INSERT INTO club_members(club_id,user_id,role,status,agent_id,created_at) SELECT c,u::uuid,r,'active',a::uuid,now()-interval '1 year' "
+      f"FROM (VALUES ('{KINGS}'::uuid),('{PRIVATE}'::uuid)) k(c), (VALUES ('{SUBAG}','agent','{AGENT}'),('{PLAYERX}','player','{SUBAG}'),('{SUBAG2}','agent','{AGENT2}')) m(u,r,a); "
+      f"INSERT INTO agents(user_id,club_id,status) SELECT u::uuid,c,'active' FROM (VALUES ('{KINGS}'::uuid),('{PRIVATE}'::uuid)) k(c), (VALUES ('{SUBAG}'),('{SUBAG2}')) m(u); "
+      f"INSERT INTO club_invite_links(code,club_id,inviter_id,created_at) VALUES ('SUBAGTT','{KINGS}','{SUBAG}',now()-interval '20 days'),"
+      f"('PLYRXUU','{KINGS}','{PLAYERX}',now()-interval '20 days'),('PLYRXPV','{PRIVATE}','{PLAYERX}',now()-interval '20 days')")
+
+    def roles(u, club=KINGS):
+        return sorted((r['role'], r['recipient'], r['state']) for r in upline_receipts(u, club))
+
+    for order in ('claim-first', 'join-first'):
+        p = player('upline-player-invite-' + order)
+        request = uid(40000 + _next[0])
+        if order == 'claim-first':
+            claim(p, 'PLYRXUU'); join(p, request_id=request)
+        else:
+            join(p, request_id=request); claim(p, 'PLYRXUU')
+        check('a player invite places the member under the inviter\'s agent (' + order + ')',
+              member(p)['agent_id'] == SUBAG and member(p)['invited_by'] == PLAYERX)
+        check('inviter, agent and super agent each get exactly one notice and push (' + order + ')',
+              notices(p) == 1 and pushes(p) == 1 and notification_receipt(p)['recipient_user_id'] == PLAYERX
+              and upline_notices(p, SUBAG, 'agent') == 1 and upline_notices(p, AGENT, 'super_agent') == 1
+              and all_join_notices(p) == 3
+              and roles(p) == sorted([('agent', SUBAG, 'queued'), ('super_agent', AGENT, 'queued')]))
+        check('each upline notice has its own stable identity (' + order + ')', all(
+            r['notification_id'] == q(f"SELECT md5('club-invite-joined:{KINGS}:{p}:{r['recipient']}')::uuid")
+            for r in upline_receipts(p)))
+        before = (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox'))
+        join(p, request_id=request); emit(p); claim(p, 'PLYRXUU')
+        check('replays, cached retries and later claims send nothing again (' + order + ')',
+              (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox')) == before)
+        upline_titles = q(f"SELECT string_agg(DISTINCT title, '|') FROM notifications WHERE data->>'referee_id'='{p}' AND data->>'recipient_role'<>'inviter'")
+        check('the upline notice names the downline join and its inviter (' + order + ')',
+              upline_titles == 'A Player In Your Downline Joined The Club'
+              and q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{p}' AND data->>'recipient_role'<>'inviter' "
+                    f"AND message LIKE '%From playerx''s Invite.' AND data->>'inviter_id'='{PLAYERX}'") == '2')
+        before = (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox'))
+        q(f"UPDATE club_members SET agent_id='{SUBAG2}' WHERE club_id='{KINGS}' AND user_id='{p}'")
+        join(p, request_id=request); emit(p)
+        check('a later reassignment never tells the new upline about an old join (' + order + ')',
+              (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox')) == before
+              and upline_notices(p, SUBAG2) == 0)
+
+    p = player('upline-agent-invite')
+    claim(p, 'SUBAGTT'); join(p)
+    check('an agent who invites gets one inviter notice, never a second agent notice; the super agent is told',
+          member(p)['agent_id'] == SUBAG and notices(p) == 1
+          and upline_notices(p, SUBAG) == 0 and upline_notices(p, AGENT, 'super_agent') == 1
+          and all_join_notices(p) == 2 and roles(p) == [('super_agent', AGENT, 'queued')])
+    p = player('upline-under-owner-agent')
+    claim(p, 'AGENTAA'); join(p)
+    check('the club owner is the top of the tree and never an upline notice',
+          member(p)['agent_id'] == AGENT and notices(p) == 1 and all_join_notices(p) == 1 and roles(p) == []
+          and q(f"SELECT count(*) FROM notifications WHERE user_id='{OWNER}' AND data->>'referee_id'='{p}'") == '0')
+    p = player('upline-friend-invite')
+    claim(p, 'FRNDCCC'); join(p)
+    check("a friend's invite tells the friend and the friend's agent once each",
+          notices(p) == 1 and upline_notices(p, AGENT, 'agent') == 1 and all_join_notices(p) == 2)
+    p = player('upline-no-invite')
+    join(p)
+    check('a join with no recorded invitation tells no upline either', all_join_notices(p) == 0 and roles(p) == [])
+    p = player('upline-blocked')
+    claim(p, 'PLYRXUU', device="'dev-agent'")
+    q(f"UPDATE club_invite_attributions SET status='blocked',block_reason='fixture' WHERE user_id='{p}'")
+    join(p)
+    check('a blocked invitation tells nobody', all_join_notices(p) == 0 and roles(p) == [])
+
+    q(f"UPDATE agents SET status='suspended' WHERE user_id='{SUBAG}' AND club_id='{KINGS}'")
+    p = player('upline-suspended-agent')
+    claim(p, 'PLYRXUU'); join(p)
+    check('a suspended agent is not told; the super agent above still is',
+          notices(p) == 1 and upline_notices(p, SUBAG) == 0 and upline_notices(p, AGENT, 'super_agent') == 1)
+    q(f"UPDATE agents SET status='active' WHERE user_id='{SUBAG}' AND club_id='{KINGS}'")
+
+    p = player('upline-requested', PLAYERX)
+    join(p, club='77777')
+    check('a pending request tells the upline it was requested, without admitting the player',
+          member(p, PRIVATE)['status'] == 'pending' and member(p, PRIVATE)['agent_id'] == SUBAG
+          and upline_notices(p, SUBAG, 'agent') == 1
+          and upline_notices(p, AGENT, 'super_agent') == 1
+          and q(f"SELECT string_agg(DISTINCT title,'|') FROM notifications WHERE data->>'referee_id'='{p}' AND data->>'recipient_role'<>'inviter'")
+          == 'A Player In Your Downline Requested To Join')
+
+    p = player('upline-delivery-failure')
+    request = uid(50000 + _next[0])
+    q(f"CREATE FUNCTION test_fail_upline() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN "
+      f"IF NEW.actor_id='{p}'::uuid AND NEW.user_id='{SUBAG}'::uuid THEN RAISE EXCEPTION 'injected upline refusal'; END IF; RETURN NEW; END $f$; "
+      "CREATE TRIGGER zz_test_fail_upline BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION test_fail_upline();")
+    claim(p, 'PLYRXUU')
+    result = join(p, request_id=request)
+    failed = {r['recipient']: r for r in upline_receipts(p)}
+    alert = q(f"SELECT status FROM operational_alert_events WHERE source='club-invite-notifications' "
+              f"AND event_key='club-invite-joined:{failed[SUBAG]['notification_id']}'")
+    check('an upline delivery failure keeps the join, the inviter and the other upline, and is visible',
+          result['success'] and notices(p) == 1 and notification_receipt(p)['state'] == 'queued'
+          and failed[SUBAG]['state'] == 'failed' and failed[AGENT]['state'] == 'queued'
+          and upline_notices(p, SUBAG) == 0 and upline_notices(p, AGENT) == 1 and alert == 'firing')
+    q("DROP TRIGGER zz_test_fail_upline ON notifications; DROP FUNCTION test_fail_upline();")
+    join(p, request_id=request)
+    recovered = {r['recipient']: r for r in upline_receipts(p)}
+    check('the original request retries the failed upline receipt with the same identity and resolves its alert',
+          recovered[SUBAG]['state'] == 'queued' and recovered[SUBAG]['role'] == 'agent'
+          and recovered[SUBAG]['notification_id'] == failed[SUBAG]['notification_id']
+          and recovered[SUBAG]['attempts'] > failed[SUBAG]['attempts']
+          and upline_notices(p, SUBAG, 'agent') == 1 and upline_notices(p, AGENT) == 1 and notices(p) == 1
+          and q(f"SELECT status FROM operational_alert_events WHERE source='club-invite-notifications' "
+                f"AND event_key='club-invite-joined:{failed[SUBAG]['notification_id']}'") == 'resolved')
+    join(p, request_id=request); emit(p)
+    check('the recovered upline event stays exactly once', upline_notices(p, SUBAG) == 1 and all_join_notices(p) == 3)
+
+    p = player('upline-concurrent')
+    claim(p, 'PLYRXUU')
+    process = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+    process.stdin.write(f"SET request.jwt.claim.sub='{p}'; BEGIN; SELECT fn_join_club_atomic('25450',gen_random_uuid(),NULL); SELECT pg_sleep(1.5); COMMIT;")
+    process.stdin.close(); time.sleep(0.6)
+    emit(p)
+    if process.wait(30) != 0:
+        raise RuntimeError(process.stderr.read())
+    emit(p)
+    check('a concurrent emit during the join still yields one notice per recipient', all_join_notices(p) == 3)
+
+    check('every upline receipt and notice agree on recipient, role, actor, URL and push event', q(
+        "SELECT count(*) FROM smarter_private.club_invite_join_notifications r "
+        "LEFT JOIN notifications n ON n.id=r.notification_id LEFT JOIN push_outbox o ON o.related_entity_id=n.id "
+        "WHERE r.state='queued' AND r.recipient_role<>'inviter' AND (n.id IS NULL OR o.id IS NULL "
+        "OR n.user_id IS DISTINCT FROM r.recipient_user_id OR n.data->>'recipient_role' IS DISTINCT FROM r.recipient_role "
+        "OR n.actor_id IS DISTINCT FROM r.member_user_id OR o.recipient_user_id IS DISTINCT FROM n.user_id "
+        "OR o.event IS DISTINCT FROM 'club_invite_joined' OR o.url IS DISTINCT FROM n.action_url)") == '0')
+    check('nobody is ever their own notice recipient and no receipt names the club owner as an upline', q(
+        f"SELECT count(*) FROM smarter_private.club_invite_join_notifications r JOIN clubs c ON c.id=r.club_id "
+        f"WHERE r.recipient_user_id=r.member_user_id OR (r.recipient_role<>'inviter' AND r.recipient_user_id=c.owner_id)") == '0')
+    check('browser roles cannot run the upline reader or the per-recipient deliverer', q(
+        "SELECT has_function_privilege('authenticated','smarter_private.club_invite_join_upline_recipients(uuid,uuid,uuid)','EXECUTE') "
+        "OR has_function_privilege('anon','smarter_private.club_invite_join_deliver(uuid,uuid,uuid,text,uuid)','EXECUTE') "
+        "OR has_function_privilege('authenticated','smarter_private.club_invite_join_deliver(uuid,uuid,uuid,text,uuid)','EXECUTE')") == 'f')
+
+    print('-- Dec 11 finite recovery of every missing inviter notice since Dec 3')
+    # Move every membership this harness made out of the recovery window so
+    # the cohort is exactly the rows built below. Test database only.
+    q("UPDATE club_members SET created_at='2025-01-01' WHERE created_at>='2026-12-03 13:15:35+00'")
+    refused = False
+    try:
+        q(RECOVERY_ALL.read_text())
+    except RuntimeError as error:
+        refused = 'club_invite_recovery_requires_verified_installed_source' in str(error)
+    check('the all-recipient recovery refuses an unrecorded installation', refused)
+    q(f"INSERT INTO supabase_migrations.schema_migrations(version,name) VALUES('20261211142400','{UPLINE.stem[15:]}')")
+
+    def aged(name, created, *, attribution=None, placement=None, referral=None, owner_club=False):
+        u = player('recover-' + name)
+        club = KINGS
+        if owner_club:
+            club = uid(90000 + _next[0])
+            q(f"INSERT INTO clubs(id,club_id,slug,name,owner_id) VALUES('{club}',{90000 + _next[0]},'own{_next[0]}','Own Club','{u}'); "
+              f"INSERT INTO club_members(club_id,user_id,role,status) VALUES('{club}','{u}','owner','active')")
+        else:
+            join(u)
+        q(f"DELETE FROM push_outbox o USING notifications n WHERE o.related_entity_id=n.id AND n.data->>'referee_id'='{u}'; "
+          f"DELETE FROM notifications WHERE data->>'referee_id'='{u}'; "
+          f"DELETE FROM smarter_private.club_invite_join_notifications WHERE member_user_id='{u}'; "
+          f"DELETE FROM smarter_private.club_referral_placements WHERE user_id='{u}'; "
+          f"UPDATE profiles SET created_at='{created}'::timestamptz-interval '1 minute' WHERE id='{u}'; "
+          f"UPDATE club_members SET created_at='{created}',joined_at='{created}',invited_by=NULL WHERE user_id='{u}'")
+        if attribution:
+            q(f"UPDATE club_members SET agent_id='{AGENT}' WHERE club_id='{KINGS}' AND user_id='{u}'; "
+              f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,fresh_signup,claimed_at,joined_at) "
+              f"VALUES('FRNDCCC','{KINGS}','{attribution}','{u}','joined',true,'{created}','{created}')")
+        if referral:
+            q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used,status,created_at) "
+              f"VALUES('{referral}','{u}','1025139','completed','{created}'::timestamptz-interval '1 minute')")
+        if placement:
+            q(f"INSERT INTO smarter_private.club_referral_placements(club_id,user_id,member_created_at,referrer_id,agent_id) "
+              f"SELECT club_id,user_id,created_at,'{placement}',agent_id FROM club_members WHERE club_id='{KINGS}' AND user_id='{u}'")
+        return u
+
+    cohort = [aged('friend-' + str(i), f'2026-12-0{4 + i % 4} 15:35:00+00', attribution=FRIEND) for i in range(5)]
+    cohort += [aged('placement', '2026-12-10 23:51:47+00', placement=FRIEND, referral=FRIEND),
+               aged('placement-2', '2026-12-11 00:38:09+00', placement=FRIEND, referral=FRIEND)]
+    own_club = aged('own-club', '2026-12-11 01:47:19+00', referral=AGENT, owner_club=True)
+    check('a referred player who creates a club is never an invite join', q(
+        f"SELECT count(*) FROM club_members m WHERE m.user_id='{own_club}' "
+        f"AND smarter_private.club_invite_join_notification_recipient(m.club_id,m.user_id) IS NOT NULL") == '0')
+    noticed = aged('already-noticed', '2026-12-06 12:00:00+00', attribution=FRIEND)
+    emit(noticed)
+    outside = aged('outside-window', '2026-12-02 12:00:00+00', attribution=FRIEND)
+    refused = False
+    try:
+        q(RECOVERY_ALL.read_text())
+    except RuntimeError as error:
+        refused = 'club_invite_recovery_cohort_grew: 7' in str(error)
+    check('the recovery refuses a cohort larger than its six counted production joins',
+          refused and all(all_join_notices(u) == 0 for u in cohort))
+    q(f"UPDATE club_invite_attributions SET status='blocked',block_reason='fixture' WHERE user_id='{cohort[0]}'")
+    blocked_member = cohort.pop(0)
+    member_snapshot = q("SELECT jsonb_agg(to_jsonb(m) ORDER BY club_id,user_id) FROM club_members m")
+    placement_snapshot = q("SELECT jsonb_agg(to_jsonb(pl) ORDER BY club_id,user_id) FROM smarter_private.club_referral_placements pl")
+    noticed_before = all_join_notices(noticed)
+    q(RECOVERY_ALL.read_text())
+    check('the recovery queues exactly one delayed inviter notice for each counted join',
+          all(notices(u) == 1 and pushes(u) == 1 and notification_receipt(u)['state'] == 'queued'
+              and q(f"SELECT data->>'recovered' FROM notifications WHERE data->>'referee_id'='{u}' AND data->>'recipient_role'='inviter'") == 'true'
+              for u in cohort))
+    check('the recovered referral notices go to the recorded referrer',
+          all(notification_receipt(u)['recipient_user_id'] == FRIEND for u in cohort[-2:]))
+    check('the recovery never sends a retroactive agent or super agent notice',
+          all(upline_notices(u) == 0 and upline_receipts(u) == [] for u in cohort))
+    check('the recovery leaves blocked, owner, already noticed and out-of-window rows alone',
+          all_join_notices(blocked_member) == 0 and all_join_notices(own_club) == 0
+          and all_join_notices(outside) == 0 and all_join_notices(noticed) == noticed_before)
+    check('the recovery changes no membership or placement',
+          q("SELECT jsonb_agg(to_jsonb(m) ORDER BY club_id,user_id) FROM club_members m") == member_snapshot
+          and q("SELECT jsonb_agg(to_jsonb(pl) ORDER BY club_id,user_id) FROM smarter_private.club_referral_placements pl") == placement_snapshot)
+    before = (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox'))
+    q(RECOVERY_ALL.read_text())
+    for u in cohort:
+        emit(u)
+    check('a repeated recovery and later emits of those old joins send nothing more',
+          (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox')) == before)
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')

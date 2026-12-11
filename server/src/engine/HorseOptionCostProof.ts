@@ -157,8 +157,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // the multiway river people cell and own record inside the facing-bet price (2026-11-27): one preflop history scan, two cell lookups and one record read where it prices a multiway river bet
   omahaMultiwayRiverBetPriorIsPeopleMeasured:
     'engine/anOmahaMultiwayRiverPeoplePriorIsFast.law.test.ts',
-  // the priced multiway value bet (M3): its joint sample keeps the hand's pool by card ids (2026-11-26)
-  omahaMultiwayValueBetIsPriced: 'engine/anOmahaMultiwayValueBetIsFast.law.test.ts',
+  // the priced multiway value bet (M3) is held OFF-ONLY since 2026-12-11 (its own pricing reads tail 2.04-2.08 on CI
+  // against the staged-option tail bar of 2; coordinator ruling on #13153): an off-only option needs no cost law. Its
+  // law engine/anOmahaMultiwayValueBetIsFast.law.test.ts still runs; restore this line when the hold is lifted.
   // the PLO re-raised pot price (id samplers, #12081)
   omahaReraisedPotCallIsPriced: 'engine/anOmahaReraisedPotPriceIsFast.law.test.ts',
   omahaReraisedPotReraiseIsPriced: 'engine/anOmahaReraisedPotPriceIsFast.law.test.ts',

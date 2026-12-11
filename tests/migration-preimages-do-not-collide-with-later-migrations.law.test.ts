@@ -24,6 +24,64 @@ const MD5_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 const MD5_C = 'cccccccccccccccccccccccccccccccc';
 
 describe('migration pre-image MD5 freshness check', () => {
+  // 20261206055414 rewrote reliability_proved_source_resolution in place by
+  // anchored substitution with no MD5 pin, so 20261211142136's correct pin of
+  // the live pre-image was reported against the 2026-12-03 post-image.
+  const pinnedEarlier = {
+    file: 'supabase/migrations/20261203000000_pins_post.sql',
+    sql: `
+      DO $subs$
+      BEGIN
+        FOR r IN SELECT * FROM (VALUES
+          ('smarter_private.fn_proof(uuid)', '${'a'.repeat(32)}', '${'b'.repeat(32)}', ARRAY[$o$old$o$], ARRAY[$n$new$n$])
+        ) AS t(sig, pre_md5, post_md5, olds, news) LOOP NULL; END LOOP;
+      END $subs$;
+    `,
+  };
+  const laterPin = {
+    file: 'supabase/migrations/20261211000000_pins_live_pre.sql',
+    sql: `
+      DO $subs$
+      BEGIN
+        FOR r IN SELECT * FROM (VALUES
+          ('smarter_private.fn_proof(uuid)', '${'c'.repeat(32)}', '${'d'.repeat(32)}', ARRAY[$o$x$o$], ARRAY[$n$y$n$])
+        ) AS t(sig, pre_md5, post_md5, olds, news) LOOP NULL; END LOOP;
+      END $subs$;
+    `,
+  };
+
+  it('an unpinned in-place rewrite between them leaves the post-image unknown, not stale', () => {
+    const rewrite = {
+      file: 'supabase/migrations/20261206000000_unpinned_rewrite.sql',
+      sql: `
+        DO $edit$
+        DECLARE
+          v_fn regprocedure := 'smarter_private.fn_proof(uuid)'::regprocedure;
+          v_def text := pg_get_functiondef(v_fn);
+        BEGIN
+          v_def := replace(v_def, $o$a$o$, $n$b$n$);
+          EXECUTE v_def;
+        END $edit$;
+      `,
+    };
+    expect(findPreimageCollisions([pinnedEarlier, rewrite, laterPin])).toEqual([]);
+  });
+
+  it('a block that only reads the definition for an assertion still lets the collision be caught', () => {
+    const readOnly = {
+      file: 'supabase/migrations/20261206000000_reads_only.sql',
+      sql: `
+        DO $check$
+        BEGIN
+          IF position('x' in pg_get_functiondef('smarter_private.fn_proof(uuid)'::regprocedure)) = 0 THEN
+            RAISE EXCEPTION 'missing';
+          END IF;
+        END $check$;
+      `,
+    };
+    expect(findPreimageCollisions([pinnedEarlier, readOnly, laterPin])).toHaveLength(1);
+  });
+
   it('flags a collision when an earlier VALUES substitution produces post-image Y != X', () => {
     const migrations = [
       {
