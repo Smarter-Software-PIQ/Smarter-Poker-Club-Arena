@@ -47,7 +47,7 @@ One pre-registered grade of the code on origin/main eb1efa4bb9a. This option's m
 
 Machine-read (README.md, "The Replay row").
 
-- Replay: NOT RUN (no committed-scorer row: the scorer refuses an unregistered arm; the 2026-12-11 real-hand grade scored HVH48-A/B in an uncommitted scratch tree, counts in "Real-Hand Grade 2026-12-11")
+- Replay: NOT RUN (no committed-scorer row: the scorer refuses an unregistered arm; the 2026-12-11 real-hand grade scored HVH48-A/B in an uncommitted scratch tree, counts in "Real-Hand Grade 2026-12-11"; the 2026-11-22 paired multi-board bomb-pot NLH/PLO4 safety and synthetic EV evaluation is recorded in prose below and in `/Volumes/SmarterWork/agent-work/extreme-capacity/hd-abe2654e/v86-multiboard/REPORT.md`)
 
 ### Paired Multi-Board Bomb-Pot Evaluation (seeds `1, 7, 42`, zero hole cards / zero hand IDs)
 
