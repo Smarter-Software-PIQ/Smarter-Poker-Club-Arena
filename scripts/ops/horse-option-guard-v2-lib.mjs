@@ -287,6 +287,11 @@ export function judgeOption(option, hands, decs, hashKey) {
   for (const d of decs) located[d.how] = (located[d.how] ?? 0) + 1;
   let verdict = worse(verdictV2(all), verdictV2(withoutTop));
   if (all.n === 0 && withoutTop.n === 0) verdict = 'NOT JUDGEABLE';
+  // the calibration gate at the option: when most of its changed decisions need a line the estimator does not
+  // reproduce, what is left is not the option, so it is NOT JUDGEABLE; when any do, it is never a rollback candidate
+  const uncalibrated = decs.filter((d) => d.value === null && /^estimator uncalibrated/.test(d.why ?? '')).length;
+  if (uncalibrated * 2 > decs.length) verdict = 'NOT JUDGEABLE';
+  else if (uncalibrated && verdict === 'ROLLBACK-CANDIDATE') verdict = 'WATCH';
   const z = (s) => (s && s.n >= 2 && s.se ? s.mean / s.se : null);
   const zs = [z(all), z(withoutTop)].filter((x) => x !== null);
   return {
@@ -299,6 +304,7 @@ export function judgeOption(option, hands, decs, hashKey) {
     people: { all, withoutTop, top: { key: top ? hashKey(top) : null, share: hands.length ? topHands / hands.length : 0, ...topOnly } },
     horses: { ...hs, verdict: verdictV2(hs) },
     verdict,
+    uncalibrated,
     notJudgeable: verdict === 'NOT JUDGEABLE' ? decs.length : 0,
     reasons,
     nearZ: zs.length ? Math.min(...zs) : null,

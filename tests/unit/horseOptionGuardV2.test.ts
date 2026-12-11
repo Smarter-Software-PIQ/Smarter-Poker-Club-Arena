@@ -885,6 +885,16 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
     });
     expect(d.value).toBeNull();
     expect(d.why).toMatch(/estimator uncalibrated for bet \(predicted minus realised \+/);
+    // an option whose changes need the uncalibrated line is NOT JUDGEABLE, never a rollback candidate
+    const losing = Array.from({ length: 40 }, (_, i) => ({ ...hand, id: `u${i}` }));
+    const [opt] = guardReportV2(
+      losing,
+      [{ option: 'optR', on_at: null }],
+      { ...ctxWith(1, 9), calibration: bad },
+      key
+    );
+    expect(opt.verdict).toBe('NOT JUDGEABLE');
+    expect(opt.uncalibrated).toBe(40);
     expect(formatCalibration(bad)).toMatch(
       /\| bet \| \+.* \| NO: decisions whose arm is this line are NOT JUDGEABLE/
     );

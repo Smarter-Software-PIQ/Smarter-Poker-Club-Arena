@@ -55,8 +55,9 @@ hands. The check is predicted minus realised, in big blinds per decision. A line
 is within 1 standard error of zero over at least 30 decisions.
 
 A changed decision whose estimated arm (OFF or ON) is an uncalibrated line type is not valued. Its reason reads
-`estimator uncalibrated for <line> (predicted minus realised ...)`. An option whose changes all need an uncalibrated
-line is NOT JUDGEABLE and never ROLLBACK-CANDIDATE. Every page prints the calibration table with n, by street.
+`estimator uncalibrated for <line> (predicted minus realised ...)`. An option is NOT JUDGEABLE when more than half of
+its changed decisions need an uncalibrated line, because what is left is not the option. It is never
+ROLLBACK-CANDIDATE when any of them do (at most WATCH). Every page prints the calibration table with n, by street.
 Without a known-ground file every estimated line is uncalibrated.
 
 ## Where the changed decisions come from
