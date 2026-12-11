@@ -1213,6 +1213,7 @@ import {
   asymmetricCoverPressure,
   bountyChipEquivalence,
   bubbleFactor,
+  createIcmEquityEstimator,
   icmEstimatorCacheStats,
   icmTableSharedCacheReadOnly,
   premiumFromBubbleFactor,
@@ -4160,6 +4161,162 @@ function opponentPayJumpFactorUncached(
   if (!(effective >= OPPONENT_PRIZE_EQUITY_MIN_FACTOR)) return null;
   opponentPrizeEquityLast = effective;
   return effective;
+}
+
+/**
+ * satelliteAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read `=== true`).
+ *
+ * WHY. payJumpBubbleFactor declines every satellite ("its own seat-equity handling, V37, stands"), so the three
+ * hold'em all-in owners that read it priced a satellite all-in at bubble factor 1, plain chips: the Nash call against
+ * a lone jam (which answers before the V37 locked-seat rule is reached), the tournament all-in call price (which can
+ * turn the V37 fold back into a call) and the ante-aware open jam. Measured on the 15 Horse-only satellites after the
+ * seat-line change (Dec 8 10 PM to Dec 9 10 PM Chicago, 5,581 hands): seats locked by satelliteRead's own definition
+ * faced an all-in 253 times and called 27.7%; 31 of those calls put the seat itself at risk, in 13 of the 15 events.
+ *
+ * WHAT. The price of risking `riskChips` against the player who can win them, in the event's own award ladder (equal
+ * seats plus the left-over place, the context's payoutPct): hero's prize equity now, after winning the chips and
+ * after losing them, by Malmuth-Harville on the context's stack vector with common random numbers
+ * (IcmModel.createIcmEquityEstimator), as loss / gain clamped to 1..SATELLITE_SEAT_BUBBLE_CAP. A stack below the seat
+ * line gains as much as it loses, so its factor is 1 and it plays chips exactly as before; a seat that is locked gains
+ * nothing by winning and its factor is the cap. Where neither outcome moves the equity (a huge stack and a tiny
+ * all-in), chips decide.
+ *
+ * Returns undefined outside the scope (option off, not a satellite, seats already decided, two or fewer left, a field
+ * above SATELLITE_SEAT_PRICE_FIELD_MAX: the caller keeps the price it had); null where the scope holds but the context
+ * cannot price it (no stack vector, award ladder or hero identity): the caller then DECLINES, it never assumes
+ * chips; else the factor (>= 1). Pure: public stacks and the award ladder; no identity beyond the stack slot; no
+ * global random draw.
+ */
+/** Set where this decision was priced on seat equity (a factor above 1) or the chip chart declined; read and cleared
+ *  once by the outermost decision's per-hand receipt. Telemetry only, never a decision input. */
+let satelliteSeatPricedPending = false;
+/** Telemetry only: a satellite all-in was priced on seat equity (or declined), under the option that is on. */
+function noteSatelliteSeatPrice(opts: HorseDecideOpts, declined: boolean): void {
+  if (!telemetryOn(opts)) return;
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true) {
+    if (declined) noteFire('satellite_seat_holder_all_in_price_declined_seen');
+    else noteFire('satellite_seat_holder_all_in_priced_seen');
+  } else if (declined) noteFire('satellite_all_in_seat_price_declined_seen');
+  else noteFire('satellite_all_in_seat_priced_seen');
+}
+export const SATELLITE_SEAT_BUBBLE_CAP = 5;
+export const SATELLITE_SEAT_PRICE_FIELD_MAX = 60;
+/** Below this share of one seat, a change of prize equity is not a change (sampling noise of the estimator). */
+export const SATELLITE_SEAT_PRICE_EQUITY_NOISE = 0.002;
+export function satelliteSeatBubbleFactor(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroUserId: string | undefined,
+  heroBehindChips: number,
+  riskChips: number,
+  counterpartyUserId?: string
+): number | null | undefined {
+  const factor = satelliteSeatBubbleFactorOf(
+    gs,
+    opts,
+    heroUserId,
+    heroBehindChips,
+    riskChips,
+    counterpartyUserId
+  );
+  if (factor === null || (typeof factor === 'number' && factor > 1))
+    satelliteSeatPricedPending = true;
+  return factor;
+}
+function satelliteSeatBubbleFactorOf(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroUserId: string | undefined,
+  heroBehindChips: number,
+  riskChips: number,
+  counterpartyUserId?: string
+): number | null | undefined {
+  // Two options read this price. satelliteAllInIsPricedOnSeatEquity (the first build, graded Evidence NOT MET) prices
+  // every seat. satelliteSeatHolderAllInIsPricedOnSeatEquity (its successor) prices only a stack that holds a seat
+  // now; a stack under the seat line keeps the chip price it had, because waiting cannot give it a seat.
+  const everySeat = opts.satelliteAllInIsPricedOnSeatEquity === true;
+  const holdersOnly = opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true;
+  if (!everySeat && !holdersOnly) return undefined;
+  if (!isTournamentMode(gs)) return undefined;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.satellite !== true) return undefined;
+  const seats = t.satelliteSeats ?? t.spotsPaid ?? 0;
+  const left = t.playersLeft ?? 0;
+  if (seats <= 0 || left <= seats || left <= 2) return undefined;
+  if (Array.isArray(t.stacks) && t.stacks.length > SATELLITE_SEAT_PRICE_FIELD_MAX) return undefined;
+  if (
+    !Array.isArray(t.stacks) ||
+    t.stacks.length < 2 ||
+    !Array.isArray(t.payoutPct) ||
+    t.payoutPct.length < 1 ||
+    !(gs.bigBlind > 0) ||
+    !(heroBehindChips > 0) ||
+    !(riskChips > 0)
+  )
+    return null;
+  try {
+    const inputs = realIcmInputs(gs, t, heroBehindChips / gs.bigBlind, heroUserId);
+    if (!inputs) return null;
+    const { stacks, payouts, heroIdx } = inputs;
+    if (holdersOnly) {
+      // hero's place in the field by the snapshot's own stack for hero, ties counted against hero (satelliteRead)
+      const snapshot =
+        heroUserId && t.stackByUser && Object.hasOwn(t.stackByUser, heroUserId)
+          ? t.stackByUser[heroUserId]
+          : t.stacks[heroIdx];
+      if (!(typeof snapshot === 'number' && Number.isFinite(snapshot) && snapshot > 0)) return null;
+      let rank = 0;
+      for (const v of t.stacks) if (v > snapshot + 0.005 || Math.abs(v - snapshot) <= 0.005) rank++;
+      if (rank > seats) return undefined;
+    }
+    // the player who can win the chips: his own slot by identity, else the largest other stack
+    let opp = -1;
+    if (counterpartyUserId && t.stackByUser && Object.hasOwn(t.stackByUser, counterpartyUserId)) {
+      const observed = t.stackByUser[counterpartyUserId];
+      if (typeof observed === 'number' && Number.isFinite(observed) && observed > 0)
+        opp = stacks.findIndex((v, i) => i !== heroIdx && Math.abs(v - observed) <= 0.005);
+    }
+    if (opp < 0)
+      for (let i = 0; i < stacks.length; i++)
+        if (i !== heroIdx && stacks[i] > 0 && (opp < 0 || stacks[i] > stacks[opp])) opp = i;
+    if (opp < 0) return null;
+    const hero = stacks[heroIdx] ?? 0;
+    const risk = Math.min(riskChips, hero, stacks[opp]);
+    if (!(risk > 0)) return null;
+    const up = stacks.slice();
+    up[heroIdx] = hero + risk;
+    up[opp] = stacks[opp] - risk;
+    const down = stacks.slice();
+    down[heroIdx] = hero - risk;
+    down[opp] = stacks[opp] + risk;
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      heroIdx,
+      [heroIdx, opp],
+      undefined,
+      heroUserId,
+      false
+    );
+    const now = est.estimate(stacks).equity;
+    const won = est.estimate(up).equity;
+    // a bust is paid the place hero finishes in (the left-over place on the stone bubble, nothing before it)
+    const live = stacks.filter((s) => Number.isFinite(s) && s > 0).length;
+    const lost =
+      down[heroIdx] > 0 ? est.estimate(down).equity : Math.max(0, payouts[live - 1] ?? 0);
+    if (![now, won, lost].every((v) => Number.isFinite(v))) return null;
+    const seat = Math.max(...payouts.filter((v) => Number.isFinite(v)), 0);
+    if (!(seat > 0)) return null;
+    const noise = SATELLITE_SEAT_PRICE_EQUITY_NOISE * seat;
+    const gain = won - now;
+    const loss = now - lost;
+    if (loss <= noise && gain <= noise) return 1;
+    if (gain <= noise) return SATELLITE_SEAT_BUBBLE_CAP;
+    return Math.max(1, Math.min(SATELLITE_SEAT_BUBBLE_CAP, loss / gain));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -8481,6 +8638,21 @@ export interface HorseDecideOpts {
    * option's frame runs. Off: identical.
    */
   satelliteSeatEquityDecidesExactly?: boolean;
+  /**
+   * satelliteAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read === true): No
+   * Limit Hold'em satellites before the seats are decided. The Nash call against a lone jam, the tournament all-in
+   * call price and the ante-aware open jam are priced at the Horse's bubble factor in the event's own award ladder
+   * (satelliteSeatBubbleFactor) instead of at 1; where the context cannot price it they decline and the satellite
+   * read (V37) decides. Off: identical.
+   */
+  satelliteAllInIsPricedOnSeatEquity?: boolean;
+  /**
+   * satelliteSeatHolderAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read ===
+   * true): the successor of satelliteAllInIsPricedOnSeatEquity. The same seat price (satelliteSeatBubbleFactor), read
+   * only by a stack that holds a seat now (its place in the field is inside the seats, ties against it). A stack
+   * under the seat line keeps the chip price: it cannot wait its way into a seat. Off: identical.
+   */
+  satelliteSeatHolderAllInIsPricedOnSeatEquity?: boolean;
   /**
    * satelliteSeatEquityReachesEveryStack (2026-12-10, PLO lead-18 worker trn-bubble; default OFF, read === true): the
    * seat frame of satelliteSeatEquityDecidesExactly (same verdicts, same seat equity on the stacks above the blind
@@ -16545,6 +16717,19 @@ function omahaProposeReceipt(
  * off answer is not computed). The decision is returned untouched.
  */
 function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts): HorseDecision {
+  // satelliteAllInIsPricedOnSeatEquity PER-HAND RECEIPT (2026-12-10, telemetry only): where the OUTERMOST decision
+  // priced an all-in on seat equity (or the chip chart declined), the receipt names the action it left.
+  if (omahaDecideDepth === 1 && satelliteSeatPricedPending) {
+    satelliteSeatPricedPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt(
+        opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true
+          ? 'satellite_seat_holder_all_in_priced_decided'
+          : 'satellite_all_in_seat_priced_decided',
+        null,
+        final
+      );
+  }
   if (omahaDecideDepth === 1 && horseSlowplayPricedPending !== null) {
     const spAction = horseSlowplayPricedPending;
     horseSlowplayPricedPending = null;
@@ -22912,7 +23097,23 @@ function priceHoldemTournamentPreflopAllInCall(
         Math.min(heroTotal, deepestInPot)
       )
     : null;
+  // satelliteAllInIsPricedOnSeatEquity (default OFF): a satellite call is priced at hero's bubble factor in the
+  // award ladder; where the context cannot price it the call is unpriced (the decision stays with the satellite read)
+  const satelliteFactor = satelliteSeatBubbleFactor(
+    gs,
+    opts,
+    player.user_id,
+    player.stack,
+    Math.min(call, deepestInPot),
+    inPot.find((p) => p.is_all_in === true)?.user_id
+  );
+  if (satelliteFactor === null) {
+    noteSatelliteSeatPrice(opts, true);
+    return 'unpriced';
+  }
+  if (satelliteFactor !== undefined) noteSatelliteSeatPrice(opts, false);
   const bubbleFactor =
+    satelliteFactor ??
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
@@ -23506,7 +23707,23 @@ function priceHoldemTournamentPostflopCall(
         Math.min(heroTotal, deepest)
       )
     : null;
+  // satelliteAllInIsPricedOnSeatEquity (default OFF): a satellite call is priced at hero's bubble factor in the
+  // award ladder; where the context cannot price it the call is not priced here (the paths it had decide)
+  const satelliteFactor = satelliteSeatBubbleFactor(
+    gs,
+    opts,
+    player.user_id,
+    player.stack,
+    Math.min(call, deepest),
+    live.find((p) => p.is_all_in === true)?.user_id
+  );
+  if (satelliteFactor === null) {
+    noteSatelliteSeatPrice(opts, true);
+    return null;
+  }
+  if (satelliteFactor !== undefined) noteSatelliteSeatPrice(opts, false);
   const bubbleFactor =
+    satelliteFactor ??
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
@@ -24936,6 +25153,7 @@ export class HorseLogic {
       holdemShortStackPreflopCache = null;
       icmTableSharedSnapshotUsedPending = false;
       phase7EquityEvidence = null;
+      if (omahaDecideDepth === 0) satelliteSeatPricedPending = false;
       phase10EquityEvidence = null;
       phase11DecisionEquityCeiling = null;
       phase12DecisionEquityCeiling = null;
@@ -28596,6 +28814,22 @@ export class HorseLogic {
         ) {
           return null;
         }
+        // satelliteAllInIsPricedOnSeatEquity (default OFF): in a satellite the call is priced at hero's bubble
+        // factor in the award ladder for the chips contested; where the context cannot price it the table declines
+        // and the satellite read (V37) decides.
+        const satelliteCall = satelliteSeatBubbleFactor(
+          gs,
+          opts,
+          player.user_id,
+          player.stack,
+          depth * bb,
+          jammer.user_id
+        );
+        if (satelliteCall === null) {
+          noteSatelliteSeatPrice(opts, true);
+          return null;
+        }
+        if (satelliteCall !== undefined) noteSatelliteSeatPrice(opts, false);
         // NASH PUSH/FOLD ICM (default OFF, owner preflop range hold): only an
         // explicit true prices the call at hero's bubble factor, where a pay
         // jump is live (payJumpBubbleFactor, hand 59441335), for the chips
@@ -28619,7 +28853,7 @@ export class HorseLogic {
             : null);
         if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts))
           noteFire('pay_jump_push_fold_seen');
-        const bubble = payJumpCall ?? 1;
+        const bubble = satelliteCall ?? payJumpCall ?? 1;
         const handCls = gtoHandClass(player.cards[0], player.cards[1]);
         if (
           (opts.nashCallVsTightJammerRespect === true || shortBountyNash) &&
@@ -28775,6 +29009,21 @@ export class HorseLogic {
         // ante was ignored and a nine-handed UTG jammed the six-handed UTG
         // chart. Depth is the effective stack: hero's, capped by the deepest
         // live stack still to act. Nobody's identity is read.
+        const satelliteJam71 = (() => {
+          let deepest: SeatPlayer | null = null;
+          for (const p of gs.players) {
+            if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+            if (deepest === null || p.stack + p.bet > deepest.stack + deepest.bet) deepest = p;
+          }
+          return satelliteSeatBubbleFactor(
+            gs,
+            opts,
+            player.user_id,
+            player.stack,
+            Math.min(player.stack, deepest ? deepest.stack + deepest.bet : player.stack),
+            deepest?.user_id
+          );
+        })();
         const nash71 = (() => {
           if (opts.v71AnteAwarePushFold === false || !tourney) return null;
           if (chartDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
@@ -28801,6 +29050,18 @@ export class HorseLogic {
           }
           const depth71 =
             deepestBehind71 > 0 ? Math.min(chartDepthBB, deepestBehind71) : chartDepthBB;
+          // satelliteAllInIsPricedOnSeatEquity (default OFF): the jam is priced at hero's bubble factor in the
+          // award ladder for the chips the deepest stack behind can win (declined: satelliteJam71 handled below)
+          if (satelliteJam71 !== undefined && satelliteJam71 !== null) {
+            noteSatelliteSeatPrice(opts, false);
+            return nashV2JamProbability({
+              hand,
+              behind: behind71,
+              depthBB: depth71,
+              anteBB: ante71,
+              bubble: satelliteJam71,
+            });
+          }
           // NASH PUSH/FOLD ICM (default OFF, owner preflop range hold): the V2
           // table, so a ten-handed seat (nine behind) reads exactly, at hero's
           // own bubble factor where a pay jump is live and the stacks and
@@ -28852,8 +29113,10 @@ export class HorseLogic {
             anteBB: ante71,
           });
         })();
+        if (satelliteJam71 === null) noteSatelliteSeatPrice(opts, true);
         const advice =
-          nash71 === null
+          // in a satellite the no-ante chart (no bubble input) does not answer: the satellite read decides
+          nash71 === null && satelliteJam71 === undefined
             ? gtoOpenJam({
                 isTournament: tourney,
                 position: chartPos,
@@ -28934,7 +29197,11 @@ export class HorseLogic {
         raises === 1 &&
         raiserPosition === 'sb' &&
         oppsLeft === 1 &&
-        maniacRaiserWidth === null
+        maniacRaiserWidth === null &&
+        // satelliteAllInIsPricedOnSeatEquity: the no-ante chart has no bubble input; in a satellite before the
+        // seats are decided the priced all-in call (or the satellite read) answers instead
+        satelliteSeatBubbleFactor(gs, opts, player.user_id, player.stack, Math.max(1, toCall)) ===
+          undefined
       ) {
         const raiserAllIn = history.some((a) => a.seat === lastRaiserSeat && a.action === 'all_in');
         if (raiserAllIn && toCall > 0) {

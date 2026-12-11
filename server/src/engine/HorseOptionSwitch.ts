@@ -765,6 +765,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
   'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+  // 2026-12-10 PLO lead-17 nlh-phase2: a satellite all-in (the Nash call against a jam, the priced all-in call, the
+  // ante-aware open jam) is priced at the bubble factor of the event's own award ladder, not in chips (ships dark)
+  'satelliteAllInIsPricedOnSeatEquity',
+  // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1525,6 +1530,16 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em tournaments at a pay jump (in the money, final table, within 1.4x the paid places; not satellites): all-in calls and the open jam",
     'priced at the Malmuth-Harville bubble factor against the opponent in the hand (bounty in the call price); icmRisk risk is that opponent',
+  ],
+  satelliteSeatHolderAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls of a stack that holds a seat",
+    'a seat holder prices a satellite all-in at the bubble factor of the award ladder; a stack under the seat line keeps the chip price',
+  ],
+  satelliteAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
+    'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

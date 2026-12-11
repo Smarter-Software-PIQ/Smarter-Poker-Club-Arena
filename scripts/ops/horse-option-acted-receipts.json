@@ -3499,6 +3499,23 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "satelliteAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["satellite_all_in_seat_price_declined_seen", "satellite_all_in_seat_priced_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteSeatHolderAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_seat_holder_all_in_price_declined_seen",
+        "satellite_seat_holder_all_in_priced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentIcmCacheIsTableShared": {
       "releaseDefault": "off",
       "source": "ledger",

@@ -260,6 +260,11 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // replay grade failed p99 speed, is held OFF-ONLY)
   satelliteSeatEquityDecidesExactly: 'engine/aSatelliteSeatEquityDecidesExactlyIsFast.law.test.ts',
   holdemTournamentAggressionIsPriced: 'engine/aHoldemTournamentParityIsFast.law.test.ts',
+  // 2026-12-10 nlh-phase2: three prize-equity estimates on one shared sample, only on a satellite all-in decision
+  satelliteAllInIsPricedOnSeatEquity:
+    'engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts',
+  satelliteSeatHolderAllInIsPricedOnSeatEquity:
+    'engine/aSatelliteAllInIsPricedOnSeatEquityIsFast.law.test.ts',
   holdemMultiwayOpeningBluffIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   holdemMultiwayOpeningValueBetIsPriced: 'engine/aHoldemMultiwayOpeningPriceIsFast.law.test.ts',
   // 2026-12-06 NLH cash Burls / Wave-2 parity: two-sided turn/river facing-bet & raise defence + cash adaptation parity

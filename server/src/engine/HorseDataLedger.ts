@@ -3886,6 +3886,16 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'satelliteAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em satellites before the seats are decided. payJumpBubbleFactor declines every satellite, so the Nash call against a lone jam, the tournament all-in call price and the ante-aware open jam priced a satellite all-in at bubble factor 1 (chips); the Nash call answers before the V37 locked-seat rule and the all-in call price can reverse a V37 fold. On the 15 Horse-only satellites after the seat-line change (5,581 hands) locked seats called 27.7% of 253 all-ins and 31 calls put the seat at risk. On: those three owners read satelliteSeatBubbleFactor, the Horse's loss over gain in the event's own award ladder (Malmuth-Harville on the context stack vector, common random numbers, 1 to 5); where the context cannot price it they decline and the satellite read decides.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10. Default off (read === true). The successor of satelliteAllInIsPricedOnSeatEquity, whose one grade failed because the Malmuth-Harville factor is above 1 for a stack under the seat line (57% of the calls and 50 first-in jams of stacks under the line became folds: a short stack folding into blinding out). The same seat price (satelliteSeatBubbleFactor) is read only by a stack that holds a seat now: its place in the context's stack vector is inside the seats, ties against it. A stack under the line keeps the chip price it had.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'satelliteSeatEquityReachesEveryStack',
     "PLO lead-18 worker trn-bubble 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). Measured on 10 days of real satellite stack-offs with the Horse's real cards (Malmuth-Harville on the flat seat ladder): stacks under the seat line that could fold into a seat lost seat equity by jamming within 1.2x the seats (-0.26 +/- 0.12 % of the seat pool per first-in jam even against folding until the seats while paying every blind, n 314), and no option priced them (the seat frame of satelliteSeatEquityDecidesExactly reads seat holders only). On: that frame (same verdicts, seat equity on the stacks above the blind runway) for every stack near the seats; a stack under its runway has almost no seat equity by folding, so its jam and call stand.",
     "Hold'em Strategy"
@@ -11283,6 +11293,30 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_postflop_parity_first_bet_seen',
     'HorseLogic.holdemTournamentPostflopParity (holdemTournamentPostflopParityIsPriced)',
     'Wave-2 sizing fold elasticity + seat-relative OOP first-bet parity turned an NLH tournament flop/turn check into an EV-priced first bet; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_holder_all_in_priced_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    "a satellite all-in of a stack that holds a seat was priced at its bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_holder_all_in_price_declined_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it or place the stack (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_priced_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
+    "a No Limit Hold'em satellite all-in (the Nash call against a lone jam, the tournament all-in call price or the ante-aware open jam) was priced at the Horse's bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_price_declined_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
     "Hold'em Strategy"
   ),
   receipt(

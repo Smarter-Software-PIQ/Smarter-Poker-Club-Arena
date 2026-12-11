@@ -168,6 +168,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // nlh-sat3 2026-12-10: named for its successor satelliteSeatEquityDecidesExactly; satelliteSeatEquityDecidesOnce is OFF-ONLY
   satellite_seat_equity_decided: 'satelliteSeatEquityDecidesExactly',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision priced on satellite seat equity (before none)
+  satellite_all_in_seat_priced_decided: 'satelliteAllInIsPricedOnSeatEquity',
+  satellite_seat_holder_all_in_priced_decided: 'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
@@ -272,6 +275,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentIcmCacheIsTableShared',
   'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
+  'satelliteAllInIsPricedOnSeatEquity',
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
   'omahaRiverRecordCountsMuckedBets',
