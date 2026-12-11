@@ -54,6 +54,14 @@ Two layers. The output says which one judged each option.
    differently) the decision is valued with the sign turned, so the figure is still ON minus OFF. When the live hand
    played neither arm the decision is counted as `neither` and not valued.
 
+## Which bet-read record the replay reads
+
+A live engine worker's per-player bet record is memory only: it is rebuilt at every engine boot from the 72 hours
+before it. A replay that reads every hand since its history began sees a record the live Horse never had, and shows
+changed decisions that did not happen (9 of 40 "added calls" on December 11, `docs/horse-root-causes.d/the-replayed-bet-read-record-never-restarted-with-the-engine.md`).
+The replay path restarts the record at the engine's boot instants (`--betread-boots`) and refuses to run without them.
+Every page prints which record its replays read; a page that says "the LONG record" is not to be read as the result.
+
 ## Verdict
 
 - **ROLLBACK-CANDIDATE**: the valued changed decisions against people are below zero by more than 2 standard errors

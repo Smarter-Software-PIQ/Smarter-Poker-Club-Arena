@@ -6,7 +6,7 @@
  * (horse-option-guard-replay.sh) as v2 hands, so the replay's changed decisions are valued by the same code.
  * The bundle holds user ids and cards shown at showdown: keep it in a local evidence folder, never in the repository.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { queryReadOnly } from './horse-exploit-report.mjs';
@@ -209,4 +209,35 @@ export function readReplayRoot(root, optionNames, { sinceOf = () => -Infinity, u
     out[opt] = status.replayed ? { status, ...replayHands(d, opt, { sinceMs: sinceOf(opt), untilMs }) } : { status };
   }
   return out;
+}
+
+/** The first line of a replay output (its {"meta": ...} line), read without loading the file. */
+function metaOf(file) {
+  try {
+    const fd = openSync(file, 'r');
+    const buf = Buffer.alloc(65536);
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    closeSync(fd);
+    return JSON.parse(buf.toString('utf8', 0, n).split('\n')[0]).meta ?? null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Which bet-read record the replays of a root read, in words for the page. A live engine worker holds only the 72
+ * hours before its last boot; a replay run with --betread-boots restarts the record at every boot (meta.betReadBoots),
+ * one without it reads every hand since the history began. Every replay of the root must agree, or it says so.
+ */
+export function replayRecordOf(root, optionNames = []) {
+  const files = [join(root, 'base/replay/out/base.jsonl')].concat(
+    optionNames.map((o) => join(root, `opt-${o}`, 'replay/out/people-onoff.jsonl')).filter((f) => existsSync(f))
+  );
+  const boots = files.map((f) => metaOf(f)?.betReadBoots ?? null);
+  if (!boots.length || boots[0] === undefined) return { kind: 'unknown', text: 'unknown (no replay output found)' };
+  const withBoots = boots.filter((b) => Number(b) > 0).length;
+  if (withBoots === boots.length)
+    return { kind: 'boots', boots: boots[0], text: `the live record: restarted at each of ${boots[0]} engine boots from the 72 hours before it (${boots.length} replay outputs, all the same)` };
+  if (withBoots === 0)
+    return { kind: 'long', text: `the LONG record, never restarted (${boots.length} replay outputs): a live Horse holds only the 72 hours before its engine's last boot, so replayed decisions can differ from live ones; read these replay numbers as such` };
+  return { kind: 'mixed', text: `MIXED: ${withBoots} of ${boots.length} replay outputs restarted the record at the engine boots, the others did not; do not read the replay numbers as one result` };
 }

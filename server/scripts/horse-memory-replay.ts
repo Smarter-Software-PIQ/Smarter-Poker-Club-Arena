@@ -6,13 +6,21 @@
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
  *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
  *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
- *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof]
+ *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>]]
  *
  * --betread-hand-asof: the bet-read learner learns each export hand once the decision is later than the hand's settled
  * time (from --history, the rule the opponent memory keeps), with that time as the hand's time, never the hand being
  * decided, instead of whole UTC days two days late (meta.betReadAsOf 'hand'). Without it the learner is fed as before
  * (a record that follows a player's change lags a day or two). Hands not in --history keep the day rule.
  * Record: docs/horse-root-causes.d/replay-betread-learns-whole-days-two-days-late.md
+ *
+ * --betread-boots (needs --betread-hand-asof): a JSON array of the engine's boot instants (ISO strings with a zone, or
+ * epoch ms; engine_lifecycle_logs event 'boot'). Production's bet-read record is memory only: every boot rebuilds it
+ * from the hands of the 72 h before the boot, and it learns live after that. With the boots given the replayed record
+ * restarts at each one the same way (meta.betReadBoots), so a decision reads the hands production held, not every
+ * hand since the first export day. Give every boot from before the first decision on; decisions before the first boot
+ * given keep a record that never restarted and the run line counts them. Export hands with no time in --history are
+ * not learned. Record: docs/horse-root-causes.d/the-replayed-bet-read-record-never-restarted-with-the-engine.md
  *
  * --bounty-asof: the bounty-event records (src/benchmark/ReplayBountyAsOf.ts) that rebuild, as of each decision, the
  * bounty figures of bounty-event nodes recorded before 2026-12-10 (they carry the flags but not the figures). A node in
@@ -42,6 +50,7 @@ import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOppone
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
 import {
   AsOfBetRead,
+  engineBootInstantsOf,
   replayJob,
   type PeopleExportDay,
   type ReplayJob,
@@ -109,7 +118,14 @@ if (bd) {
     }));
   if (args.includes('--betread-hand-asof') && handTimes.size === 0)
     throw new Error("--betread-hand-asof needs --history (the hands' settled times)");
-  betRead = new AsOfBetRead(days, args.includes('--betread-hand-asof') ? handTimes : null);
+  let boots: number[] | null = null;
+  const bootsFile = opt('betread-boots');
+  if (bootsFile) {
+    if (!args.includes('--betread-hand-asof'))
+      throw new Error('--betread-boots needs --betread-hand-asof');
+    boots = engineBootInstantsOf(JSON.parse(readFileSync(bootsFile, 'utf8')));
+  }
+  betRead = new AsOfBetRead(days, args.includes('--betread-hand-asof') ? handTimes : null, boots);
 }
 
 let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
@@ -165,7 +181,10 @@ out.end(() =>
       (betRead
         ? `; bet-read hands ${betRead.hands}, learned ${betRead.learned} (${betRead.learnedWithoutAShownCard} with no shown card)` +
           (betRead.handAsOf
-            ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time on the day rule`
+            ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time ${betRead.bootsMs ? 'not learned' : 'on the day rule'}`
+            : '') +
+          (betRead.bootsMs
+            ? `; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`
             : '')
         : '')
   )

@@ -22,6 +22,9 @@
 # "Tournament" in it: tournament hands only). That costs twice the base replay per option, so it is asked for by name.
 # What stage B cannot see: a decision the option would change only under another random draw than the base arm's
 # three seeds (the acted receipt is read over the base arm's seeds).
+# The bet-read record: a live engine worker holds only the 72 hours before its last boot. Every replay here restarts
+# the record at the engine's boot instants (--betread-boots, the boots pulled by horse-option-guard-replay.sh), so a
+# replayed decision reads the record the live Horse had, not a 20-day one. <out>/base/replay/boots.json is the proof.
 # It never writes to the database and never changes a switch. One replay at a time, nice -n 10; it waits while the
 # 1-minute load is above 60. Re-runnable: finished stages are kept (delete <out> to start over).
 set -euo pipefail
@@ -62,7 +65,7 @@ replay() {
   ( cd $ROOT/server && TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE_KEY=invalid SUPABASE_ANON_KEY=invalid \
       EQUITY_GOVERNOR=off NODE_ENV=test exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts \
       --job $job --switch $sw --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
-      --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
+      --betread-boots $R/boots.json --bounty-asof $R/bounty-events.json --seeds 1,7,42 ${arms:+--arms $arms} ) > $log 2>&1 &
   local pid=$!
   # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
   while kill -0 $pid 2>/dev/null; do
@@ -81,6 +84,7 @@ if [ ! -s $B/pull.done ]; then
   date -u +%FT%TZ > $B/pull.done
 fi
 mkdir -p $R/tmp $R/out
+[ -s $R/boots.json ] || { echo "no boots.json from the pull: refusing to replay with a record that never restarts" >&2; exit 1; }
 
 # A. the base replay: production as it is
 if [ ! -s $R/out/base.jsonl ]; then

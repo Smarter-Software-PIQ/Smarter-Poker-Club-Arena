@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
 import { hashKey } from './horse-option-guard.mjs';
 import { guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
-import { fetchBundle, readReplayRoot } from './horse-option-guard-v2-io.mjs';
+import { fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 import { basisCounts, formatLiveOptionsSummary, liveOptionsReport, readReceiptRegistry } from './horse-live-options-report-lib.mjs';
 
 const EXIT_USAGE = 64;
@@ -94,11 +94,12 @@ export function runCli(argv, deps = {}) {
           untilMs,
         })
       : {};
+    const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
     for (const [opt, rp] of Object.entries(replay))
       if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
     const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
-    if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, basis: basisCounts(rows), rows }, null, 2));
-    else stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince }));
+    if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, basis: basisCounts(rows), rows }, null, 2));
+    else stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince, record }));
     return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-CANDIDATE') ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);

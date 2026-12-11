@@ -39,7 +39,11 @@ import {
   valueHand,
   verdictV2,
 } from '../../scripts/ops/horse-option-guard-v2-lib.mjs';
-import { armChange, replayHands } from '../../scripts/ops/horse-option-guard-v2-io.mjs';
+import {
+  armChange,
+  replayHands,
+  replayRecordOf,
+} from '../../scripts/ops/horse-option-guard-v2-io.mjs';
 import { runCli as runGuardCli } from '../../scripts/ops/horse-option-guard.mjs';
 import {
   basisCounts,
@@ -679,5 +683,32 @@ describe('the weekly all-live-options report', () => {
     expect(text).toMatch(/every Horse option ON now \(3\)/);
     expect(text).toMatch(/\| 1 \| optR \| ROLLBACK-CANDIDATE \| records \|/);
     expect(text).toMatch(/\| 3 \| optNoReceipt \| NOT JUDGEABLE \| none \|/);
+  });
+});
+
+describe('the page says which bet-read record the replay read', () => {
+  const root = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'guardv2-root-'));
+    mkdirSync(join(dir, 'base/replay/out'), { recursive: true });
+    mkdirSync(join(dir, 'opt-optR/replay/out'), { recursive: true });
+    return dir;
+  };
+  const put = (dir: string, base: object, opt: object) => {
+    writeFileSync(join(dir, 'base/replay/out/base.jsonl'), `${JSON.stringify({ meta: base })}\n`);
+    writeFileSync(
+      join(dir, 'opt-optR/replay/out/people-onoff.jsonl'),
+      `${JSON.stringify({ meta: opt })}\n`
+    );
+  };
+  it('the live record when every replay restarted it at the engine boots; the long record or a mix is named', () => {
+    const a = root();
+    put(a, { betReadBoots: 9 }, { betReadBoots: 9 });
+    expect(replayRecordOf(a, ['optR'])).toMatchObject({ kind: 'boots', boots: 9 });
+    const b = root();
+    put(b, {}, {});
+    expect(replayRecordOf(b, ['optR']).text).toMatch(/LONG record, never restarted/);
+    const m = root();
+    put(m, { betReadBoots: 9 }, {});
+    expect(replayRecordOf(m, ['optR']).kind).toBe('mixed');
   });
 });

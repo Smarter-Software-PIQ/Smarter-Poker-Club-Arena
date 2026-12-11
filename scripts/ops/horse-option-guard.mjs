@@ -38,7 +38,7 @@ import {
   rankVerdict,
   VERDICTS_V2,
 } from './horse-option-guard-v2-lib.mjs';
-import { fetchBundle, readReplayRoot } from './horse-option-guard-v2-io.mjs';
+import { fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 
 const EXIT_USAGE = 64;
 const EXIT_FAILED = 70;
@@ -177,6 +177,7 @@ export function runV2(o, { stdout, stderr, deps }) {
           untilMs,
         })
       : {};
+    const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
     for (const [opt, rp] of Object.entries(rps))
       if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
     const rows = recs
@@ -202,6 +203,7 @@ export function runV2(o, { stdout, stderr, deps }) {
             untilMs,
             days: o.days,
             version: 2,
+            replayBetReadRecord: record,
             rows: rows.map((r) => ({
               ...r,
               rec: strip(r.rec),
@@ -212,7 +214,11 @@ export function runV2(o, { stdout, stderr, deps }) {
           2
         )
       );
-    else stdout(formatLayeredGuardText(rows, { untilMs, days: o.days }));
+    else {
+      stdout(formatLayeredGuardText(rows, { untilMs, days: o.days }));
+      stdout('');
+      stdout(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
+    }
     return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);

@@ -18,13 +18,17 @@
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
 #      the option, its `on` arm adds it (so the same run serves an option that is live ON or OFF);
 #   2. the opponent-memory history (people hands, --hist-days before --since to now, one part per
-#      UTC day) and the bet-read export days (PLO cash) for the as-of memory;
+#      UTC day) and the bet-read export days (PLO cash) for the as-of memory, and the engine's boot
+#      instants (engine_lifecycle_logs event 'boot', from 7 days before --since): a live worker's
+#      bet-read record is memory only and is rebuilt at every boot from the 72 h before it, so the
+#      replayed record restarts at the same instants (--betread-boots). It refuses to run when no
+#      boot at or before --since is found (the record at the first decisions would be unknown);
 #   3. the job: every captured Horse decision of every people cash hand since --since;
 #   4. the full hands since --mix-since (shown cards, Horse cards, receipts, ca_hand_facts) for the
 #      valuation;
 #   5. the bounty events of the job's tournament hands (--tournaments), for --bounty-asof.
-# Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof [--bounty-asof] (seeds 1,7,42,
-# nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
+# Then server/scripts/horse-memory-replay.ts --arms on=<option> --betread-hand-asof --betread-boots [--bounty-asof]
+# (seeds 1,7,42, nice -n 10), and scripts/ops/horse-option-guard-replay.py writes <out>/guard.json and guard.txt.
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
 # has its dependencies installed. Mac load rule: refuses when the 1-minute load is above 60.
 set -euo pipefail
@@ -112,6 +116,21 @@ for day in $(days "$SINCE" "$HDAYS"); do
   [ -n "$CACHE" ] && cp $g $CACHE/betread/p-$day.json
 done
 echo "history parts $i, bet-read days $(ls $R/betread | wc -l | tr -d ' ')"
+# the engine boots: the live bet-read record restarts at each (72 h rebuild), so the replayed one does too
+q "select coalesce(jsonb_agg(to_char(created_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"') order by created_at), '[]'::jsonb)
+   from engine_lifecycle_logs where event = 'boot' and created_at >= timestamptz '$SINCE' - interval '7 days'" > $R/boots.json
+python3 - $R/boots.json "$SINCE" "$HDAYS" <<'PY'
+import datetime as d, json, sys
+iso = lambda s: d.datetime.fromisoformat(s.replace('Z', '+00:00'))
+boots = [iso(b) for b in json.load(open(sys.argv[1]))]
+since = iso(sys.argv[2])
+before = [b for b in boots if b <= since]
+if not before:
+    sys.exit(f"no engine boot at or before --since in engine_lifecycle_logs (boots found: {len(boots)}): the live bet-read record at the first decisions is unknown; refusing to replay")
+if int(sys.argv[3]) < 4:
+    sys.exit("--hist-days must be at least 4: a boot rebuilds the record from the 72 h before it")
+print(f"engine boots {len(boots)} ({len(before)} at or before --since, the last {before[-1].isoformat()}); the bet-read record restarts at each from the 72 h before it")
+PY
 
 # 3. the job hands: every people cash hand since --since
 q "select jsonb_build_object(
@@ -182,7 +201,7 @@ export TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE
 log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
 if [ "$TOURN" = yes ]; then BOUNTY="--bounty-asof $R/bounty-events.json"; else BOUNTY=""; fi
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
-    --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof \
+    --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json \
     $BOUNTY --seeds 1,7,42 \
     --arms on=$OPTION ) > $log 2>&1 &
 pid=$!

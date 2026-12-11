@@ -149,7 +149,7 @@ export function basisCounts(rows) {
 }
 
 /** The one-page summary, worst first. */
-export function formatLiveOptionsSummary(rows, { untilMs, replaySinceMs = null }) {
+export function formatLiveOptionsSummary(rows, { untilMs, replaySinceMs = null, record = null }) {
   const count = {};
   for (const r of rows) count[r.verdict] = (count[r.verdict] ?? 0) + 1;
   const b = basisCounts(rows);
@@ -165,6 +165,8 @@ export function formatLiveOptionsSummary(rows, { untilMs, replaySinceMs = null }
   out.push(
     `Values: the Horse's chips from the changed decision on, ON minus OFF, in big blinds per changed decision against people; one arm is what the live hand played, the other is estimated against that opponent's own shown hands in the same game. Cells are changed/valued: mean +/- SE (n). Rule: ROLLBACK-CANDIDATE at 2 SE below zero over >= 30 valued decisions, all people or without the top person; WATCH at 1 SE over >= 30, or 2 SE on fewer. Records: last 7 and 28 days. Replay: hands since ${replaySinceMs ? chicago(replaySinceMs) : 'the start of the replay window'} (or the option's switch ON, when later). Report only: no switch is changed.`
   );
+  out.push('');
+  out.push(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
   out.push('');
   out.push('| # | Option | Verdict | Judged by | Records 7 d | Records 28 d | 28 d without top person | Replay | Top person share | Vs Horses (28 d records; replay) | Trend 7 d / 28 d | Not judgeable because |');
   out.push('|---|---|---|---|---|---|---|---|---|---|---|---|');
