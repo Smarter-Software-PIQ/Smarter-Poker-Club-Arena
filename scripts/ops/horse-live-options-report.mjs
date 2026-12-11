@@ -104,7 +104,7 @@ export function runCli(argv, deps = {}) {
     for (const [opt, rp] of Object.entries(replay))
       if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
     const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
-    const calibration = { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table) };
+    const calibration = { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null };
     if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, calibration, basis: basisCounts(rows), rows }, null, 2));
     else {
       stdout(formatLiveOptionsSummary(rows, { untilMs, replaySinceMs: o.replaySince, record }));

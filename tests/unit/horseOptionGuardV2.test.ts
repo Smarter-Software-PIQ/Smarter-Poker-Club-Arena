@@ -33,6 +33,7 @@ import {
   buildReceiptHandsSql,
   calibrationTable,
   combineLayers,
+  foldOf,
   formatCalibration,
   guardReportV2,
   locateDecisions,
@@ -832,10 +833,46 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
     expect(store.cells.get(`${P}|nlh:river|cont:open:bet:call|56-80`)).toHaveLength(1);
   });
   it('calibration: a line type whose estimate misses what really happened makes its decisions NOT JUDGEABLE', () => {
-    // known ground: the Horse's river bet really happened 40 times; he folded 4 and called 36
-    const known = Array.from({ length: 40 }, (_, i) => {
-      const folded = i % 10 === 0;
-      const h = riverHand(`k${i}`, {
+    const bad = new Map([
+      ['bet', { n: 40, mean: 2.5, se: 0.5, ok: false, byStreet: {} }],
+      ['check', { n: 40, mean: 0, se: 1, ok: true, byStreet: {} }],
+    ]);
+    const hand = riverHand('v1', {
+      river: [
+        [1, 'check', 0, 'river', 'player'],
+        [2, 'bet', 3, 'river', 'horse_policy'],
+        [1, 'call', 3, 'river', 'player'],
+      ],
+      facts: [{ u: H, inv: 5, ret: 0, ev: null }],
+    });
+    const [d] = valueHand(hand, { ...ctxWith(8, 2), calibration: bad });
+    expect(d.value).toBeNull();
+    expect(d.why).toMatch(/estimator uncalibrated for bet \(predicted minus realised \+2\.5/);
+    // an option whose changes need the uncalibrated line is NOT JUDGEABLE, never a rollback candidate
+    const losing = Array.from({ length: 40 }, (_, i) => ({ ...hand, id: `u${i}` }));
+    const [opt] = guardReportV2(
+      losing,
+      [{ option: 'optR', on_at: null }],
+      { ...ctxWith(1, 9), calibration: bad },
+      key
+    );
+    expect(opt.verdict).toBe('NOT JUDGEABLE');
+    expect(opt.uncalibrated).toBe(40);
+    expect(formatCalibration(bad)).toMatch(
+      /\| bet \|.*\| NO: decisions whose arm is this line are NOT JUDGEABLE/
+    );
+  });
+  it('the play after the line is measured on known ground, cross-fitted, and a state never measured is not valued', () => {
+    // known ground: 100 river bets in each half of the hands; he folds exactly 10 of each 100
+    const halves = [0, 0];
+    const known: ReturnType<typeof riverHand>[] = [];
+    for (let i = 0; known.length < 200; i++) {
+      const id = `k${i}`;
+      const f = foldOf(id);
+      if (halves[f] >= 100) continue;
+      const folded = halves[f] % 10 === 0;
+      halves[f] += 1;
+      const h = riverHand(id, {
         river: [
           [1, 'check', 0, 'river', 'player'],
           [2, 'bet', 3, 'river', 'horse_policy'],
@@ -852,25 +889,26 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
       const act = h.acts.map((a) =>
         a[3] !== 'river' && a[4] === 'horse_policy' ? [a[0], a[1], a[2], a[3], 'player'] : a
       );
-      return {
+      known.push({
         ...h,
         act,
         pl: [
           { s: 1, u: P, h: false },
           { s: 2, u: H, h: true, cards: ['7c', '2d'] },
         ],
-      };
-    });
-    const right = ctxWith(1, 9); // his record says he folds 10%: the estimate matches the known ground
-    const good = calibrationTable(known, right);
-    expect(good.get('bet')).toMatchObject({ n: 40, ok: true });
-    expect(Math.abs(good.get('bet')!.mean!)).toBeLessThan(1e-6);
-    const wrong = ctxWith(8, 2); // a record that says he folds 80%: the bet is over-valued
-    const bad = calibrationTable(known, wrong);
-    expect(bad.get('bet')!.ok).toBe(false);
-    expect(bad.get('bet')!.mean!).toBeGreaterThan(2);
-    const hand = {
-      ...riverHand('v1', {
+      } as never);
+    }
+    const wrong = ctxWith(8, 2); // his record says he folds 80%: with nothing after the line the bet is over-valued
+    const cal = calibrationTable(known, wrong);
+    const bet = cal.get('bet')!;
+    expect(bet.before.mean!).toBeGreaterThan(2);
+    expect(bet.n).toBe(200);
+    expect(Math.abs(bet.mean!)).toBeLessThanOrEqual(bet.se!);
+    expect(bet.ok).toBe(true);
+    expect(wrong.continuation).toBeTruthy();
+    // a check on the river was never measured in this known ground: a change that needs it is not valued
+    const [d] = valueHand(
+      riverHand('v2', {
         river: [
           [1, 'check', 0, 'river', 'player'],
           [2, 'bet', 3, 'river', 'horse_policy'],
@@ -878,25 +916,9 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
         ],
         facts: [{ u: H, inv: 5, ret: 0, ev: null }],
       }),
-    };
-    const [d] = valueHand(hand, {
-      ...wrong,
-      calibration: new Map([...bad, ['check', { n: 40, mean: 0, se: 1, ok: true, byStreet: {} }]]),
-    });
+      wrong
+    );
     expect(d.value).toBeNull();
-    expect(d.why).toMatch(/estimator uncalibrated for bet \(predicted minus realised \+/);
-    // an option whose changes need the uncalibrated line is NOT JUDGEABLE, never a rollback candidate
-    const losing = Array.from({ length: 40 }, (_, i) => ({ ...hand, id: `u${i}` }));
-    const [opt] = guardReportV2(
-      losing,
-      [{ option: 'optR', on_at: null }],
-      { ...ctxWith(1, 9), calibration: bad },
-      key
-    );
-    expect(opt.verdict).toBe('NOT JUDGEABLE');
-    expect(opt.uncalibrated).toBe(40);
-    expect(formatCalibration(bad)).toMatch(
-      /\| bet \| \+.* \| NO: decisions whose arm is this line are NOT JUDGEABLE/
-    );
+    expect(d.why).toMatch(/no measured play after check in this state/);
   });
 });

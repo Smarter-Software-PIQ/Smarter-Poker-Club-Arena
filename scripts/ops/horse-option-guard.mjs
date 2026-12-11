@@ -213,7 +213,7 @@ export function runV2(o, { stdout, stderr, deps }) {
             days: o.days,
             version: 2,
             replayBetReadRecord: record,
-            calibration: { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table) },
+            calibration: { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null },
             rows: rows.map((r) => ({
               ...r,
               rec: strip(r.rec),

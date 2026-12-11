@@ -295,6 +295,7 @@ export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }
   if (f.endsWith('.json')) {
     const c = JSON.parse(readFileSync(f, 'utf8')).calibration;
     if (!c || !c.lines) throw new Error(`${f} holds no calibration`);
+    if (c.continuation) ctx.continuation = c.continuation;
     return { table: new Map(Object.entries(c.lines)), file: c.file, hands: c.hands };
   }
   const hands = [];

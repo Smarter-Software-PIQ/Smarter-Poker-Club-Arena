@@ -230,6 +230,26 @@ export function valueHand(hand, ctx) {
       out.push({ ...row, value: null, onSide: onV, why: `ON line not priced: ${lvOn.why}` });
       continue;
     }
+    // the measured play after the line, for both estimated arms (a fold is 0 from here: nothing follows it)
+    if (ctx.continuation) {
+      const strength = tableStrength(table);
+      const potBb = (P + C) / bb;
+      let missing = null;
+      for (const [arm, line] of [[lv, rc.from], [lvOn, onLine]]) {
+        if (line === 'fold') continue;
+        const c = continuationFor(ctx.continuation, { id: hand.id, gv: hand.gv, street: e.street, line, strength, potBb });
+        if (!c) {
+          missing = line;
+          break;
+        }
+        arm.value += c.bb * bb;
+        arm.model = `${arm.model}; then the measured play after the line (${c.key}, n ${c.n})`;
+      }
+      if (missing) {
+        out.push({ ...row, value: null, onSide: onV, why: `no measured play after ${lineTypeOf(missing, e.street)} in this state (fewer than ${CONTINUATION_MIN_N} known decisions)` });
+        continue;
+      }
+    }
     // the calibration gate: an estimate of a line type that does not reproduce what really happened is not used
     const gate = ctx.calibration ? [rc.from, onLine].filter((l) => l !== 'fold').map((l) => [l, ctx.calibration.get(lineTypeOf(l, e.street))]) : [];
     const failed = gate.find(([, c]) => !c || !c.ok);
@@ -408,16 +428,66 @@ export const CALIBRATION_SE = 1;
 export const CALIBRATION_MIN_N = 30;
 
 /**
- * Calibration of the estimator on known ground: every Horse decision against a single person that really took a line
- * (call, check, bet, raise, all_in; preflop apart), in the hands of the replay's base file. Predicted = lineValue of the
- * line taken at the size taken; realised = the Horse's chips from that decision on (luck-adjusted for all-ins, as the
- * live arm always was). A line type is calibrated when |mean(predicted - realised)| <= 1 SE over >= 30 decisions.
- * hands: full replay hands ({ id, gv, bb, cc, act, pl [{s,u,h,cards}], facts [{u, inv, ret, ev}] }).
- * -> Map(lineType -> { n, mean, se, ok, byStreet: { street: { n, mean, se } } })
+ * THE PLAY AFTER THE LINE, MEASURED (lead-19 order, Dec 11 5:20 PM). lineValue prices a line as if nothing were bet
+ * after it. What really follows (his bets, checks and raises on the streets to come, and the Horse's own policy
+ * answering them) is measured on known ground: every Horse decision against one person that really took a line, in
+ * the replay's base hands. The continuation term of a state is the mean of (realised - no-further-betting estimate)
+ * per pot big blind (a ratio of sums), in cells of game family (Hold'em / Omaha), street, line and the Horse's strength on that board (its
+ * equity against a random holding, four bands). It is CROSS-FITTED: hands are split in two halves by their id, and a
+ * hand is always valued with the half it is not in, so the calibration below is measured out of sample. A state with
+ * fewer than 30 known decisions in its cell (and in its coarser cell without the strength band) has no measured
+ * continuation and is not valued: the guard never extrapolates the play after a line into states the Horse never
+ * reached with it.
  */
-export function calibrationTable(hands, ctx, { maxPerType = Infinity } = {}) {
-  const diffs = new Map();
-  const byStreet = new Map();
+export const CONTINUATION_MIN_N = 30;
+export const strengthBand = (s) => (s < 0.35 ? 's<35' : s < 0.5 ? 's35-50' : s < 0.65 ? 's50-65' : 's>=65');
+export const tableStrength = (table) => (table && table.length ? table.reduce((a, [, e]) => a + e, 0) / table.length : null);
+const contKeys = (gv, street, line, strength) => {
+  const fam = /^plo/.test(String(gv)) ? 'plo' : 'nlh';
+  const base = `${fam}|${street}|${line === 'allin' ? 'all_in' : line}`;
+  return [`${base}|${strengthBand(strength)}`, base];
+};
+/** Which half of the known ground a hand is in (by its id). */
+export function foldOf(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return h % 2;
+}
+/** Fit the continuation cells of each half: { folds: [ { key: { n, m } }, { ... } ] }, m = mean residual per pot bb. */
+export function fitContinuation(rows) {
+  const folds = [{}, {}];
+  for (const r of rows) {
+    const f = folds[r.fold];
+    for (const k of contKeys(r.gv, r.street, r.line, r.strength)) {
+      const c = (f[k] ??= { n: 0, s: 0, p: 0 });
+      c.n += 1;
+      c.s += r.realised - r.pred;
+      c.p += r.potBb;
+    }
+  }
+  // the term per pot bb is a ratio of sums (what was lost or won after the line over the pots it was played in), so
+  // that, applied pot by pot, it returns the cell's mean in big blinds
+  for (const f of folds) for (const c of Object.values(f)) { c.m = c.p > 0 ? c.s / c.p : 0; delete c.s; delete c.p; }
+  return { folds };
+}
+/** The measured continuation (bb) for a decision of hand `id`, from the half it is not in; null when unmeasured. */
+export function continuationFor(model, { id, gv, street, line, strength, potBb }) {
+  if (!model || !(potBb > 0) || strength === null) return null;
+  const f = model.folds[1 - foldOf(id)];
+  for (const k of contKeys(gv, street, line, strength)) {
+    const c = f[k];
+    if (c && c.n >= CONTINUATION_MIN_N) return { bb: c.m * potBb, n: c.n, key: k };
+  }
+  return null;
+}
+
+/**
+ * Known ground: every Horse decision against a single person that really took a line (call, check, bet, raise,
+ * all_in; preflop apart), in the replay's base hands, with lineValue's no-further-betting estimate and the realised
+ * result (the Horse's chips from that decision on, luck-adjusted for all-ins, as the live arm always was).
+ */
+export function knownGround(hands, ctx) {
+  const rows = [];
   for (const h of hands ?? []) {
     const bb = Number(h.bb);
     if (!(bb > 0) || !/^(nlh|plo4|plo5|plo6)$/.test(String(h.gv ?? ''))) continue;
@@ -434,16 +504,14 @@ export function calibrationTable(hands, ctx, { maxPerType = Infinity } = {}) {
       if (!me || !me.h) continue;
       const line = e.act === 'all_in' && e.aggressive ? 'all_in' : e.kind;
       if (!['call', 'check', 'bet', 'raise', 'all_in'].includes(line)) continue;
-      const t = lineTypeOf(line, e.street);
-      if ((diffs.get(t)?.length ?? 0) >= maxPerType) continue;
       const ow = opponentAt({ players }, walked, j);
       if (ow.multiway || !ow.opp || ow.opp.isHorse) continue;
       const f = facts.get(me.u);
       const hc = cardsOf(me.cards ?? []);
       const nb = BOARD_SIZE[e.street];
       if (!f || hc.length < 2 || board.length < nb) continue;
-      const realised = (Number(f.ret) - Number(f.inv) + e.invBefore) / bb;
-      const onV = f.ev === null || f.ev === undefined ? realised : Number(f.ev) + e.invBefore / bb;
+      const realisedRaw = (Number(f.ret) - Number(f.inv) + e.invBefore) / bb;
+      const realised = f.ev === null || f.ev === undefined ? realisedRaw : Number(f.ev) + e.invBefore / bb;
       const table = equityTable(hc, board.slice(0, nb), 120, `${h.id}|${e.i}`);
       const lv = lineValue({
         gv: h.gv,
@@ -462,27 +530,65 @@ export function calibrationTable(hands, ctx, { maxPerType = Infinity } = {}) {
         handId: h.id,
       });
       if (lv.value === null) continue;
-      const d = lv.value / bb - onV;
-      if (!diffs.has(t)) diffs.set(t, []);
-      diffs.get(t).push(d);
-      const sk = `${t}|${e.street}`;
-      if (!byStreet.has(sk)) byStreet.set(sk, []);
-      byStreet.get(sk).push(d);
+      rows.push({
+        id: h.id,
+        fold: foldOf(h.id),
+        gv: h.gv,
+        street: e.street,
+        line,
+        type: lineTypeOf(line, e.street),
+        strength: tableStrength(table),
+        potBb: (e.potBefore + e.toCall) / bb,
+        pred: lv.value / bb,
+        realised,
+      });
     }
   }
-  const stat = (xs) => {
-    const n = xs.length;
-    const mean = n ? xs.reduce((a, b) => a + b, 0) / n : null;
-    const se = n > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n) : null;
-    return { n, mean, se };
-  };
+  return rows;
+}
+
+const statOf = (xs) => {
+  const n = xs.length;
+  const mean = n ? xs.reduce((a, b) => a + b, 0) / n : null;
+  const se = n > 1 ? Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1) / n) : null;
+  return { n, mean, se };
+};
+
+/**
+ * Calibration on known ground, per line type and by street: predicted minus realised, BEFORE (no further betting)
+ * and AFTER the measured continuation (cross-fitted). A line type is calibrated when its AFTER mean is within 1 SE of
+ * zero over >= 30 decisions (decisions with no measured continuation are counted apart and never enter it). Sets
+ * ctx.continuation (the fitted halves) for the valuation. -> Map(lineType -> { n, mean, se, ok, byStreet, before,
+ * beforeByStreet, unmeasured })
+ */
+export function calibrationTable(hands, ctx, { rows = null } = {}) {
+  const kg = rows ?? knownGround(hands, ctx);
+  const model = fitContinuation(kg);
+  ctx.continuation = model;
+  const by = new Map();
+  for (const r of kg) {
+    const t = r.type;
+    if (!by.has(t)) by.set(t, { before: [], after: [], bs: {}, as: {}, unmeasured: 0 });
+    const g = by.get(t);
+    const d0 = r.pred - r.realised;
+    g.before.push(d0);
+    (g.bs[r.street] ??= []).push(d0);
+    const c = continuationFor(model, r);
+    if (!c) {
+      g.unmeasured += 1;
+      continue;
+    }
+    const d1 = r.pred + c.bb - r.realised;
+    g.after.push(d1);
+    (g.as[r.street] ??= []).push(d1);
+  }
   const out = new Map();
-  for (const [t, xs] of diffs) {
-    const st = stat(xs);
+  for (const [t, g] of by) {
+    const st = statOf(g.after);
     const ok = st.n >= CALIBRATION_MIN_N && st.se !== null && Math.abs(st.mean) <= CALIBRATION_SE * st.se;
-    const streets = {};
-    for (const [k, ys] of byStreet) if (k.startsWith(`${t}|`)) streets[k.split('|')[1]] = stat(ys);
-    out.set(t, { ...st, ok, byStreet: streets });
+    const byStreet = Object.fromEntries(Object.entries(g.as).map(([k, xs]) => [k, statOf(xs)]));
+    const beforeByStreet = Object.fromEntries(Object.entries(g.bs).map(([k, xs]) => [k, statOf(xs)]));
+    out.set(t, { ...st, ok, byStreet, before: statOf(g.before), beforeByStreet, unmeasured: g.unmeasured });
   }
   return out;
 }
@@ -490,17 +596,17 @@ export function calibrationTable(hands, ctx, { maxPerType = Infinity } = {}) {
 /** The calibration table as text lines (one per line type, worst first). */
 export function formatCalibration(cal) {
   const rows = [...(cal ?? new Map()).entries()].sort((a, b) => Number(a[1].ok) - Number(b[1].ok) || b[1].n - a[1].n);
+  const x = (v) => (v && v.n ? `${v.mean >= 0 ? '+' : ''}${v.mean.toFixed(1)} +/- ${v.se === null ? '-' : v.se.toFixed(1)} (n ${v.n})` : 'n 0');
+  const streets = (o) => Object.entries(o ?? {}).map(([st, v]) => `${st} ${x(v)}`).join('; ');
   const lines = [
-    'Estimator calibration (known ground: Horse decisions against one person that really took the line; predicted minus realised, bb per decision; calibrated when within 1 SE of zero over >= 30):',
+    'Estimator calibration (known ground: Horse decisions against one person that really took the line; predicted minus realised, bb per decision; calibrated when the AFTER mean is within 1 SE of zero over >= 30). BEFORE = no betting after the line; AFTER = with the measured play after the line (cross-fitted: each hand valued with the half of the known ground it is not in):',
     '',
-    '| Line type | Predicted minus realised | Calibrated | By street |',
-    '|---|---|---|---|',
+    '| Line type | Before | After | Calibrated | After, by street | Before, by street | No measured continuation |',
+    '|---|---|---|---|---|---|---|',
   ];
   for (const [t, c] of rows)
     lines.push(
-      `| ${t} | ${fmtCal(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${Object.entries(c.byStreet)
-        .map(([st, x]) => `${st} ${x.mean >= 0 ? '+' : ''}${x.mean.toFixed(1)} +/- ${x.se === null ? '-' : x.se.toFixed(1)} (n ${x.n})`)
-        .join('; ')} |`
+      `| ${t} | ${x(c.before)} | ${x(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${streets(c.byStreet)} | ${streets(c.beforeByStreet)} | ${c.unmeasured ?? 0} |`
     );
   return lines.join('\n');
 }
