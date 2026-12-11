@@ -71,7 +71,8 @@ SCHEMA = f"""
 CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
 CREATE SCHEMA auth;
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
-  AS $$ SELECT nullif(current_setting('test.uid', true), '')::uuid $$;
+  AS $$ SELECT coalesce(nullif(current_setting('test.uid', true), ''),
+                        nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')::uuid $$;
 CREATE TABLE profiles(id uuid PRIMARY KEY, is_horse boolean DEFAULT false);
 CREATE TABLE clubs(id uuid PRIMARY KEY, owner_id uuid);
 CREATE TABLE club_members(club_id uuid, user_id uuid, role text, status text);
@@ -244,6 +245,8 @@ try:
     seed()
     run('\n'.join(sql_rows))
     run(MIGRATION.read_text())
+    leftover = run("SELECT count(*) FROM anti_cheat_flags")
+    check('the-install-probes-leave-nothing-behind', leftover == '0', leftover)
     run('GRANT USAGE ON SCHEMA auth TO authenticated; GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;')
 
     # Both read shapes of the hand window return the club's own hands only.

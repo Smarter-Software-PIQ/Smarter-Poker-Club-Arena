@@ -797,6 +797,62 @@ BEGIN
 END
 $fn$;
 
+
+-- @probe-for: public.fn_ca_integrity_review_queue
+DO $probe$
+DECLARE
+  v_club  uuid;
+  v_owner uuid;
+  v_out   jsonb;
+BEGIN
+  -- Run the body as a club's owner (a GUC set here is undone with the probe),
+  -- on a club with no tables where one exists, so the read is a few rows.
+  SELECT c.id, c.owner_id INTO v_club, v_owner
+    FROM public.clubs c
+   WHERE c.owner_id IS NOT NULL
+   ORDER BY (EXISTS (SELECT 1 FROM public.tables t WHERE t.club_id = c.id)), c.id
+   LIMIT 1;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  v_out := public.fn_ca_integrity_review_queue(v_club, 'multi_account', 1, 100);
+  IF jsonb_typeof(v_out -> 'findings') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'INTEGRITY_QUEUE_PROBE: findings is not an array: %', v_out;
+  END IF;
+  v_out := public.fn_ca_integrity_review_queue(v_club, 'chip_dump', 1, 100);
+  v_out := public.fn_ca_integrity_review_queue(v_club, 'soft_play', 1, 100);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_integrity_escalate_pair
+DO $probe$
+DECLARE
+  v_club  uuid;
+  v_owner uuid;
+  v_a     uuid;
+  v_b     uuid;
+  v_out   jsonb;
+BEGIN
+  SELECT c.id, c.owner_id INTO v_club, v_owner
+    FROM public.clubs c
+   WHERE c.owner_id IS NOT NULL
+     AND (SELECT count(*) FROM (SELECT 1 FROM public.club_members m WHERE m.club_id = c.id LIMIT 2) x) = 2
+   ORDER BY c.id
+   LIMIT 1;
+  SELECT m.user_id INTO v_a FROM public.club_members m WHERE m.club_id = v_club ORDER BY m.user_id LIMIT 1;
+  SELECT m.user_id INTO v_b FROM public.club_members m WHERE m.club_id = v_club AND m.user_id <> v_a ORDER BY m.user_id LIMIT 1;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_owner, 'role', 'authenticated')::text, true);
+  -- Two members of the club: the escalation writes its two flags, and this
+  -- block's unwind takes them back out with it.
+  v_out := public.fn_ca_integrity_escalate_pair(v_club, 'chip_dump', v_a, v_b, 'low', 'migration probe');
+  IF NOT coalesce((v_out ->> 'ok')::boolean, false) THEN
+    RAISE EXCEPTION 'INTEGRITY_ESCALATE_PROBE: %', v_out;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- ---------------------------------------------------------------------------
 -- Grants. The detectors and the _for forms trust their caller and are
 -- service_role only; the two public forms check authority themselves.
