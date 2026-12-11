@@ -52,6 +52,7 @@ import {
   styleSwitchDecisionOpts,
 } from '../engine/HorseStyleSwitch.js';
 import {
+  OPPONENT_RECORD_RECENT_HOURS,
   omahaBetReadLearn,
   omahaBetReadReset,
   type OmahaBetReadHand,
@@ -153,7 +154,15 @@ export interface PeopleExportDay {
  *  whose settled time is known is learned the way production learns it (workerRuntime.observeCompletedHandInMind at
  *  hand completion, HorseExploitHydrator at boot): one hand at a time, in settled order, only when it settled strictly
  *  before the decision, never the hand being decided, with its settled time as the learner's hand time (the time the
- *  fast-decay layer ages on). Hands with no known time keep the day rule. Forward only. */
+ *  fast-decay layer ages on). Hands with no known time keep the day rule. Forward only.
+ *  ENGINE BOOTS (opt-in, `boots` given with `handTimes`; horse-memory-replay.ts --betread-boots;
+ *  docs/horse-root-causes.d/the-replayed-bet-read-record-never-restarted-with-the-engine.md): production's record is
+ *  memory only. At every engine boot each worker rebuilds it from the hands created in the last
+ *  OPPONENT_RECORD_RECENT_HOURS (72; HorseExploitHydrator) and learns live after that. With the boot instants given, the
+ *  record a decision reads is reset at the latest boot at or before it and holds exactly the timed hands settled later
+ *  than that boot minus the window and strictly before the decision (never the decided hand). A decision before the
+ *  first boot given keeps the whole record (counted in `nodesBeforeFirstBoot` by the caller's meta). Export hands with
+ *  no known time are never learned while boots are given (their count is `dayRuleHands`): the window needs a time. */
 export class AsOfBetRead {
   private readonly days: PeopleExportDay[];
   private at = 0;
@@ -172,10 +181,29 @@ export class AsOfBetRead {
    *  another hand (production learns it at its completion; it is never dropped) */
   private held: { h: PeopleExportHand; atMs: number } | null = null;
   private throughMs = -Infinity;
+  /** engine boots (ms, ascending) the record restarts at, or null (one record from the first export hand on) */
+  readonly bootsMs: readonly number[] | null;
+  /** the boot rebuild's window in ms (OPPONENT_RECORD_RECENT_HOURS) */
+  readonly bootWindowMs = OPPONENT_RECORD_RECENT_HOURS * 3_600_000;
+  /** boots: the index of the boot the installed record was rebuilt at (-1 = before the first boot given) */
+  private bootAt = -1;
+  /** boots: how many times the record was rebuilt, the hands in the installed record, and the decisions fed before
+   *  the first boot given (they read a record that never restarted) */
+  rebuilds = 0;
+  inRecord = 0;
+  beforeFirstBoot = 0;
   constructor(
     days: readonly PeopleExportDay[],
-    handTimes: ReadonlyMap<string, number> | null = null
+    handTimes: ReadonlyMap<string, number> | null = null,
+    boots: readonly number[] | null = null
   ) {
+    if (boots !== null) {
+      if (handTimes === null)
+        throw new Error('AsOfBetRead: engine boots need the hand times (hand as-of)');
+      if (boots.length === 0 || boots.some((b) => !Number.isFinite(b)))
+        throw new Error('AsOfBetRead: engine boots must be one or more finite instants');
+    }
+    this.bootsMs = boots === null ? null : [...boots].sort((a, b) => a - b);
     const sorted = [...days].sort((a, b) => a.dayMs - b.dayMs);
     this.handAsOf = handTimes !== null;
     if (handTimes) {
@@ -200,6 +228,7 @@ export class AsOfBetRead {
     this.hands++;
     if (omahaBetReadLearn(atMs !== null ? { ...hand, handTimestampMs: atMs } : hand)) {
       this.learned++;
+      this.inRecord++;
       if (hand.shown.size === 0) this.learnedWithoutAShownCard++;
     }
   }
@@ -213,6 +242,23 @@ export class AsOfBetRead {
           'AsOfBetRead.learnThrough: time went backwards (feed decisions in time order)'
         );
       this.throughMs = tMs;
+      if (this.bootsMs) {
+        // the latest engine boot at or before the decision: the record restarts there, from the window before it
+        let b = this.bootAt;
+        while (b + 1 < this.bootsMs.length && this.bootsMs[b + 1]! <= tMs) b++;
+        if (b !== this.bootAt) {
+          this.bootAt = b;
+          this.rebuilds++;
+          omahaBetReadReset();
+          this.inRecord = 0;
+          this.held = null;
+          const from = this.bootsMs[b]! - this.bootWindowMs;
+          let i = 0;
+          while (i < this.timed.length && this.timed[i]!.atMs <= from) i++;
+          this.nextTimed = i;
+        }
+        if (this.bootAt < 0) this.beforeFirstBoot++;
+      }
       if (this.held && this.held.h.id !== excludeHandId) {
         const { h, atMs } = this.held;
         this.held = null;
@@ -224,12 +270,37 @@ export class AsOfBetRead {
         else this.learnOne(x.h, x.atMs);
       }
     }
+    if (this.bootsMs) return this.inRecord;
     while (this.at < this.days.length && tMs >= this.days[this.at]!.dayMs + 2 * 86_400_000) {
       for (const h of this.days[this.at]!.hands) this.learnOne(h, null);
       this.at++;
     }
     return this.learned;
   }
+}
+
+/**
+ * The engine boot instants of a --betread-boots file: a non-empty array of ISO instants WITH a zone (a Postgres
+ * timestamptz text such as `2026-12-10 22:00:41.882607+00` is accepted) or epoch milliseconds, returned ascending.
+ * Anything else throws: an instant read in the wrong zone would restart the record at the wrong hand.
+ */
+export function engineBootInstantsOf(raw: unknown): number[] {
+  if (!Array.isArray(raw) || raw.length === 0)
+    throw new Error('engine boots: a JSON array of one or more boot instants is required');
+  return raw
+    .map((x) => {
+      const text = typeof x === 'string' ? x.trim() : '';
+      const t =
+        typeof x === 'number'
+          ? x
+          : /(Z|[+-]\d{2}(:?\d{2})?)$/.test(text)
+            ? Date.parse(text.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'))
+            : NaN;
+      if (!Number.isFinite(t))
+        throw new Error(`engine boots: not an instant with a zone: ${String(x)}`);
+      return t;
+    })
+    .sort((a, b) => a - b);
 }
 
 export interface MemoryInputs {
@@ -261,6 +332,9 @@ export interface MemoryMode {
   /** present only with --betread-hand-asof: the bet-read record was learned hand by hand as of each decision
    *  (absent = the default day rule, a record 24-48 h late) */
   betReadAsOf?: 'hand';
+  /** present only with --betread-boots: how many engine boots the bet-read record restarts at (each rebuilt from the
+   *  72 h before it, as production's workers rebuild it); absent = one record that never restarts */
+  betReadBoots?: number;
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -323,6 +397,7 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
     bounty: inputs.bounty ? 'asof' : 'none',
   };
   if (inputs.betRead?.handAsOf) mode.betReadAsOf = 'hand';
+  if (inputs.betRead?.bootsMs) mode.betReadBoots = inputs.betRead.bootsMs.length;
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
       'memory-on replay: opponent history and the production bet-read learner are both required (a memory-off grade missed the leaks of 2026-11-28); pass allowMemoryOff to run without them, and the output says so'
