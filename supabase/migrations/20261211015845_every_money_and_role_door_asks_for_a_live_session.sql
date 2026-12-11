@@ -190,6 +190,7 @@ DECLARE
   v_body   text;
   v_prefix text;
   v_at     integer;
+  v_new    text;
   v_before record;
   v_after  record;
   v_gated  integer := 0;
@@ -239,15 +240,19 @@ BEGIN
     SELECT p.proowner, p.proacl::text AS acl, p.prosecdef, p.proconfig::text AS cfg, p.provolatile
       INTO v_before FROM pg_proc p WHERE p.oid = v_oid;
 
-    EXECUTE left(v_def, v_at) || c_guard || substr(v_def, v_at + 1);
+    v_new := left(v_def, v_at) || c_guard || substr(v_def, v_at + 1);
+    EXECUTE v_new;
 
     SELECT p.proowner, p.proacl::text AS acl, p.prosecdef, p.proconfig::text AS cfg, p.provolatile
       INTO v_after FROM pg_proc p WHERE p.oid = v_oid;
     IF v_after IS DISTINCT FROM v_before THEN
       RAISE EXCEPTION 'live-session gate: % changed owner, ACL, security or settings', r.sig;
     END IF;
-    IF strpos(pg_get_functiondef(v_oid), c_guard) = 0 THEN
-      RAISE EXCEPTION 'live-session gate: % does not carry the guard after the rewrite', r.sig;
+    -- Exactly the text executed, so a release contract can pin md5 of the
+    -- rewritten body ahead of time (scripts/verification-harness/
+    -- cashier-release-contract.sql, session_gate_successor_hash).
+    IF pg_get_functiondef(v_oid) IS DISTINCT FROM v_new THEN
+      RAISE EXCEPTION 'live-session gate: % does not read back as the rewritten text', r.sig;
     END IF;
     v_gated := v_gated + 1;
   END LOOP;

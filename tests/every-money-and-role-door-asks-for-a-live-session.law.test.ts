@@ -156,7 +156,8 @@ describe('every money and role door asks for a live session', () => {
       "RAISE EXCEPTION ''SESSION_REVOKED: this session is signed out - sign in again'' USING ERRCODE = ''28000'';"
     );
     expect(body).toContain("v_at := v_head + length(v_prefix) + length('BEGIN');");
-    expect(body).toContain('EXECUTE left(v_def, v_at) || c_guard || substr(v_def, v_at + 1);');
+    expect(body).toContain('v_new := left(v_def, v_at) || c_guard || substr(v_def, v_at + 1);');
+    expect(body).toContain('IF pg_get_functiondef(v_oid) IS DISTINCT FROM v_new THEN');
     // A door whose shape is not understood refuses the install by name.
     expect(body).toMatch(/cannot place the guard in %/);
     expect(body).toMatch(/is STRICT; its guard cannot be proven/);
