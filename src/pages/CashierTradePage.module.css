@@ -2822,6 +2822,23 @@ arrow says the direction in force. */
   font-weight: 750;
 }
 
+.selectedActions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 44px;
+  gap: clamp(3px, 1vw, 8px);
+}
+
+.page .actionBar .selectedActions .actionsLauncher {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  border-width: 7px;
+  font-size: clamp(10px, 2.7vw, 15px);
+  line-height: 1.05;
+  white-space: normal;
+}
+
 .console .actionsBack {
   width: 100%;
   min-height: 44px;
