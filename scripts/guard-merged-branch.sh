@@ -4,6 +4,14 @@
 # The pre-push hook passes the actual destination branch from Git's stdin, so
 # this guard never guesses from HEAD and has no bypass. An unreadable authority
 # fails closed: a successful but orphaned push is the defect being prevented.
+#
+# A branch is judged by ALL of its same-repository pull requests, not the
+# newest one. Any OPEN pull request makes it pushable (the push lands on that
+# PR) whatever closed or merged pull requests also name it; a branch whose pull
+# requests are all closed or merged is refused, named by the newest of them.
+# 2026-12-10: agent/plo-lead17/nlh-hu2 had OPEN #13089 and a duplicate #13090
+# created one second later and closed; judging only the highest number refused
+# a docs-only push to the open PR as "CLOSED pull request #13090".
 
 set -uo pipefail
 
@@ -58,7 +66,7 @@ GQL_QUERY='query($owner: String!, $repo: String!, $branch: String!) {
     pullRequests(
       headRefName: $branch
       states: [OPEN, CLOSED, MERGED]
-      first: 10
+      first: 100
       orderBy: { field: CREATED_AT, direction: DESC }
     ) {
       nodes {
@@ -184,10 +192,16 @@ try {
       typeof p.headRepositoryOwner?.login === "string" &&
       p.headRepositoryOwner.login.toLowerCase() === headOwner
   );
+  // An OPEN pull request makes the branch pushable whatever closed or merged
+  // duplicates also name it (see the header comment); otherwise the newest PR rules.
+  const open=prs.filter((p) => p.state === "OPEN" && !p.mergedAt);
+  prs.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
+  open.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
   if (prs.length === 0) {
     console.log("NONE");
+  } else if (open.length > 0) {
+    console.log(`OPEN ${open[0].number ?? "unknown"}`);
   } else {
-    prs.sort((a,b) => (Number(b.number) || 0) - (Number(a.number) || 0));
     const pr=prs[0];
     const number=pr.number ?? "unknown";
     if (pr.mergedAt || pr.state === "MERGED") console.log(`MERGED ${number}`);
@@ -240,7 +254,7 @@ try {
   HEAD_OWNER="${SLUG%%/*}"
 
   RESP="$(GH_PAGER=cat gh api -X GET "repos/$SLUG/pulls" \
-    -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=10 \
+    -f "head=$HEAD_OWNER:$BRANCH" -f state=all -F per_page=100 \
     2>/dev/null || true)"
 
   if [[ -z "$RESP" ]]; then
@@ -261,7 +275,10 @@ elif not prs:
     print("NONE")
 else:
     prs.sort(key=lambda p: p.get("number", 0), reverse=True)
-    pr = prs[0]
+    # An open pull request makes the branch pushable whatever closed or merged
+    # duplicates also name it; otherwise the newest PR rules.
+    open_prs = [p for p in prs if p.get("state") == "open" and not p.get("merged_at")]
+    pr = open_prs[0] if open_prs else prs[0]
     number = pr.get("number", "unknown")
     if pr.get("merged_at"):
         print(f"MERGED {number}")

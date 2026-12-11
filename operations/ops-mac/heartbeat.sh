@@ -13,27 +13,15 @@
 #                                  since), or the job ended because its PR closed
 #                                  without merge (nothing left to install).
 Q=~/.smarter-poker/install-queue; O=~/.smarter-poker/ops
-J=$(python3 - <<'PY'
-import json, os, subprocess, time, glob
-import importlib.util
-def disks():
-    # A missing or broken disk_report.py must never silence the heartbeat.
-    try:
-        s=importlib.util.spec_from_file_location('disk_report',os.path.expanduser('~/.smarter-poker/ops/disk_report.py'))
-        m=importlib.util.module_from_spec(s); s.loader.exec_module(m); return m.report()
-    except Exception as e: return {"error": ("disk_report.py: "+str(e))[:120]}
-boot=subprocess.run(['sysctl','-n','kern.boottime'],capture_output=True,text=True).stdout
-try: up=int(time.time())-int(boot.split('sec =')[1].split(',')[0])
-except Exception: up=None
-q=os.path.expanduser('~/.smarter-poker/install-queue')
-alive=subprocess.run(['pgrep','-f','install-queue.sh'],capture_output=True).returncode==0
-claude=subprocess.run(['pgrep','-x','Claude'],capture_output=True).returncode==0
-print(json.dumps({"uptime_s":up,"load":os.getloadavg()[0],
- "disks":disks(),
- "install_queue":{"service_alive":alive,"pending":len(glob.glob(q+'/pending/*.job')),"running":len(glob.glob(q+'/running/*.job'))},
- "claude_app_running":claude}))
-PY
-)
+# Keep the existing LaunchAgent invocation finite even if its database helper,
+# queue lookup or cleanup stalls. The child still executes this maintained job.
+if [ "${1:-}" != '--within-heartbeat-deadline' ]; then
+  exec python3 -B "$O/heartbeat_snapshot.py" --run-job "$0"
+fi
+# A missing or broken disk_report.py must never silence the heartbeat.
+# Bound each optional probe in a child process, including a blocked filesystem
+# syscall. Unknown disk/process evidence stays unknown, never a healthy value.
+J=$(python3 -B "$O/heartbeat_snapshot.py") || J='{"disks":{"error":"heartbeat snapshot failed"}}'
 L=~/.smarter-poker/logs/heartbeat.log
 [ -f $L ] && [ $(stat -f %z $L) -gt 5242880 ] && mv -f $L $L.1
 echo "SELECT smarter_private.record_host_heartbeat('ops-mac-studio', :'d'::jsonb);" | $O/db.sh -v "d=$J" -f - >> $L 2>&1
@@ -75,3 +63,14 @@ echo "SELECT count(public.fn_resolve_operational_alerts('install-queue', j->>'ke
   FROM jsonb_array_elements(:'f'::jsonb) j
  WHERE (j->>'closed')::boolean
     OR EXISTS (SELECT 1 FROM supabase_migrations.schema_migrations m WHERE m.version = j->>'version');" | $O/db.sh -v "f=$F" -f - >> $L 2>&1
+# DATABASE INFRASTRUCTURE SAMPLE (cost review 2026-12-10): CPU, memory, swap,
+# disk operations and space, connections and realtime from the project's
+# metrics endpoint, plus (at most hourly) the Management API's compute tier,
+# provisioned disk and request counts. Stored by
+# smarter_private.record_infra_metrics_sample for the daily digest's Cost
+# Watch. Last, so it can never delay or silence the heartbeat above; a failed
+# read is stored as prom_error / mgmt_error inside the sample.
+M=$(python3 -B $O/infra_metrics.py 2>/dev/null)
+if [ -n "$M" ]; then
+  echo "SELECT smarter_private.record_infra_metrics_sample(:'m'::jsonb);" | $O/db.sh -v "m=$M" -f - >> $L 2>&1
+fi

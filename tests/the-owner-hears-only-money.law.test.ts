@@ -29,6 +29,7 @@ const files = readdirSync(DIR)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
   .sort();
 const rootSql = readFileSync(join(DIR, ROOT), 'utf8');
+const AM = readFileSync(join(__dirname, '..', 'infra', 'monitoring', 'alertmanager.yml'), 'utf8');
 
 function latest(fn: string): { file: string; body: string } {
   const head = new RegExp(
@@ -162,5 +163,31 @@ describe('the owner hears only money', () => {
         /DROP\s+TABLE[^;]*reliability_owner_money_summaries/i
       );
     }
+  });
+
+  it('Alertmanager emails the owner only through the delivery-loss safety net, never about the engine', () => {
+    // Owner decision 2026-12-10: no engine, drill, cutover or non-critical
+    // alert reaches the owner by any channel. The only owner address in the
+    // monitoring config belongs to email-delivery-loss (the inbox road itself
+    // is down, at most once a day).
+    const receivers = AM.slice(AM.indexOf('\nreceivers:'));
+    const blocks = receivers.split(/\n {2}- name: /).slice(1);
+    // The owner's address is read from the delivery-loss receiver itself, so
+    // no personal address is written in a source file.
+    const lossBlock = blocks.find((b) => b.startsWith('email-delivery-loss')) ?? '';
+    const ownerEmail = /- to: '([^']+)'/.exec(lossBlock)?.[1] ?? '';
+    expect(ownerEmail, 'email-delivery-loss names its recipient').toMatch(/@/);
+    expect(ownerEmail).not.toBe('admin@smarter.poker');
+    const owners = blocks.filter((b) => b.includes(ownerEmail)).map((b) => b.split('\n')[0].trim());
+    expect(owners).toEqual(['email-delivery-loss']);
+    expect(AM).not.toContain('receiver: email-engine-crash');
+    const deliveryLoss = AM.slice(
+      AM.indexOf('receiver: email-delivery-loss') - 300,
+      AM.indexOf('receiver: email-delivery-loss')
+    );
+    expect(deliveryLoss).toContain(
+      'alertname=~"PagerDeliveryFailing|WorldHubUnreachableFromMonitoring|DomainRegistrationExpiresWithin7Days"'
+    );
+    expect(deliveryLoss).not.toMatch(/Engine|Drill|Cutover/);
   });
 });

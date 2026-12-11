@@ -501,8 +501,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'suspends the test-only RecordCensus during telemetry-only facing-bet counterfactual receipts (omahaOwnRecordIsRecencyWeighted & omahaRiverRecordCountsMuckedBets); production: one null check',
       ],
       withBrainTelemetrySuspended: [
-        10,
-        'pauses the counters for telemetry-only counterfactual receipts (tight-read, omahaHudReadsAreRecencyBlended, omahaDeepTurnRealizationIsDynamic, omahaOwnRecordIsRecencyWeighted facing-bet & flop rules, omahaRiverRecordCountsMuckedBets) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt)',
+        11,
+        'pauses the counters for telemetry-only counterfactual receipts (tight-read, omahaHudReadsAreRecencyBlended, omahaDeepTurnRealizationIsDynamic, omahaOwnRecordIsRecencyWeighted facing-bet & flop rules, omahaRiverRecordCountsMuckedBets) (+1 omahaPeopleTablesArePerPlayer rewound receipt) (+1 omahaFacingBetTablesArePerPlayer rewound receipt) (+1 omahaTurnCallAgainstAnAllInIsFinal not-final verdict for its receipt)',
       ],
       withOncePerDecisionReceiptsSuppressed: [
         1,
@@ -526,8 +526,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         'holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the action word a priced call takes at this table (call or all_in), read only to write the receipt',
       ],
       verdictOf: [
-        2,
-        'omahaTurnStabDefenceIsPriced & omahaDeepTurnRealizationIsDynamic receipts: pure facing-bet verdict on the unadjusted spot, compared only to name a receipt; the decision is the same either way',
+        3,
+        'omahaTurnStabDefenceIsPriced, omahaDeepTurnRealizationIsDynamic & omahaTurnCallAgainstAnAllInIsFinal receipts: pure facing-bet verdict on the unadjusted (not final) spot, compared only to name a receipt; the decision is the same either way',
       ],
       computeInner: [
         2,
@@ -600,6 +600,10 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
       deepTurnRealizationAnswer: [
         1,
         'records telemetry-only omahaDeepTurnRealizationIsDynamic counterfactual change metadata; never alters verdict.call',
+      ],
+      allInFinalAnswer: [
+        1,
+        'records telemetry-only omahaTurnCallAgainstAnAllInIsFinal counterfactual change metadata (the same spot not final); never alters verdict.call',
       ],
       vpipFloorLimpMadePending: [
         1,

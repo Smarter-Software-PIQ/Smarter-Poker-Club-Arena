@@ -1,6 +1,6 @@
 # omahaReraisedPotCallIsPriced: Authority For The Live Switch
 
-Built 2026-11-24 by the PLO lead-6 re-raised-pot lane (session 01BNteGX) from the decision audit of every PLO4/PLO5 cash hand with a person, Nov 20-24 (4,510 hands; leaks 1-4: calls of a 3-bet or 4-bet, out of position multiway the largest). Evidence NOT MET: it stays OFF until it has been shadowed. The option is registered, default off (read `=== true`), switchable live, PLO4/PLO5 cash only; its companion is `omahaReraisedPotReraiseIsPriced` (docs/horse-option-authority.d/omahaReraisedPotReraiseIsPriced.md). This file does not authorize switching either option on.
+**State: SHADOW since audit #290, 2026-12-10T08:37:25Z.** Built 2026-11-24 by the PLO lead-6 re-raised-pot lane (session 01BNteGX) from the decision audit of every PLO4/PLO5 cash hand with a person, Nov 20-24 (4,510 hands; leaks 1-4: calls of a 3-bet or 4-bet, out of position multiway the largest). Evidence NOT MET: it stays OFF until it has been shadowed. The option is registered, default off (read `=== true`), switchable live, PLO4/PLO5 cash only; its companion is `omahaReraisedPotReraiseIsPriced` (docs/horse-option-authority.d/omahaReraisedPotReraiseIsPriced.md). This file does not authorize switching either option on.
 
 ## The Owner's Rulings It Enforces
 
