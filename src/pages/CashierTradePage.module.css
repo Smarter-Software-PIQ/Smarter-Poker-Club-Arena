@@ -151,7 +151,7 @@
 }
 
 /* metallic-popups.css bevels every button inside a dialog with !important. */
-.consoleDialog :where(button:not(:global(.sc-plate))) {
+.consoleDialog:not(.actionsDialog) :where(button:not(:global(.sc-plate))) {
   border-color: transparent !important;
   box-shadow: none !important;
 }
@@ -920,16 +920,6 @@ arrow says the direction in force. */
   padding: min(0.6cqw, 3px) 0;
   border-top: 1px solid #000;
   box-shadow: var(--engraved-rule-lip);
-}
-
-.footerBtn {
-  min-height: 44px;
-  padding: min(1cqw, 5px);
-}
-
-.footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
 }
 
 /* ── Trade Record controls ────────────────────────────────────────────── */
@@ -2024,46 +2014,6 @@ arrow says the direction in force. */
   text-transform: inherit;
 }
 
-.actionButtons {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  min-height: 0;
-}
-
-.console .actionBar .footerBtn,
-.page.simple .actionBar .footerBtn {
-  /* 44px is the thumb target the production Cashier certificate enforces at
-     375 and 393 px (production-cashier.spec.ts). The painted dock grows the
-     few pixels this needs; its art is drawn at 100% x 100%. */
-  min-height: 44px;
-  height: 100%;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
-  color: var(--ink-silver);
-  font:
-    800 clamp(13px, 3.4cqw, 22px) / 1 'Roboto Condensed',
-    Inter,
-    system-ui,
-    sans-serif;
-  letter-spacing: 0.1em;
-  text-shadow: var(--ink-silver-bevel);
-  text-transform: uppercase;
-}
-
-.console .actionBar .footerBtn:first-child,
-.page.simple .actionBar .footerBtn:first-child {
-  color: var(--ink-blue);
-  text-shadow: var(--ink-blue-glow);
-}
-
-.console .actionBar .footerBtn:last-child,
-.page.simple .actionBar .footerBtn:last-child {
-  color: var(--ink-white);
-  text-shadow: var(--ink-white-glow);
-}
-
 /* Editable figures stay crisp; chrome glow belongs on the painted artwork. */
 .console input.entryInput {
   color: var(--ink-silver) !important;
@@ -2704,12 +2654,6 @@ arrow says the direction in force. */
   margin-left: auto;
 }
 @media (max-width: 360px) {
-  .console .actionBar .footerBtn,
-  .page.simple .actionBar .footerBtn {
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    white-space: nowrap;
-  }
   .page.simple .searchRow input::placeholder {
     font-size: 14px;
   }
@@ -2862,4 +2806,24 @@ arrow says the direction in force. */
   order: -2;
   width: 100%;
   min-width: 0;
+}
+
+.actionsDialog {
+  width: min(100%, 856px);
+}
+
+.page .actionBar .actionsLauncher {
+  width: 100%;
+  min-height: 44px;
+  border: 9px solid transparent;
+  border-image: var(--arena-active) 23 fill stretch;
+  color: #f4f8ff;
+  background: none;
+  font-weight: 750;
+}
+
+.console .actionsBack {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 4px;
 }
