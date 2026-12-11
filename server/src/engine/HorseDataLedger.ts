@@ -1497,6 +1497,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaTurnCallAgainstAnAllInIsFinal',
+    "PLO lead-18 worker turn-gap 2026-12-10 (plo-lead16-01BNteGa/turn-gap/LOG.md; root cause docs/horse-root-causes.d/a-turn-call-against-an-all-in-was-priced-as-if-betting-continued.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Inside omahaFacingBetEv on the turn: when every other live player is all in (the bettor included), the Horse's call ends the betting, so the spot is final (realization 1, no river-barrel caps) instead of taking the 0.85 / 0.92 realization and the paired-turn / unimproved caps as if the bettor could still bet the river. Public stacks only; no identity input. HorseOmahaFacingBetEv.ts (omahaNobodyCanBetAfterTheCall)",
+    'V94'
+  ),
+  flag(
     'omahaDeepTurnRealizationIsDynamic',
     "2026-12-06 horse-recency-wave2 (HorseOmahaDeepTurnRealization.ts + HorseOmahaFacingBetEv.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. Inside omahaFacingBetEv on the turn: conditions turn call equity realization on effective river SPR after call, nut redraw outs / already-computed runout robustness, and the bettor's river aggression (r.betCk / r.rBet). Public actions only; no identity input.",
     'V94'
@@ -1554,6 +1559,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'omahaPeopleTablesArePerPlayer',
     "PLO lead-16 worker people-tables 2026-12-08 (plo-lead16-01BNteGa/people-tables-b2/LOG.md; ported from lead-15 peopleCellsArePerBettor fe52c2e6). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Every live Omaha people table (the facing-bet bettor cells, record references, river regions, flop cells and caller width; the hidden, river pot type, turn pot type and turn line splits; people's heads-up and multiway fold to an opening bet; people's fold to a raise) is read from its fit PER PLAYER (scripts/ops/people-per-player-fit-lib.mjs: beta-binomial per family, each person's own rate shrunk to the population, a bootstrap over people as the uncertainty, a cell whose top player holds over a third of its weight or top three over two thirds carries its parent) instead of the pooled count, in which one PLO5 person was 60-89% of every PLO5 cell. HorseOmahaPeopleTables.ts is the one door: inside the option's frame every reader gets the per-player table of the same shape. Both directions. Identity never enters (people are grouped in the fit's memory only). HorseOmahaPeopleTables.ts, *.perPlayer.data.ts",
+    'V94'
+  ),
+  flag(
+    'omahaRiverFacingBetPriorIsPeopleMeasured',
+    "PLO lead-17 worker river-restore 2026-12-09 (plo-lead16-01BNteGa/river-restore/LOG.md; the river part of omahaFacingBetPriorIsPeopleMeasured, which was switched off 2026-12-08 for its turn calls). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. On the RIVER only, heads-up, with omahaFacingBetPriorIsPeopleMeasured off: the bettor (a bet or a raise) is priced exactly as that option prices him (the same code path behind a street gate at its source: the people-only river regions, the balanced share weighting a thin cell, his own shown bets, and every river option stacked on that price), EXCEPT where the river bettor raised the flop or the turn of this hand (a check-raise included): people's shown river bets after their own earlier raise do not support more calls (one pair or less 9 of 82 against 96 of 684; without the most frequent person 1 of 26) and a cell of that line would be one person's, so that line keeps today's price. Flop and turn decisions are untouched. Public actions and shown cards of people only; no identity input. HorseOmahaFacingBetPeoplePrior.ts (omahaRiverOnlyPeoplePriorActs)",
     'V94'
   ),
   flag(
@@ -2115,6 +2125,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'omahaFacingBetIsDefendedAtIndifference',
     "PLO lead-17 worker defend-v1 2026-12-10 (lead ruling after read-v3: a player's public frequencies do not predict what he shows when called; stop regime-guessing). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot), turn and river, heads-up, inside omahaFacingBetEv, facing a bet or raise; default off (read === true); PLO6, tournaments, hold'em and multiway untouched. Every bettor alike (owner rule 8: no rule keys on person against Horse; the one grade of 2026-12-10 ran with a person gate that anOmahaRuleNeverKeysOnPersonVsHorse refused, so the shipped code is ungraded against Horse bettors). The bettor's non-value share is people's shown composition of this street, line (first bet / fires again / raise / check-raise) and size with EACH PLAYER COUNTED ONCE (no player above 30% of a cell; a cell that cannot satisfy it is refused and its parent answers; no per-player shrinkage; HorseOmahaDefendPrior.ts and its generated data), moved by his own lifetime shown record (the lifetime HUD packet's vs.* counts) only from 30 shown wagers and beyond 2 standard errors. The verdict is counted at both edges of the estimate's band: both call, call; both fold, fold; a straddle is defended at the price-indifference frequency (1 - risk / (risk + reward) of his wager), the continuing hands taken from the top of the Horses' measured range at the node by the hand's equity against every holding with its own cards removed. No draw.",
+    'V94'
+  ),
+  flag(
+    'omahaFacingBetDefenceIsShownStrengthPriced',
+    "PLO lead-17 worker defend-v2 2026-12-10 (the successor of omahaFacingBetIsDefendedAtIndifference, graded once NOT MET; three causes verified on that grade's outputs: the straddle rank read every Horse hand of the node type, so 695 of 842 straddles called where indifference is 0.56; a cell held one share spread evenly over a stated value region while people's shown raises sit at its top; river bets after the bettor's own earlier check-raise had no cell). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot), turn and river, heads-up, inside omahaFacingBetEv, facing a bet or raise; default off (read === true); PLO6, tournaments, hold'em and multiway untouched. Every bettor alike (owner rule 8). The call is priced on the STRENGTH HISTOGRAM of people's shown wagers of this street, line (first bet / fires again / bet after his own earlier check-raise / raise / check-raise) and size with EACH PLAYER COUNTED ONCE (no player above 30% of a cell; a refused cell's parent answers, a bet after his earlier check-raise has no parent; no per-player shrinkage; HorseOmahaShownDefence.ts and its generated data): the Horse's exact share against each strength bin (river: by percentile; turn: over every river card), at the standing verdict's realization, rake and margin. The band is 2 standard errors of this hand's expected value over players (jackknife covariance of the histogram), or the bettor's own lifetime shown record's sampling band once that record is read (30 shown wagers and beyond 2 standard errors). The whole band above the margin calls, the whole band below folds; a straddle is defended at the price-indifference frequency (1 - risk / (risk + reward) of his wager), the hand ranked by its position in the band among the hands that reach such a node and straddle (a measured row). No draw.",
     'V94'
   ),
   flag(
@@ -3791,6 +3806,31 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentRejamCallReadsMeasuredRange',
+    "2026-12-10 PLO lead-17 worker nlh-rejam (lead's ruling after the first real-hand replay grade of the raise-defence options, lane nlh-decisions PR #13055: holdemTournamentBlindDefenceIsPriced met every bar but, with any raise-defence option on, the all-in call price read a re-jam from the solved jam range and the calls that added lost 0.61 +/- 0.27 bb each on real cards, n 223). Default off (read === true). It has effect only where holdemTournamentHeadsUpBigBlindDefenceIsPriced, holdemTournamentBlindDefenceIsPriced or holdemTournamentCommittedRaiseIsPriced is on: two-card no-limit hold'em tournament, preflop, the all-in call price (HorseLogic.priceHoldemTournamentPreflopAllInCall) facing a jam over a non-all-in open or over a non-all-in 3-bet reads the jammer's range from HorseHoldemTournamentRejamRange: the shown re-jams of the fit window, each player counted once, by the jammer's depth, his seat and the first raise's size (a thin cell pooled toward its parent), stretched along the strength order by the jammer's own re-raise record only where that record is more than two standard errors from the population share on ten opportunities or more; a jam the table does not measure keeps the widths the price has without those options. Never the solved range, never the first-in jam range. One rule for every re-jammer: no identity, no person-against-Horse key. Losses stay weighted by the pay-jump bubble factor where the tournament context prices one. Pure arithmetic, public actions, shown cards and the Horse's own cards only, no random draw of its own. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentBlindDefenceIsRobustlyPriced',
+    "2026-12-10 PLO lead-17 worker nlh-bd2 (the successor of holdemTournamentBlindDefenceIsPriced: it met every lane chip bar, +0.380 +/- 0.050 bb per changed decision, n 2,281, but its audited replay on HVH48-E was 7 fixed / 59 newly wrong; settled node by node in the lane's DISAGREEMENT.md with both hands known and the raiser's range measured, each player once: its fold/call flips facing an open were worth -0.07 +/- 0.08 bb (n 33), mostly a random draw from the equilibrium mix or the equilibrium's pure action with no margin; it replaced non-all-in raises it does not price, raise -> jam -0.63 +/- 0.40 (n 9); and it switched the all-in call price to the solved re-jam range). Default off (read === true). Same node as holdemTournamentBlindDefenceIsPriced (three or more dealt, a blind facing the first, non-all-in raise, nobody else in, effective <= 25 big blinds, preflop, not All-In-Or-Fold). Fold, call and all in are priced under three models already in the code (the anchored moved opponent at the solved realisation with the live bubble factor; the solution's own opponent; the v1 measured-prior price); the decision the engine makes with the option off is replaced only by the action whose least gain over the three models is largest and at least 0.10 big blinds. No random draw; a non-all-in raise is never replaced; the all-in call price is untouched (no solved re-jam range). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentRejamCallReadsPrecomputedRange',
+    "2026-12-10 PLO lead-17 worker nlh-rejam2 (the successor of holdemTournamentRejamCallReadsMeasuredRange, which passed every bar of its one grade except the pre-registered speed maximum: one node of 1,176 at 29.56 ms against 25). Default off (read === true). The SAME decision as holdemTournamentRejamCallReadsMeasuredRange on every node (proven on the replay's applicable nodes): with holdemTournamentHeadsUpBigBlindDefenceIsPriced, holdemTournamentBlindDefenceIsPriced or holdemTournamentCommittedRaiseIsPriced on, the preflop all-in call facing a jam over a non-all-in open or 3-bet reads the measured re-jam range (HorseHoldemTournamentRejamRange: shown re-jams, each player once, by depth, seat and first-raise size; the jammer's own re-raise record past two standard errors), never the solved range. What differs is cost only: the cell ranges are stored once at module load (HorseHoldemTournamentRejamRangePrecomputed, the same numbers measuredRejamRange builds, a copy per read), and the per-hand receipt's option-off look runs no second Monte Carlo (where the decision priced an overcall scenario or a second range, the option-off look is that scenario set with each equity moved by the re-jammer's class-table equity ratio, option-off range over measured range). Own receipt names (holdem_tournament_rejam_precomputed_*). Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentShortHandedBlindsArePriced',
+    "2026-12-10 PLO lead-17 worker nlh-hu (NLH tournament audit, AUDIT2 section D: heads-up big blind facing a raise folded 53% at 12bb and deeper and 81% under 12bb where the price asks about 25-30% equity; three-handed small blind first in folded 57% at 12-20bb against chip Nash about 35%). Root cause at the source (1,707 heads-up big-blind and 1,075 three-handed small-blind nodes replayed with receipts, Dec 6-9): HorsePreflop's short-stack node answers the heads-up big blind facing a raise with a jam over a fixed strength bar (0.72, V77 only raises it) or a fold, no call branch and no price (off fold 85% at 12bb or less, 53% at 12-25bb); the three-handed small blind is answered by the V70 open chart's three-handed row, one width at every depth (fold 44% at 12-20bb). Default off (read === true). No-limit hold'em tournaments, two cards, preflop, not All-In-Or-Fold, inside the raise-defence wiring and AFTER it: (a) two dealt, the big blind facing the small blind's one non-all-in raise at any depth where no raise-defence option owns the node: the priced best of fold / call / jam (HorseHoldemTournamentShortHanded): the opener's range is the top of the strength order at his measured open-raise share for the depth (each player counted once, stored table), moved by his own first-in raise record only past two standard errors; the call is valued with the repo's self-play out-of-position realisation; the jam against his best-response call of the Horse's own jam range (fictitious play, 40 rounds), moved by his own fold-to-re-raise record only past two standard errors; losses weighted by payJumpBubbleFactor where the node carries a pay jump. The engine's non-all-in re-raise is kept. (b) three dealt, the small blind first in: the engine's fold becomes the jam where the jam beats folding against the big blind's best-response call. Pure arithmetic, public actions and the Horse's own cards only, no random draw. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentShortHandedBlindsReadTheOpener',
+    "2026-12-10 PLO lead-17 worker nlh-hu2: the successor of holdemTournamentShortHandedBlindsArePriced (graded once, Evidence NOT MET: the three-handed small blind over-jammed at 12-20bb, fold 8% against a 25-45% band; heads-up chips not past 2 SE; against an opener who raises only the top 10% it lost 9.0 +/- 2.7 bb/100 at 18bb and 11.6 +/- 4.6 at 30bb). Causes verified at the source: (1) on that opener card all 70 priced heads-up big-blind nodes had no exploit read at all (HorseMind.opponentRead is null unless a statistic is engaged and rfi engages only on the high side), so the price defended against the population's 56% open width; (2) the small blind's fold became a jam wherever the jam beat folding, at every depth, where past the jam-or-fold depths the open beats the jam. Default off (read === true). The same nodes and price as its predecessor with: (1) the opener's open width read from his own raw record of opens (HorseMind.openRecordOf, rfi / rfiOpp; the population width at the depth, each player counted once, the prior; his own rate once it is more than two standard errors from it); (2) the three-handed small blind's fold becomes the jam only at depths up to the crossing where the repo's chip-EV equilibrium (the solved raise-defence tables, small blind first in against one big blind) has its jam mass fall below its open mass at the node's ante (the smaller crossing of the two solved open sizes), only for classes whose solved jam share exceeds their solved open share, and only where the live jam beats folding. Pure arithmetic, public actions and the Horse's own cards only, no random draw. Off: byte-identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentRiverBluffIsPriced',
     "PLO-OWNER lead-7 tourney-postflop 2026-11-26 (real-hand audit, NLH tournaments against people 2026-11-20..26: missed river bluffs the top tournament leak after the flop; owner: late-street bluffs are math dependent and blocker dependent or have the range advantage, never random). Default off (read === true). No-limit hold'em tournaments (MTT, SNG, Spin, heads-up; not All-In-Or-Fold), one board, heads-up in the pot, river, not facing a wager: the brain's check becomes a bluff at the legal size of highest EV (the cash opening side's targets capped at the effective stack, the shove where the stack makes it the size) only when it prices above the check with its losses weighted by the Horse's bubble factor where a pay jump is live (HorseLogic.postflopWagerPayoutPrice / payJumpBubbleFactor, the Phase 7 IcmModel factor) AND the Horse's cards remove more of his calling part than of his folding part or the Horse's line range outscores his (HorseHoldemTournamentLateIsPriced). A hand with a value size is left to the brain. Where a pay jump is live and the context cannot price it (no trusted stacks, payouts or identity, a satellite, a PKO, a mystery bounty), or on a live pay jump of a field larger than 60 (a compute bound: the ICM read costs 2-5 ms per equity there), it stands down. His fold from his own record shrunk to the equilibrium anchor. Draws no random number. Off: byte-identical.",
     "Hold'em Strategy"
@@ -3821,8 +3861,43 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemStyleReadsStayInBountyEvents',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em bounty, PKO and mystery-bounty events: the per-player style reads (styleValueBettorNotManiac, styleTightReRaiserRespect, styleTightPlayerExploit, styleStealTightBlinds, styleFoldBluff, styleValueExtraction, styleBigBetHonesty) stood down for the whole event (styleBountyContext), 55% of people's tournament hands. On: they stand down only where the bounty arithmetic replaces them, an all-in opponent the Horse covers (styleBountyStandsDown, styleBountyKnockoutLive); a bluff the read widens is discounted when the opponent covers the Horse (holdemTourneyBountyBluffDiscount). Split out of holdemTournamentPostflopParityIsPriced, which bundled this unblock with ungraded pricing.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesBeforeChips',
+    "PLO lead-17 worker nlh-sat 2026-12-10 (lead order after AUDIT2 section E). Default off (read === true). No Limit Hold'em satellites. (1) The award plan is frozen only when entry closes, so before it the context was incomplete (satellite_award_depth_unavailable) and no satellite read ran: 4,713 of 5,581 hands of the 15 Horse-only satellites after the seat-line change. On, a context whose only gap is that plan is completed from the plan the pool funds now (TournamentBrainContext.satelliteProvisionalPlan, the materializer's arithmetic on the pool so far and the ticket value frozen at the start). (2) A stack that holds a seat near the seats with entry closed, facing a preflop all-in, is decided on seat equity (HorseSatelliteSeatEquity: Plackett-Luce on the stacks above the blind runway, the award ladder in seats) over the engine's own all-in call scenarios, in the outermost frame of the decision, before the Nash call table, the all-in call price or any later path can answer; its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesOnce',
+    "PLO lead-17 worker nlh-sat2 2026-12-10 (lead order after nlh-sat's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesBeforeChips (graded once: every decision bar passed, speed failed, Evidence NOT MET; held OFF-ONLY as the record), with the SAME decisions (identical on every node of its 12,168-replica satellite grade set and 323 controls) at a bounded cost. (1) A satellite context whose only gap is the not yet frozen award plan is completed from the plan the pool funds now. (2) A satellite seat holder near the seats with entry closed, facing a preflop all-in, is decided on seat equity over the engine's own all-in call scenarios before any chip path, ONCE: the verdict is final and the rest of the decision is not asked again (the think time is the final action's own, no longer the replaced inner action's), and each range-equity estimate stops as soon as the interval its full estimate must land in cannot change the verdict (holdemRangeEquityUntilSettled, the same seeded draws). Its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold, the caller-range estimate settled the same way. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesExactly',
+    "PLO lead-17 worker nlh-sat3 2026-12-10 (lead order after nlh-sat2's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesOnce (graded once: decisions identical to the graded option on all 12,168 + 323 nodes, every bar passed but speed, B9 p99 3.61 against 3; held OFF-ONLY as the record), with the SAME decisions. Its p99 tail was the spots the production path answers from the Nash chart with no equity, where the seat frame's settled range-equity estimate still drew up to 3,000 deals. Here each heads-up preflop estimate of the seat frame (the all-in call's first scenario, the first-in jam's caller) is first the EXACT equity of the Horse's two cards against the range (HorseHoldemPreflopExactEquity: 169 x 169 integers from full board enumeration, card removal exact); where every value the settled estimate can land on (the exact value +/- 5 standard errors of its draws) gives one verdict, that verdict is final with no draw. Elsewhere, and for every multiway estimate, the settled estimate of satelliteSeatEquityDecidesOnce decides unchanged. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentShortStackAndBountyIsPriced',
     '2026-12-06 NLH tournament short-stack all-seat defence, PKO bounty EV, tight-jammer shrinkage & tight-opener 3-bet parity (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts). Single-board 2-card NLH tournaments (not All-In-Or-Fold): (1) retires static jamCallThresh blanket bar across ALL seats (blind + non-blind) at <=25bb facing a non-all-in raise with exact deterministic EV(fold, call, jam) and a priced call branch; (2) adds exact PKO/bounty chip overlay (IcmModel.bountyChipEquivalence), continuous tight-jammer range shrinkage, and PKO-weighted bubble factors to all-in call and postflop payout pricing; (3) replaces hard !tightOpener 3-bet block with deterministic EV-priced light 3-bets & squeezes conditioned on raiserFoldTo3Bet (unread tight openers never fire). Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). No Limit Hold'em satellites before the seats are decided. payJumpBubbleFactor declines every satellite, so the Nash call against a lone jam, the tournament all-in call price and the ante-aware open jam priced a satellite all-in at bubble factor 1 (chips); the Nash call answers before the V37 locked-seat rule and the all-in call price can reverse a V37 fold. On the 15 Horse-only satellites after the seat-line change (5,581 hands) locked seats called 27.7% of 253 all-ins and 31 calls put the seat at risk. On: those three owners read satelliteSeatBubbleFactor, the Horse's loss over gain in the event's own award ladder (Malmuth-Harville on the context stack vector, common random numbers, 1 to 5); where the context cannot price it they decline and the satellite read decides.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatHolderAllInIsPricedOnSeatEquity',
+    "PLO lead-17 worker nlh-phase2 2026-12-10. Default off (read === true). The successor of satelliteAllInIsPricedOnSeatEquity, whose one grade failed because the Malmuth-Harville factor is above 1 for a stack under the seat line (57% of the calls and 50 first-in jams of stacks under the line became folds: a short stack folding into blinding out). The same seat price (satelliteSeatBubbleFactor) is read only by a stack that holds a seat now: its place in the context's stack vector is inside the seats, ties against it. A stack under the line keeps the chip price it had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityReachesEveryStack',
+    "PLO lead-18 worker trn-bubble 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). Measured on 10 days of real satellite stack-offs with the Horse's real cards (Malmuth-Harville on the flat seat ladder): stacks under the seat line that could fold into a seat lost seat equity by jamming within 1.2x the seats (-0.26 +/- 0.12 % of the seat pool per first-in jam even against folding until the seats while paying every blind, n 314), and no option priced them (the seat frame of satelliteSeatEquityDecidesExactly reads seat holders only). On: that frame (same verdicts, seat equity on the stacks above the blind runway) for every stack near the seats; a stack under its runway has almost no seat equity by folding, so its jam and call stand.",
     "Hold'em Strategy"
   ),
   flag(
@@ -7304,6 +7379,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_turn_all_in_call_final_priced',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'the turn facing-bet verdict priced the call as final because every other live player is all in (omahaTurnCallAgainstAnAllInIsFinal)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_all_in_call_final_changed',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'pricing the turn call against all-ins as final changed the turn facing-bet verdict (omahaTurnCallAgainstAnAllInIsFinal)',
+    'V94'
+  ),
+  receipt(
     'omaha_deep_turn_realization_changed',
     'HorseLogic omahaFacingBetEvRule (omahaDeepTurnRealizationIsDynamic)',
     'dynamic SPR + nut-redraw + river-aggression turn realization changed the turn facing-bet verdict (omahaDeepTurnRealizationIsDynamic)',
@@ -7550,6 +7637,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_river_only_people_prior_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior, the river-only gate)',
+    'the facing-bet verdict priced a heads-up river bet or raise on the people-only measured river regions through the river-only gate, the parent option off (omahaRiverFacingBetPriorIsPeopleMeasured)',
+    'V94'
+  ),
+  receipt(
+    'omaha_river_only_people_prior_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior, the river-only gate)',
+    'the river verdict on the people-measured regions differs from the verdict on the old population prior and the public reads, the parent option off (omahaRiverFacingBetPriorIsPeopleMeasured)',
+    'V94'
+  ),
+  receipt(
     'omaha_defend_priced',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
     "the defended price decided a heads-up turn or river call or fold facing a person's bet or raise on people's each-player-once share of the street, line and size (omahaFacingBetIsDefendedAtIndifference)",
@@ -7595,6 +7694,54 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_defend_changed',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaDefendPrior)',
     "the defended price's call or fold differs from the verdict served without it (omahaFacingBetIsDefendedAtIndifference)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the shown-strength price decided a heads-up turn or river call or fold facing a bet or raise on the each-player-once strength histogram of people's shown wagers of the street, line and size (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_band_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the whole band of this hand's expected value over the cell's players is above the margin: the Horse calls (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_band_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the whole band of this hand's expected value over the cell's players is at or below the margin: the Horse folds (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_indifference_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    'the band straddles the price and the hand ranks inside the price-indifference frequency among the hands that reach such a node and straddle: the Horse calls (omahaFacingBetDefenceIsShownStrengthPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_indifference_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    'the band straddles the price and the hand ranks outside the price-indifference frequency among the hands that reach such a node and straddle: the Horse folds (omahaFacingBetDefenceIsShownStrengthPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_parent_cell',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the cell of the wager's own line and size was refused (too few players, too few shown wagers, or one player above 30%) and a parent cell answered (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_record_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the bettor's lifetime shown record of the street and kind differs from people's by more than 2 standard errors over at least 30 shown wagers and moved the histogram's weak part (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the shown-strength price's call or fold differs from the verdict served without it (omahaFacingBetDefenceIsShownStrengthPriced)",
     'V94'
   ),
   receipt(
@@ -11154,6 +11301,42 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'satellite_seat_holder_all_in_priced_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    "a satellite all-in of a stack that holds a seat was priced at its bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_holder_all_in_price_declined_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteSeatHolderAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it or place the stack (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_priced_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
+    "a No Limit Hold'em satellite all-in (the Nash call against a lone jam, the tournament all-in call price or the ante-aware open jam) was priced at the Horse's bubble factor in the event's award ladder instead of in chips; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_all_in_seat_price_declined_seen',
+    'HorseLogic.noteSatelliteSeatPrice (satelliteAllInIsPricedOnSeatEquity)',
+    'a satellite all-in was in scope but the context could not price it (no stack vector, award ladder or identity): the chip table or price declined and the satellite read decided; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_style_read_kept_in_bounty_seen',
+    'HorseLogic.noteStyleReadKeptInBounty (holdemStyleReadsStayInBountyEvents)',
+    "a per-player style read engaged in a No Limit Hold'em bounty, PKO or mystery-bounty event where no all-in opponent the Horse covers was in the hand (with the option off every style read stands down for the whole event); occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_under_line_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityReachesEveryStack)',
+    'a satellite stack under the seat line was priced on seat equity (blind runway included) by the seat frame; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_tournament_opponent_prize_equity_call_seen',
     'HorseLogic nash call vs jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
     'the call against a lone jam at a pay jump read the bubble factor between the Horse and the jammer (Malmuth-Harville on the real stacks and payouts) instead of the chip table; occurrence counter',
@@ -11247,6 +11430,210 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tourney_bluff_unpriced',
     'HorseLogic.holdemTournamentBluffPriced (holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced)',
     'the tournament bluff option could not build his line range or threw: the decision was kept',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_measured_range_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
+    'default-off holdemTournamentRejamCallReadsMeasuredRange: the preflop all-in call price read a jam over an open or over a 3-bet from the measured re-jam range (shown re-jams, each player once); occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_own_record_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
+    "the measured re-jam range was moved by the jammer's own re-raise record (more than two standard errors from the population share); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_unmeasured_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
+    'the jam is not one the table measures (a jam over a jam, a later raise): the price kept the widths it has without a raise-defence option, never the solved range; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_measured_call',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
+    'the all-in call against a re-jam priced on the measured re-jam range is a call where the same price on the solved jam range (the option off) folds',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_measured_fold',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsMeasuredRange)',
+    'the all-in call against a re-jam priced on the measured re-jam range is a fold where the same price on the solved jam range (the option off) calls',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'default-off holdemTournamentBlindDefenceIsRobustlyPriced: the blind-defence node was priced under the three models; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'the robust blind defence kept the decision the engine makes with the option off (no action beat it by the margin under every model, or the decision is a non-all-in raise); occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'the robust blind defence could not price the node under one of its models and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'the robust blind defence replaced the decision with a fold (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_call',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'the robust blind defence replaced the decision with a call (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_robust_all_in',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
+    'the robust blind defence replaced the decision with an all in (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_range_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'default-off holdemTournamentRejamCallReadsPrecomputedRange: the preflop all-in call price read a jam over an open or over a 3-bet from the measured re-jam range, from the table stored at load; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_own_record_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    "the precomputed option's measured re-jam range was moved by the jammer's own re-raise record (more than two standard errors from the population share); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_unmeasured_seen',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the precomputed option faced a jam the table does not measure: the price kept the widths it has without a raise-defence option, never the solved range; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_call',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the all-in call against a re-jam priced on the precomputed measured re-jam range is a call where the option-off look (the solved jam range) folds',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_rejam_precomputed_fold',
+    'HorseLogic.holdemAllInCallReference (holdemTournamentRejamCallReadsPrecomputedRange)',
+    'the all-in call against a re-jam priced on the precomputed measured re-jam range is a fold where the option-off look (the solved jam range) calls',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_hu_bb_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "default-off holdemTournamentShortHandedBlindsReadTheOpener: a heads-up big blind facing the small blind's non-all-in raise was answered by the short-handed price; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_sb_first_in_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "default-off holdemTournamentShortHandedBlindsReadTheOpener: a three-handed small blind's first-in fold inside the solved jam-or-fold structure was priced against the jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_own_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor's price moved the opener's fold to the jam by his own fold-to-re-raise record (past two standard errors); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_opener_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor's price read the opener's open width from his own record of opens (past two standard errors from the population width); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_reraise_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor kept the engine's non-all-in re-raise of a heads-up big blind; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor could not price the node (no class, no legal jam or call) and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_sb_structure_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    "the successor kept the three-handed small blind's fold: outside the solved jam-or-fold depths, or the class's solved open beats its jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered fold where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_call',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered call where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_ro_jam',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsReadTheOpener)',
+    'the successor answered the jam where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_hu_bb_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "default-off holdemTournamentShortHandedBlindsArePriced: a heads-up big blind facing the small blind's non-all-in raise (no raise-defence option owning it) was answered by the short-handed price; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_sb_first_in_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "default-off holdemTournamentShortHandedBlindsArePriced: a three-handed small blind's first-in fold was priced against the jam; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_own_record_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "the short-handed price moved the opener's fold to the jam by his own fold-to-re-raise record (past two standard errors); occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_reraise_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    "the short-handed price kept the engine's non-all-in re-raise of a heads-up big blind; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price could not price the node (no class, no legal jam or call) and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered fold where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_call',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered call where the engine did not',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_short_handed_jam',
+    'HorseHoldemTournamentRaiseDefenceWiring (holdemTournamentShortHandedBlindsArePriced)',
+    'the short-handed price answered the jam where the engine did not',
     "Hold'em Strategy"
   ),
   receipt(
@@ -12890,6 +13277,42 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Horse Switch'
   ),
   receipt(
+    'satellite_provisional_context_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite decision context whose only gap was the not yet frozen award plan was completed from the plan the pool funds now; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_call_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in called because its seat equity beat the fold (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_fold_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in folded because the fold kept more seat equity (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_kept_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam was kept: the seat is safe if it loses, or its seat equity beats the fold; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_folded_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam put the seat at risk and its seat equity did not beat the fold: folded (or checked); occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_declined_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat-equity decision was in scope but the context could not place the stack or price it: the decision kept its paths; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'v67_river_bet_raised_one_pair_priced_block_bet_fold_taken',
     'HorseLogic facing-a-bet river block-bet site (v67RiverBetRaisedOnePairIsPriced)',
     'a single-board 2-card NLH river block-bet-then-raised bluff-catcher folded deterministically because risk-adjusted EV(call) <= 0',
@@ -13062,6 +13485,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_people_prior_'] },
   // the defended facing-bet price names its own receipts in their descriptions; declared by prefix
   omahaFacingBetIsDefendedAtIndifference: { prefixes: ['omaha_defend_'] },
+  // the shown-strength facing-bet defence names its own receipts in their descriptions; declared by prefix
+  omahaFacingBetDefenceIsShownStrengthPriced: { prefixes: ['omaha_shown_defence_'] },
   // the people-measured multiway field names its own receipts in their descriptions; declared by prefix
   omahaMultiwayFieldIsPeopleMeasured: { prefixes: ['omaha_mw_people_field_'] },
   // the hidden-bet people cells name their own receipt in its description
@@ -13089,6 +13514,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the per-player people tables name their own receipt in its description; declared by prefix
   omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
+  // the river-only people price names its own receipts in their descriptions; declared by prefix
+  omahaRiverFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_river_only_people_prior_'] },
   // the per-player call-pricing tables name their own receipt in its description; declared by prefix
   omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix

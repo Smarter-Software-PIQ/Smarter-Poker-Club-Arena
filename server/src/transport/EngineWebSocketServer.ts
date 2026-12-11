@@ -37,6 +37,7 @@ import { playerExperienceTelemetry } from '../observability/PlayerExperienceTele
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import { refuseForeignOrigin } from './upgradeOrigin.js';
 import {
   type UpgradeSocket,
   guardUpgradeSocket,
@@ -68,6 +69,7 @@ import {
   recordWsReauthClose,
   recordWsSocketCapRefusal,
   runReauthSweep,
+  renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
   type TokenVerdict,
@@ -338,6 +340,9 @@ interface ConnectionState {
    * session revoked AFTER the upgrade.
    */
   token: string;
+  /** AUTH_RENEW bookkeeping (wsHelpers.renewConnectionToken). */
+  lastRenewAt?: number;
+  renewing?: boolean;
   privateSend?: AuthorizedPrivateSend;
   sessionRead?: Promise<boolean>;
   /** Epoch ms of the next re-auth. Staggered at connect, see REAUTH_INTERVAL_MS. */
@@ -681,6 +686,16 @@ export class EngineWebSocketServer {
           socket,
           'HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
         );
+        return;
+      }
+
+      // A browser page that is not ours may not open a table or multi socket,
+      // whatever token it carries (upgradeOrigin.ts). Other paths belong to
+      // the channel server, which applies the same rule to its own.
+      if (
+        (url.pathname === '/ws/multi' || url.pathname.startsWith('/ws/table/')) &&
+        refuseForeignOrigin(req, socket)
+      ) {
         return;
       }
 
@@ -1629,6 +1644,7 @@ export class EngineWebSocketServer {
       hand_id?: unknown;
       r?: unknown;
       ts?: unknown;
+      token?: unknown;
     }
   ): void {
     const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
@@ -1702,6 +1718,11 @@ export class EngineWebSocketServer {
           this.renderAck(tableId, conn.userId, msg.hand_id, msg.r === 1);
         return;
       }
+      case 'AUTH_RENEW':
+        // A refreshed session token renews this socket's re-check token
+        // (wsHelpers.renewConnectionToken: same user only, throttled).
+        void renewConnectionToken(conn, msg.token, (t) => this.verifyToken(t));
+        return;
       default:
         return; // action ingress stays REST-only, same as the single path
     }
@@ -1788,6 +1809,11 @@ export class EngineWebSocketServer {
           conn.userId,
           (msg as { hand_id?: unknown }).hand_id,
           (msg as { r?: unknown }).r === 1
+        );
+        return;
+      case 'AUTH_RENEW':
+        void renewConnectionToken(conn, (msg as { token?: unknown }).token, (t) =>
+          this.verifyToken(t)
         );
         return;
       default:

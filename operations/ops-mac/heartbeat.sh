@@ -27,6 +27,10 @@ L=~/.smarter-poker/logs/heartbeat.log
 echo "SELECT smarter_private.record_host_heartbeat('ops-mac-studio', :'d'::jsonb);" | $O/db.sh -v "d=$J" -f - >> $L 2>&1
 rc=$?
 echo "$(date -u +%FT%TZ) rc=$rc $J" >> $L
+# Memory pressure (2026-12-11): one HostMemoryPressure episode per warn or
+# critical level, ended on the original row when the level is normal again.
+# Bounded per send and never able to fail this heartbeat (heartbeat_snapshot.py).
+python3 -B "$O/heartbeat_snapshot.py" --memory-alerts "$J" >> $L 2>&1 || true
 # A drive that is not mounted has no free_pct (disk_report.py), so the
 # database's under-5% check cannot see it; say so here, once a day per volume.
 for V in $(print -r -- "$J" | python3 -c 'import json,sys; d=json.load(sys.stdin)["disks"]; print(" ".join(k for k,v in d.items() if isinstance(v,dict) and v.get("mounted") is False))'); do

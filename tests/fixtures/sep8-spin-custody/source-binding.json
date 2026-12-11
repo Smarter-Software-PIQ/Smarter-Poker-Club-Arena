@@ -129,7 +129,7 @@
     "supabase/migrations/20260918225150_original_spin_closure_ignores_only_elapsed_clock_metadata.sql": "f4a3660b311d3270e9d0dbec17c33a0d35488dfccc43dc97836dbcd54491a18d",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+    "scripts/qualification/ci-accounting-inputs.json": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -2370,6 +2370,58 @@
         "kind": "sha256",
         "previous": "8745166012708a9c0a7c613519c860ee9e6179fb5fa81c6ec151af4463a133fc",
         "current": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "signupNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated club-join notification receipt PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated message notification intent PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "5aea2272f689bd9fa48bb38b2032d4213f9f7904349b2387241b774a1e7470ff"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageSignupIntegration20261210": {
+    "reason": "Reviewed three-way integration of the signup notification (PR #13109) and message notification intent (PR #13111) candidates. The maintained execution projection was regenerated with qualification-input-projections.py --write; relative to the reviewed signup head its only change is the message branch's already-reviewed additive shard 8 step, so both native proofs now run on the required accounting shard. The admission projection is unchanged. Nested binding updates carry only these reviewed identities and their audits. Existing commands, assertions, budgets and historical financial outcomes are unchanged. Source identity only, not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5",
+        "current": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "promoDisburseRetryKeyRaceAccountingShard4_20261210": {
+    "reason": "Reviewed the additive seven-line accounting shard 4 invocation of tests/sql/money-races-2026-12-10/run.sh, the two-session PostgreSQL proof that fn_promo_disburse pays once per retry key (migration 20261211012506). The maintained execution projection changes only that new step; admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live payout proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
+        "current": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
       }
     ],
     "financialRecertification": false,

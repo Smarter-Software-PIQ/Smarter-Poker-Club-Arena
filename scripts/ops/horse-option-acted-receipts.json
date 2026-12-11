@@ -1373,13 +1373,6 @@
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
-    "omahaFacingBetIsDefendedAtIndifference": {
-      "releaseDefault": "off",
-      "source": "declared",
-      "keys": [],
-      "prefixes": ["omaha_defend_"],
-      "unlessOn": []
-    },
     "omahaPeoplePriorCountsHiddenBets": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1475,6 +1468,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaTurnCallAgainstAnAllInIsFinal": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_turn_all_in_call_final_changed", "omaha_turn_all_in_call_final_priced"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaDeepTurnRealizationIsDynamic": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -1563,6 +1563,13 @@
       "source": "declared",
       "keys": ["omaha_people_tables_per_player_changed"],
       "prefixes": ["omaha_people_tables_per_player_"],
+      "unlessOn": []
+    },
+    "omahaRiverFacingBetPriorIsPeopleMeasured": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_river_only_people_prior_"],
       "unlessOn": []
     },
     "omahaFacingBetTablesArePerPlayer": {
@@ -1864,6 +1871,20 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
+      "unlessOn": []
+    },
+    "omahaFacingBetDefenceIsShownStrengthPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_shown_defence_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
@@ -3310,6 +3331,80 @@
         "holdemTournamentHeadsUpBigBlindDefenceIsPriced"
       ]
     },
+    "holdemTournamentRejamCallReadsMeasuredRange": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_rejam_measured_call",
+        "holdem_tournament_rejam_measured_fold",
+        "holdem_tournament_rejam_measured_range_seen",
+        "holdem_tournament_rejam_own_record_seen",
+        "holdem_tournament_rejam_unmeasured_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentBlindDefenceIsRobustlyPriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_blind_defence_robust_all_in",
+        "holdem_tournament_blind_defence_robust_call",
+        "holdem_tournament_blind_defence_robust_fold",
+        "holdem_tournament_blind_defence_robust_kept_seen",
+        "holdem_tournament_blind_defence_robust_priced_seen",
+        "holdem_tournament_blind_defence_robust_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentRejamCallReadsPrecomputedRange": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_rejam_precomputed_call",
+        "holdem_tournament_rejam_precomputed_fold",
+        "holdem_tournament_rejam_precomputed_own_record_seen",
+        "holdem_tournament_rejam_precomputed_range_seen",
+        "holdem_tournament_rejam_precomputed_unmeasured_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentShortHandedBlindsArePriced": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_call",
+        "holdem_tournament_short_handed_fold",
+        "holdem_tournament_short_handed_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_jam",
+        "holdem_tournament_short_handed_own_record_seen",
+        "holdem_tournament_short_handed_reraise_kept_seen",
+        "holdem_tournament_short_handed_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "holdemTournamentShortHandedBlindsReadTheOpener": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_short_handed_ro_call",
+        "holdem_tournament_short_handed_ro_fold",
+        "holdem_tournament_short_handed_ro_hu_bb_priced_seen",
+        "holdem_tournament_short_handed_ro_jam",
+        "holdem_tournament_short_handed_ro_opener_record_seen",
+        "holdem_tournament_short_handed_ro_own_record_seen",
+        "holdem_tournament_short_handed_ro_reraise_kept_seen",
+        "holdem_tournament_short_handed_ro_sb_first_in_priced_seen",
+        "holdem_tournament_short_handed_ro_sb_structure_kept_seen",
+        "holdem_tournament_short_handed_ro_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentRiverBluffIsPriced": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -3370,6 +3465,27 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemStyleReadsStayInBountyEvents": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["holdem_style_read_kept_in_bounty_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteSeatEquityDecidesExactly": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_provisional_context_seen",
+        "satellite_seat_equity_call_seen",
+        "satellite_seat_equity_declined_seen",
+        "satellite_seat_equity_fold_seen",
+        "satellite_seat_equity_open_folded_seen",
+        "satellite_seat_equity_open_kept_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": ["satelliteSeatEquityDecidesBeforeChips", "satelliteSeatEquityDecidesOnce"]
+    },
     "holdemTournamentShortStackAndBountyIsPriced": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -3379,6 +3495,23 @@
         "holdem_tourney_short_stack_bounty_all_in_seen",
         "holdem_tourney_short_stack_bounty_reversal_refused_seen",
         "holdem_tourney_short_stack_bounty_tight_jammer_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["satellite_all_in_seat_price_declined_seen", "satellite_all_in_seat_priced_seen"],
+      "prefixes": [],
+      "unlessOn": []
+    },
+    "satelliteSeatHolderAllInIsPricedOnSeatEquity": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_seat_holder_all_in_price_declined_seen",
+        "satellite_seat_holder_all_in_priced_seen"
       ],
       "prefixes": [],
       "unlessOn": []

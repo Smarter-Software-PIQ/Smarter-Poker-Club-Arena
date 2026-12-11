@@ -1,0 +1,3 @@
+# tests/a-promo-disbursement-pays-once-per-retry-key.law.test.ts
+
+fn_promo_disburse (the one door that pays union and club promo chips, including the signup bonus and the 25 To 1K bonus) takes a transaction advisory lock on its op id before it reads its promo_disbursement receipt, so two calls with one retry key pay once (20261211012506, pinned to production's 2026-12-10 preimage). Every later redefinition must keep the lock before the receipt read and must not grant the function to anon or PUBLIC; the two-session race is proved before and after on a real PostgreSQL by tests/sql/money-races-2026-12-10/run.sh in CI accounting shard 4.

@@ -20,6 +20,13 @@ result is appended to the job file. Log: ~/.smarter-poker/logs/install-queue.log
 A job interrupted mid-run resumes first; an install is never replayed once its
 version is recorded in supabase_migrations.schema_migrations.
 
+Each dispatch follows its own run (2026-12-11). `install-driver.sh` sends a one-time 32-hex
+`intent_nonce` with every dispatch; the workflow's run-name appends it, and `own_run.py` finds the run
+titled `Apply Merged Migration <file> <nonce>` in any status, including `waiting` behind the workflow's
+per-migration concurrency group (that run has no jobs yet, which is how matching on the first job's name
+failed a correct install of 20261211004823 after three minutes). A run gets 15 minutes to appear and
+150 minutes to finish; past either the driver stops with the outcome unknown instead of guessing.
+
 ## Reach the solver PCs M1 and M2
 
     ~/.smarter-poker/ops/solver-host.sh check
@@ -134,6 +141,13 @@ The original evidence and investigation remain intact. Duplicate firing delivery
 record without manufacturing a newer observation; duplicate recovery has no additional effect.
 New events carry the host and individual volume scope expected by the controller.
 
+A probe that does not answer is unknown, not unusable (2026-12-11). Every `SsdVolumeUnusable` in the
+30 days to 2026-12-10 (incident `126cb728`) was `diskutil info` timing out at 20 s while the host load
+average was 80 to 231; the heartbeat's own df reading at the same minutes showed every volume mounted
+with unchanged free space. A timeout is now recorded in the state file as `unresponsive` with its first
+observation. It opens no episode and clears none, and is raised as `SsdVolumeUnusable` only after 30
+continuous minutes, with an error saying the drive's state is unknown. The run exits 2 meanwhile.
+
 If the Mac clock moves behind an episode's firing time, the watcher retains that open episode
 until an orderable recovery observation arrives. Other valid volume events still flow. An
 unorderable recovery is never saved into the outbox, where it would otherwise block every later send.
@@ -147,6 +161,30 @@ controller input change: both SSD Python suites, `test_heartbeat_snapshot.py`, a
 `scripts/ci/test-ssd-watch-postgres.mjs`. The native PostgreSQL proof runs the real producer SQL
 through the maintained inbox writer and Reliability Controller intake, including the original
 appended-resolution failure, exact-row recovery, lost acknowledgements and later episodes.
+
+## The heartbeat names who holds the memory (2026-12-11)
+
+Each heartbeat also carries `memory`: the macOS pressure level (`normal`, `warn`, `critical`), swap used
+in MB, the process count, and the eight largest process families by resident memory. A family is the
+program name plus the script or entry-point file name only (`node vitest`, `node horse-memory-replay.ts`,
+`npm exec @playwright/mcp`, an app bundle's name); no argument, path or environment value is recorded,
+because the snapshot is stored in the database. On 2026-12-10 07:48-07:59Z macOS killed processes under
+memory pressure while 121 node processes of one coalition held ~135 GiB on this 96 GiB Mac, the load
+reached 231, diskutil timed out and the heartbeat went silent; the Jetsam reports carry no command lines,
+so the jobs could not be named. `ps` is bounded like every other probe: a timeout records an error and
+the pressure and swap readings are kept.
+
+## Memory pressure pages, and holds new heavy jobs (2026-12-11)
+
+The heartbeat turns the kernel's memory pressure level into one `HostMemoryPressure` episode per level
+(source `host-heartbeat`; `warning` for warn, `critical` for critical; class `host_capacity`), naming the
+largest process families, and ends that exact original row when the level is normal again. Transitions are
+saved in `~/.smarter-poker/memory-pressure-state.json` before they are sent, and a failed send is resent
+under the same key on the next heartbeat. An unknown level opens and clears nothing.
+
+`scripts/lib/heavy-queue.sh` also holds a free slot while the level is warn or critical and another heavy
+job runs (`CA_HEAVY_QUEUE_MEMORY_GUARD=off` disables it). The first job always starts, an unknown level
+never holds, and `CA_HEAVY_QUEUE_MAX_WAIT` still bounds the wait.
 
 ## Heartbeat deadline and installation proof
 

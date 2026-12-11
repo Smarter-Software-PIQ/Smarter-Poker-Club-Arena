@@ -16,6 +16,145 @@ snapshot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(snapshot)
 
 
+class MemoryAttributionTests(unittest.TestCase):
+    """2026-12-10: 121 node processes held ~135 GiB and could not be named."""
+
+    def test_a_family_is_program_and_script_name_only(self):
+        family = snapshot.process_family
+        self.assertEqual(family('/opt/homebrew/bin/node --max-old-space-size=12000 --import tsx '
+                                'scripts/horse-memory-replay.ts --job /Volumes/x/job.json'),
+                         'node horse-memory-replay.ts')
+        self.assertEqual(family('node /repo/node_modules/.bin/vitest run tests/a.test.ts'), 'node vitest')
+        self.assertEqual(family('/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper --type=renderer'),
+                         'Google Chrome')
+        self.assertEqual(family('npm exec @playwright/mcp@latest'), 'npm exec @playwright/mcp')
+        self.assertEqual(family('npm exec @modelcontextprotocol/server-github'), 'npm exec @modelcontextprotocol/server-github')
+        self.assertEqual(family('/usr/bin/git maintenance run'), 'git')
+        self.assertEqual(family('/opt/homebrew/bin/python3.13 runner.py run --root /x'), 'python3 runner.py')
+        self.assertEqual(family(''), '?')
+
+    def test_no_argument_value_ever_reaches_the_snapshot(self):
+        secret = 'synthetic-fixture-value-must-not-appear'
+        lines = '\n'.join([
+            f'4194304 /usr/bin/curl -H apikey:{secret} https://example.invalid',
+            f'2097152 node --token={secret} /srv/app/server.js',
+            f'1048576 npm exec @scope/pkg@1.2.3 --key {secret}',
+            f'1048576 SUPABASE_SERVICE_ROLE_KEY={secret} node x.js',
+        ])
+        with patch.object(snapshot, 'command', side_effect=OSError('no sysctl here')):
+            result = snapshot.memory_snapshot(lines)
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertNotIn('example.invalid', json.dumps(result))
+        self.assertEqual(result['processes'], 4)
+
+    def test_families_are_ranked_by_resident_memory_and_bounded(self):
+        rows = ['1048576 node /a/vitest.mjs'] * 3 + ['4194304 /x/Python big.py'] + \
+               [f'1024 /bin/tool{n}' for n in range(20)]
+        with patch.object(snapshot, 'command', side_effect=OSError('no sysctl here')):
+            result = snapshot.memory_snapshot('\n'.join(rows))
+        self.assertEqual(result['top'][0], {'family': 'Python big.py', 'count': 1, 'rss_gib': 4.0})
+        self.assertEqual(result['top'][1], {'family': 'node vitest.mjs', 'count': 3, 'rss_gib': 3.0})
+        self.assertEqual(len(result['top']), snapshot.TOP_FAMILIES)
+
+    def test_pressure_and_swap_are_read_and_unknown_stays_unknown(self):
+        def fake(args, timeout=None):
+            if args[-1] == 'kern.memorystatus_vm_pressure_level':
+                return subprocess.CompletedProcess(args, 0, '4\n')
+            if args[-1] == 'vm.swapusage':
+                return subprocess.CompletedProcess(args, 0, 'total = 2048.00M  used = 1536.25M  free = 511.75M\n')
+            raise subprocess.TimeoutExpired(args, 3)
+        with patch.object(snapshot, 'command', side_effect=fake):
+            result = snapshot.memory_snapshot()
+        self.assertEqual(result['pressure'], 'critical')
+        self.assertEqual(result['swap_used_mb'], 1536)
+        self.assertEqual(result['error'], 'ps timed out')
+        self.assertNotIn('top', result)
+        with patch.object(snapshot, 'command', side_effect=OSError('gone')):
+            unknown = snapshot.memory_snapshot()
+        self.assertIsNone(unknown['pressure'])
+        self.assertIsNone(unknown['swap_used_mb'])
+
+
+class MemoryPressureAlertTests(unittest.TestCase):
+    """2026-12-10: the host thrashed and nothing paged until its consequences did."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.state = Path(self.folder.name) / 'memory.json'
+        self.sent = []
+
+    def beat(self, pressure, now, fail=False):
+        snap = {'memory': {'pressure': pressure, 'swap_used_mb': 900,
+                           'top': [{'family': 'node vitest', 'count': 40, 'rss_gib': 61.2}]}}
+        def send(sql):
+            if fail:
+                raise RuntimeError('db.sh timed out')
+            self.sent.append(sql)
+        return snapshot.run_memory_alerts(json.dumps(snap), self.state, send=send, now=now)
+
+    def saved(self):
+        return json.loads(self.state.read_text())
+
+    def test_normal_and_unknown_pressure_send_nothing(self):
+        self.beat('normal', 'T1')
+        self.beat(None, 'T2')
+        self.assertEqual(self.sent, [])
+
+    def test_warn_opens_one_episode_naming_the_largest_families(self):
+        self.beat('warn', 'T1')
+        self.beat('warn', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        sql = self.sent[0]
+        self.assertIn('fn_record_operational_alert', sql)
+        self.assertIn('HostMemoryPressure', sql)
+        self.assertIn("''warning''", sql)
+        self.assertIn('node vitest x40 61.2 GiB', sql)
+        self.assertIn('memory-pressure:ops-mac-studio:warn:T1:firing', sql)
+        self.assertEqual(self.saved()['open']['since'], 'T1')
+
+    def test_normal_ends_the_original_row_not_a_twin(self):
+        self.beat('critical', 'T1')
+        self.sent.clear()
+        self.beat('normal', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('UPDATE public.operational_alert_events', self.sent[0])
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T1:firing', self.sent[0])
+        self.assertNotIn('fn_record_operational_alert', self.sent[0])
+        self.assertIsNone(self.saved()['open'])
+
+    def test_a_change_of_level_is_a_new_episode(self):
+        self.beat('warn', 'T1')
+        self.sent.clear()
+        self.beat('critical', 'T2')
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn('UPDATE public.operational_alert_events', self.sent[0])
+        self.assertIn("''critical''", self.sent[1])
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T2:firing', self.sent[1])
+
+    def test_an_unknown_level_never_clears_an_open_episode(self):
+        self.beat('critical', 'T1')
+        self.sent.clear()
+        self.beat(None, 'T2')
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.saved()['open']['level'], 'critical')
+
+    def test_a_failed_send_is_resent_under_the_same_key(self):
+        note = self.beat('critical', 'T1', fail=True)
+        self.assertIn('not sent', note)
+        self.assertEqual(len(self.saved()['pending']), 1)
+        self.beat('critical', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T1:firing', self.sent[0])
+        self.assertEqual(self.saved()['pending'], [])
+
+    def test_a_broken_state_file_never_raises_or_sends(self):
+        self.state.write_text('{not json')
+        self.assertIn('failed', self.beat('critical', 'T1'))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.state.read_text(), '{not json')
+
+
 class HeartbeatSnapshotTests(unittest.TestCase):
     def test_blocked_filesystem_probe_has_a_deadline(self):
         with tempfile.TemporaryDirectory() as folder:

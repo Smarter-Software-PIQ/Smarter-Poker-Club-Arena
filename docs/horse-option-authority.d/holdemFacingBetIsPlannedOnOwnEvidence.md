@@ -1,6 +1,6 @@
 # holdemFacingBetIsPlannedOnOwnEvidence: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261208221128_horse_option_register_holdem_facing_bet_planned_on_own_evide`. **Evidence NOT MET**: its one pre-registered grade (2026-12-08) failed bars C7 (audited Replay row) and C10/C10b (per-node cost p99). This file does not authorize switching the option on.
+**State: SHADOW since audit #291, 2026-12-10T22:32:37Z.** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261208221128_horse_option_register_holdem_facing_bet_planned_on_own_evide`. **Evidence NOT MET**: its one pre-registered grade (2026-12-08) failed bars C7 (audited Replay row) and C10/C10b (per-node cost p99). This file does not authorize switching the option on.
 
 Built 2026-12-08 by PLO lead-16 worker holdem-honest-v2 (branch `agent/plo-lead16-01BNteGa/holdem-honest-v2`, build commit `c4a7646ce37b`) on the lead's ruling after the grade of `holdemFacingBetIsTwoSidedAndRecencyPriced` (PR #12972): build the successor that grade points to, as one new default-OFF option, keeping both old options as records; no bar loosened.
 

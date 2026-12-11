@@ -627,7 +627,7 @@
     "scripts/dev/qualify-legacy-fee-finality.py": "4e7c8260250be0485131467c7fbafcf1274c42be5bb2ce665ccdc70b1df27e7b",
     "scripts/ci/schema-manifest.d/union-legacy-fee-finality.json": "e31a30ded22079973baf940835159370d9a46e7ac314a6e46833549b2f7cd0e7",
     "supabase/migrations/20260918090848_legacy_player_results_preserve_unresolved_original_fee_custo.sql": "8c03be3cd3557be4e22735b0442d84ca936641c15d1384b772e0426343c5fbc7",
-    "tests/fixtures/legacy-fee-finality/source-binding.json": "112066d308305ee90c38ce6e1f9b0404dd3de8d23729ccc8024adc290b2e62c3",
+    "tests/fixtures/legacy-fee-finality/source-binding.json": "9c5ad9c553f4b850543f48d9ea107c01b61c26a793b76b575116c0088d60c5bc",
     "tests/fixtures/sep8-spin-custody/build-candidate.py": "dc929d5df9801fbeb26c1b331fd3836b22069726e00d86c4f75401ab2b55fd4a",
     "tests/fixtures/sep8-spin-custody/resolution.sql": "2eca0534c0cd23223b3394397957e074847345160d3bf7e3ff4d083df55cb384",
     "tests/fixtures/sep8-spin-custody/player-finality.sql": "627be40d0634d483e2cdc421055e8eb72f9d95c22e36ab81e659b725a9db1b6e",
@@ -645,7 +645,7 @@
     "server/src/tournament/completionSettlementReceipt.ts": "894e0791ae65d3231082e898ece646b49969a99006a128898bc861935a16f018",
     "server/src/lib/uuidShape.ts": "e343f233386b551ad73d38b7202d1f28b233b070bed455b52839e3c0e148bbaf",
     "supabase/migrations/20260918095320_september_eight_original_spin_fee_custody_successor.sql": "858c125202405c4ceeabb0032689375c0efdf727c740f8056b7529c098b33804",
-    "tests/fixtures/sep8-spin-custody/source-binding.json": "723215a4fb9f4123b1c39dbaef77a9c7ca356bdc8118d63a1ef965b374e283dd",
+    "tests/fixtures/sep8-spin-custody/source-binding.json": "d591e8aacc33db5913b4dd1987a5d76daa40c72ac1a91c96f37097b4111b1343",
     "tests/fixtures/sep8-spin-custody/terminal-negative.sql": "e3e4106954a1ebe51c16c69ede5156cb12dc964c63a679d2583c8622b5081bea",
     "tests/fixtures/sep8-spin-custody/resolution-late-fault.sql": "b9425e31803e60630e0ee741e0842ebcc8dc891028517ea87efe1049aff0b7d0",
     "tests/fixtures/sep8-spin-custody/breakfast-predecessor.sql": "37f8a6d6b07a74c923c8b8298561cabec91fccec6281ffab9bab455dbdb1e6f7",
@@ -685,7 +685,7 @@
     "tests/fixtures/earlybird-fee-custody/after.sql": "5c86539a1f6e4904d61c4f3c2ee79b98fbc29b976adbc89fc38f8a4be8c97e0b",
     "scripts/dev/qualify-earlybird-fee-custody.py": "fea2adbadd175341680d1988589be233c2a67a7a400743a2ccfaafdf9e6d0d62",
     "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql": "3b3fa10d81077d09fc997bb0549ee7dd73b12726406f92da17105d002d021ab8",
-    "tests/fixtures/earlybird-fee-custody/source-binding.json": "c9c7c5b3770b27d411faadcf6030967d2132de10ea6d28668ecf6660e9f7d6f9",
+    "tests/fixtures/earlybird-fee-custody/source-binding.json": "2efd936478fa44bb3bf108f09bfbcc3ecc7bab00653d9102e21b53d495b12992",
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536",
@@ -698,7 +698,7 @@
     "scripts/ci/test-commission-club-history-postgres.py": "599055bb43ca0137bdde9c9d60dca9a4e8c6f1cf729ff849190ca74ff90b8bf3",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6"
+    "scripts/qualification/ci-accounting-inputs.json": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -5418,8 +5418,8 @@
     ],
     "integration_reason": "Preserve concurrent protected commission and ticket-refund qualification parents and all audit histories. Update combined current classifier/dependent identities only; no financial assertion or qualification status changes.",
     "combined_dependent_sha256": {
-      "tests/fixtures/legacy-fee-finality/source-binding.json": "bea1be224975ffc534df1d0c8f4dbab2f56a8669e860d05b4bed5327c6f67613",
-      "tests/fixtures/sep8-spin-custody/source-binding.json": "c6432673e39d85069f7b8779608390ecdc2b0d165ddf0641f28d678a622cbe76"
+      "tests/fixtures/legacy-fee-finality/source-binding.json": "ba144b1330ea32eb5c4da9a07abb0966a8374909b6132b3704567e64bd5cf025",
+      "tests/fixtures/sep8-spin-custody/source-binding.json": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf"
     }
   },
   "clubDataUnionMttRouting20261021": {
@@ -5644,13 +5644,13 @@
     "reason": "Add six assertions for the required summary checkout sparse standalone gate, preserving all native and financial assertions. Current test-source identity only; no new financial execution or activation certificate.",
     "previous": {
       "tests/unit/fixtureNativeCi.test.ts": "634fc8314df73a8668a63929edc7fff6bf50a65c68dffe629004b424d9ba318c",
-      "tests/fixtures/earlybird-fee-custody/source-binding.json": "be14660f7d6309aa35af9519948e00643b1c2654f0d1d1766e9ac12e5c9e9226",
-      "tests/fixtures/sep8-spin-custody/source-binding.json": "c6432673e39d85069f7b8779608390ecdc2b0d165ddf0641f28d678a622cbe76"
+      "tests/fixtures/earlybird-fee-custody/source-binding.json": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a",
+      "tests/fixtures/sep8-spin-custody/source-binding.json": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf"
     },
     "current": {
       "tests/unit/fixtureNativeCi.test.ts": "1972384abd808e3052c47b4aed4c03674fb2d750d85e8b5542df7acd224e8804",
-      "tests/fixtures/earlybird-fee-custody/source-binding.json": "be14660f7d6309aa35af9519948e00643b1c2654f0d1d1766e9ac12e5c9e9226",
-      "tests/fixtures/sep8-spin-custody/source-binding.json": "c6432673e39d85069f7b8779608390ecdc2b0d165ddf0641f28d678a622cbe76"
+      "tests/fixtures/earlybird-fee-custody/source-binding.json": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a",
+      "tests/fixtures/sep8-spin-custody/source-binding.json": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf"
     }
   },
   "acceptedWindowNativeInputIdentity20261025": {
@@ -5845,7 +5845,7 @@
     "scope": "Approved organization hosted runner routing and exact immutable repository identity; financial commands, assertions, history and qualification states unchanged. Current source inputs only; no native, financial or live certificate restamp.",
     "previousInputs": {
       "tests/unit/fixtureNativeCi.test.ts": "1972384abd808e3052c47b4aed4c03674fb2d750d85e8b5542df7acd224e8804",
-      "tests/fixtures/earlybird-fee-custody/source-binding.json": "be14660f7d6309aa35af9519948e00643b1c2654f0d1d1766e9ac12e5c9e9226"
+      "tests/fixtures/earlybird-fee-custody/source-binding.json": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a"
     }
   },
   "postflopOrganizationMainIntegration20261029": {
@@ -9111,5 +9111,137 @@
     "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
     "previousSHA256": "915a43f39c410d84726e221f23fdf7859d9eeb3310c6f9d2c4085780f313665a",
     "currentSHA256": "c9c7c5b3770b27d411faadcf6030967d2132de10ea6d28668ecf6660e9f7d6f9"
+  },
+  "signupNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated club-join notification receipt PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "915a43f39c410d84726e221f23fdf7859d9eeb3310c6f9d2c4085780f313665a",
+        "current": "e9459ffd81d3b6f7430fa877aa7787b360ad396b329984ad0f189a6b16052365"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "112066d308305ee90c38ce6e1f9b0404dd3de8d23729ccc8024adc290b2e62c3",
+        "current": "72dee30d604fcbf4fdfa160224e9de78da3b35d59b2dd0fd97c50b7a41f9b5e3"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "723215a4fb9f4123b1c39dbaef77a9c7ca356bdc8118d63a1ef965b374e283dd",
+        "current": "887fe75bbf7940741e2672505affd5967b997feb0a5ef62cf84f9823cdaa3181"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "signupNotificationMainIntegration20261210": {
+    "reason": "Reviewed integration of protected main into the signup notification branch. The nested earlybird binding is exactly the union of two already-reviewed changes: the signup branch's ci-accounting-inputs.json identity audit and main's .prettierignore restamp for docs/audits/2026-12-10-hvh-trn2/. No other byte of the nested binding changed. Financial sources, fixtures, assertions and historical qualification states are unchanged. Source identity only, not financial or production proof.",
+    "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+    "previousSHA256": "e9459ffd81d3b6f7430fa877aa7787b360ad396b329984ad0f189a6b16052365",
+    "currentSHA256": "71d9da5c81cd1060424d3a6787c82c2da8396c5f7442590720eb3bc0df56a321",
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageNotificationNativeInput20261210": {
+    "reason": "Reviewed the additive accounting shard 8 invocation of the isolated message notification intent PostgreSQL proof. The maintained execution projection changes only that new required step. Admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed execution input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "ebb8b9393638a1ae07a03b80398b65d66482a1ecaf64f0ff5a53279ed54595a6",
+        "current": "5aea2272f689bd9fa48bb38b2032d4213f9f7904349b2387241b774a1e7470ff"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "915a43f39c410d84726e221f23fdf7859d9eeb3310c6f9d2c4085780f313665a",
+        "current": "e305d6085ceb850714b201b2b5daf12b74044abf95fc0d4888d513d587a2fac7"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "112066d308305ee90c38ce6e1f9b0404dd3de8d23729ccc8024adc290b2e62c3",
+        "current": "4af1a2d1b52b07317d0854f5c72fbaa059a72d0c22e05c34beb0cbda2117c237"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "723215a4fb9f4123b1c39dbaef77a9c7ca356bdc8118d63a1ef965b374e283dd",
+        "current": "2247db0c7ef69a9a8ce4645681d71190f374b70da37cb4fa83bb4b73793424ae"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "messageSignupIntegration20261210": {
+    "reason": "Reviewed three-way integration of the signup notification (PR #13109) and message notification intent (PR #13111) candidates. The maintained execution projection was regenerated with qualification-input-projections.py --write; relative to the reviewed signup head its only change is the message branch's already-reviewed additive shard 8 step, so both native proofs now run on the required accounting shard. The admission projection is unchanged. Nested binding updates carry only these reviewed identities and their audits. Existing commands, assertions, budgets and historical financial outcomes are unchanged. Source identity only, not financial recertification, installation or live delivery proof.",
+    "changes": [
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "72dee30d604fcbf4fdfa160224e9de78da3b35d59b2dd0fd97c50b7a41f9b5e3",
+        "current": "ba144b1330ea32eb5c4da9a07abb0966a8374909b6132b3704567e64bd5cf025"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "887fe75bbf7940741e2672505affd5967b997feb0a5ef62cf84f9823cdaa3181",
+        "current": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "71d9da5c81cd1060424d3a6787c82c2da8396c5f7442590720eb3bc0df56a321",
+        "current": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a"
+      },
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "e307a6b1b0c2bbeb0113902acb30fbf9ade593b688b7dee059406e3213e793b5",
+        "current": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "promoDisburseRetryKeyRaceAccountingShard4_20261210": {
+    "reason": "Reviewed the additive seven-line accounting shard 4 invocation of tests/sql/money-races-2026-12-10/run.sh, the two-session PostgreSQL proof that fn_promo_disburse pays once per retry key (migration 20261211012506). The maintained execution projection changes only that new step; admission projection, existing commands, assertions, budgets and historical financial outcomes are unchanged. Nested binding updates carry only this reviewed input identity and its audit. Regenerated with qualification-input-projections.py --write. Source identity is not financial recertification, installation or live payout proof.",
+    "changes": [
+      {
+        "path": "scripts/qualification/ci-accounting-inputs.json",
+        "kind": "sha256",
+        "previous": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
+        "current": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
+      },
+      {
+        "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a",
+        "current": "2efd936478fa44bb3bf108f09bfbcc3ecc7bab00653d9102e21b53d495b12992"
+      },
+      {
+        "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
+        "kind": "sha256",
+        "previous": "ba144b1330ea32eb5c4da9a07abb0966a8374909b6132b3704567e64bd5cf025",
+        "current": "9c5ad9c553f4b850543f48d9ea107c01b61c26a793b76b575116c0088d60c5bc"
+      },
+      {
+        "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
+        "kind": "sha256",
+        "previous": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf",
+        "current": "d591e8aacc33db5913b4dd1987a5d76daa40c72ac1a91c96f37097b4111b1343"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
   }
 }

@@ -29,7 +29,7 @@ import { handleAdminKickOccupancy } from './handlers/admin.js';
 
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { GameServer } from './GameServer.js';
-import { sendJSON, CORS_HEADERS } from './http/respond.js';
+import { sendJSON, corsHeaders } from './http/respond.js';
 import { arrivedThroughThePublicProxy } from './http/publicStranger.js';
 import { reportError } from './services/errorReporter.js';
 import { handleHealth, handleWsMetrics, handleMetrics } from './handlers/health.js';
@@ -427,7 +427,7 @@ export function createRouter(
 
     // Handle CORS preflight
     if (method === 'OPTIONS') {
-      res.writeHead(204, CORS_HEADERS);
+      res.writeHead(204, corsHeaders(req));
       res.end();
       return;
     }
@@ -615,7 +615,7 @@ export function createRouter(
         if (publicHealthCache && now < publicHealthCache.expiresAt) {
           res.writeHead(publicHealthCache.statusCode, {
             'Content-Type': 'application/json',
-            ...CORS_HEADERS,
+            ...corsHeaders(req),
           });
           res.end(publicHealthCache.body);
           return;
@@ -623,7 +623,7 @@ export function createRouter(
         let capturedCode = 200;
         let capturedHeaders: Record<string, string> = {
           'Content-Type': 'application/json',
-          ...CORS_HEADERS,
+          ...corsHeaders(req),
         };
         let capturedBody = '';
         const captureRes = {
@@ -651,7 +651,9 @@ export function createRouter(
             expiresAt: now + PUBLIC_HEALTH_CACHE_TTL_MS,
           };
         }
-        res.writeHead(capturedCode, capturedHeaders);
+        // The capture answered a double with no request on it, so the CORS
+        // answer is this request's, not whatever the capture wrote.
+        res.writeHead(capturedCode, { ...capturedHeaders, ...corsHeaders(req) });
         res.end(capturedBody);
         return;
       }

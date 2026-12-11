@@ -133,6 +133,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaFacingBetPriorIsPeopleMeasured',
   // PLO lead-17 defend-v1 2026-12-10: PLO4/PLO5 cash, turn and river, default OFF
   'omahaFacingBetIsDefendedAtIndifference',
+  // PLO lead-17 defend-v2 2026-12-10: PLO4/PLO5 cash, turn and river, default OFF
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   'omahaMultiwayFieldIsPeopleMeasured',
   'omahaPeoplePriorCountsHiddenBets',
   // PLO-OWNER lead-9 lane RV 2026-11-27: PLO4/PLO5 cash, default OFF
@@ -151,6 +153,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 worker turn-gap 2026-12-10: PLO4/PLO5 cash turn, default OFF
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   // PLO-OWNER lead-11 lane LINEREC 2026-11-29: PLO4/PLO5 cash, default OFF
@@ -170,6 +174,8 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaTurnBetPriorIsPotTypeSplit',
   // PLO lead-16 worker people-tables 2026-12-08: PLO4/PLO5 cash, default OFF
   'omahaPeopleTablesArePerPlayer',
+  // PLO lead-17 worker river-restore 2026-12-09: PLO4/PLO5 cash, default OFF
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
   // PLO lead-16 worker people-calls 2026-12-08: PLO4/PLO5 cash, default OFF
   'omahaFacingBetTablesArePerPlayer',
   // PLO-OWNER lead-15 worker FIND15 2026-12-05: PLO4/PLO5 cash, default OFF
