@@ -1942,14 +1942,12 @@ function CashierContent({ embeddedClubId }: { embeddedClubId?: string }) {
           try {
             if (!transferCurrent()) return;
             sendOpIdRef.current = operation.operationId;
-            const { data: sendData, error: sendError } = await supabase.rpc(
-              'fn_agent_wallet_send',
-              {
-                ...sendArgs,
-                p_op_id: sendOpIdRef.current,
-              }
-            );
-            if (sendError) throw sendError;
+            const rpcRes = await supabase.rpc('fn_agent_wallet_send', {
+              ...sendArgs,
+              p_op_id: sendOpIdRef.current,
+            });
+            if (rpcRes.error) throw rpcRes.error;
+            const sendData = rpcRes.data;
             const sendRes = (Array.isArray(sendData) ? sendData[0] : sendData) as {
               success?: boolean;
               error?: string;
