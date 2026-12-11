@@ -16,10 +16,10 @@ exposes. This lane reviewed all of them.
   `fn_bbj_hand_detail` / `fn_bbj_recent_hits` return only showdown holdings
   (verified on the newest BBJ hands) on a deliberately public board.
 - **Change.** `20261211013933` revokes EXECUTE from PUBLIC, anon and
-  authenticated on the 214 functions with no browser reader of any kind (no
+  authenticated on the 210 functions with no browser reader of any kind (no
   source reference, no policy / invoker function / view / default / CHECK
   reader, not a trigger, not created after 2026-11-20). service_role keeps what
-  it had. Ten of the 214 had no caller check (for example
+  it had. Ten of the 210 had no caller check (for example
   `fn_ca_club_user_reporting_scope`, any user's role in any club).
 - **Proof.** `tests/sql/security-definer-review-2026-12-10/run.sh` (PostgreSQL
   16): fixtures open before, closed after, service_role kept, unlisted definer

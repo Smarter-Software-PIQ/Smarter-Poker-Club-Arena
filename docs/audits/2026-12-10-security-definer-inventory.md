@@ -6,7 +6,7 @@ schema `public` (the schema the Data API serves; `smarter_private` is outside
 from production's catalog with SELECT-only queries.
 
 - Functions: 1175 (34 executable by `anon`, 1175 by `authenticated`).
-- Migration: `supabase/migrations/20261211013933_browser_roles_lose_unreferenced_security_definer_functions.sql` revokes 214.
+- Migration: `supabase/migrations/20261211013933_browser_roles_lose_unreferenced_security_definer_functions.sql` revokes 210.
 - Law: `tests/browser-roles-lose-unreferenced-security-definers.law.test.ts`.
 - Native proof: `tests/sql/security-definer-review-2026-12-10/run.sh`.
 
@@ -38,6 +38,7 @@ from production's catalog with SELECT-only queries.
 | KEEP: browser caller, checks caller | 730 |
 | KEEP: browser caller, safe by design (read) | 39 |
 | KEEP: first created after 2026-11-20 (possible in-flight client) | 5 |
+| KEEP: pinned by the cashier successor contract | 4 |
 | KEEP: reached by invoker_fn running as the browser role | 26 |
 | KEEP: reached by invoker_fn, policy running as the browser role | 4 |
 | KEEP: reached by invoker_fn, policy, view running as the browser role | 2 |
@@ -46,7 +47,7 @@ from production's catalog with SELECT-only queries.
 | KEEP: reached by view running as the browser role | 3 |
 | KEEP: server route may forward a user JWT | 87 |
 | KEEP: trigger function (not callable as RPC) | 21 |
-| REVOKE anon+authenticated | 214 |
+| REVOKE anon+authenticated | 210 |
 
 ## Findings kept open (not changed by this lane)
 
@@ -487,9 +488,9 @@ from production's catalog with SELECT-only queries.
 | `fn_cashier_browser_recovery_update(p_actor_id uuid, p_club_id uuid, p_kind text, p_intent_key text, p_identity uuid, p_envelope jsonb)` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
 | `fn_cashier_conservation_report(p_club_id uuid)` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
 | `fn_cashier_history_feed(p_club_id uuid, p_scope text, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone, p_person uuid, p_search text, p_before_at timestamp with time zone, p_before_id uuid, p_limit integer)` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
-| `fn_cashier_history_page(p_club_id uuid, p_scope text, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_offset integer)` | authenticated | none | a,e | REVOKE anon+authenticated |  |
+| `fn_cashier_history_page(p_club_id uuid, p_scope text, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone, p_limit integer, p_offset integer)` | authenticated | none | a,e | KEEP: pinned by the cashier successor contract |  |
 | `fn_cashier_history_summary(p_club_id uuid, p_scope text, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone, p_person uuid)` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
-| `fn_cashier_history_totals(p_club_id uuid, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone)` | authenticated | none | a,e | REVOKE anon+authenticated |  |
+| `fn_cashier_history_totals(p_club_id uuid, p_kind text, p_from timestamp with time zone, p_to timestamp with time zone)` | authenticated | none | a,e | KEEP: pinned by the cashier successor contract |  |
 | `fn_cashier_mint_scope(p_club_id uuid)` | authenticated | CA:browser | a | KEEP: browser caller, checks caller |  |
 | `fn_cashier_player_wallet_send(p_club_id uuid, p_to_user_id uuid, p_amount numeric, p_destination text, p_reason text, p_op_id uuid)` | authenticated | CA:server | a,e | KEEP: server route may forward a user JWT |  |
 | `fn_cashier_promo_allowance(p_club_id uuid, p_user_ids uuid[])` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
@@ -506,7 +507,7 @@ from production's catalog with SELECT-only queries.
 | `fn_cashier_statement_scope(p_club_id uuid)` | authenticated | CA:server | a,e | KEEP: server route may forward a user JWT |  |
 | `fn_cashier_statement_totals(p_club_id uuid, p_from timestamp with time zone, p_to timestamp with time zone, p_filters jsonb)` | authenticated | CA:browser | a | KEEP: browser caller, checks caller |  |
 | `fn_cashier_ticketable_tournaments(p_club_id uuid)` | authenticated | CA:browser | a | KEEP: browser caller, checks caller |  |
-| `fn_cashier_transaction_history(p_club_id uuid, p_scope text, p_limit integer, p_offset integer)` | authenticated | none | a,e | REVOKE anon+authenticated |  |
+| `fn_cashier_transaction_history(p_club_id uuid, p_scope text, p_limit integer, p_offset integer)` | authenticated | none | a,e | KEEP: pinned by the cashier successor contract |  |
 | `fn_cashout_approve_v2(p_cashout_id uuid, p_club_id uuid, p_amount numeric, p_expected_actor_id uuid, p_op_id uuid, p_note text)` | authenticated | CA:browser WH:browser WH:lib WH:server | a | KEEP: browser caller, checks caller |  |
 | `fn_cashout_escalate_v2(p_cashout_id uuid, p_club_id uuid, p_expected_actor_id uuid, p_op_id uuid)` | authenticated | CA:browser WH:browser WH:server | a,b | KEEP: browser caller, checks caller | target param p_expected_actor_id read by hand: the caller is checked separately (auth.uid(), expected-actor id or staff/role helper) |
 | `fn_cashout_operation_receipt_v2(p_expected_actor_id uuid, p_op_id uuid, p_action text, p_club_id uuid, p_amount numeric, p_cashout_id uuid, p_note text)` | authenticated | CA:browser WH:lib | a,b | KEEP: browser caller, checks caller | target param p_expected_actor_id read by hand: the caller is checked separately (auth.uid(), expected-actor id or staff/role helper) |
@@ -716,7 +717,7 @@ from production's catalog with SELECT-only queries.
 | `fn_is_video_library_asset_eligible(p_asset_id uuid)` | anon, authenticated | CA:server WH:server | e | KEEP: reached by invoker_fn, policy, view running as the browser role | read by hand: no per-user data or a public figure |
 | `fn_is_video_library_lineage_eligible(p_asset_id uuid, p_youtube_video_id text, p_canonical_asset_key text, p_publication_key text, p_playback_url text)` | anon, authenticated | CA:server | e | KEEP: reached by invoker_fn, policy running as the browser role | read by hand: no per-user data or a public figure |
 | `fn_issue_tournament_entry_ticket(p_club_id uuid, p_holder_id uuid, p_tournament_id uuid, p_note text, p_idempotency_key text, p_expected_price numeric)` | authenticated | CA:browser | a | KEEP: browser caller, checks caller |  |
-| `fn_issue_tournament_ticket(p_club_id uuid, p_holder_id uuid, p_value numeric, p_note text, p_idempotency_key text)` | authenticated | none | a,e | REVOKE anon+authenticated |  |
+| `fn_issue_tournament_ticket(p_club_id uuid, p_holder_id uuid, p_value numeric, p_note text, p_idempotency_key text)` | authenticated | none | a,e | KEEP: pinned by the cashier successor contract |  |
 | `fn_issue_tournament_ticket_agent(p_club_id uuid, p_holder_id uuid, p_value numeric, p_note text, p_idempotency_key text)` | authenticated | none | a,e | REVOKE anon+authenticated |  |
 | `fn_join_club(p_club_id uuid)` | authenticated | CA:browser CA:server | a | KEEP: browser caller, checks caller |  |
 | `fn_join_club_atomic(p_identifier text, p_request_id uuid, p_referral_code text)` | authenticated | CA:browser CA:server WH:lib WH:server? | a | KEEP: browser caller, checks caller |  |

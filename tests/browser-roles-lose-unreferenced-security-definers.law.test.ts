@@ -1,23 +1,23 @@
 /**
  * ===========================================================================
- *  LAW: THE BROWSER ROLES STAY OFF THE 214 OWNER-RIGHTS FUNCTIONS NOTHING IN
+ *  LAW: THE BROWSER ROLES STAY OFF THE 210 OWNER-RIGHTS FUNCTIONS NOTHING IN
  *       A BROWSER CALLS (2026-12-10)
  * ===========================================================================
  *
  * WHAT HAPPENED. The 2026-12-10 security swarm (lane W1-A) reviewed every
  * SECURITY DEFINER function in public that the Data API lets `anon` (34) or
- * `authenticated` (1,175) execute. 214 of them have no reader that runs as a
+ * `authenticated` (1,175) execute. 210 of them have no reader that runs as a
  * browser role: no quoted name or /rpc/ path in Club Arena, World Hub or
  * Commander source (runtime-built names included), no RLS / realtime /
  * storage policy, SECURITY INVOKER function, view, default or CHECK that calls
- * them, and they are not trigger functions. Ten of the 214 had no caller check
+ * them, and they are not trigger functions. Ten of the 210 had no caller check
  * at all (for example fn_ca_club_user_reporting_scope answered any user's role
  * in any club, and ca_touch_member_fee_rollup let any signed-in account start
  * the member-fee rollup refresh). An owner-rights function a browser can call
  * but never needs is attack surface and nothing else.
  *
  * THE FIX, which this pins: 20261211013933 revokes EXECUTE from PUBLIC, anon
- * and authenticated on exactly those 214 signatures, refuses to commit if a
+ * and authenticated on exactly those 210 signatures, refuses to commit if a
  * browser role can still execute one, and keeps service_role's privilege
  * exactly as it was. The per-function evidence is
  * docs/audits/2026-12-10-security-definer-inventory.md.
@@ -67,9 +67,9 @@ function walk(dir: string, out: string[] = []): string[] {
 describe('the browser roles stay off the unreferenced SECURITY DEFINER functions of 2026-12-10', () => {
   const M = squash(code(raw));
 
-  it('lists exactly 214 sorted, distinct, schema-qualified signatures', () => {
-    expect(SIGS).toHaveLength(214);
-    expect(new Set(SIGS).size).toBe(214);
+  it('lists exactly 210 sorted, distinct, schema-qualified signatures', () => {
+    expect(SIGS).toHaveLength(210);
+    expect(new Set(SIGS).size).toBe(210);
     expect([...SIGS].sort()).toEqual(SIGS);
     for (const s of SIGS) expect(s, s).toMatch(/^public\.[a-z0-9_]+\((?:[a-z0-9_ [\],]*)\)$/);
   });
@@ -98,7 +98,7 @@ describe('the browser roles stay off the unreferenced SECURITY DEFINER functions
     const doc = readFileSync(INVENTORY, 'utf8');
     const revoked = [...doc.matchAll(/^\| `([a-z0-9_]+)\([^`]*\)` \|[^\n]*\| REVOKE anon\+authenticated \|/gm)]
       .map((m) => m[1]);
-    expect(revoked).toHaveLength(214);
+    expect(revoked).toHaveLength(210);
     expect([...new Set(revoked)].sort()).toEqual(NAMES);
   });
 
@@ -140,6 +140,6 @@ describe('the browser roles stay off the unreferenced SECURITY DEFINER functions
   it('the native proof exists and installs this file', () => {
     const run = readFileSync(PROOF, 'utf8');
     expect(run).toContain(FILE);
-    expect(run).toContain('browser roles closed on 4 definers, 210 not present');
+    expect(run).toContain('browser roles closed on 4 definers, 206 not present');
   });
 });

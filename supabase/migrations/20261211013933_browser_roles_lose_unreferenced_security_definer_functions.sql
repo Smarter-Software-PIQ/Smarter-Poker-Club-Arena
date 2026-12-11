@@ -1,8 +1,9 @@
+-- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_ca_club_user_reporting_scope(uuid, uuid)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.ca_touch_member_fee_rollup()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.get_home_group_public_detail(text, uuid, integer)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.get_venue_public_detail(text, integer, uuid)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_club_user_reporting_scope(uuid, uuid)', 'EXECUTE')
 -- 20261211013933_browser_roles_lose_unreferenced_security_definer_functions.sql
 --
 -- Version reserved by scripts/new-migration.mjs.
 --
--- THE BROWSER ROLES LOSE 214 OWNER-RIGHTS FUNCTIONS NOTHING IN A BROWSER CALLS
+-- THE BROWSER ROLES LOSE 210 OWNER-RIGHTS FUNCTIONS NOTHING IN A BROWSER CALLS
 -- (2026-12-10, security swarm lane W1-A: complete SECURITY DEFINER review).
 --
 -- Every fact below was read from production's catalog on 2026-12-10 through
@@ -38,10 +39,14 @@
 --         browser role still reaches them indirectly (RLS policies, realtime /
 --         storage policies, SECURITY INVOKER functions and views, trigger
 --         functions) or a server route may forward a user JWT; and 5 were
---         first created after 2026-11-20 (possibly in-flight client work).
+--         first created after 2026-11-20 (possibly in-flight client work), and
+--         4 cashier functions stay out because the cashier successor contract
+--         pins them (tests/config/cashierContractNamesItsSuccessors.test.ts):
+--         fn_issue_tournament_ticket, fn_cashier_transaction_history,
+--         fn_cashier_history_page, fn_cashier_history_totals.
 --
 -- WHAT THIS FILE DOES:
---   Revokes EXECUTE from PUBLIC, anon and authenticated on the remaining 214:
+--   Revokes EXECUTE from PUBLIC, anon and authenticated on the remaining 210:
 --   SECURITY DEFINER functions in public, owned by postgres, granted by
 --   postgres (so a REVOKE by postgres takes effect), that
 --     - no source file in Club Arena, World Hub or Commander names as a
@@ -54,7 +59,7 @@
 --     - no RLS policy (public, realtime, storage), SECURITY INVOKER function,
 --       view, column default or CHECK constraint calls;
 --     - are not trigger functions.
---   204 of the 214 already check their caller; closing them removes surface,
+--   200 of the 210 already check their caller; closing them removes surface,
 --   not a hole. The other 10 had no caller check and no reader:
 --   fn_ca_club_user_reporting_scope and fn_has_player_wallet (any user's role
 --   or wallet in any club), ca_touch_member_fee_rollup (lets any signed-in
@@ -64,11 +69,11 @@
 --   fn_league_pooled.
 --   service_role and the owner keep exactly what they had (asserted per
 --   function; a service_role that held EXECUTE only through PUBLIC is granted
---   it by name - none of the 214 do on production, the proof covers it).
+--   it by name - none of the 210 do on production, the proof covers it).
 --   A function that no longer exists is skipped with a NOTICE, so a rename
 --   landing first cannot fail this install.
 --
--- COST: 214 catalog ACL updates, no table lock, no DDL that reloads the
+-- COST: 210 catalog ACL updates, no table lock, no DDL that reloads the
 -- PostgREST schema cache (GRANT/REVOKE are outside pgrst_ddl_watch). Measured
 -- on PostgreSQL 16: tests/sql/security-definer-review-2026-12-10/run.sh.
 --
@@ -148,10 +153,7 @@ DECLARE
     'public.fn_cash_game_open_seats(uuid)',
     'public.fn_cash_game_switch_off(uuid, uuid, text)',
     'public.fn_cash_game_waitlist_position(uuid)',
-    'public.fn_cashier_history_page(uuid, text, text, timestamp with time zone, timestamp with time zone, integer, integer)',
-    'public.fn_cashier_history_totals(uuid, text, timestamp with time zone, timestamp with time zone)',
     'public.fn_cashier_promo_ticket_send(uuid, uuid, numeric, text)',
-    'public.fn_cashier_transaction_history(uuid, text, integer, integer)',
     'public.fn_claim_rakeback(uuid)',
     'public.fn_club_bomb_pot_report(uuid, integer)',
     'public.fn_club_cashier_members_v2(uuid)',
@@ -177,7 +179,6 @@ DECLARE
     'public.fn_home_randomize_seats(uuid, uuid)',
     'public.fn_home_set_seat_status(uuid, uuid, integer, text)',
     'public.fn_home_vacate_seat(uuid, uuid, integer)',
-    'public.fn_issue_tournament_ticket(uuid, uuid, numeric, text, text)',
     'public.fn_issue_tournament_ticket_agent(uuid, uuid, numeric, text, text)',
     'public.fn_league_pooled(date, integer)',
     'public.fn_list_my_home_memberships()',
