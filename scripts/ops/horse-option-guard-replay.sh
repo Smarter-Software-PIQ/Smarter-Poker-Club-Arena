@@ -1,7 +1,7 @@
 #!/bin/bash
 # Option guard, replay layer (READ-ONLY): what did one Horse option change against people since an
 # instant, and what were the changed decisions worth from the decision on? The generalised lane
-# tripwire (woowoo-now/tripwire.sh, Dec 10 2026) with the option as an argument.
+# tripwire (lane lead-18 tripwire.sh, Dec 10 2026) with the option as an argument.
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-option-guard-replay.sh \
 #     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18]
