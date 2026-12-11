@@ -25,6 +25,10 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_staff_2fa_installed boolean;
+  v_def text;
+  c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
+    || E'  PERFORM public.fn_ca_require_second_factor();';
   v_receipt_lookup_installed boolean;
   v_session_gate_installed boolean;
   v_promo_op_lock_installed boolean;
@@ -286,6 +290,21 @@ BEGIN
     RAISE EXCEPTION 'cashier owner claim migration history drift';
   END IF;
 
+  -- 20261211030036 (security lane W3-B, 2026-12-10) inserts one second-factor
+  -- statement as the first statement of fn_admin_remove_player_chips,
+  -- fn_club_bank_send, fn_club_bank_reverse and fn_owner_wallet_claim_back.
+  -- Once that exact version is recorded, their definitions are hashed with
+  -- exactly that inserted text removed, so each door is compared with the pin
+  -- it would carry without it: the original hash, or its
+  -- session_gate_successor_hash once 20261211015845 is installed too. Either
+  -- install order gives the same result (proved read-only on production
+  -- 2026-12-11: inserting both texts in either order and removing this one
+  -- reproduces 20261211015845's successor hashes exactly).
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211030036'
+       AND name = 'staff_second_factor_policy_and_gate'
+  ) INTO v_staff_2fa_installed;
   SELECT EXISTS (
     SELECT 1 FROM supabase_migrations.schema_migrations
      WHERE version = '20261211040315'
@@ -798,6 +817,10 @@ BEGIN
       RAISE EXCEPTION 'cashier function missing: %', v_item ->> 'signature';
     END IF;
     SELECT md5(pg_get_functiondef(v_oid)) INTO v_actual_hash;
+    IF v_staff_2fa_installed THEN
+      v_def := replace(pg_get_functiondef(v_oid), c_staff_2fa_guard, '');
+      v_actual_hash := md5(v_def);
+    END IF;
     IF v_actual_hash <> v_item ->> 'hash'
        AND v_actual_hash <> coalesce(v_item ->> 'replacement_hash', '') THEN
       RAISE EXCEPTION 'cashier function drift: % expected %, got %',
@@ -846,7 +869,9 @@ BEGIN
         'hash', '442b3f33cba65cd523de02658013be87')
     )) LOOP
       v_oid := to_regprocedure(v_item->>'signature');
-      IF v_oid IS NULL OR md5(pg_get_functiondef(v_oid)) IS DISTINCT FROM v_item->>'hash'
+      IF v_oid IS NULL OR md5(CASE WHEN v_staff_2fa_installed
+                                   THEN replace(pg_get_functiondef(v_oid), c_staff_2fa_guard, '')
+                                   ELSE pg_get_functiondef(v_oid) END) IS DISTINCT FROM v_item->>'hash'
          OR has_function_privilege('anon',v_oid,'EXECUTE')
          OR has_function_privilege('service_role',v_oid,'EXECUTE')
          OR NOT has_function_privilege('authenticated',v_oid,'EXECUTE') THEN
