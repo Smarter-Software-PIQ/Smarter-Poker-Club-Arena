@@ -42,6 +42,24 @@ describe('the clock a decide is timed on', () => {
     expect(clockStepMs(steppingClock(0.001, 3), 25, wall)).toBeLessThanOrEqual(FINE_CPU_CLOCK_MS);
   });
 
+  it('a tick clock that now and then settles a partial tick is still coarse (2026-12-10)', () => {
+    // Linux thread CPU time moves in scheduler ticks (4 ms measured in a CI-class container, about 1 ms on the hosted
+    // runners), plus an occasional sub-tick step when a context switch settles a partial tick. The smallest step was
+    // 0.001 ms, so the old reading called this clock fine and timed every 3-13 ms decide in whole ticks.
+    let reads = 0;
+    let value = 0;
+    const tickClock = () => {
+      reads += 1;
+      if (reads % 50 === 0) value += 4;
+      else if (reads % 333 === 0) value += 0.001;
+      return value;
+    };
+    let w = 0;
+    const wall = () => (w += 0.01);
+    expect(clockStepMs(tickClock, 100, wall)).toBe(4);
+    expect(clockStepMs(tickClock, 100, wall)).toBeGreaterThan(FINE_CPU_CLOCK_MS);
+  });
+
   it('a clock that never moves twice is coarse, never fine', () => {
     let w = 0;
     const wall = () => (w += 0.01);

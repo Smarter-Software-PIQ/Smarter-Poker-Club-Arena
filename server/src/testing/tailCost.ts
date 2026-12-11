@@ -47,29 +47,37 @@ const RETRIES = 3;
 const DESCHEDULED_SLACK_MS = 0.5;
 
 /**
- * The smallest step `clock` was seen to move in `budgetMs` of busy work (Infinity when it never moved twice). Pure in
- * its clocks, so a test can hand it a coarse one.
+ * The step `clock` TYPICALLY moves in: the median of the steps seen in `budgetMs` of busy work (Infinity when it never
+ * moved twice). Pure in its clocks, so a test can hand it a coarse one.
+ *
+ * THE MEDIAN, NOT THE SMALLEST (2026-12-10). Linux accounts thread CPU time per scheduler tick (getrusage
+ * RUSAGE_THREAD): measured in a CI-class container the clock moved 4.00 ms per step 27 times in 200 ms of busy work
+ * and by 0.001-1.4 ms a handful of times (a context switch settles the partial tick). The smallest step was 0.001 ms,
+ * so the clock was judged fine and every decide (3-13 ms) was timed in whole ticks: readings of 4.0, 8.0, 12.0,
+ * 16.0 ms. The slowest-three tail of such readings moved by a whole tick between runs, which is what put
+ * omahaMultiwayValueBetIsPriced at "tail 2.04" and "tail 2.07" on hosted runners with the per-node median already in
+ * place, while it reads 1.3-1.6 on a fine clock. A sporadic fine step no longer decides the clock.
  */
 export function clockStepMs(
   clock: () => number,
-  budgetMs = 25,
+  budgetMs = 100,
   wall: () => number = wallMs
 ): number {
   const end = wall() + budgetMs;
   let prev = clock();
-  let step = Infinity;
-  let moves = 0;
+  const steps: number[] = [];
   let sink = 0;
   while (wall() < end) {
     for (let i = 0; i < 200; i++) sink += i;
     const now = clock();
     if (now > prev) {
-      step = Math.min(step, now - prev);
-      moves += 1;
+      steps.push(now - prev);
       prev = now;
     }
   }
-  return sink >= 0 && moves >= 2 ? step : Infinity;
+  if (!(sink >= 0) || steps.length < 2) return Infinity;
+  steps.sort((a, b) => a - b);
+  return steps[steps.length >> 1]!;
 }
 
 let cpuStep: number | undefined;
