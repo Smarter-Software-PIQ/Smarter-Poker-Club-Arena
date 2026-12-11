@@ -76,6 +76,8 @@ describe('storage uploads stay in their folder', () => {
     expect(sql).toContain("SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'] WHERE id = 'avatars'");
     expect(sql).toContain("array_remove(allowed_mime_types, 'image/svg+xml')");
     expect(sql).toMatch(/'audio\/aac', 'audio\/ogg', 'audio\/wav'.*WHERE id = 'messenger_media'/);
+    // World Hub build-safety-gate CHECK 7 holds the video buckets at 50 GB.
+    expect(sql.split('BEGIN;')[1]).not.toContain('file_size_limit');
   });
 
   it('no later migration reopens a bucket-wide upload, a public listing or an owner-only move', () => {

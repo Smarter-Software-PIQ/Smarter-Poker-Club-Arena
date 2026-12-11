@@ -31,10 +31,9 @@
 --      folder or into another bucket, which undid every folder rule by a
 --      second step.
 --   6. avatars had no MIME allowlist (any type, e.g. text/html or SVG with
---      script, from a public bucket on our storage domain), social-media
+--      script, from a public bucket on our storage domain) and social-media
 --      accepted image/svg+xml (World Hub's upload-url already refuses it: the
---      stored-XSS vector), and the user-writable buckets carried 50 GB caps
---      far above anything a client sends.
+--      stored-XSS vector).
 --
 -- WHAT THIS CHANGES:
 --   a. The blanket allowlist INSERT policy is dropped. Each user-writable
@@ -57,10 +56,12 @@
 --      (fn_ca_can_overwrite_club_card), and club art is public by design.
 --   c. Bucket settings: avatars images only; social-media loses
 --      image/svg+xml; messenger_media gains the voice-note types World Hub
---      records (audio/aac, audio/ogg, audio/wav) and a 25 MB cap (the
---      messenger's own limit); stories 50 MB (World Hub's cap); live-recordings
---      1 GB (GoLive stops recording at 512 MB); social-media 5 GB (upload-url's
---      video cap). Server-written buckets are untouched.
+--      records (audio/aac, audio/ogg, audio/wav). File size limits are NOT
+--      changed: World Hub build-safety-gate CHECK 7 pins social-media,
+--      live-recordings, messenger_media, user-media, stories, social-videos
+--      and public-transfer at the 50 GB tier, and with the folder rules a
+--      stranger cannot write to them at any size. Server-written buckets are
+--      untouched.
 --
 -- CALLERS TRACED (World Hub, Club Arena, Commander, 2026-12-10). Direct
 -- browser uploads, the only ones these policies govern (service-role and
@@ -194,18 +195,14 @@ BEGIN
      SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
    WHERE id = 'avatars';
   UPDATE storage.buckets
-     SET allowed_mime_types = array_remove(allowed_mime_types, 'image/svg+xml'),
-         file_size_limit = 5368709120
+     SET allowed_mime_types = array_remove(allowed_mime_types, 'image/svg+xml')
    WHERE id = 'social-media';
   UPDATE storage.buckets
      SET allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/gif', 'image/webp',
                                     'video/mp4', 'video/webm',
                                     'audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/aac', 'audio/ogg', 'audio/wav',
-                                    'application/pdf'],
-         file_size_limit = 26214400
+                                    'application/pdf']
    WHERE id = 'messenger_media';
-  UPDATE storage.buckets SET file_size_limit = 52428800 WHERE id = 'stories';
-  UPDATE storage.buckets SET file_size_limit = 1073741824 WHERE id = 'live-recordings';
 
   -- Postconditions.
   IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'storage' AND tablename = 'objects'

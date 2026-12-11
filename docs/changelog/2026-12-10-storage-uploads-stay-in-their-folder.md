@@ -13,8 +13,8 @@ pg_policies schemaname = 'storage') on 2026-12-10.
 - `social_media_upload_own`, `uploads_authenticated_insert` and
   `club logos authenticated insert` checked the bucket only.
 - magazine-assets and ad-creatives were listable by anon.
-- avatars had no MIME allowlist; social-media accepted image/svg+xml; the
-  user-writable buckets carried 50 GB caps.
+- avatars had no MIME allowlist; social-media accepted image/svg+xml.
+  (Bucket size caps are left at 50 GB: World Hub CHECK 7 pins that tier.)
 
 ## Fixed
 `supabase/migrations/20261211030014_storage_uploads_stay_in_the_uploaders_own_folder.sql`
