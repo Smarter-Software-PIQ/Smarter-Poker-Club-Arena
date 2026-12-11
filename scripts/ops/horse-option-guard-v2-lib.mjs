@@ -312,7 +312,9 @@ export function guardReportV2(hands, options, ctx, hashKey) {
     const valued = (h) => {
       // the same receipt hand is valued once per run (the weekly report reads it for several periods)
       if (!ctx.memo) return valueHand(h, ctx);
-      const k = `${h.id}|${h.receipt}|${h.sign ?? 1}`;
+      // a record hand and a replay hand can carry the same hand id and the same receipt text: the replay's names its
+      // decision and its OFF size, so the two are never one memo entry
+      const k = `${h.id}|${h.receipt}|${h.sign ?? 1}|${(h.pointers ?? []).map((p) => `${p.ord}:${p.offTo ?? ''}`).join(',')}`;
       if (!ctx.memo.has(k)) ctx.memo.set(k, valueHand(h, ctx));
       return ctx.memo.get(k);
     };

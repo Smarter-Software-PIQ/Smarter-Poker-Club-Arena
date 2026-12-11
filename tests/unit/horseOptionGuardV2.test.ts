@@ -560,6 +560,32 @@ describe('guard v2: locating and valuing a changed decision', () => {
       }).why
     ).toMatch(/though the records show 1 changed/);
   });
+  it('a replay hand is never answered from the memo of the record hand with the same id and receipt', () => {
+    const raise = riverHand('m1', {
+      receipt: 'optR:raise>raise',
+      river: [
+        [1, 'bet', 3, 'river', 'player'],
+        [2, 'raise', 12, 'river', 'horse_policy'],
+        [1, 'fold', 0, 'river', 'player'],
+        [2, 'return', 9, 'river', null],
+      ],
+      facts: [{ u: H, inv: 5, ret: 10, ev: null }],
+    });
+    const fresh = pricingContext(checkRecord(10), []);
+    const opts = [{ option: 'optR', on_at: null }];
+    // the record first (no size on record), then the same hand from the replay with its OFF size
+    const [rec] = guardReportV2([raise], opts, fresh, key);
+    expect(rec.reasons).toEqual({ 'size change: OFF raise size unknown': 1 });
+    const fromReplay = {
+      ...raise,
+      pointers: [
+        { receipt: 'optR:raise>raise', ord: 9, street: 'river', seat: 2, off: 'raise', offTo: 8 },
+      ],
+    };
+    const [rp] = guardReportV2([fromReplay], opts, fresh, key);
+    expect(rp.located).toEqual({ pointer: 1 });
+    expect(Object.keys(rp.reasons).join()).not.toMatch(/size change/);
+  });
 });
 
 describe('the weekly all-live-options report', () => {
