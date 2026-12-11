@@ -66,12 +66,14 @@ import {
   isChunkLoadError,
   releaseChunkRecoveryBudgetWhenStable,
 } from './utils/lazyWithRetry';
+import { ensureDesktopPwaInstallListener } from './lib/desktopTableFit';
 
 // Install before any fire-and-forget import. Vite's preload event covers the
 // critical route graph, while importWithRetry below keeps optional boot work
 // non-disruptive during an atomic publish.
 installVitePreloadErrorRecovery();
 releaseChunkRecoveryBudgetWhenStable();
+ensureDesktopPwaInstallListener();
 
 function reportDeferredImportFailure(error: unknown, context: string): void {
   if (isChunkLoadError(error)) {
