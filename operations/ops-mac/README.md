@@ -20,6 +20,13 @@ result is appended to the job file. Log: ~/.smarter-poker/logs/install-queue.log
 A job interrupted mid-run resumes first; an install is never replayed once its
 version is recorded in supabase_migrations.schema_migrations.
 
+Each dispatch follows its own run (2026-12-11). `install-driver.sh` sends a one-time 32-hex
+`intent_nonce` with every dispatch; the workflow's run-name appends it, and `own_run.py` finds the run
+titled `Apply Merged Migration <file> <nonce>` in any status, including `waiting` behind the workflow's
+per-migration concurrency group (that run has no jobs yet, which is how matching on the first job's name
+failed a correct install of 20261211004823 after three minutes). A run gets 15 minutes to appear and
+150 minutes to finish; past either the driver stops with the outcome unknown instead of guessing.
+
 ## Reach the solver PCs M1 and M2
 
     ~/.smarter-poker/ops/solver-host.sh check
