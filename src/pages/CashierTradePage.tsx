@@ -11,6 +11,7 @@ import {
   CLAIM_SOURCE_LABELS,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
+import CashierActions, { type CashierAction } from '../components/wallet/CashierActions';
 import { BUY_IN_LADDER } from '../utils/buyIn';
 import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { PROMO_PLAY_THROUGH_SENDER_TERMS } from '../components/legal/promoPlayThroughTerms';
@@ -45,7 +46,7 @@ import {
  *   List      the viewer's DOWNLINE (whole club for owners/admins, assigned
  *             players for agents) with live balances, search, group-by-role,
  *             sort, and multi-select.
- *   Footer    Claim Back | Send Ticket | Send Out — pinned to the bottom.
+ *   Footer    Cashier Actions — pinned to the bottom.
  *
  * ── THE MONEY PATH (Dan 2026-08-25, binding) ────────────────────────────────
  *
@@ -796,6 +797,7 @@ function CashierTradeWorkspace() {
   } | null>(null);
   const [memberClaimSearch, setMemberClaimSearch] = useState('');
   const [claimRecipient, setClaimRecipient] = useState<string | null>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [amountModal, setAmountModal] = useState<'send' | 'ticket' | 'diamonds' | null>(null);
   /**
    * CLAIM BACK IS NO LONGER AN AMOUNT AGAINST A SELECTION.
@@ -1502,6 +1504,7 @@ function CashierTradeWorkspace() {
     // This is authority invalidation, never a background directory reload.
     setDownline([]);
     setSelected(new Set());
+    setActionsOpen(false);
     setAmountModal(null);
     if (payload.new?.role) setMyRole(payload.new.role);
   };
@@ -1608,6 +1611,7 @@ function CashierTradeWorkspace() {
     setSelected(new Set());
     setClaimRecipient(null);
     setVisibleCount(25);
+    setActionsOpen(false);
     setAmountModal(null);
     setAmount('');
     setActiveCashier(null);
@@ -4482,7 +4486,7 @@ function CashierTradeWorkspace() {
    * The busy guards mirror the overlay-click guards exactly - Escape must never
    * be an escape hatch out of an in-flight batch.
    */
-  const dialogOpen = Boolean(amountModal || askOpen || claimOpen || receipt);
+  const dialogOpen = Boolean(actionsOpen || amountModal || askOpen || claimOpen || receipt);
 
   useEffect(() => {
     if (!dialogOpen) return;
@@ -4492,6 +4496,7 @@ function CashierTradeWorkspace() {
     });
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (actionsOpen) setActionsOpen(false);
         if (amountModal && !busy && !diamondSending) {
           setAmountModal(null);
           setTransferFailures([]);
@@ -4504,7 +4509,7 @@ function CashierTradeWorkspace() {
       if (e.key !== 'Tab' || !dialogRef.current) return;
       const focusable = Array.from(
         dialogRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          'a[href], summary, button:not(:disabled), input:not(:disabled):not([tabindex="-1"]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
         )
       );
       if (!focusable.length) {
@@ -4535,6 +4540,7 @@ function CashierTradeWorkspace() {
     };
   }, [
     dialogOpen,
+    actionsOpen,
     amountModal,
     askOpen,
     claimOpen,
@@ -4582,6 +4588,27 @@ function CashierTradeWorkspace() {
 
   // ── Render ────────────────────────────────────────────────────────────────
   const cashierAuthorityBlocked = busy || loading || !roleResolved || !!loadError;
+  const actionChooserLocked =
+    !isOnline || busy || diamondSending || claimingId !== null || mgmtClaiming;
+  const newTransferLocked = actionChooserLocked || cashierAuthorityBlocked || !picked.length;
+
+  function chooseCashierAction(action: CashierAction) {
+    setActionsOpen(false);
+    if (action === 'claim') {
+      setClaimRecipient(picked.length === 1 ? picked[0].userId : null);
+      setMgmtClaimAmount('');
+      setMemberClaimSearch('');
+      setClaimOpen(true);
+      return;
+    }
+    setAmountModal(action);
+  }
+
+  function returnToCashierActions() {
+    setAmountModal(null);
+    setClaimOpen(false);
+    setActionsOpen(true);
+  }
   /** Whether the viewer's own row offers "Fund Me" (see cashierPreset). */
   // Only a club cashier may spend its own bank; recipient eligibility is
   // determined separately for the selected player or agent wallet.
@@ -5477,10 +5504,7 @@ function CashierTradeWorkspace() {
               decides whether a Claim Back is worth making. All three live in
               the thumb zone, which at 375px is where the hand already is. */}
               <div className={styles.dock}>
-                {/* ONE FRAME (Dan 2026-10-15: "THE ENTIRE SELECTED BOX AND THE
-                CLAIM BACK SEND TICKET SEND OUT SHOULD BE ONE FRAME"). The
-                selection line prints into the top of the same painted frame
-                as the three actions, so there is no generic box behind it. */}
+                {/* Keep the selection and action launcher in the same pinned dock. */}
                 {/* Footer actions — pinned */}
                 <div className={`${styles.footer} ${styles.actionBar}`}>
                   <div className={styles.selBar} role="status">
@@ -5499,47 +5523,17 @@ function CashierTradeWorkspace() {
                       </button>
                     ) : null}
                   </div>
-                  <div className={styles.actionButtons}>
-                    {/* NOT GATED ON THE SELECTION any more. A claim back is anchored on
-                a SEND, not on a player, so the modal lists this agent's own
-                sends that are still inside their ten minute window - and says
-                so plainly when there are none. Gating it on a selection would
-                hide the only control that can undo a mistake behind picking the
-                player you have just realised you sent to by accident. */}
-                    <button
-                      className={styles.footerBtn}
-                      disabled={!isOnline || busy || claimingId !== null}
-                      onClick={(event) => {
-                        dialogTriggerRef.current = event.currentTarget;
-                        setClaimRecipient(picked.length === 1 ? picked[0].userId : null);
-                        setMgmtClaimAmount('');
-                        setMemberClaimSearch('');
-                        setClaimOpen(true);
-                      }}
-                    >
-                      Claim Back
-                    </button>
-                    <button
-                      className={styles.footerBtn}
-                      disabled={!isOnline || selected.size === 0 || cashierAuthorityBlocked}
-                      onClick={(event) => {
-                        dialogTriggerRef.current = event.currentTarget;
-                        setAmountModal('ticket');
-                      }}
-                    >
-                      Send Ticket
-                    </button>
-                    <button
-                      className={styles.footerBtn}
-                      disabled={!isOnline || selected.size === 0 || cashierAuthorityBlocked}
-                      onClick={(event) => {
-                        dialogTriggerRef.current = event.currentTarget;
-                        setAmountModal('send');
-                      }}
-                    >
-                      Send Out
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className={styles.actionsLauncher}
+                    disabled={actionChooserLocked}
+                    onClick={(event) => {
+                      dialogTriggerRef.current = event.currentTarget;
+                      setActionsOpen(true);
+                    }}
+                  >
+                    Cashier Actions
+                  </button>
                 </div>
               </div>
             </section>
@@ -6549,6 +6543,30 @@ function CashierTradeWorkspace() {
         </div>
       )}
 
+      {actionsOpen && (
+        <div className={styles.modalOverlay} onClick={() => setActionsOpen(false)}>
+          <div
+            ref={dialogRef}
+            className={`${styles.consoleDialog} ${styles.actionsDialog}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cashier-actions-title"
+            data-popup-chassis="none"
+            tabIndex={-1}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <CashierActions
+              players={picked}
+              canManageClaims={managementClaims}
+              transferLocked={newTransferLocked}
+              claimLocked={actionChooserLocked}
+              onAction={chooseCashierAction}
+              onClose={() => setActionsOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Amount modal */}
       {amountModal && (
         <div
@@ -6581,7 +6599,7 @@ function CashierTradeWorkspace() {
               eyebrow={`${compactChips(picked.length)} Player${picked.length === 1 ? '' : 's'} · ${fmt(previewTotal)} Total`}
               title={
                 amountModal === 'send'
-                  ? 'Send Out'
+                  ? 'Send Chips'
                   : amountModal === 'ticket'
                     ? 'Send Ticket'
                     : 'Send Diamonds'
@@ -6623,42 +6641,14 @@ function CashierTradeWorkspace() {
               }
             >
               <div className={styles.glass}>
-                <div className={styles.modalActions} aria-label="Player Transfer Actions">
-                  <button
-                    type="button"
-                    disabled={busy || diamondSending || Boolean(transferRecovery)}
-                    onClick={() => setAmountModal('send')}
-                  >
-                    Send Out
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || diamondSending || Boolean(transferRecovery)}
-                    onClick={() => {
-                      setClaimRecipient(picked.length === 1 ? picked[0].userId : null);
-                      setAmountModal(null);
-                      setClaimOpen(true);
-                    }}
-                  >
-                    Claim Back
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || diamondSending || Boolean(transferRecovery)}
-                    onClick={() => setAmountModal('ticket')}
-                  >
-                    Send Ticket
-                  </button>
-                  <button
-                    type="button"
-                    disabled={
-                      busy || diamondSending || Boolean(transferRecovery) || picked.length !== 1
-                    }
-                    onClick={() => setAmountModal('diamonds')}
-                  >
-                    Send Diamonds
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className={styles.actionsBack}
+                  disabled={busy || diamondSending || Boolean(transferRecovery)}
+                  onClick={returnToCashierActions}
+                >
+                  Back To Cashier Actions
+                </button>
                 {(() => {
                   const sourceLabel =
                     amountModal === 'ticket'
@@ -7073,6 +7063,14 @@ function CashierTradeWorkspace() {
               className={styles.console}
             >
               <div className={styles.glass}>
+                <button
+                  type="button"
+                  className={styles.actionsBack}
+                  disabled={claimingId !== null || mgmtClaiming}
+                  onClick={returnToCashierActions}
+                >
+                  Back To Cashier Actions
+                </button>
                 {/* Staff reclaim eligible member wallets at any time. Agents
                     also reclaim their own personal wallets at any time; other
                     member claims keep the original-send window below. */}
