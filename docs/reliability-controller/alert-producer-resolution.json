@@ -32,9 +32,9 @@
     },
     "club-invite-notifications": {
       "kind": "in-function",
-      "resolvers": ["fn_club_invite_emit_joined"],
-      "since": "PR #13109 (durable club join notification receipts)",
-      "condition": "the original club/member/inviter receipt is queued with its notification and push intent; resolve only that receipt's original event key and retain the original failure evidence"
+      "resolvers": ["fn_club_invite_emit_joined", "club_invite_join_deliver"],
+      "since": "PR #13109 (durable club join notification receipts); per-recipient deliverer since 20261211142400",
+      "condition": "the original club/member/recipient (inviter, agent or super agent) receipt is queued with its notification and push intent; resolve only that receipt's original event key and retain the original failure evidence"
     },
     "cutover-readiness-watch": {
       "kind": "in-function",
