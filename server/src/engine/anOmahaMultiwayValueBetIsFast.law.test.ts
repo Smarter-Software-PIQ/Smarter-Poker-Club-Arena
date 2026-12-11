@@ -23,9 +23,10 @@ import { measureRelativeCost } from '../testing/relativeCost.js';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import { seedFastRandom } from './HorseEval.js';
-import { loadPricedStates, type PricedState } from './HorseOmahaFacingBetPriced.test-support.js';
+import { loadPricedStates } from './HorseOmahaFacingBetPriced.test-support.js';
 import { FLOP_RAISE_FIXTURE } from './HorseOmahaFlopRaisePriced.test-support.js';
 import { omahaMultiwayValueBetVerdict } from './HorseOmahaMultiwayValueBet.js';
+import { omahaMultiwayCheckedTo as checkedTo } from './HorseOmahaMultiwayValueBet.test-support.js';
 
 const RATIO = 8;
 const MODS = { tightness: 0.98, aggression: 1.18, bluffFreq: 0.91, sizingMultiplier: 0.94 };
@@ -49,49 +50,6 @@ function decide(
       telemetry: false,
     } as never
   ) as HorseDecision;
-}
-
-/** The state checked to the Horse by `opponents` live players (copies of the live opponent at free seats). */
-function checkedTo(
-  s: PricedState,
-  opponents: number
-): { player: SeatPlayer; gs: HorseGameStateV2 } | null {
-  const opp = (s.gs.players ?? []).find(
-    (p) => p.seat !== s.player.seat && !p.is_folded && !p.is_all_in && !p.is_sitting_out
-  );
-  if (!opp) return null;
-  const players = [...(s.gs.players ?? [])];
-  const dealtSeatIds = [...((s.gs as { dealtSeatIds?: number[] }).dealtSeatIds ?? [])];
-  while (
-    players.filter(
-      (p) => p.seat !== s.player.seat && !p.is_folded && !p.is_all_in && !p.is_sitting_out
-    ).length < opponents
-  ) {
-    const used = new Set(players.map((p) => p.seat));
-    let seat = 1;
-    while (used.has(seat)) seat++;
-    players.push({ ...opp, seat, user_id: `p${seat}`, username: `p${seat}`, cards: [] });
-    dealtSeatIds.push(seat);
-  }
-  const street = s.gs.stage;
-  const live = players.filter(
-    (p) => p.seat !== s.player.seat && !p.is_folded && !p.is_all_in && !p.is_sitting_out
-  );
-  if (live.length !== opponents) return null;
-  const actionHistory = [
-    ...(s.gs.actionHistory ?? []).filter((a) => a.stage !== street),
-    ...live.map((p) => ({ stage: street, seat: p.seat, action: 'check', amount: 0 })),
-  ];
-  const gs = {
-    ...s.gs,
-    players: players.map((p) => ({ ...p, bet: 0 })),
-    dealtSeatIds,
-    toCall: 0,
-    currentBet: 0,
-    legalActions: ['check', 'bet'],
-    actionHistory,
-  } as unknown as HorseGameStateV2;
-  return { player: { ...s.player, bet: 0 }, gs };
 }
 
 describe('LAW: the priced multiway value bet is cheap where it applies', () => {

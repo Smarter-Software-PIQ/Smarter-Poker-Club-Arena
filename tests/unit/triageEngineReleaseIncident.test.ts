@@ -8,6 +8,7 @@ import {
   validateIncidentClaimInputs,
   validateIncidentInspectInputs,
 } from '../../scripts/ci/triage-engine-release-incident.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const ROOT = process.cwd();
 const WF_TEXT = readFileSync(
@@ -210,7 +211,7 @@ describe('triage-engine-release-incident — read-only triage and sanctioned cla
     const checkout = WF.jobs.execute.steps.find(
       (s: { uses?: string }) => typeof s.uses === 'string' && s.uses.startsWith('actions/checkout@')
     );
-    expect(checkout?.uses).toBe('actions/checkout@v7.0.1');
+    expect(checkout?.uses).toBe(pinned('actions/checkout@v7.0.1'));
     expect(checkout?.with?.['fetch-depth']).toBe(1);
     expect(checkout?.with?.['fetch-tags']).toBe(false);
     const setupNode = WF.jobs.execute.steps.find(
