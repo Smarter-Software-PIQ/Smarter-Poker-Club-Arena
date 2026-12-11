@@ -31,7 +31,7 @@
 --    closes its mirror on zero orphans.
 -- No chips, balances, or unrelated functions change.
 --
--- @live-proof: EXISTS (SELECT 1 FROM public.ca_detector_registry WHERE source = 'fn_ca_orphaned_checks_watch' AND auto_resolve_hours = 72) AND position('''orphaned-checks''' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) > 0 AND position('CURRENT_DATE' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) = 0 AND position('resolution = COALESCE(resolution,' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) > 0 AND NOT EXISTS (SELECT 1 FROM public.fn_ca_orphaned_checks())
+-- @live-proof: EXISTS (SELECT 1 FROM public.ca_detector_registry WHERE source = 'fn_ca_orphaned_checks_watch' AND auto_resolve_hours = 72) AND md5(pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) = '1fef33f6c7c2589afdce782bbdcfe386' AND position('''orphaned-checks''' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) > 0 AND position('CURRENT_DATE' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) = 0 AND position('resolution = COALESCE(resolution,' IN pg_get_functiondef('public.fn_ca_orphaned_checks_watch()'::regprocedure)) > 0 AND NOT EXISTS (SELECT 1 FROM public.fn_ca_orphaned_checks())
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
