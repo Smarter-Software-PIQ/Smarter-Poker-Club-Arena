@@ -1,0 +1,53 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   "PROTECT YOUR CLUB: TURN ON TWO-FACTOR" (2026-12-11)
+
+   #SmarterDesign: the workspace's thin chrome case (.arena-case), its section
+   title and its chrome-stat switch with the one lit primary (.arena-ops-primary).
+   This sheet only places the case above the footer and keeps the host shell
+   from painting a page background. Inks are the workspace's own.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.arena-workspace.staff-2fa-prompt-host {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 9000;
+  display: flex;
+  justify-content: center;
+  padding: 0 10px;
+  background: transparent;
+  pointer-events: none;
+}
+
+.arena-workspace .staff-2fa-prompt {
+  width: min(100%, 440px);
+  margin: 0;
+  pointer-events: auto;
+}
+
+.arena-workspace .staff-2fa-prompt > * {
+  position: relative;
+  z-index: 2;
+}
+
+.arena-workspace .staff-2fa-prompt .arena-section-title {
+  font-size: 17px;
+}
+
+.arena-workspace .staff-2fa-prompt__copy {
+  margin: 7px 3px 0;
+  color: #dce5ef;
+  font:
+    13px/1.4 Arial,
+    sans-serif;
+}
+
+.arena-workspace .staff-2fa-prompt__done {
+  color: #c8ffd2;
+  font:
+    700 14px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
+  text-align: center;
+}

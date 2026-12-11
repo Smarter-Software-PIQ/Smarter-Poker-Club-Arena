@@ -10,6 +10,7 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
 
 import { Suspense, useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import StaffTwoFactorPromptGate from './components/security/StaffTwoFactorPromptGate';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
@@ -818,6 +819,9 @@ function FullApp() {
             {/* Per-route title, description, canonical, robots and JSON-LD.
                 Public routes are listed in src/lib/seo.ts; all else is noindex. */}
             <RouteSeo />
+            {/* Staff with no authenticator: a once-a-day, non-blocking
+                "Protect Your Club" prompt in staff areas (2026-12-11). */}
+            <StaffTwoFactorPromptGate />
             <Routes>
               {/* ═══════════════════════════════════════════════════════════════
                         PUBLIC ROUTES (No Auth Required)
