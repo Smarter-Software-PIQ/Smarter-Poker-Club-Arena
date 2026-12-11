@@ -1985,6 +1985,15 @@ jobs:
         if: matrix.shard == 4
         run: python3 -B scripts/verification-harness/standby-sequence-owners.py --pg-bin /usr/lib/postgresql/17/bin --scratch-root "${{ runner.temp }}"
 
+      # Security lane W1-C (2026-12-10): two real sessions race
+      # fn_promo_disburse with one retry key, before and after 20261211012506.
+      - name: Promo disbursement pays once per retry key under a race
+        if: matrix.shard == 4
+        timeout-minutes: 5
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: bash tests/sql/money-races-2026-12-10/run.sh
+
       - name: Runtime privilege changes preserve the schema DDL boundary
         if: matrix.shard == 4
         env:
