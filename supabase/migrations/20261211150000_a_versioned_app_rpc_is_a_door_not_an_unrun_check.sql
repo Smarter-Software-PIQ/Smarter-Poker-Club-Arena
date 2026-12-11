@@ -36,7 +36,7 @@
 -- Law: tests/a-versioned-app-rpc-is-a-door-not-an-unrun-check.law.test.ts
 
 -- @replaces-md5: public.fn_ca_orphaned_checks()=3d338bd281c8521fbf546f897e1716bd
--- @live-proof: position('_v[0-9]+$' in pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) > 0
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) = 'b1b9c861edafb4fcede097c9f00738e7'
 -- @live-proof: EXISTS (SELECT 1 FROM public.ca_check_sweep_exemptions WHERE proname = 'reward_integrity_snapshot_v1')
 
 BEGIN;
