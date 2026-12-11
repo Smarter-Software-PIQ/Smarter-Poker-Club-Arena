@@ -30,6 +30,12 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs"
     },
+    "club-invite-notifications": {
+      "kind": "in-function",
+      "resolvers": ["fn_club_invite_emit_joined"],
+      "since": "PR #13109 (durable club join notification receipts)",
+      "condition": "the original club/member/inviter receipt is queued with its notification and push intent; resolve only that receipt's original event key and retain the original failure evidence"
+    },
     "cutover-readiness-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_cutover_readiness_watch"]

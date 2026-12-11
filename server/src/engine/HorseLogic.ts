@@ -1020,6 +1020,21 @@ import {
   type OmahaDefendHow,
 } from './HorseOmahaDefendPrior.js';
 import {
+  omahaShownDefenceCell,
+  omahaShownDefenceDecide,
+  omahaShownDefenceEstimate,
+  omahaShownDefenceKindOf,
+  omahaShownDefenceLineOf,
+  omahaShownDefenceRiverBins,
+  omahaShownDefenceSpreadOn,
+  omahaShownDefenceStraddleRow,
+  omahaShownDefenceTrace,
+  omahaShownDefenceTurnBins,
+  type OmahaShownDefenceHow,
+} from './HorseOmahaShownDefence.js';
+import { OMAHA_SHOWN_DEFENCE_DATA } from './HorseOmahaShownDefence.data.js';
+import { omahaPricedBinShares } from './HorseOmahaFacingBetPriced.js';
+import {
   decisionHudOpponent,
   hudRecencyBlendActive,
   hudRecencyBlendMark,
@@ -1322,6 +1337,7 @@ import { holdemEstimateBand, holdemExactHeadsUpEquity } from './HorseHoldemPrefl
 import {
   clearHoldemRaiseDefencePending,
   holdemRaiseDefenceOwns,
+  holdemRaiseDefenceOfLastDecision,
   holdemRaiseDefenceReference,
   holdemRaiseDefenceReversal,
 } from './HorseHoldemTournamentRaiseDefenceWiring.js';
@@ -3149,7 +3165,8 @@ export function satelliteDecisionContext(
   if (
     opts.satelliteSeatEquityDecidesBeforeChips !== true &&
     opts.satelliteSeatEquityDecidesOnce !== true &&
-    opts.satelliteSeatEquityDecidesExactly !== true
+    opts.satelliteSeatEquityDecidesExactly !== true &&
+    opts.satelliteSeatEquityReachesEveryStack !== true
   )
     return gs;
   const t = gs.tournament;
@@ -3196,7 +3213,8 @@ interface SatelliteSeatField {
 }
 function satelliteSeatField(
   player: SeatPlayer,
-  gs: HorseGameStateV2
+  gs: HorseGameStateV2,
+  everyStack = false
 ): SatelliteSeatField | null | undefined {
   if (!isTournamentMode(gs)) return undefined;
   const t = trustedTournamentContext(gs);
@@ -3226,7 +3244,9 @@ function satelliteSeatField(
   // the place by the snapshot (ties against hero, hero's own slot counted: satelliteRead's rule)
   let rank = 0;
   for (const v of all) if (v > snap + 0.005 || Math.abs(v - snap) <= 0.005) rank++;
-  if (rank > seats) return undefined;
+  // satelliteSeatEquityReachesEveryStack (default OFF): a stack under the seat line is priced too (its runway decides).
+  if (rank > seats && !everyStack) return undefined;
+  if (rank > seats) satelliteUnderLinePriced = true;
   const stacks = all.slice();
   const used = new Set<number>();
   const slotOf = new Map<number, number>();
@@ -3624,6 +3644,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 }
 
 let satelliteSeatFrameOpen = false;
+/** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
+let satelliteUnderLinePriced = false;
 /**
  * satelliteSeatEquityDecidesExactly: the standard errors of the settled estimate's draws around the exact equity
  * within which the estimate is taken to land (a draw is 0, 1/2 or 1, so the standard error is at most
@@ -6224,6 +6246,14 @@ export interface HorseDecideOpts {
    *  defends at the price-indifference frequency, the continuing hands chosen from the top of its own measured range
    *  (no draw). Default OFF, read `=== true`. */
   omahaFacingBetIsDefendedAtIndifference?: boolean;
+  /** PLO lead-17 worker defend-v2 2026-12-10 (the successor of omahaFacingBetIsDefendedAtIndifference). PLO4/PLO5
+   *  cash, turn and river, heads-up, inside omahaFacingBetEv, facing a bet or raise (every bettor alike): the call is
+   *  priced on the each-player-once STRENGTH HISTOGRAM of people's shown wagers of this street, line and size
+   *  (HorseOmahaShownDefence: the Horse's exact share against each strength bin; no stated value region), with the
+   *  jackknife error of this hand's expected value over players as the band, his own lifetime shown record only past
+   *  2 standard errors; a band that straddles the price is defended at the price-indifference frequency, the hand
+   *  ranked among the hands that reach such a node and straddle (no draw). Default OFF, read `=== true`. */
+  omahaFacingBetDefenceIsShownStrengthPriced?: boolean;
   /** PLO-OWNER lead-7 2026-11-27. PLO4/PLO5 cash, turn and river, inside omahaFacingBetEv, a caller or a player
    *  still to act: a caller holds the people-measured caller width and a player behind continues at the people
    *  multiway continue rate (HorseOmahaMultiwayPeopleField), each anchored to equilibrium; heads-up untouched.
@@ -7082,6 +7112,29 @@ export interface HorseDecideOpts {
    *  re-jammer alone and keeps this decision's own overcall equity). Has effect only where a raise-defence option is
    *  on. Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
   holdemTournamentRejamCallReadsPrecomputedRange?: boolean;
+  /** HOLD'EM TOURNAMENT SHORT-HANDED BLINDS ARE PRICED (2026-12-10, PLO lead-17 worker nlh-hu;
+   *  HorseHoldemTournamentShortHanded.ts, wired in HorseHoldemTournamentRaiseDefenceWiring). Two-card no-limit hold'em
+   *  tournaments, preflop, not All-In-Or-Fold: (a) two dealt, the big blind facing the small blind's one non-all-in
+   *  raise at any depth, where no raise-defence option owns the node: the priced best of fold / call / jam against the
+   *  opener's measured open-raise width (each player once; his own record past two standard errors) and his
+   *  best-response call of the jam (his own fold-to-re-raise record past two standard errors), losses weighted by the
+   *  pay-jump bubble factor; the engine's non-all-in re-raise is kept. (b) three dealt, the small blind first in: the
+   *  engine's fold becomes the jam where it beats folding against the big blind's best-response call. Replaces, at
+   *  those nodes only, the short-stack node's fixed jam-or-fold bar (no call branch) and the three-handed open
+   *  chart's depth-blind width. Default OFF: only explicit true turns it on; unset or false decides exactly as before
+   *  in every state of the other options. */
+  holdemTournamentShortHandedBlindsArePriced?: boolean;
+  /** HOLD'EM TOURNAMENT SHORT-HANDED BLINDS READ THE OPENER (2026-12-10, PLO lead-17 worker nlh-hu2; the successor of
+   *  holdemTournamentShortHandedBlindsArePriced, the same nodes and the same price with its two failures fixed at the
+   *  source). (1) The heads-up big blind reads the opener's open width from his own raw record of opens
+   *  (HorseMind.openRecordOf: the population width at the depth, each player once, is the prior; his own rate once it
+   *  is past two standard errors from it), not the population width scaled by an exploit read that is null for every
+   *  tight opener (rfi engages only on the high side). (2) The three-handed small blind's fold becomes the jam only at
+   *  depths where jam-or-fold is the structure of the repo's chip-EV equilibrium (the solved small blind's jam mass at
+   *  least its open mass, at the node's ante) and where the class's solved jam beats its open, as well as the jam
+   *  beating folding. Default OFF: only explicit true turns it on; unset or false decides exactly as before in every
+   *  state of the other options. */
+  holdemTournamentShortHandedBlindsReadTheOpener?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -8355,6 +8408,18 @@ export interface HorseDecideOpts {
    * option's frame runs. Off: identical.
    */
   satelliteSeatEquityDecidesExactly?: boolean;
+  /**
+   * satelliteSeatEquityReachesEveryStack (2026-12-10, PLO lead-18 worker trn-bubble; default OFF, read === true): the
+   * seat frame of satelliteSeatEquityDecidesExactly (same verdicts, same seat equity on the stacks above the blind
+   * runway) for EVERY stack near the seats, not only a seat holder. A stack under the seat line that can fold into a
+   * seat (its chips above the runway outlast enough of the field) was out of scope and jammed and called on chip
+   * prices; measured (trn-bubble, 10 days of real satellite stack-offs, the Horse's real cards): its first-in jams
+   * within 1.2 times the seats lost 0.26 +/- 0.12 % of the seat pool each even against folding until the seats are
+   * reached while paying every blind. A stack under its runway has almost no seat equity by folding, so its jam and
+   * call stand: short stacks that must gamble still gamble. With satelliteSeatEquityDecidesBeforeChips also on, that
+   * option's frame runs. Off: identical.
+   */
+  satelliteSeatEquityReachesEveryStack?: boolean;
   /** Hold'em Strategy 2026-11-20 (priced rebuild of Antigravity 633eec005d5 / 6496e1610f0 "ace-high jamming gate"):
    * opt-in (`=== true`), default OFF, unevaluated. NLH cash, one board, heads-up, committed, no pair and no real
    * hole draw facing a bet: fold, call or jam by EV against the bettor's range calibrated to the engine's
@@ -17957,6 +18022,17 @@ function omahaFacingBetEvRule(
         if (ev.defend.recordRead) noteFire('omaha_defend_record_read');
         if (ev.defend.changed) noteFire('omaha_defend_changed');
       }
+      if (ev.shownDefence) {
+        noteFire('omaha_shown_defence_priced');
+        if (ev.shownDefence.how === 'band_call') noteFire('omaha_shown_defence_band_call');
+        else if (ev.shownDefence.how === 'band_fold') noteFire('omaha_shown_defence_band_fold');
+        else if (ev.shownDefence.how === 'indifference_call')
+          noteFire('omaha_shown_defence_indifference_call');
+        else noteFire('omaha_shown_defence_indifference_fold');
+        if (ev.shownDefence.level > 0) noteFire('omaha_shown_defence_parent_cell');
+        if (ev.shownDefence.recordRead) noteFire('omaha_shown_defence_record_read');
+        if (ev.shownDefence.changed) noteFire('omaha_shown_defence_changed');
+      }
       if (ev.checkedFlopRecord === true && evCall) noteFire('omaha_turn_checked_flop_record_call');
       if (ev.turnPot) {
         noteFire('omaha_turn_pot_prior_priced');
@@ -18085,6 +18161,13 @@ function omahaFacingBetEvRule(
           ev.defend.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
+      // omahaFacingBetDefenceIsShownStrengthPriced: the same, for the shown-strength price
+      if (tele && ev.shownDefence?.changed && evCall !== ev.shownDefence.offCall)
+        noteDecisionRuleReceipt(
+          'omaha_shown_defence_changed',
+          ev.shownDefence.offCall ? { action: 'call' } : { action: 'fold' },
+          decision
+        );
       return decision;
     }
     if (tele) noteFire('omaha_facing_bet_ev_changed');
@@ -18132,23 +18215,25 @@ function omahaFacingBetEvRule(
         ? evCall
           ? 'owf_omaha_call'
           : 'owf_omaha_fold'
-        : ev.defend?.changed && evCall !== ev.defend.offCall
-          ? 'omaha_defend_changed'
-          : ev.turnPot?.called && evCall
-            ? 'omaha_turn_pot_prior_call'
-            : ev.riverFreqCalled
-              ? 'omaha_river_frequency_prior_called'
-              : ev.lineSplit?.changed
-                ? 'omaha_turn_line_prior_changed'
-                : ev.riverMultiway?.changed
-                  ? 'omaha_mw_river_people_prior_changed'
-                  : ev.verdict.giveUp !== undefined && evCall
-                    ? 'omaha_hidden_give_up_priced_call'
-                    : ev.anchored?.changed
-                      ? ev.anchored.riverOnly
-                        ? 'omaha_river_only_people_prior_changed'
-                        : 'omaha_people_prior_changed'
-                      : null;
+        : ev.shownDefence?.changed && evCall !== ev.shownDefence.offCall
+          ? 'omaha_shown_defence_changed'
+          : ev.defend?.changed && evCall !== ev.defend.offCall
+            ? 'omaha_defend_changed'
+            : ev.turnPot?.called && evCall
+              ? 'omaha_turn_pot_prior_call'
+              : ev.riverFreqCalled
+                ? 'omaha_river_frequency_prior_called'
+                : ev.lineSplit?.changed
+                  ? 'omaha_turn_line_prior_changed'
+                  : ev.riverMultiway?.changed
+                    ? 'omaha_mw_river_people_prior_changed'
+                    : ev.verdict.giveUp !== undefined && evCall
+                      ? 'omaha_hidden_give_up_priced_call'
+                      : ev.anchored?.changed
+                        ? ev.anchored.riverOnly
+                          ? 'omaha_river_only_people_prior_changed'
+                          : 'omaha_people_prior_changed'
+                        : null;
       if (by !== null) noteDecisionRuleReceipt(by, decision, changedTo);
     }
     return changedTo;
@@ -18217,6 +18302,17 @@ type OmahaFacingBetEvAnswer = {
   };
   /** omahaRiverRecordCountsMuckedBets: counting mucked called river bets in his river record changed the verdict */
   riverMuckedRecord?: { changed: boolean; offCall: boolean };
+  /** omahaFacingBetDefenceIsShownStrengthPriced: the shown-strength price decided the call (how), against the served
+   *  verdict (offCall); the cell's parent level, whether his lifetime record was read, the rank and the frequency */
+  shownDefence?: {
+    how: OmahaShownDefenceHow;
+    offCall: boolean;
+    changed: boolean;
+    level: number;
+    recordRead: boolean;
+    rank: number | null;
+    frequency: number | null;
+  };
 };
 type OwfAnswer = {
   decided: 'call' | 'fold' | null;
@@ -20321,6 +20417,135 @@ function omahaDefendOver(
   };
 }
 
+/**
+ * omahaFacingBetDefenceIsShownStrengthPriced (default off; HorseOmahaShownDefence.ts): PLO4/PLO5 cash, turn or river,
+ * heads-up, a bet or raise by any opponent (never keyed on person against Horse). The call is priced on the
+ * each-player-once strength histogram of people's shown wagers of the street, line and size, at the standing
+ * verdict's realization, rake and margin; the band is the error of this hand's expected value over players; a
+ * straddle is defended at the price-indifference frequency by the hand's rank among straddling hands. Outside the
+ * scope, with no served cell, or with no frequency, the answer is returned untouched. No draw.
+ */
+function omahaShownDefenceOver(
+  answer: OmahaFacingBetEvAnswer,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): OmahaFacingBetEvAnswer {
+  const cards = player.cards ?? [];
+  const variant = String(gs.gameVariant ?? '').toLowerCase();
+  if (isTournamentMode(gs) || (variant !== 'plo4' && variant !== 'plo5')) return answer;
+  if (cards.length !== 4 && cards.length !== 5) return answer;
+  const spot = omahaFacingBetEvSpot(player, gs);
+  if (!spot || spot.callers + spot.allIns + spot.behind !== 0) return answer;
+  // every bettor alike (owner rule 8: no rule keys on person against Horse); the cells are measured on people
+  const bettor = (gs.players ?? []).find((p) => p.seat === spot.bettorSeat);
+  if (!bettor) return answer;
+  const line = omahaShownDefenceLineOf(
+    gs.actionHistory,
+    spot.street,
+    spot.bettorSeat,
+    spot.isRaise === true
+  );
+  const cell = omahaShownDefenceCell(spot.street, line, spot.potFrac);
+  if (!cell) return answer;
+  const kind = omahaShownDefenceKindOf(line);
+  const board = gs.communityCards ?? [];
+  const dead = player.knownDeadCards ?? [];
+  // the Horse's exact share against each strength bin of the bettor
+  let bins: ReturnType<typeof omahaShownDefenceRiverBins> = null;
+  if (spot.street === 'river') {
+    const counts = omahaEvHandCounts(cards, board, dead, spot.valueShare);
+    if (counts)
+      bins = omahaShownDefenceRiverBins(
+        Math.max(0, 1 - counts.all.win - counts.all.tie),
+        counts.all.tie
+      );
+  } else bins = omahaShownDefenceTurnBins(omahaPricedBinShares(cards, board, dead));
+  if (!bins) return answer;
+  // his lifetime shown record (the lifetime HUD packet of this decision; opponent memory, so only with the mind on)
+  let shown = 0;
+  let strong = 0;
+  if (opts.mind !== false && bettor.user_id) {
+    const lc = decisionHudOpponent(bettor.user_id, variant)?.lc;
+    if (lc)
+      for (const ln of kind === 'bet' ? ['stab', 'lead'] : ['raise'])
+        for (const z of ['sm', 'bg']) {
+          const c = lc[`vs.${spot.street[0]}.${ln}.${z}`];
+          if (c && c[0] > 0) {
+            shown += c[0];
+            strong += Math.min(c[0], c[1]);
+          }
+        }
+  }
+  const record = omahaDefendRecordRead(
+    spot.street,
+    kind,
+    shown > 0 ? { shown, strong } : null,
+    OMAHA_SHOWN_DEFENCE_DATA.record
+  );
+  const rake = Math.max(0, Math.min(0.2, omahaFacingBetDeduction(player, gs, opts) || 0));
+  const realization = Number.isFinite(answer.verdict.realization) ? answer.verdict.realization : 1;
+  const margin = answer.verdict.margin;
+  const est = omahaShownDefenceEstimate(
+    cell,
+    bins,
+    { paid: spot.paid, win: spot.winnable * (1 - rake), realization, margin },
+    record,
+    omahaShownDefenceSpreadOn(line)
+  );
+  if (!est) return answer;
+  const heroBet = Number.isFinite(player.bet) ? Math.max(0, player.bet ?? 0) : 0;
+  const frequency = omahaDefendFrequency(spot.paid, spot.winnable, heroBet);
+  const decided = omahaShownDefenceDecide(
+    est,
+    margin,
+    omahaShownDefenceStraddleRow(spot.street, kind),
+    frequency
+  );
+  if (!decided) return answer;
+  const offCall = answer.verdict.call;
+  omahaShownDefenceTrace(() => ({
+    cards: cards.map((c) => `${c.rank}${c.suit[0]}`).join(''),
+    board: board.map((c) => `${c.rank}${c.suit[0]}`).join(''),
+    seat: player.seat,
+    street: spot.street,
+    kind,
+    line,
+    key: cell.key,
+    paid: spot.paid,
+    winnable: spot.winnable,
+    ev: est.ev,
+    evLo: est.evLo,
+    evHi: est.evHi,
+    margin,
+    how: decided.how,
+    position: decided.position,
+    rank: decided.rank,
+    frequency,
+    offCall,
+    recordRead: record.read,
+  }));
+  return {
+    ...answer,
+    verdict: {
+      ...answer.verdict,
+      call: decided.call,
+      ev: est.ev,
+      pWin: est.pWin,
+      pTie: est.pTie,
+    },
+    shownDefence: {
+      how: decided.how,
+      offCall,
+      changed: decided.call !== offCall,
+      level: cell.level,
+      recordRead: record.read,
+      rank: decided.rank,
+      frequency,
+    },
+  };
+}
+
 function omahaFacingBetEvOf(
   player: SeatPlayer,
   gs: HorseGameStateV2,
@@ -20348,6 +20573,9 @@ function omahaFacingBetEvOf(
     // omahaFacingBetIsDefendedAtIndifference (default off): the defended price decides the verdict's call
     if (answer && opts.omahaFacingBetIsDefendedAtIndifference === true)
       answer = omahaDefendOver(answer, player, gs, opts);
+    // omahaFacingBetDefenceIsShownStrengthPriced (default off): the shown-strength price decides the verdict's call
+    if (answer && opts.omahaFacingBetDefenceIsShownStrengthPriced === true)
+      answer = omahaShownDefenceOver(answer, player, gs, opts);
   } catch {
     answer = null;
     if (telemetryOn(opts)) noteFire('omaha_strategy_rule_failed');
@@ -23608,7 +23836,9 @@ export class HorseLogic {
     const satGraded = opts.satelliteSeatEquityDecidesBeforeChips === true;
     // satelliteSeatEquityDecidesExactly (default OFF): satelliteSeatEquityDecidesOnce's decisions, the equity of a
     // heads-up estimate taken exact first (HorseHoldemPreflopExactEquity) and drawn only where that cannot settle it.
-    const satExact = !satGraded && opts.satelliteSeatEquityDecidesExactly === true;
+    // satelliteSeatEquityReachesEveryStack (default OFF): the Exactly frame for every stack near the seats.
+    const satEvery = !satGraded && opts.satelliteSeatEquityReachesEveryStack === true;
+    const satExact = !satGraded && (opts.satelliteSeatEquityDecidesExactly === true || satEvery);
     const satOnce = !satGraded && (opts.satelliteSeatEquityDecidesOnce === true || satExact);
     if ((satGraded || satOnce) && !satelliteSeatFrameOpen) {
       satelliteSeatFrameOpen = true;
@@ -23630,9 +23860,15 @@ export class HorseLogic {
         const vi = variantInfo(gs.gameVariant);
         const field =
           gs.stage === 'preflop' && holdemAllInCallScope(player, gs, vi)
-            ? satelliteSeatField(player, gs)
+            ? satelliteSeatField(player, gs, satEvery)
             : undefined;
         if (field === null && tele) noteFire('satellite_seat_equity_declined_seen');
+        // satelliteSeatEquityReachesEveryStack: a stack under the seat line. Seat equity may only STOP its stack-off
+        // (a call or a first-in raise folded where folding reaches a seat with more seat equity); a call verdict leaves
+        // its decision to the paths it always had, so a stack that must gamble keeps every spot it had.
+        const underLine = field ? satelliteUnderLinePriced : false;
+        satelliteUnderLinePriced = false;
+        if (underLine && tele) noteFire('satellite_seat_equity_under_line_seen');
         // The successor's think time is the final action's own, by the one timing step (the graded frame took the inner
         // decision's, whose action the verdict may have replaced: a timing tell).
         const timed = (final: HorseDecision): HorseDecision => {
@@ -23654,7 +23890,11 @@ export class HorseLogic {
           const facing = satOnce
             ? satelliteSeatVerdictFacingAllInOnce(player, gs, vi, opts, field)
             : satelliteSeatVerdictFacingAllIn(player, gs, vi, opts, field);
-          if (facing && facing.kind === 'facing_all_in') {
+          if (
+            facing &&
+            facing.kind === 'facing_all_in' &&
+            !(underLine && facing.action === 'call')
+          ) {
             // the verdict above is final; the graded frame asked the rest of the decision only for its think time
             let final: HorseDecision;
             if (satOnce)
@@ -25170,7 +25410,9 @@ export class HorseLogic {
       decision = fixedLimitRiverStrongHandLead(decision, player, gs, vi, opts);
       // holdemTournamentAllInCallIsPriced (default OFF): the priced call or fold is the reference's answer.
       decision = holdemAllInCallReference(decision, player, gs, vi, opts, tele);
-      // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring).
+      // Hold'em tournament raise defence (three options, default OFF; HorseHoldemTournamentRaiseDefenceWiring), and
+      // holdemTournamentShortHandedBlindsArePriced after them in the same wiring (default OFF).
+      const beforeRaiseDefence = decision;
       decision = holdemRaiseDefenceReference(decision, player, gs, opts, tele, {
         inScope: holdemAllInCallScope(player, gs, vi),
         dealt: dealtHorseTableSize(gs, player.seat),
@@ -25184,6 +25426,7 @@ export class HorseLogic {
             opts.holdemTournamentShortStackAndBountyIsPriced === true
           ),
         read: (userId) => HorseMind.opponentRead(userId),
+        openRecord: (userId) => HorseMind.openRecordOf(userId),
         phase6Ref: phase6Reference,
         ownerRoute: (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop',
         deadAnteBB: () =>
@@ -25194,6 +25437,37 @@ export class HorseLogic {
             gs.bigBlindAnte === true
           ),
       });
+      if (
+        opts.holdemTournamentShortHandedBlindsReadTheOpener === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const shp = holdemRaiseDefenceOfLastDecision();
+        if (shp && (shp.kind === 'short_handed_hu_bb' || shp.kind === 'short_handed_sb_first_in'))
+          noteDecisionRuleReceipt(
+            shp.shape === 'fold'
+              ? 'holdem_tournament_short_handed_ro_fold'
+              : shp.shape === 'call'
+                ? 'holdem_tournament_short_handed_ro_call'
+                : 'holdem_tournament_short_handed_ro_jam',
+            beforeRaiseDefence,
+            decision
+          );
+      } else if (
+        opts.holdemTournamentShortHandedBlindsArePriced === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const shp = holdemRaiseDefenceOfLastDecision();
+        if (shp && (shp.kind === 'short_handed_hu_bb' || shp.kind === 'short_handed_sb_first_in'))
+          noteDecisionRuleReceipt(
+            shp.shape === 'fold'
+              ? 'holdem_tournament_short_handed_fold'
+              : shp.shape === 'call'
+                ? 'holdem_tournament_short_handed_call'
+                : 'holdem_tournament_short_handed_jam',
+            beforeRaiseDefence,
+            decision
+          );
+      }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
       if (opts.holdemTournamentShortStackAndBountyIsPriced === true)
         decision = this.holdemShortStackAllSeatReference(

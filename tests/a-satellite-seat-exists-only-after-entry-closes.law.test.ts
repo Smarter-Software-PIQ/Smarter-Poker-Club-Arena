@@ -28,9 +28,7 @@ const latest = readdirSync(MIGRATIONS)
 const RAW = latest ? readFileSync(join(MIGRATIONS, latest), 'utf8') : '';
 const SQL = RAW.replace(/^\s*--.*$/gm, '');
 const HANDS = (() => {
-  const a = SQL.indexOf(
-    'CREATE OR REPLACE FUNCTION public.fn_ca_satellite_flag_hands_after_seats('
-  );
+  const a = SQL.indexOf('CREATE OR REPLACE FUNCTION public.fn_ca_satellite_flag_hands_after_seats(');
   const b = SQL.indexOf('$function$;', a);
   return a >= 0 && b > a ? SQL.slice(a, b) : '';
 })();
