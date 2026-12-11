@@ -22,7 +22,7 @@ describe('engine Supabase secret key', () => {
 
   it('falls back to the legacy key and refuses a publishable or malformed app key without printing it', () => {
     expect(installSupabaseSecretKey({ SUPABASE_SERVICE_ROLE_KEY: LEGACY }, quiet)).toBe('legacy');
-    for (const bad of ['sb_publishable_fixture_synthetic_example', 'sb_secret_short', 'garbage']) {
+    for (const bad of ['sb_publishable_fixture_synthetic_example', 'sb_secret_test', 'garbage']) {
       const env: Record<string, string | undefined> = { SUPABASE_SECRET_KEY: bad, SUPABASE_SERVICE_ROLE_KEY: LEGACY };
       const errors: string[] = [];
       expect(installSupabaseSecretKey(env, { error: (m) => errors.push(m) })).toBe('legacy');
