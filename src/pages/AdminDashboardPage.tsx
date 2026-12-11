@@ -34,7 +34,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { readCashierMintScope } from '../services/cashierMintScope';
@@ -42,15 +42,12 @@ import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { resolveClubUUID } from '../utils/clubIdResolver';
-import ArenaLedger from '../components/admin/ArenaLedger';
-import ClubWeeklyAccountingSummary from '../components/accounting/ClubWeeklyAccountingSummary';
-import AdminTableHeatmap from '../components/admin/AdminTableHeatmap';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import { SpadeConsole } from '../components/console/SpadeConsole';
 import './AdminDashboardPage.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
-import { DiamondSceneHealth } from '../components/admin/DiamondSceneHealth';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { retryFetch } from '../utils/retryFetch';
 import { fmt, fmtChips } from '../utils/format';
@@ -63,6 +60,15 @@ import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayNa
 import { resolvePageClubId, pickPreferredClubId } from '../utils/resolvePageClubId';
 import { downloadCsv } from '../utils/downloadCsv';
 import { chipCents } from '../utils/cashierAmount';
+
+const ArenaLedger = lazyWithRetry(() => import('../components/admin/ArenaLedger'));
+const ClubWeeklyAccountingSummary = lazyWithRetry(
+  () => import('../components/accounting/ClubWeeklyAccountingSummary')
+);
+const AdminTableHeatmap = lazyWithRetry(() => import('../components/admin/AdminTableHeatmap'));
+const DiamondSceneHealth = lazyWithRetry(() =>
+  import('../components/admin/DiamondSceneHealth').then((m) => ({ default: m.DiamondSceneHealth }))
+);
 // ── Helpers ─────────────────────────────────────────────────
 const formatDate = (ts: string | null | undefined) => {
   if (!ts) return '';
@@ -962,7 +968,9 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
 function SettlementsTab({ clubId }: { clubId: string }) {
   return (
     <div className="admin-tab-content">
-      <ClubWeeklyAccountingSummary clubId={clubId} />
+      <Suspense fallback={null}>
+        <ClubWeeklyAccountingSummary clubId={clubId} />
+      </Suspense>
     </div>
   );
 }
@@ -2429,7 +2437,9 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         </div>
       </div>
       <CardSlideAdoption />
-      <DiamondSceneHealth />
+      <Suspense fallback={null}>
+        <DiamondSceneHealth />
+      </Suspense>
     </div>
   );
 }
@@ -2793,7 +2803,9 @@ function ClubAdminDashboard({
               <h3 style={{ color: 'var(--text-primary)', marginBottom: '12px' }}>
                 Live Activity Stream
               </h3>
-              <ArenaLedger clubId={clubId} maxEntries={100} />
+              <Suspense fallback={null}>
+                <ArenaLedger clubId={clubId} maxEntries={100} />
+              </Suspense>
             </div>
           </>
         )}
@@ -2808,14 +2820,16 @@ function ClubAdminDashboard({
               <h3 style={{ color: 'var(--text-primary)', marginBottom: '12px' }}>
                 Table Heatmap - God View
               </h3>
-              <AdminTableHeatmap
-                clubId={clubId}
-                onAction={(payload) => {
-                  if (payload.action === 'manage' && payload.table.id) {
-                    navigate(`/table/${payload.table.id}`);
-                  }
-                }}
-              />
+              <Suspense fallback={null}>
+                <AdminTableHeatmap
+                  clubId={clubId}
+                  onAction={(payload) => {
+                    if (payload.action === 'manage' && payload.table.id) {
+                      navigate(`/table/${payload.table.id}`);
+                    }
+                  }}
+                />
+              </Suspense>
             </div>
           </>
         )}
