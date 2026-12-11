@@ -431,7 +431,7 @@ export class ChannelHub {
    * Send a message to all subscribers of a club.
    */
   broadcastToClub(clubId: string, msg: OutboundMessage): void {
-    const members = this.clubSubs.get(clubId);
+    const members = this.clubSubs.get(normalizeChannelId(clubId));
     if (!members) return;
     this.fanOut(members, msg);
   }
@@ -447,17 +447,18 @@ export class ChannelHub {
    * Send a message to all subscribers of a tournament.
    */
   broadcastToTournament(tournamentId: string, msg: OutboundMessage): void {
+    const normalizedId = normalizeChannelId(tournamentId);
     // Rolling handoff (2026-11-19): a successor engine mirrors its tournament
     // events to the engine that is still the front door. Null unless set, and
     // only ever set with ENGINE_ROLLING_HANDOFF=on (GameServer).
     if (this.tournamentMirror) {
       try {
-        this.tournamentMirror(tournamentId, msg);
+        this.tournamentMirror(normalizedId, msg);
       } catch {
         /* a mirror can never cost the local fan-out */
       }
     }
-    const members = this.tournamentSubs.get(tournamentId);
+    const members = this.tournamentSubs.get(normalizedId);
     if (!members) return;
     this.fanOut(members, msg);
   }
@@ -602,11 +603,11 @@ export class ChannelHub {
   }
 
   clubSubscriberCount(clubId: string): number {
-    return this.clubSubs.get(clubId)?.size ?? 0;
+    return this.clubSubs.get(normalizeChannelId(clubId))?.size ?? 0;
   }
 
   tournamentSubscriberCount(tournamentId: string): number {
-    return this.tournamentSubs.get(tournamentId)?.size ?? 0;
+    return this.tournamentSubs.get(normalizeChannelId(tournamentId))?.size ?? 0;
   }
 
   lobbySubscriberCount(): number {

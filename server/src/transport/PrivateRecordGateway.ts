@@ -9,7 +9,7 @@ import {
   refuseUpgradeWithStatus,
   upgradeSocketOpen,
 } from './upgradeSocketGuard.js';
-import { extractBearerToken, type TokenVerdict } from './wsHelpers.js';
+import { extractBearerToken, renewConnectionToken, type TokenVerdict } from './wsHelpers.js';
 
 export const PRIVATE_RECORD_MAX_PAYLOAD_BYTES = 8_192;
 export const PRIVATE_RECORD_RATE_LIMIT = 30;
@@ -26,6 +26,9 @@ interface RecordSource {
 }
 interface Peer {
   userId: string;
+  token: string;
+  lastRenewAt?: number;
+  renewing?: boolean;
   lastSeen: number;
   windowStart: number;
   frames: number;
@@ -245,6 +248,7 @@ export class PrivateRecordGateway {
     }
     const peer: Peer = {
       userId,
+      token,
       lastSeen: Date.now(),
       windowStart: Date.now(),
       frames: 0,
@@ -255,7 +259,7 @@ export class PrivateRecordGateway {
           if (this.pendingAcl >= 64) throw new Error('record authorization capacity');
           this.pendingAcl++;
           try {
-            const allowed = await this.dependencies.authorize(token, userId, topic);
+            const allowed = await this.dependencies.authorize(peer.token, userId, topic);
             if (!allowed) this.retirePeer(ws, 4403, 'private record access refused');
             return allowed;
           } finally {
@@ -305,7 +309,7 @@ export class PrivateRecordGateway {
         this.retirePeer(ws, 4429, 'record frame limit');
         return;
       }
-      let message: { type?: string; topic?: string };
+      let message: { type?: string; topic?: string; token?: unknown };
       try {
         message = JSON.parse(String(raw));
         if (!message || typeof message !== 'object') throw new Error();
@@ -315,6 +319,10 @@ export class PrivateRecordGateway {
       }
       peer.lastSeen = now;
       if (message.type === 'CHANNEL_PONG' || message.type === 'PONG') return;
+      if (message.type === 'AUTH_RENEW') {
+        void renewConnectionToken(peer, message.token, (t) => this.dependencies.authenticate(t));
+        return;
+      }
       if (message.type === 'CHANNEL_PING') {
         if ((ws.bufferedAmount ?? 0) > WEBSOCKET_HARD_BACKPRESSURE_BYTES) {
           this.retirePeer(ws, 1013, 'private record backpressure');

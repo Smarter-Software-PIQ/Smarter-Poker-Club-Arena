@@ -250,4 +250,94 @@ describe('the rule itself: who may follow a tournament', () => {
     db.failing.add(source);
     expect(await ask()).toBe('unavailable');
   });
+
+  describe('private club tournaments (is_private = true, matching fn_ca_can_read_tournament_roster)', () => {
+    it('refuses a sister-club union member, a union overseer, and an approved-only club member', async () => {
+      // Sister-club member in the same union scope
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],
+      });
+      db.scope = [CLUB, OTHER_CLUB];
+      expect(await ask()).toBe('refused');
+
+      // Union overseer who is neither club owner nor active club member
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        club_members: [],
+      });
+      db.overseer = true;
+      expect(await ask()).toBe('refused');
+
+      // Approved (not active) member of the host club
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        club_members: [{ club_id: CLUB, user_id: USER, status: 'approved' }],
+      });
+      expect(await ask()).toBe('refused');
+    });
+
+    it('admits an active member of tournament.club_id, the club owner, an entered player, and Diamond Arena', async () => {
+      // Active member of host club
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        club_members: [{ club_id: CLUB, user_id: USER, status: 'active' }],
+      });
+      expect(await ask()).toBe('allowed');
+
+      // Club owner (with approved membership / overseer passing fn_poker_can_read_games)
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: USER }],
+        club_members: [{ club_id: CLUB, user_id: USER, status: 'approved' }],
+      });
+      expect(await ask()).toBe('allowed');
+
+      // Entered player even without active membership
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'chips', is_platform: false, union_id: null, owner_id: 'owner-x' }],
+        club_members: [],
+        tournament_players: [{ tournament_id: TOURNAMENT, user_id: USER }],
+      });
+      expect(await ask()).toBe('allowed');
+
+      // Diamond platform club
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: null, is_private: true }],
+        clubs: [{ id: CLUB, asset: 'diamonds', is_platform: true, union_id: null, owner_id: 'owner-x' }],
+        club_members: [],
+      });
+      expect(await ask()).toBe('allowed');
+    });
+
+    it('checks tournament.club_id specifically when union_id differs from club_id', async () => {
+      const UNION = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: UNION, is_private: true }],
+        clubs: [
+          { id: UNION, asset: 'chips', is_platform: false, union_id: null, owner_id: 'union-owner' },
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: UNION, owner_id: 'club-owner' },
+        ],
+        club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],
+      });
+      db.scope = [UNION, CLUB, OTHER_CLUB];
+      expect(await ask()).toBe('refused');
+
+      seed({
+        tournaments: [{ id: TOURNAMENT, club_id: CLUB, union_id: UNION, is_private: true }],
+        clubs: [
+          { id: UNION, asset: 'chips', is_platform: false, union_id: null, owner_id: 'union-owner' },
+          { id: CLUB, asset: 'chips', is_platform: false, union_id: UNION, owner_id: USER },
+        ],
+        club_members: [{ club_id: OTHER_CLUB, user_id: USER, status: 'active' }],
+      });
+      db.scope = [UNION, CLUB, OTHER_CLUB];
+      expect(await ask()).toBe('allowed');
+    });
+  });
 });

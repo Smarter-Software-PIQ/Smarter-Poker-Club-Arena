@@ -253,6 +253,68 @@ describe('original weekly financial pause ownership', () => {
     finish({ ...boundary(), phase: 'ready' });
     await first;
   });
+
+  it('re-arms announcement, money, and expiry timers on -2ms early wakeup instead of firing early or dropping expiry', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    try {
+      f.setNow(-300_000);
+      f.pause.accept(boundary());
+
+      // Announcement timer wakes 2ms early (-120002 < -120000): must not announce yet.
+      f.setNow(-120_002);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(f.holds.size).toBe(0);
+      // 2ms later it reaches announcedAt and announces.
+      f.setNow(-120_000);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(f.holds.size).toBe(1);
+      expect(f.engine.engageWeeklyPayoutHandPause).not.toHaveBeenCalled();
+
+      // Money timer wakes 2ms early (-2 < 0): must not engage hand pause yet.
+      f.setNow(-2);
+      await vi.advanceTimersByTimeAsync(119_998);
+      expect(f.engine.engageWeeklyPayoutHandPause).not.toHaveBeenCalled();
+      // 2ms later it reaches moneyStartsAt and engages hand pause.
+      f.setNow(0);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(f.engine.engageWeeklyPayoutHandPause).toHaveBeenCalledTimes(1);
+
+      // Expiry timer wakes 2ms early (299998 < 300000): must not release yet AND
+      // must re-arm rather than losing the expiry timer permanently.
+      f.setNow(299_998);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(f.holds.size).toBe(1);
+      expect(f.pause.snapshot()).not.toBeNull();
+      // 2ms later it reaches expiresAt and releases cleanly.
+      f.setNow(300_000);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(f.holds.size).toBe(0);
+      expect(f.pause.snapshot()).toBeNull();
+    } finally {
+      f.pause.stop();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a re-armed deadline-floor timer cleanly on stop()', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    try {
+      f.setNow(-300_000);
+      f.pause.accept(boundary());
+      // Wake 2ms early so the timer re-arms for 2ms, then stop before the re-armed tick.
+      f.setNow(-120_002);
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(f.holds.size).toBe(0);
+      f.pause.stop();
+      f.setNow(-120_000);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(f.holds.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('the real table keeps payout and maintenance ownership separate', () => {

@@ -1583,24 +1583,44 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           willFoldNextHand: false,
         };
       default:
-        this.arrivalSitOutIntents.record(userId, committed!, sittingOut);
+        this.arrivalSitOutIntents.record(
+          userId,
+          committed!,
+          sittingOut,
+          Date.now(),
+          proof?.requestedByClient === true
+        );
         return { success: true, queued: true, willFoldNextHand: false };
     }
   }
 
-  protected override applyArrivalSitOutIntents(): void {
-    for (const { userId, sittingOut } of this.arrivalSitOutIntents.take(this.seatedPlayers)) {
-      void this.sitOutAndWait(userId, sittingOut, { requestedByClient: true })
-        .then((result) => {
-          if (!result.success)
+  protected override async applyArrivalSitOutIntents(): Promise<void> {
+    const due = this.arrivalSitOutIntents.take(this.seatedPlayers);
+    if (due.length === 0) return;
+    await Promise.allSettled(
+      due.map(async (intent) => {
+        const { userId, occupancyId, sittingOut, requestedByClient } = intent;
+        const proof = requestedByClient ? { requestedByClient: true } : undefined;
+        try {
+          const result = await this.sitOutAndWait(userId, sittingOut, proof);
+          if (!result.success) {
             console.warn(
               `[ServerTableEngine:${this.tableId}] arrival sit-out for ${userId} not applied: ${String(result.error ?? '')}`
             );
-        })
-        .catch((err) =>
-          reportError(err, `ServerTableEngine.${this.tableId}.arrival_sitout_apply_failed`)
-        );
-    }
+          }
+        } catch (err) {
+          const code = (err as { code?: unknown } | null)?.code;
+          const isDeclaredRefusal = code === 'P2S01' || code === 'P2S02';
+          const occupancyStillMatches = this.seatedPlayers.some(
+            (p) => p.user_id === userId && p.occupancy_id === occupancyId
+          );
+          if (!isDeclaredRefusal && occupancyStillMatches) {
+            this.arrivalSitOutIntents.requeue(intent);
+          }
+          reportError(err, `ServerTableEngine.${this.tableId}.arrival_sitout_apply_failed`);
+        }
+      })
+    );
   }
 
   private readonly explicitSitOutRequests = new Map<
