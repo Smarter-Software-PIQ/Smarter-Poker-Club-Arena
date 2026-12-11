@@ -212,6 +212,14 @@ BEGIN
 END;
 $function$;
 
+-- The post-image, so a later migration that pins this body is checked against
+-- what is really installed.
+DO $post_images$
+BEGIN
+ IF md5(pg_get_functiondef('public.redeem_referral_code(uuid,text)'::regprocedure)) IS DISTINCT FROM '0ba077a1743bbda87ee0bf7adf36d557' THEN
+  RAISE EXCEPTION 'Post-image differs for public.redeem_referral_code(uuid,text)'; END IF;
+END $post_images$;
+
 -- The probe signs in as a random account and redeems a code that cannot
 -- exist: it runs the locked code read and stops at "invalid referral code".
 -- No row is read for update, nothing is written. Always undone.

@@ -227,6 +227,12 @@ CREATE OR REPLACE VIEW public.home_game_members
      JOIN commander_home_groups g ON ((g.id = m.group_id)))
   WHERE (((g.is_private = false) AND (g.is_active = true) AND (m.status = 'approved'::text)) OR ((auth.uid() IS NOT NULL) AND (m.user_id = auth.uid())) OR ((auth.uid() IS NOT NULL) AND fn_home_caller_is_group_staff(m.group_id)));
 
+-- The view's grants, restated as read on 2026-12-10 (anon and authenticated
+-- SELECT). It joins two tables, so it is not updatable: SELECT is the only
+-- operation any role could use, service_role included.
+REVOKE ALL ON public.home_game_members FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.home_game_members TO anon, authenticated, service_role;
+
 REVOKE EXECUTE ON FUNCTION public.fn_home_is_group_staff(uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_home_is_group_staff(uuid, uuid) TO service_role;
 
@@ -248,6 +254,14 @@ BEGIN
   END IF;
 END
 $post$;
+
+-- The post-image: fn_home_is_group_staff's body is unchanged (only its grants
+-- move), declared so a later pin is checked against what is installed.
+DO $post_images$
+BEGIN
+ IF md5(pg_get_functiondef('public.fn_home_is_group_staff(uuid,uuid)'::regprocedure)) IS DISTINCT FROM '34c272e636299f9f5eb201f3762502d3' THEN
+  RAISE EXCEPTION 'Post-image differs for public.fn_home_is_group_staff(uuid,uuid)'; END IF;
+END $post_images$;
 
 -- The probe signs in as a random account and asks about a random group:
 -- not staff. Always undone.
