@@ -1,0 +1,39 @@
+name: A Lifetime VIP Diamond lot expires 90 UTC days after issue
+
+# Migration 20261211213200. Runs the native PostgreSQL 17 gate against a
+# throwaway cluster, never production: the old rule is shown wrong (--before),
+# then the file installs and every case passes in Chicago, UTC and Auckland
+# sessions. No timer (CLAUDE.md 10.85): pull_request only, scoped to the paths
+# it proves.
+on:
+  pull_request:
+    paths:
+      - supabase/migrations/20261211213200_vip_diamond_lot_expiry_is_computed_in_utc.sql
+      - supabase/bootstrap/pokeriq-20261203.sql
+      - scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh
+      - .github/workflows/vip-diamond-lot-expiry-probe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vip-diamond-lot-expiry-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-gate:
+    name: Old rule red, new rule green (throwaway PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The old rule depends on the session time zone
+        env:
+          PGBIN: /usr/lib/postgresql/17/bin
+        run: bash scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh --before
+      - name: The migration installs and every case passes
+        env:
+          PGBIN: /usr/lib/postgresql/17/bin
+        run: bash scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh

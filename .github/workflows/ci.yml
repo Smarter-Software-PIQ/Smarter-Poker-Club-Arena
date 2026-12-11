@@ -3378,13 +3378,6 @@ jobs:
         env:
           PGBIN: /usr/lib/postgresql/17/bin
         run: bash scripts/dev/probe-satellite-same-hand-bust-order-pg17.sh
-      - name: A Lifetime VIP Diamond lot expires 90 UTC days after issue in every session time zone
-        if: matrix.shard == 3
-        env:
-          PGBIN: /usr/lib/postgresql/17/bin
-        run: |
-          bash scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh --before
-          bash scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh
 
       - name: Inventory seal preserves exact rows through bucket continuation
         id: inventory_seal_buckets
