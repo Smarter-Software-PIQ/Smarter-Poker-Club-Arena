@@ -31,16 +31,16 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",
     "@types/uuid": "^10.0.0",
-    "fast-json-patch": "^3.1.1",
-    "pg": "^8.23.0",
-    "uuid": "^13.0.0",
+    "fast-json-patch": "^3.1.2",
+    "pg": "^8.23.1",
+    "uuid": "^13.0.2",
     "ws": "^8.23.2"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.19.21",
     "@types/pg": "^8.23.1",
-    "@types/ws": "^8.5.13",
-    "tsx": "^4.19.0",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.21.1",
     "typescript": "^5.7.0",
     "vitest": "^2.1.8"
   }
