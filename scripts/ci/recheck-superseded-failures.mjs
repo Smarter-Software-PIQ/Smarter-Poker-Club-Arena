@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+/**
+ * recheck-superseded-failures.mjs - a failure in a superseded post-deploy run
+ * is re-run against the release production now serves before it may be called
+ * a non-verdict.
+ *
+ * WHY (Post-Deploy E2E run 48661334986, 2026-12-10)
+ *
+ * classify-superseded-failure.mjs turns every failure of a run whose release was
+ * superseded mid-run into a NON-VERDICT, because an older spec can legitimately
+ * fail against a newer site. That also swallowed a real defect: "all visible
+ * settings and category filters survive UI logout and a fresh device" failed in
+ * Chromium and WebKit on f92efe31, production advanced to 433e9981 mid-run, and
+ * the job reported success. The same test had failed the run before, for the
+ * same reason (Color-Blind Safe Deck unchecked on the fresh device; fixed in
+ * #13126 / #13127).
+ *
+ * THE RULE
+ *   1. Run the existing classifier. Anything but "superseded" (exit 3) is the
+ *      caller's real failure: exit 1.
+ *   2. Superseded: re-run exactly the failed tests, by title, from the spec
+ *      files AS WRITTEN AT THE RELEASE PRODUCTION NOW SERVES (git checkout of
+ *      tests/e2e and playwright.config.ts at that SHA, restored afterwards), so
+ *      a spec the newer release legitimately changed is not a false red.
+ *   3. The re-run passes, or the failed tests no longer exist at that release:
+ *      exit 3, a non-verdict exactly as before.
+ *   4. The re-run fails: exit 4. The failure reproduced on the newer release; it
+ *      is a defect and the caller keeps its red. An ::error:: annotation and the
+ *      step summary name the tests and both SHAs.
+ *
+ * usage: recheck-superseded-failures.mjs --report <playwright.json> --expected <sha>
+ *        [--build-info <file>] -- <playwright flags (project, reporter, workers)>
+ */
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+export const NON_VERDICT_EXIT = 3;
+export const REPRODUCED_EXIT = 4;
+const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
+const RESTORED_PATHS = ['tests/e2e', 'playwright.config.ts'];
+
+/** Every test of a Playwright JSON report that ended unexpectedly, by file and title. */
+export function failedTests(report) {
+  const out = [];
+  const seen = new Set();
+  const walk = (suite, file) => {
+    const here = suite?.file || file;
+    for (const spec of suite?.specs || []) {
+      for (const test of spec.tests || []) {
+        const results = test.results || [];
+        const last = results[results.length - 1];
+        const unexpected =
+          test.status === 'unexpected' || (test.status === undefined && last && FAILED.has(last.status));
+        if (!unexpected) continue;
+        const specFile = spec.file || here;
+        const key = specFile + '\u0000' + spec.title;
+        if (!specFile || !spec.title || seen.has(key)) continue;
+        seen.add(key);
+        out.push({ file: specFile, title: spec.title, project: test.projectName || null });
+      }
+    }
+    for (const child of suite?.suites || []) walk(child, here);
+  };
+  for (const suite of report?.suites || []) walk(suite, suite?.file);
+  return out;
+}
+
+/** A --grep pattern matching exactly these titles (regex metacharacters escaped). */
+export function grepFor(titles) {
+  const unique = [...new Set(titles)].filter(Boolean);
+  if (!unique.length) return null;
+  return unique.map((t) => t.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
+}
+
+/** Map a report-relative spec file to its repository path. */
+export function repoSpecPath(file) {
+  const clean = String(file).replace(/^\.\//, '');
+  return clean.startsWith('tests/') ? clean : 'tests/e2e/' + clean;
+}
+
+/**
+ * Decide from the pieces; pure so the rule is testable without a browser.
+ *   classifierExit  exit code of classify-superseded-failure.mjs
+ *   failed          failedTests(report)
+ *   presentAtLive   repo paths that exist at the live SHA
+ *   rerunExit       exit code of the re-run (undefined when none ran)
+ */
+export function decide({ classifierExit, failed, presentAtLive, rerunExit }) {
+  if (classifierExit !== NON_VERDICT_EXIT) return { exit: 1, verdict: 'not-superseded' };
+  const runnable = failed.filter((t) => presentAtLive.includes(repoSpecPath(t.file)));
+  if (!runnable.length) return { exit: NON_VERDICT_EXIT, verdict: 'nothing-to-recheck' };
+  if (rerunExit === undefined) return { exit: NON_VERDICT_EXIT, verdict: 'pending', runnable };
+  if (rerunExit === 0) return { exit: NON_VERDICT_EXIT, verdict: 'did-not-reproduce', runnable };
+  return { exit: REPRODUCED_EXIT, verdict: 'reproduced', runnable };
+}
+
+function parseArgs(argv) {
+  const at = argv.indexOf('--');
+  const own = at < 0 ? argv : argv.slice(0, at);
+  const flags = at < 0 ? [] : argv.slice(at + 1);
+  const args = {};
+  for (let i = 0; i < own.length; i += 2) args[own[i].replace(/^--/, '')] = own[i + 1];
+  return { ...args, flags };
+}
+
+function summary(line) {
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n');
+}
+
+function main() {
+  const { report, expected, 'build-info': buildInfo, flags } = parseArgs(process.argv.slice(2));
+  if (!report || !/^[0-9a-f]{40}$/.test(expected || '')) {
+    console.log(JSON.stringify({ verdict: 'invalid', reason: '--report and a 40-char --expected SHA are required' }));
+    return 1;
+  }
+  const cls = spawnSync(
+    process.execPath,
+    ['scripts/ci/classify-superseded-failure.mjs', expected, ...(buildInfo ? [buildInfo] : [])],
+    { encoding: 'utf8', timeout: 60_000 }
+  );
+  let live = null;
+  try {
+    live = JSON.parse((cls.stdout || '').trim().split('\n').pop()).actual || null;
+  } catch {
+    live = null;
+  }
+  let failed = [];
+  try {
+    failed = existsSync(report) ? failedTests(JSON.parse(readFileSync(report, 'utf8'))) : [];
+  } catch {
+    failed = [];
+  }
+  if (cls.status === NON_VERDICT_EXIT && !/^[0-9a-f]{40}$/.test(live || '')) {
+    console.log(JSON.stringify({ verdict: 'unreadable-live-sha' }));
+    return 1;
+  }
+  const presentAtLive = [];
+  if (cls.status === NON_VERDICT_EXIT) {
+    for (const path of new Set(failed.map((t) => repoSpecPath(t.file)))) {
+      try {
+        execFileSync('git', ['cat-file', '-e', `${live}:${path}`], { stdio: 'ignore' });
+        presentAtLive.push(path);
+      } catch {
+        /* removed at the newer release: cannot be re-checked */
+      }
+    }
+  }
+  let decision = decide({ classifierExit: cls.status, failed, presentAtLive });
+  if (decision.verdict !== 'pending') {
+    console.log(JSON.stringify({ ...decision, expected, live, failed }));
+    if (decision.verdict === 'nothing-to-recheck')
+      summary(`NON-VERDICT: \`${report}\` failed on superseded \`${expected}\`; none of its failed tests exist at \`${live}\` to re-check.`);
+    return decision.exit;
+  }
+  const files = [...new Set(decision.runnable.map((t) => repoSpecPath(t.file)))];
+  const grep = grepFor(decision.runnable.map((t) => t.title));
+  const recheckReport = report.replace(/\.json$/, '') + '.superseded-recheck.json';
+  let rerunExit = 1;
+  try {
+    execFileSync('git', ['checkout', live, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+    const run = spawnSync(
+      'npx',
+      ['playwright', 'test', ...files, ...flags, '--grep', grep, '--retries=0', '--pass-with-no-tests'],
+      { stdio: 'inherit', env: { ...process.env, PLAYWRIGHT_JSON_OUTPUT_NAME: recheckReport } }
+    );
+    rerunExit = run.status ?? 1;
+  } finally {
+    execFileSync('git', ['checkout', expected, '--', ...RESTORED_PATHS], { stdio: 'inherit' });
+    execFileSync('git', ['clean', '-fdq', '--', 'tests/e2e'], { stdio: 'inherit' });
+  }
+  decision = decide({ classifierExit: cls.status, failed, presentAtLive, rerunExit });
+  const titles = decision.runnable.map((t) => t.title);
+  console.log(JSON.stringify({ ...decision, expected, live, titles }));
+  if (decision.exit === REPRODUCED_EXIT) {
+    console.log(`::error::Reproduced on the release production now serves (${live}), not version skew: ${titles.join(' | ')}`);
+    summary(`DEFECT: \`${report}\` failed on \`${expected}\` and the same tests failed again at \`${live}\`: ${titles.join('; ')}.`);
+  } else {
+    summary(`NON-VERDICT: \`${report}\` failed on superseded \`${expected}\` and passed when re-run at \`${live}\`.`);
+  }
+  return decision.exit;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exit(main());
+}

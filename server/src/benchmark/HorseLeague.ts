@@ -4216,6 +4216,41 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { bountyOverlayCountsLiveBounties: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (holdemStyleReadsStayInBountyEvents, default OFF): a PKO event mid-field
+  // at 40 bb (above the push/fold depth where style reads stand down anyway), both arms with the production style
+  // reads on; arm a keeps them available in the bounty event except where the Horse covers an all-in opponent.
+  // Against a Horse field the style reads rarely reach their evidence standard, so this card is expected to be near
+  // inert; the option's evidence is the real-hand replay in its authority document.
+  {
+    name: 'mtt6_pko_holdem_style_reads_stay_in_bounty_events',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 40,
+    context: pkoMttContext(6, 40),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+      holdemStyleReadsStayInBountyEvents: true,
+    },
+    b: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+    },
+  },
   {
     name: 'mtt6_holdem_tournament_icm_cache_is_table_shared',
     variant: 'nlh',
@@ -4291,6 +4326,37 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     moodClock: 'deal_seed',
     handIdentity: 'deal_seed',
     a: { holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (satelliteAllInIsPricedOnSeatEquity, default OFF): the option reads a
+  // satellite context (seats, stack vector, award ladder). The league deals no satellite, so this big-blind-ante MTT
+  // card is inert by construction and says so; the option's evidence is the real-hand satellite replay in its
+  // authority document.
+  {
+    name: 'mtt6_satellite_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteAllInIsPricedOnSeatEquity: true },
+    b: {},
+  },
+  // its successor (seat holders only); inert in the league for the same reason
+  {
+    name: 'mtt6_satellite_seat_holder_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatHolderAllInIsPricedOnSeatEquity: true },
     b: {},
   },
   // 2026-12-10 PLO lead-18 worker trn-bubble (satelliteSeatEquityReachesEveryStack, default OFF): the option reads a
@@ -7465,6 +7531,19 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     hybridBaseline: true,
     moodClock: 'deal_seed',
     a: { holdemTournamentBlindDefenceIsPriced: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 nlh-bd2 (holdemTournamentBlindDefenceIsRobustlyPriced, default OFF): the successor of
+  // holdemTournamentBlindDefenceIsPriced on the same node and table (its card above), against the option off
+  {
+    name: 'mtt6_holdem_tournament_blind_defence_is_robustly_priced_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: { holdemTournamentBlindDefenceIsRobustlyPriced: true },
     b: {},
   },
   // The six-handed Sit & Go format (2026-11-24): all three options together, 17bb, no ante, two paid.

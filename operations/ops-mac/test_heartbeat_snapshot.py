@@ -75,6 +75,86 @@ class MemoryAttributionTests(unittest.TestCase):
         self.assertIsNone(unknown['swap_used_mb'])
 
 
+class MemoryPressureAlertTests(unittest.TestCase):
+    """2026-12-10: the host thrashed and nothing paged until its consequences did."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.state = Path(self.folder.name) / 'memory.json'
+        self.sent = []
+
+    def beat(self, pressure, now, fail=False):
+        snap = {'memory': {'pressure': pressure, 'swap_used_mb': 900,
+                           'top': [{'family': 'node vitest', 'count': 40, 'rss_gib': 61.2}]}}
+        def send(sql):
+            if fail:
+                raise RuntimeError('db.sh timed out')
+            self.sent.append(sql)
+        return snapshot.run_memory_alerts(json.dumps(snap), self.state, send=send, now=now)
+
+    def saved(self):
+        return json.loads(self.state.read_text())
+
+    def test_normal_and_unknown_pressure_send_nothing(self):
+        self.beat('normal', 'T1')
+        self.beat(None, 'T2')
+        self.assertEqual(self.sent, [])
+
+    def test_warn_opens_one_episode_naming_the_largest_families(self):
+        self.beat('warn', 'T1')
+        self.beat('warn', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        sql = self.sent[0]
+        self.assertIn('fn_record_operational_alert', sql)
+        self.assertIn('HostMemoryPressure', sql)
+        self.assertIn("''warning''", sql)
+        self.assertIn('node vitest x40 61.2 GiB', sql)
+        self.assertIn('memory-pressure:ops-mac-studio:warn:T1:firing', sql)
+        self.assertEqual(self.saved()['open']['since'], 'T1')
+
+    def test_normal_ends_the_original_row_not_a_twin(self):
+        self.beat('critical', 'T1')
+        self.sent.clear()
+        self.beat('normal', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('UPDATE public.operational_alert_events', self.sent[0])
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T1:firing', self.sent[0])
+        self.assertNotIn('fn_record_operational_alert', self.sent[0])
+        self.assertIsNone(self.saved()['open'])
+
+    def test_a_change_of_level_is_a_new_episode(self):
+        self.beat('warn', 'T1')
+        self.sent.clear()
+        self.beat('critical', 'T2')
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn('UPDATE public.operational_alert_events', self.sent[0])
+        self.assertIn("''critical''", self.sent[1])
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T2:firing', self.sent[1])
+
+    def test_an_unknown_level_never_clears_an_open_episode(self):
+        self.beat('critical', 'T1')
+        self.sent.clear()
+        self.beat(None, 'T2')
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.saved()['open']['level'], 'critical')
+
+    def test_a_failed_send_is_resent_under_the_same_key(self):
+        note = self.beat('critical', 'T1', fail=True)
+        self.assertIn('not sent', note)
+        self.assertEqual(len(self.saved()['pending']), 1)
+        self.beat('critical', 'T2')
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn('memory-pressure:ops-mac-studio:critical:T1:firing', self.sent[0])
+        self.assertEqual(self.saved()['pending'], [])
+
+    def test_a_broken_state_file_never_raises_or_sends(self):
+        self.state.write_text('{not json')
+        self.assertIn('failed', self.beat('critical', 'T1'))
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.state.read_text(), '{not json')
+
+
 class HeartbeatSnapshotTests(unittest.TestCase):
     def test_blocked_filesystem_probe_has_a_deadline(self):
         with tempfile.TemporaryDirectory() as folder:

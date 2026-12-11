@@ -170,14 +170,23 @@ def protected_change(sql):
     triggers = re.compile(r'\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)(?:CONSTRAINT\s+)?TRIGGER\b[^;]*?\bON\s+' + relations, re.I)
     indexes = re.compile(r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + relations, re.I)
     source = re.sub(r"--[^\n]*", "", sql)
-    dynamic = re.search(r"\bEXECUTE\b", source, re.I) and re.search(
+    # A privilege statement names its own objects; "GRANT EXECUTE" is not a
+    # dynamic EXECUTE, and a GRANT on an unrelated function is not an ACL
+    # change of an owned one merely because that body calls an owned helper
+    # such as fn_caller_is_engine (2026-12-10, 20261211012506).
+    privilege = re.compile(r"\b(?:GRANT|REVOKE)\b[^;]*;?", re.I)
+    statements = privilege.findall(source)
+    without_privileges = privilege.sub("", source)
+    dynamic = re.search(r"\bEXECUTE\b", without_privileges, re.I) and re.search(
         r"pg_get_functiondef|regprocedure|to_regproc", source, re.I) and any(
             re.search(r"\b" + re.escape(name) + r"\b", source, re.I) for name in OWNED_FUNCTIONS)
     event = re.search(r"""['"](?:message_receipt|new_message)['"]""", source, re.I)
     retention = re.search(r'\b(?:DELETE\s+FROM|TRUNCATE\s+(?:TABLE\s+)?)\s*' + schema + r'"?messenger_send_requests\b', source, re.I)
-    acl = re.search(r'\b(?:GRANT|REVOKE)\b[^;]*\b(?:FUNCTION|TABLE)\b', source, re.I) and (
-        any(re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in OWNED_FUNCTIONS)
-        or re.search(r'\bmessenger_send_requests\b', source, re.I))
+    acl = any(
+        re.search(r'\b(?:FUNCTION|TABLE)\b', statement, re.I) and (
+            any(re.search(r'\b' + re.escape(name) + r'\b', statement, re.I) for name in OWNED_FUNCTIONS)
+            or re.search(r'\bmessenger_send_requests\b', statement, re.I))
+        for statement in statements)
     return bool(definition.search(source) or relation_ddl.search(source) or triggers.search(source)
                 or indexes.search(source) or dynamic or event or retention or acl)
 
@@ -204,6 +213,13 @@ def writer_coverage():
         ("new producer", "INSERT INTO notifications(type) VALUES('new_message');"),
     ]:
         check("future-writer guard refuses unexecuted " + label, protected_change(sql))
+    check("future-writer guard leaves an unrelated definer that calls an owned helper and states its own grants alone",
+          not protected_change("CREATE OR REPLACE FUNCTION public.fn_unrelated() RETURNS boolean LANGUAGE sql AS $$SELECT public.fn_caller_is_engine()$$;\n"
+                               "SELECT md5(pg_get_functiondef('public.fn_unrelated()'::regprocedure));\n"
+                               "REVOKE ALL ON FUNCTION public.fn_unrelated() FROM PUBLIC, anon;\n"
+                               "GRANT EXECUTE ON FUNCTION public.fn_unrelated() TO authenticated, service_role;"))
+    check("future-writer guard refuses a grant on an owned function",
+          protected_change("GRANT EXECUTE ON FUNCTION public.fn_claim_message_push(uuid,uuid) TO authenticated;"))
     check("future-writer guard leaves unrelated migrations alone",
           not protected_change("ALTER TABLE public.unrelated ADD COLUMN x text;"))
     check("future-writer guard does not mistake a line comment for a writer",

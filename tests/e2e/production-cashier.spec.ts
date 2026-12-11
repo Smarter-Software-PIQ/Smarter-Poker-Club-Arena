@@ -64,6 +64,18 @@ async function expectBatchVerdictFromFunding(
   }
 }
 
+async function expectCashierActionDesign(dialog: Locator): Promise<void> {
+  const form = dialog.locator('[data-cashier-action-form]');
+  await expect(form).toBeVisible();
+  const art = form.locator('header img[src*="cashier-vault-hero-v1.webp"]');
+  await expect(art).toBeVisible();
+  await expect
+    .poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(dialog.locator('.sc')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Back To Cashier Actions' })).toBeVisible();
+}
+
 // `.all()` snapshots nth() locators over a LIVE `:checked` filter: unchecking
 // the first shifts the rest down, so the second snapshot (nth(1)) never
 // resolves and the test burns its whole 150s budget waiting for it. Uncheck the
@@ -320,9 +332,14 @@ test.describe('Production Cashier Certification', () => {
     await expect(shortcuts.getByRole('button', { name: 'Send Ticket', exact: true })).toBeEnabled();
     await claimBackAction.click();
     const claim = page.getByRole('dialog', { name: 'Claim Back', exact: true });
-    await expect(claim).toBeVisible();
+    await expectCashierActionDesign(claim);
     await page.keyboard.press('Escape');
     await expect(claimBackAction).toBeFocused();
+    const ticketAction = shortcuts.getByRole('button', { name: 'Send Ticket', exact: true });
+    await ticketAction.click();
+    await expectCashierActionDesign(page.getByRole('dialog', { name: 'Send Ticket', exact: true }));
+    await page.keyboard.press('Escape');
+    await expect(ticketAction).toBeFocused();
     await shortcuts.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }).click();
     const chooser = page.getByRole('dialog', { name: 'Cashier Actions', exact: true });
     await expect(chooser.getByRole('button', { name: 'Send Diamonds', exact: true })).toBeEnabled();
@@ -333,7 +350,7 @@ test.describe('Production Cashier Certification', () => {
     await chooser.getByRole('button', { name: 'Close', exact: true }).click();
     await sendOutAction.click();
     const transferDialog = page.getByRole('dialog', { name: 'Send Out', exact: true });
-    await expect(transferDialog).toBeVisible();
+    await expectCashierActionDesign(transferDialog);
     expect(
       await page.evaluate(() =>
         performance

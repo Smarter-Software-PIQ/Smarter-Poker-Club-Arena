@@ -641,6 +641,8 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRejamCallReadsMeasuredRange: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-rejam2 2026-12-10: the same call, the successor (same decision, lower cost)
   holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
+  holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
   holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
@@ -668,6 +670,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_tournament'],
     ['flop', 'turn', 'river']
   ),
+  // 2026-12-10 PLO lead-17 nlh-phase2: the style reads kept in NLH bounty events (every street; tournaments only)
+  holdemStyleReadsStayInBountyEvents: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   holdemTournamentShortStackAndBountyIsPriced: holdemStage(
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']
@@ -685,6 +692,15 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['preflop', 'flop', 'turn', 'river']
   ),
   holdemTournamentAggressionIsPriced: holdemStage(['nlh_tournament'], ['flop', 'turn', 'river']),
+  // 2026-12-10 PLO lead-17 nlh-phase2: satellite all-ins priced on seat equity (the three all-in owners; tournaments only)
+  satelliteAllInIsPricedOnSeatEquity: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
+  satelliteSeatHolderAllInIsPricedOnSeatEquity: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   // NLH cash preflop facing a single open (the V85/V87 defence path reads it at cash tables, Lightning included)
   cashDefenceTrimColdCalls: holdemStage(['nlh_cash', 'nlh_lightning'], ['preflop']),
   // plo-lead7 2026-11-25: the opening side of NLH cash, heads-up, not facing a wager (value: every postflop street;

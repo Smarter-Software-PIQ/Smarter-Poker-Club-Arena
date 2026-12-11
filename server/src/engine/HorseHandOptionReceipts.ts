@@ -141,6 +141,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor (same decision, lower cost)
   holdem_tournament_rejam_precomputed_call: 'holdemTournamentRejamCallReadsPrecomputedRange',
   holdem_tournament_rejam_precomputed_fold: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly (the decision replaced, by what)
+  holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
   holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
   holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
@@ -155,6 +159,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdem_tourney_postflop_parity_changed: 'holdemTournamentPostflopParityIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision in which a style read was kept in a bounty event (before none)
+  holdem_style_read_kept_in_bounty_decided: 'holdemStyleReadsStayInBountyEvents',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
   // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
@@ -162,6 +168,9 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // nlh-sat3 2026-12-10: named for its successor satelliteSeatEquityDecidesExactly; satelliteSeatEquityDecidesOnce is OFF-ONLY
   satellite_seat_equity_decided: 'satelliteSeatEquityDecidesExactly',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision priced on satellite seat equity (before none)
+  satellite_all_in_seat_priced_decided: 'satelliteAllInIsPricedOnSeatEquity',
+  satellite_seat_holder_all_in_priced_decided: 'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
@@ -253,16 +262,21 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsMeasuredRange',
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor, same decision at lower cost
   'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
   'holdemTournamentShortHandedBlindsArePriced',
   // PLO lead-17 nlh-hu2 2026-12-10: its successor
   'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
+  'satelliteAllInIsPricedOnSeatEquity',
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
   'omahaRiverRecordCountsMuckedBets',

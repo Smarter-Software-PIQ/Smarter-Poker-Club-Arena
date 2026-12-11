@@ -1,0 +1,3 @@
+# tests/a-boot-never-starts-a-unit-for-a-run-that-ended.law.test.ts
+
+Every control-generation install (`retire_ended_run_boot_edges` in `install-engine-supervisor.sh`, before its daemon-reload) removes the `multi-user.target.wants` symlink of a `club-arena-engine-release-v1@` or `club-arena-engine-intake-v1@` run whose own not-after deadline has passed and for which systemd holds no process, job or pending restart, keeping its request, intent and pin; it never touches the run the install belongs to, a run in flight, or anything it cannot read, and `retain-engine-images.sh` never prunes a staging directory while that run's intake unit is still enabled (after the 2026-12-11 04:41 CST reboot started 20 units for runs that ended between September and November).

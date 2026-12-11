@@ -101,7 +101,7 @@ describe('a superseded post-deploy failure is classified as a non-verdict, never
     expect(out.verdict).not.toBe('superseded');
   });
 
-  it('wires classify-superseded-failure.mjs into production-e2e and keeps certified=false on superseded non-verdicts', () => {
+  it('wires the superseded classification (through its re-check) into production-e2e and keeps certified=false on superseded non-verdicts', () => {
     for (const name of [
       'Certify the authenticated Lightning operator cold loads',
       'Certify the authenticated production Cashier',
@@ -110,7 +110,9 @@ describe('a superseded post-deploy failure is classified as a non-verdict, never
       'Run the specs that need a deployed page',
     ]) {
       const block = workflowStep(name);
-      expect(block, name).toContain('scripts/ci/classify-superseded-failure.mjs');
+      // Since 2026-12-11 the classifier runs inside the re-check
+      // (a-superseded-failure-is-rechecked-at-the-live-release.law.test.ts).
+      expect(block, name).toContain('scripts/ci/recheck-superseded-failures.mjs');
       expect(block, name).toContain('e2e-report/superseded-non-verdicts.txt');
     }
 

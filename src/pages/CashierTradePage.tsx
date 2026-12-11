@@ -11,7 +11,10 @@ import {
   CLAIM_SOURCE_LABELS,
 } from '../services/ownerWalletClaim';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
-import CashierActions, { type CashierAction } from '../components/wallet/CashierActions';
+import CashierActions, {
+  CashierActionForm,
+  type CashierAction,
+} from '../components/wallet/CashierActions';
 // The shared arena kit: arena-ops-primary lights a group's one primary key.
 import '../components/ops/ArenaOps.css';
 import { BUY_IN_LADDER } from '../utils/buyIn';
@@ -144,6 +147,7 @@ import {
   ledgerDisplaySign,
   ledgerRowTitle,
 } from '../components/wallet/describeChipTransaction';
+import { cashierLedgerUuid, cashierTicketTransactionId } from '../utils/cashierReceiptHistory';
 import { downloadCsv, toCsv } from '../utils/downloadCsv';
 import { cashoutStatusLabel, waitingFor } from '../utils/cashoutStatus';
 import styles from './CashierTradePage.module.css';
@@ -761,7 +765,7 @@ function CashierTradeWorkspace() {
   );
   const [recordsHasMore, setRecordsHasMore] = useState(false);
   const [recordsLoadingMore, setRecordsLoadingMore] = useState(false);
-  /** The search the server runs: a name or an invoice number, debounced. */
+  /** Server search by name, invoice number, or exact transaction UUID. */
   const [historySearch, setHistorySearch] = useState('');
   /** One player inside an agent's downline, or null for the whole book. */
   const [historyPerson, setHistoryPerson] = usePlayerPreference<string | null>(
@@ -791,6 +795,16 @@ function CashierTradeWorkspace() {
   );
   const [historyExporting, setHistoryExporting] = useState(false);
   const [receipt, setReceipt] = useState<TradeRecordRow | null>(null);
+  const [receiptHistoryLoading, setReceiptHistoryLoading] = useState(false);
+  const receiptHistoryRequest = useRef<object | null>(null);
+  const receiptHistoryPanel = useRef<HTMLElement>(null);
+  const focusReceiptHistory = useRef(false);
+  useLayoutEffect(() => {
+    if (tab === 'record' && focusReceiptHistory.current) {
+      focusReceiptHistory.current = false;
+      receiptHistoryPanel.current?.focus();
+    }
+  }, [tab, historySearch]);
   const [isOnline, setIsOnline] = useState(readCashierOnlineState);
   /* THE BREAK IS NOT A FAILURE (2026-10-16). Dan pressed Confirm three times
      inside the :55 break, Postgres refused each send, and the page called it
@@ -1842,7 +1856,13 @@ function CashierTradeWorkspace() {
       // A discarded error rendered as "No trades recorded yet", which is a
       // different statement from "we could not read them".
       if (error) throw error;
-      const rows = (data || []) as HistoryFeedRow[];
+      const exactReference = cashierLedgerUuid(historySearch);
+      const candidates = (data || []) as HistoryFeedRow[];
+      // A receipt link may only display its own ledger row, including while an
+      // older serving schema still interprets the UUID as an ordinary name.
+      const rows = exactReference
+        ? candidates.filter((row) => row.id === exactReference)
+        : candidates;
       const firstPage = rows.slice(0, HISTORY_PAGE).map((raw) => toTradeRecord(raw, viewer));
       const sameFilters = recordsKeyRef.current === key;
       recordsKeyRef.current = key;
@@ -4704,6 +4724,59 @@ function CashierTradeWorkspace() {
     setAmountModal(batchReceipt.kind);
   }
 
+  async function openBatchHistory(row: CashierBatchReceiptRow) {
+    if (!clubUuid || !batchReceipt || row.outcome !== 'Confirmed' || receiptHistoryRequest.current)
+      return;
+    if (!requireOnline()) return;
+    const view = transferView.current;
+    const request = {};
+    receiptHistoryRequest.current = request;
+    setReceiptHistoryLoading(true);
+    try {
+      let id = cashierLedgerUuid(row.transactionId);
+      if (!id && row.ticketKey) {
+        // A ticket UUID identifies the ticket, so resolve the ledger UUID only
+        // through the caller's exact, server-issued receipt.
+        const promoTicket = batchReceipt.source === 'promo_wallet' && !batchReceipt.tournamentId;
+        const { data, error } = promoTicket
+          ? await supabase.rpc('fn_cashier_promo_ticket_receipts', {
+              p_club_id: clubUuid,
+              p_ticket_keys: [row.ticketKey],
+            })
+          : await supabase.rpc('fn_cashier_recovery_receipts', {
+              p_club_id: clubUuid,
+              p_operation_ids: [],
+              p_ticket_keys: [row.ticketKey],
+            });
+        if (error) throw error;
+        id = cashierTicketTransactionId(data, row.ticketKey);
+      }
+      if (!isMounted.current || transferView.current !== view) return;
+      if (!id) {
+        toast?.error?.('The Exact Transaction Reference Is Unavailable');
+        return;
+      }
+      focusReceiptHistory.current = tab !== 'record' || historySearch !== id;
+      if (!focusReceiptHistory.current) receiptHistoryPanel.current?.focus();
+      setHistoryScope(isClubStaffRole(myRole) ? 'club' : 'mine');
+      setHistoryPerson(null);
+      setHistoryRange('all');
+      setHistoryKind('all');
+      setRecordDirection('all');
+      setRecordQuery(id);
+      setHistorySearch(id);
+      setTab('record');
+    } catch {
+      if (isMounted.current && transferView.current === view)
+        toast?.error?.('Could Not Read The Transaction Reference. Try Again.');
+    } finally {
+      if (receiptHistoryRequest.current === request) {
+        receiptHistoryRequest.current = null;
+        if (isMounted.current) setReceiptHistoryLoading(false);
+      }
+    }
+  }
+
   const copyReceipt = async () => {
     if (!receipt) return;
     const copied = await copyCashierText(
@@ -4865,6 +4938,8 @@ function CashierTradeWorkspace() {
     }
     setAmountModal(action);
   }
+
+  const CashierAmountFrame = amountModal === 'diamonds' ? SpadeConsole : CashierActionForm;
 
   function returnToCashierActions() {
     setAmountModal(null);
@@ -5338,6 +5413,18 @@ function CashierTradeWorkspace() {
                     </span>
                     <span>{row.outcome}</span>
                     <span>Reference: {row.reference}</span>
+                    {row.outcome === 'Confirmed' &&
+                      (cashierLedgerUuid(row.transactionId) || row.ticketKey) && (
+                        <button
+                          type="button"
+                          className={styles.historyLink}
+                          aria-label={`View In Transaction History For ${row.name}`}
+                          onClick={() => void openBatchHistory(row)}
+                          disabled={receiptHistoryLoading || !isOnline}
+                        >
+                          View In Transaction History
+                        </button>
+                      )}
                   </div>
                 ))}
               </div>
@@ -5949,6 +6036,7 @@ function CashierTradeWorkspace() {
 
           {tab === 'record' && (
             <section
+              ref={receiptHistoryPanel}
               id="cashier-panel-record"
               className={`arena-case ${styles.sectionShell} ${styles.historyPanel}`}
               role="tabpanel"
@@ -5985,7 +6073,10 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
-              <details className="arena-ledger-tools" open={cashierToolsOpen || undefined}>
+              <details
+                className="arena-ledger-tools"
+                open={cashierToolsOpen || !!cashierLedgerUuid(recordQuery) || undefined}
+              >
                 <summary>Search And Filter History</summary>
                 <form
                   className={styles.historySearchForm}
@@ -6006,7 +6097,7 @@ function CashierTradeWorkspace() {
                     type="search"
                     value={recordQuery}
                     onChange={(event) => setRecordQuery(event.target.value)}
-                    placeholder="Name Or Invoice #"
+                    placeholder="Name, Invoice #, Or Transaction ID"
                     aria-label="Search Transaction History"
                   />
                   <button type="submit" className={styles.historySearchButton}>
@@ -6283,7 +6374,9 @@ function CashierTradeWorkspace() {
                     <div className={styles.empty}>
                       {records.length === 0
                         ? historySearch
-                          ? 'Nothing Matches That Name Or Invoice Number.'
+                          ? cashierLedgerUuid(historySearch)
+                            ? 'That Transaction Is Unavailable In This History.'
+                            : 'Nothing Matches That Name Or Invoice Number.'
                           : historyKind === 'all' && historyRange === 'all' && !historyPerson
                             ? 'No Transactions Recorded Yet.'
                             : 'No Transactions Match These Filters.'
@@ -7198,7 +7291,8 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${amountModal !== 'diamonds' ? styles.formDialog : ''}`}
+            data-popup-chassis={amountModal !== 'diamonds' ? 'none' : undefined}
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-amount-title"
@@ -7206,7 +7300,7 @@ function CashierTradeWorkspace() {
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierAmountFrame
               onClose={
                 busy || diamondSending
                   ? undefined
@@ -7226,8 +7320,7 @@ function CashierTradeWorkspace() {
               titleId="cashier-amount-title"
               pill={busy ? 'Working' : 'Ready'}
               pillInk={busy ? 'blue' : 'green'}
-              foot={amountModal === 'diamonds' ? 'foot' : 'plates'}
-              className={styles.console}
+              className={amountModal === 'diamonds' ? styles.console : styles.actionForm}
               plates={
                 amountModal === 'diamonds'
                   ? undefined
@@ -7616,7 +7709,7 @@ function CashierTradeWorkspace() {
                   </>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierAmountFrame>
           </div>
         </div>
       )}
@@ -7635,14 +7728,15 @@ function CashierTradeWorkspace() {
         >
           <div
             ref={dialogRef}
-            className={styles.consoleDialog}
+            className={`${styles.consoleDialog} ${styles.formDialog}`}
+            data-popup-chassis="none"
             role="dialog"
             aria-modal="true"
             aria-labelledby="cashier-claim-title"
             tabIndex={-1}
             onClick={(e) => e.stopPropagation()}
           >
-            <SpadeConsole
+            <CashierActionForm
               onClose={claimingId || mgmtClaiming ? undefined : () => setClaimOpen(false)}
               eyebrow={
                 managementClaimTarget
@@ -7667,7 +7761,6 @@ function CashierTradeWorkspace() {
                     ? 'blue'
                     : 'red'
               }
-              foot={managementClaimTarget ? 'plates' : 'foot'}
               plates={
                 managementClaimTarget
                   ? {
@@ -7692,7 +7785,7 @@ function CashierTradeWorkspace() {
                     }
                   : undefined
               }
-              className={styles.console}
+              className={styles.actionForm}
             >
               <div className={styles.glass}>
                 <button
@@ -8009,7 +8102,7 @@ function CashierTradeWorkspace() {
                   </div>
                 )}
               </div>
-            </SpadeConsole>
+            </CashierActionForm>
           </div>
         </div>
       )}

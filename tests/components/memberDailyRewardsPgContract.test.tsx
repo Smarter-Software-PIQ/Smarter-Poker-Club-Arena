@@ -189,10 +189,19 @@ it('refreshes a settled wallet only once when the board reconnects and retries a
   m.respond
     .mockReturnValueOnce(unpaidMission('issuer_unavailable'))
     .mockReturnValue(fixture.missionSettlement);
+  // A visible tab's online subscription is installed by a passive effect.
+  // Wait for each subscription before emitting the corresponding browser event.
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  const subscribe = vi.spyOn(window, 'addEventListener');
+  const onlineSubscriptions = () =>
+    subscribe.mock.calls.filter(([type]) => type === 'online').length;
   mount('missions');
   await screen.findByRole('button', { name: 'Retry Diamond Payout' });
+  await waitFor(() => expect(onlineSubscriptions()).toBeGreaterThan(0));
+  const beforeReconnect = onlineSubscriptions();
   fireEvent(window, new Event('online'));
   await screen.findByText('Daily Mission Payout Recorded · 4 Diamonds');
+  await waitFor(() => expect(onlineSubscriptions()).toBeGreaterThan(beforeReconnect));
   fireEvent(window, new Event('online'));
   await waitFor(() =>
     expect(m.respond.mock.calls.map((x) => x[1].p_action)).toEqual(['sync', 'sync', 'sync'])

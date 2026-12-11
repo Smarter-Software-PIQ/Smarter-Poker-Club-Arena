@@ -14,7 +14,8 @@ import { describe, expect, it } from 'vitest';
  *
  * The retired Cashier-only wrapper (`CashierConsoleSurface`) was deleted on
  * 2026-09-22; a surface that reintroduces it, or any second console framework,
- * fails here.
+ * fails here. The approved Cashier Actions chooser and its three transaction
+ * forms are the explicitly scoped December 11 design.
  */
 
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -34,7 +35,7 @@ const CASHIER_SURFACES: ReadonlyArray<{
   {
     tsx: 'src/pages/CashierTradePage.tsx',
     css: 'src/pages/CashierTradePage.module.css',
-    consoles: 4,
+    consoles: 2,
   },
   { tsx: 'src/pages/CashierPage.tsx', css: 'src/pages/CashierPage.module.css', consoles: 0 },
   {
@@ -257,11 +258,19 @@ describe('#ClubArenaConsole is the Cashier visual authority', () => {
     );
   });
 
-  it('puts every Trade Cashier dialog on the painted authority', () => {
+  it('shares the approved chooser header with the three action forms and preserves Diamonds', () => {
     const trade = read('src/pages/CashierTradePage.tsx');
-    for (const title of ['Transaction Receipt', 'Request Chips', 'Send Out', 'Claim Back']) {
-      expect(trade).toContain(title);
-    }
+    expect(trade).toContain("amountModal === 'diamonds' ? SpadeConsole : CashierActionForm");
+    expect(trade).toMatch(/<CashierActionForm[\s\S]*?title="Claim Back"/);
+    expect(consoleTags(trade)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('title="Transaction Receipt"'),
+        expect.stringContaining('title="Request Chips"'),
+      ])
+    );
+    const actions = read('src/components/wallet/CashierActions.tsx');
+    expect(count(actions, /<CashierActionHeader\b/g)).toBe(2);
+    expect(count(actions, /cashier-vault-hero-v1\.webp/g)).toBe(1);
   });
 
   it('offers the decimal keypad wherever a Cashier amount goes to two places', () => {
