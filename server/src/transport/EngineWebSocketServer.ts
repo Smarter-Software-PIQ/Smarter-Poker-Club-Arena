@@ -75,6 +75,7 @@ import {
   type TokenVerdict,
   type TokenDenial,
 } from './wsHelpers.js';
+import { noteRefusedCredential } from '../security/decoyCredentials.js';
 
 /** Grace for peers to answer the shutdown close frame before termination. */
 export const SHUTDOWN_CLOSE_GRACE_MS = 3_000;
@@ -815,6 +816,12 @@ export class EngineWebSocketServer {
         .then(async (auth) => {
           const denial = tokenDenial(auth);
           if (denial || !auth?.userId) {
+            // A refused token may be a planted decoy (security/decoyCredentials.ts).
+            noteRefusedCredential(token, {
+              route: 'ws:table',
+              address: clientIp,
+              userAgent: req.headers['user-agent'],
+            });
             // 2026-09-04: this used to be a bare pre-handshake 401, which a
             // browser reports as 1006 - a network blip - so a revoked session
             // was retried with the same dead token for 22 hours. An invalid
