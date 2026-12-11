@@ -90,6 +90,7 @@ BEGIN
   EXECUTE v_new;
 END
 $writer$;
+-- @probe-exempt: public.grant_lifetime_vip_monthly_diamonds reaching the changed line mints 2,000 Diamonds through fn_ca_mint, a money write the daily freeze refuses inside this file's install window; the one-line change is proven instead by scripts/dev/probe-vip-diamond-lot-expiry-is-utc-pg17.sh (Chicago, UTC and Auckland sessions) and by the post-image md5 below.
 
 -- 3. What was installed.
 DO $postimage$
