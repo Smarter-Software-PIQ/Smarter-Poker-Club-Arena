@@ -97,7 +97,7 @@ describe('the owner emergency money freeze', () => {
       );
     }
     expect(src).toMatch(
-      /REVOKE ALL ON public\.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated;/
+      /REVOKE ALL ON public\.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated, service_role;/
     );
     expect(src).toMatch(/ENABLE ROW LEVEL SECURITY/);
     expect(src).toMatch(
