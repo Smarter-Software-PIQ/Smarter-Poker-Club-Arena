@@ -24931,7 +24931,13 @@ export class HorseLogic {
     // so. Off (every production decision today): nothing here runs.
     if (opts.omahaBetReadIsLifetime === true && omahaBetReadActiveWindow() === null) {
       const game = String(gameState.gameVariant ?? '').toLowerCase();
-      if (game === 'plo4' || game === 'plo5') {
+      // its game scope (horse.omahaGameScope.omahaBetReadIsLifetime at 4 or 5: on in that game only), read the way
+      // withOmahaOptionGameScope reads it
+      const only = (opts.omahaOptionGameScope as Readonly<Record<string, unknown>> | undefined)?.[
+        'omahaBetReadIsLifetime'
+      ];
+      const inScope = (only !== 4 && only !== 5) || only === (game === 'plo4' ? 4 : 5);
+      if ((game === 'plo4' || game === 'plo5') && inScope) {
         if (omahaBetReadLifetimeReady(game)) {
           if (telemetryOn(opts)) noteFire('omaha_bet_read_lifetime_read_seen');
           return omahaBetReadWithLifetime(true, game, () =>

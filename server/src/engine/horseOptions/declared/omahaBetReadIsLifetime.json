@@ -105,5 +105,6 @@
         "omahaFacingBetPriorIsPeopleMeasured": true
       }
     }
-  ]
+  ],
+  "omahaGameScope": true
 }
