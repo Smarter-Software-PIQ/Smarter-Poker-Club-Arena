@@ -443,6 +443,8 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the generated chip-EV equilibrium tables of the open / defend / re-raise game (server/scripts/holdem-tournament-raise-defence-solve/solve.py) the default-off hold'em tournament raise defence reads",
     'src/engine/HorseHoldemTournamentRejamRange.ts':
       "the default-off measured re-jam range (2026-12-10, holdemTournamentRejamCallReadsMeasuredRange): the range the all-in call price reads for a jam over an open or over a 3-bet while a raise-defence option is on, from shown re-jams (each player once) and the jammer's own re-raise record past two standard errors, in place of the solved jam range; pure arithmetic, no clock, no random draw; off it is never called",
+    'src/engine/HorseHoldemTournamentBlindDefenceRobust.ts':
+      'the default-off robust blind defence (2026-12-10, holdemTournamentBlindDefenceIsRobustlyPriced): keeps the decision unless fold, call or all in beats it by 0.10bb under every one of three price models; pure arithmetic, no clock, no random draw; off it is never called',
     'src/engine/HorseHoldemTournamentRejamRangePrecomputed.ts':
       'the default-off precomputed measured re-jam range (2026-12-10, holdemTournamentRejamCallReadsPrecomputedRange): the same ranges HorseHoldemTournamentRejamRange.measuredRejamRange builds, stored once at module load and copied per read; pure arithmetic, no clock, no random draw; off it is never called',
     'src/engine/HorseHoldemTournamentRejamRange.data.ts':

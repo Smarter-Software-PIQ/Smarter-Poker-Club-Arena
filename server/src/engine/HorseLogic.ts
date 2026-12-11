@@ -7189,6 +7189,15 @@ export interface HorseDecideOpts {
    *  beating folding. Default OFF: only explicit true turns it on; unset or false decides exactly as before in every
    *  state of the other options. */
   holdemTournamentShortHandedBlindsReadTheOpener?: boolean;
+  /** HOLD'EM TOURNAMENT BLIND DEFENCE IS ROBUSTLY PRICED (2026-12-10, PLO lead-17 nlh-bd2;
+   *  HorseHoldemTournamentBlindDefenceRobust.ts). The successor of holdemTournamentBlindDefenceIsPriced on the same node
+   *  (three or more dealt, a blind facing the first, non-all-in raise, nobody else in, <= 25bb): fold, call and all in
+   *  priced under three models (anchored moved, anchored solution, v1 measured priors); the decision the engine makes
+   *  without it is replaced only by an action that beats it by at least 0.10bb under every model. No random draw; a
+   *  non-all-in raise is never replaced; the all-in call price is left as it is with the option off (no solved re-jam
+   *  range). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Default OFF: only explicit true
+   *  turns it on; unset or false decides exactly as before. */
+  holdemTournamentBlindDefenceIsRobustlyPriced?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -25539,6 +25548,25 @@ export class HorseLogic {
                 : 'holdem_tournament_short_handed_jam',
             beforeRaiseDefence,
             decision
+          );
+      }
+      // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the per-hand receipt of a decision it replaced
+      // (the option-off decision and the robust one). Receipt only: the decision is not read or changed here.
+      if (
+        tele &&
+        opts.holdemTournamentBlindDefenceIsRobustlyPriced === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const robust = holdemRaiseDefenceOfLastDecision()?.robust;
+        if (robust?.action)
+          noteDecisionRuleReceipt(
+            robust.action === 'fold'
+              ? 'holdem_tournament_blind_defence_robust_fold'
+              : robust.action === 'call'
+                ? 'holdem_tournament_blind_defence_robust_call'
+                : 'holdem_tournament_blind_defence_robust_all_in',
+            { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
           );
       }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).

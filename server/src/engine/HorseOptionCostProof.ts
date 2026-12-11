@@ -243,6 +243,9 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-10 nlh-rejam2: the successor against the same call on the solved range, and against its predecessor
   holdemTournamentRejamCallReadsPrecomputedRange:
     'engine/aHoldemTournamentRejamCallReadsThePrecomputedRange.law.test.ts',
+  // 2026-12-10 nlh-bd2: the robust blind defence against the decision with the option off
+  holdemTournamentBlindDefenceIsRobustlyPriced:
+    'engine/aHoldemTournamentBlindDefenceIsRobustlyPriced.law.test.ts',
   // 2026-12-10 nlh-hu: the short-handed blind price (one fixed point per spot, memoised; the off path never calls it)
   holdemTournamentShortHandedBlindsArePriced:
     'engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts',

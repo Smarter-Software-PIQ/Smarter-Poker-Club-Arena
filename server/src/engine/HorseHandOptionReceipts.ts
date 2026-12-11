@@ -141,6 +141,10 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor (same decision, lower cost)
   holdem_tournament_rejam_precomputed_call: 'holdemTournamentRejamCallReadsPrecomputedRange',
   holdem_tournament_rejam_precomputed_fold: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly (the decision replaced, by what)
+  holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
   holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
   holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
@@ -255,6 +259,8 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsMeasuredRange',
   // PLO lead-17 nlh-rejam2 2026-12-10: the successor, same decision at lower cost
   'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
   'holdemTournamentShortHandedBlindsArePriced',
   // PLO lead-17 nlh-hu2 2026-12-10: its successor
