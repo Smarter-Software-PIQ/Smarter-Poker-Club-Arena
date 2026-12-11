@@ -1462,7 +1462,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: [
     HOLDEM,
     "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
-    'the robust rule (0.10bb under every model); a fold turned into a call becomes the all in where the measured fold (position x price, each player once) prices it 0.10bb above the call',
+    'the robust rule; a fold turned into a call becomes the all in where the measured fold (position x price, each player once) prices it 0.10bb above the call',
   ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
