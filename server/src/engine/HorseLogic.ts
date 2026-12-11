@@ -12342,6 +12342,9 @@ let pendingRaisePlan: import('./HorseMind.js').RaiseResponsePlan | null = null;
  *  the fingerprint describes the next-street state THIS wager expects. Same
  *  module-level discipline as pendingRaisePlan. */
 let pendingPlanFingerprint = false;
+/** horseBluffIsPricedNeverRolled: its decision frame is open, and a priced bluff site ran in it (per-hand receipt). */
+let noCoinFrameOpen = false;
+let noCoinPricedPending = false;
 /** Whether the decision that set pendingPlanFingerprint opted into telemetry. */
 let pendingPlanFingerprintTelemetry = false;
 
@@ -24789,27 +24792,37 @@ export class HorseLogic {
     // horseBluffIsPricedNeverRolled (default OFF; HorseBluffIsPricedNeverRolled.ts): its decision runs with the three
     // determinism options on (the core EV argmax, the node-seeded preflop frame, the node-seeded estimates), so one
     // switch removes every draw the census ranks above the bluff tables it prices. Off: not entered.
-    if (
-      opts.horseBluffIsPricedNeverRolled === true &&
-      (opts.horseCoreEvIsDeterministic !== true ||
-        opts.preflopDecisionIsDeterministic !== true ||
-        opts.horseEstimatesAreSeededPerNode !== true)
-    )
-      return HorseLogic.decide(
-        player,
-        gameState,
-        style,
-        mods,
-        {
-          ...opts,
-          horseCoreEvIsDeterministic: true,
-          preflopDecisionIsDeterministic: true,
-          horseEstimatesAreSeededPerNode: true,
-        },
-        rangeCapture,
-        planReadCapture,
-        deepDiveCapture
-      );
+    if (opts.horseBluffIsPricedNeverRolled === true && !noCoinFrameOpen) {
+      noCoinFrameOpen = true;
+      noCoinPricedPending = false;
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          {
+            ...opts,
+            horseCoreEvIsDeterministic: true,
+            preflopDecisionIsDeterministic: true,
+            horseEstimatesAreSeededPerNode: true,
+          },
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPT (telemetry only): a priced bluff site ran in this decision; it names the action
+        // decided (before: none, the option-off answer is a frequency roll at that site).
+        if (noCoinPricedPending && telemetryOn(opts)) {
+          noteFire('horse_bluff_priced_never_rolled_decided');
+          noteDecisionRuleReceipt('horse_bluff_priced_never_rolled_decided', null, decided);
+        }
+        return decided;
+      } finally {
+        noCoinFrameOpen = false;
+        noCoinPricedPending = false;
+      }
+    }
     // SEEDED ESTIMATES (horseEstimatesAreSeededPerNode, default OFF; HorseEval ESTIMATE_SITE). A postflop node in scope
     // is decided inside ONE estimate frame: every Monte Carlo estimate of the decision draws from a stream seeded by
     // the node and the call's inputs, and the shared stream is put back after each, so the same node gets the same
@@ -35643,6 +35656,7 @@ export class HorseLogic {
     };
     const noCoinBets = (frac: number, eqNow: number): boolean => {
       const v = noCoinVerdict(frac, eqNow);
+      if (v) noCoinPricedPending = true;
       if (tele15)
         noteFire(
           v?.bet ? 'horse_bluff_priced_never_rolled_bet' : 'horse_bluff_priced_never_rolled_check'

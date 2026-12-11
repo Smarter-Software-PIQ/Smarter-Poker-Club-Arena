@@ -8,6 +8,7 @@
     "keys": [
       "horse_bluff_priced_never_rolled_bet",
       "horse_bluff_priced_never_rolled_check",
+      "horse_bluff_priced_never_rolled_decided",
       "horse_bluff_priced_never_rolled_plan"
     ],
     "prefixes": ["horse_bluff_priced_never_rolled_"],

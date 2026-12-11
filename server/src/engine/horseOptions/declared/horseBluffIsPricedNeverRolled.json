@@ -23,6 +23,12 @@
         "consumer": "HorseLogic.decidePostflop planBarrel (horseBluffIsPricedNeverRolled)",
         "note": "the V7 barrel-plan intent was the continuation's price on the next street, not a draw (horseBluffIsPricedNeverRolled)",
         "since": "2026-12-11"
+      },
+      {
+        "key": "horse_bluff_priced_never_rolled_decided",
+        "consumer": "HorseLogic.decide (horseBluffIsPricedNeverRolled frame)",
+        "note": "a priced bluff site ran in the decision; it names the action decided (before: none, the option-off answer is a frequency roll) (horseBluffIsPricedNeverRolled)",
+        "since": "2026-12-11"
       }
     ]
   },
@@ -31,18 +37,25 @@
     "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
     "streets": ["flop", "turn", "river"]
   },
-  "actedReceipts": { "prefixes": ["horse_bluff_priced_never_rolled_"] },
+  "actedReceipts": {
+    "prefixes": ["horse_bluff_priced_never_rolled_"]
+  },
   "league": [
     {
       "name": "{variant}_horse_bluff_is_priced_never_rolled",
       "variants": ["plo4", "plo5", "nlh"],
       "pairs": 6000,
       "productionStyles": true,
-      "a": { "horseBluffIsPricedNeverRolled": true },
+      "a": {
+        "horseBluffIsPricedNeverRolled": true
+      },
       "b": {}
     }
   ],
   "referenceDecisionSources": {
     "src/engine/HorseBluffIsPricedNeverRolled.ts": "the default-off price of the rolled bluff sites (lead-19 nocoin19, 2026-12-11, horseBluffIsPricedNeverRolled): bet iff EV(bet) beats EV(check) on the measured fold"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_bluff_priced_never_rolled_decided"]
   }
 }
