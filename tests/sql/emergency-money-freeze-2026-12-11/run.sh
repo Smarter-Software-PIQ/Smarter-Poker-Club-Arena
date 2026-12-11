@@ -127,6 +127,10 @@ cases() {
   check "$ph" "the open row names the database actor" "$(db "SELECT opened_by_label FROM public.ca_emergency_money_freeze WHERE cleared_at IS NULL")" "database:postgres" fb
   r=$(q service_role "$SVC" "SELECT public.fn_ca_emergency_money_freeze_clear('service role clears it')")
   check "$ph" "the service role (owner-only route back end) can clear" "$(J "$r" ok)" "True" fb
+  check "$ph" "the original-inventory proof list still matches (its pin moved)" \
+    "$(db "SELECT smarter_private.original_inventory_proof_sources_match()")" "t"
+  check "$ph" "the proof list names the new fn_platform_frozen md5" \
+    "$(db "SELECT strpos(pg_get_functiondef('smarter_private.original_inventory_proof_sources_match()'::regprocedure), md5(pg_get_functiondef('public.fn_platform_frozen()'::regprocedure))) > 0 AND smarter_private.original_inventory_basis_generation() LIKE 'original-inventory-245-v1:%'")" "t"
   check "$ph" "only one freeze can be open at a time (index)" \
     "$(db "SELECT count(*) FROM pg_indexes WHERE indexname = 'ca_emergency_money_freeze_one_open'")" "1" fb
   db "DELETE FROM public.financial_alerts" >/dev/null

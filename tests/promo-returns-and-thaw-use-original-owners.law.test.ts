@@ -57,8 +57,8 @@ describe('promo returns and expiry retain their original owners', () => {
   });
   it('retains return evidence and original owner inputs in promo admission', () => {
     const steps = promo.jobs['promo-play-through'].steps;
-    const artifacts = steps.find((step: any) => step.uses === pinned('actions/upload-artifact@v6')).with
-      .path;
+    const artifacts = steps.find((step: any) => step.uses === pinned('actions/upload-artifact@v6'))
+      .with.path;
     for (const path of ['RESULTS.json', 'source-manifest.json', '*race*.stdout', '*race*.stderr']) {
       expect(artifacts).toContain(`artifacts/promo-principal-returns/${path}`);
     }

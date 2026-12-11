@@ -1,4 +1,4 @@
--- @live-proof: to_regclass('public.ca_emergency_money_freeze') IS NOT NULL AND position('fn_ca_emergency_money_freeze_active' in pg_get_functiondef('public.fn_platform_frozen()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_emergency_money_freeze_open(text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_emergency_money_freeze_clear(text)', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.ca_emergency_money_freeze', 'SELECT')
+-- @live-proof: smarter_private.original_inventory_proof_sources_match() IS TRUE AND smarter_private.original_inventory_basis_generation() LIKE 'original-inventory-245-v1:%' AND to_regclass('public.ca_emergency_money_freeze') IS NOT NULL AND position('fn_ca_emergency_money_freeze_active' in pg_get_functiondef('public.fn_platform_frozen()'::regprocedure)) > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_emergency_money_freeze_open(text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_emergency_money_freeze_clear(text)', 'EXECUTE') AND NOT has_table_privilege('authenticated', 'public.ca_emergency_money_freeze', 'SELECT')
 --
 -- 20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql
 --
@@ -29,7 +29,9 @@
 --      authenticated, service_role, inside triggers) can ask without being
 --      able to read the table. STABLE, one index probe.
 --   3. public.fn_platform_frozen(): production's body (read from the catalog
---      2026-12-11, unchanged) plus OR fn_ca_emergency_money_freeze_active().
+--      2026-12-11, unchanged) plus OR fn_ca_emergency_money_freeze_active(),
+--      and the original-inventory proof list's pin on it moves to the new md5
+--      in the same block (see there).
 --      So the open freeze reaches every guard that already reads it, with no
 --      second list of tables to keep in step.
 --   4. public.fn_ca_emergency_money_freeze_open(p_reason) and
@@ -55,6 +57,8 @@
 -- volatility and search_path, so every trigger that calls it keeps working
 -- across the replace. One transaction, one schema-cache reload.
 -- Nothing here writes a row that outlives its probe. periodic-work: none added.
+
+-- @replaces-md5: public.fn_platform_frozen()=ec683805e052fceeae74789e82dce4cc
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -92,6 +96,23 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_ca_emergency_money_freeze_active() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.fn_ca_emergency_money_freeze_active() TO anon, authenticated, service_role;
 
+-- fn_platform_frozen() is replaced AND ITS PIN MOVES WITH IT, in one block.
+-- smarter_private.original_inventory_proof_sources_match() pins this
+-- function's definition md5 (one signature/md5 pair in its source list); a
+-- changed body with the old pin left behind would turn it false and the
+-- original-inventory generation NULL (refused by the applier's stale-pin
+-- guard). Same pattern as 20261124191500: the old md5 must appear exactly once
+-- in that list, it is replaced by the new md5, owner, ACL, security and config
+-- of the list function stay the same, the list answers TRUE again, the
+-- generation keeps its original-inventory-245-v1 shape (its value rotates
+-- because it hashes the list function's own body), and no installed function
+-- still names either old md5. Nothing pins the list function itself, and the
+-- list is the only function that pins fn_platform_frozen (read 2026-12-11).
+DO $pin$
+DECLARE
+  c_pf  constant regprocedure := 'public.fn_platform_frozen()'::regprocedure;
+  c_psm constant regprocedure := to_regprocedure('smarter_private.original_inventory_proof_sources_match()');
+  v_new_def constant text := $def$
 CREATE OR REPLACE FUNCTION public.fn_platform_frozen()
  RETURNS boolean
  LANGUAGE sql
@@ -125,6 +146,64 @@ AS $function$
          )
          OR public.fn_ca_emergency_money_freeze_active();
 $function$;
+$def$;
+  v_old_pf text := md5(pg_get_functiondef(c_pf));
+  v_new_pf text;
+  v_psm text;
+  v_old_psm text;
+  v_psm_new text;
+  m jsonb;
+  m2 jsonb;
+  v_stale text;
+BEGIN
+  IF position('fn_ca_emergency_money_freeze_active' IN pg_get_functiondef(c_pf)) > 0 THEN
+    RAISE NOTICE 'fn_platform_frozen already reads the emergency freeze';
+    RETURN;
+  END IF;
+  IF c_psm IS NOT NULL THEN
+    IF smarter_private.original_inventory_proof_sources_match() IS NOT TRUE THEN
+      RAISE EXCEPTION 'EMERGENCY_FREEZE_SOURCES_MISMATCH_BEFORE' USING ERRCODE = '55000';
+    END IF;
+    v_psm := pg_get_functiondef(c_psm);
+    v_old_psm := md5(v_psm);
+    IF (length(v_psm) - length(replace(v_psm, v_old_pf, ''))) / 32 <> 1 THEN
+      RAISE EXCEPTION 'EMERGENCY_FREEZE_PIN_NOT_UNIQUE: % is not pinned exactly once', v_old_pf USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
+  EXECUTE v_new_def;
+  v_new_pf := md5(pg_get_functiondef(c_pf));
+  IF position('OR public.fn_ca_emergency_money_freeze_active()' IN pg_get_functiondef(c_pf)) = 0 THEN
+    RAISE EXCEPTION 'EMERGENCY_FREEZE_DID_NOT_LAND' USING ERRCODE = '55000';
+  END IF;
+
+  IF c_psm IS NOT NULL THEN
+    SELECT jsonb_build_object('o', proowner, 'a', proacl, 's', prosecdef, 'c', proconfig, 'v', provolatile)
+      INTO m FROM pg_catalog.pg_proc WHERE oid = c_psm;
+    v_psm_new := replace(v_psm, v_old_pf, v_new_pf);
+    EXECUTE v_psm_new;
+    SELECT jsonb_build_object('o', proowner, 'a', proacl, 's', prosecdef, 'c', proconfig, 'v', provolatile)
+      INTO m2 FROM pg_catalog.pg_proc WHERE oid = c_psm;
+    IF m2 IS DISTINCT FROM m OR pg_get_functiondef(c_psm) <> v_psm_new THEN
+      RAISE EXCEPTION 'EMERGENCY_FREEZE_PIN_POSTIMAGE %', md5(pg_get_functiondef(c_psm)) USING ERRCODE = '55000';
+    END IF;
+    IF smarter_private.original_inventory_proof_sources_match() IS NOT TRUE THEN
+      RAISE EXCEPTION 'EMERGENCY_FREEZE_SOURCES_STILL_DIFFER' USING ERRCODE = '55000';
+    END IF;
+    IF to_regprocedure('smarter_private.original_inventory_basis_generation()') IS NOT NULL
+       AND smarter_private.original_inventory_basis_generation() NOT LIKE 'original-inventory-245-v1:%' THEN
+      RAISE EXCEPTION 'EMERGENCY_FREEZE_GENERATION_SHAPE %', smarter_private.original_inventory_basis_generation() USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  SELECT string_agg(DISTINCT x.md5 || ' is still pinned by ' || q.oid::regprocedure::text, '; ')
+    INTO v_stale
+    FROM (VALUES (v_old_pf), (COALESCE(v_old_psm, v_old_pf))) x(md5)
+    JOIN pg_catalog.pg_proc q ON strpos(q.prosrc, x.md5) > 0;
+  IF v_stale IS NOT NULL THEN
+    RAISE EXCEPTION 'EMERGENCY_FREEZE_STALE_PIN: %', v_stale USING ERRCODE = '55000';
+  END IF;
+END
+$pin$;
 
 -- Who may open or clear: an owner account, or a trusted database actor.
 CREATE OR REPLACE FUNCTION public.fn_ca_emergency_money_freeze_caller()

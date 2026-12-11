@@ -34,7 +34,11 @@ test('a mutable tag, a branch or an unnamed SHA is refused; a pinned SHA with it
   assert.equal(pins.classifyUses('actions/checkout@v4').ok, false);
   assert.equal(pins.classifyUses('actions/checkout@main').ok, false);
   assert.equal(pins.classifyUses(`actions/checkout@${SHA.slice(0, 12)} # v4`).ok, false);
-  assert.equal(pins.classifyUses(`actions/checkout@${SHA}`).ok, false, 'a SHA must name its release');
+  assert.equal(
+    pins.classifyUses(`actions/checkout@${SHA}`).ok,
+    false,
+    'a SHA must name its release'
+  );
   assert.equal(pins.classifyUses('docker://node:20').ok, false);
   assert.equal(pins.classifyUses(`actions/checkout@${SHA} # v4.4.0`).ok, true);
   assert.equal(pins.classifyUses(`"actions/cache/restore@${SHA}" # v4.3.0`).ok, true);
@@ -44,7 +48,36 @@ test('a mutable tag, a branch or an unnamed SHA is refused; a pinned SHA with it
     `steps:\n  - uses: actions/checkout@v4\n  - name: x\n    uses: actions/setup-node@${SHA} # v4.4.0\n  # uses: commented@v1\n`
   );
   assert.equal(count, 2);
-  assert.deepEqual(findings.map((f) => f.line), [2]);
+  assert.deepEqual(
+    findings.map((f) => f.line),
+    [2]
+  );
+});
+
+test('a file listed as pending may wait, and the list only shrinks', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pins-'));
+  const wf = join(dir, '.github', 'workflows');
+  execFileSync('mkdir', ['-p', wf]);
+  writeFileSync(join(wf, 'owned-elsewhere.yml'), 'steps:\n  - uses: actions/checkout@v4\n');
+  writeFileSync(join(wf, 'mine.yml'), `steps:\n  - uses: actions/checkout@${SHA} # v4.4.0\n`);
+  const pendingPath = join(dir, '.github', 'actions-pin-pending.json');
+  const setPending = (files) => writeFileSync(pendingPath, JSON.stringify({ files }));
+  setPending({ '.github/workflows/owned-elsewhere.yml': 'the release custodian owns it' });
+  let r = pins.scanRepo(dir);
+  assert.deepEqual(r.violations, []);
+  assert.deepEqual(
+    r.waiting.map((w) => w.file),
+    ['.github/workflows/owned-elsewhere.yml']
+  );
+  setPending({ '.github/workflows/mine.yml': 'stale entry' });
+  r = pins.scanRepo(dir);
+  assert.ok(
+    r.violations.some((v) => v.file === '.github/workflows/mine.yml' && /remove it/.test(v.why))
+  );
+  assert.ok(r.violations.some((v) => v.file === '.github/workflows/owned-elsewhere.yml'));
+  setPending({ '.github/workflows/gone.yml': 'deleted file' });
+  r = pins.scanRepo(dir);
+  assert.ok(r.violations.some((v) => v.ref === '.github/workflows/gone.yml'));
 });
 
 test('every action in this repository is pinned to a commit SHA', () => {
@@ -52,6 +85,9 @@ test('every action in this repository is pinned to a commit SHA', () => {
   assert.ok(!r.unknown, r.unknown);
   assert.ok(r.total > 0, 'found no action references at all');
   assert.deepEqual(r.violations, [], JSON.stringify(r.violations.slice(0, 10), null, 2));
+  const pendingNow = pins.readPending(ROOT);
+  for (const [file, why] of Object.entries(pendingNow))
+    assert.ok(String(why).length >= 20, `${file}: say why it waits`);
 });
 
 const opts = (lockPath = join(ROOT, 'package-lock.json')) => ({
@@ -67,8 +103,14 @@ test('a lockfile entry from another host, over http, from git or without integri
   assert.deepEqual(locks.checkLock(lock({ 'node_modules/a': good }), opts()), []);
   const bad = locks.checkLock(
     lock({
-      'node_modules/b': { resolved: 'https://registry.npmjs.org.evil.example/b.tgz', integrity: 'sha512-x' },
-      'node_modules/c': { resolved: 'http://registry.npmjs.org/c/-/c-1.0.0.tgz', integrity: 'sha512-x' },
+      'node_modules/b': {
+        resolved: 'https://registry.npmjs.org.evil.example/b.tgz',
+        integrity: 'sha512-x',
+      },
+      'node_modules/c': {
+        resolved: 'http://registry.npmjs.org/c/-/c-1.0.0.tgz',
+        integrity: 'sha512-x',
+      },
       'node_modules/d': { resolved: 'git+ssh://git@github.com/x/d.git#abc' },
       'node_modules/e': { resolved: reg('e') },
       'node_modules/f': { resolved: reg('f'), integrity: 'sha1-abc' },
@@ -77,10 +119,19 @@ test('a lockfile entry from another host, over http, from git or without integri
     }),
     opts()
   );
-  assert.deepEqual(bad.map((p) => p.key).sort(), ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k) => `node_modules/${k}`));
+  assert.deepEqual(
+    bad.map((p) => p.key).sort(),
+    ['b', 'c', 'd', 'e', 'f', 'g', 'h'].map((k) => `node_modules/${k}`)
+  );
   assert.deepEqual(locks.checkLock({ lockfileVersion: 1, dependencies: {} }, opts()).length, 1);
   assert.deepEqual(
-    locks.checkLock(lock({ 'node_modules/v': { resolved: 'vendor/v', link: true }, vendor: { version: '1.0.0' } }), opts()),
+    locks.checkLock(
+      lock({
+        'node_modules/v': { resolved: 'vendor/v', link: true },
+        vendor: { version: '1.0.0' },
+      }),
+      opts()
+    ),
     []
   );
 });
@@ -113,16 +164,31 @@ test('CODEOWNERS patterns match the paths they name, and every entry still exist
   const patterns = review.parseCodeowners(CODEOWNERS);
   assert.ok(patterns.length >= 5, 'the register is empty');
   assert.ok(!patterns.some((p) => p.pattern === '*'), 'a catch-all is not a register entry');
-  const tracked = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).split('\n').filter(Boolean);
-  const stale = patterns.filter((p) => !tracked.some((f) => p.re.test(f)) && !existsSync(join(ROOT, p.pattern)));
-  assert.deepEqual(stale.map((p) => p.pattern), [], 'CODEOWNERS names paths that no longer exist');
+  const tracked = execFileSync('git', ['ls-files'], {
+    cwd: ROOT,
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  })
+    .split('\n')
+    .filter(Boolean);
+  const stale = patterns.filter(
+    (p) => !tracked.some((f) => p.re.test(f)) && !existsSync(join(ROOT, p.pattern))
+  );
+  assert.deepEqual(
+    stale.map((p) => p.pattern),
+    [],
+    'CODEOWNERS names paths that no longer exist'
+  );
 });
 
 test('a pull request touching a sensitive path needs a filled Security review section', () => {
   const files = ['.github/workflows/ci.yml', 'README.md'];
   const filled =
     '## Summary\nx\n\n## Security review:\nChecked the workflow keeps contents: read and that every new action is pinned to a SHA.\n';
-  assert.equal(review.evaluate({ files: ['README.md'], body: '', codeowners: CODEOWNERS }).verdict, 'pass');
+  assert.equal(
+    review.evaluate({ files: ['README.md'], body: '', codeowners: CODEOWNERS }).verdict,
+    'pass'
+  );
   assert.equal(review.evaluate({ files, body: '', codeowners: CODEOWNERS }).verdict, 'fail');
   for (const body of [
     '## Security review:\n<!-- name what you checked -->\n',
@@ -134,7 +200,11 @@ test('a pull request touching a sensitive path needs a filled Security review se
   }
   assert.equal(review.evaluate({ files, body: filled, codeowners: CODEOWNERS }).verdict, 'pass');
   assert.equal(
-    review.evaluate({ files, body: '**Security review:** checked that the job token stays read-only and actions stay pinned to SHAs', codeowners: CODEOWNERS }).verdict,
+    review.evaluate({
+      files,
+      body: '**Security review:** checked that the job token stays read-only and actions stay pinned to SHAs',
+      codeowners: CODEOWNERS,
+    }).verdict,
     'pass'
   );
   assert.equal(review.evaluate({ files, body: filled, codeowners: '*\n' }).verdict, 'unknown');
@@ -144,10 +214,20 @@ test('a pull request touching a sensitive path needs a filled Security review se
   writeFileSync(join(dir, 'empty'), '');
   writeFileSync(join(dir, 'filled'), filled);
   const run = (b) =>
-    spawnSync(process.execPath, [ci('check-sensitive-paths-reviewed.mjs'), '--files', join(dir, 'files'), '--body', join(dir, b)], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    }).status;
+    spawnSync(
+      process.execPath,
+      [
+        ci('check-sensitive-paths-reviewed.mjs'),
+        '--files',
+        join(dir, 'files'),
+        '--body',
+        join(dir, b),
+      ],
+      {
+        cwd: ROOT,
+        encoding: 'utf8',
+      }
+    ).status;
   assert.equal(run('empty'), 1);
   assert.equal(run('filled'), 0);
 });
@@ -159,8 +239,16 @@ test(`the required job ${JOB} runs all three checks`, () => {
   const rest = text.slice(start + 1);
   const next = rest.search(/^  [A-Za-z0-9_-]+:\s*$/m);
   const job = next === -1 ? rest : rest.slice(0, next);
-  for (const script of ['check-actions-pinned.mjs', 'check-lockfile-integrity.mjs', 'check-sensitive-paths-reviewed.mjs']) {
-    assert.match(job, new RegExp(`node scripts/ci/${script.replace('.', '\\.')}`), `${JOB} does not run ${script}`);
+  for (const script of [
+    'check-actions-pinned.mjs',
+    'check-lockfile-integrity.mjs',
+    'check-sensitive-paths-reviewed.mjs',
+  ]) {
+    assert.match(
+      job,
+      new RegExp(`node scripts/ci/${script.replace('.', '\\.')}`),
+      `${JOB} does not run ${script}`
+    );
   }
   assert.match(job, /supply-chain-and-sensitive-paths\.test\.mjs/, `${JOB} does not run this test`);
   // Our two steps, and nothing advisory about them (CLAUDE.md: an advisory check is not a check).

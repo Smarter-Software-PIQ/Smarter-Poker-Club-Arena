@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { pinned } from './support/pinnedActions';
+import { sameAction } from './support/pinnedActions';
 
 const root = join(__dirname, '..');
 const SCRIPT = join(root, 'scripts/release/next-election-keeper.py');
@@ -241,7 +241,7 @@ describe('the two jobs', () => {
     expect(dispatch.environment).toBe('github-app-main');
     expect(dispatch.permissions).toEqual({ actions: 'read' });
     const [mint, send] = dispatch.steps;
-    expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
+    expect(sameAction(mint.uses, 'actions/create-github-app-token@v3')).toBe(true);
     expect(mint['continue-on-error']).toBe(true);
     expect(mint.with['permission-actions']).toBe('write');
     expect(dispatch.steps).toHaveLength(2);

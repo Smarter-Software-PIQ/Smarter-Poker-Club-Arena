@@ -34,7 +34,10 @@ const code = (s: string) => s.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
 const squash = (s: string) => s.replace(/\s+/g, ' ');
 const body = (s: string, name: string): string[] => {
   const out: string[] = [];
-  const re = new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${name}\\s*\\(`, 'gi');
+  const re = new RegExp(
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+(?:public\\.)?${name}\\s*\\(`,
+    'gi'
+  );
   let m: RegExpExecArray | null;
   while ((m = re.exec(s))) {
     const tag = /AS\s+(\$[A-Za-z_]*\$)/i.exec(s.slice(m.index));
@@ -53,7 +56,9 @@ describe('the owner emergency money freeze', () => {
     expect(src.match(/^BEGIN;$/gm)).toHaveLength(1);
     expect(src.match(/^COMMIT;$/gm)).toHaveLength(1);
     expect(src).toMatch(/SET LOCAL lock_timeout = '2s';/);
-    expect(src).not.toMatch(/ALTER TABLE public\.(clubs|tables|hand_history|club_members|table_seats)\b/i);
+    expect(src).not.toMatch(
+      /ALTER TABLE public\.(clubs|tables|hand_history|club_members|table_seats)\b/i
+    );
     expect(src).not.toMatch(/LOCK TABLE/i);
   });
 
@@ -61,7 +66,7 @@ describe('the owner emergency money freeze', () => {
     const [pf] = body(src, 'fn_platform_frozen');
     const b = squash(pf);
     for (const clause of [
-      "FROM public.engine_maintenance_break b WHERE b.enforce_freeze",
+      'FROM public.engine_maintenance_break b WHERE b.enforce_freeze',
       "b.phase = 'last_hand'",
       "b.phase = 'counting_down'",
       "b.break_ends_at < b.announced_at + INTERVAL '15 minutes'",
@@ -84,12 +89,20 @@ describe('the owner emergency money freeze', () => {
       expect(squash(b)).toContain("'not_owner'");
       expect(squash(b)).toContain("'reason_too_short'");
       expect(squash(b)).toContain("'critical', 'ca_emergency_money_freeze'");
-      expect(src).toMatch(new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(text\\) FROM PUBLIC, anon;`));
-      expect(src).not.toMatch(new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\(text\\) TO[^;]*\\banon\\b`));
+      expect(src).toMatch(
+        new RegExp(`REVOKE ALL ON FUNCTION public\\.${fn}\\(text\\) FROM PUBLIC, anon;`)
+      );
+      expect(src).not.toMatch(
+        new RegExp(`GRANT EXECUTE ON FUNCTION public\\.${fn}\\(text\\) TO[^;]*\\banon\\b`)
+      );
     }
-    expect(src).toMatch(/REVOKE ALL ON public\.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated;/);
+    expect(src).toMatch(
+      /REVOKE ALL ON public\.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated;/
+    );
     expect(src).toMatch(/ENABLE ROW LEVEL SECURITY/);
-    expect(src).toMatch(/ON public\.ca_emergency_money_freeze \(\(true\)\) WHERE cleared_at IS NULL/);
+    expect(src).toMatch(
+      /ON public\.ca_emergency_money_freeze \(\(true\)\) WHERE cleared_at IS NULL/
+    );
   });
 
   it('every later migration that redefines fn_platform_frozen keeps the emergency clause', () => {
@@ -104,7 +117,10 @@ describe('the owner emergency money freeze', () => {
   });
 
   it('the incident runbook names the functions it tells an owner to run, and the native proof exists', () => {
-    const runbook = readFileSync(resolve(process.cwd(), 'docs/security/INCIDENT-RUNBOOK.md'), 'utf8');
+    const runbook = readFileSync(
+      resolve(process.cwd(), 'docs/security/INCIDENT-RUNBOOK.md'),
+      'utf8'
+    );
     for (const s of [
       'fn_ca_emergency_money_freeze_open',
       'fn_ca_emergency_money_freeze_clear',
@@ -114,7 +130,10 @@ describe('the owner emergency money freeze', () => {
     ]) {
       expect(runbook).toContain(s);
     }
-    const run = readFileSync(resolve(process.cwd(), 'tests/sql/emergency-money-freeze-2026-12-11/run.sh'), 'utf8');
+    const run = readFileSync(
+      resolve(process.cwd(), 'tests/sql/emergency-money-freeze-2026-12-11/run.sh'),
+      'utf8'
+    );
     expect(run).toContain(OURS);
     expect(run).toContain('DELETE FROM auth.sessions');
   });

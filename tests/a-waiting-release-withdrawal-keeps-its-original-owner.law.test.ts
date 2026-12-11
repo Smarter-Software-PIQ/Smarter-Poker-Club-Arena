@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { pinned } from './support/pinnedActions';
+import { sameAction } from './support/pinnedActions';
 
 // Fixture transport is explicit preparation, separate from the unchanged
 // network-free behavior deadline. The helper kills its owned transport group
@@ -109,9 +109,11 @@ it('withdrawal qualification reads its pinned original generation from full prot
     )
   );
   const steps = workflow.jobs['withdraw-waiting-release'].steps;
-  const checkout = steps.find((step: { uses?: string }) => step.uses === pinned('actions/checkout@v4'));
-  const artifact = steps.find(
-    (step: { uses?: string }) => step.uses === pinned('actions/upload-artifact@v4')
+  const checkout = steps.find((step: { uses?: string }) =>
+    sameAction(step.uses, 'actions/checkout@v4')
+  );
+  const artifact = steps.find((step: { uses?: string }) =>
+    sameAction(step.uses, 'actions/upload-artifact@v4')
   );
   expect(artifact.if).toBe('always()');
   expect(artifact.with.path).toContain('artifacts/engine-withdrawal/receipt.json');

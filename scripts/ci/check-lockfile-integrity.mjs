@@ -27,7 +27,9 @@ export function checkLock(lock, { lockPath, repoRoot, allowedHosts }) {
   const problems = [];
   const v = lock.lockfileVersion;
   if (!(v >= 2) || typeof lock.packages !== 'object') {
-    return [{ key: '(file)', why: `lockfileVersion ${v} has no "packages" map; regenerate with npm 7+` }];
+    return [
+      { key: '(file)', why: `lockfileVersion ${v} has no "packages" map; regenerate with npm 7+` },
+    ];
   }
   const lockDir = dirname(lockPath);
   const inside = (p) => {
@@ -58,7 +60,10 @@ export function checkLock(lock, { lockPath, repoRoot, allowedHosts }) {
         continue;
       }
       if (!allowedHosts.includes(host)) {
-        problems.push({ key, why: `resolved from host ${host}, not one of ${allowedHosts.join(', ')}` });
+        problems.push({
+          key,
+          why: `resolved from host ${host}, not one of ${allowedHosts.join(', ')}`,
+        });
         continue;
       }
       if (typeof pkg.integrity !== 'string' || !/^sha512-/.test(pkg.integrity)) {
@@ -72,7 +77,10 @@ export function checkLock(lock, { lockPath, repoRoot, allowedHosts }) {
         problems.push({ key, why: `local source ${res} is outside the repository` });
         continue;
       }
-      if (/\.(tgz|tar\.gz|tar)$/.test(p) && !(typeof pkg.integrity === 'string' && /^sha512-/.test(pkg.integrity))) {
+      if (
+        /\.(tgz|tar\.gz|tar)$/.test(p) &&
+        !(typeof pkg.integrity === 'string' && /^sha512-/.test(pkg.integrity))
+      ) {
         problems.push({ key, why: `local tarball ${res} without a sha512 integrity hash` });
       }
       continue;
@@ -96,10 +104,14 @@ if (isMain) {
   try {
     repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim();
     if (!files.length) {
-      const listed = execFileSync('git', ['ls-files', '--', '*package-lock.json', 'package-lock.json'], {
-        encoding: 'utf8',
-        cwd: repoRoot,
-      })
+      const listed = execFileSync(
+        'git',
+        ['ls-files', '--', '*package-lock.json', 'package-lock.json'],
+        {
+          encoding: 'utf8',
+          cwd: repoRoot,
+        }
+      )
         .split('\n')
         .filter(Boolean);
       files.push(...listed.map((f) => resolve(repoRoot, f)));
@@ -130,7 +142,8 @@ if (isMain) {
     const rel = relative(repoRoot, abs);
     for (const p of problems) console.error(`::error file=${rel}::${p.key}: ${p.why}`);
     bad += problems.length;
-    if (!problems.length) console.log(`OK: ${rel} (${Object.keys(lock.packages).length - 1} entries)`);
+    if (!problems.length)
+      console.log(`OK: ${rel} (${Object.keys(lock.packages).length - 1} entries)`);
   }
   if (bad) {
     console.error(`\n${bad} lockfile entr${bad === 1 ? 'y' : 'ies'} failed the integrity rules.`);

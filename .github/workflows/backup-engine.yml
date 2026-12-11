@@ -328,7 +328,7 @@ jobs:
       # A failed checkout is "unreadable": the next step then certifies the
       # sealed build exactly as before instead of failing the plan. The
       # sparse set is the plan job's one set (the inherit checkout below).
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         if: github.event_name == 'repository_dispatch' && steps.seal.outputs.sha != ''
         continue-on-error: true
         with:
@@ -671,7 +671,7 @@ jobs:
       # The identity needs the candidate's trees and main's first-parent
       # history. Identity and qualification readers are checked out; tree inputs
       # and the Dockerfile are fetched on demand.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         if: steps.plan.outputs.inherit_eligible == 'true'
         with:
           ref: ${{ steps.plan.outputs.sha }}
@@ -794,7 +794,7 @@ jobs:
           else
             node "$RUNNER_TEMP/dispatch-intent.mjs" prove --receiver backup-after-seal
           fi
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           ref: ${{ needs.plan.outputs.control_sha }}
@@ -1752,7 +1752,7 @@ jobs:
               echo "wrote=0" >> "$GITHUB_OUTPUT"
               ;;
           esac
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@v4
         with:
           ref: ${{ needs.refresh.outputs.control_sha || needs.plan.outputs.control_sha }}
           fetch-depth: 0
@@ -2054,7 +2054,7 @@ jobs:
           exit 0
       - name: Retain exact Backup schema, seed, policy and trial evidence
         if: steps.certify.outputs.rc == '0'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4
         with:
           name: backup-certificate-${{ needs.refresh.outputs.sha || needs.plan.outputs.sha }}-${{ github.run_attempt }}
           path: |
@@ -2377,7 +2377,7 @@ jobs:
       - name: Retain exact fallback Backup schema, seed, policy and trial evidence
         id: fallback_upload
         if: always() && steps.fallback_plan.outputs.sha != '' && steps.fallback_certify.outputs.rc == '0' && steps.fallback_certify.outputs.installed != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4
         with:
           name: backup-certificate-${{ steps.fallback_plan.outputs.sha }}-${{ github.run_attempt }}
           path: fallback-artifact/

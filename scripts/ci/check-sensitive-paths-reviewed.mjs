@@ -81,7 +81,9 @@ export function securityReviewText(body) {
   if (typeof body !== 'string') return null;
   const text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/\r/g, '');
   const lines = text.split('\n');
-  const start = lines.findIndex((l) => /^\s*(?:#{1,6}\s*)?\**\s*security review\b\s*:?\**\s*:?/i.test(l));
+  const start = lines.findIndex((l) =>
+    /^\s*(?:#{1,6}\s*)?\**\s*security review\b\s*:?\**\s*:?/i.test(l)
+  );
   if (start === -1) return null;
   const first = lines[start].replace(/^\s*(?:#{1,6}\s*)?\**\s*security review\b\s*:?\**\s*:?/i, '');
   const rest = [];
@@ -92,10 +94,12 @@ export function securityReviewText(body) {
   return [first, ...rest].join('\n').trim();
 }
 
-const PLACEHOLDER = /^(?:n\/?a|none|no|todo|tbd|tba|not applicable|nothing|-+|\.+|x|\[ \]|see above)\.?$/i;
+const PLACEHOLDER =
+  /^(?:n\/?a|none|no|todo|tbd|tba|not applicable|nothing|-+|\.+|x|\[ \]|see above)\.?$/i;
 
 export function reviewIsFilled(text) {
-  if (text == null) return { ok: false, why: 'the pull request body has no "Security review:" section' };
+  if (text == null)
+    return { ok: false, why: 'the pull request body has no "Security review:" section' };
   const compact = text.replace(/[\s*_`>-]+/g, ' ').trim();
   if (!compact || PLACEHOLDER.test(compact)) {
     return { ok: false, why: 'the "Security review:" section is empty or a placeholder' };
@@ -116,23 +120,35 @@ export function evaluate({ files, body, codeowners }) {
   const hits = sensitiveTouches(files, patterns);
   if (!hits.length) return { verdict: 'pass', hits, why: 'no sensitive path touched' };
   const r = reviewIsFilled(securityReviewText(body));
-  return r.ok ? { verdict: 'pass', hits, why: 'security review present' } : { verdict: 'fail', hits, why: r.why };
+  return r.ok
+    ? { verdict: 'pass', hits, why: 'security review present' }
+    : { verdict: 'fail', hits, why: r.why };
 }
 
 async function readBody() {
   const { GITHUB_TOKEN, GITHUB_REPOSITORY, PR_NUMBER, PR_BODY } = process.env;
   if (GITHUB_TOKEN && GITHUB_REPOSITORY && /^\d+$/.test(PR_NUMBER || '')) {
     try {
-      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}`, {
-        headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
-      });
+      const res = await fetch(
+        `https://api.github.com/repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}`,
+        {
+          headers: {
+            Authorization: `Bearer ${GITHUB_TOKEN}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }
+      );
       if (res.ok) {
         const pr = await res.json();
         return { body: pr.body ?? '', source: 'live pull request' };
       }
-      console.log(`note: could not re-read the pull request (HTTP ${res.status}); using the event's copy of the body`);
+      console.log(
+        `note: could not re-read the pull request (HTTP ${res.status}); using the event's copy of the body`
+      );
     } catch (err) {
-      console.log(`note: could not re-read the pull request (${err.message}); using the event's copy of the body`);
+      console.log(
+        `note: could not re-read the pull request (${err.message}); using the event's copy of the body`
+      );
     }
   }
   if (PR_BODY !== undefined) return { body: PR_BODY, source: 'event payload' };
@@ -142,7 +158,10 @@ async function readBody() {
 function changedFiles(base, head) {
   // --no-renames: a rename is its old path deleted and its new path added, so both
   // are checked, and git needs no blob contents (partial clones stay lazy).
-  const out = execFileSync('git', ['diff', '--name-status', '--no-renames', `${base}...${head}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const out = execFileSync('git', ['diff', '--name-status', '--no-renames', `${base}...${head}`], {
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  });
   const files = new Set();
   for (const line of out.split('\n').filter(Boolean)) {
     const parts = line.split('\t');
@@ -162,7 +181,9 @@ if (isMain) {
   const local = opt('--files') !== undefined;
   const event = process.env.GITHUB_EVENT_NAME;
   if (!local && event && event !== 'pull_request' && event !== 'pull_request_target') {
-    console.log(`sensitive-paths-reviewed: not applicable to a ${event} event (the pull request ran it)`);
+    console.log(
+      `sensitive-paths-reviewed: not applicable to a ${event} event (the pull request ran it)`
+    );
     process.exit(0);
   }
   if (!existsSync(codeownersPath)) {
@@ -173,7 +194,10 @@ if (isMain) {
   let body;
   try {
     if (local) {
-      files = readFileSync(opt('--files'), 'utf8').split('\n').map((s) => s.trim()).filter(Boolean);
+      files = readFileSync(opt('--files'), 'utf8')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
       body = opt('--body') ? readFileSync(opt('--body'), 'utf8') : '';
     } else {
       const { PR_BASE_SHA, PR_HEAD_SHA } = process.env;

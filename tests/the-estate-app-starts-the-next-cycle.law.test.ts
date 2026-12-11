@@ -37,7 +37,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { pinned } from './support/pinnedActions';
+import { sameAction } from './support/pinnedActions';
 
 const ROOT = resolve(__dirname, '..');
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf8');
@@ -140,7 +140,7 @@ describe('both dispatches are sent as the estate App from a github-app-main job'
       expect(job.environment).toBe('github-app-main');
       expect(mintAt).toBeGreaterThan(-1);
       // The established pattern on main (estate-integrity.yml and others).
-      expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
+      expect(sameAction(mint.uses, 'actions/create-github-app-token@v3')).toBe(true);
       expect(mint.with?.['app-id']).toBe('${{ vars.AUTOPILOT_APP_ID }}');
       expect(mint.with?.['private-key']).toBe('${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}');
       // Scoped down: this repository, and the one permission the dispatch needs.

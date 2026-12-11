@@ -265,53 +265,73 @@ describe('the pull-request workflow', () => {
   });
 
   it.each([
-    ['migration-ledger-reconciled.yml', ['Smarter-Poker-World-Hub', 'smarter-poker-commander'], true],
-    ['applied-migrations-recorded.yml', ['Smarter-Poker-World-Hub', 'smarter-poker-commander'], true],
+    [
+      'migration-ledger-reconciled.yml',
+      ['Smarter-Poker-World-Hub', 'smarter-poker-commander'],
+      true,
+    ],
+    [
+      'applied-migrations-recorded.yml',
+      ['Smarter-Poker-World-Hub', 'smarter-poker-commander'],
+      true,
+    ],
     ['schema-manifest-refresh.yml', ['Smarter-Poker-World-Hub'], false],
-  ] as const)('%s scopes its estate token to the repositories it reads', async (workflow, repos, ledger) => {
-    const jobs = YAML.parse(fs.readFileSync(path.join(REPO, '.github/workflows', workflow), 'utf8')).jobs;
-    const steps = Object.values(jobs).flatMap((job: { steps?: unknown[] }) => job.steps || []);
-    const mint = steps.find((step: { with?: { repositories?: string } }) =>
-      step.with?.repositories?.split(',').includes('Smarter-Poker-World-Hub')
-    );
-    expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
-    expect(mint.with).toEqual({
-      'app-id': '${{ vars.AUTOPILOT_APP_ID }}',
-      'private-key': '${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}',
-      owner: 'Smarter-Poker',
-      repositories: repos.join(','),
-      ...(ledger ? { 'permission-contents': 'read' } : {}),
-    });
-    if (!ledger) return;
-    const requested: string[] = [];
-    vi.stubGlobal('fetch', async (url: string) => {
-      requested.push(url);
-      const repo = repos.find(name => url.startsWith(`https://api.github.com/repos/Smarter-Poker/${name}/`));
-      if (!repo) return { ok: false, status: 404 };
-      return {
-        ok: true,
-        json: async () => url.includes('/contents/')
-          ? [{ type: 'dir', name: 'migrations', sha: 'retained-tree' }]
-          : { truncated: false, tree: [{ type: 'blob', path: `20261207_${repo}.sql` }] },
-      };
-    });
-    try {
-      expect(await siblingMigrationFiles(undefined, 'fixture-read-token')).toEqual(
-        repos.map(repo => `20261207_${repo}.sql`)
+  ] as const)(
+    '%s scopes its estate token to the repositories it reads',
+    async (workflow, repos, ledger) => {
+      const jobs = YAML.parse(
+        fs.readFileSync(path.join(REPO, '.github/workflows', workflow), 'utf8')
+      ).jobs;
+      const steps = Object.values(jobs).flatMap((job: { steps?: unknown[] }) => job.steps || []);
+      const mint = steps.find((step: { with?: { repositories?: string } }) =>
+        step.with?.repositories?.split(',').includes('Smarter-Poker-World-Hub')
       );
-      expect(requested).toEqual(repos.flatMap(repo => [
-        `https://api.github.com/repos/Smarter-Poker/${repo}/contents/supabase?ref=main`,
-        `https://api.github.com/repos/Smarter-Poker/${repo}/git/trees/retained-tree`,
-      ]));
-    } finally {
-      vi.unstubAllGlobals();
+      expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
+      expect(mint.with).toEqual({
+        'app-id': '${{ vars.AUTOPILOT_APP_ID }}',
+        'private-key': '${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}',
+        owner: 'Smarter-Poker',
+        repositories: repos.join(','),
+        ...(ledger ? { 'permission-contents': 'read' } : {}),
+      });
+      if (!ledger) return;
+      const requested: string[] = [];
+      vi.stubGlobal('fetch', async (url: string) => {
+        requested.push(url);
+        const repo = repos.find((name) =>
+          url.startsWith(`https://api.github.com/repos/Smarter-Poker/${name}/`)
+        );
+        if (!repo) return { ok: false, status: 404 };
+        return {
+          ok: true,
+          json: async () =>
+            url.includes('/contents/')
+              ? [{ type: 'dir', name: 'migrations', sha: 'retained-tree' }]
+              : { truncated: false, tree: [{ type: 'blob', path: `20261207_${repo}.sql` }] },
+        };
+      });
+      try {
+        expect(await siblingMigrationFiles(undefined, 'fixture-read-token')).toEqual(
+          repos.map((repo) => `20261207_${repo}.sql`)
+        );
+        expect(requested).toEqual(
+          repos.flatMap((repo) => [
+            `https://api.github.com/repos/Smarter-Poker/${repo}/contents/supabase?ref=main`,
+            `https://api.github.com/repos/Smarter-Poker/${repo}/git/trees/retained-tree`,
+          ])
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
     }
-  });
+  );
 
   it('cannot certify the ledger from an unreadable or incomplete Commander tree', async () => {
-    for (const response of [{ ok: false, status: 404 },
+    for (const response of [
+      { ok: false, status: 404 },
       { ok: true, json: async () => ({ truncated: true, tree: [] }) },
-      { ok: true, json: async () => ({}) }]) {
+      { ok: true, json: async () => ({}) },
+    ]) {
       vi.stubGlobal('fetch', async (url: string) => {
         if (url.includes('/contents/')) {
           return { ok: true, json: async () => [{ type: 'dir', name: 'migrations', sha: 't' }] };

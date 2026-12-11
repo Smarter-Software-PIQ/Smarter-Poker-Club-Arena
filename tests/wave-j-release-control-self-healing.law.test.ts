@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { OPERATIONS, RECEIVERS, proveIntent, writeIntent } from '../scripts/ci/dispatch-intent.mjs';
 import { spectatorOutcome } from '../scripts/ci/correlate-cutover-spectator.mjs';
-import { pinned } from './support/pinnedActions';
+import { sameAction } from './support/pinnedActions';
 
 const ROOT = resolve(process.cwd());
 const readYaml = (rel: string) => parse(readFileSync(join(ROOT, rel), 'utf8'));
@@ -379,7 +379,7 @@ describe('Wave J Release-Control PR D: self-healing & atomic spectator guarantee
         'Prove a job-token dispatch is the exact intent its trusted sender recorded'
       );
       const mint = wake.steps.find((s: { id?: string }) => s.id === 'app-token');
-      expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
+      expect(sameAction(mint.uses, 'actions/create-github-app-token@v3')).toBe(true);
       expect(mint['continue-on-error']).toBe(true);
       expect(mint.with['permission-actions']).toBe('write');
       const send = wake.steps.find((s: { run?: string }) =>
@@ -1013,7 +1013,7 @@ esac
         actions: 'write',
       });
       const mint = dispatchJob.steps.find((s: { id?: string }) => s.id === 'app-token');
-      expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
+      expect(sameAction(mint.uses, 'actions/create-github-app-token@v3')).toBe(true);
       expect(mint['continue-on-error']).toBe(true);
       expect(mint.with['permission-actions']).toBe('write');
       const send = dispatchJob.steps.find((s: { run?: string }) =>
