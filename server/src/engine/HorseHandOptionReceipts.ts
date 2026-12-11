@@ -56,9 +56,6 @@ const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze(
 
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
-  // lead-19 record19 2026-12-11: the people prior KEPT the incoming action the old prior would have changed (the row
-  // reads before = after, e.g. call>call; a changed receipt always reads before != after)
-  omaha_people_prior_kept: 'omahaFacingBetPriorIsPeopleMeasured',
   // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
   omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
   // lead-17 defend-v2 2026-12-10: the shown-strength price's call or fold differs from the served verdict's
@@ -67,7 +64,6 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
   omaha_river_only_people_prior_changed: 'omahaRiverFacingBetPriorIsPeopleMeasured',
-  omaha_river_only_people_prior_kept: 'omahaRiverFacingBetPriorIsPeopleMeasured',
   // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
   omaha_facing_bet_tables_per_player_changed: 'omahaFacingBetTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',

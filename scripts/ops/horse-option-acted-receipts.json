@@ -1369,7 +1369,7 @@
     "omahaFacingBetPriorIsPeopleMeasured": {
       "releaseDefault": "off",
       "source": "declared",
-      "keys": [],
+      "keys": ["omaha_people_prior_kept"],
       "prefixes": ["omaha_people_prior_"],
       "unlessOn": []
     },
@@ -1568,7 +1568,7 @@
     "omahaRiverFacingBetPriorIsPeopleMeasured": {
       "releaseDefault": "off",
       "source": "declared",
-      "keys": [],
+      "keys": ["omaha_river_only_people_prior_kept"],
       "prefixes": ["omaha_river_only_people_prior_"],
       "unlessOn": []
     },

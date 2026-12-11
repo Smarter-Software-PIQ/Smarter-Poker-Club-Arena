@@ -18932,12 +18932,14 @@ function omahaFacingBetEvRule(
       // after): a call that arrived as a call and that the people prior kept left no receipt before (7 of 8
       // receipt-less live calls on Dec 10-11). Written only where the prior's own verdict is the action served (no
       // wager-frequency override, no PLO6 river fold block). Telemetry only: the action is untouched.
-      if (tele && ev.anchored?.changed && evCall === ev.verdict.call)
-        noteDecisionRuleReceipt(
-          ev.anchored.riverOnly ? 'omaha_river_only_people_prior_kept' : 'omaha_people_prior_kept',
-          decision,
-          decision
-        );
+      if (tele && ev.anchored?.changed && evCall === ev.verdict.call) {
+        const kept = ev.anchored.riverOnly
+          ? 'omaha_river_only_people_prior_kept'
+          : 'omaha_people_prior_kept';
+        if (ev.anchored.riverOnly) noteFire('omaha_river_only_people_prior_kept');
+        else noteFire('omaha_people_prior_kept');
+        noteDecisionRuleReceipt(kept, decision, decision);
+      }
       // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
       if (tele && ev.defend?.changed && evCall !== ev.defend.offCall)
         noteDecisionRuleReceipt(

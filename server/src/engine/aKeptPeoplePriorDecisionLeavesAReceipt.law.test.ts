@@ -88,10 +88,12 @@ function decideAt(k: string, on: boolean, seed: number, listening: boolean) {
 describe('a decision the people prior kept leaves a receipt, distinct from one it changed', () => {
   it('both receipts map to the option', () => {
     expect(HAND_OPTION_RULE_RECEIPTS.omaha_people_prior_changed).toBe(PEOPLE);
-    expect(HAND_OPTION_RULE_RECEIPTS.omaha_people_prior_kept).toBe(PEOPLE);
-    expect(HAND_OPTION_RULE_RECEIPTS.omaha_river_only_people_prior_kept).toBe(
-      'omahaRiverFacingBetPriorIsPeopleMeasured'
+    expect((HAND_OPTION_RULE_RECEIPTS as Record<string, string>).omaha_people_prior_kept).toBe(
+      PEOPLE
     );
+    expect(
+      (HAND_OPTION_RULE_RECEIPTS as Record<string, string>).omaha_river_only_people_prior_kept
+    ).toBe('omahaRiverFacingBetPriorIsPeopleMeasured');
   });
 
   // The three audited spots the option calls (the old prior folds them); the other seven it folds.
