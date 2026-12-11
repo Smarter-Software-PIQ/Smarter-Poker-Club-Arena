@@ -18,6 +18,7 @@ import {
   classifyChangedPaths,
   gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const root = resolve(__dirname, '../..');
 const workflow = (name: string) =>
@@ -29,7 +30,7 @@ const transaction = workflow('publish-club-arena-transaction.yml');
 describe('bounded read-only recovery checkouts', () => {
   it('hydrates only stage admission files while retaining exact-source full history', () => {
     const job = stage.jobs.detect;
-    const checkout = job.steps.find((step: any) => step.uses === 'actions/checkout@v4');
+    const checkout = job.steps.find((step: any) => step.uses === pinned('actions/checkout@v4'));
     expect(job['timeout-minutes']).toBe(315); // five-hour finite reservation plus execution headroom
     expect(checkout.with.ref).toBe('${{ github.sha }}');
     expect(checkout.with['fetch-depth']).toBe(0);
@@ -66,7 +67,7 @@ describe('bounded read-only recovery checkouts', () => {
     try {
       git('init', '-q');
       const paths = stage.jobs.detect.steps
-        .find((step: any) => step.uses === 'actions/checkout@v4')
+        .find((step: any) => step.uses === pinned('actions/checkout@v4'))
         .with['sparse-checkout'].trim()
         .split('\n');
       for (const path of paths) put(path.slice(1), 'admission');
@@ -115,7 +116,7 @@ describe('bounded read-only recovery checkouts', () => {
       git('add', '.');
       git('commit', '-qm', 'fixture');
       const checkout = stage.jobs.selection.steps.find(
-        (step: any) => step.uses === 'actions/checkout@v4'
+        (step: any) => step.uses === pinned('actions/checkout@v4')
       );
       git(
         'sparse-checkout',
@@ -139,7 +140,7 @@ describe('bounded read-only recovery checkouts', () => {
 
   it('hydrates the self-contained scoped observer without changing its authority', () => {
     const job = workflow('production-integrity-audit.yml').jobs.scoped_runtime_errors;
-    const checkout = job.steps.find((step: any) => step.uses === 'actions/checkout@v5');
+    const checkout = job.steps.find((step: any) => step.uses === pinned('actions/checkout@v5'));
     expect(job['timeout-minutes']).toBe(2);
     expect(checkout.with.ref).toBe('main');
     expect(checkout.with['persist-credentials']).toBe(false);

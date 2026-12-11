@@ -31,6 +31,7 @@ import {
   siblingMigrationFiles,
 } from '../scripts/ci/check-applied-migrations-are-recorded.mjs';
 import { supersededBy, stampedAt } from '../scripts/ci/check-migrations-are-live.mjs';
+import { pinned } from './support/pinnedActions';
 
 const REPO = path.resolve(__dirname, '..');
 const MIGRATIONS = path.join(REPO, 'supabase', 'migrations');
@@ -273,7 +274,7 @@ describe('the pull-request workflow', () => {
     const mint = steps.find((step: { with?: { repositories?: string } }) =>
       step.with?.repositories?.split(',').includes('Smarter-Poker-World-Hub')
     );
-    expect(mint.uses).toBe('actions/create-github-app-token@v3');
+    expect(mint.uses).toBe(pinned('actions/create-github-app-token@v3'));
     expect(mint.with).toEqual({
       'app-id': '${{ vars.AUTOPILOT_APP_ID }}',
       'private-key': '${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}',

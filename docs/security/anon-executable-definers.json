@@ -5,7 +5,8 @@
     "anon-policy": "Named by an RLS policy that anon evaluates. A policy expression runs as the QUERYING role, so this grant is load-bearing: revoking it breaks anonymous reads of the table.",
     "invoker-view": "Named by a security_invoker view that anon may SELECT, which evaluates as the caller for the same reason.",
     "public-read": "A read deliberately offered to logged-out visitors - the signed-out marketing, SEO and sign-up surface.",
-    "credential-read": "A dedicated random receive credential is required before returning any private delivery metadata; a public API key alone grants no data."
+    "credential-read": "A dedicated random receive credential is required before returning any private delivery metadata; a public API key alone grants no data.",
+    "freeze-predicate": "Read by the platform freeze predicate fn_platform_frozen(), which every role (anon included) may evaluate; it answers one boolean that predicate already reveals."
   },
   "allowed": [
     {
@@ -171,6 +172,10 @@
       "fn": "fn_ca_player_account_is_closed(p_user_id uuid)",
       "reason": "anon-policy",
       "note": "Named by the restrictive anon read policy on tournament_players (migration 20261210053038, daily-maintenance window). Returns one bit for an account id the caller already holds: whether it is a closed person a tournament result names. It replaces SELECT on the view ca_closed_player_labels, which listed those ids and labels to anon; the view is no longer selectable by a browser role. No writes, no dynamic SQL, no enumeration."
+    },
+    {
+      "fn": "fn_ca_emergency_money_freeze_active()",
+      "reason": "freeze-predicate"
     }
   ]
 }

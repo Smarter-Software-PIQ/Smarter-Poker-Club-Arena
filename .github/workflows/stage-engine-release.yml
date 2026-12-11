@@ -114,7 +114,7 @@ jobs:
       # and silently strand that SHA. Every main push enters this read-only
       # detector; only the exact tree comparison may suppress the signal.
       - name: Checkout the exact protected-main push
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -811,13 +811,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout protected main
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.window_sha || github.sha }}
           fetch-depth: 0
 
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -849,7 +849,7 @@ jobs:
 
       - name: Retain the database-only terminal receipt
         if: always() && github.event_name == 'workflow_dispatch' && inputs.request_database_break
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: database-maintenance-${{ github.run_id }}
           path: artifacts/database-maintenance/receipt.json
@@ -872,7 +872,7 @@ jobs:
       send: ${{ steps.freeze.outputs.send }}
       control: ${{ steps.freeze.outputs.control }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.detect.outputs.daily_preparation == 'true' || needs.detect.outputs.owner_window_id != ''
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
@@ -931,7 +931,7 @@ jobs:
           fi
       - name: Preserve the daily selection before offering the release
         if: always() && steps.freeze.outcome != 'skipped' && hashFiles('daily-selection.json') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ needs.detect.outputs.owner_window_id != '' && format('owner-engine-selection-{0}', needs.detect.outputs.owner_window_id) || format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
           path: daily-selection.json
@@ -1038,7 +1038,7 @@ jobs:
       notes: ${{ steps.look.outputs.notes }}
       gaps: ${{ steps.look.outputs.gaps }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             scripts/release/cycle-without-outcome.py
@@ -1133,7 +1133,7 @@ jobs:
       issues: write
     steps:
       - name: Download the daily selection artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
           path: selection-artifact
@@ -1232,7 +1232,7 @@ jobs:
       nonce: ${{ steps.intent.outputs.nonce }}
       dispatch_body: ${{ steps.intent.outputs.dispatch_body }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           sparse-checkout: |
@@ -1240,7 +1240,7 @@ jobs:
             scripts/ci/dispatch-intent.mjs
           sparse-checkout-cone-mode: false
       - name: Download the daily selection artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
           path: selection-artifact
@@ -1290,7 +1290,7 @@ jobs:
           echo "dispatch_body=$(cat "$RUNNER_TEMP/keep-serving-dispatch.json")" >> "$GITHUB_OUTPUT"
       - name: Publish the intent on this exact run attempt
         if: steps.next.outputs.did_not_seal == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dispatch-intents-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dispatch-intents
@@ -1429,7 +1429,7 @@ jobs:
         # Never fatal: the next step falls back to the job token.
         continue-on-error: true
         timeout-minutes: 3
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
@@ -1583,7 +1583,7 @@ jobs:
       next: ${{ steps.look.outputs.next }}
       reason: ${{ steps.look.outputs.reason }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.detect.outputs.protected_sha }}
           sparse-checkout: |
@@ -1676,7 +1676,7 @@ jobs:
         # Never fatal: without a token the next step sends nothing and says so.
         continue-on-error: true
         timeout-minutes: 3
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
@@ -1764,13 +1764,13 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
             scripts/ci
             scripts/release
       - name: Download this cycle's selection
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ format('daily-engine-selection-{0}', needs.detect.outputs.daily_preparation_date) }}
           path: selection-artifact
@@ -1846,7 +1846,7 @@ jobs:
           exit 0
       - name: Carry the ledger to the next cycle
         if: steps.record.outputs.code == '0' || steps.record.outputs.code == '3'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cutover-outcome-ledger
           path: |
@@ -1908,7 +1908,7 @@ jobs:
       dispatch_body: ${{ steps.evaluate.outputs.dispatch_body }}
     steps:
       - name: Checkout protected readiness and intent helpers
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -1927,7 +1927,7 @@ jobs:
             /server/release/activation-floor.json
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -2075,7 +2075,7 @@ jobs:
 
       - name: Publish the readiness rescue intent on this exact run attempt
         if: steps.evaluate.outputs.rescue == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dispatch-intents-rescue-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dispatch-intents-rescue
@@ -2097,7 +2097,7 @@ jobs:
         id: app-token
         continue-on-error: true
         timeout-minutes: 3
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}

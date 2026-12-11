@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { pinned } from './support/pinnedActions';
 const read = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
 const promo = parse(read('.github/workflows/promo-play-through.yml'));
 // The workflow is a required check (2026-11-17): its watched paths live in the
@@ -56,7 +57,7 @@ describe('promo returns and expiry retain their original owners', () => {
   });
   it('retains return evidence and original owner inputs in promo admission', () => {
     const steps = promo.jobs['promo-play-through'].steps;
-    const artifacts = steps.find((step: any) => step.uses === 'actions/upload-artifact@v6').with
+    const artifacts = steps.find((step: any) => step.uses === pinned('actions/upload-artifact@v6')).with
       .path;
     for (const path of ['RESULTS.json', 'source-manifest.json', '*race*.stdout', '*race*.stderr']) {
       expect(artifacts).toContain(`artifacts/promo-principal-returns/${path}`);
@@ -88,7 +89,7 @@ describe('promo returns and expiry retain their original owners', () => {
     }
     expect(promoPaths()).toContain('scripts/ci/test-promo-expiry-thaw.py');
     expect(
-      steps.find((step: any) => step.uses === 'actions/upload-artifact@v6').with.path
+      steps.find((step: any) => step.uses === pinned('actions/upload-artifact@v6')).with.path
     ).toContain('artifacts/promo-expiry-thaw/RESULTS.json');
   });
 });

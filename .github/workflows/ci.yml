@@ -163,7 +163,7 @@ jobs:
       unit_shards: ${{ steps.f.outputs.unit_shards }}
       head_current: ${{ steps.head.outputs.head_current }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -252,7 +252,7 @@ jobs:
       pull-requests: read
       actions: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event.repository.default_branch }}
           sparse-checkout: |
@@ -290,9 +290,9 @@ jobs:
     timeout-minutes: 12
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: npm
@@ -335,7 +335,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: No bare stubs — TODO and FIXME must have issue references
         run: |
@@ -384,7 +384,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           fetch-depth: 0
@@ -430,7 +430,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ (github.event.pull_request.head.sha || github.event.merge_group.head_sha) }}
           persist-credentials: false
@@ -482,7 +482,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The new-migration gate diffs this branch against its base, so it
           # needs more than the single commit a default checkout brings.
@@ -497,10 +497,34 @@ jobs:
           git merge-base --is-ancestor "$CA_GATE_BASE" HEAD || { echo "::error::merge group base is not an ancestor of the checkout"; exit 1; }
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
+
+      # SUPPLY CHAIN AND SENSITIVE-PATH GUARDRAILS (2026-12-11). Dependency-free,
+      # so they sit before any install. Every `uses:` must be a full commit SHA
+      # with its release in a trailing comment (a moved tag cannot run here);
+      # every lockfile entry must come from https://registry.npmjs.org with a
+      # sha512 hash or from inside this repository; and a pull request that
+      # touches a path in .github/CODEOWNERS must carry a filled
+      # "Security review:" section in its body. Exit 2 means "could not tell"
+      # and fails the step like a violation (CLAUDE.md 10.86).
+      - name: Every action is pinned to a commit SHA and every lockfile entry is sound
+        run: |
+          node scripts/ci/check-actions-pinned.mjs
+          node scripts/ci/check-lockfile-integrity.mjs
+          node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs
+
+      - name: sensitive-paths-reviewed
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/check-sensitive-paths-reviewed.mjs
 
       - name: Agent policy integrity and delivery scenarios
         run: |
@@ -555,7 +579,7 @@ jobs:
       # never be restored into a job that relies on postinstall artifacts.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -651,7 +675,7 @@ jobs:
       - name: Restore server node_modules for engine promise lint
         id: nm-server-cache
         if: steps.compile_scope.outputs.instructions_only != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: server/node_modules
           key: nm-server-lite-${{ runner.os }}-node20-${{ hashFiles('server/package-lock.json') }}
@@ -1407,7 +1431,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
@@ -1420,14 +1444,14 @@ jobs:
           git merge-base --is-ancestor "$CA_GATE_BASE" HEAD || { echo "::error::merge group base is not an ancestor of the checkout"; exit 1; }
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -1463,7 +1487,7 @@ jobs:
       CA_GATE_BASE: ${{ github.event.merge_group.base_sha }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
@@ -1476,14 +1500,14 @@ jobs:
           git merge-base --is-ancestor "$CA_GATE_BASE" HEAD || { echo "::error::merge group base is not an ancestor of the checkout"; exit 1; }
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
 
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-lite-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -1584,13 +1608,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -1602,7 +1626,7 @@ jobs:
       # misses and installs fresh - identical behaviour, minus the wait.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-full-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -1811,9 +1835,9 @@ jobs:
       actions: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -1823,7 +1847,7 @@ jobs:
         run: npm ci
       - name: Restore root node_modules
         id: nm-root-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-lite-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
@@ -2038,7 +2062,7 @@ jobs:
         run: python3 -B scripts/ci/test-nov3-zero-guarantee-postgres.py --pg-bin "$PG_BIN" --scratch "${{ runner.temp }}"
       - name: Retain weekly pending funding index qualification
         if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-pending-funding-index-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-pending-funding-index.json
@@ -2120,7 +2144,7 @@ jobs:
           python3 -B scripts/ci/test_launch_reset_floor.py --candidate-migration "$launch_candidate" --pgbin "$PG_BIN" --scratch "$RUNNER_TEMP" --output "$PROBE_EVIDENCE/floor.json"
       - name: Retain scoped launch reset qualification
         if: always() && matrix.shard == 1 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.scoped_launch_reset.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: scoped-launch-reset-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/scoped-launch-reset/
@@ -2134,7 +2158,7 @@ jobs:
         run: python3 -B scripts/ci/test-satellite-value-awards.py --pg-bin /usr/lib/postgresql/17/bin --evidence "${{ runner.temp }}/satellite-value-awards-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: Retain reusable satellite ticket financial proof
         if: always() && matrix.shard == 9
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: satellite-value-awards-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/satellite-value-awards-${{ github.run_id }}-${{ github.run_attempt }}/
@@ -2363,7 +2387,7 @@ jobs:
         run: python3 scripts/ci/build_pg17_isolationtester.py
       - name: Retain PostgreSQL isolation tool build evidence
         if: always() && (matrix.shard == 3 || matrix.shard == 4) && steps.pg17_isolation_tool.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pg17-isolation-tool-${{ github.run_id }}-${{ github.run_attempt }}-shard${{ matrix.shard }}
           path: |
@@ -2396,7 +2420,7 @@ jobs:
         run: python3 scripts/ci/probes/bbj-bank-replay/retain_evidence.py
       - name: Retain BBJ accounting receipts
         if: always() && matrix.shard == 1 && steps.bbj_evidence.outputs.ready == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bbj-${{ github.run_id }}-${{ github.run_attempt }}-accounting_postgres-${{ github.sha }}
           path: artifacts/bbj-bank-replay/
@@ -2520,7 +2544,7 @@ jobs:
           python3 -B scripts/ci/test-contract-index-recovery-postgres.py --root "$GITHUB_WORKSPACE" --scratch-parent "$RUNNER_TEMP" --output "$GITHUB_WORKSPACE/artifacts/contract-index-recovery"
       - name: Retain original contract index recovery proof
         if: always() && matrix.shard == 8 && steps.contract_index_recovery.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: contract-index-recovery-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/contract-index-recovery/
@@ -2541,7 +2565,7 @@ jobs:
           --pg-bin "$PG_BIN"
       - name: Retain exact accepted horse window index proof
         if: always() && matrix.shard == 4 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.accepted_horse_window_index.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: accepted-horse-window-index-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/accepted-horse-window-index/
@@ -2602,7 +2626,7 @@ jobs:
           python3 -B scripts/dev/test-union-weekly-basis.py --split-recompute-only
       - name: Retain exact weekly recompute qualification
         if: always() && matrix.shard == 5 && steps.weekly_recompute_split.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-recompute-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -2979,7 +3003,7 @@ jobs:
           python3 -B scripts/ci/test-weekly-postpaid-migration-postgres.py --candidate supabase/migrations/20261031162838_qualify_paid_weekly_statement_evidence_before_replaying_cash.sql --owners scripts/ci/fixtures/weekly-postpaid-quality/actual-owners.json --discovery scripts/ci/fixtures/weekly-postpaid-quality/actual-discovery-owners.json --pg-bin /usr/lib/postgresql/17/bin --scratch "$RUNNER_TEMP" --output artifacts/weekly-payout-owned-pause/postpaid-migration.json
       - name: Preserve original weekly payout qualification evidence
         if: always() && matrix.shard == 1
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-payout-owned-pause-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/weekly-payout-owned-pause
@@ -2991,7 +3015,7 @@ jobs:
         run: bash scripts/dev/test-push-health-reader.sh
       - name: Preserve weekly accounting qualification evidence
         if: always() && matrix.shard == 6
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: union-accounting-postgres-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -3041,7 +3065,7 @@ jobs:
         run: python3 scripts/ci/test-f06-shared-hand-lane.py
       - name: Retain F06 hand and generation disposition proof
         if: always() && matrix.shard == 2 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_hand_authority.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: f06-hand-authority-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/f06-shared-hand-lane/
@@ -3053,7 +3077,7 @@ jobs:
         run: python3 scripts/ci/test-retired-cash-custody.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/retired-cash-custody --socket-root "$RUNNER_TEMP"
       - name: Retain retired cash custody native proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.retired_cash_custody.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: retired-cash-custody-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/retired-cash-custody/
@@ -3065,7 +3089,7 @@ jobs:
         run: python3 scripts/ci/test-retirement-original-helper.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/retirement-original-helper --socket-root "$RUNNER_TEMP"
       - name: Retain original retirement custody helper proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.retirement_original_helper.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: retirement-original-helper-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/retirement-original-helper/
@@ -3077,7 +3101,7 @@ jobs:
         run: python3 scripts/ci/test-never-dealt-rebuy.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/never-dealt-rebuy --socket-root "$RUNNER_TEMP"
       - name: Retain never-dealt rebuy native proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.never_dealt_rebuy.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: never-dealt-rebuy-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/never-dealt-rebuy/
@@ -3089,7 +3113,7 @@ jobs:
         run: python3 scripts/ci/test-mid-hand-add-on.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/mid-hand-add-on --socket-root "$RUNNER_TEMP"
       - name: Retain mid-hand add-on native proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.mid_hand_add_on.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mid-hand-add-on-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/mid-hand-add-on/
@@ -3101,7 +3125,7 @@ jobs:
         run: python3 scripts/ci/test-two-retired-tournament-originals.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/two-retired-tournament-originals --socket-root "$RUNNER_TEMP"
       - name: Retain two omitted original native custody proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.two_retired_tournament_originals.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: two-retired-tournament-originals-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/two-retired-tournament-originals/
@@ -3116,7 +3140,7 @@ jobs:
         run: python3 scripts/ci/test-hand-submission.py --pg-bin "$POKER_AUDIT_PG_BIN" --evidence artifacts/hand-submission
       - name: Retain original hand and successor proof
         if: always() && matrix.shard == 4 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.hand_submission.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hand-submission-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/hand-submission/
@@ -3133,7 +3157,7 @@ jobs:
         run: python3 scripts/ci/test-hand-continuation.py --pg-bin /usr/lib/postgresql/17/bin --evidence artifacts/hand-continuation --socket-root "$RUNNER_TEMP"
       - name: Retain durable original continuation proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.hand_continuation.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hand-continuation-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/hand-continuation/
@@ -3147,7 +3171,7 @@ jobs:
         run: python3 scripts/ci/test-accepted-hand-roster.py --pg-bin "$POKER_AUDIT_PG_BIN" --evidence artifacts/accepted-hand-roster
       - name: Retain accepted actor roster proof
         if: always() && matrix.shard == 10 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.accepted_hand_roster.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: accepted-hand-roster-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/accepted-hand-roster/
@@ -3167,7 +3191,7 @@ jobs:
         run: python3 scripts/ci/test-superseded-horse-actions.py --pg-bin "$POKER_AUDIT_PG_BIN" --evidence artifacts/superseded-horse-actions
       - name: Retain superseded horse action proof
         if: always() && matrix.shard == 10 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.superseded_horse_actions.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: superseded-horse-actions-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/superseded-horse-actions/
@@ -3175,7 +3199,7 @@ jobs:
           retention-days: 7
       - name: Retain superseded hand disposal proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.hand_submission_disposal.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hand-submission-disposal-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/hand-submission-disposal/
@@ -3201,7 +3225,7 @@ jobs:
         run: python3 scripts/verification-harness/horse-settlement-key-retention.py --pg-bin "$POKER_AUDIT_PG_BIN" --evidence artifacts/horse-settlement-key-retention
       - name: Retain horse settlement key compaction proof
         if: always() && matrix.shard == 5 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.horse_settlement_key_retention.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: horse-settlement-key-retention-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/horse-settlement-key-retention/
@@ -3215,7 +3239,7 @@ jobs:
         run: python3 scripts/verification-harness/horse-adaptive-statistics-retention.py --pg-bin "$POKER_AUDIT_PG_BIN" --evidence artifacts/horse-adaptive-statistics-retention
       - name: Retain adaptive raw retirement and consumer proof
         if: always() && matrix.shard == 9 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.horse_adaptive_statistics_retention.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: horse-adaptive-statistics-retention-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/horse-adaptive-statistics-retention/
@@ -3223,7 +3247,7 @@ jobs:
           retention-days: 7
       - name: Retain original horse payload expiration proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.horse_request_retention.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: horse-request-retention-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/horse-request-retention/
@@ -3231,7 +3255,7 @@ jobs:
           retention-days: 7
       - name: Retain retention disposal proof
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.hand_submission_retention_disposal.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: hand-submission-retention-disposal-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/hand-submission-retention-disposal/
@@ -3253,7 +3277,7 @@ jobs:
         run: python3 scripts/ci/test-a-finish-does-not-hold-the-union-wallet.py
       - name: Retain finish and cash-hand lock evidence
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.finish_union_wallet.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: finish-union-wallet-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/finish-union-wallet-lock/
@@ -3272,7 +3296,7 @@ jobs:
             --evidence "$RUNNER_TEMP/f06-accepted-elimination"
       - name: Retain accepted elimination custody evidence
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_accepted_elimination.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: f06-accepted-elimination-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/f06-accepted-elimination/
@@ -3290,7 +3314,7 @@ jobs:
             --pg-bin "$PG_BIN" --evidence "$RUNNER_TEMP/original-paid-custody"
       - name: Retain original paid custody evidence
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.original_paid_custody.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: original-paid-custody-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-paid-custody/
@@ -3340,7 +3364,7 @@ jobs:
             2>&1 | tee "$RUNNER_TEMP/f06-movement-admission/drained-custody.log"
       - name: Retain parked movement custody evidence
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.f06_movement_admission.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: f06-movement-admission-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/f06-movement-admission/
@@ -3392,7 +3416,7 @@ jobs:
 
       - name: Retain inventory seal PostgreSQL qualification
         if: always() && matrix.shard == 10 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.inventory_seal_buckets.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: inventory-seal-buckets-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/inventory-seal-buckets/
@@ -3422,7 +3446,7 @@ jobs:
             2>&1 | tee "$INVENTORY_SEAL_SCRATCH/native.log"
       - name: Retain committed-page inventory qualification
         if: always() && matrix.shard == 5 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.inventory_committed_pages.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: inventory-committed-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/inventory-committed-pages/
@@ -3456,7 +3480,7 @@ jobs:
             --pg-bin /usr/lib/postgresql/17/bin
       - name: Retain original unchanged-stack native qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.original_unchanged_stack.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: original-unchanged-stack-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-unchanged-stack/
@@ -3482,7 +3506,7 @@ jobs:
 
       - name: Retain original late-seat cash-flow qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.late_seat_flow.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: late-seat-flow-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/late-seat-flow/
@@ -3508,7 +3532,7 @@ jobs:
 
       - name: Retain original posthand escrow qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.posthand_escrow.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: posthand-escrow-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/posthand-escrow/
@@ -3528,7 +3552,7 @@ jobs:
 
       - name: Retain original weekly shaped primary qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.weekly_shaped_primary.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-shaped-primary-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-shaped-primary/
@@ -3545,7 +3569,7 @@ jobs:
           python3 -B scripts/qualification/midway-weekly-promo/run-native.py --output "$RUNNER_TEMP/midway-weekly-promo"
       - name: Retain Midway weekly promo native proof
         if: always() && matrix.shard == 9 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.midway_weekly_promo.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: midway-weekly-promo-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/midway-weekly-promo/
@@ -3563,7 +3587,7 @@ jobs:
           python3 scripts/qualification/weekly-initial-selector/run-native.py --output "$RUNNER_TEMP/weekly-initial-selector" 2>&1 | tee "$RUNNER_TEMP/weekly-initial-selector/native.log"
       - name: Retain initial weekly selector native transcripts
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.weekly_initial_selector.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-initial-selector-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-initial-selector/
@@ -3580,7 +3604,7 @@ jobs:
           python3 scripts/qualification/weekly-first-week-aggregate/run-native.py --output "$RUNNER_TEMP/weekly-first-week-aggregate" 2>&1 | tee "$RUNNER_TEMP/weekly-first-week-aggregate/native.log"
       - name: Retain first week aggregate native transcripts
         if: always() && matrix.shard == 7 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.weekly_first_week_aggregate.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-first-week-aggregate-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-first-week-aggregate/
@@ -3597,7 +3621,7 @@ jobs:
           python3 scripts/qualification/weekly-cohort-cutoff/run-native.py --output "$RUNNER_TEMP/weekly-cohort-cutoff" 2>&1 | tee "$RUNNER_TEMP/weekly-cohort-cutoff/native.log"
       - name: Retain weekly cohort cutoff native transcripts
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.weekly_cohort_cutoff.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-cohort-cutoff-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-cohort-cutoff/
@@ -3614,7 +3638,7 @@ jobs:
           python3 scripts/qualification/weekly-standalone-selector/run-native.py --output "$RUNNER_TEMP/weekly-standalone-selector" 2>&1 | tee "$RUNNER_TEMP/weekly-standalone-selector/native.log"
       - name: Retain standalone selector native transcripts
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.weekly_standalone_selector.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: weekly-standalone-selector-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/weekly-standalone-selector/
@@ -3631,7 +3655,7 @@ jobs:
           python3 scripts/qualification/original-flow-eligibility/run-native.py --output "$RUNNER_TEMP/original-flow-eligibility" 2>&1 | tee "$RUNNER_TEMP/original-flow-eligibility/native.log"
       - name: Retain original flow eligibility native transcripts
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.original_flow_eligibility.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: original-flow-eligibility-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-flow-eligibility/
@@ -3649,7 +3673,7 @@ jobs:
 
       - name: Retain original refund evidence qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.original_refund_evidence.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: original-refund-evidence-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-refund-evidence/
@@ -3668,7 +3692,7 @@ jobs:
 
       - name: Retain original inventory restoration qualification
         if: always() && matrix.shard == 10 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.original_inventory_restoration.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: original-inventory-restoration-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/original-inventory-restoration/
@@ -3688,7 +3712,7 @@ jobs:
 
       - name: Retain original retained source correction qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.retained_source_correction.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: retained-source-correction-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/retained-source-correction/
@@ -3708,7 +3732,7 @@ jobs:
 
       - name: Retain exact cash original qualification
         if: always() && matrix.shard == 3 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.cash_original17.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cash-original17-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/cash-original17/
@@ -3807,7 +3831,7 @@ jobs:
         run: python3 scripts/ci/run-diamond-sql-acceptance.py --evidence artifacts/diamond-sql-acceptance
       - name: Retain Diamond SQL acceptance evidence
         if: always() && matrix.shard == 2 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.diamond_sql_acceptance.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: diamond-sql-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/diamond-sql-acceptance/
@@ -3822,7 +3846,7 @@ jobs:
 
       - name: Retain roster fee window index qualification
         if: always() && matrix.shard == 9
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: roster-fee-window-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/roster-fee-window/
@@ -3879,7 +3903,7 @@ jobs:
           python3 scripts/ci/test-cash-failure-pgcron.py
       - name: Retain cash native scheduler qualification evidence
         if: always() && matrix.shard == 4 && steps.cash_pgcron_build.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cash-native-pgcron-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -3891,7 +3915,7 @@ jobs:
 
       - name: Retain production alert SQL qualification evidence
         if: always() && matrix.shard == 4 && steps.hand_index_writer_order.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: production-alerts-sql-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/production-alerts-sql/
@@ -3907,7 +3931,7 @@ jobs:
 
       - name: Retain Spin expiry PostgreSQL evidence
         if: always() && matrix.shard == 8 && steps.spin_expiry_postgres.outcome != 'skipped'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spin-expiry-postgres-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/spin-expiry/
@@ -3934,7 +3958,7 @@ jobs:
 
       - name: Retain undrawn Spin cancellation evidence
         if: always() && matrix.shard == 4
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: undrawn-spin-cancellation-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/undrawn-spin-cancellation/
@@ -3952,7 +3976,7 @@ jobs:
 
       - name: Retain Spin net-of-refunds booking evidence
         if: always() && matrix.shard == 4
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spin-books-net-of-refunds-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/spin-books-net-of-refunds/
@@ -3961,7 +3985,7 @@ jobs:
 
       - name: Retain cancellation admission and funded rollback evidence
         if: always() && matrix.shard == 7
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tournament-cancellation-lane-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/tournament-cancellation-lane/
@@ -3980,7 +4004,7 @@ jobs:
         run: python3 -B scripts/ci/test-roster-cash-batch.py --pg-bin /usr/lib/postgresql/17/bin --scratch "$RUNNER_TEMP" --output artifacts/roster-cash-batch/native.json
       - name: Retain roster cash native equivalence and index proof
         if: always() && matrix.shard == 7 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.roster_cash_batch.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: roster-cash-batch-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/roster-cash-batch/
@@ -3995,7 +4019,7 @@ jobs:
 
       - name: Retain certification admission concurrency evidence
         if: always() && matrix.shard == 8
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: certification-retention-admission-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/certification-retention-admission/
@@ -4012,7 +4036,7 @@ jobs:
 
       - name: Retain certification club scope evidence
         if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: certification-club-scope-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -4067,7 +4091,7 @@ jobs:
 
       - name: Retain MTT preparation and activation receipts and exact native transcripts
         if: always() && matrix.shard == 4 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.mtt_preparation.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mtt-preparation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -4090,7 +4114,7 @@ jobs:
 
       - name: Retain satellite qualifier receipts
         if: always() && matrix.shard == 4 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.satellite_qualifiers.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: satellite-qualifiers-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/satellite-qualifiers-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4110,7 +4134,7 @@ jobs:
 
       - name: Retain original Breakfast witness qualification
         if: always() && matrix.shard == 4 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.breakfast_original_witness.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: breakfast-original-witness-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/breakfast-original-witness-${{ github.run_id }}-${{ github.run_attempt }}
@@ -4130,7 +4154,7 @@ jobs:
             > "$RUNNER_TEMP/replay_locks_and_player_stats_keys/run.log" 2>&1
       - name: Retain Receipt replay releases locks and player statistics keep key order
         if: always() && matrix.shard == 7 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.replay_locks_and_player_stats_keys.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: replay_locks_and_player_stats_keys-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -4153,7 +4177,7 @@ jobs:
             > "$RUNNER_TEMP/chip_deadlocks/run.log" 2>&1
       - name: Retain Commission and tournament writers preserve measured lock order
         if: always() && matrix.shard == 9 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.chip_deadlocks.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chip_deadlocks-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -4176,7 +4200,7 @@ jobs:
             > "$RUNNER_TEMP/nov30-incident-recovery/run.log" 2>&1
       - name: Retain November incident native behavior proof
         if: always() && matrix.shard == 7 && contains(fromJSON('["success", "failure", "cancelled"]'), steps.nov30_incident_recovery.outcome)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: nov30-incident-recovery-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -4273,14 +4297,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # The retained-original qualification compiles one exact historical
           # engine and verifies its observed source bytes before any admission.
           fetch-depth: 0
 
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -4289,7 +4313,7 @@ jobs:
       # 2026-09-01 (cost audit): cache the installed tree, skip npm ci on a hit.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: server/node_modules
           key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
@@ -4438,11 +4462,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Setup Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Native Leaderboard Metadata Batching Retains Exact Export And Restore
@@ -4471,11 +4495,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
       - name: Restore BuildKit cache for server/Dockerfile
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/server-docker-buildx-cache
           key: server-dockerfile-smoke-${{ runner.os }}-${{ hashFiles('server/Dockerfile', 'server/package-lock.json', 'server/native/public_hist215_wtl.cc', 'server/scripts/native/legacy-census.cc') }}
@@ -4602,7 +4626,7 @@ jobs:
     if: always()
     needs: [changes, stub_gate, typecheck, typecheck_compile, fixture_native, unit, server]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: docs/agent-policy
           sparse-checkout-cone-mode: false
@@ -4701,7 +4725,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
           # Main may advance while queued; this disposable PR build never
@@ -4710,13 +4734,13 @@ jobs:
           filter: blob:none
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
 
       - name: Cache Vite Build
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules/.vite
           key: vite-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
@@ -4726,7 +4750,7 @@ jobs:
       # hit. Shares `nm-full` with the unit job - both run a full npm ci.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-full-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -4745,7 +4769,7 @@ jobs:
       # `restore-keys` still hands over every other image's result and only
       # the changed file is encoded. See scripts/optimize-dist-media.mjs.
       - name: Cache optimized dist media
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules/.cache/dist-media
           key: >-
@@ -4863,7 +4887,7 @@ jobs:
 
       - name: Restore Playwright browsers and Ubuntu packages from main
         if: success()
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
@@ -4930,13 +4954,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
           filter: blob:none
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -4954,7 +4978,7 @@ jobs:
         run: bash scripts/ci/playwright-browser-cache.sh key >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browsers and Ubuntu packages from main
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
@@ -5039,7 +5063,7 @@ jobs:
 
       - name: Upload Playwright Report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report
           path: playwright-report/
@@ -5182,7 +5206,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
           # Main may advance while queued; this disposable PR build never
@@ -5191,7 +5215,7 @@ jobs:
           filter: blob:none
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -5213,7 +5237,7 @@ jobs:
       # so this job restores a tree that has already built once.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -5244,7 +5268,7 @@ jobs:
       # Same content-addressed media cache as Production Build, same key, so
       # whichever of the two runs first warms it for the other.
       - name: Cache optimized dist media
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules/.cache/dist-media
           key: >-
@@ -5307,7 +5331,7 @@ jobs:
           printf 'artifact_name=%s\n' "$BROWSER_ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Upload this run's browser build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.browser_build.outputs.artifact_name }}
           path: dist
@@ -5394,7 +5418,7 @@ jobs:
           df -h /
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Validate this event's exact merge/base/head with full ancestry.
           # Main may advance while queued; this disposable PR build never
@@ -5403,7 +5427,7 @@ jobs:
           filter: blob:none
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -5425,7 +5449,7 @@ jobs:
       # so this job restores a tree that has already built once.
       - name: Restore node_modules (vite + tsbuildinfo ride along)
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -5463,7 +5487,7 @@ jobs:
         run: bash scripts/ci/playwright-browser-cache.sh key >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browsers and Ubuntu packages from main
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
@@ -5502,7 +5526,7 @@ jobs:
       # whichever of the two runs first warms it for the other.
       - name: Cache optimized dist media
         if: needs.changes.outputs.server != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules/.cache/dist-media
           key: >-
@@ -5566,7 +5590,7 @@ jobs:
 
       - name: Download this run's browser build
         if: needs.changes.outputs.server == 'true'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ${{ needs.css-beats-build.outputs.artifact_name }}
           path: dist
@@ -5746,7 +5770,7 @@ jobs:
       # These tests use the local build and synthetic data, without a login.
       - name: Preserve failed CSS beat browser evidence
         if: ${{ failure() && steps.css-beats.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: css-beats-failure-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.partition }}-${{ matrix.shard }}
           path: test-results/
@@ -5769,7 +5793,7 @@ jobs:
       # Playwright's output directory; keep the original gate failure intact.
       - name: Preserve failed Table Studio browser evidence
         if: ${{ failure() && steps.table-studio.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: table-studio-failure-${{ github.sha }}-${{ github.run_attempt }}
           path: test-results/
@@ -5868,10 +5892,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -5880,7 +5904,7 @@ jobs:
       # the same key: whichever job saves it first warms the other.
       - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: node_modules
           key: nm-beats-${{ runner.os }}-node20-${{ hashFiles('package-lock.json') }}
@@ -5899,7 +5923,7 @@ jobs:
         run: bash scripts/ci/playwright-browser-cache.sh key >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browsers and Ubuntu packages from main
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
@@ -5943,7 +5967,7 @@ jobs:
 
       - name: Preserve failed Diamond playfield browser evidence
         if: ${{ failure() && steps.diamond-playfield.outcome == 'failure' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: diamond-playfield-failure-${{ github.sha }}-${{ github.run_attempt }}-${{ matrix.shard }}
           path: test-results/
@@ -6010,12 +6034,12 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -6026,7 +6050,7 @@ jobs:
 
       - name: Look for this week's browser cache
         id: pw-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
@@ -6051,7 +6075,7 @@ jobs:
 
       - name: Save the browser cache for pull requests
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cache/ms-playwright
