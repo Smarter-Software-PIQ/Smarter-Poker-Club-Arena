@@ -80,7 +80,7 @@ CREATE TABLE IF NOT EXISTS public.ca_emergency_money_freeze (
 CREATE UNIQUE INDEX IF NOT EXISTS ca_emergency_money_freeze_one_open
   ON public.ca_emergency_money_freeze ((true)) WHERE cleared_at IS NULL;
 ALTER TABLE public.ca_emergency_money_freeze ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.ca_emergency_money_freeze FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.ca_emergency_money_freeze TO service_role;
 COMMENT ON TABLE public.ca_emergency_money_freeze IS
   'Owner emergency freeze of every chip and seat movement (docs/security/INCIDENT-RUNBOOK.md step A). An open row makes fn_platform_frozen() true. Written only by fn_ca_emergency_money_freeze_open / _clear.';
