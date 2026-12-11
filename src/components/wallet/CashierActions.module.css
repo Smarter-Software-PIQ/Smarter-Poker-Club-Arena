@@ -1,4 +1,10 @@
 .case {
+  --cashier-action-row-radius: 9px;
+  --cashier-action-circle: 50%;
+  --cashier-action-row:
+    radial-gradient(ellipse at 18% -40%, #41668f99, transparent 75%),
+    linear-gradient(#19324f, #0c1e33 52%, #081727 91%, #132b46);
+  --cashier-action-row-shadow: inset 0 1px 1px #b0d4f75c, inset 0 -2px #040a15, 0 3px 6px #0008;
   position: relative;
   isolation: isolate;
   padding: 8px 8px 12px;
@@ -51,7 +57,7 @@
   aspect-ratio: 1;
   flex: none;
   border: 2px solid #91bcde;
-  border-radius: 50%;
+  border-radius: var(--cashier-action-circle);
   background: radial-gradient(circle at 43% 24%, #4171a3, #112b47 47%, #050b13 71%);
   box-shadow:
     inset 0 0 0 3px #0c2039,
@@ -96,12 +102,13 @@
 
 .close,
 .arrow,
-.icon {
+.icon,
+.formButton {
   display: grid;
   place-items: center;
   border: 1px solid #5884ad;
   border-top-color: #a6c9e8;
-  border-radius: 9px;
+  border-radius: var(--cashier-action-row-radius);
   color: #e8f3ff;
   background: linear-gradient(#42607e, #1c3653 13%, #0a1a2c 56%, #06101c 84%, #162c46);
   box-shadow:
@@ -110,7 +117,8 @@
     0 3px 7px #0009;
 }
 
-.case svg {
+.close svg,
+.action svg {
   width: 23px;
   height: 23px;
   fill: none;
@@ -137,7 +145,7 @@
   place-items: center;
   width: 44px;
   height: 44px;
-  border-radius: 50%;
+  border-radius: var(--cashier-action-circle);
   list-style: none;
   cursor: pointer;
 }
@@ -172,7 +180,7 @@
   min-height: 48px;
   border: 1px solid #52779b;
   border-top-color: #8bb4d9;
-  border-radius: 9px;
+  border-radius: var(--cashier-action-row-radius);
   background:
     radial-gradient(ellipse at 44% 0, #31567c, transparent 74%), linear-gradient(#142d48, #071425);
   box-shadow:
@@ -210,13 +218,8 @@
   border-radius: 10px;
   text-align: left;
   color: #f3f7ff;
-  background:
-    radial-gradient(ellipse at 18% -40%, #41668f99, transparent 75%),
-    linear-gradient(#19324f, #0c1e33 52%, #081727 91%, #132b46);
-  box-shadow:
-    inset 0 1px 1px #b0d4f75c,
-    inset 0 -2px #040a15,
-    0 3px 6px #0008;
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
   cursor: pointer;
 }
 
@@ -246,7 +249,8 @@
     linear-gradient(#25486c, #10253c 68%, #091627);
 }
 
-.action[data-action='send']:enabled .arrow {
+.action[data-action='send']:enabled .arrow,
+.formButton[data-primary='true']:enabled {
   border-color: #3c97ff;
   border-top-color: #a9dcff;
   background: linear-gradient(#51b8ff, #1d82f5 14%, #064cae 50%, #052b77 83%, #084ec8);
@@ -295,4 +299,42 @@
     width: 36px;
     height: 36px;
   }
+}
+
+.formControls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.formButton {
+  position: relative;
+  min-height: 48px;
+  min-width: 0;
+  padding: 7px 10px;
+  font:
+    750 16px/1.2 Inter,
+    system-ui,
+    sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.formButton[data-tone='red']:enabled,
+.formStatus [data-tone='red'] {
+  color: #ffc3ca;
+}
+
+.formButton:disabled {
+  color: #aabbd0;
+  opacity: 0.66;
+}
+
+.formButton:enabled:active {
+  filter: brightness(0.86);
+}
+
+.formStatus [data-tone='green'] {
+  color: #c8ffd2;
 }

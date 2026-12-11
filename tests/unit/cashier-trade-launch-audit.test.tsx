@@ -2081,8 +2081,16 @@ it('opens each selected-player Cashier shortcut directly and removes the shortcu
     const trigger = shortcuts.getByRole('button', { name: label, exact: true });
     expect(trigger).toBeEnabled();
     fireEvent.click(trigger);
-    expect(screen.getByRole('dialog', { name: dialogTitle, exact: true })).toBeInTheDocument();
+    const direct = screen.getByRole('dialog', { name: dialogTitle, exact: true });
+    expect(direct.querySelector('[data-cashier-action-form]')).not.toBeNull();
+    expect(direct.querySelector('.sc')).toBeNull();
     expect(screen.queryByRole('dialog', { name: 'Cashier Actions', exact: true })).toBeNull();
+    fireEvent.click(within(direct).getByRole('button', { name: 'Back To Cashier Actions' }));
+    const chooser = screen.getByRole('dialog', { name: 'Cashier Actions', exact: true });
+    fireEvent.click(within(chooser).getByRole('button', { name: label, exact: true }));
+    const fromChooser = screen.getByRole('dialog', { name: dialogTitle, exact: true });
+    expect(fromChooser.querySelector('[data-cashier-action-form]')).not.toBeNull();
+    expect(fromChooser.querySelector('.sc')).toBeNull();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(trigger).toHaveFocus());
   }
