@@ -1370,7 +1370,7 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (
-        <div className="dov-tags" aria-label="Tournament Rules">
+        <div className="dov-tags" role="group" aria-label="Tournament Rules" tabIndex={0}>
           {tags.map((tag) => (
             <span
               key={tag.label}
