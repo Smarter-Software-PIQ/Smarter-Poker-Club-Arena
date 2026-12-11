@@ -148,14 +148,17 @@
       "paths": [
         "supabase/migrations/20261211022000_commander_floor_staff_transitions.sql",
         "supabase/migrations/20261211022100_commander_safe_cash_close.sql",
-        "supabase/migrations/20261211033000_commander_atomic_table_break.sql"
+        "supabase/migrations/20261211033000_commander_atomic_table_break.sql",
+        "supabase/migrations/20261211200000_commander_floor_call_urgent_alerts.sql",
+        "supabase/migrations/20261211201000_commander_floor_call_resolved_at.sql"
       ],
       "functions": [
         "commander_floor_dealer",
         "commander_floor_promote",
         "commander_floor_close_cash",
         "commander_floor_break",
-        "commander_floor_break_seats"
+        "commander_floor_break_seats",
+        "commander_floor_call_stamp_resolved_at"
       ]
     },
     {
