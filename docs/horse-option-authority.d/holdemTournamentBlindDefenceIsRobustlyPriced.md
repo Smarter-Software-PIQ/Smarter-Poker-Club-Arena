@@ -21,6 +21,13 @@ Same node as BlindDefence: three or more dealt, the Horse a blind facing the fir
 - Kept: nothing is pending, nothing attributed, the decision is exactly the option-off one. A change is owned against later layers as BlindDefence's answer is.
 - The all-in call price is the option-off one (no solved re-jam range): `holdemTournamentRejamCallReadsPrecomputedRange` is inert beside it.
 
+## Prior anchor
+
+- Baseline: the no-record prior is the solved chip-EV equilibrium of the spot (`HorseHoldemTournamentRaiseDefenceSolved.data.ts`, the CFR+ table BlindDefence reads): model m2 is the solution's own opponent with no population or record input, and the option replaces the option-off decision only by an action that beats it by at least `ROBUST_MARGIN_BB` under every model, m2 included, so no population or record read can by itself move a decision away from what the equilibrium opponent supports.
+- Population weight: m1 is BlindDefence's anchored opponent (`HorseHoldemTournamentRaiseDefenceAnchored.ts`): the measured population fold to the Horse's jam moves the equilibrium prior with trust min(0.25, n / (n + 4000)), halved when the population folds more than Nash (the exploitable side of the baseline). m3 reads the measured open-width and fold-to-jam priors (`HorseHoldemTournamentRaiseDefencePriors.data.ts`) but only as a veto: a change must also win under m1 and m2, so the population weight is never larger than in m1.
+- Own record: in m1 the opponent's own record (fold to a 3-bet, first-in raise share, 3-bet share) moves his fold and raise width with weight n / (n + 20) decayed opportunities; in m3 his width and fold are scaled by his own first-in raise and fold-to-3-bet shares over the population's where his record is credibly outside it (`HorseOpponentExploit` read engaged), so a real sample dominates the population and the table.
+- No unshown cards: no unshown hole card was read to fit any table; the population priors read shown actions and amounts only, equities come from the fixed 169 x 169 class table and the deciding Horse's own cards, and the flop realisation table was refit from engine self-play (law `ARaiseDefenceFitReadsNoUnshownHoleCard.law.test.ts`).
+
 ## Evidence (one build, bars hashed before any replay of the option)
 
 Lane record `plo-lead16-01BNteGa/nlh-bd2/`: `BARS.md` (sha256 `224103aa30ff48e9...`), `LOG.md`, `GRADE.md`, `ejob/runs/gradeR/`, `lane/runs/gradeL-a2db056ed7/summary.json`, `lane/runs/speed-summary.json`. Arms: rj = `holdemTournamentRejamCallReadsPrecomputedRange` on (both arms); rb = rj + this option.
