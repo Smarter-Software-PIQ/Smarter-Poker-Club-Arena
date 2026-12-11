@@ -279,3 +279,5 @@ scripts/ci/fixtures/maintenance-promise/old-eed-maintenanceThawV3.ts
 # HVH-TRN2 audit (2026-12-10): METHOD.md is pre-registered and cited by sha256, and the
 # result/validation files are byte copies of the auditor's outputs; Prettier must not reformat them.
 docs/audits/2026-12-10-hvh-trn2/
+# A plan hashed before judging is kept byte for byte (its sha256 is cited in RESULT.md)
+docs/audits/2026-12-11-opener-response-cell-rejudging/PLAN.md
