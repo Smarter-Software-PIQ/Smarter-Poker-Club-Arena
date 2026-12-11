@@ -126,6 +126,23 @@ function persistCount(key: string, value: number): void {
   }
 }
 
+function syncAppBadge(total: number): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (total > 0 && typeof nav.setAppBadge === 'function') {
+      void nav.setAppBadge(total).catch(() => {});
+    } else if (typeof nav.clearAppBadge === 'function') {
+      void nav.clearAppBadge().catch(() => {});
+    }
+  } catch {
+    /* Badging API unsupported */
+  }
+}
+
 /**
  * ── AVATAR CACHE ─────────────────────────────────────────────────────────────
  *
@@ -334,12 +351,14 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
   setNotificationCount: (count) => {
     set({ notificationCount: count });
     persistCount('ca-notif-count', count);
+    syncAppBadge(count + get().unreadMessages);
     masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count });
   },
 
   setUnreadMessages: (count) => {
     set({ unreadMessages: count });
     persistCount('ca-msg-count', count);
+    syncAppBadge(get().notificationCount + count);
     masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId: get()._userId || '', count });
   },
 
@@ -353,9 +372,9 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     try {
       const { error } = await supabase
         .from('notifications')
-        .update({ read: true })
+        .update({ read: true, is_read: true })
         .eq('user_id', userId)
-        .eq('read', false);
+        .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
       if (error) throw error;
       return true;
     } catch (error) {
@@ -494,7 +513,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             .from('notifications')
             .select('*', { count: 'exact', head: true })
             .eq('user_id', userId)
-            .eq('read', false)
+            .not('read', 'is', true)
+            .not('is_read', 'is', true)
             .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
           fetchMessengerUnreadCount(),
         ]);
@@ -537,6 +557,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         set({ notificationCount: notifCount, unreadMessages: msgCount });
         persistCount('ca-notif-count', notifCount);
         persistCount('ca-msg-count', msgCount);
+        syncAppBadge(notifCount + msgCount);
         masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: notifCount });
         masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: msgCount });
       } catch (e) {
@@ -558,7 +579,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId)
-                .eq('read', false)
+                .not('read', 'is', true)
+                .not('is_read', 'is', true)
                 .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
               fetchMessengerUnreadCount(),
             ]);
@@ -607,7 +629,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             .from('notifications')
             .select('*', { count: 'exact', head: true })
             .eq('user_id', userId)
-            .eq('read', false)
+            .not('read', 'is', true)
+            .not('is_read', 'is', true)
             .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
           if (error) {
             reportError(error, 'useHeaderDataStore.refreshAllHeaderCounts');
@@ -718,7 +741,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId)
-                .eq('read', false)
+                .not('read', 'is', true)
+                .not('is_read', 'is', true)
                 .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
               if (get()._userId === userId) get().setNotificationCount(count || 0);
             } catch (e) {

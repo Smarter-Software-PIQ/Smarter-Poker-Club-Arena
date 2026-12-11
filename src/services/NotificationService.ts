@@ -301,7 +301,8 @@ class NotificationServiceClass {
       .from('notifications')
       .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
-      .eq('read', false)
+      .not('read', 'is', true)
+      .not('is_read', 'is', true)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
 
     if (error) {
@@ -325,7 +326,7 @@ class NotificationServiceClass {
 
     const { error } = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ read: true, is_read: true })
       .eq('id', notificationId);
 
     if (error) {
@@ -342,7 +343,8 @@ class NotificationServiceClass {
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', notif.user_id)
-        .eq('read', false)
+        .not('read', 'is', true)
+        .not('is_read', 'is', true)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
       masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
     }
@@ -356,9 +358,9 @@ class NotificationServiceClass {
   async markAllAsRead(userId: string): Promise<boolean> {
     const { error } = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ read: true, is_read: true })
       .eq('user_id', userId)
-      .eq('read', false);
+      .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
 
     if (error) {
       reportError(error, 'NotificationService.Failed_to_mark_all_as_read');
