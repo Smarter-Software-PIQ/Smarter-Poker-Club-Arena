@@ -1497,6 +1497,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaTurnCallAgainstAnAllInIsFinal',
+    "PLO lead-18 worker turn-gap 2026-12-10 (plo-lead16-01BNteGa/turn-gap/LOG.md; root cause docs/horse-root-causes.d/a-turn-call-against-an-all-in-was-priced-as-if-betting-continued.md). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Inside omahaFacingBetEv on the turn: when every other live player is all in (the bettor included), the Horse's call ends the betting, so the spot is final (realization 1, no river-barrel caps) instead of taking the 0.85 / 0.92 realization and the paired-turn / unimproved caps as if the bettor could still bet the river. Public stacks only; no identity input. HorseOmahaFacingBetEv.ts (omahaNobodyCanBetAfterTheCall)",
+    'V94'
+  ),
+  flag(
     'omahaDeepTurnRealizationIsDynamic',
     "2026-12-06 horse-recency-wave2 (HorseOmahaDeepTurnRealization.ts + HorseOmahaFacingBetEv.ts). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); PLO6, tournaments, hold'em and every other game untouched. Inside omahaFacingBetEv on the turn: conditions turn call equity realization on effective river SPR after call, nut redraw outs / already-computed runout robustness, and the bettor's river aggression (r.betCk / r.rBet). Public actions only; no identity input.",
     'V94'
@@ -1554,6 +1559,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'omahaPeopleTablesArePerPlayer',
     "PLO lead-16 worker people-tables 2026-12-08 (plo-lead16-01BNteGa/people-tables-b2/LOG.md; ported from lead-15 peopleCellsArePerBettor fe52c2e6). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. Every live Omaha people table (the facing-bet bettor cells, record references, river regions, flop cells and caller width; the hidden, river pot type, turn pot type and turn line splits; people's heads-up and multiway fold to an opening bet; people's fold to a raise) is read from its fit PER PLAYER (scripts/ops/people-per-player-fit-lib.mjs: beta-binomial per family, each person's own rate shrunk to the population, a bootstrap over people as the uncertainty, a cell whose top player holds over a third of its weight or top three over two thirds carries its parent) instead of the pooled count, in which one PLO5 person was 60-89% of every PLO5 cell. HorseOmahaPeopleTables.ts is the one door: inside the option's frame every reader gets the per-player table of the same shape. Both directions. Identity never enters (people are grouped in the fit's memory only). HorseOmahaPeopleTables.ts, *.perPlayer.data.ts",
+    'V94'
+  ),
+  flag(
+    'omahaRiverFacingBetPriorIsPeopleMeasured',
+    "PLO lead-17 worker river-restore 2026-12-09 (plo-lead16-01BNteGa/river-restore/LOG.md; the river part of omahaFacingBetPriorIsPeopleMeasured, which was switched off 2026-12-08 for its turn calls). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot); default off (read === true); hold'em, PLO6, tournaments and every other game untouched. On the RIVER only, heads-up, with omahaFacingBetPriorIsPeopleMeasured off: the bettor (a bet or a raise) is priced exactly as that option prices him (the same code path behind a street gate at its source: the people-only river regions, the balanced share weighting a thin cell, his own shown bets, and every river option stacked on that price), EXCEPT where the river bettor raised the flop or the turn of this hand (a check-raise included): people's shown river bets after their own earlier raise do not support more calls (one pair or less 9 of 82 against 96 of 684; without the most frequent person 1 of 26) and a cell of that line would be one person's, so that line keeps today's price. Flop and turn decisions are untouched. Public actions and shown cards of people only; no identity input. HorseOmahaFacingBetPeoplePrior.ts (omahaRiverOnlyPeoplePriorActs)",
     'V94'
   ),
   flag(
@@ -3838,6 +3848,21 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentPostflopParityIsPriced',
     '2026-12-06 NLH tournament Burls & Wave-2 postflop parity (default OFF, read === true; HorseHoldemTournamentPostflopParity.ts). Single-board 2-card NLH tournaments (MTT, PKO, mystery, SNG, Spin, heads-up; not All-In-Or-Fold): (1) two-sided turn/river facing-bet & raise EV pricing with ICM bubble factor & PKO bounty chip overlay (folds marginal bluff-catchers vs honest low-bluff bettors & value-heavy raisers AND calls evidenced bluffers); (2) deterministic timestamp-aware recency decay + lifetime HUD fallback (zero 72h amnesia); (3) PKO/bounty style unblock replacing blanket !styleBountyContext stand-downs with knockout-credit / cover-discount adjustments; (4) Wave-2 sizing fold elasticity, small-bet range protection, and seat-relative IP/OOP aggression parity in tournament first-bet & bluff pricing. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesBeforeChips',
+    "PLO lead-17 worker nlh-sat 2026-12-10 (lead order after AUDIT2 section E). Default off (read === true). No Limit Hold'em satellites. (1) The award plan is frozen only when entry closes, so before it the context was incomplete (satellite_award_depth_unavailable) and no satellite read ran: 4,713 of 5,581 hands of the 15 Horse-only satellites after the seat-line change. On, a context whose only gap is that plan is completed from the plan the pool funds now (TournamentBrainContext.satelliteProvisionalPlan, the materializer's arithmetic on the pool so far and the ticket value frozen at the start). (2) A stack that holds a seat near the seats with entry closed, facing a preflop all-in, is decided on seat equity (HorseSatelliteSeatEquity: Plackett-Luce on the stacks above the blind runway, the award ladder in seats) over the engine's own all-in call scenarios, in the outermost frame of the decision, before the Nash call table, the all-in call price or any later path can answer; its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesOnce',
+    "PLO lead-17 worker nlh-sat2 2026-12-10 (lead order after nlh-sat's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesBeforeChips (graded once: every decision bar passed, speed failed, Evidence NOT MET; held OFF-ONLY as the record), with the SAME decisions (identical on every node of its 12,168-replica satellite grade set and 323 controls) at a bounded cost. (1) A satellite context whose only gap is the not yet frozen award plan is completed from the plan the pool funds now. (2) A satellite seat holder near the seats with entry closed, facing a preflop all-in, is decided on seat equity over the engine's own all-in call scenarios before any chip path, ONCE: the verdict is final and the rest of the decision is not asked again (the think time is the final action's own, no longer the replaced inner action's), and each range-equity estimate stops as soon as the interval its full estimate must land in cannot change the verdict (holdemRangeEquityUntilSettled, the same seeded draws). Its first-in raise or jam is kept only where losing it leaves the seat safe or seat equity beats the fold, the caller-range estimate settled the same way. Stacks under the seat line keep every path they had.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'satelliteSeatEquityDecidesExactly',
+    "PLO lead-17 worker nlh-sat3 2026-12-10 (lead order after nlh-sat2's grade). Default off (read === true). The successor of satelliteSeatEquityDecidesOnce (graded once: decisions identical to the graded option on all 12,168 + 323 nodes, every bar passed but speed, B9 p99 3.61 against 3; held OFF-ONLY as the record), with the SAME decisions. Its p99 tail was the spots the production path answers from the Nash chart with no equity, where the seat frame's settled range-equity estimate still drew up to 3,000 deals. Here each heads-up preflop estimate of the seat frame (the all-in call's first scenario, the first-in jam's caller) is first the EXACT equity of the Horse's two cards against the range (HorseHoldemPreflopExactEquity: 169 x 169 integers from full board enumeration, card removal exact); where every value the settled estimate can land on (the exact value +/- 5 standard errors of its draws) gives one verdict, that verdict is final with no draw. Elsewhere, and for every multiway estimate, the settled estimate of satelliteSeatEquityDecidesOnce decides unchanged. Stacks under the seat line keep every path they had.",
     "Hold'em Strategy"
   ),
   flag(
@@ -7319,6 +7344,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_turn_all_in_call_final_priced',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'the turn facing-bet verdict priced the call as final because every other live player is all in (omahaTurnCallAgainstAnAllInIsFinal)',
+    'V94'
+  ),
+  receipt(
+    'omaha_turn_all_in_call_final_changed',
+    'HorseLogic omahaFacingBetEvRule (omahaTurnCallAgainstAnAllInIsFinal)',
+    'pricing the turn call against all-ins as final changed the turn facing-bet verdict (omahaTurnCallAgainstAnAllInIsFinal)',
+    'V94'
+  ),
+  receipt(
     'omaha_deep_turn_realization_changed',
     'HorseLogic omahaFacingBetEvRule (omahaDeepTurnRealizationIsDynamic)',
     'dynamic SPR + nut-redraw + river-aggression turn realization changed the turn facing-bet verdict (omahaDeepTurnRealizationIsDynamic)',
@@ -7562,6 +7599,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'omaha_mw_people_field_changed',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaMultiwayPeopleField)',
     'the verdict on the people-measured multiway field differs from the verdict on the stated field constants (omahaMultiwayFieldIsPeopleMeasured)',
+    'V94'
+  ),
+  receipt(
+    'omaha_river_only_people_prior_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior, the river-only gate)',
+    'the facing-bet verdict priced a heads-up river bet or raise on the people-only measured river regions through the river-only gate, the parent option off (omahaRiverFacingBetPriorIsPeopleMeasured)',
+    'V94'
+  ),
+  receipt(
+    'omaha_river_only_people_prior_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior, the river-only gate)',
+    'the river verdict on the people-measured regions differs from the verdict on the old population prior and the public reads, the parent option off (omahaRiverFacingBetPriorIsPeopleMeasured)',
     'V94'
   ),
   receipt(
@@ -13061,6 +13110,42 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'Horse Switch'
   ),
   receipt(
+    'satellite_provisional_context_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite decision context whose only gap was the not yet frozen award plan was completed from the plan the pool funds now; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_call_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in called because its seat equity beat the fold (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_fold_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat holder facing a preflop all-in folded because the fold kept more seat equity (decided before any chip path); occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_kept_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam was kept: the seat is safe if it loses, or its seat equity beats the fold; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_open_folded_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    "a satellite seat holder's first-in raise or jam put the seat at risk and its seat equity did not beat the fold: folded (or checked); occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'satellite_seat_equity_declined_seen',
+    'HorseLogic.decide satellite seat-equity frame (satelliteSeatEquityDecidesBeforeChips, satelliteSeatEquityDecidesOnce, satelliteSeatEquityDecidesExactly)',
+    'a satellite seat-equity decision was in scope but the context could not place the stack or price it: the decision kept its paths; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
     'v67_river_bet_raised_one_pair_priced_block_bet_fold_taken',
     'HorseLogic facing-a-bet river block-bet site (v67RiverBetRaisedOnePairIsPriced)',
     'a single-board 2-card NLH river block-bet-then-raised bluff-catcher folded deterministically because risk-adjusted EV(call) <= 0',
@@ -13260,6 +13345,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
   // the per-player people tables name their own receipt in its description; declared by prefix
   omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
+  // the river-only people price names its own receipts in their descriptions; declared by prefix
+  omahaRiverFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_river_only_people_prior_'] },
   // the per-player call-pricing tables name their own receipt in its description; declared by prefix
   omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
   // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
