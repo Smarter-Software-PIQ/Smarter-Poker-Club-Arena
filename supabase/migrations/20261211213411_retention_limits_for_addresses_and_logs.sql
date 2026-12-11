@@ -34,8 +34,9 @@
 --         front-door passes after 1 day, front-door day counters after 400.
 --   * big tables walk a cursor (smarter_private.retention_cursors) over their
 --     existing created_at index, so a run never re-reads rows it already did.
---   * one small index each on client_crash_log(created_at) and
---     signup_errors_archive(occurred_at) (3,076 and 8,963 rows, cold tables).
+--   * no new index: client_crash_log (3,076 rows) and signup_errors_archive
+--     (8,963 rows) are small enough to scan, and the forward hygiene law
+--     refuses a non-concurrent CREATE INDEX on an existing table.
 --   * cron job retention-sweep hourly at :23 (outside the :50-:03 break
 --     window), statement_timeout 30s, lock_timeout 1s.
 --
@@ -63,16 +64,6 @@ CREATE TABLE IF NOT EXISTS smarter_private.retention_cursors (
 );
 REVOKE ALL ON smarter_private.retention_cursors FROM PUBLIC, anon, authenticated, service_role;
 
-DO $idx$
-BEGIN
-  IF to_regclass('public.client_crash_log') IS NOT NULL THEN
-    CREATE INDEX IF NOT EXISTS client_crash_log_created_at_idx ON public.client_crash_log (created_at);
-  END IF;
-  IF to_regclass('public.signup_errors_archive') IS NOT NULL THEN
-    CREATE INDEX IF NOT EXISTS signup_errors_archive_occurred_at_idx ON public.signup_errors_archive (occurred_at);
-  END IF;
-END
-$idx$;
 
 -- One table, one timestamp column, a list of text columns to turn into keyed
 -- names and a list of inet columns to clear, for rows older than p_keep.
@@ -112,6 +103,32 @@ END
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.fn_retention_pseudonymise(regclass, text, text[], text[], interval, integer)
   FROM PUBLIC, anon, authenticated, service_role;
+
+-- @probe-for: smarter_private.fn_retention_pseudonymise
+DO $probe$
+BEGIN
+  CREATE TEMP TABLE retention_probe (seen timestamptz, ip text, ua text, addr inet) ON COMMIT DROP;
+  INSERT INTO retention_probe VALUES
+    (now() - interval '40 days', '198.51.100.7', 'Probe Agent', '198.51.100.7'),
+    (now(), '198.51.100.8', 'Probe Agent', '198.51.100.8');
+  -- The call and the checks are separate statements: one query would read
+  -- the rows through the snapshot taken before the function's UPDATE.
+  DECLARE
+    v_changed integer;
+  BEGIN
+    v_changed := smarter_private.fn_retention_pseudonymise('retention_probe'::regclass, 'seen',
+                   ARRAY['ip', 'ua'], ARRAY['addr'], interval '30 days', 10);
+    IF v_changed <> 1
+       OR EXISTS (SELECT 1 FROM retention_probe WHERE seen < now() - interval '30 days'
+                   AND (ip NOT LIKE 'h:%' OR ua NOT LIKE 'h:%' OR addr IS NOT NULL))
+       OR NOT EXISTS (SELECT 1 FROM retention_probe WHERE ip = '198.51.100.8') THEN
+      RAISE EXCEPTION 'pseudonymise changed the wrong rows' USING ERRCODE = 'P0001';
+    END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 CREATE OR REPLACE FUNCTION public.fn_retention_sweep(p_batch integer DEFAULT 5000)
 RETURNS jsonb
@@ -363,6 +380,26 @@ BEGIN
 END
 $function$;
 REVOKE ALL ON FUNCTION public.fn_retention_sweep(integer) FROM PUBLIC, anon, authenticated, service_role;
+
+-- @probe-for: public.fn_retention_sweep
+DO $probe$
+BEGIN
+  -- One row per step, undone with the probe. Every step must report a count,
+  -- never a refusal.
+  DECLARE
+    v jsonb := public.fn_retention_sweep(1);
+    k text;
+  BEGIN
+    FOR k IN SELECT jsonb_object_keys(v) LOOP
+      IF jsonb_typeof(v -> k) <> 'number' AND k <> 'skipped' THEN
+        RAISE EXCEPTION 'retention step % answered %', k, v ->> k USING ERRCODE = 'P0001';
+      END IF;
+    END LOOP;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMENT ON FUNCTION public.fn_retention_sweep(integer) IS
   'Owner-only bounded retention: raw addresses and user agents older than 30 days become keyed names; crash, shell telemetry and signup error logs deleted after 90 days; idle sessions and sightings after 400; scrape audit rows after 180. Never touches money, ledger, hand history or rake records. Policy: World Hub docs/security/DATA-RETENTION.md.';

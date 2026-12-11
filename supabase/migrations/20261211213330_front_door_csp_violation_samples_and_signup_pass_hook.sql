@@ -143,6 +143,18 @@ REVOKE ALL ON FUNCTION smarter_private.fn_front_door_setting(text, text),
                        smarter_private.fn_front_door_key(text, text)
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- @probe-for: smarter_private.fn_front_door_int
+DO $probe$
+BEGIN
+  IF smarter_private.fn_front_door_int('signup_pass_minutes', 99) <> 15
+     OR smarter_private.fn_front_door_int('no_such_setting', 7) <> 7 THEN
+    RAISE EXCEPTION 'fn_front_door_int returned the wrong value' USING ERRCODE = 'P0001';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- ── Daily outcome counters (what the hook did, or would have done) ───────────
 CREATE TABLE IF NOT EXISTS smarter_private.front_door_daily_outcomes (
   day     date   NOT NULL,
@@ -210,6 +222,19 @@ END
 $function$;
 REVOKE ALL ON FUNCTION public.fn_front_door_pass_issue(text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_front_door_pass_issue(text, text, text) TO service_role;
+
+-- @probe-for: public.fn_front_door_pass_issue
+DO $probe$
+BEGIN
+  PERFORM public.fn_front_door_pass_issue('probe@example.invalid', 'signup', 'a:0123456789abcdef0123');
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.front_door_passes
+                  WHERE email_key = smarter_private.fn_front_door_key('email', 'probe@example.invalid')) THEN
+    RAISE EXCEPTION 'pass was not recorded' USING ERRCODE = 'P0001';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- ── The before-user-created hook ─────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.fn_auth_before_user_created(event jsonb)
@@ -303,6 +328,24 @@ END
 $function$;
 REVOKE ALL ON FUNCTION public.fn_auth_before_user_created(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.fn_auth_before_user_created(jsonb) TO supabase_auth_admin;
+
+-- @probe-for: public.fn_auth_before_user_created
+DO $probe$
+BEGIN
+  -- Observe mode: a signup with no pass is counted and still allowed.
+  IF public.fn_auth_before_user_created(
+       '{"metadata":{"ip_address":"192.0.2.1"},"user":{"email":"probe@example.invalid","app_metadata":{"provider":"email"}}}'::jsonb)
+     <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'observe mode refused a signup' USING ERRCODE = 'P0001';
+  END IF;
+  IF public.fn_auth_before_user_created('{"user":{"email":"x@example.invalid","app_metadata":{"provider":"google"}}}'::jsonb)
+     <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'an OAuth signup was judged' USING ERRCODE = 'P0001';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 -- ── CSP violation samples ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS smarter_private.csp_violation_shapes (
@@ -420,6 +463,20 @@ END
 $function$;
 REVOKE ALL ON FUNCTION public.fn_csp_report_record(text, jsonb) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_csp_report_record(text, jsonb) TO service_role;
+
+-- @probe-for: public.fn_csp_report_record
+DO $probe$
+BEGIN
+  IF (public.fn_csp_report_record('a:0123456789abcdef0123',
+        '[{"disposition":"enforce","directive":"script-src-elem","blocked":"https://probe.invalid","page":"/probe"},
+          {"disposition":"enforce","directive":"script-src-elem","blocked":"https://probe.invalid","page":"/probe?token=x"}]'::jsonb)
+        ->> 'recorded')::integer <> 1 THEN
+    RAISE EXCEPTION 'csp sample did not record exactly the clean report' USING ERRCODE = 'P0001';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 
 COMMENT ON FUNCTION public.fn_csp_report_record(text, jsonb) IS
   'Service-role only. Records at most 5 compact CSP violation shapes for one hashed reporter; returns shapes that crossed the spike line (enforced, >=5 reporters on >=3 pages inside the window, not alerted in 6h).';
