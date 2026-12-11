@@ -1895,6 +1895,21 @@ jobs:
           timeout --signal=TERM --kill-after=5s "${RECEIPT_TIMEOUT}s" \
             node scripts/ci/record-engine-deploy-attempt.mjs
 
+      # A shipped release records which earlier failed attempts it contains
+      # (2026-12-11). On 2026-12-10 attempt c7967faa failed at stage observe and
+      # 002233c5, which contains it, shipped four hours later; the daily digest
+      # still raised deploy_failed (alert 455398) because the database had no
+      # ancestry. Best effort and bounded: it never fails a release.
+      - name: Record which failed attempts this shipped release contains
+        if: always() && needs.deploy.outputs.shipped == 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TARGET_SHA: ${{ needs.preflight.outputs.target_sha }}
+          SHIPPED: ${{ needs.deploy.outputs.shipped }}
+        run: node scripts/ci/record-engine-release-containment.mjs
+
       # Phase 6: one append-only row per deploy run naming where it exited.
       # Best-effort like the receipt's warnings: it never fails the run.
       - name: Record this run's deploy exit path

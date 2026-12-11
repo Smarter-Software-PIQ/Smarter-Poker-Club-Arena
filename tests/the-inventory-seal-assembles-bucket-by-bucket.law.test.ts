@@ -14,6 +14,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pinned } from './support/pinnedActions';
 
 const sql = readFileSync(
   join(
@@ -61,7 +62,7 @@ describe('the inventory seal assembles its week bucket by bucket', () => {
     const step = ci.slice(start, end);
     expect(step).toContain('if: matrix.shard == 3');
     expect(step).toContain('bash scripts/dev/probe-inventory-seal-buckets-pg17.sh');
-    expect(step).toContain('actions/upload-artifact@v4');
+    expect(step).toContain(pinned('actions/upload-artifact@v4'));
     expect(step).toContain('if-no-files-found: error');
     expect(probe).toContain('python3 -I');
     expect(probe).toContain('listen_addresses=');

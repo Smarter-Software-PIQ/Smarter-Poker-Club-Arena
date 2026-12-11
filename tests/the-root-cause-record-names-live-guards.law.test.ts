@@ -21,6 +21,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as RC from '../scripts/horse-root-causes-lib.mjs';
+import { declaredHorseOptions } from '../scripts/ops/horse-option-declarations.mjs';
 
 const ROOT = join(__dirname, '..');
 const DOC = 'docs/HORSE-OPTION-ROOT-CAUSES-AND-GUARDS.md';
@@ -53,7 +54,14 @@ export function sectionOffenders(root: string, sections: Section[], legacy: Lega
     'server/src/engine/HorseDataLedger.ts',
   ]
     .map((f) => readFileSync(join(root, f), 'utf8'))
-    .join('\n');
+    .join('\n')
+    // 2026-12-10: a declared option (server/src/engine/horseOptions/declared/<option>.json) is registered too
+    .concat(
+      '\n',
+      declaredHorseOptions(root)
+        .map((d: { name: string }) => `'${d.name}'`)
+        .join('\n')
+    );
   const seen = new Map<string, string>();
   for (const s of sections) {
     const arr = (k: string) => (Array.isArray(s.meta?.[k]) ? (s.meta![k] as string[]) : null);

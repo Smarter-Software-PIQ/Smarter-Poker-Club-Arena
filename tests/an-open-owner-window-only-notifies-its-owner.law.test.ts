@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
+import { pinned } from './support/pinnedActions';
 
 const root = join(__dirname, '..');
 const WORKFLOW = '.github/workflows/owner-window-ready.yml';
@@ -107,7 +108,7 @@ describe('an open owner window only notifies its owner', () => {
     });
     expect(job.if).toContain('github.run_attempt == 1');
     for (const step of job.steps) {
-      if (step.uses) expect(step.uses).toBe('actions/checkout@v5');
+      if (step.uses) expect(step.uses).toBe(pinned('actions/checkout@v5'));
     }
     const notify = job.steps.find((s: { name?: string }) => s.name === 'Notify the release owner');
     expect(notify.if).toBe("steps.decide.outputs.notify == 'true'");

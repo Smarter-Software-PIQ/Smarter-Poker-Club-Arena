@@ -24,8 +24,15 @@
  * ever will; a database read inside server/src/engine is a ledger violation.
  *
  * Pure data. No imports from the engine, so the sync service and the tests
- * can load it without the supabase client.
+ * can load it without the supabase client. (2026-12-10: the one import is the
+ * declared options, horseOptions/HorseOptionDeclarations.ts, which reads its
+ * JSON files once at load and imports nothing from the engine either.)
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export type LedgerKind =
   /** a HorseDecideOpts control read by decide() / decidePreflopV7; this also
@@ -575,6 +582,17 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
     'V49'
   ),
 ];
+
+/**
+ * THE DECLARED ROWS (2026-12-10): each declared option's flag row, then its receipts, then each amendment's receipts,
+ * in declaration order (name, file), built with the same constructors as the rows above.
+ */
+const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap((d) => [
+  ...(d.kind === 'option'
+    ? [flag(d.name, d.ledger.note ?? '', d.ledger.since ?? '', d.ledger.consumer ?? 'HorseLogic.decide')]
+    : []),
+  ...d.ledger.receipts.map((r) => receipt(r.key, r.consumer, r.note, r.since, r.ratioOf, r.minRatio)),
+]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // ─────────────────────────────────────────────────────────────────────────
@@ -13322,7 +13340,23 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // TAGS. Every leak tag the review system emits, with its reader.
   ...RETIRED_RECEIPTS,
   ...TAG_CONSUMERS,
+  // FROZEN ABOVE THIS LINE for flags and receipts (2026-12-10): a new option, or a new receipt of an existing one,
+  // declares itself in horseOptions/declared/ (HorseOptionDeclarations.ts); its rows are appended here in name order.
+  ...DECLARED_LEDGER_ENTRIES,
 ];
+// A declared flag or receipt is the only row of its key: never beside a legacy row of the same key.
+{
+  const declaredKeys = DECLARED_LEDGER_ENTRIES.map((e) => `${e.kind}:${e.key}`);
+  const wanted = new Set(declaredKeys);
+  const count = new Map<string, number>();
+  for (const e of HORSE_DATA_LEDGER) {
+    const k = `${e.kind}:${e.key}`;
+    if (wanted.has(k)) count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  for (const k of declaredKeys)
+    if (count.get(k) !== 1)
+      throw new Error(`HORSE_DATA_LEDGER: ${k} is declared in horseOptions/declared and also held by the legacy ledger`);
+}
 
 /** Receipt families: `prefix_*` entries cover every telemetry key sharing the prefix. */
 export function ledgerReceiptFor(feature: string): LedgerEntry | undefined {
@@ -13396,13 +13430,19 @@ export type OptionActedReceiptsDeclaration =
   | { readonly prefixes: readonly string[]; readonly unlessOn?: readonly string[] }
   | { readonly none: string };
 
+/** The declared options' acted receipts (their declaration's "actedReceipts"), in name order. */
+const DECLARED_ACTED_RECEIPTS: readonly (readonly [string, OptionActedReceiptsDeclaration])[] =
+  DECLARED_OPTIONS.flatMap((d) =>
+    d.actedReceipts ? [[d.name, d.actedReceipts as OptionActedReceiptsDeclaration] as const] : []
+  );
+
 const NO_OWN_RECEIPT = (what: string): { readonly none: string } => ({
   none: `fires no receipt of its own: ${what}; an acted leak cannot be read from receipts (read the trial's agree/disagree counters)`,
 });
 
 export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
-> = Object.freeze({
+> = withDeclaredEntries('OPTION_ACTED_RECEIPTS_DECLARED', {
   // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
   omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
   // the hold'em bluff-roll price on people names its answers by prefix (lead-14 VALUE-RANDVAL)
@@ -13568,4 +13608,5 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
     prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
     unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
   },
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option's acted receipts are its declaration's "actedReceipts"
+}, DECLARED_ACTED_RECEIPTS);
