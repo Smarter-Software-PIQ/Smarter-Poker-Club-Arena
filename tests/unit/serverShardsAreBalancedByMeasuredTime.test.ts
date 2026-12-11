@@ -205,16 +205,18 @@ describe('the server shards are balanced by measured time', () => {
     // Missing solo observation preserves existing value instead of zeroing it.
     expect(calibrateReleasePreload({}, stale).preload).toEqual(stale);
 
-    // Checked-in table stays calibrated to its recorded solo medians (shard 7 >= 800000).
+    // Checked-in table stays calibrated to its recorded solo medians (shard 7 >= 700000; refreshed 2026-12-11
+    // from runs 48789983112, 48762170726, 48711454149, where the retained qualification's median was 213,547 ms).
     const checkedIn = preloadFor(text, { RELEASE_TEST_SHARD: '7' });
     const expected = calibrateReleasePreload(durations, checkedIn).preload;
-    expect(checkedIn['7']).toBeGreaterThanOrEqual(800000);
+    expect(checkedIn['7']).toBeGreaterThanOrEqual(700000);
     expect(checkedIn).toEqual(expected);
 
-    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,800,000 ms).
+    // SERVER_TEST_SHARD[2] is also calibrated from solo Vitest + non-Vitest solo steps (~1,700,000 ms since the
+    // 2026-12-11 refresh: 506,030 ms of solo work).
     const checkedInServer = preloadFor(text, { SERVER_TEST_SHARD: '2' });
     const expectedServer = calibrateServerPreload(durations, checkedInServer).preload;
-    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1800000);
+    expect(checkedInServer['2']).toBeGreaterThanOrEqual(1700000);
     expect(checkedInServer).toEqual(expectedServer);
     expect(calibrateServerPreload({}, { '2': 1800000 }).preload).toEqual({ '2': 1800000 });
   });
