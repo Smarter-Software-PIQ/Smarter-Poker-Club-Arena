@@ -16,6 +16,10 @@
         "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"
       ]
     },
+    "commander-floor": {
+      "description": "Club Commander dealer rotation, cash close, and must-move transactional operations.",
+      "sources": ["PUBLISHING.md"]
+    },
     "migration-install": {
       "description": "How merged migrations reach production: Apply Merged Migration, its dispatcher and the applied-migration ledger.",
       "sources": ["CLAUDE.md", "PUBLISHING.md"]
@@ -105,6 +109,14 @@
         "docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md"
       ],
       "functions": ["fn_ca_release_*", "ca_cutover_*", "fn_ca_engine_release_*"]
+    },
+    {
+      "lane": "commander-floor",
+      "paths": [
+        "supabase/migrations/20261211022000_commander_floor_staff_transitions.sql",
+        "supabase/migrations/20261211022100_commander_safe_cash_close.sql"
+      ],
+      "functions": ["commander_floor_dealer", "commander_floor_promote", "commander_floor_close_cash"]
     },
     {
       "lane": "migration-install",
