@@ -518,8 +518,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         "holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the same all-in call price taken once more with the option off (receiptLook: one range in the pot is priced from the fixed class equity table, no global random draw), compared only to name the receipt; the decision's verdict is already set and is not touched",
       ],
       holdemRaiseDefenceOfLastDecision: [
-        1,
-        'holdemTournamentBlindDefenceIsRobustlyPriced per-hand receipt: the robust verdict of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched',
+        2,
+        'holdemTournamentBlindDefenceIsRobustlyPriced and its successor holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds, per-hand receipts: the robust verdict (and the measured-fold jam step) of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched',
       ],
       holdemPricedCall: [
         1,

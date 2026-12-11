@@ -643,6 +643,11 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
   holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-19 bd3 2026-12-11: its successor (the all in priced on the measured fold where a fold becomes a call)
+  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: holdemStage(
+    ['nlh_tournament'],
+    ['preflop']
+  ),
   // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
   holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)

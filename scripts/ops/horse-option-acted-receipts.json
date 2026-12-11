@@ -3351,6 +3351,23 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "holdem_tournament_blind_defence_measured_jam_all_in",
+        "holdem_tournament_blind_defence_measured_jam_kept_seen",
+        "holdem_tournament_blind_defence_measured_jam_node_seen",
+        "holdem_tournament_blind_defence_measured_jam_priced_seen",
+        "holdem_tournament_blind_defence_measured_jam_refused_seen",
+        "holdem_tournament_blind_defence_measured_jam_robust_all_in",
+        "holdem_tournament_blind_defence_measured_jam_robust_call",
+        "holdem_tournament_blind_defence_measured_jam_robust_fold",
+        "holdem_tournament_blind_defence_measured_jam_unpriced_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "holdemTournamentRejamCallReadsPrecomputedRange": {
       "releaseDefault": "off",
       "source": "ledger",

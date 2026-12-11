@@ -3816,6 +3816,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
+    "2026-12-11 PLO lead-19 worker bd3 (the successor of holdemTournamentBlindDefenceIsRobustlyPriced, which is watch-only: HVH-TRN2 restricted 211 fixed / 52 newly wrong, HVH48-E 3 / 11; the independent re-judging left two of the eleven uncleared, folds turned into calls where the audit priced the all in higher). Default off (read === true). Same node (Hold'em tournaments, preflop, three or more dealt, a blind facing the first non-all-in raise, nobody else in, <= 25bb) and the same robust rule (fold, call, all in under three models; the option-off decision replaced only by a 0.10bb margin under every model). Added: where that rule turns a fold into a call, the all in is priced once more with the v1 price on the opener's MEASURED fold to a blind's all-in re-raise by his players behind and the price the jam lays him (HorseHoldemTournamentOpenerFoldToJam.data.ts: 16,516 events 2026-11-20 to 12-09, 1,010 openers, public actions only, each player once, a cell one player holds over 30% of refused; his own record still scales it), and the call becomes the all in only where that price puts it 0.10bb above the call and every model (the robust three and this one) puts it 0.10bb above folding. A refused cell keeps the call. No random draw; a non-all-in raise is never replaced; the all-in call price is untouched. Measured while building: fold to a jam is steep in price and in position (price 0.36-0.38: four or more behind 18%, the button 62%; price under 0.34: under 15% everywhere). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Off: identical in every state of the other options.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentRejamCallReadsPrecomputedRange',
     "2026-12-10 PLO lead-17 worker nlh-rejam2 (the successor of holdemTournamentRejamCallReadsMeasuredRange, which passed every bar of its one grade except the pre-registered speed maximum: one node of 1,176 at 29.56 ms against 25). Default off (read === true). The SAME decision as holdemTournamentRejamCallReadsMeasuredRange on every node (proven on the replay's applicable nodes): with holdemTournamentHeadsUpBigBlindDefenceIsPriced, holdemTournamentBlindDefenceIsPriced or holdemTournamentCommittedRaiseIsPriced on, the preflop all-in call facing a jam over a non-all-in open or 3-bet reads the measured re-jam range (HorseHoldemTournamentRejamRange: shown re-jams, each player once, by depth, seat and first-raise size; the jammer's own re-raise record past two standard errors), never the solved range. What differs is cost only: the cell ranges are stored once at module load (HorseHoldemTournamentRejamRangePrecomputed, the same numbers measuredRejamRange builds, a copy per read), and the per-hand receipt's option-off look runs no second Monte Carlo (where the decision priced an overcall scenario or a second range, the option-off look is that scenario set with each equity moved by the re-jammer's class-table equity ratio, option-off range over measured range). Own receipt names (holdem_tournament_rejam_precomputed_*). Off: byte-identical in every state of the other options.",
     "Hold'em Strategy"
@@ -11479,6 +11484,60 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_blind_defence_robust_all_in',
     'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
     'the robust blind defence replaced the decision with an all in (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_node_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'default-off holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: the blind-defence node was reached and priced by the robust rule; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_kept_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'the blind defence with the measured-fold jam kept the decision the engine makes with the option off (no action beat it by the margin under every model, or the decision is a non-all-in raise); occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_unpriced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'the blind defence with the measured-fold jam could not price the node under one of the robust models and kept the decision; occurrence counter, named *_seen',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_priced_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    "a fold the robust rule turned into a call: the all in was priced on the opener's measured fold (position x price) and compared with the call; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_refused_seen',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    "a fold the robust rule turned into a call: the measured fold table has no cell for the opener's position and price (or the all in could not be priced), so the call stands; occurrence counter, named *_seen",
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_robust_fold',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'the blind defence with the measured-fold jam replaced the decision with a fold by the robust rule (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_robust_call',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'the blind defence with the measured-fold jam replaced the decision with a call by the robust rule (beats it by 0.10bb or more under every model) and the measured-fold all in did not replace the call',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_robust_all_in',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'the blind defence with the measured-fold jam replaced the decision with an all in by the robust rule (beats it by 0.10bb or more under every model)',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_blind_defence_measured_jam_all_in',
+    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
+    'a fold the robust rule turned into a call became an all in: on the measured fold the all in is 0.10bb or more above the call, and 0.10bb or more above folding under every model',
     "Hold'em Strategy"
   ),
   receipt(

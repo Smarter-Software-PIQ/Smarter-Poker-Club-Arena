@@ -7355,6 +7355,15 @@ export interface HorseDecideOpts {
    *  range). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Default OFF: only explicit true
    *  turns it on; unset or false decides exactly as before. */
   holdemTournamentBlindDefenceIsRobustlyPriced?: boolean;
+  /** HOLD'EM TOURNAMENT BLIND DEFENCE: THE JAM IS PRICED ON MEASURED FOLDS (2026-12-11, PLO lead-19 bd3;
+   *  HorseHoldemTournamentBlindDefenceMeasuredJam.ts). The successor of holdemTournamentBlindDefenceIsRobustlyPriced on
+   *  the same node (three or more dealt, a blind facing the first, non-all-in raise, nobody else in, <= 25bb). The same
+   *  robust rule; and where it turns a fold into a call, the all in is priced once more on the opener's measured fold to
+   *  a blind's jam at his position and the price it lays him (each player once, a dominated cell refused): the call
+   *  becomes the all in only where that price puts it 0.10bb above the call and every model puts it 0.10bb above
+   *  folding. No random draw; a non-all-in raise is never replaced. With holdemTournamentBlindDefenceIsPriced on, that
+   *  option owns the node. Default OFF: only explicit true turns it on; unset or false decides exactly as before. */
+  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -25773,6 +25782,7 @@ export class HorseLogic {
       if (
         tele &&
         opts.holdemTournamentBlindDefenceIsRobustlyPriced === true &&
+        opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds !== true &&
         decision !== beforeRaiseDefence
       ) {
         const robust = holdemRaiseDefenceOfLastDecision()?.robust;
@@ -25783,6 +25793,27 @@ export class HorseLogic {
               : robust.action === 'call'
                 ? 'holdem_tournament_blind_defence_robust_call'
                 : 'holdem_tournament_blind_defence_robust_all_in',
+            { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+      }
+      // holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds (default OFF): the per-hand receipt of a decision it
+      // replaced (the option-off decision and its own). Receipt only: the decision is not read or changed here.
+      if (
+        tele &&
+        opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const pend = holdemRaiseDefenceOfLastDecision();
+        if (pend?.robust?.action)
+          noteDecisionRuleReceipt(
+            pend.measuredJam?.jam
+              ? 'holdem_tournament_blind_defence_measured_jam_all_in'
+              : pend.robust.action === 'fold'
+                ? 'holdem_tournament_blind_defence_measured_jam_robust_fold'
+                : pend.robust.action === 'call'
+                  ? 'holdem_tournament_blind_defence_measured_jam_robust_call'
+                  : 'holdem_tournament_blind_defence_measured_jam_robust_all_in',
             { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
             { action: decision.action, amount: decision.amount ?? null }
           );

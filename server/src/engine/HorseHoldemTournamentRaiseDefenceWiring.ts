@@ -70,6 +70,13 @@ import {
   type RobustModelEvs,
   type RobustVerdict,
 } from './HorseHoldemTournamentBlindDefenceRobust.js';
+import {
+  measuredFoldRaiserModel,
+  measuredJamStep,
+  measuredOpenerFoldToJam,
+  openerPriceFacingJam,
+  type MeasuredJamVerdict,
+} from './HorseHoldemTournamentBlindDefenceMeasuredJam.js';
 
 export type RaiseDefenceKind =
   | 'hu_bb'
@@ -116,6 +123,9 @@ export interface RaiseDefencePending {
   readonly shortHanded?: ShortHandedVerdict | null;
   /** holdemTournamentBlindDefenceIsRobustlyPriced: the robust verdict that changed the decision (absent otherwise). */
   readonly robust?: RobustVerdict | null;
+  /** holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: the added step's verdict where the robust rule turned a
+   *  fold into a call and the all in was priced on the measured fold (absent otherwise). */
+  readonly measuredJam?: MeasuredJamVerdict | null;
   /** The answer's shape (fold, call, all_in, raise) and, for a raise, its street total. */
   readonly shape: 'fold' | 'call' | 'all_in' | 'raise';
   readonly raiseTo: number | null;
@@ -221,7 +231,11 @@ export function holdemRaiseDefenceReference(
   const onShort = opts.holdemTournamentShortHandedBlindsArePriced === true || readsOpener;
   // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the blind-defence node, answered by the robust rule
   // (HorseHoldemTournamentBlindDefenceRobust); with holdemTournamentBlindDefenceIsPriced on, that option owns the node.
-  const onRobust = opts.holdemTournamentBlindDefenceIsRobustlyPriced === true;
+  // holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds (default OFF): its successor on the same node, the same
+  // robust rule plus the all in priced on the measured fold where a fold becomes a call
+  // (HorseHoldemTournamentBlindDefenceMeasuredJam).
+  const onMeasuredJam = opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds === true;
+  const onRobust = opts.holdemTournamentBlindDefenceIsRobustlyPriced === true || onMeasuredJam;
   if (!onHu && !onBlind && !onCommitted && !onShort && !onRobust) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
@@ -324,6 +338,7 @@ export function holdemRaiseDefenceReference(
       canShove,
       allInTo,
       toCall,
+      measuredJam: onMeasuredJam,
     });
   if (kind === null) return decision;
   // v2: the nodes the solved tables cover.
@@ -509,14 +524,26 @@ function robustAnswer(a: {
   canShove: boolean;
   allInTo: number;
   toCall: number;
+  /** holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: the successor answers (its own receipts, the added step). */
+  measuredJam: boolean;
 }): HorseDecision {
   const { decision, player, gs, opts, tele, host, raises, raiser, allInTo, toCall } = a;
+  const succ = a.measuredJam;
   const bb = gs.bigBlind;
   const thinkTime = decision.thinkTime;
-  if (tele) noteFire('holdem_tournament_blind_defence_robust_priced_seen');
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (tele) {
+    if (succ) noteFire('holdem_tournament_blind_defence_measured_jam_node_seen');
+    else noteFire('holdem_tournament_blind_defence_robust_priced_seen');
+  }
+  const noteKept = (): void => {
+    if (!tele) return;
+    if (succ) noteFire('holdem_tournament_blind_defence_measured_jam_kept_seen');
+    else noteFire('holdem_tournament_blind_defence_robust_kept_seen');
+  };
   const reference = shapeOf(decision, allInTo);
   if (reference !== 'fold' && reference !== 'call' && reference !== 'all_in') {
-    if (tele) noteFire('holdem_tournament_blind_defence_robust_kept_seen');
+    noteKept();
     return decision;
   }
   // m1, m2: the equilibrium-anchored price (moved opponent with the live bubble factor; the solution's opponent).
@@ -556,7 +583,7 @@ function robustAnswer(a: {
     widthScale: readScale(read, gs.gameVariant, 'rfi'),
     foldScale: readScale(read, gs.gameVariant, 'foldTo3Bet'),
   });
-  const v1 = priceRaiseDefence({
+  const v1Spot = {
     hero: player.cards as Card[],
     bb,
     pot: gs.pot ?? 0,
@@ -570,9 +597,13 @@ function robustAnswer(a: {
     bubbleFactor: host.bubbleFactor(Math.min(heroTotal, raiserTotal)) ?? 1,
     canCall: a.canCall,
     canShove: a.canShove,
-  });
+  };
+  const v1 = priceRaiseDefence(v1Spot);
   if (!res || !v1) {
-    if (tele) noteFire('holdem_tournament_blind_defence_robust_unpriced_seen');
+    if (tele) {
+      if (succ) noteFire('holdem_tournament_blind_defence_measured_jam_unpriced_seen');
+      else noteFire('holdem_tournament_blind_defence_robust_unpriced_seen');
+    }
     return decision;
   }
   const av = res.verdict;
@@ -590,16 +621,42 @@ function robustAnswer(a: {
   ];
   const robust = robustBlindDefence(reference, models);
   if (robust.action === null) {
-    if (tele) noteFire('holdem_tournament_blind_defence_robust_kept_seen');
+    noteKept();
     return decision;
   }
-  const shape = robust.action;
+  let shape = robust.action;
+  // holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: a fold turned into a call. The all in is priced once more
+  // on the opener's measured fold at his position and the price the jam lays him (the v1 price, that one input
+  // replaced) and replaces the call only by the rule of HorseHoldemTournamentBlindDefenceMeasuredJam.measuredJamStep.
+  let measuredJam: MeasuredJamVerdict | null = null;
+  if (succ && robust.reference === 'fold' && robust.action === 'call' && a.canShove) {
+    const price = openerPriceFacingJam(v1Spot);
+    const fold =
+      price === null ? null : measuredOpenerFoldToJam(host.playersBehind(raises[0].seat), price);
+    const m4 =
+      fold === null
+        ? null
+        : priceRaiseDefence({ ...v1Spot, raiser: measuredFoldRaiserModel(model, fold.p) });
+    measuredJam = measuredJamStep(
+      models,
+      m4 ? { call: m4.evCall, all_in: m4.evShove } : null,
+      fold,
+      price
+    );
+    if (tele) {
+      if (measuredJam.reason === 'unpriced')
+        noteFire('holdem_tournament_blind_defence_measured_jam_refused_seen');
+      else noteFire('holdem_tournament_blind_defence_measured_jam_priced_seen');
+    }
+    if (measuredJam.jam) shape = 'all_in';
+  }
   pending = {
     kind: 'blind_defence',
     verdict: v1,
     anchored: av,
     anchoredNode: 'd_vs_open',
     robust,
+    measuredJam,
     shape,
     raiseTo: null,
     allInTo,
@@ -607,7 +664,14 @@ function robustAnswer(a: {
   attributeToOwner(host);
   if (tele) {
     // Literal keys: the ledger contract finds each receipt by its noteFire call.
-    if (shape === 'fold') noteFire('holdem_tournament_blind_defence_robust_fold');
+    if (succ) {
+      if (measuredJam?.jam) noteFire('holdem_tournament_blind_defence_measured_jam_all_in');
+      else if (shape === 'fold')
+        noteFire('holdem_tournament_blind_defence_measured_jam_robust_fold');
+      else if (shape === 'call')
+        noteFire('holdem_tournament_blind_defence_measured_jam_robust_call');
+      else noteFire('holdem_tournament_blind_defence_measured_jam_robust_all_in');
+    } else if (shape === 'fold') noteFire('holdem_tournament_blind_defence_robust_fold');
     else if (shape === 'call') noteFire('holdem_tournament_blind_defence_robust_call');
     else noteFire('holdem_tournament_blind_defence_robust_all_in');
   }

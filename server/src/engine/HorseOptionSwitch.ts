@@ -721,6 +721,10 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-bd2 (ships dark): the blind-defence node priced robustly: the decision it would make off
   // is replaced only by an action that beats it by 0.10bb under all three of the price's models; no random draw
   'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // 2026-12-11 PLO lead-19 bd3 (ships dark): its successor on the same node: the same robust rule, and where it turns
+  // a fold into a call the all in is priced on the opener's measured fold to a blind's jam (position x price, each
+  // player once) and replaces the call only by a 0.10bb margin over the call and over folding under every model
+  'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
   // 2026-12-10 PLO lead-17 nlh-hu (ships dark): the heads-up big blind facing a raise (any depth, where no raise-defence
   // option owns it) and the three-handed small blind first in, priced on the price, the stacks and the opponent's
   // measured open width / best-response call (his own record past 2 SE), the pay-jump bubble factor where live
@@ -1454,6 +1458,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
     'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
+  ],
+  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
+    'the robust rule (0.10bb under every model); a fold turned into a call becomes the all in where the measured fold (position x price, each player once) prices it 0.10bb above the call',
   ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,

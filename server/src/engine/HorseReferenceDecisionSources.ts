@@ -445,6 +445,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the default-off measured re-jam range (2026-12-10, holdemTournamentRejamCallReadsMeasuredRange): the range the all-in call price reads for a jam over an open or over a 3-bet while a raise-defence option is on, from shown re-jams (each player once) and the jammer's own re-raise record past two standard errors, in place of the solved jam range; pure arithmetic, no clock, no random draw; off it is never called",
     'src/engine/HorseHoldemTournamentBlindDefenceRobust.ts':
       'the default-off robust blind defence (2026-12-10, holdemTournamentBlindDefenceIsRobustlyPriced): keeps the decision unless fold, call or all in beats it by 0.10bb under every one of three price models; pure arithmetic, no clock, no random draw; off it is never called',
+    'src/engine/HorseHoldemTournamentBlindDefenceMeasuredJam.ts':
+      "the default-off measured-fold jam step of the blind defence (2026-12-11, holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds): where the robust rule turns a fold into a call, the all in replaces the call only where the v1 price on the opener's measured fold (position x price) puts it 0.10bb above the call and every model puts it 0.10bb above folding; pure arithmetic, no clock, no random draw; off it is never called",
+    'src/engine/HorseHoldemTournamentOpenerFoldToJam.data.ts':
+      "the generated measured fold of an opener to a blind's all-in re-raise by his players behind and the price the jam lays him (server/scripts/holdem-tournament-opener-fold-to-jam-fit/fit.py: public actions only, each player once, a dominated cell refused) the default-off measured-fold jam step reads",
     'src/engine/HorseHoldemTournamentRejamRangePrecomputed.ts':
       'the default-off precomputed measured re-jam range (2026-12-10, holdemTournamentRejamCallReadsPrecomputedRange): the same ranges HorseHoldemTournamentRejamRange.measuredRejamRange builds, stored once at module load and copied per read; pure arithmetic, no clock, no random draw; off it is never called',
     'src/engine/HorseHoldemTournamentRejamRange.data.ts':
