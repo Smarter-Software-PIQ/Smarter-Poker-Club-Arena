@@ -225,11 +225,6 @@
   cursor: default;
 }
 
-.case .action:enabled:hover {
-  border-color: #9ecfff;
-  filter: brightness(1.15);
-}
-
 .case :is(button, summary):focus-visible {
   outline: 2px solid #a6d9ff;
   outline-offset: 2px;
