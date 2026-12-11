@@ -95,11 +95,10 @@ const secondFactorStatus = () => ({
   prompt_enrollment: !mfaVerified(),
   blocked: false,
 });
+/* The shape supabase-js returns: the raw SVG after an unescaped prefix. */
 const DEMO_QR =
   'data:image/svg+xml;utf-8,' +
-  encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z" fill="#000"/><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z" fill="#fff"/><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM8 8h2v2H8zM12 9h3v1h-3zM9 12h1v3H9zM14 14h2v2h-2zM17 12h2v1h-2zM12 17h3v1h-3zM18 17h2v3h-2z" fill="#000"/></svg>'
-  );
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z" fill="#000"/><path d="M1 1h5v5H1zM15 1h5v5h-5zM1 15h5v5H1z" fill="#fff"/><path d="M2 2h3v3H2zM16 2h3v3h-3zM2 16h3v3H2zM9 1h1v2H9zM11 3h2v1h-2zM8 8h2v2H8zM12 9h3v1h-3zM9 12h1v3H9zM14 14h2v2h-2zM17 12h2v1h-2zM12 17h3v1h-3zM18 17h2v3h-2z" fill="#000"/></svg>';
 const mfa = {
   listFactors: () =>
     Promise.resolve({

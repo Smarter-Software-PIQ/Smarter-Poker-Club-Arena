@@ -21,6 +21,7 @@ import {
   findVerifiedTotpFactor,
   groupSecret,
   normalizeCode,
+  qrImageSrc,
   startTotpEnrolment,
   verifyTotpCode,
   type Enrolment,
@@ -224,7 +225,7 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
               {stage.enrolment.qrCode && (
                 <img
                   className="second-factor__qr"
-                  src={stage.enrolment.qrCode}
+                  src={qrImageSrc(stage.enrolment.qrCode)}
                   alt="Two-Factor Setup QR Code"
                   width={176}
                   height={176}

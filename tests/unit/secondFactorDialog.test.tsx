@@ -33,7 +33,7 @@ function fakeMfa(opts: { verified?: boolean; goodCode?: string } = {}) {
       data: {
         id: 'f-new',
         totp: {
-          qr_code: 'data:image/svg+xml;utf-8,<svg/>',
+          qr_code: 'data:image/svg+xml;utf-8,<svg fill="#fff"/>',
           secret: 'ABCDEFGHIJKLMNOP',
           uri: 'otpauth://x',
         },
@@ -80,7 +80,11 @@ describe('SecondFactorDialog', () => {
     await screen.findByText('Two-Factor Needed');
     fireEvent.click(screen.getByRole('button', { name: 'Set Up Two-Factor' }));
 
-    expect(await screen.findByAltText('Two-Factor Setup QR Code')).toBeTruthy();
+    const qr = await screen.findByAltText('Two-Factor Setup QR Code');
+    // the '#' in the SVG is escaped, so the data URL is not cut at a fragment
+    expect(qr.getAttribute('src')).toBe(
+      `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg fill="#fff"/>')}`
+    );
     expect(screen.getByLabelText('Manual Key')).toHaveTextContent('ABCD EFGH IJKL MNOP');
     expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: 'f-stale' });
     expect(mfa.enroll).toHaveBeenCalledWith(expect.objectContaining({ factorType: 'totp' }));

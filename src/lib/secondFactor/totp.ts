@@ -86,6 +86,20 @@ export function groupSecret(secret: string): string {
   return (String(secret || '').match(/.{1,4}/g) || []).join(' ');
 }
 
+/**
+ * supabase-js hands the QR back as `data:image/svg+xml;utf-8,<svg ...>` with
+ * the SVG unescaped; a `#` colour inside it would end the URL at a fragment
+ * and the image would not draw. Re-encode it so it always draws.
+ */
+export function qrImageSrc(qr: string): string {
+  const s = String(qr || '');
+  const m = s.match(/^data:image\/svg\+xml;utf-8,([\s\S]*)$/);
+  const raw = m ? m[1] : s;
+  if (raw.trimStart().startsWith('<'))
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(raw)}`;
+  return s;
+}
+
 /** The account's verified authenticator factor, or null when it has none. */
 export async function findVerifiedTotpFactor(mfa: MfaApi): Promise<MfaFactor | null> {
   const { data, error } = await mfa.listFactors();
