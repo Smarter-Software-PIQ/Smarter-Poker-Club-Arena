@@ -1880,6 +1880,13 @@
       "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
+    "omahaFacingBetDefenceIsShownStrengthPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_shown_defence_"],
+      "unlessOn": []
+    },
     "omahaOpponentLifetimeHudDecides": {
       "releaseDefault": "off",
       "source": "none_declared",

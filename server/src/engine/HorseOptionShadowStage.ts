@@ -299,6 +299,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn', 'river']),
   }),
+  // PLO lead-17 defend-v2 2026-12-10: the shown-strength facing-bet defence (inside omahaFacingBetEv's verdict)
+  omahaFacingBetDefenceIsShownStrengthPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn', 'river']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
   omahaFacingBetIsDefendedAtIndifference: Object.freeze({
     games: Object.freeze([4, 5] as const),

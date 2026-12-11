@@ -2128,6 +2128,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   flag(
+    'omahaFacingBetDefenceIsShownStrengthPriced',
+    "PLO lead-17 worker defend-v2 2026-12-10 (the successor of omahaFacingBetIsDefendedAtIndifference, graded once NOT MET; three causes verified on that grade's outputs: the straddle rank read every Horse hand of the node type, so 695 of 842 straddles called where indifference is 0.56; a cell held one share spread evenly over a stated value region while people's shown raises sit at its top; river bets after the bettor's own earlier check-raise had no cell). PLO4/PLO5 cash (table and Lightning, one board, high only, no bomb pot), turn and river, heads-up, inside omahaFacingBetEv, facing a bet or raise; default off (read === true); PLO6, tournaments, hold'em and multiway untouched. Every bettor alike (owner rule 8). The call is priced on the STRENGTH HISTOGRAM of people's shown wagers of this street, line (first bet / fires again / bet after his own earlier check-raise / raise / check-raise) and size with EACH PLAYER COUNTED ONCE (no player above 30% of a cell; a refused cell's parent answers, a bet after his earlier check-raise has no parent; no per-player shrinkage; HorseOmahaShownDefence.ts and its generated data): the Horse's exact share against each strength bin (river: by percentile; turn: over every river card), at the standing verdict's realization, rake and margin. The band is 2 standard errors of this hand's expected value over players (jackknife covariance of the histogram), or the bettor's own lifetime shown record's sampling band once that record is read (30 shown wagers and beyond 2 standard errors). The whole band above the margin calls, the whole band below folds; a straddle is defended at the price-indifference frequency (1 - risk / (risk + reward) of his wager), the hand ranked by its position in the band among the hands that reach such a node and straddle (a measured row). No draw.",
+    'V94'
+  ),
+  flag(
     'omahaOpponentLifetimeHudDecides',
     "PLO-OWNER lane OPPONENT-HUD-9 2026-11-21 (lead rulings 12:58 PM Chicago item 4: the consumer rebuilt on the list train). PLO4/PLO5 cash, postflop; default off (read === true); acts only together with omahaOpponentLifetimeHud (the store and packet). HorseMind.opponentRead takes the opponent's counters from his lifetime public profile (shrunk n/(n+k)) in place of the shared presumption, plus the measured fold calibration; graded record 2 (seed 20261124) as omahaOpponentLifetimeHud on lifetime-hud3.",
     'V94'
@@ -7642,6 +7647,54 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'V94'
   ),
   receipt(
+    'omaha_shown_defence_priced',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the shown-strength price decided a heads-up turn or river call or fold facing a bet or raise on the each-player-once strength histogram of people's shown wagers of the street, line and size (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_band_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the whole band of this hand's expected value over the cell's players is above the margin: the Horse calls (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_band_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the whole band of this hand's expected value over the cell's players is at or below the margin: the Horse folds (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_indifference_call',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    'the band straddles the price and the hand ranks inside the price-indifference frequency among the hands that reach such a node and straddle: the Horse calls (omahaFacingBetDefenceIsShownStrengthPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_indifference_fold',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    'the band straddles the price and the hand ranks outside the price-indifference frequency among the hands that reach such a node and straddle: the Horse folds (omahaFacingBetDefenceIsShownStrengthPriced)',
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_parent_cell',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the cell of the wager's own line and size was refused (too few players, too few shown wagers, or one player above 30%) and a parent cell answered (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_record_read',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the bettor's lifetime shown record of the street and kind differs from people's by more than 2 standard errors over at least 30 shown wagers and moved the histogram's weak part (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
+    'omaha_shown_defence_changed',
+    'HorseLogic omahaFacingBetEvRule (HorseOmahaShownDefence)',
+    "the shown-strength price's call or fold differs from the verdict served without it (omahaFacingBetDefenceIsShownStrengthPriced)",
+    'V94'
+  ),
+  receipt(
     'omaha_people_prior_changed',
     'HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior)',
     'the verdict on the people-measured share differs from the verdict on the old population prior and the public reads (omahaFacingBetPriorIsPeopleMeasured)',
@@ -13130,6 +13183,8 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   omahaFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_people_prior_'] },
   // the defended facing-bet price names its own receipts in their descriptions; declared by prefix
   omahaFacingBetIsDefendedAtIndifference: { prefixes: ['omaha_defend_'] },
+  // the shown-strength facing-bet defence names its own receipts in their descriptions; declared by prefix
+  omahaFacingBetDefenceIsShownStrengthPriced: { prefixes: ['omaha_shown_defence_'] },
   // the people-measured multiway field names its own receipts in their descriptions; declared by prefix
   omahaMultiwayFieldIsPeopleMeasured: { prefixes: ['omaha_mw_people_field_'] },
   // the hidden-bet people cells name their own receipt in its description

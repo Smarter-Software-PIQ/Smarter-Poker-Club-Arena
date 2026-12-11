@@ -494,6 +494,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 defend-v1: the facing-bet call or fold on people's each-player-once share, defended at the
   // price-indifference frequency inside the estimate's band (ships dark)
   'omahaFacingBetIsDefendedAtIndifference',
+  // 2026-12-10 PLO lead-17 defend-v2: the facing-bet call or fold on the each-player-once strength histogram of
+  // people's shown wagers, a straddle defended at the price-indifference frequency by rank among straddles (ships dark)
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   // 2026-11-27 PLO-OWNER lead-7 (plo4-audit): the multiway field of the facing-bet price measured on people (ships dark)
   'omahaMultiwayFieldIsPeopleMeasured',
   // 2026-11-27 lead-8 lane OFA: the flop / turn people cells and the bettor's record count the bets people never

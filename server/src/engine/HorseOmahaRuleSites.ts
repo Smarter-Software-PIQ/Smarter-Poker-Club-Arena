@@ -549,6 +549,9 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaFlopFacingBetEquityIsPeoplePriced: priced(
     "heads-up on the flop facing one bet in a single-raised pot, the bet made heads-up, where the priced flop pressure cap prices the call: the call-or-fold check reads the Horse's equity against the bettor's people-priced flop range (his own record, then PEOPLE-ONLY measured flop bets of this size, then the balanced share behind a thin cell) instead of the lower of that and the sampler's equity; expected value is still computed per hand, it only turns a fold into a call and never adds a raise (default OFF; PLO-OWNER lead-10 2026-11-28)"
   ),
+  omahaFacingBetDefenceIsShownStrengthPriced: priced(
+    "a heads-up turn or river call or fold facing a bet or raise is the Horse's exact share against each strength bin of the bettor (river: by percentile; turn: over every river card) times the each-player-once strength histogram of people's shown wagers of the street, line and size, against the price, with the error of this hand's expected value over players as the band (his own lifetime shown record only beyond 2 standard errors); where the band straddles the price the hand continues when its rank among the hands that reach such a node and straddle is inside the price-indifference frequency"
+  ),
   omahaFacingBetIsDefendedAtIndifference: priced(
     "a heads-up turn or river call or fold facing a person's bet or raise is the facing-bet verdict (the Horse's exact equity against the bettor's range, against the price) counted at both edges of the band of people's each-player-once non-value share of the street, line and size (his own lifetime shown record only beyond 2 standard errors); where the band straddles break-even the hand continues when its rank within the Horses' measured range at the node is inside the price-indifference frequency"
   ),
