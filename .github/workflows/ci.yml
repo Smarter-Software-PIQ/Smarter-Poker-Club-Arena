@@ -4398,6 +4398,11 @@ jobs:
           if [ "$SERVER_TEST_SHARD" = 8 ]; then
             npm test -- src/handlers/playerHudLoad.test.ts
           fi
+          # Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are
+          # measured first, one file at a time in one worker, and left out of the parallel run that follows.
+          export SERVER_TIMING_LAWS=alone
+          npm test -- --shard="$SERVER_TEST_SHARD/8"
+          export SERVER_TIMING_LAWS=apart
           npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$SERVER_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
       # Guards the single highest-impact line of the freeze fix. The all-in
