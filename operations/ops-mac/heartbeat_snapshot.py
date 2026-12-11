@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Collect one bounded heartbeat snapshot; optional probes cannot silence it."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -147,6 +148,138 @@ def memory_snapshot(ps_output=None):
     return result
 
 
+# MEMORY PRESSURE PAGES BEFORE THE HOST THRASHES (2026-12-11). The memory
+# section above only recorded who held the memory. On 2026-12-10 nothing raised
+# an alert until the consequences did (false SSD alerts, a silent heartbeat).
+# Each heartbeat now turns the kernel's level into one HostMemoryPressure
+# episode per level (warning for warn, critical for critical), naming the
+# largest families, and ends that exact row when the level is normal again.
+# Same discipline as ssd-watch: every transition is saved with its event key
+# before it is sent, a failed send is resent under the same key on the next
+# heartbeat, a recovery updates the original row (never an appended twin), and
+# an unknown level neither opens nor clears an episode.
+MEMORY_SOURCE = 'host-heartbeat'
+MEMORY_ALERT = 'HostMemoryPressure'
+MEMORY_HOST = 'ops-mac-studio'
+MEMORY_TARGET_TASK = '01a09b86-5ba8-7290-8657-1041f13dd3ca'  # Production Alerts chat
+MEMORY_SEVERITY = {'warn': 'warning', 'critical': 'critical'}
+MEMORY_STATE = Path(os.environ.get('HEARTBEAT_MEMORY_STATE', '') or
+                    Path.home() / '.smarter-poker/memory-pressure-state.json')
+MEMORY_SEND_TIMEOUT = 20
+
+
+def lit(value):
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def memory_events(state, memory, now):
+    """Advance the saved state by one observation; return (state, new events)."""
+    opened = state.get('open')
+    events = []
+    level = (memory or {}).get('pressure')
+    if level not in ('normal', 'warn', 'critical'):
+        return state, events  # unknown: retain any open episode, open nothing
+    if opened and opened.get('level') != level:
+        events.append({'action': 'resolved', 'key': opened['key'], 'since': opened['since'],
+                       'cleared_at': now, 'cleared_by': level})
+        opened = None
+    if level in MEMORY_SEVERITY and not opened:
+        key = 'memory-pressure:' + MEMORY_HOST + ':' + level + ':' + now + ':firing'
+        opened = {'level': level, 'since': now, 'key': key}
+        top = (memory or {}).get('top') or []
+        summary = MEMORY_HOST + ' memory pressure ' + level + '; largest: ' + ', '.join(
+            f"{t.get('family')} x{t.get('count')} {t.get('rss_gib')} GiB" for t in top[:4])
+        events.append({'action': 'firing', 'key': key, 'severity': MEMORY_SEVERITY[level], 'payload': {
+            'target_task_id': MEMORY_TARGET_TASK, 'host': MEMORY_HOST,
+            'labels': {'host': MEMORY_HOST, 'scope_id': 'memory:' + MEMORY_HOST},
+            'since': now, 'detected_at': now, 'pressure': level,
+            'swap_used_mb': (memory or {}).get('swap_used_mb'), 'top': top,
+            'alert': {'annotations': {'summary': summary[:300]}}}})
+    new_state = dict(state, open=opened)
+    return new_state, events
+
+
+def memory_alert_sql(event):
+    if event['action'] == 'firing':
+        record = 'public.fn_record_operational_alert(' + ', '.join([
+            lit(MEMORY_SOURCE), lit(event['key']), lit(MEMORY_ALERT), lit('firing'),
+            lit(event['severity']), lit(json.dumps(event['payload'])) + '::jsonb']) + ')'
+        # A resend after a lost acknowledgement reuses the row; it is not a new firing.
+        body = ('DECLARE original public.operational_alert_events%ROWTYPE; BEGIN '
+                'PERFORM pg_advisory_xact_lock(hashtextextended(' + lit(MEMORY_SOURCE + ':' + event['key']) + ',0)); '
+                'SELECT * INTO original FROM public.operational_alert_events WHERE source=' + lit(MEMORY_SOURCE) +
+                ' AND event_key=' + lit(event['key']) + ' FOR UPDATE; '
+                'IF NOT FOUND THEN PERFORM ' + record + '; END IF; END;')
+        return 'DO ' + lit(body)
+    if event['action'] == 'resolved':
+        evidence = json.dumps({'resolved_at': event['cleared_at'],
+                               'resolution': 'heartbeat measured memory pressure ' + event['cleared_by'],
+                               'resolution_evidence': {'since': event['since'], 'cleared_by': event['cleared_by']}})
+        body = ('DECLARE original public.operational_alert_events%ROWTYPE; BEGIN '
+                'SELECT * INTO STRICT original FROM public.operational_alert_events WHERE source=' + lit(MEMORY_SOURCE) +
+                ' AND event_key=' + lit(event['key']) + ' AND alertname=' + lit(MEMORY_ALERT) + ' FOR UPDATE; '
+                "IF original.payload->>'since' IS DISTINCT FROM " + lit(event['since']) +
+                " THEN RAISE EXCEPTION 'MEMORY_RECOVERY_IDENTITY_MISMATCH'; END IF; "
+                "IF original.status='firing' THEN UPDATE public.operational_alert_events SET status='resolved', "
+                'payload=payload || ' + lit(evidence) + "::jsonb WHERE id=original.id; END IF; END;")
+        return 'DO ' + lit(body)
+    raise ValueError('unknown memory alert action')
+
+
+def db_send(sql, ops_dir=None):
+    db = Path(ops_dir or Path(__file__).resolve().parent) / 'db.sh'
+    result = subprocess.run([str(db), '-v', 'ON_ERROR_STOP=1', '-f', '-'], input=sql + ';\n',
+                            capture_output=True, text=True, timeout=MEMORY_SEND_TIMEOUT)
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout)[-200:])
+
+
+def save_memory_state(state_file, state):
+    state_file = Path(state_file)
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = state_file.with_name(state_file.name + '.new')
+    with open(tmp, 'w') as handle:
+        json.dump(state, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(tmp, state_file)
+
+
+def run_memory_alerts(snapshot_json, state_file=None, send=db_send, now=None):
+    """One heartbeat's memory alerting. Never raises: the heartbeat is recorded already."""
+    state_file = Path(state_file or MEMORY_STATE)
+    try:
+        with open(str(state_file) + '.lock', 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try:
+                state = json.loads(state_file.read_text())
+            except FileNotFoundError:
+                state = {'open': None, 'pending': []}
+            if not isinstance(state, dict) or not isinstance(state.get('pending', []), list):
+                return 'memory alerts: saved state is invalid; kept for recovery, nothing sent'
+            memory = (json.loads(snapshot_json) if isinstance(snapshot_json, str) else snapshot_json).get('memory')
+            now = now or time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            state, events = memory_events(state, memory, now)
+            state['pending'] = list(state.get('pending', [])) + events
+            save_memory_state(state_file, state)
+            notes = []
+            while state['pending']:
+                event = state['pending'][0]
+                try:
+                    send(memory_alert_sql(event))
+                except Exception as exc:  # resent under the same key next heartbeat
+                    notes.append('not sent ' + event['action'] + ' ' + event['key'] + ': ' + str(exc)[:120])
+                    break
+                notes.append('sent ' + event['action'] + ' ' + event['key'])
+                state['pending'].pop(0)
+                save_memory_state(state_file, state)
+            return 'memory alerts: ' + ('; '.join(notes) or 'no change (' + str((memory or {}).get('pressure')) + ')')
+    except BlockingIOError:
+        return 'memory alerts: another heartbeat owns the state; skipped'
+    except Exception as exc:
+        return 'memory alerts failed: ' + (exc.__class__.__name__ + ': ' + str(exc))[:200]
+
+
 def run_job(command_args, timeout=JOB_TIMEOUT, grace=3):
     """Bound the existing one-shot job, including database/helper cleanup.
 
@@ -220,6 +353,9 @@ def snapshot(ops_dir=None, queue_dir=None):
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--memory-alerts':
+        print(run_memory_alerts(sys.argv[2]))
+        sys.exit(0)
     if len(sys.argv) == 3 and sys.argv[1] == '--run-job':
         sys.exit(run_job(['/bin/zsh', sys.argv[2], '--within-heartbeat-deadline']))
     print(json.dumps(snapshot()))

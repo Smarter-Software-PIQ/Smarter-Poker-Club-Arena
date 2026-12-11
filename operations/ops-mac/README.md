@@ -174,6 +174,18 @@ reached 231, diskutil timed out and the heartbeat went silent; the Jetsam report
 so the jobs could not be named. `ps` is bounded like every other probe: a timeout records an error and
 the pressure and swap readings are kept.
 
+## Memory pressure pages, and holds new heavy jobs (2026-12-11)
+
+The heartbeat turns the kernel's memory pressure level into one `HostMemoryPressure` episode per level
+(source `host-heartbeat`; `warning` for warn, `critical` for critical; class `host_capacity`), naming the
+largest process families, and ends that exact original row when the level is normal again. Transitions are
+saved in `~/.smarter-poker/memory-pressure-state.json` before they are sent, and a failed send is resent
+under the same key on the next heartbeat. An unknown level opens and clears nothing.
+
+`scripts/lib/heavy-queue.sh` also holds a free slot while the level is warn or critical and another heavy
+job runs (`CA_HEAVY_QUEUE_MEMORY_GUARD=off` disables it). The first job always starts, an unknown level
+never holds, and `CA_HEAVY_QUEUE_MAX_WAIT` still bounds the wait.
+
 ## Heartbeat deadline and installation proof
 
 `heartbeat_snapshot.py` bounds optional disk, process and queue observations in child processes;
