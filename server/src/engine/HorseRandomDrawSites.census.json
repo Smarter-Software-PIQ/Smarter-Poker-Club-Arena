@@ -68,12 +68,12 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
-      "anchor": "planVerdict",
+      "anchor": "next",
       "text": "intent = fastRandom() < (tourneyAggro ? 0.5 : 0.35);",
       "cls": "bluff-roll-site",
       "site": "barrel_plan",
       "audit": "R6p",
-      "note": "the V7 barrel-plan intent roll (HorseMind.notePlan); still drawn with omahaBarrelPlanRollIsPriced on (it feeds the river story the river options price), but the turn continuation/give-up rolls and the V38 scare-blocker read no longer depend on it | lead-14 NLHFLOP 2026-12-03: decides no FLOP action (drawn inside planBarrel after a bet is chosen); under holdemFlopFirstBetIsPriced it is drawn exactly where the replaced flop site drew it, so it stays a live TURN coin flip (the turn's stored plan): next site to replace in a turn build | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers)"
+      "note": "the V7 barrel-plan intent roll (HorseMind.notePlan); still drawn with omahaBarrelPlanRollIsPriced on (it feeds the river story the river options price), but the turn continuation/give-up rolls and the V38 scare-blocker read no longer depend on it | lead-14 NLHFLOP 2026-12-03: decides no FLOP action (drawn inside planBarrel after a bet is chosen); under holdemFlopFirstBetIsPriced it is drawn exactly where the replaced flop site drew it, so it stays a live TURN coin flip (the turn's stored plan): next site to replace in a turn build | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
@@ -103,21 +103,21 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "sizeRb",
-      "text": "u: fastRandom(),",
+      "text": "u: noCoin ? 0.5 : fastRandom(),",
       "cls": "bluff-roll-site",
       "site": "river_table",
       "audit": "R2",
-      "note": "heads-up river bluff table and its leads (u / rollRb / the V86 persona river roll)"
+      "note": "heads-up river bluff table and its leads (u / rollRb / the V86 persona river roll); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "rollRb",
-      "text": "const rollRb = fastRandom();",
+      "text": "const rollRb = noCoin ? 1 : fastRandom();",
       "cls": "bluff-roll-site",
       "site": "river_table",
       "audit": "R2",
-      "note": "heads-up river bluff table and its leads (u / rollRb / the V86 persona river roll)"
+      "note": "heads-up river bluff table and its leads (u / rollRb / the V86 persona river roll); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
@@ -133,41 +133,41 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "sizeMw",
-      "text": "u: fastRandom(),",
+      "text": "u: noCoin ? 0.5 : fastRandom(),",
       "cls": "bluff-roll-site",
       "site": "multiway_river_table",
       "audit": "R3",
-      "note": "multiway river bluff table"
+      "note": "multiway river bluff table; horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "pMw",
-      "text": "if (sizeMw.sizeFrac > 0 && fastRandom() < pMw) {",
+      "text": "(noCoin ? noCoinBets(sizeMw.sizeFrac, equity) : fastRandom() < pMw)",
       "cls": "bluff-roll-site",
       "site": "multiway_river_table",
       "audit": "R3",
-      "note": "multiway river bluff table"
+      "note": "multiway river bluff table; horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "sizeFt",
-      "text": "u: fastRandom(),",
+      "text": "u: noCoin ? 0.5 : fastRandom(),",
       "cls": "bluff-roll-site",
       "site": "flop_turn_table",
       "audit": "R1",
-      "note": "flop/turn semi-bluff table"
+      "note": "flop/turn semi-bluff table; horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "sizeFt",
-      "text": "if (sizeFt.sizeFrac > 0 && fastRandom() < pFtUse) {",
+      "text": "(noCoin ? noCoinBets(sizeFt.sizeFrac, equity) : fastRandom() < pFtUse)",
       "cls": "bluff-roll-site",
       "site": "flop_turn_table",
       "audit": "R1",
-      "note": "flop/turn semi-bluff table | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (no draw at the site when on; multiway, turn and river roll as before)"
+      "note": "flop/turn semi-bluff table | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (no draw at the site when on; multiway, turn and river roll as before); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
@@ -319,21 +319,21 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "roll39",
-      "text": "const roll39 = fastRandom();",
+      "text": "const roll39 = noCoin ? 1 : fastRandom();",
       "cls": "bluff-roll-site",
       "site": "barrel_plan",
       "audit": "R6 continuation",
-      "note": "planned barrel continuation roll (roll39). Yields under omahaBarrelPlanRollIsPriced (heads-up PLO4/PLO5 cash flop/turn, default OFF, game-scoped) as under omahaFlopTurnBluffRollIsPriced; on the river (barrel_plan) under omahaRiverBluffRollIsPriced. | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers)"
+      "note": "planned barrel continuation roll (roll39). Yields under omahaBarrelPlanRollIsPriced (heads-up PLO4/PLO5 cash flop/turn, default OFF, game-scoped) as under omahaFlopTurnBluffRollIsPriced; on the river (barrel_plan) under omahaRiverBluffRollIsPriced. | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "dynFrac86",
-      "text": "} else if (!barrelPlan && equity < 0.52 && fastRandom() < (tourneyAggro ? 0.65 : 0.8)) {",
+      "text": ": fastRandom() < (tourneyAggro ? 0.65 : 0.8))",
       "cls": "bluff-roll-site",
       "site": "barrel_plan",
       "audit": "R6 give-up",
-      "note": "unplanned give-up roll. Yields under omahaBarrelPlanRollIsPriced (heads-up PLO4/PLO5 cash flop/turn, default OFF, game-scoped) as under omahaFlopTurnBluffRollIsPriced; on the river (barrel_plan) under omahaRiverBluffRollIsPriced. | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers)"
+      "note": "unplanned give-up roll. Yields under omahaBarrelPlanRollIsPriced (heads-up PLO4/PLO5 cash flop/turn, default OFF, game-scoped) as under omahaFlopTurnBluffRollIsPriced; on the river (barrel_plan) under omahaRiverBluffRollIsPriced. | lead-14 MTTBET 2026-12-04: in NLH TOURNAMENTS (v57 tourneyAggro: 0.50 / 0.66 turn, 0.42 river / 0.65) holdemTournamentFirstBetIsPricedOnPeople (default OFF) prices the heads-up FLOP and TURN check left at the end of the wager rules; this roll still draws, and on the RIVER the tournament first bet stays a coin flip under the option (v1 graded NOT MET there: 16 held-out answers); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
@@ -359,33 +359,33 @@
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "cbetSize",
-      "text": "fastRandom() < (oppCount === 1 ? 0.6 : 0.35) *",
+      "text": ": fastRandom() < (oppCount === 1 ? 0.6 : 0.35) *",
       "cls": "unattributed",
-      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic c-bet roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1) | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this roll on the NLH cash heads-up flop (no draw when on) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (takes priority over holdemBluffRollIsPricedOnPeople on the flop when both are on; multiway, turn and river roll as before)"
+      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic c-bet roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1) | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this roll on the NLH cash heads-up flop (no draw when on) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (takes priority over holdemBluffRollIsPricedOnPeople on the flop when both are on; multiway, turn and river roll as before); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "pricedSemi",
-      "text": "fastRandom() < params.bluffFreq *",
+      "text": ": fastRandom() < params.bluffFreq *",
       "cls": "unattributed",
-      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic semi-bluff roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (no draw at the site when on; multiway, turn and river roll as before)"
+      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): generic semi-bluff roll: NOT REACHED in PLO4/PLO5 cash (the PLO sites above return first). Production 2026-11-19..12-02: REACHED in other games (v16_reads_cbet, fired just before this roll, 4,185 times, Lightning 1,189): not dead (lead-13 RETIRE, K1) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (no draw at the site when on; multiway, turn and river roll as before); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "pureOnPeople",
-      "text": "fastRandom() < params.bluffFreq *",
+      "text": ": fastRandom() < params.bluffFreq *",
       "cls": "unattributed",
-      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): heads-up pure-bluff roll: reached 1.6/2.3 a day with people, almost never passes (0.0 bets a day with people); realised n 1/38 THIN; a bluff roll, open for the bluff lanes | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this heads-up NLH cash pure-bluff roll on people's measured fold (no draw when on) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (takes priority over holdemBluffRollIsPricedOnPeople on the flop when both are on; turn/river handled by holdemBluffRollIsPricedOnPeople when on)"
+      "note": "memory-on replay lead-12 VALUE 2026-12-01 (l12-value/out/VERDICTS-P2.md, people nodes Nov 24-Dec 1 + Horse-only sample): heads-up pure-bluff roll: reached 1.6/2.3 a day with people, almost never passes (0.0 bets a day with people); realised n 1/38 THIN; a bluff roll, open for the bluff lanes | lead-14 VALUE-RANDVAL 2026-12-03: holdemBluffRollIsPricedOnPeople (default OFF) prices this heads-up NLH cash pure-bluff roll on people's measured fold (no draw when on) | lead-14 NLHFLOP 2026-12-03: holdemFlopFirstBetIsPriced (default OFF) prices this roll on the NLH cash heads-up flop with nothing to call (takes priority over holdemBluffRollIsPricedOnPeople on the flop when both are on; turn/river handled by holdemBluffRollIsPricedOnPeople when on); horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
       "fn": "decidePostflop",
       "anchor": "overbetBluff",
-      "text": "fastRandom() < 0.3;",
+      "text": ": fastRandom() < 0.3);",
       "cls": "not-pot-limit",
-      "note": "gated !vi.isPotLimit: never reached in PLO"
+      "note": "gated !vi.isPotLimit: never reached in PLO; horseBluffIsPricedNeverRolled (default OFF, 2026-12-11): priced, never drawn"
     },
     {
       "file": "HorseLogic.ts",
