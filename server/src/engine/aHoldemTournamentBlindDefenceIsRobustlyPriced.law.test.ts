@@ -44,6 +44,7 @@ import {
   HAND_OPTION_RECEIPT_OPTIONS,
   HAND_OPTION_RULE_RECEIPTS,
 } from './HorseHandOptionReceipts.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import type { SeatPlayer } from '../types.js';
 
 const ROBUST = 'holdemTournamentBlindDefenceIsRobustlyPriced';
@@ -315,5 +316,19 @@ describe('through HorseLogic.decide', () => {
         ratios.push(med(on) / Math.max(0.01, med(off)));
       }
     expect(med(ratios)).toBeLessThanOrEqual(1.5);
+  }, 300_000);
+
+  it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts: fastest of alternating rounds)', () => {
+    const specs = GRID.flatMap(([depth, open, hero]) =>
+      SAMPLE.slice(0, 12).map((cls) => stealSpot(depth, open, hero, comboOf(cls)))
+    );
+    const runAll = (extra: Record<string, unknown>) => () => {
+      for (const spec of specs) run(spec, extra);
+    };
+    const cost = measureRelativeCost(runAll({ [ROBUST]: true }), runAll({}), {
+      warmupRounds: 3,
+      rounds: 15,
+    });
+    expect(cost.ratio).toBeLessThanOrEqual(1.5);
   }, 300_000);
 });

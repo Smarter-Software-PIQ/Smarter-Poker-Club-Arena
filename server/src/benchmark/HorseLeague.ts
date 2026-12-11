@@ -7282,6 +7282,19 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemTournamentBlindDefenceIsPriced: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 nlh-bd2 (holdemTournamentBlindDefenceIsRobustlyPriced, default OFF): the successor of
+  // holdemTournamentBlindDefenceIsPriced on the same node and table (its card above), against the option off
+  {
+    name: 'mtt6_holdem_tournament_blind_defence_is_robustly_priced_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: { holdemTournamentBlindDefenceIsRobustlyPriced: true },
+    b: {},
+  },
   // The six-handed Sit & Go format (2026-11-24): all three options together, 17bb, no ante, two paid.
   {
     name: 'sng6_holdem_tournament_raise_defence_is_priced_17bb',
