@@ -951,7 +951,7 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   // staged-option tail law on the hosted runners (tail 2.04-2.08 against the bar of 2, once the meter's clock read
   // real time; 1.85-1.88 in the full law file on a CI-class container). Default OFF, Evidence NOT MET, no switch row in
   // production, so nothing live changes. Held off-only until its cost is cut (reuse one joint sample across bet sizes
-  // and caller counts, with a regrade proof) and it meets the bars; it is on KNOWN_SLOW_TAIL until then.
+  // and caller counts, with a regrade proof); it is unstaged (HorseOptionShadowStage.ts) until it meets the bars.
   omahaMultiwayValueBetIsPriced: hold(
     'coordinator ruling 2026-12-11 (CI-reliability lane, PR #13153): a staged option over the tail bar takes no switch row',
     'its own pricing doubles the slowest multiway decides (tail 2.04-2.08 > 2 on CI): held until its cost is cut and it meets the bars'

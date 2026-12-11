@@ -61,18 +61,19 @@ The clock fix stood up on CI. `omahaMultiwayValueBetIsPriced` then read
 computation: a joint sample per bet size and caller count roughly doubles the
 slowest multiway decides.
 
-- `omahaMultiwayValueBetIsPriced` is back on `KNOWN_SLOW_TAIL`, held to twice
-  its measured CI tail and max (tail 2.08, max 2.08). `KNOWN_SLOW_TAIL_MAX`
-  goes from 5 to 6, with the reason in the law file.
-- It is held OFF-ONLY in `HorseOptionSwitch.ts` (status `hold`), with no switch
-  row. Migration
+- The ruling asked for both KNOWN_SLOW_TAIL and off-only. The repository does not allow both: a staged option must
+  take shadow (`aListedOptionInShadowStageNeverChangesTheActedDecision`), and an off-only option takes none. So the
+  option is held OFF-ONLY in `HorseOptionSwitch.ts` (status `hold`) and UNSTAGED from `OPTION_SHADOW_STAGE`, which
+  keeps it out of the tail law; `KNOWN_SLOW_TAIL` and its maximum of 5 are unchanged. Re-staging it brings it back
+  under the bars before any switch row. Following the satellite precedent, an off-only option needs no cost law, so
+  its `HorseOptionCostProof` entry is commented out (its law file still runs), and its acted-receipt entry leaves
+  `scripts/ops/horse-option-acted-receipts.json`. Migration
   `20261211141429_horse_option_hold_multiway_value_bet_off_only.sql` is one
-  `fn_ca_horse_option_register(..., true, 'none', ...)` call. It changes no
-  live behaviour: the option is default OFF, Evidence NOT MET, and production
-  has no switch row for it (read 2026-12-11). The migration needs installing.
+  `fn_ca_horse_option_register(..., true, 'none', ...)` call. No live behaviour changes: the option is default OFF,
+  Evidence NOT MET, and production has no switch row for it (read 2026-12-11). The migration needs installing.
 - Owner-lane fix: reuse one joint sample across bet sizes and caller counts,
-  with a regrade proof. When it meets the bars, it comes off `KNOWN_SLOW_TAIL`
-  and the off-only hold is lifted by name.
+  with a regrade proof. Then it is re-staged, must meet the tail bars, its cost-proof line is restored and the
+  off-only hold is lifted by name.
 
 `theOmahaPeopleTablesPerPlayerAreFast` and
 `theFacingBetTablesPerPlayerAreFast` failed tonight with "on 18-77 ms"

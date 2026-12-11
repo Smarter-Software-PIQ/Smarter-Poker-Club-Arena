@@ -59,21 +59,15 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
   // 1.82-2.24 (on 5.8 ms where off is 1.7 ms) and 1.46-2.43; their own pricing is the tail. Fix before a switch row.
   holdemTurnFacingBetAfterCheckedFlopIsPeoplePriced: { tail: 2.24, max: 1.98 },
   holdemMultiwayOpeningBluffIsPriced: { tail: 2.43, max: 2.6 },
-  // BACK ON THE LIST (2026-12-11, coordinator ruling on PR #13153, CI-reliability lane). Taken off on 2026-12-02 at
-  // 1.28-1.51 (Mac). Once the meter's clock read real time on Linux (it had been reading whole scheduler ticks), its
-  // tail on the hosted runners was 2.04-2.08 and 1.85-1.88 in the full law file on a CI-class container: the price
-  // of a joint sample per bet size and caller count roughly doubles the slowest multiway decides. Its own computation,
-  // not noise. Held to twice its measured CI tail and max; held OFF-ONLY in HorseOptionSwitch.ts (no switch row) until
-  // the owner lane cuts the cost (reuse one joint sample across bet sizes and caller counts, with a regrade proof).
-  omahaMultiwayValueBetIsPriced: { tail: 2.08, max: 2.08 },
 });
 // Taken off (2026-12-02): omahaCbetRaiseIsPriced 7.75 -> 1.31 (its flop EV sample on the fast score, counts
 // byte-identical); omahaMultiwayValueBetIsPriced 1.28-1.51 under the paired median (2.33 only with the per-node
 // minimum of the first version of this law).
-// 5 -> 6 (2026-12-11, coordinator ruling on PR #13153): omahaMultiwayValueBetIsPriced returned to the list once the
-// meter read real time; it is held off-only (no switch row) so it cannot be activated while it is here. Back to 5 when
-// omahaMathCorePlo5Flop drops (its RETIRE) or this one is fixed.
-const KNOWN_SLOW_TAIL_MAX = 6;
+// omahaMultiwayValueBetIsPriced was NOT added back here (2026-12-11, coordinator ruling on #13153): it read tail
+// 2.04-2.08 on CI once the meter read real time, and a staged option must take shadow, which an off-only one cannot.
+// It is unstaged (HorseOptionShadowStage.ts) and held off-only (HorseOptionSwitch.ts) instead; re-staging it brings it
+// back under these bars before it can take any switch row. The list stays at most 5.
+const KNOWN_SLOW_TAIL_MAX = 5;
 
 interface TailNode {
   k: string;
