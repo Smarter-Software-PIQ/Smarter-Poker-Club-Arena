@@ -1,0 +1,3 @@
+# tests/a-failed-deploy-its-release-contains-shipped.law.test.ts
+
+A failed engine release attempt whose changes went out inside a later shipped release counts as shipped in the daily digest. After the append-only receipt, the release workflow proves with `git merge-base --is-ancestor` which unshipped attempts of the last 48 h the shipped target contains and records them through the service-role-only `fn_ca_record_engine_deploy_containment` into the insert-only `ca_engine_release_containment` table; `fn_sp_daily_metrics_compute` counts such an attempt as superseded. Receipts are never rewritten. Found by alert 455398: attempt c7967faa failed on 2026-12-10 and 002233c5, which contains it, shipped four hours later.
