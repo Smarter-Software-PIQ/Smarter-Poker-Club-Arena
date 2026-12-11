@@ -19,6 +19,7 @@
  *     await at all; the table's count is one synchronous in-memory call; and the only database write is in the
  *     hand save, detached (`void`), after the hand's own commit, for hands with a person only.
  */
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -276,6 +277,11 @@ describe('A2. the over-fold and bluff options record per hand through their name
       code('engine/HorseOmahaReraisedFlopFoldPriced.ts'),
       // lead-14 RECEIPTS 2026-12-03: the raise of the Horse's own bet records its call where it makes it
       code('engine/HorseOmahaRaisedOwnBetRecord.ts'),
+      // 2026-12-10 (registry-split): a declared option records its receipt in the sources its declaration names
+      // (horseOptions/declared/<option>.json "referenceDecisionSources"), never by adding a line to this list
+      ...HORSE_OPTION_DECLARATIONS.flatMap((d) => Object.keys(d.referenceDecisionSources ?? {}))
+        .filter((p) => p.endsWith('.ts'))
+        .map((p) => code(p.replace(/^src\//, ''))),
     ].join('\n');
     for (const [receipt, option] of Object.entries(HAND_OPTION_RULE_RECEIPTS)) {
       expect(HAND_OPTION_RECEIPT_OPTIONS as readonly string[], receipt).toContain(option);
