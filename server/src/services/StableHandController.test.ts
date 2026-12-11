@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   planFloor,
+  standDownForDesignedClosedWindow,
   chicagoNow,
   stableHandHostCaps,
   hostAllowsNewBody,
@@ -1024,5 +1025,94 @@ describe('SOURCE LAW: the snapshot reads the operator ladder and the seat clock'
     expect(src).toContain('sittingOut: h.is_sitting_out === true');
     expect(src).not.toContain('sittingOut: false');
     expect(src).not.toContain('minutesAtTable: 0,');
+  });
+});
+
+/**
+ * THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10). While
+ * fn_cash_hourly_table_range answers table_cap 0 (04:00-05:59 Chicago) the plan
+ * opens nothing, asks for no seat at a table without a person, and writes no
+ * night park; a table with a person seated, waiting or inside the departure
+ * dwell keeps every order. A failed read (designedClosedWindow absent/false) is
+ * today's plan, unchanged.
+ */
+describe('planFloor - the designed cash closed window', () => {
+  const thinFloor = (over: Partial<FloorSnapshot> = {}) =>
+    snap({
+      chicagoHour: 4,
+      hosts: [
+        {
+          hostId: MIDWAY_UNION_ID,
+          n: 584,
+          uniqueLive: 2,
+          tables: [
+            table({ tableId: 'horse-thin', occupied: 2, seatedHorses: [horse('a'), horse('b')] }),
+            table({
+              tableId: 'person',
+              occupied: 2,
+              humansSeated: 1,
+              seatedHorses: [horse('c')],
+            }),
+            table({
+              tableId: 'queued',
+              occupied: 2,
+              humansWaiting: 1,
+              seatedHorses: [horse('d'), horse('e')],
+            }),
+            table({
+              tableId: 'dwell',
+              occupied: 2,
+              inHumanDwell: true,
+              seatedHorses: [horse('f'), horse('g')],
+            }),
+          ],
+        },
+      ],
+      ...over,
+    });
+
+  it('opens no table, seats no Horse at a horse-only table and parks nothing', () => {
+    const p = planFloor(thinFloor({ designedClosedWindow: true }));
+    expect(p.open).toEqual([]);
+    expect(p.seat.some((o) => o.tableId === 'horse-thin')).toBe(false);
+    expect(p.park).toEqual([]);
+  });
+
+  it('never alters a table with a person seated, waiting or in the departure dwell', () => {
+    const open = planFloor(thinFloor());
+    const closed = planFloor(thinFloor({ designedClosedWindow: true }));
+    for (const id of ['person', 'queued', 'dwell']) {
+      expect(closed.seat.filter((o) => o.tableId === id)).toEqual(
+        open.seat.filter((o) => o.tableId === id)
+      );
+      expect(closed.stand.filter((o) => o.tableId === id)).toEqual(
+        open.stand.filter((o) => o.tableId === id)
+      );
+    }
+  });
+
+  it('a failed or absent read leaves the plan exactly as before', () => {
+    const before = planFloor(thinFloor());
+    const failed = planFloor(thinFloor({ designedClosedWindow: false }));
+    expect(failed).toEqual(before);
+  });
+
+  it('the stand-down is pure and keeps human orders', () => {
+    const s = thinFloor({ designedClosedWindow: true });
+    const out = standDownForDesignedClosedWindow(s, {
+      seat: [
+        { tableId: 'horse-thin', hostId: MIDWAY_UNION_ID, seats: 2, reason: 'occupancy_ramp' },
+        { tableId: 'person', hostId: MIDWAY_UNION_ID, seats: 1, reason: 'occupancy_ramp' },
+      ],
+      stand: [],
+      open: [{ hostId: MIDWAY_UNION_ID, variant: 'nlh', band: 'low', count: 1 }],
+      close: [],
+      park: [],
+      alerts: [],
+      metrics: [],
+    });
+    expect(out.open).toEqual([]);
+    expect(out.seat.map((o) => o.tableId)).toEqual(['person']);
+    expect(out.alerts.some((a) => a.startsWith('designed_closed_window'))).toBe(true);
   });
 });

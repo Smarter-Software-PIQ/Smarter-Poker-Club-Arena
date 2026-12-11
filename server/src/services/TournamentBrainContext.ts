@@ -201,6 +201,96 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   satellite: boolean;
   /** seats (tickets) awarded — the real number of equal prizes */
   satelliteSeats: number;
+  /**
+   * The satellite's award plan as the pool funds it NOW, before entry closes (satelliteSeatEquityDecidesBeforeChips,
+   * PLO lead-17 nlh-sat 2026-12-10). Data only: it changes no field above and no context status. Read by a Horse only
+   * under that option (default OFF). Null when the plan is frozen, the event is not a satellite or the economics are
+   * unknown.
+   */
+  satelliteProvisional?: SatelliteProvisionalPlan | null;
+}
+
+/**
+ * THE SEATS THE POOL FUNDS NOW (PLO lead-17 nlh-sat 2026-12-10). A satellite's award plan
+ * (tournament_satellite_entitlements) is frozen only when entry closes, which in a rebuy satellite is 60 to 80
+ * minutes into play. Until then the context carries `satellite_award_depth_unavailable` and is incomplete, so no
+ * satellite read runs: on the 15 Horse-only satellites after the seat-line change 4,713 of 5,581 hands (84%) were
+ * dealt before their plan existed. The plan's arithmetic is the materializer's own
+ * (a_satellite_finish_pays_one_frozen_entitlement_plan: seats = min(field, max(configured, floor(pool / ticket))),
+ * the left over to the next place), applied to the pool collected so far and the ticket value frozen at the start
+ * (tournament_satellite_economic_snapshots). The pool only grows until entry closes, so these seats are the fewest
+ * the frozen plan can award.
+ */
+export interface SatelliteProvisionalPlan {
+  version: 1;
+  seats: number;
+  paidLine: number;
+  handForHandLine: number;
+  payoutPct: number[];
+  inMoney: boolean;
+  nearBubble: boolean;
+  pool: number;
+  ticketValue: number;
+}
+
+/** Pure: the provisional award plan (see SatelliteProvisionalPlan), or null where it cannot be built. */
+export function satelliteProvisionalPlan(args: {
+  configuredSeats: number;
+  ticketValue: number;
+  pool: number;
+  field: number;
+  playersLeft: number;
+}): SatelliteProvisionalPlan | null {
+  const configured = Math.floor(Number(args.configuredSeats) || 0);
+  const ticket = Number(args.ticketValue);
+  const pool = Number(args.pool);
+  const field = Math.floor(Number(args.field) || 0);
+  const left = Math.floor(Number(args.playersLeft) || 0);
+  if (!(configured > 0) || !(ticket > 0) || !Number.isFinite(pool) || !(pool > 0) || !(field >= 1))
+    return null;
+  const seats = Math.min(field, Math.max(configured, Math.floor(pool / ticket + 1e-9)));
+  if (!(seats > 0)) return null;
+  const remainder = Math.max(0, Math.round((pool - seats * ticket) * 100) / 100);
+  const rows: SatelliteAwardPlanRowLite[] = [];
+  for (let i = 1; i <= seats; i++)
+    rows.push({
+      position: i,
+      award_kind: 'seat_or_cash',
+      ticket_value: ticket,
+      remainder_value: 0,
+    });
+  if (remainder > 0 && seats + 1 <= field)
+    rows.push({
+      position: seats + 1,
+      award_kind: 'cash',
+      ticket_value: 0,
+      remainder_value: remainder,
+    });
+  const lines = satelliteBubbleLines(rows);
+  if (!lines) return null;
+  const total = rows.reduce((a, r) => a + r.ticket_value + r.remainder_value, 0);
+  const payoutPct = rows.map((r) => (100 * (r.ticket_value + r.remainder_value)) / total);
+  const inMoney = left > 0 && left <= lines.paidLine;
+  return {
+    version: 1,
+    seats: lines.seats,
+    paidLine: lines.paidLine,
+    handForHandLine: lines.handForHandLine,
+    payoutPct,
+    inMoney,
+    nearBubble:
+      !inMoney &&
+      left > 0 &&
+      left <= Math.max(lines.paidLine + 1, Math.ceil(lines.paidLine * 1.15)),
+    pool,
+    ticketValue: ticket,
+  };
+}
+interface SatelliteAwardPlanRowLite {
+  position: number;
+  award_kind: 'seat_or_cash' | 'cash';
+  ticket_value: number;
+  remainder_value: number;
 }
 
 export interface TournamentRowLite {
@@ -650,8 +740,9 @@ export function deriveContext(
   chests: ChestRow[] = [],
   /** V26: live per-player bounties in cents (PKO), any order. */
   liveBounties: number[] = [],
-  /** V37: what one target seat costs (buy-in + fee), 0 when unknown/none. */
-  _satelliteTicketCost: number = 0,
+  /** V37: what one target seat costs (the ticket value frozen at the start), 0 when unknown/none. Read only for
+   *  the provisional award plan before entry closes (satelliteProvisional, data only). */
+  satelliteTicketCost: number = 0,
   /** V37: live bounty per user id, cents. */
   bountyByUser: Record<string, number> = {},
   nowMs: number = Date.now(),
@@ -729,6 +820,7 @@ export function deriveContext(
   let satellitePaidLine = 0;
   let satelliteHandForHandLine = 0;
   let satellitePlanValid = false;
+  let satelliteProvisional: SatelliteProvisionalPlan | null = null;
   if (isSatellite) {
     const entitlements = fidelity.entitlementRows
       .map((entitlement) => ({
@@ -775,6 +867,19 @@ export function deriveContext(
       satelliteSeats = configuredSeats;
       satellitePaidLine = configuredSeats;
       satelliteHandForHandLine = configuredSeats;
+      // Data only (no field above changes): the plan the pool funds now, read by a Horse under
+      // satelliteSeatEquityDecidesBeforeChips (default OFF). Not while the plan read failed.
+      if (fidelity.satelliteEntitlements === 'known' && fidelity.entitlementRows.length === 0)
+        satelliteProvisional = satelliteProvisionalPlan({
+          configuredSeats,
+          ticketValue: satelliteTicketCost,
+          pool: Math.max(
+            Math.max(0, Number(row.prize_pool) || 0),
+            row.prize_pool_finalized === true ? 0 : Math.max(0, Number(row.guaranteed_prize) || 0)
+          ),
+          field: entrants,
+          playersLeft,
+        });
       places =
         configuredSeats > 0
           ? Array.from({ length: configuredSeats }, (_, index) => ({
@@ -1193,6 +1298,7 @@ export function deriveContext(
     satellite: isSatellite,
     satelliteSeats,
     bountyByUser,
+    ...(satelliteProvisional ? { satelliteProvisional } : {}),
   };
 }
 
@@ -1995,6 +2101,40 @@ async function refresh(
       }
     }
 
+    // satelliteSeatEquityDecidesBeforeChips (PLO lead-17 nlh-sat 2026-12-10): before entry closes a satellite has no
+    // frozen award plan; the ticket value frozen at its start lets the context carry the plan the pool funds now
+    // (satelliteProvisional, data only). One row, read only for a satellite whose plan is not frozen yet; a failed
+    // read leaves the provisional plan out and changes nothing else.
+    let satelliteTicketValue = 0;
+    if (
+      actualNeedsSatellites &&
+      !finalEntitlementRes?.error &&
+      (finalEntitlementRes?.data ?? []).length === 0
+    ) {
+      try {
+        const econ = await withRefreshTimeout(
+          supabase
+            .from('tournament_satellite_economic_snapshots')
+            .select('ticket_value, configured_seats')
+            .eq('tournament_id', tournamentId)
+            .maybeSingle()
+        );
+        const econRow = (econ?.data ?? null) as {
+          ticket_value?: number | string | null;
+          configured_seats?: number | null;
+        } | null;
+        if (
+          !econ?.error &&
+          econRow &&
+          Math.floor(Number(econRow.configured_seats) || 0) ===
+            Math.max(0, Math.floor(Number(tournament.satellite_seats) || 0))
+        )
+          satelliteTicketValue = Math.max(0, Number(econRow.ticket_value) || 0);
+      } catch {
+        satelliteTicketValue = 0;
+      }
+    }
+
     const nextContext = deriveContext(
       tournament,
       playersLeft,
@@ -2003,7 +2143,7 @@ async function refresh(
       liveStacks,
       chestRows,
       liveBounties,
-      0,
+      satelliteTicketValue,
       bountyByUser,
       observedAtMs,
       fidelity,

@@ -3,6 +3,7 @@
 docs/
 server/release-evidence/
 supabase/migrations/
+supabase/bootstrap/
 scripts/
 server/scripts/
 e2e-live/

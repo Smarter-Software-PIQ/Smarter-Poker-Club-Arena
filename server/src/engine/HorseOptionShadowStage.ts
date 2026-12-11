@@ -399,6 +399,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     streets: Object.freeze(['turn']),
     companions: Object.freeze(['omahaFacingBetEv']),
   }),
+  // PLO lead-18 worker turn-gap 2026-12-10: the final turn call against all-ins (inside omahaFacingBetEv's verdict)
+  omahaTurnCallAgainstAnAllInIsFinal: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   omahaBetSizeReadsFoldElasticity: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),
@@ -457,6 +463,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   omahaPeopleTablesArePerPlayer: Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['flop', 'turn', 'river']),
+  }),
+  omahaRiverFacingBetPriorIsPeopleMeasured: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['river']),
   }),
   omahaFacingBetTablesArePerPlayer: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -653,6 +663,14 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']
   ),
+  // 2026-12-10 PLO lead-17 nlh-sat2: satellite context completion (every street) and the seat-equity gate (preflop),
+  // decided once (satelliteSeatEquityDecidesBeforeChips, its graded record, is held OFF-ONLY)
+  // 2026-12-10 PLO lead-17 nlh-sat3: the same, the heads-up estimates exact first (satelliteSeatEquityDecidesOnce held
+  // OFF-ONLY)
+  satelliteSeatEquityDecidesExactly: holdemStage(
+    ['nlh_tournament'],
+    ['preflop', 'flop', 'turn', 'river']
+  ),
   holdemTournamentIcmCacheIsTableShared: holdemStage(
     ['nlh_tournament'],
     ['preflop', 'flop', 'turn', 'river']
@@ -760,6 +778,7 @@ export const OPTION_SHADOW_STAGE_UNSTAGED: Readonly<Record<string, string>> = Ob
   plo6RiverBluffIsPricedOnPeopleFolds: PLO6,
   plo6FacingBetIsPricedV2: PLO6,
   plo6FacingBetIsLinePriced: PLO6,
+  plo6RiverFacingBetIsCompositionPriced: PLO6,
   plo6RiverBluffIsPricedOnPeopleFoldsV2: PLO6,
   holdemRiverFullHouseValueIsPriced: PREDATES,
   huBbDefendsUnreadToPrice: PREDATES,

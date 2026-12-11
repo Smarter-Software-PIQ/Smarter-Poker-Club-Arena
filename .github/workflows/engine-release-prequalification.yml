@@ -17,6 +17,7 @@ on:
       - 'scripts/ci/recorded-migrations.manifest.json'
       - 'scripts/ci/record-engine-deploy-attempt.mjs'
       - 'scripts/ci/record-engine-deploy-exit.mjs'
+      - 'scripts/ci/record-engine-release-alert.mjs'
   workflow_dispatch:
 permissions:
   contents: read

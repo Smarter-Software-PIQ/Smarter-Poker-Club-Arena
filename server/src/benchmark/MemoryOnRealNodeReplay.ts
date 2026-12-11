@@ -146,8 +146,14 @@ export interface PeopleExportDay {
   hands: PeopleExportHand[];
 }
 
-/** The process-wide bet-read learner fed as of a decision time: a day is learned once the decision is at least two
- *  UTC days after it (every hand in it is then earlier than the decision). Forward only. */
+/** The process-wide bet-read learner fed as of a decision time. DEFAULT (day rule): a day is learned once the decision
+ *  is at least two UTC days after it (every hand in it is then earlier than the decision), so the record a decision
+ *  reads lags the player by 24-48 h. HAND AS-OF (opt-in, `handTimes` given; horse-memory-replay.ts
+ *  --betread-hand-asof; docs/horse-root-causes.d/replay-betread-learns-whole-days-two-days-late.md): every export hand
+ *  whose settled time is known is learned the way production learns it (workerRuntime.observeCompletedHandInMind at
+ *  hand completion, HorseExploitHydrator at boot): one hand at a time, in settled order, only when it settled strictly
+ *  before the decision, never the hand being decided, with its settled time as the learner's hand time (the time the
+ *  fast-decay layer ages on). Hands with no known time keep the day rule. Forward only. */
 export class AsOfBetRead {
   private readonly days: PeopleExportDay[];
   private at = 0;
@@ -155,21 +161,71 @@ export class AsOfBetRead {
   hands = 0;
   learned = 0;
   learnedWithoutAShownCard = 0;
-  constructor(days: readonly PeopleExportDay[]) {
-    this.days = [...days].sort((a, b) => a.dayMs - b.dayMs);
+  /** true when built with hand times (the hand as-of rule); false = the day rule only (default) */
+  readonly handAsOf: boolean;
+  /** hand as-of: export hands learned by their own time, and those with no known time left on the day rule */
+  readonly timedHands: number;
+  readonly dayRuleHands: number;
+  private readonly timed: Array<{ h: PeopleExportHand; atMs: number }> = [];
+  private nextTimed = 0;
+  /** hand as-of: a timed hand that came due while it was the hand being decided, learned at the next decision of
+   *  another hand (production learns it at its completion; it is never dropped) */
+  private held: { h: PeopleExportHand; atMs: number } | null = null;
+  private throughMs = -Infinity;
+  constructor(
+    days: readonly PeopleExportDay[],
+    handTimes: ReadonlyMap<string, number> | null = null
+  ) {
+    const sorted = [...days].sort((a, b) => a.dayMs - b.dayMs);
+    this.handAsOf = handTimes !== null;
+    if (handTimes) {
+      const known = (h: PeopleExportHand) => {
+        const t = handTimes.get(h.id);
+        return t !== undefined && Number.isFinite(t);
+      };
+      this.days = sorted.map((d) => ({ dayMs: d.dayMs, hands: d.hands.filter((h) => !known(h)) }));
+      for (const d of sorted)
+        for (const h of d.hands) if (known(h)) this.timed.push({ h, atMs: handTimes.get(h.id)! });
+      this.timed.sort(
+        (a, b) => a.atMs - b.atMs || (a.h.id < b.h.id ? -1 : a.h.id > b.h.id ? 1 : 0)
+      );
+    } else this.days = sorted;
+    this.timedHands = this.timed.length;
+    this.dayRuleHands = this.days.reduce((n, d) => n + d.hands.length, 0);
     omahaBetReadReset();
   }
-  learnThrough(tMs: number): number {
-    while (this.at < this.days.length && tMs >= this.days[this.at]!.dayMs + 2 * 86_400_000) {
-      for (const h of this.days[this.at]!.hands) {
-        const hand = productionBetReadHandOf(h);
-        if (!hand) continue;
-        this.hands++;
-        if (omahaBetReadLearn(hand)) {
-          this.learned++;
-          if (hand.shown.size === 0) this.learnedWithoutAShownCard++;
-        }
+  private learnOne(h: PeopleExportHand, atMs: number | null): void {
+    const hand = productionBetReadHandOf(h);
+    if (!hand) return;
+    this.hands++;
+    if (omahaBetReadLearn(atMs !== null ? { ...hand, handTimestampMs: atMs } : hand)) {
+      this.learned++;
+      if (hand.shown.size === 0) this.learnedWithoutAShownCard++;
+    }
+  }
+  /** Learn everything due at `tMs`; `excludeHandId` is the hand being decided (hand as-of only: it is never learned
+   *  into its own decision). Returns the running learned count. */
+  learnThrough(tMs: number, excludeHandId: string | null = null): number {
+    if (this.handAsOf) {
+      if (!Number.isFinite(tMs)) throw new Error('AsOfBetRead.learnThrough: time is not finite');
+      if (tMs < this.throughMs)
+        throw new Error(
+          'AsOfBetRead.learnThrough: time went backwards (feed decisions in time order)'
+        );
+      this.throughMs = tMs;
+      if (this.held && this.held.h.id !== excludeHandId) {
+        const { h, atMs } = this.held;
+        this.held = null;
+        this.learnOne(h, atMs);
       }
+      while (this.nextTimed < this.timed.length && this.timed[this.nextTimed]!.atMs < tMs) {
+        const x = this.timed[this.nextTimed++]!;
+        if (x.h.id === excludeHandId) this.held = x;
+        else this.learnOne(x.h, x.atMs);
+      }
+    }
+    while (this.at < this.days.length && tMs >= this.days[this.at]!.dayMs + 2 * 86_400_000) {
+      for (const h of this.days[this.at]!.hands) this.learnOne(h, null);
       this.at++;
     }
     return this.learned;
@@ -202,6 +258,9 @@ export interface MemoryMode {
   hudPriors: 'file' | 'none';
   /** 'asof' = bounty-event nodes without recorded figures were rebuilt as of the decision; 'none' = only recorded figures */
   bounty: 'asof' | 'none';
+  /** present only with --betread-hand-asof: the bet-read record was learned hand by hand as of each decision
+   *  (absent = the default day rule, a record 24-48 h late) */
+  betReadAsOf?: 'hand';
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -263,6 +322,7 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
     hudPriors: inputs.hud?.population ? 'file' : 'none',
     bounty: inputs.bounty ? 'asof' : 'none',
   };
+  if (inputs.betRead?.handAsOf) mode.betReadAsOf = 'hand';
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
       'memory-on replay: opponent history and the production bet-read learner are both required (a memory-off grade missed the leaks of 2026-11-28); pass allowMemoryOff to run without them, and the output says so'
@@ -446,7 +506,7 @@ export function replayJob(
         line.learned = history.learned.length;
       }
       if (opts.memory.betRead && t !== null)
-        line.betReadLearned = opts.memory.betRead.learnThrough(t);
+        line.betReadLearned = opts.memory.betRead.learnThrough(t, hand.handId);
       const hud = opts.memory.hud ?? null;
       const st = history || hud ? withSeatIds(st0, hand) : st0;
       const prof = replayProfiles(st.pn.mode).find((p) => p.live)!;

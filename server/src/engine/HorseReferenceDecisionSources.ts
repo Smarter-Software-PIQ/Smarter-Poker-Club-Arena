@@ -125,6 +125,12 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "the measured bettor range tables of the default-off corrected facing-bet price (PLO-OWNER lead-6 2026-11-24, omahaFacingBetRangeIsMeasuredByLine and omahaFacingBetMinimumDefencePrior): strength histograms by street, line, size and pot type fitted from shown hands, a bettor's own shown record shrunk toward them, the minimum-defence bound on a no-record prior",
     'src/engine/HorseOmahaFacingBetRangeTables.json':
       'the measured PLO4/PLO5 cash bettor and caller strength tables, continue rates, field fold-through, later bet rates and the F6 minimum-defence air floors (scripts/ops/omaha-facing-bet-range-fit.mjs; PLO-OWNER lead-6 2026-11-24)',
+    'src/engine/HorseSatelliteSeatEquity.ts':
+      "the default-off satellite seat equity (PLO lead-17 nlh-sat 2026-12-10, satelliteSeatEquityDecidesBeforeChips): in No Limit Hold'em satellites, a seat holder's preflop all-in is decided on the probability of finishing in a seat, Plackett-Luce on the stacks above the blind runway over one fixed draw table; pure arithmetic, no identity",
+    'src/engine/HorseHoldemPreflopExactEquity.ts':
+      "the exact heads-up preflop equity table of the default-off satellite seat frame (PLO lead-17 nlh-sat3 2026-12-10, satelliteSeatEquityDecidesExactly): 169 x 169 integers from full board enumeration (HorseHoldemPreflopExactEquity.data.ts), the Horse's two cards against a class-weighted range with card removal; pure combinatorics, no identity",
+    'src/engine/HorseHoldemPreflopExactEquity.data.ts':
+      'the generated integers of that table (server/scripts/holdem-preflop-exact-equity-gen.ts, full enumeration; PLO lead-17 nlh-sat3 2026-12-10)',
     'src/engine/HorseOmahaEquilibriumAnchor.ts':
       'the balanced non-value share for a price (PLO-OWNER lead-7 2026-11-26): the weight behind a thin people cell in omahaFacingBetPriorIsPeopleMeasured',
     'src/engine/HorseOmahaDefendPrior.ts':
@@ -371,6 +377,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       "people's measured fold and raise to a heads-up NLH cash flop first wager by preflop line and size band (a copy of the table fitted for holdemBluffRollIsPricedOnPeople, Oct 1 - Nov 22), read by holdemFlopFirstBetIsPriced",
     'src/engine/HorseHoldemPeopleTurnFold.ts':
       "the default-off people-measured Hold'em turn fold (lead-9 2026-11-27, holdemTurnBluffIsPricedOnPeople): his fold to a heads-up NLH cash turn first bet read size by size, his own lifetime turn record of that size shrunk to people's measured fold for the Horse's line and that size, shrunk to equilibrium; off never runs it and the reference decision does not consume it",
+    'src/engine/HorsePlo6RiverFacingComposition.ts':
+      "the default-off PLO6 heads-up river facing-bet price (PLO lead-16 plo6-river-v2 2026-12-08, plo6RiverFacingBetIsCompositionPriced): fold <-> call on the measured composition of people's shown river wagers (players counted once), only when P(better) >= 0.75; off never runs",
+    'src/engine/HorsePlo6RiverFacingCompositionTables.json':
+      'the people-only composition table behind HorsePlo6RiverFacingComposition.ts (shown river wagers, each player counted once, dominated cells refused; scripts/ops/plo6-river-facing-composition-fit.mjs)',
     'src/engine/HorsePlo6RiverBluff.ts':
       "the default-off PLO6 heads-up river bluff price (PLO lead-16 plo6-bluff 2026-12-08, plo6RiverBluffIsPricedOnPeopleFolds): a final check priced on six-card card removal, people's folds by line and size (dominated cells read the PLO5 prior) and his own river fold record; off never runs",
     'src/engine/HorsePlo6RiverBluffV2.ts':
