@@ -729,6 +729,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // bounded cost. 2026-12-10 nlh-sat3: its successor below (satelliteSeatEquityDecidesOnce, graded: decisions identical,
   // p99 speed 3.61 against 3, Evidence NOT MET; held OFF-ONLY below): the same decisions, the heads-up estimates exact first.
   'satelliteSeatEquityDecidesExactly',
+  // 2026-12-10 PLO lead-18 trn-bubble: the same seat frame for every stack near the seats, not only a seat holder
+  // (ships dark; off-only under the owner preflop range hold)
+  'satelliteSeatEquityReachesEveryStack',
   'holdemTournamentAggressionIsPriced',
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
@@ -857,6 +860,8 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     PREFLOP_HOLD_SOURCE,
     PREFLOP_HOLD_REASON
   ),
+  // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
+  satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1451,6 +1456,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
     'the seat-equity decisions of satelliteSeatEquityDecidesOnce; a heads-up equity is exact first, drawn only when that cannot settle it',
+  ],
+  satelliteSeatEquityReachesEveryStack: [
+    HOLDEM,
+    "No Limit Hold'em satellites: every stack near the seats (seat holders and stacks under the seat line), preflop",
+    'the seat-equity decisions of satelliteSeatEquityDecidesExactly for every stack: a stack under the line folds a jam or call only where folding reaches a seat with more seat equity (blind runway included)',
   ],
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
     HOLDEM,

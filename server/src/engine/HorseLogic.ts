@@ -3141,7 +3141,8 @@ export function satelliteDecisionContext(
   if (
     opts.satelliteSeatEquityDecidesBeforeChips !== true &&
     opts.satelliteSeatEquityDecidesOnce !== true &&
-    opts.satelliteSeatEquityDecidesExactly !== true
+    opts.satelliteSeatEquityDecidesExactly !== true &&
+    opts.satelliteSeatEquityReachesEveryStack !== true
   )
     return gs;
   const t = gs.tournament;
@@ -3188,7 +3189,8 @@ interface SatelliteSeatField {
 }
 function satelliteSeatField(
   player: SeatPlayer,
-  gs: HorseGameStateV2
+  gs: HorseGameStateV2,
+  everyStack = false
 ): SatelliteSeatField | null | undefined {
   if (!isTournamentMode(gs)) return undefined;
   const t = trustedTournamentContext(gs);
@@ -3218,7 +3220,9 @@ function satelliteSeatField(
   // the place by the snapshot (ties against hero, hero's own slot counted: satelliteRead's rule)
   let rank = 0;
   for (const v of all) if (v > snap + 0.005 || Math.abs(v - snap) <= 0.005) rank++;
-  if (rank > seats) return undefined;
+  // satelliteSeatEquityReachesEveryStack (default OFF): a stack under the seat line is priced too (its runway decides).
+  if (rank > seats && !everyStack) return undefined;
+  if (rank > seats) satelliteUnderLinePriced = true;
   const stacks = all.slice();
   const used = new Set<number>();
   const slotOf = new Map<number, number>();
@@ -3616,6 +3620,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 }
 
 let satelliteSeatFrameOpen = false;
+/** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
+let satelliteUnderLinePriced = false;
 /**
  * satelliteSeatEquityDecidesExactly: the standard errors of the settled estimate's draws around the exact equity
  * within which the estimate is taken to land (a draw is 0, 1/2 or 1, so the standard error is at most
@@ -8313,6 +8319,18 @@ export interface HorseDecideOpts {
    * option's frame runs. Off: identical.
    */
   satelliteSeatEquityDecidesExactly?: boolean;
+  /**
+   * satelliteSeatEquityReachesEveryStack (2026-12-10, PLO lead-18 worker trn-bubble; default OFF, read === true): the
+   * seat frame of satelliteSeatEquityDecidesExactly (same verdicts, same seat equity on the stacks above the blind
+   * runway) for EVERY stack near the seats, not only a seat holder. A stack under the seat line that can fold into a
+   * seat (its chips above the runway outlast enough of the field) was out of scope and jammed and called on chip
+   * prices; measured (trn-bubble, 10 days of real satellite stack-offs, the Horse's real cards): its first-in jams
+   * within 1.2 times the seats lost 0.26 +/- 0.12 % of the seat pool each even against folding until the seats are
+   * reached while paying every blind. A stack under its runway has almost no seat equity by folding, so its jam and
+   * call stand: short stacks that must gamble still gamble. With satelliteSeatEquityDecidesBeforeChips also on, that
+   * option's frame runs. Off: identical.
+   */
+  satelliteSeatEquityReachesEveryStack?: boolean;
   /** Hold'em Strategy 2026-11-20 (priced rebuild of Antigravity 633eec005d5 / 6496e1610f0 "ace-high jamming gate"):
    * opt-in (`=== true`), default OFF, unevaluated. NLH cash, one board, heads-up, committed, no pair and no real
    * hole draw facing a bet: fold, call or jam by EV against the bettor's range calibrated to the engine's
@@ -23252,7 +23270,9 @@ export class HorseLogic {
     const satGraded = opts.satelliteSeatEquityDecidesBeforeChips === true;
     // satelliteSeatEquityDecidesExactly (default OFF): satelliteSeatEquityDecidesOnce's decisions, the equity of a
     // heads-up estimate taken exact first (HorseHoldemPreflopExactEquity) and drawn only where that cannot settle it.
-    const satExact = !satGraded && opts.satelliteSeatEquityDecidesExactly === true;
+    // satelliteSeatEquityReachesEveryStack (default OFF): the Exactly frame for every stack near the seats.
+    const satEvery = !satGraded && opts.satelliteSeatEquityReachesEveryStack === true;
+    const satExact = !satGraded && (opts.satelliteSeatEquityDecidesExactly === true || satEvery);
     const satOnce = !satGraded && (opts.satelliteSeatEquityDecidesOnce === true || satExact);
     if ((satGraded || satOnce) && !satelliteSeatFrameOpen) {
       satelliteSeatFrameOpen = true;
@@ -23274,9 +23294,15 @@ export class HorseLogic {
         const vi = variantInfo(gs.gameVariant);
         const field =
           gs.stage === 'preflop' && holdemAllInCallScope(player, gs, vi)
-            ? satelliteSeatField(player, gs)
+            ? satelliteSeatField(player, gs, satEvery)
             : undefined;
         if (field === null && tele) noteFire('satellite_seat_equity_declined_seen');
+        // satelliteSeatEquityReachesEveryStack: a stack under the seat line. Seat equity may only STOP its stack-off
+        // (a call or a first-in raise folded where folding reaches a seat with more seat equity); a call verdict leaves
+        // its decision to the paths it always had, so a stack that must gamble keeps every spot it had.
+        const underLine = field ? satelliteUnderLinePriced : false;
+        satelliteUnderLinePriced = false;
+        if (underLine && tele) noteFire('satellite_seat_equity_under_line_seen');
         // The successor's think time is the final action's own, by the one timing step (the graded frame took the inner
         // decision's, whose action the verdict may have replaced: a timing tell).
         const timed = (final: HorseDecision): HorseDecision => {
@@ -23298,7 +23324,11 @@ export class HorseLogic {
           const facing = satOnce
             ? satelliteSeatVerdictFacingAllInOnce(player, gs, vi, opts, field)
             : satelliteSeatVerdictFacingAllIn(player, gs, vi, opts, field);
-          if (facing && facing.kind === 'facing_all_in') {
+          if (
+            facing &&
+            facing.kind === 'facing_all_in' &&
+            !(underLine && facing.action === 'call')
+          ) {
             // the verdict above is final; the graded frame asked the rest of the decision only for its think time
             let final: HorseDecision;
             if (satOnce)
