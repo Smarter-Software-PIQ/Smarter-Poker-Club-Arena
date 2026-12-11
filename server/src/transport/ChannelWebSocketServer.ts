@@ -67,6 +67,7 @@ import {
   recordWsAuthRefusal,
   recordWsSocketCapRefusal,
   runReauthSweep,
+  renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
   type TokenVerdict,
@@ -161,6 +162,9 @@ interface ConnectionState {
    */
   token: string;
   nextReauthAt: number;
+  /** AUTH_RENEW bookkeeping (wsHelpers.renewConnectionToken). */
+  lastRenewAt?: number;
+  renewing?: boolean;
 }
 
 // Inbound message discriminated union
@@ -178,6 +182,7 @@ type InboundMessage =
   | { type: 'JOIN_TOURNAMENT'; tournamentId: string }
   | { type: 'LEAVE_TOURNAMENT'; tournamentId: string }
   | { type: 'JOIN_LOBBY' }
+  | { type: 'AUTH_RENEW'; token?: unknown }
   | { type: 'LEAVE_LOBBY' }
   | { type: 'REQUEST_HAND_REPLAY'; handId: string }
   | { type: 'CHANNEL_PING' }
@@ -946,6 +951,12 @@ export class ChannelWebSocketServer {
       case 'CHANNEL_PONG':
       case 'PONG':
         return; // liveness already stamped above
+
+      case 'AUTH_RENEW':
+        // A refreshed session token renews this socket's re-check token
+        // (wsHelpers.renewConnectionToken: same user only, throttled).
+        void renewConnectionToken(conn, msg.token, (t) => verifyToken(t));
+        return;
 
       case 'CHANNEL_PING':
         // Client-initiated ping → server replies with PONG immediately
