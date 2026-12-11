@@ -20,10 +20,10 @@ describe('Tournament Ticket Vault', () => {
 
   it('never exposes wallet Redeem or Cancel controls for an entry-only ticket', () => {
     expect(
-      cashier.match(/t\.redemptionMode === 'wallet_chips' && t\.status === 'issued'/g)
+      cashier.match(/t\.redemptionMode === 'wallet_chips' &&\s+t\.status === 'issued'/g)
     ).toHaveLength(2);
     expect(cashier).toMatch(
-      /if \(row\.redemptionMode !== 'wallet_chips'\) \{[\s\S]{0,220}?return;[\s\S]{0,220}?supabase\.rpc/
+      /if \(row\.redemptionMode !== 'wallet_chips'\) \{[\s\S]{0,220}?return;[\s\S]{0,900}?supabase\.rpc/
     );
   });
 

@@ -37,6 +37,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
   // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
   omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
+  // lead-17 defend-v2 2026-12-10: the shown-strength price's call or fold differs from the served verdict's
+  omaha_shown_defence_changed: 'omahaFacingBetDefenceIsShownStrengthPriced',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
   // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
@@ -143,6 +145,14 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
+  holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_jam: 'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: the successor (reads the opener's own record; the solved jam-or-fold structure)
+  holdem_tournament_short_handed_ro_fold: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_call: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_jam: 'holdemTournamentShortHandedBlindsReadTheOpener',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
@@ -179,6 +189,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetIsDefendedAtIndifference',
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   'omahaPeopleTablesArePerPlayer',
   'omahaRiverFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetTablesArePerPlayer',
@@ -248,6 +259,10 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsPrecomputedRange',
   // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
   'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
+  'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: its successor
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
   'holdemTournamentShortStackAndBountyIsPriced',

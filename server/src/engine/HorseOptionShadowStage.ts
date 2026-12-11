@@ -299,6 +299,12 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     games: Object.freeze([4, 5] as const),
     streets: Object.freeze(['turn', 'river']),
   }),
+  // PLO lead-17 defend-v2 2026-12-10: the shown-strength facing-bet defence (inside omahaFacingBetEv's verdict)
+  omahaFacingBetDefenceIsShownStrengthPriced: Object.freeze({
+    games: Object.freeze([4, 5] as const),
+    streets: Object.freeze(['turn', 'river']),
+    companions: Object.freeze(['omahaFacingBetEv']),
+  }),
   // PLO lead-17 defend-v1 2026-12-10: the defended facing-bet price (inside omahaFacingBetEv's verdict)
   omahaFacingBetIsDefendedAtIndifference: Object.freeze({
     games: Object.freeze([4, 5] as const),
@@ -637,6 +643,10 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
   holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
+  holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
+  // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
+  holdemTournamentShortHandedBlindsReadTheOpener: holdemStage(['nlh_tournament'], ['preflop']),
   // plo-lead7 tourney-postflop 2026-11-26: the tournament bluff after the flop, heads-up in the pot, not facing a wager
   holdemTournamentRiverBluffIsPriced: holdemStage(['nlh_tournament'], ['river']),
   // lead-14 MTTBET 2026-12-04: the NLH tournament first bet of every street priced on people's measured fold

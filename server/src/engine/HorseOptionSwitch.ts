@@ -494,6 +494,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 defend-v1: the facing-bet call or fold on people's each-player-once share, defended at the
   // price-indifference frequency inside the estimate's band (ships dark)
   'omahaFacingBetIsDefendedAtIndifference',
+  // 2026-12-10 PLO lead-17 defend-v2: the facing-bet call or fold on the each-player-once strength histogram of
+  // people's shown wagers, a straddle defended at the price-indifference frequency by rank among straddles (ships dark)
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   // 2026-11-27 PLO-OWNER lead-7 (plo4-audit): the multiway field of the facing-bet price measured on people (ships dark)
   'omahaMultiwayFieldIsPeopleMeasured',
   // 2026-11-27 lead-8 lane OFA: the flop / turn people cells and the bettor's record count the bets people never
@@ -718,6 +721,13 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-bd2 (ships dark): the blind-defence node priced robustly: the decision it would make off
   // is replaced only by an action that beats it by 0.10bb under all three of the price's models; no random draw
   'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // 2026-12-10 PLO lead-17 nlh-hu (ships dark): the heads-up big blind facing a raise (any depth, where no raise-defence
+  // option owns it) and the three-handed small blind first in, priced on the price, the stacks and the opponent's
+  // measured open width / best-response call (his own record past 2 SE), the pay-jump bubble factor where live
+  'holdemTournamentShortHandedBlindsArePriced',
+  // 2026-12-10 PLO lead-17 nlh-hu2 (ships dark): the successor; the heads-up big blind reads a tight opener's width from
+  // his own record of opens, and the three-handed small blind jams only where the solved jam-or-fold structure holds
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   // 2026-11-26 plo-lead7 tourney-postflop: the tournament bluff after the flop priced (river; turn), blocker or
   // range-advantage, losses weighted by the pay-jump bubble factor (ships dark)
   'holdemTournamentRiverBluffIsPriced',
@@ -745,6 +755,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // bounded cost. 2026-12-10 nlh-sat3: its successor below (satelliteSeatEquityDecidesOnce, graded: decisions identical,
   // p99 speed 3.61 against 3, Evidence NOT MET; held OFF-ONLY below): the same decisions, the heads-up estimates exact first.
   'satelliteSeatEquityDecidesExactly',
+  // 2026-12-10 PLO lead-18 trn-bubble: the same seat frame for every stack near the seats, not only a seat holder
+  // (ships dark; off-only under the owner preflop range hold)
+  'satelliteSeatEquityReachesEveryStack',
   'holdemTournamentAggressionIsPriced',
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
@@ -873,6 +886,8 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     PREFLOP_HOLD_SOURCE,
     PREFLOP_HOLD_REASON
   ),
+  // 2026-12-10 PLO lead-18 trn-bubble: it moves first-in jams and all-in calls of satellite stacks under the seat line
+  satelliteSeatEquityReachesEveryStack: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1423,6 +1438,16 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
     'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
   ],
+  holdemTournamentShortHandedBlindsReadTheOpener: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "the predecessor's price; opener width from his own record of opens past 2 SE; 3-handed SB jams only inside the solved jam-or-fold structure",
+  ],
+  holdemTournamentShortHandedBlindsArePriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
+    "fold / call / jam by EV vs the opener's measured width (each player once; own record past 2 SE) and his best-response call; 3-handed SB fold to jam if it pays",
+  ],
   holdemTournamentRejamCallReadsPrecomputedRange: [
     HOLDEM,
     "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
@@ -1482,6 +1507,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em satellites: the context before entry closes; a seat holder near the seats, preflop",
     'the seat-equity decisions of satelliteSeatEquityDecidesOnce; a heads-up equity is exact first, drawn only when that cannot settle it',
+  ],
+  satelliteSeatEquityReachesEveryStack: [
+    HOLDEM,
+    "No Limit Hold'em satellites: every stack near the seats (seat holders and stacks under the seat line), preflop",
+    "satelliteSeatEquityDecidesExactly's seat frame for every stack; under the line it only stops a jam or call where folding reaches a seat",
   ],
   holdemTournamentAllInIsPricedOnOpponentPrizeEquity: [
     HOLDEM,
