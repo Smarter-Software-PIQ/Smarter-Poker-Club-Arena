@@ -727,6 +727,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
   'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+  // 2026-12-10 lane lead-18 trn-prize: every NLH MTT stack-off priced on prizes per decision (ships dark; off-only
+  // under the owner preflop range hold)
+  'holdemTournamentPrizePressureIsPricedPerDecision',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -851,6 +854,9 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
     PREFLOP_HOLD_SOURCE,
     PREFLOP_HOLD_REASON
   ),
+  // 2026-12-10 lane lead-18 trn-prize: it stops first-in jams, re-jams and committing calls and adds covering jams
+  // near the money (preflop ranges)
+  holdemTournamentPrizePressureIsPricedPerDecision: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   // 2026-11-15 Hold'em Strategy: the persona preflop layer widens or narrows opening ranges at deep cash tables.
   holdemPersonaPreflop: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
   huBbDefendsToPrice: hold(PREFLOP_HOLD_SOURCE, PREFLOP_HOLD_REASON),
@@ -1413,6 +1419,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em tournaments at a pay jump (in the money, final table, within 1.4x the paid places; not satellites): all-in calls and the open jam",
     'priced at the Malmuth-Harville bubble factor against the opponent in the hand (bounty in the call price); icmRisk risk is that opponent',
+  ],
+  holdemTournamentPrizePressureIsPricedPerDecision: [
+    HOLDEM,
+    "No Limit Hold'em MTTs (regular, PKO, bounty, mystery; not satellites, not All-In-Or-Fold): every stack-off",
+    'priced in prize equity per decision against the players in the hand and to act (continuous; forced bets to the next jump; no bubble while entry is open)',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,
