@@ -1934,7 +1934,36 @@
   color: rgba(255, 255, 255, 0.25);
   margin-top: 2px;
   letter-spacing: 0.5px;
-  transition: color 0.15s ease;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    opacity 0.15s ease;
+}
+
+/* Desktop keycap badges (2026-12-11): crisp bordered keycaps on fine
+   pointer devices; use :focus-visible/:active (never :hover per house law). */
+@media (hover: hover) and (pointer: fine) {
+  .action-panel .action-btn__shortcut {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.34);
+    color: rgba(255, 255, 255, 0.72);
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  .action-panel .action-btn:focus-visible:not(:disabled) .action-btn__shortcut,
+  .action-panel .action-btn:active:not(:disabled) .action-btn__shortcut {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.58);
+    background: rgba(0, 0, 0, 0.52);
+  }
 }
 
 /* Raise slider tick marks */
