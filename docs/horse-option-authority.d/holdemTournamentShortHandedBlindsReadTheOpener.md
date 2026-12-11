@@ -1,6 +1,6 @@
 # holdemTournamentShortHandedBlindsReadTheOpener: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261210123221_horse_option_register_short_handed_reads_opener`. **Evidence NOT MET** for switch-on until its one grade is recorded below (the real-hand bars run on the fixed slice Dec 10 5:34 AM to 6:00 PM Chicago, at or after 6:00 PM).
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261210123221_horse_option_register_short_handed_reads_opener`. **Evidence NOT MET**: its one real-hand grade (fixed slice Dec 10 5:34 AM to 6:00 PM Chicago, run once at 6:03 PM) failed B2, B2b, B3 and B3h, and B3p had no person-present changes to judge (recorded below; no bar changed).
 
 Built 2026-12-10 by PLO lead-17 worker nlh-hu2 (branch `agent/plo-lead17/nlh-hu2`, stacked on `agent/plo-lead17/nlh-hu`, PR #13086). The successor of `holdemTournamentShortHandedBlindsArePriced` (graded once, Evidence NOT MET; its code stays as the record): the same nodes and the same price, with its two failures fixed at their source.
 
@@ -28,7 +28,23 @@ Bars hashed before any bar run: `plo-lead16-01BNteGa/nlh-hu2/BARS.md` (sha256 `7
 - Speed: per decision p95 0.207 ms, max 0.79 ms; option / base median 1.22, p99 1.53 (2,916 nodes, median of 5).
 - Laws 11/11; mutations (no two-standard-error gate; the crossing never taken) each fail a law.
 
-Pending (Evidence NOT MET until then): the real-hand bars on the fixed unseen slice Dec 10 5:34 AM to 6:00 PM Chicago, run at or after 6:00 PM by the lead's follow-up (`nlh-hu2/GRADE-PLAN.md`).
+### Real-hand grade (the one grade; run 2026-12-10 6:03 PM Chicago, `nlh-hu2/job/grade-followup.sh` unchanged, build `4cf9a10a9b`)
+
+Slice: every NLH tournament hand dealt to 3 or fewer, Dec 10 5:34 AM to 6:00 PM Chicago: 428 hands, 1,608 Horse decisions, 1,103 nodes replayed (seeds 1, 7, 42). The option changed 71 decisions, all preflop, all in scope. Result: `nlh-hu2/job/sets/grade/runs/grade1/verdict.json`.
+
+| Bar                                      | Threshold (unchanged)                                    | n          | Result                                                 |                              |
+| ---------------------------------------- | -------------------------------------------------------- | ---------- | ------------------------------------------------------ | ---------------------------- |
+| B1 safety                                | 0 option-only errors, 0 changes out of scope             | 71 changed | 0 errors, 0 out of scope                               | PASS                         |
+| B2 heads-up BB facing one raise, <= 12bb | fold share in [15%, 45%] and >= 25 points below base     | 21         | option 0.0%, base 71.4%                                | FAIL (folds nothing)         |
+| B2b three-handed SB first in, 12-20bb    | fold share in [25%, 45%] and below base                  | 33         | option 36.4%, base 36.4%                               | FAIL (no change in the band) |
+| B3 chips, all changes (R 0.7)            | n >= 40 and mean - 2 SE > 0                              | 71         | +0.609 bb, SE 0.397, mean - 2 SE -0.185                | FAIL                         |
+| B3h heads-up BB                          | n >= 30 and mean - 2 SE > 0                              | 70         | +0.584 bb, SE 0.401, mean - 2 SE -0.218                | FAIL                         |
+| B3s three-handed SB                      | judged only if n >= 30                                   | 1          | +2.31 bb                                               | not judged (thin)            |
+| B3p people                               | n >= 30 and mean - 2 SE > 0, also without the top person | 0          | no person-present changed decision (0 distinct people) | NOT MET (not judgeable, n 0) |
+| B4 card-bearing                          | fixed > newly wrong                                      | 71         | fixed 28, newly wrong 5                                | PASS                         |
+| B9 bounty (reported, not a bar)          | -                                                        | 11         | +0.115 bb, SE 1.531; fixed 6, newly wrong 2            | reported                     |
+
+**Verdict: Evidence NOT MET.** The heads-up big blind at 12bb or less now never folds to a raise (calls 14, jams 7 of 21, where base folded 15), past the bar's 15% floor; the three-handed small blind change never fired at 12-20bb (one changed decision on the whole slice). The chips lean positive but are not proven (mean - 2 SE below 0). No person was present at any changed decision, so the dominant-player split has nothing to split. The option stays OFF; its code stays as the record.
 
 ## Replay
 
