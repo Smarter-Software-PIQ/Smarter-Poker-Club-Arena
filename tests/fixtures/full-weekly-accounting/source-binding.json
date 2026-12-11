@@ -627,7 +627,7 @@
     "scripts/dev/qualify-legacy-fee-finality.py": "4e7c8260250be0485131467c7fbafcf1274c42be5bb2ce665ccdc70b1df27e7b",
     "scripts/ci/schema-manifest.d/union-legacy-fee-finality.json": "e31a30ded22079973baf940835159370d9a46e7ac314a6e46833549b2f7cd0e7",
     "supabase/migrations/20260918090848_legacy_player_results_preserve_unresolved_original_fee_custo.sql": "8c03be3cd3557be4e22735b0442d84ca936641c15d1384b772e0426343c5fbc7",
-    "tests/fixtures/legacy-fee-finality/source-binding.json": "9c5ad9c553f4b850543f48d9ea107c01b61c26a793b76b575116c0088d60c5bc",
+    "tests/fixtures/legacy-fee-finality/source-binding.json": "2a7775f7c422adb4be4f7fb6046abe6c7d8db73d96bd0e3a31f5a219a20613aa",
     "tests/fixtures/sep8-spin-custody/build-candidate.py": "dc929d5df9801fbeb26c1b331fd3836b22069726e00d86c4f75401ab2b55fd4a",
     "tests/fixtures/sep8-spin-custody/resolution.sql": "2eca0534c0cd23223b3394397957e074847345160d3bf7e3ff4d083df55cb384",
     "tests/fixtures/sep8-spin-custody/player-finality.sql": "627be40d0634d483e2cdc421055e8eb72f9d95c22e36ab81e659b725a9db1b6e",
@@ -645,7 +645,7 @@
     "server/src/tournament/completionSettlementReceipt.ts": "894e0791ae65d3231082e898ece646b49969a99006a128898bc861935a16f018",
     "server/src/lib/uuidShape.ts": "e343f233386b551ad73d38b7202d1f28b233b070bed455b52839e3c0e148bbaf",
     "supabase/migrations/20260918095320_september_eight_original_spin_fee_custody_successor.sql": "858c125202405c4ceeabb0032689375c0efdf727c740f8056b7529c098b33804",
-    "tests/fixtures/sep8-spin-custody/source-binding.json": "d591e8aacc33db5913b4dd1987a5d76daa40c72ac1a91c96f37097b4111b1343",
+    "tests/fixtures/sep8-spin-custody/source-binding.json": "11c34b70dc3abc5c7e6ce1f38aa5361ba17f43c0d139544badf430c2699ce782",
     "tests/fixtures/sep8-spin-custody/terminal-negative.sql": "e3e4106954a1ebe51c16c69ede5156cb12dc964c63a679d2583c8622b5081bea",
     "tests/fixtures/sep8-spin-custody/resolution-late-fault.sql": "b9425e31803e60630e0ee741e0842ebcc8dc891028517ea87efe1049aff0b7d0",
     "tests/fixtures/sep8-spin-custody/breakfast-predecessor.sql": "37f8a6d6b07a74c923c8b8298561cabec91fccec6281ffab9bab455dbdb1e6f7",
@@ -685,7 +685,7 @@
     "tests/fixtures/earlybird-fee-custody/after.sql": "5c86539a1f6e4904d61c4f3c2ee79b98fbc29b976adbc89fc38f8a4be8c97e0b",
     "scripts/dev/qualify-earlybird-fee-custody.py": "fea2adbadd175341680d1988589be233c2a67a7a400743a2ccfaafdf9e6d0d62",
     "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql": "3b3fa10d81077d09fc997bb0549ee7dd73b12726406f92da17105d002d021ab8",
-    "tests/fixtures/earlybird-fee-custody/source-binding.json": "2efd936478fa44bb3bf108f09bfbcc3ecc7bab00653d9102e21b53d495b12992",
+    "tests/fixtures/earlybird-fee-custody/source-binding.json": "e36cd485ed2526e681c05d02a51c0eacc4a632865564e33ce0cb3d789eb0910e",
     "tests/fixtures/earlybird-fee-custody/paid-originals.json": "7b0137cce446c509e1b0cbd1e9361547fb700e409fceb373bb6c21909170faf0",
     "tests/fixtures/earlybird-fee-custody/credit-originals.json": "76b7a6152c538bd051754e0a17106a14e86458968132bea26f03c339ad77b439",
     "tests/fixtures/earlybird-fee-custody/README.md": "ae19f37a0179956d0d26c64f626fa401c10b4319f0d7d8453f8993d811e98536",
@@ -698,7 +698,7 @@
     "scripts/ci/test-commission-club-history-postgres.py": "599055bb43ca0137bdde9c9d60dca9a4e8c6f1cf729ff849190ca74ff90b8bf3",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
+    "scripts/qualification/ci-accounting-inputs.json": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6"
   },
   "chainedBrowserAdmissionSourceAudit20261030": {
     "scope": "Current classifier source binding only. Chained browser scripts and supported config/fixture inputs now admit their existing browser checks; every financial/server/native classification flag is unchanged.",
@@ -9220,25 +9220,25 @@
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
-        "current": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
+        "current": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6"
       },
       {
         "path": "tests/fixtures/earlybird-fee-custody/source-binding.json",
         "kind": "sha256",
         "previous": "d56433979ca2095187dd3ed028183ad30cfc7c2ffda39fcf8aff037551d7c12a",
-        "current": "2efd936478fa44bb3bf108f09bfbcc3ecc7bab00653d9102e21b53d495b12992"
+        "current": "e36cd485ed2526e681c05d02a51c0eacc4a632865564e33ce0cb3d789eb0910e"
       },
       {
         "path": "tests/fixtures/legacy-fee-finality/source-binding.json",
         "kind": "sha256",
         "previous": "ba144b1330ea32eb5c4da9a07abb0966a8374909b6132b3704567e64bd5cf025",
-        "current": "9c5ad9c553f4b850543f48d9ea107c01b61c26a793b76b575116c0088d60c5bc"
+        "current": "2a7775f7c422adb4be4f7fb6046abe6c7d8db73d96bd0e3a31f5a219a20613aa"
       },
       {
         "path": "tests/fixtures/sep8-spin-custody/source-binding.json",
         "kind": "sha256",
         "previous": "0da7ce2b08b8563d0e18ee264856e9400d29af13396dd3e483a485c6b54eeecf",
-        "current": "d591e8aacc33db5913b4dd1987a5d76daa40c72ac1a91c96f37097b4111b1343"
+        "current": "11c34b70dc3abc5c7e6ce1f38aa5361ba17f43c0d139544badf430c2699ce782"
       }
     ],
     "financialRecertification": false,

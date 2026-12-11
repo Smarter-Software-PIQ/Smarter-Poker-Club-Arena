@@ -73,6 +73,17 @@ import {
 installVitePreloadErrorRecovery();
 releaseChunkRecoveryBudgetWhenStable();
 
+// Capture Chromium's deferred PWA install prompt from boot without importing
+// desktopTableFit.ts statically into the entry chunk (initial-load budget is 320kB gz).
+const pwaBootHost = window as Window & { __spDeferredInstallPrompt?: Event | null };
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  pwaBootHost.__spDeferredInstallPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  pwaBootHost.__spDeferredInstallPrompt = null;
+});
+
 function reportDeferredImportFailure(error: unknown, context: string): void {
   if (isChunkLoadError(error)) {
     reportWarning(

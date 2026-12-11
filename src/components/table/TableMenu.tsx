@@ -189,6 +189,7 @@ export function createDefaultMenuSections(
     onPlayerNotes?: () => void;
     onLeaderboard?: () => void;
     onHelp?: () => void;
+    onCopyDisplayInfo?: () => void;
     onLeaveTable?: () => void;
     onLeaveTableNextHand?: () => void;
     /* `onChangeAvatar`, `onToggleAlias` and `aliasLabel` were declared here and
@@ -463,6 +464,16 @@ export function createDefaultMenuSections(
           icon: <HelpIcon />,
           onClick: handlers.onHelp || (() => {}),
         },
+        ...(handlers.onCopyDisplayInfo
+          ? [
+              {
+                id: 'copy-display-info',
+                label: 'Copy Display Info',
+                icon: <SettingsIcon />,
+                onClick: handlers.onCopyDisplayInfo,
+              },
+            ]
+          : []),
       ],
     },
     {
