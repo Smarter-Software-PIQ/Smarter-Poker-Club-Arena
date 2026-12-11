@@ -47,8 +47,17 @@ const RETRIES = 3;
 const DESCHEDULED_SLACK_MS = 0.5;
 
 /**
- * The smallest step `clock` was seen to move in `budgetMs` of busy work (Infinity when it never moved twice). Pure in
- * its clocks, so a test can hand it a coarse one.
+ * The TYPICAL step `clock` was seen to move in `budgetMs` of busy work: the median of the steps it moved by (Infinity
+ * when it never moved twice). Pure in its clocks, so a test can hand it a coarse one.
+ *
+ * NOT THE SMALLEST STEP (2026-12-11, lane L4 flaky-timing). A tick-accounted thread CPU clock (Linux, HZ=250 in the
+ * agent container; about 1 ms on the hosted runners) moves by a whole tick on most reads, but by a few microseconds
+ * whenever the thread was switched out and back in, because the scheduler settles the exact runtime at a context
+ * switch. Measured in the container: steps of 0.018-0.29 ms minimum, 1.2-3.3 ms median, 4.0 ms maximum. The smallest
+ * step therefore read "fine" (0.018 <= FINE_CPU_CLOCK_MS) exactly when the machine was busy, the decide was timed on a
+ * clock that moves in 4 ms ticks, a 2 ms decide read 0 or 4, and a tail figure of a few nodes read anything from 0.96
+ * to 4.92 for one unchanged option ("max ms on 2.47 off 0.00"). The median step is the clock's real granularity: a
+ * handful of fine steps among ticks cannot make a coarse clock read fine.
  */
 export function clockStepMs(
   clock: () => number,
@@ -57,19 +66,20 @@ export function clockStepMs(
 ): number {
   const end = wall() + budgetMs;
   let prev = clock();
-  let step = Infinity;
-  let moves = 0;
+  const steps: number[] = [];
   let sink = 0;
   while (wall() < end) {
     for (let i = 0; i < 200; i++) sink += i;
     const now = clock();
     if (now > prev) {
-      step = Math.min(step, now - prev);
-      moves += 1;
+      steps.push(now - prev);
       prev = now;
     }
   }
-  return sink >= 0 && moves >= 2 ? step : Infinity;
+  if (!(sink >= 0 && steps.length >= 2)) return Infinity;
+  steps.sort((a, b) => a - b);
+  const k = steps.length >> 1;
+  return steps.length % 2 ? steps[k]! : (steps[k - 1]! + steps[k]!) / 2;
 }
 
 let cpuStep: number | undefined;
@@ -140,10 +150,10 @@ export interface TailCost {
 /**
  * Per node, in the live order and PAIRED: `off(node)` then at once `on(node)`, each measured once, after `warmup`
  * untimed passes of both over the first nodes (the JIT); `rounds` such passes over every node. The bars are judged on
- * each node's MEDIAN reading over the rounds (tailCostGaps, perNodeMedian; until 2026-12-10 the median of the per-round
- * figures): a stolen slice disturbs one reading of one round, a slow path slows every reading of its node, so the
- * figures are the code's own (2026-12-02 ruling: a bar is never loosened for runner noise; the measurement is made
- * robust instead).
+ * each node's FASTEST reading over the rounds (tailCostGaps, perNodeMin; 2026-12-10 to 2026-12-11 its median, before that
+ * the median of the per-round figures): a stolen slice, an interrupt or a busy neighbour can only make a reading slower,
+ * a slow path slows every reading of its node, so the figures are the code's own (2026-12-02 ruling: a bar is never
+ * loosened for runner noise; the measurement is made robust instead).
  */
 export function measureTailCost<N>(
   nodes: readonly N[],
@@ -216,37 +226,62 @@ const median = (v: number[]): number => {
   return s.length % 2 ? s[k]! : (s[k - 1]! + s[k]!) / 2;
 };
 
-/**
- * Per node, the median of its readings over the rounds, for each arm and each of ms and bytes.
- *
- * A NOISE SPIKE IS ONE READING; A SLOW NODE IS EVERY READING (2026-12-10, Server Engine shard, "tail 2.04 > 2" on a
- * pull request that touched no engine code). The tail figure is the mean of the slowest three readings of 180, so a
- * per-round figure is decided by whatever three readings a shared runner disturbed most in that round: with 360
- * decides a round, one stolen time slice or interrupt landing in the "on" arm is enough to move it, and the median of
- * five such figures moves as soon as three rounds are disturbed anywhere. Taking each node's median over the rounds
- * first removes a disturbance unless it hits the SAME node in most rounds, which noise does not do and a real slow
- * path always does (it is slow every time the node is decided). So an option that is slow on 1% of nodes still
- * breaks the tail bar, a uniform slowdown still breaks it by its full size, and the runner's noise does not.
- * tailCost.test.ts pins both directions on synthetic readings; the staged-option law's mutation checks pin them on
- * real decides.
- */
+/** Per node, the median of its readings over the rounds, for each arm and each of ms and bytes (for display). */
 export function perNodeMedian(rounds: ReadonlyArray<{ off: TailSample[]; on: TailSample[] }>): {
   off: TailSample[];
   on: TailSample[];
 } {
-  const arm = (pick: (r: { off: TailSample[]; on: TailSample[] }) => TailSample[]): TailSample[] => {
+  return perNode(rounds, median);
+}
+
+/**
+ * Per node, the FASTEST of its readings over the rounds (ms), and the median of its bytes, for each arm.
+ *
+ * A READING CAN ONLY BE SLOWED BY THE MACHINE; A SLOW PATH SLOWS EVERY READING (2026-12-11, lane L4 flaky-timing).
+ * The per-node median (2026-12-10) still read "tail 2.01 > 2" and "tail 2.02 > 2" on main's exact-engine
+ * qualification (omahaMultiwayValueBetIsPriced, 1.28-1.51 on the Mac and 1.23-1.42 measured on x86 in the agent
+ * container) and "tail 2.03-2.09 > 2" on holdemFacingBetIsPlannedOnOwnEvidence (true 1.47) on pull requests that
+ * touched no engine code. A median needs most of a node's readings undisturbed; on a shared runner whose neighbours
+ * keep the cores busy that is not true of every node, and the tail is the mean of the three slowest, so the three
+ * nodes the runner disturbed most decided it. Every disturbance a runner can cause (a stolen slice, an interrupt, a
+ * cache flushed by a neighbour, a lower clock) makes a wall-clock reading SLOWER, never faster (the decide is seeded
+ * and the Horse's mind reset, so it does the same work every round), so the fastest reading over the rounds is the
+ * code's own cost: the same doctrine as relativeCost.ts. Measured on x86 at a load of 10-17 on two cores, the same
+ * readings judged three ways (holdemFacingBetIsPlannedOnOwnEvidence, fifteen rounds, eight sets): fastest 1.42-1.71,
+ * lower quartile 1.55-2.45, median 1.31-2.99. A real slow path (on 1% of the nodes or on all of them) is slow in
+ * every round, its fastest reading included, so it breaks the bar by its full size (tailCost.test.ts and the staged
+ * law's mutation checks). This was the first version's statistic too (2026-12-02), whose high hosted readings (2.33)
+ * came while every decide was timed on the thread CPU clock, which moves in 1-4 ms ticks on Linux (clockStepMs, see
+ * there): on such a clock a cheap node's fastest reading is 0. Bytes keep the median: allocation is not disturbed by the
+ * machine, and a burst on a node in most rounds is the option's own.
+ */
+export function perNodeMin(rounds: ReadonlyArray<{ off: TailSample[]; on: TailSample[] }>): {
+  off: TailSample[];
+  on: TailSample[];
+} {
+  return perNode(rounds, (v) => Math.min(...v), median);
+}
+
+function perNode(
+  rounds: ReadonlyArray<{ off: TailSample[]; on: TailSample[] }>,
+  ofMs: (v: number[]) => number,
+  ofBytes: (v: number[]) => number = ofMs
+): { off: TailSample[]; on: TailSample[] } {
+  const arm = (
+    pick: (r: { off: TailSample[]; on: TailSample[] }) => TailSample[]
+  ): TailSample[] => {
     const n = Math.min(...rounds.map((r) => pick(r).length));
     return Array.from({ length: n }, (_, i) => ({
-      ms: median(rounds.map((r) => pick(r)[i]!.ms)),
-      bytes: median(rounds.map((r) => pick(r)[i]!.bytes)),
+      ms: ofMs(rounds.map((r) => pick(r)[i]!.ms)),
+      bytes: ofBytes(rounds.map((r) => pick(r)[i]!.bytes)),
     }));
   };
   return { off: arm((r) => r.off), on: arm((r) => r.on) };
 }
 
 /**
- * The figures and the bars they break. With three or more rounds the figures are those of each node's median reading
- * over the rounds (perNodeMedian: a reading disturbed in one round does not count, a node slow in every round does);
+ * The figures and the bars they break. With three or more rounds the figures are those of each node's fastest reading
+ * over the rounds (perNodeMin: a reading the machine disturbed does not count, a node slow in every round does);
  * with fewer, the median over the rounds of each per-round figure; one set of readings when `rounds` is absent.
  * `tailSpread` is the spread over the rounds (max - min) of the per-round tail figure, for display. Pure.
  */
@@ -268,8 +303,8 @@ export function tailCostGaps(
   const judged =
     m.rounds && m.rounds.length >= 3
       ? (() => {
-          const nodeMedian = perNodeMedian(m.rounds);
-          return figuresOf(nodeMedian.off, nodeMedian.on);
+          const node = perNodeMin(m.rounds);
+          return figuresOf(node.off, node.on);
         })()
       : {
           tail: median(per.map((f) => f.tail)),
