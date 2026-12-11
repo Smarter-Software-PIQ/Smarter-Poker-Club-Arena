@@ -1,9 +1,12 @@
 import { recoveryCanonical } from '../../src/services/CashierDurableRecovery';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { render, waitFor } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
-import CashierPendingOperations from '../../src/components/wallet/CashierPendingOperations';
+import CashierPendingOperations, {
+  SETTLED_AFTER_MS,
+} from '../../src/components/wallet/CashierPendingOperations';
 import {
+  clearCashierWalletOperation,
   reserveCashierWalletOperation,
   readCashierWalletOperations,
 } from '../../src/services/CashierWalletRecovery';
@@ -87,58 +90,105 @@ async function reserve() {
     p_amount: 25,
   }))!;
 }
-it('resolves only the original owned receipt through a read-only door', async () => {
+const receiptCalls = () =>
+  mocks.rpc.mock.calls.filter(([name]) => name === 'fn_cashier_recovery_receipts');
+const moneyCalls = () =>
+  mocks.rpc.mock.calls
+    .filter(([name]) => !name.startsWith('fn_cashier_browser_recovery_'))
+    .map(([name]) => name);
+/** Age a reservation in both journals, as if it was made long ago. */
+function age(operationId: string, by = SETTLED_AFTER_MS + 1) {
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)!;
+    const row = JSON.parse(localStorage.getItem(key) || 'null');
+    if (row?.operationId === operationId)
+      localStorage.setItem(key, JSON.stringify({ ...row, createdAt: row.createdAt - by }));
+  }
+  for (const [key, row] of durableRows)
+    if (row.operationId === operationId)
+      durableRows.set(key, { ...row, createdAt: row.createdAt - by });
+}
+/** A finished request is no longer on the wire in this tab. */
+async function settle(row: Awaited<ReturnType<typeof reserve>>) {
+  // Close then restore the journal entry so only the in-flight mark is dropped.
+  const keys = [...durableRows.entries()];
+  const local = Object.fromEntries(
+    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).map((k) => [
+      k,
+      localStorage.getItem(k)!,
+    ])
+  );
+  await clearCashierWalletOperation(row);
+  for (const [k, v] of keys) durableRows.set(k, v);
+  for (const [k, v] of Object.entries(local)) localStorage.setItem(k, v);
+  mocks.rpc.mockClear();
+}
+
+it('renders nothing: no verification notice and no Check Original Receipts button', async () => {
   const row = await reserve();
+  await settle(row);
+  const view = render(<CashierPendingOperations userId={user} clubId={club} />);
+  await waitFor(() => expect(receiptCalls()).toHaveLength(1));
+  expect(view.container.innerHTML).toBe('');
+});
+it('retires an owned key on its success receipt through the read-only door', async () => {
+  const row = await reserve();
+  await settle(row);
   await reserveCashierWalletOperation(other, club, 'fn_agent_wallet_send', { p_amount: 25 });
   receiptReply = {
     data: { operations: [{ operation_id: row.operationId, receipt: { success: true } }] },
     error: null,
   };
   render(<CashierPendingOperations userId={user} clubId={club} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check Original Receipts' }));
-  await screen.findByText(/1 Recorded\. 0 Still Need Verification/);
+  await waitFor(() => expect(readCashierWalletOperations(user, club)).toHaveLength(0));
   expect(mocks.rpc).toHaveBeenCalledWith('fn_cashier_recovery_receipts', {
     p_club_id: club,
     p_operation_ids: [row.operationId],
     p_ticket_keys: [],
   });
-  expect(readCashierWalletOperations(user, club)).toHaveLength(0);
   expect(readCashierWalletOperations(other, club)).toHaveLength(1);
+  expect(moneyCalls()).toEqual(['fn_cashier_recovery_receipts']);
 });
-it('keeps a missing receipt unknown instead of claiming no chips moved', async () => {
-  await reserve();
-  receiptReply = { data: { operations: [] }, error: null };
+it('retires a key with no receipt once it is older than the settle window', async () => {
+  const row = await reserve();
+  await settle(row);
+  age(row.operationId);
   render(<CashierPendingOperations userId={user} clubId={club} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check Original Receipts' }));
-  await screen.findByText(/0 Recorded\. 1 Still Need Verification/);
+  await waitFor(() => expect(readCashierWalletOperations(user, club)).toHaveLength(0));
+  expect(durableRows.size).toBe(0);
+  expect(moneyCalls()).toEqual(['fn_cashier_recovery_receipts']);
+});
+it('keeps a young key with no receipt, so a retry still replays its original result', async () => {
+  const row = await reserve();
+  await settle(row);
+  render(<CashierPendingOperations userId={user} clubId={club} />);
+  await waitFor(() => expect(receiptCalls()).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 0));
   expect(readCashierWalletOperations(user, club)).toHaveLength(1);
 });
-it('retains identities on receipt read failure and does not dispatch a money request', async () => {
-  await reserve();
+it('never touches a key this tab still has on the wire, however old', async () => {
+  const row = await reserve();
+  age(row.operationId);
+  render(<CashierPendingOperations userId={user} clubId={club} />);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(receiptCalls()).toHaveLength(0);
+  expect(readCashierWalletOperations(user, club)).toHaveLength(1);
+});
+it('keeps every key when the receipt read fails and sends no money request', async () => {
+  const row = await reserve();
+  await settle(row);
+  age(row.operationId);
   receiptReply = { data: null, error: { code: '42501' } };
   render(<CashierPendingOperations userId={user} clubId={club} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check Original Receipts' }));
-  await screen.findByText(/Could Not Verify Receipts/);
+  await waitFor(() => expect(receiptCalls()).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 0));
   expect(readCashierWalletOperations(user, club)).toHaveLength(1);
-  expect(
-    mocks.rpc.mock.calls
-      .filter(([name]) => !name.startsWith('fn_cashier_browser_recovery_'))
-      .map(([name]) => name)
-  ).toEqual(['fn_cashier_recovery_receipts']);
+  expect(moneyCalls()).toEqual(['fn_cashier_recovery_receipts']);
 });
-it('does not let one unreadable entry hide valid unresolved operations', async () => {
-  await reserve();
-  const key = localStorage.key(0)!;
-  localStorage.setItem(key + ':corrupted', '{broken');
-  render(<CashierPendingOperations userId={user} clubId={club} />);
-  await screen.findByRole('alert');
-  await waitFor(() =>
-    expect(screen.getByText('1 Wallet Operations Need Verification')).toBeTruthy()
-  );
-  expect(localStorage.getItem(key + ':corrupted')).toBe('{broken');
-});
-it('ignores a detached account response instead of displaying it in the new account', async () => {
+it('drops a detached account response instead of retiring keys after the account changed', async () => {
   const row = await reserve();
+  await settle(row);
+  age(row.operationId);
   let finish!: (value: unknown) => void;
   mocks.rpc.mockImplementation((name, args) =>
     name === 'fn_cashier_recovery_receipts'
@@ -148,19 +198,9 @@ it('ignores a detached account response instead of displaying it in the new acco
       : defaultRpc(name, args)
   );
   const view = render(<CashierPendingOperations userId={user} clubId={club} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Check Original Receipts' }));
-  await waitFor(() =>
-    expect(
-      mocks.rpc.mock.calls.filter(([name]) => name === 'fn_cashier_recovery_receipts')
-    ).toHaveLength(1)
-  );
+  await waitFor(() => expect(receiptCalls()).toHaveLength(1));
   view.rerender(<CashierPendingOperations userId={other} clubId={club} />);
   const { act } = await import('@testing-library/react');
-  await act(async () =>
-    finish({
-      data: { operations: [{ operation_id: row.operationId, receipt: { success: true } }] },
-      error: null,
-    })
-  );
-  expect(screen.queryByRole('status')).toBeNull();
+  await act(async () => finish({ data: { operations: [] }, error: null }));
+  expect(readCashierWalletOperations(user, club)).toHaveLength(1);
 });
