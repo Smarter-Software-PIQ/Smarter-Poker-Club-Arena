@@ -147,9 +147,15 @@ BEGIN
     ADD CONSTRAINT staff_second_factor_policy_scope_check CHECK (scope IN (
       'wh_platform_admin',
       'ca_platform_admin', 'ca_club_owner', 'ca_club_co_owner', 'ca_club_admin',
-      'commander_owner', 'commander_manager', 'commander_cashier'));
+      'commander_owner', 'commander_manager', 'commander_cashier')) NOT VALID;
 END
 $policy$;
+
+-- Two-phase: the CHECK above is added NOT VALID (no full-table lock at add
+-- time); validating it takes only SHARE UPDATE EXCLUSIVE on this small
+-- policy table.
+ALTER TABLE public.staff_second_factor_policy
+  VALIDATE CONSTRAINT staff_second_factor_policy_scope_check;
 
 INSERT INTO public.staff_second_factor_policy (scope, enforce, note) VALUES
   ('commander_cashier', false, 'Club Commander cashier and dual-rate cage money actions; off until Commander has an enrolment screen')
