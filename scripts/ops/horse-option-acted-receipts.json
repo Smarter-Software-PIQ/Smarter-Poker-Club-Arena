@@ -1558,6 +1558,13 @@
       "prefixes": ["omaha_people_tables_per_player_"],
       "unlessOn": []
     },
+    "omahaRiverFacingBetPriorIsPeopleMeasured": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_river_only_people_prior_"],
+      "unlessOn": []
+    },
     "omahaFacingBetTablesArePerPlayer": {
       "releaseDefault": "off",
       "source": "declared",
