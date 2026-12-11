@@ -251,7 +251,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   });
 
   const markAsRead = async (id: string) => {
-    const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id);
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read: true, is_read: true })
+      .eq('id', id);
 
     if (error) return;
 
@@ -264,9 +267,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const markAllAsRead = async () => {
     const { error } = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ read: true, is_read: true })
       .eq('user_id', user?.id)
-      .eq('read', false);
+      .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
 
     if (error) return;
 

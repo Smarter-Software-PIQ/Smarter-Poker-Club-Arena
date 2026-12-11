@@ -325,7 +325,7 @@ class NotificationServiceClass {
 
     const { error } = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ read: true, is_read: true })
       .eq('id', notificationId);
 
     if (error) {
@@ -356,9 +356,9 @@ class NotificationServiceClass {
   async markAllAsRead(userId: string): Promise<boolean> {
     const { error } = await supabase
       .from('notifications')
-      .update({ read: true })
+      .update({ read: true, is_read: true })
       .eq('user_id', userId)
-      .eq('read', false);
+      .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
 
     if (error) {
       reportError(error, 'NotificationService.Failed_to_mark_all_as_read');
