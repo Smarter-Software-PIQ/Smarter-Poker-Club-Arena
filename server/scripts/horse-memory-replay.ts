@@ -40,6 +40,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { AsOfOpponentMemory, historyHandOf } from '../src/benchmark/ReplayOpponentMemory.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import {
   AsOfBetRead,
   replayJob,
@@ -159,7 +160,7 @@ const { meta } = replayJob(job, rows, {
 });
 out.write(`${JSON.stringify({ meta })}\n`);
 for (const l of lines) out.write(`${l}\n`);
-out.end(() =>
+out.end(() => {
   console.error(
     `done ${lines.length} nodes; memory ${meta.memory}, bet-read ${meta.betRead}` +
       (betRead
@@ -168,5 +169,8 @@ out.end(() =>
             ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time on the day rule`
             : '')
         : '')
-  )
-);
+  );
+  // The engine modules loaded above hold the process open; release them now
+  // that the output is flushed, or this script never exits (ReplayProcessEnd).
+  void releaseReplayProcess();
+});
