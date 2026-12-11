@@ -36,6 +36,11 @@
  */
 import { lightningDeviceFor } from '../lightning/lightningDeviceReport';
 import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import {
+  authRenewFrame,
+  isSameSessionToken,
+  onSessionTokenRefreshed,
+} from '../lib/socketTokenRenewal';
 
 /**
  * 2026-08-24: raised 5s -> 60s. With the mux now default-ON this socket IS the
@@ -654,6 +659,14 @@ class EngineSocketMuxImpl {
   /** A socket is authenticated at its handshake, not by changing these fields. */
   private useTransportIdentity(baseUrl: string, token: string): void {
     if (this.baseUrl === baseUrl && this.token === token) return;
+    // A refreshed token for the SAME signed-in session is not a new caller:
+    // renew the open socket instead of tearing it down under every other table
+    // (2026-12-10, lib/socketTokenRenewal). A different user or session still
+    // retires the transport below.
+    if (this.baseUrl === baseUrl && isSameSessionToken(this.token, token)) {
+      this.renewToken(token);
+      return;
+    }
     this.baseUrl = baseUrl;
     this.token = token;
     // Retire the old transport and its facades before checking adoption or
@@ -798,7 +811,29 @@ class EngineSocketMuxImpl {
     }
   }
 
+  private renewRegistered = false;
+
+  /** Adopt a newer token for the same session and tell the engine (AUTH_RENEW). */
+  private renewToken(token: string): void {
+    this.token = token;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(authRenewFrame(token));
+      } catch {
+        /* the next re-check or reconnect carries the new token */
+      }
+    }
+  }
+
   private ensureSocket(): void {
+    if (!this.renewRegistered) {
+      this.renewRegistered = true;
+      onSessionTokenRefreshed((token) => {
+        if (this.token && token !== this.token && isSameSessionToken(this.token, token)) {
+          this.renewToken(token);
+        }
+      });
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const waiting = [...this.facades.values()];
       this.facades.clear();
