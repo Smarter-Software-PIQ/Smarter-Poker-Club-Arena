@@ -64,12 +64,36 @@
       "description": "The poker engine on the Hetzner host: table engines, dealing, settlement, GameServer.",
       "sources": ["CLAUDE.md", "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"]
     },
+    "message-notifications": {
+      "description": "Ordinary messenger send transactions, durable notification intent, receipt-bound push claims and their regression proof.",
+      "sources": ["docs/changelog/2026-12-10-message-notification-intent.md"]
+    },
     "club-arena-client": {
       "description": "The Club Arena web client.",
       "sources": ["CLAUDE.md"]
+    },
+    "signup-notifications": {
+      "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
+      "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
     }
   },
   "areas": [
+    {
+      "lane": "signup-notifications",
+      "paths": [
+        "supabase/migrations/*_club_invite_join_notification_receipts.sql",
+        "scripts/ci/fixtures/signup-notification/**",
+        "tests/a-club-join-has-a-notification-receipt.law.test.ts",
+        "docs/checkpoints/2026-12-10-signup-notifications.md",
+        "scripts/ops/recover-kingfish-join-notices-20261210.sql",
+        "docs/laws.d/a-club-join-has-a-notification-receipt.md"
+      ],
+      "functions": [
+        "fn_club_invite_emit_joined",
+        "fn_club_invite_notify",
+        "club_invite_join_notification_recipient"
+      ]
+    },
     {
       "lane": "release-custody",
       "locked": true,
@@ -182,6 +206,18 @@
         "fn_active_maintenance_release_boundary",
         "fn_engine_maintenance_promise_proof"
       ]
+    },
+    {
+      "lane": "message-notifications",
+      "paths": [
+        "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
+        "scripts/ci/test-message-notification-intent.py",
+        "scripts/ci/fixtures/messenger-notification/**",
+        "tests/message-notification-required-ci.test.ts",
+        "scripts/ops/verify-message-notification-intent.sql",
+        "docs/changelog/2026-12-10-message-notification-intent.md"
+      ],
+      "functions": ["fn_send_message_once", "fn_claim_message_push"]
     },
     {
       "lane": "ci-and-agent-tooling",

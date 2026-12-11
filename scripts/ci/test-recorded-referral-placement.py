@@ -3,30 +3,59 @@
 
 Runs the real migration 20261207180824 against the real installed bodies of the
 join, redeem, claim, referral and signup-chip functions in a throwaway
-PostgreSQL. Production is never touched. Commerce admission, notification, the
-diamond settlement and the chip payment are boundary stand-ins.
+PostgreSQL. Production is never touched. Commerce admission, diamond settlement
+and chip payment are boundary stand-ins. Notifications use the captured real
+schema, notifier, ordinary push mirror and recipient/classification guards.
+Installation also runs with the real money DDL guard and registry metadata.
+No push provider or real device is contacted.
 
 First it proves the defect on the functions as they were (John745: an agent's
 invite on record, joined by the welcome chips code with no referral code, placed
 under the club owner). Then it installs the migration and proves every door and
 both orders of the race between the claim and the join.
 """
-import json, os, pathlib, re, shutil, subprocess, tempfile, time
+import json, os, pathlib, re, shutil, socket, subprocess, tempfile, time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIG = ROOT / 'supabase/migrations'
 SELF = MIG / '20261207180824_every_club_join_reads_the_recorded_referral_first.sql'
 LABELS = MIG / '20261207193153_members_who_joined_from_an_invite_read_as_joined.sql'
+NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
+# A later migration that changes any of these bodies must join this executable
+# chain (including its dependency fixtures), rather than passing on old code.
+NOTIFICATION_SUCCESSORS = []
+NOTIFICATION_FUNCTIONS = (
+    'club_invite_join_notification_recipient',
+    'fn_club_invite_emit_joined', 'fn_club_invite_notify', 'fn_club_invite_claim',
+    'fn_redeem_club_invite_code', 'fn_join_club_atomic', 'fn_join_club',
+    'fn_join_club_membership_impl', 'fn_ca_signup_bonus',
+    'fn_sp_grant_promo_signup_chips', 'tr_referral_recorded_settles_referral',
+    'fn_mirror_notification_to_push_outbox', 'fn_notification_delivery_guard',
+    'fn_platform_push_recipient_guard', 'fn_is_owner_operational_notification',
+    'fn_is_platform_operational_alert', 'fn_is_platform_alert_recipient',
+    'fn_ca_money_rpc_registry_guard', 'fn_ca_money_rpc_writes_balances',
+    'fn_ca_money_rpc_balance_columns',
+)
 PG = pathlib.Path(os.environ.get('PG_BIN', '/usr/lib/postgresql/17/bin'))
-PORT = '55871'
 cluster = pathlib.Path(tempfile.mkdtemp(prefix='refp-'))
 sock = cluster / 's'
 sock.mkdir()
+# Some isolated runners do not expose Unix sockets. This opt-in still starts
+# and destroys our own local database; it never uses a caller's PGURL.
+use_tcp = os.environ.get('PGHOST') == '127.0.0.1'
+host = '127.0.0.1' if use_tcp else str(sock)
+if use_tcp:
+    # TCP runners share a network namespace: the kernel assigns our port.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        PORT = str(reservation.getsockname()[1])
+else:
+    PORT = '5432'  # This socket lives only in our private cluster directory.
 owner = ['runuser', '-u', 'postgres', '--'] if os.geteuid() == 0 else []
 if owner:
     shutil.chown(cluster, 'postgres'); shutil.chown(sock, 'postgres')
 env = dict(os.environ, LC_ALL='C', LANG='C')
-PSQL = [str(PG / 'psql'), '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', str(sock), '-p', PORT, '-U', 'postgres', '-d', 'postgres']
+PSQL = [str(PG / 'psql'), '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', host, '-p', PORT, '-U', 'postgres', '-d', 'postgres']
 passed = 0
 
 
@@ -80,7 +109,7 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(c
 CREATE TABLE auth.users(id uuid PRIMARY KEY, email text, created_at timestamptz DEFAULT clock_timestamp(), email_confirmed_at timestamptz DEFAULT now(), raw_app_meta_data jsonb DEFAULT '{{}}');
 CREATE TABLE profiles(id uuid PRIMARY KEY, username text, alias text, player_number text, phone text, phone_verified boolean DEFAULT false, email_verified boolean DEFAULT false, is_horse boolean DEFAULT false, referred_by uuid, created_at timestamptz DEFAULT clock_timestamp());
 CREATE TABLE clubs(id uuid PRIMARY KEY, club_id int, slug text, name text, owner_id uuid, requires_approval bool DEFAULT false, asset text DEFAULT 'chips', lifecycle_status text DEFAULT 'active', logo_url text, avatar_url text);
-CREATE TABLE club_members(club_id uuid, user_id uuid, role text DEFAULT 'player', status text, tier text, rank_level int, orange_ball_status text, chip_balance numeric DEFAULT 0, promo_balance numeric DEFAULT 0, agent_id uuid, invited_by uuid, is_active bool DEFAULT true, membership_lifecycle_status text DEFAULT 'active', departed_at timestamptz, departed_by uuid, departure_reason text, joined_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), PRIMARY KEY(club_id,user_id));
+CREATE TABLE club_members(club_id uuid, user_id uuid, role text DEFAULT 'player', status text, tier text, rank_level int, orange_ball_status text, chip_balance numeric DEFAULT 0, promo_balance numeric DEFAULT 0, agent_id uuid, invited_by uuid, is_active bool DEFAULT true, is_bot bool DEFAULT false, membership_lifecycle_status text DEFAULT 'active', departed_at timestamptz, departed_by uuid, departure_reason text, joined_at timestamptz DEFAULT now(), created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), PRIMARY KEY(club_id,user_id));
 CREATE TABLE club_assignment_operations(id uuid PRIMARY KEY, club_id uuid, actor_id uuid, destination_user_id uuid, source_user_id uuid, member_user_ids uuid[], created_at timestamptz DEFAULT now());
 CREATE TABLE club_entry_feature_flags(key text, enabled bool, rollout_percent int);
 CREATE TABLE club_join_idempotency(user_id uuid, request_id uuid, club_id uuid, result jsonb, created_at timestamptz DEFAULT now(), PRIMARY KEY(user_id,request_id));
@@ -89,7 +118,6 @@ CREATE TABLE agents(id uuid DEFAULT gen_random_uuid(), user_id uuid, club_id uui
 CREATE TABLE club_invite_links(code text PRIMARY KEY, club_id uuid, inviter_id uuid, inviter_device_id text, created_at timestamptz DEFAULT now());
 CREATE TABLE club_invite_attributions(id uuid DEFAULT gen_random_uuid(), code text, club_id uuid, inviter_id uuid, user_id uuid, status text DEFAULT 'signed_up', block_reason text, fresh_signup boolean DEFAULT false, first_clicked_at timestamptz, claimed_at timestamptz DEFAULT now(), verified_at timestamptz, joined_at timestamptz, device_id text, UNIQUE(user_id,club_id));
 CREATE TABLE referrals(id uuid DEFAULT gen_random_uuid(), referrer_id uuid, referee_id uuid UNIQUE, referral_code_used varchar, status varchar DEFAULT 'pending', created_at timestamptz DEFAULT now(), completed_at timestamptz);
-CREATE TABLE notifications(recipient uuid, type text, data jsonb);
 CREATE TABLE union_clubs(union_id uuid, club_id uuid);
 CREATE TABLE sp_signup_welcome_back_awards(user_id uuid PRIMARY KEY, signed_up_at timestamptz, status text, amount numeric, union_id uuid, club_id uuid, op_id uuid, transaction_id uuid, awarded_at timestamptz, email text, phone text, last_error text, failed_at timestamptz, notification_at timestamptz, updated_at timestamptz);
 CREATE TABLE ca_signup_bonus_reviews(user_id uuid, decision text);
@@ -110,7 +138,6 @@ CREATE FUNCTION fn_ca_signup_promo_claim_identity(uuid,uuid) RETURNS jsonb LANGU
 CREATE FUNCTION fn_promo_disburse(text,uuid,text,uuid,numeric,text,uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('success',true,'amount',$5)$$;
 CREATE FUNCTION fn_raise_notification(uuid,text,text,text,text,jsonb) RETURNS void LANGUAGE sql AS $$SELECT$$;
 CREATE FUNCTION fn_settle_signup_referral(uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '{{}}'::jsonb$$;
-CREATE FUNCTION fn_club_invite_notify(uuid,text,text,text,text,jsonb) RETURNS void LANGUAGE sql AS $$INSERT INTO notifications VALUES($1,$2,$6)$$;
 CREATE FUNCTION fn_club_invite_is_exempt(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
 CREATE FUNCTION fn_club_invite_join_path(uuid,uuid,text) RETURNS text LANGUAGE sql AS $$SELECT '/join'$$;
 CREATE FUNCTION fn_club_membership_lock(uuid) RETURNS void LANGUAGE sql AS $$SELECT pg_advisory_xact_lock(hashtextextended($1::text,77431))$$;
@@ -120,6 +147,7 @@ CREATE FUNCTION fn_ca_commerce_admit(text,uuid,text,text,uuid) RETURNS jsonb LAN
 INSERT INTO profiles(id,username,player_number,created_at) VALUES
  ('{OWNER}','kingfish','1',now()-interval '1 year'),('{AGENT}','rubdznuts','1004114',now()-interval '1 year'),
  ('{AGENT2}','burls','1004115',now()-interval '1 year'),('{FRIEND}','friend','1004116',now()-interval '1 year'),('{LOOSE}','muff','1017563',now()-interval '1 year');
+INSERT INTO auth.users(id,email) SELECT id,username || '@fixture.test' FROM profiles;
 INSERT INTO clubs(id,club_id,slug,name,owner_id,requires_approval) VALUES ('{KINGS}',25450,'kings','KINGS CLUB','{OWNER}',false),('{PRIVATE}',77777,'private','Private Club','{OWNER}',true);
 INSERT INTO union_clubs VALUES ('{UNION}','{KINGS}');
 INSERT INTO club_members(club_id,user_id,role,status,agent_id,created_at)
@@ -149,9 +177,10 @@ def as_user(u, sql):
     return q(f"SET request.jwt.claim.sub='{u}'; {sql}")
 
 
-def join(u, club='25450', ref=None):
+def join(u, club='25450', ref=None, request_id=None):
     r = f"'{ref}'" if ref else 'NULL'
-    return json.loads(as_user(u, f"SELECT fn_join_club_atomic('{club}',gen_random_uuid(),{r});"))
+    request = f"'{request_id}'" if request_id else 'gen_random_uuid()'
+    return json.loads(as_user(u, f"SELECT fn_join_club_atomic('{club}',{request},{r});"))
 
 
 def claim(u, code, clicked="now()-interval '2 minutes'", device='NULL'):
@@ -170,10 +199,68 @@ def notices(u):
     return int(q(f"SELECT count(*) FROM notifications WHERE data->>'referee_id'='{u}';"))
 
 
+def pushes(u):
+    return int(q(f"SELECT count(*) FROM push_outbox o JOIN notifications n ON n.id=o.related_entity_id "
+                 f"WHERE n.data->>'referee_id'='{u}' AND o.event='club_invite_joined';"))
+
+
+def notification_receipt(u, club=KINGS):
+    rows = q(f"SELECT to_jsonb(r) FROM smarter_private.club_invite_join_notifications r "
+             f"WHERE club_id='{club}' AND member_user_id='{u}';")
+    return json.loads(rows) if rows else None
+
+
+def emit(u, club=KINGS):
+    return q(f"SELECT public.fn_club_invite_emit_joined('{club}','{u}');")
+
+
+def notification_writer_coverage():
+    """Fail on an unreviewed newer delivery writer or schema mutation.
+
+    This covers named bodies, their catalog edits, direct related DDL and the
+    joined event literal. It is a finite guard, not a general SQL interpreter.
+    """
+    names = '|'.join(re.escape(n) for n in NOTIFICATION_FUNCTIONS)
+    schema = r'(?:(?:"?public"?|"?smarter_private"?)\.)?'
+    definition = re.compile(
+        r'\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)FUNCTION\s+'
+        r'(?:IF\s+EXISTS\s+)?' + schema + r'"?(?:' + names + r')"?\s*\(', re.I)
+    relations = schema + r'"?(?:notifications|push_outbox|club_invite_join_notifications|ca_money_rpc_registry)\b"?'
+    table_ddl = re.compile(
+        r'\b(?:CREATE\s+(?:(?:UNLOGGED|TEMPORARY|TEMP)\s+)?|ALTER\s+|DROP\s+)TABLE\s+'
+        r'(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:ONLY\s+)?' + relations, re.I)
+    trigger_ddl = re.compile(
+        r'\b(?:CREATE\s+(?:OR\s+REPLACE\s+)?|ALTER\s+|DROP\s+)(?:CONSTRAINT\s+)?TRIGGER\b[^;]*?\bON\s+'
+        + relations, re.I)
+    index_ddl = re.compile(
+        r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + relations, re.I)
+    covered = set(NOTIFICATION_SUCCESSORS)
+    missed = []
+    for path in sorted(MIG.glob('*.sql')):
+        if not re.match(r'^\d{14}_', path.name) or path.name <= NOTICES.name:
+            continue
+        source = re.sub(r'--[^\n]*', '', path.read_text())
+        catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
+            r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
+            re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
+        event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I)
+        delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
+        if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
+            missed.append(path.name)
+    check('every later notification writer is in the executable migration chain', not missed,
+          'update NOTIFICATION_SUCCESSORS and fixtures for: ' + ', '.join(missed))
+
+
 try:
-    run(owner + [PG / 'initdb', '-D', cluster / 'd', '-U', 'postgres', '--auth-local=trust', '--auth-host=reject', '--no-locale', '--encoding=UTF8'])
-    run(owner + [PG / 'pg_ctl', '-D', cluster / 'd', '-l', cluster / 'log', '-o', f"-k {sock} -p {PORT} -c listen_addresses=''", '-w', 'start'])
+    run(owner + [PG / 'initdb', '-D', cluster / 'd', '-U', 'postgres', '--auth-local=trust', '--auth-host=' + ('trust' if use_tcp else 'reject'), '--no-locale', '--encoding=UTF8'])
+    server_options = f"-k '' -p {PORT} -c listen_addresses='127.0.0.1'" if use_tcp else f"-k {sock} -p {PORT} -c listen_addresses=''"
+    try:
+        run(owner + [PG / 'pg_ctl', '-D', cluster / 'd', '-l', cluster / 'log', '-o', server_options, '-w', 'start'])
+    except RuntimeError as error:
+        server_log = (cluster / 'log').read_text() if (cluster / 'log').exists() else 'PostgreSQL produced no server log.'
+        raise RuntimeError(str(error) + '\n' + server_log) from error
     q(SCHEMA)
+    q((ROOT / 'scripts/ci/fixtures/signup-notification/delivery.sql').read_text())
     fixtures = ROOT / 'scripts/ci/fixtures/replacement-boarding'
     pins = {
         'fn_join_club_membership_impl': 'b31effd0156fd162f2420bdf7b4560a7', 'fn_join_club': 'ca1bdbb859127e65be013b2946fca2f1',
@@ -183,11 +270,17 @@ try:
         'fn_club_invite_mark_verified': 'ebd22202ac5b86fb28fdfa368d2f2a8b',
         'fn_ca_signup_bonus': 'a5aa30de1c7b8b8675f333435bfea58a',
         'fn_sp_grant_promo_signup_chips': '66678bfe7ae6493329415454c4b39f40',
+        # Notification delivery captured read-only from production 2026-12-10.
+        'fn_club_invite_notify': '2c3c8d61c496bf284d9c5731e57ce311',
+        'fn_mirror_notification_to_push_outbox': '84b7ebfb3d95d9bdfa21f18fe4732954',
+        'fn_notification_delivery_guard': 'aa09aaa198ba86feba53cc17b423841a',
+        'fn_platform_push_recipient_guard': '8171ef1d7e87f03eecc3ba2517ae6404',
     }
     for name in ['fn_join_club_membership_impl', 'fn_join_club', 'fn_redeem_club_invite_code', 'fn_join_club_atomic']:
         q((fixtures / (name + '.sql')).read_text())
     q(body('20261202221439_club_invite_notifies_the_inviter_only_on_join.sql', 'fn_club_invite_claim'))
     q(body('20261202221439_club_invite_notifies_the_inviter_only_on_join.sql', 'fn_club_invite_mark_verified'))
+    q(body('20261202221439_club_invite_notifies_the_inviter_only_on_join.sql', 'fn_club_invite_notify'))
     q(body('20261206184148_bankroll_challenge_45_day_cap_and_chip_dumping_rules.sql', 'fn_ca_signup_bonus'))
     q(body('20261203223337_owner_reviews_a_refused_signup.sql', 'fn_sp_grant_promo_signup_chips'))
     q(body('20261019092248_every_confirmed_referral_is_paid_once_and_the_pending_one_co.sql', 'tr_referral_recorded_settles_referral'))
@@ -450,8 +543,395 @@ try:
         check(f'{second} overlapping an uncommitted {first} preserves a same-phone block and owner fallback', invite(p)=='blocked' and member(p)['agent_id']==OWNER)
     check('browser roles cannot read or write automatic placement receipts', q("SELECT has_table_privilege('authenticated','smarter_private.club_referral_placements','SELECT,INSERT,UPDATE,DELETE') OR has_table_privilege('anon','smarter_private.club_referral_placements','SELECT,INSERT,UPDATE,DELETE')") == 'f')
 
+    print('-- joined notification regression, with the actual notifier and push mirror')
+    # This is the production failure shape: the automatic no-code join made
+    # the membership, and the label correction recorded joined without a
+    # notice. The current retry sees joined and never enters the notifier.
+    check('BEFORE: an automatically joined attribution has no notification or push',
+          invite(muffs) == 'joined' and notices(muffs) == 0 and pushes(muffs) == 0)
+    join(muffs)
+    check('BEFORE: another real join request cannot recover that missing notice',
+          invite(muffs) == 'joined' and notices(muffs) == 0 and pushes(muffs) == 0)
+    existing_notice = q(f"SELECT id FROM notifications WHERE data->>'referee_id'='{john}';")
+    existing_push_count = pushes(john)
+    before_missed_member = member(muffs)
+    # Model the existing dispatcher having consumed earlier test intents.
+    # This changes only rows in this throwaway database, not production.
+    q("UPDATE push_outbox SET status='sent', sent_at=now() WHERE status='pending'")
+    # The current bonus owner changed after the December 7 placement repair.
+    # Load its exact maintained definition; today's migration verifies the
+    # complete production preimage before it adds notification delivery.
+    q(body('20261208223000_the_signup_bonus_is_earned_by_the_phone_not_the_email.sql', 'fn_ca_signup_bonus'))
+    print('-- production money DDL admission remains enforced during installation')
+    q((ROOT / 'scripts/ci/fixtures/signup-notification/money-ddl.sql').read_text())
+    money_guard_pins = {
+        'fn_ca_money_rpc_balance_columns': '53e86c9945bde2a5830232f59a365fdd',
+        'fn_ca_money_rpc_writes_balances': '1b13d12e02c7f7b719fcfae4153dcb1f',
+        'fn_ca_money_rpc_registry_guard': '03928ac3da782be33306c2e07b0b8977',
+        'fn_ca_undeclared_money_paths': '86cf4170398c88a22f012c0748998fe7',
+    }
+    check('money admission guard and detectors are the exact production bodies', all(
+        q(f"SELECT md5(pg_get_functiondef(p.oid)) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace "
+          f"WHERE n.nspname='public' AND p.proname='{name}'") == expected
+        for name, expected in money_guard_pins.items()))
+    expected_balance_columns = [
+        'agent_wallet_balance', 'backup_balance', 'backup_bbj_balance', 'balance', 'bbj_wallet',
+        'bounty_winnings', 'chip_balance', 'chip_pool', 'chip_treasury', 'chips', 'credit_used',
+        'held_chips', 'insurance_balance', 'insurance_wallet', 'locked_chips', 'main_balance',
+        'main_bbj_balance', 'prize', 'promo_balance', 'promo_fund_balance', 'promo_wallet',
+        'promo_wallet_balance', 'rake_wallet', 'spin_reserve_wallet', 'stack',
+    ]
+    check('money classifier sees all twenty-five production balance columns',
+          json.loads(q("SELECT json_agg(c ORDER BY c) FROM unnest(fn_ca_money_rpc_balance_columns()) c")) == expected_balance_columns)
+    existing_trigger = q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)")
+    corrected_trigger = body(NOTICES.name, 'tr_referral_recorded_settles_referral')
+    prior_comment = corrected_trigger.replace('without changing placement or financial state', 'without moving chips or upline')
+    check('the old comment reproduction differs only at the observed balance token', prior_comment != corrected_trigger)
+    refused = False
+    try:
+        q(prior_comment)
+    except RuntimeError as error:
+        refused = 'REFUSED: tr_referral_recorded_settles_referral writes balance columns and is not in ca_money_rpc_registry' in str(error)
+    check('BEFORE: the real DDL guard refuses the old comment token and rolls the replacement back',
+          refused and q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)") == existing_trigger)
+    refused = False
+    try:
+        q("CREATE OR REPLACE FUNCTION public.tr_referral_recorded_settles_referral() RETURNS trigger LANGUAGE plpgsql AS $f$ "
+          "BEGIN UPDATE public.club_members SET chip_balance=chip_balance+1 WHERE user_id=NEW.referee_id; RETURN NULL; END $f$")
+    except RuntimeError as error:
+        refused = 'REFUSED: tr_referral_recorded_settles_referral writes balance columns and is not in ca_money_rpc_registry' in str(error)
+    check('an actual undeclared balance assignment is still refused without replacing the installed trigger',
+          refused and q("SELECT pg_get_functiondef('public.tr_referral_recorded_settles_referral()'::regprocedure)") == existing_trigger)
+    notification_writer_coverage()
+    q(NOTICES.read_text())
+    for successor in NOTIFICATION_SUCCESSORS:
+        q((MIG / successor).read_text())
+    check('the corrected trigger installs with the production guard enabled and no registry exemption',
+          q("SELECT evtenabled FROM pg_event_trigger WHERE evtname='ab_ca_money_rpc_registered'") == 'O'
+          and q("SELECT count(*) FROM ca_money_rpc_registry WHERE proname='tr_referral_recorded_settles_referral'") == '0'
+          and q("SELECT fn_ca_money_rpc_writes_balances(prosrc) FROM pg_proc WHERE oid='public.tr_referral_recorded_settles_referral()'::regprocedure") == 'f'
+          and q("SELECT count(*) FROM fn_ca_undeclared_money_paths() WHERE proname='tr_referral_recorded_settles_referral'") == '0')
+    emitted = emit(muffs)
+    receipt_row = notification_receipt(muffs)
+    check('AFTER: the same joined evidence creates one durable notice and one push',
+          bool(emitted) and notices(muffs) == 1 and pushes(muffs) == 1
+          and receipt_row['state'] == 'queued' and receipt_row['notification_id'] == emitted)
+    check('notification-only recovery preserves the entire membership', member(muffs) == before_missed_member)
+    emit(muffs); emit(muffs)
+    check('repeated recovery retains the original notice and push identities',
+          notification_receipt(muffs)['notification_id'] == emitted and notices(muffs) == 1 and pushes(muffs) == 1)
+    adopted = emit(john)
+    check('a historical delivered notice is adopted instead of sent again',
+          adopted == existing_notice and notices(john) == 1 and pushes(john) == existing_push_count)
+    check('browser roles cannot emit another player\'s notice', q(
+        "SELECT has_function_privilege('authenticated','public.fn_club_invite_emit_joined(uuid,uuid)','EXECUTE') "
+        "OR has_function_privilege('anon','public.fn_club_invite_emit_joined(uuid,uuid)','EXECUTE')") == 'f')
+    check('browser roles cannot alter durable delivery receipts', q(
+        "SELECT has_table_privilege('authenticated','smarter_private.club_invite_join_notifications','INSERT,UPDATE,DELETE') "
+        "OR has_table_privilege('anon','smarter_private.club_invite_join_notifications','INSERT,UPDATE,DELETE')") == 'f')
+
+    print('-- every current signup/referral order reaches one notice')
+    for label, code, recipient in [('owner', 'KNGFSHH', OWNER), ('agent', 'AGENTAA', AGENT), ('friend', 'FRNDCCC', FRIEND)]:
+        if code == 'KNGFSHH':
+            q(f"INSERT INTO club_invite_links(code,club_id,inviter_id,created_at) VALUES('{code}','{KINGS}','{OWNER}',now()-interval '1 day')")
+        for order in ('claim-first', 'join-first'):
+            p = player('notification-' + label + '-' + order)
+            request = uid(10000 + _next[0])
+            if order == 'claim-first':
+                claim(p, code); join(p, request_id=request)
+            else:
+                join(p, request_id=request); claim(p, code)
+            before_member = member(p)
+            join(p, request_id=request)
+            notice = q(f"SELECT user_id::text || ':' || actor_id::text FROM notifications WHERE data->>'referee_id'='{p}'")
+            check(label + ' ' + order + ' and cached retry emit exactly once to the inviter',
+                  invite(p) == 'joined' and notices(p) == 1 and pushes(p) == 1
+                  and notice == recipient + ':' + p and member(p) == before_member)
+    p = player('notification-platform-code', AGENT)
+    join(p)
+    check('a recorded platform referral needs no club-link code to notify its referrer',
+          notices(p) == 1 and pushes(p) == 1 and notification_receipt(p)['recipient_user_id'] == AGENT)
+    p = player('notification-platform-late')
+    join(p)
+    q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{AGENT}','{p}','1004114')")
+    check('a referral arriving after the automatic join notifies its recorded referrer',
+          notices(p) == 1 and pushes(p) == 1 and notification_receipt(p)['recipient_user_id'] == AGENT)
+    p = player('notification-platform-delayed')
+    join(p)
+    q(f"DO $f$ DECLARE signup_at timestamptz := now()-interval '2 hours'; BEGIN "
+      f"UPDATE profiles SET created_at=signup_at WHERE id='{p}'; "
+      f"UPDATE auth.users SET created_at=signup_at WHERE id='{p}'; "
+      f"UPDATE club_members SET created_at=signup_at+interval '1 minute',joined_at=signup_at+interval '1 minute' "
+      f"WHERE club_id='{KINGS}' AND user_id='{p}'; END $f$;")
+    before_member = member(p)
+    q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{AGENT}','{p}','1004114')")
+    check('an authentic delayed signup referral keeps its notice after the one-hour join window',
+          notices(p) == 1 and pushes(p) == 1 and notification_receipt(p)['recipient_user_id'] == AGENT
+          and member(p) == before_member
+          and q(f"SELECT data->>'recovered' FROM notifications WHERE data->>'referee_id'='{p}'") == 'true')
+    p = player('notification-old-member-late-referral')
+    join(p)
+    q(f"DO $f$ DECLARE signup_at timestamptz := now()-interval '90 days'; BEGIN "
+      f"UPDATE profiles SET created_at=signup_at WHERE id='{p}'; "
+      f"UPDATE auth.users SET created_at=signup_at WHERE id='{p}'; "
+      f"UPDATE club_members SET created_at=signup_at+interval '1 minute',joined_at=signup_at+interval '1 minute' "
+      f"WHERE club_id='{KINGS}' AND user_id='{p}'; END $f$;")
+    before_member = member(p)
+    q(f"INSERT INTO referrals(referrer_id,referee_id,referral_code_used) VALUES('{AGENT}','{p}','1004114')")
+    check('a new referral cannot manufacture a fresh signup notice for an established member',
+          not emit(p) and notices(p) == 0 and pushes(p) == 0 and member(p) == before_member)
+    for label, function, suffix in [('bonus', 'fn_ca_signup_bonus', ''), ('promo', 'fn_sp_grant_promo_signup_chips', ',NULL')]:
+        p = player('notification-' + label, AGENT, verified=True)
+        q(f"SELECT {function}('{p}'{suffix})")
+        check(label + ' membership door also records the notification', notices(p) == 1 and pushes(p) == 1)
+
+    print('-- admission, abuse blocks and unrelated members remain unchanged')
+    p = player('notification-only-claimed')
+    claim(p, 'AGENTAA')
+    check('claiming an invitation without membership emits no joined notice',
+          invite(p) == 'signed_up' and q(f"SELECT count(*) FROM club_members WHERE user_id='{p}'") == '0'
+          and not emit(p) and notices(p) == 0 and pushes(p) == 0)
+    p = player('notification-requested', AGENT)
+    join(p, club='77777')
+    before_member = member(p, PRIVATE)
+    emit(p, PRIVATE)
+    check('notification of a pending join cannot approve or move the player',
+          before_member['status'] == 'pending' and member(p, PRIVATE) == before_member
+          and notices(p) == 1 and pushes(p) == 1
+          and q(f"SELECT title FROM notifications WHERE data->>'referee_id'='{p}'") == 'Your Invite Requested To Join')
+    p = player('notification-blocked')
+    claim(p, 'AGENTAA', device="'dev-agent'"); join(p); emit(p)
+    check('a blocked invitation never emits a joined notice', invite(p) == 'blocked' and notices(p) == 0 and pushes(p) == 0)
+    p = player('notification-no-evidence')
+    join(p)
+    check('owner fallback alone is not an invitation or a notification', not emit(p) and notices(p) == 0 and pushes(p) == 0)
+    p = player('notification-not-member')
+    q(f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,joined_at) VALUES('AGENTAA','{KINGS}','{AGENT}','{p}','joined',now())")
+    check('an attribution without membership cannot invent a joined notification', not emit(p) and notices(p) == 0 and pushes(p) == 0)
+    p = player('notification-forged-recipient')
+    join(p)
+    q(f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,joined_at) VALUES('AGENTAA','{KINGS}','{AGENT}','{p}','joined',now())")
+    q(f"SELECT fn_club_invite_notify('{AGENT2}','club_invite_joined','Forged','Forged','/forged',"
+      f"jsonb_build_object('club_id','{KINGS}','referee_id','{p}'))")
+    check('a legacy notifier caller cannot forge the invitation recipient', notices(p) == 0 and pushes(p) == 0)
+    emit(p)
+    check('canonical recorded evidence chooses the actual inviter after a refused forgery',
+          notices(p) == 1 and pushes(p) == 1
+          and notification_receipt(p)['recipient_user_id'] == AGENT)
+    retired_before = q('SELECT count(*) FROM notifications')
+    q(f"SELECT fn_club_invite_notify('{AGENT}','club_invite_signup','x','x','/x','{{}}'); "
+      f"SELECT fn_club_invite_notify('{AGENT}','club_invite_verified','x','x','/x','{{}}');")
+    check('signup and verification still produce no duplicate notices', q('SELECT count(*) FROM notifications') == retired_before)
+
+    print('-- simultaneous delivery uses one durable event identity')
+    p = player('notification-concurrent')
+    join(p)
+    q(f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,joined_at) VALUES('AGENTAA','{KINGS}','{AGENT}','{p}','joined',now())")
+    process = subprocess.Popen(PSQL, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+    process.stdin.write(f"BEGIN; SELECT fn_club_invite_emit_joined('{KINGS}','{p}'); SELECT pg_sleep(1.5); COMMIT;")
+    process.stdin.close(); time.sleep(0.6)
+    emitted = emit(p)
+    if process.wait(30) != 0:
+        raise RuntimeError(process.stderr.read())
+    check('concurrent delivery requests commit one receipt, one notice and one push',
+          bool(emitted) and notification_receipt(p)['notification_id'] == emitted and notices(p) == 1 and pushes(p) == 1)
+
+    print('-- failed original intents remain visible and recover exactly once')
+    for mode in ('raised', 'suppressed'):
+        p = player('notification-receipt-' + mode, AGENT)
+        request = uid(30000 + _next[0])
+        fault = ("RAISE EXCEPTION 'injected receipt refusal' USING ERRCODE='P0001';"
+                 if mode == 'raised' else 'RETURN NULL;')
+        q(f"CREATE FUNCTION test_fail_invite_receipt() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN "
+          f"IF NEW.member_user_id='{p}'::uuid THEN {fault} END IF; RETURN NEW; END $f$; "
+          "CREATE TRIGGER zz_test_fail_invite_receipt BEFORE INSERT ON smarter_private.club_invite_join_notifications "
+          "FOR EACH ROW EXECUTE FUNCTION test_fail_invite_receipt();")
+        refused = False
+        failure = ''
+        try:
+            result = join(p, request_id=request)
+            refused = result.get('success') is False
+        except RuntimeError as error:
+            failure = str(error)
+            expected_error = ('injected receipt refusal' if mode == 'raised'
+                              else 'club_invite_join_notification_intent_not_stored')
+            refused = expected_error in failure
+        check(mode + ' receipt failure cannot report a successful original join',
+              refused and not notification_receipt(p)
+              and q(f"SELECT count(*) FROM club_members WHERE club_id='{KINGS}' AND user_id='{p}'") == '0'
+              and q(f"SELECT count(*) FROM club_join_idempotency WHERE user_id='{p}' AND request_id='{request}' AND result->'success'='true'::jsonb") == '0'
+              and notices(p) == 0 and pushes(p) == 0, failure)
+        q("DROP TRIGGER zz_test_fail_invite_receipt ON smarter_private.club_invite_join_notifications; "
+          "DROP FUNCTION test_fail_invite_receipt();")
+        result = join(p, request_id=request)
+        join(p, request_id=request)
+        check(mode + ' receipt refusal leaves the same original request safe to retry',
+              result['success'] and notification_receipt(p)['state'] == 'queued'
+              and notices(p) == 1 and pushes(p) == 1)
+    for surface in ('notification', 'push', 'notification-suppressed', 'push-suppressed', 'receipt-queued-suppressed'):
+        p = player('notification-fail-' + surface, AGENT)
+        request = uid(20000 + _next[0])
+        is_push = surface.startswith('push')
+        is_receipt = surface.startswith('receipt')
+        predicate = (f"NEW.member_user_id='{p}'::uuid AND NEW.state='queued'" if is_receipt
+                     else f"EXISTS(SELECT 1 FROM notifications n WHERE n.id=NEW.related_entity_id AND n.actor_id='{p}')" if is_push
+                     else f"NEW.actor_id='{p}'::uuid")
+        table = ('smarter_private.club_invite_join_notifications' if is_receipt
+                 else 'push_outbox' if is_push else 'notifications')
+        operation = 'UPDATE' if is_receipt else 'INSERT'
+        fault = 'RETURN NULL;' if surface.endswith('-suppressed') else (
+            f"RAISE EXCEPTION 'injected {surface} refusal' USING ERRCODE='P0001';")
+        q(f"CREATE FUNCTION test_fail_invite_delivery() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN "
+          f"IF {predicate} THEN {fault} END IF; RETURN NEW; END $f$; "
+          f"CREATE TRIGGER zz_test_fail_invite_delivery BEFORE {operation} ON {table} FOR EACH ROW EXECUTE FUNCTION test_fail_invite_delivery();")
+        alert_before = int(q('SELECT count(*) FROM operational_alert_events'))
+        result = join(p, request_id=request)
+        failed = notification_receipt(p)
+        alert_key = 'club-invite-joined:' + failed['notification_id']
+        failed_alert = json.loads(q(f"SELECT to_jsonb(e) FROM operational_alert_events e WHERE source='club-invite-notifications' AND event_key='{alert_key}'"))
+        before_member = member(p)
+        check(surface + ' failure retains the real join and a visible failed receipt',
+              result['success'] and failed and failed['state'] == 'failed'
+              and failed['last_error'] and failed['last_sqlstate']
+              and notices(p) == 0 and pushes(p) == 0)
+        check(surface + ' failure records an operational alert', int(q('SELECT count(*) FROM operational_alert_events')) > alert_before)
+        q(f"DROP TRIGGER zz_test_fail_invite_delivery ON {table}; DROP FUNCTION test_fail_invite_delivery();")
+        result = join(p, request_id=request)
+        recovered = notification_receipt(p)
+        check(surface + ' recovery uses the original request and event without repeating the join',
+              result['success'] and recovered['state'] == 'queued'
+              and recovered['notification_id'] == failed['notification_id']
+              and recovered['attempts'] > failed['attempts']
+              and member(p) == before_member and notices(p) == 1 and pushes(p) == 1)
+        resolved_alert = json.loads(q(f"SELECT to_jsonb(e) FROM operational_alert_events e WHERE source='club-invite-notifications' AND event_key='{alert_key}'"))
+        check(surface + ' recovery resolves its original alert without erasing the failure evidence',
+              resolved_alert['id'] == failed_alert['id'] and resolved_alert['status'] == 'resolved'
+              and resolved_alert['payload']['error'] == failed_alert['payload']['error']
+              and q(f"SELECT count(*) FROM operational_alert_events WHERE source='club-invite-notifications' "
+                    f"AND payload->>'notification_id'='{failed['notification_id']}' AND status='firing'") == '0')
+        join(p, request_id=request); emit(p)
+        check(surface + ' recovered event stays exactly once on further retries', notices(p) == 1 and pushes(p) == 1)
+
+    print('-- a generic notification burst cannot erase a signup event')
+    q("UPDATE push_outbox SET status='sent',sent_at=now() WHERE status='pending'")
+    q(f"INSERT INTO push_outbox(recipient_user_id,title,body,event,status) SELECT '{AGENT}','Fixture Pending','Fixture Pending','fixture','pending' FROM generate_series(1,20)")
+    p = player('notification-at-burst-cap', AGENT)
+    join(p)
+    check('signup notification retains one durable intent beyond the generic cap',
+          notification_receipt(p)['state'] == 'queued' and notices(p) == 1 and pushes(p) == 1)
+    q(f"INSERT INTO notifications(user_id,type,title,message) VALUES('{AGENT}','system','Fixture Generic At Cap','Fixture Generic At Cap')")
+    check('the existing generic burst cap still applies to other notifications',
+          q("SELECT count(*) FROM push_outbox WHERE title='Fixture Generic At Cap'") == '0')
+    check('each joined notice and its outbox keep matching recipient, actor, URL and event', q(
+        "SELECT count(*) FROM smarter_private.club_invite_join_notifications r "
+        "LEFT JOIN notifications n ON n.id=r.notification_id LEFT JOIN push_outbox o ON o.related_entity_id=n.id "
+        "WHERE r.state='queued' AND (n.id IS NULL OR o.id IS NULL OR n.user_id IS DISTINCT FROM r.recipient_user_id "
+        "OR n.actor_id IS DISTINCT FROM r.member_user_id OR o.recipient_user_id IS DISTINCT FROM n.user_id "
+        "OR o.event IS DISTINCT FROM 'club_invite_joined' OR o.url IS DISTINCT FROM n.action_url)") == '0')
+
+    print('-- retained receipts cannot replay a historical join after delivery rows expire')
+    p = player('notification-old-attribution')
+    join(p)
+    q(f"UPDATE club_members SET created_at=now()-interval '90 days',joined_at=now()-interval '90 days' WHERE user_id='{p}'; "
+      f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,claimed_at,joined_at) "
+      f"VALUES('AGENTAA','{KINGS}','{AGENT}','{p}','joined',now()-interval '90 days',now()-interval '90 days')")
+    check('old joined attribution without a receipt cannot invent a new historical delivery',
+          not emit(p) and not notification_receipt(p) and notices(p) == 0 and pushes(p) == 0)
+    p = player('notification-retained-receipt')
+    claim(p, 'AGENTAA'); join(p)
+    retained_id = notification_receipt(p)['notification_id']
+    q(f"UPDATE club_members SET created_at=now()-interval '90 days',joined_at=now()-interval '90 days' WHERE user_id='{p}'; "
+      f"UPDATE club_invite_attributions SET claimed_at=now()-interval '90 days',joined_at=now()-interval '90 days' WHERE user_id='{p}'; "
+      f"DELETE FROM push_outbox WHERE related_entity_id='{retained_id}'; "
+      f"DELETE FROM notifications WHERE id='{retained_id}'")
+    check('an old retained receipt returns the same identity without recreating expired delivery rows',
+          emit(p) == retained_id and notification_receipt(p)['state'] == 'queued'
+          and notices(p) == 0 and pushes(p) == 0)
+
+    print('-- finite historical recovery uses the installed source and changes no membership or award')
+    recovery_sql = (ROOT / 'scripts/ops/recover-kingfish-join-notices-20261210.sql').read_text()
+    refused = False
+    try:
+        q(recovery_sql)
+    except RuntimeError as error:
+        refused = 'club_invite_recovery_requires_verified_installed_source' in str(error)
+    check('finite recovery refuses an unrecorded migration installation', refused)
+    q("INSERT INTO supabase_migrations.schema_migrations(version,name) "
+      "VALUES('20261210191912','club_invite_join_notification_receipts')")
+    # Synthetic local recipient with the source's canonical owner identity;
+    # there are no production data, subscriptions or provider calls here.
+    recovery_owner = '47965354-0e56-43ef-931c-ddaab82af765'
+    q(f"INSERT INTO auth.users(id,email) VALUES('{recovery_owner}','historical-recipient@fixture.test'); "
+      f"INSERT INTO profiles(id,username,player_number) VALUES('{recovery_owner}','historical-recipient','9000000'); "
+      f"INSERT INTO club_invite_links(code,club_id,inviter_id,created_at) VALUES('HSTRCFF','{KINGS}','{recovery_owner}','2026-12-01 00:00:00+00')")
+
+    def historical_candidate(name, *, membership=True, joined_at='2026-12-04 12:01:00+00', fresh=True):
+        candidate = player('recovery-' + name)
+        if membership:
+            join(candidate)
+        q(f"UPDATE profiles SET created_at='2026-12-04 12:00:00+00' WHERE id='{candidate}'; "
+          f"UPDATE auth.users SET created_at='2026-12-04 12:00:00+00' WHERE id='{candidate}'; "
+          f"UPDATE club_members SET created_at='{joined_at}',joined_at='{joined_at}' WHERE user_id='{candidate}'; "
+          f"INSERT INTO club_invite_attributions(code,club_id,inviter_id,user_id,status,fresh_signup,claimed_at,joined_at) "
+          f"VALUES('HSTRCFF','{KINGS}','{recovery_owner}','{candidate}','joined',{str(fresh).lower()},'2026-12-04 12:00:00+00','{joined_at}')")
+        return candidate
+
+    historical = [historical_candidate(str(i)) for i in range(13)]
+    refused = False
+    try:
+        q(recovery_sql)
+    except RuntimeError as error:
+        refused = 'club_invite_recovery_cohort_grew: 13' in str(error)
+    check('finite recovery refuses a cohort larger than its twelve evidenced joins',
+          refused and all(notices(p) == 0 and pushes(p) == 0 and not notification_receipt(p) for p in historical))
+    blocked_historical = historical.pop()
+    q(f"UPDATE club_invite_attributions SET status='blocked',block_reason='fixture-refusal' WHERE user_id='{blocked_historical}'")
+    excluded = [blocked_historical,
+                historical_candidate('out-of-window', joined_at='2026-12-08 12:01:00+00'),
+                historical_candidate('not-fresh', fresh=False),
+                historical_candidate('no-membership', membership=False)]
+    q(f"INSERT INTO sp_signup_welcome_back_awards(user_id,status,amount,club_id,op_id) "
+      f"VALUES('{historical[0]}','awarded',25,'{KINGS}',gen_random_uuid())")
+    member_snapshot = q("SELECT jsonb_agg(to_jsonb(m) ORDER BY club_id,user_id) FROM club_members m")
+    award_snapshot = q("SELECT jsonb_agg(to_jsonb(a) ORDER BY user_id) FROM sp_signup_welcome_back_awards a")
+    q("CREATE FUNCTION test_refuse_historical_push() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN "
+      f"IF EXISTS(SELECT 1 FROM notifications n WHERE n.id=NEW.related_entity_id AND n.actor_id='{historical[0]}') "
+      "THEN RAISE EXCEPTION 'injected historical push refusal'; END IF; RETURN NEW; END $f$; "
+      "CREATE TRIGGER zz_test_refuse_historical_push BEFORE INSERT ON push_outbox FOR EACH ROW EXECUTE FUNCTION test_refuse_historical_push();")
+    q(recovery_sql)
+    failed_historical = notification_receipt(historical[0])
+    check('finite recovery retains a failed original intent while completing other proven events',
+          failed_historical['state'] == 'failed' and failed_historical['last_error']
+          and notices(historical[0]) == 0 and pushes(historical[0]) == 0
+          and all(notices(p) == 1 and pushes(p) == 1 for p in historical[1:]))
+    q("DROP TRIGGER zz_test_refuse_historical_push ON push_outbox; DROP FUNCTION test_refuse_historical_push();")
+    q(recovery_sql)
+    check('an explicit finite retry recovers the same failed event identity',
+          notification_receipt(historical[0])['notification_id'] == failed_historical['notification_id']
+          and notification_receipt(historical[0])['attempts'] > failed_historical['attempts'])
+    check('finite recovery queues each evidenced missing historical notice once',
+          all(notices(p) == 1 and pushes(p) == 1 and notification_receipt(p)['state'] == 'queued'
+              and q(f"SELECT data->>'recovered' FROM notifications WHERE data->>'referee_id'='{p}'") == 'true'
+              for p in historical))
+    check('finite recovery excludes blocked, out-of-window, non-signup and absent-membership rows',
+          all(notices(p) == 0 and pushes(p) == 0 and not notification_receipt(p) for p in excluded))
+    check('finite recovery preserves every membership and financial award field',
+          q("SELECT jsonb_agg(to_jsonb(m) ORDER BY club_id,user_id) FROM club_members m") == member_snapshot
+          and q("SELECT jsonb_agg(to_jsonb(a) ORDER BY user_id) FROM sp_signup_welcome_back_awards a") == award_snapshot)
+    notification_snapshot = q('SELECT count(*) FROM notifications')
+    push_snapshot = q('SELECT count(*) FROM push_outbox')
+    q(recovery_sql)
+    check('a repeated finite recovery is a no-op on already queued historical events',
+          q('SELECT count(*) FROM notifications') == notification_snapshot
+          and q('SELECT count(*) FROM push_outbox') == push_snapshot)
+
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')
+    metadata_tables = q("SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+                        "WHERE n.nspname='signup_notification_money_metadata' AND c.relkind='r'").splitlines()
+    check('journal metadata tables remain empty throughout notification qualification',
+          len(metadata_tables) == 8 and all(q('SELECT count(*) FROM signup_notification_money_metadata.' + table) == '0'
+                                           for table in metadata_tables))
     print(f'recorded referral placement: {passed} checks passed')
 finally:
     subprocess.run(owner + [str(PG / 'pg_ctl'), '-D', str(cluster / 'd'), '-m', 'immediate', 'stop'], capture_output=True)
