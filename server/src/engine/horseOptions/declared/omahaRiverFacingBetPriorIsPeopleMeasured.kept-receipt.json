@@ -3,19 +3,9 @@
   "kind": "amendment",
   "name": "omahaRiverFacingBetPriorIsPeopleMeasured",
   "ledger": {
-    "receipts": [
-      {
-        "key": "omaha_river_only_people_prior_kept",
-        "consumer": "HorseLogic omahaFacingBetEvRule (HorseOmahaFacingBetPeoplePrior; omahaRiverFacingBetPriorIsPeopleMeasured)",
-        "note": "the river-only people-measured share KEPT the incoming action the old population prior would have changed (hand row before = after, e.g. call>call; lead-19 record19 2026-12-11) (omahaRiverFacingBetPriorIsPeopleMeasured)",
-        "since": "V94"
-      }
-    ]
+    "receipts": []
   },
   "handReceipts": {
     "ruleReceipts": ["omaha_river_only_people_prior_kept"]
-  },
-  "omahaReferenceRuleBasis": {
-    "omaha_river_only_people_prior_kept": "FACING_BET_EV"
   }
 }

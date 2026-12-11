@@ -18936,8 +18936,6 @@ function omahaFacingBetEvRule(
         const kept = ev.anchored.riverOnly
           ? 'omaha_river_only_people_prior_kept'
           : 'omaha_people_prior_kept';
-        if (ev.anchored.riverOnly) noteFire('omaha_river_only_people_prior_kept');
-        else noteFire('omaha_people_prior_kept');
         noteDecisionRuleReceipt(kept, decision, decision);
       }
       // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
