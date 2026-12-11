@@ -1,6 +1,7 @@
 /* October 10 owner direction: routed cashier pages follow the Players
-   directory layout without large frames. #ClubArenaConsole is the visual authority
-   of financial dialogs; their approved masters, handlers and guards remain.
+   directory layout without large frames. The three Cashier Actions share
+   the chooser skin. #ClubArenaConsole is the visual authority for the other
+   financial dialogs, which keep their approved masters.
    Page typography is bounded on desktop, controls retain 44px touch targets,
    and the compact directory uses the Players page inks and hairline rules. */
 
@@ -151,7 +152,7 @@
 }
 
 /* metallic-popups.css bevels every button inside a dialog with !important. */
-.consoleDialog:not(.actionsDialog) :where(button:not(:global(.sc-plate))) {
+.consoleDialog:not(.actionsDialog, .formDialog) :where(button:not(:global(.sc-plate))) {
   border-color: transparent !important;
   box-shadow: none !important;
 }
@@ -3148,4 +3149,208 @@ summary.ticketGroupTitle::-webkit-details-marker {
 }
 .takeBack {
   padding: 6px 4px 8px;
+}
+
+/* The chooser donates its case, hero, gradient and inset edge. The transaction
+   rows flow with the contents instead of printing into a fixed painted plate. */
+.formDialog {
+  width: min(100%, 720px);
+  scrollbar-width: thin;
+}
+
+.actionForm .glass {
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.actionForm :is(.playerCard, .walletRow, .modalTargetRow, .claimRow) {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(8px, 2vw, 14px);
+  padding: 8px clamp(8px, 2vw, 14px);
+  min-height: 61px;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--cashier-action-row-radius);
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
+}
+
+.actionForm :is(.playerCardAvatar, .walletRowSlot) {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: clamp(37px, 9vw, 57px);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid #8bb4d9;
+  border-radius: var(--cashier-action-circle);
+  background: #071425;
+}
+
+.actionForm .walletRowSlot img {
+  width: 55%;
+}
+
+.actionForm :is(.playerCardPlate, .entryRow) {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.actionForm :is(.playerCardIdentity, .playerCardBalance, .walletRowPlate) {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+  align-items: center;
+}
+
+.actionForm .playerCardName {
+  color: #f3f7ff;
+  font-size: clamp(17px, 3vw, 22px);
+  overflow-wrap: anywhere;
+}
+
+.actionForm
+  :is(.playerCardId, .playerCardBalance > span:first-child, .walletRowLabel, .entryRowSlot) {
+  color: #c5d8ec;
+  font-size: 14px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.actionForm :is(.playerCardBalance, .walletRowPlate):has(.entityChevron) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.actionForm .entityChevron {
+  width: 12px;
+  color: #b5e1ff;
+}
+
+.actionForm .frameBalance {
+  min-width: 0;
+  text-align: right;
+}
+
+.actionForm .frameBalance strong {
+  color: #9ae5ff;
+  font-size: clamp(16px, 3.3vw, 23px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.actionForm :is(.playerCard, .walletRow) > select.walletSelect {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  color-scheme: dark;
+  cursor: pointer;
+}
+
+.actionForm :is(.playerCard, .walletRow) > select.walletSelect:disabled {
+  cursor: default;
+}
+
+.actionForm :is(.playerCard, .walletRow):focus-within,
+.actionForm :is(input, select):focus-visible {
+  outline: 2px solid #a6d9ff;
+  outline-offset: 1px;
+}
+
+.actionForm
+  :is(
+    .entryInput,
+    .entrySelect,
+    .entryRow .walletSelect,
+    .claimReturnChoice select,
+    input[type='search']
+  ) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 1px solid #7192b3;
+  border-radius: var(--cashier-action-row-radius);
+  background: #081625;
+  box-shadow: inset 0 2px 6px #020912;
+  color: #f3f7ff;
+  color-scheme: dark;
+  font:
+    600 16px/1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.actionForm .entryInput::placeholder {
+  color: #b3c7dc;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn) {
+  min-height: 44px;
+  padding: 7px 12px;
+  border: 1px solid #52779b;
+  border-top-color: #8bb4d9;
+  border-radius: var(--cashier-action-row-radius);
+  background: var(--cashier-action-row);
+  box-shadow: var(--cashier-action-row-shadow);
+  color: #e8f3ff;
+  font:
+    700 14px/1.25 Inter,
+    system-ui,
+    sans-serif;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn):disabled {
+  opacity: 0.6;
+}
+
+.actionForm :is(.actionsBack, .claimAll, .closeBtn, .retryBtn, .reqBtn):enabled:active {
+  filter: brightness(0.86);
+}
+
+.actionForm .modalTotal {
+  padding: 8px 4px;
+  border-color: #52779b;
+  color: #f3f7ff;
+  font-size: 17px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.actionForm :is(.modalHint, .modalTargetName small) {
+  color: #c5d8ec;
+  font-size: 14px;
+}
+
+.actionForm :is(.modalTargetRow, .claimRow) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.actionForm .modalTargetAvatar {
+  width: 38px;
+  height: 38px;
+}
+
+.actionForm .claimReturnChoice,
+.actionForm .claimRow > button {
+  grid-column: 1 / -1;
+}
+
+.actionForm .modalActions {
+  background: transparent;
+}
+
+@media (max-width: 390px) {
+  .actionForm .playerCardIdentity {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
 }
