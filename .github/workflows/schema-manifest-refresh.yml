@@ -159,7 +159,7 @@ jobs:
         id: regenerate
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: node scripts/ci/gen-schema-manifest.mjs
 
       # The generated base file is a fresh copy of production at this exact
@@ -272,7 +272,7 @@ jobs:
         id: anchor
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
           # A day already anchored that now hashes differently is the alarm, and
           # the script exits 1 for exactly that. Days the file has simply not
           # caught up with are NOT that - and `git diff --exit-code` treated
@@ -510,7 +510,7 @@ jobs:
         id: audit
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -o pipefail
           node scripts/ci/audit-second-writer.mjs --routes world-hub/pages/api --routes world-hub/src/lib --routes world-hub/lib 2>&1 | tee /tmp/second-writer.log
@@ -652,7 +652,7 @@ jobs:
         id: audit
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SECRET_KEY || secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -o pipefail
           node scripts/ci/audit-live-definer-exposure.mjs 2>&1 | tee /tmp/definer-exposure.log
