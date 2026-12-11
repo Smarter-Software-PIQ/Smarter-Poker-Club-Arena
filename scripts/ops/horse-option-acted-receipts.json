@@ -1320,6 +1320,17 @@
       "prefixes": ["omaha_flop_people_priced_equity"],
       "unlessOn": []
     },
+    "plo6RiverFacingBetIsCompositionPriced": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [
+        "plo6_river_facing_composition_called",
+        "plo6_river_facing_composition_folded",
+        "plo6_river_facing_composition_paired_fold_not_run"
+      ],
+      "prefixes": ["plo6_river_facing_composition"],
+      "unlessOn": []
+    },
     "plo6EquityBudgetIsMeasured": {
       "releaseDefault": "off",
       "source": "declared",
@@ -1457,6 +1468,13 @@
       "prefixes": [],
       "unlessOn": []
     },
+    "omahaTurnCallAgainstAnAllInIsFinal": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": ["omaha_turn_all_in_call_final_changed", "omaha_turn_all_in_call_final_priced"],
+      "prefixes": [],
+      "unlessOn": []
+    },
     "omahaDeepTurnRealizationIsDynamic": {
       "releaseDefault": "off",
       "source": "ledger",
@@ -1545,6 +1563,13 @@
       "source": "declared",
       "keys": ["omaha_people_tables_per_player_changed"],
       "prefixes": ["omaha_people_tables_per_player_"],
+      "unlessOn": []
+    },
+    "omahaRiverFacingBetPriorIsPeopleMeasured": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_river_only_people_prior_"],
       "unlessOn": []
     },
     "omahaFacingBetTablesArePerPlayer": {
@@ -1846,6 +1871,13 @@
       "source": "ledger",
       "keys": ["omaha_presumption_measured_kept", "omaha_presumption_measured_withheld"],
       "prefixes": [],
+      "unlessOn": []
+    },
+    "omahaFacingBetIsDefendedAtIndifference": {
+      "releaseDefault": "off",
+      "source": "declared",
+      "keys": [],
+      "prefixes": ["omaha_defend_"],
       "unlessOn": []
     },
     "omahaOpponentLifetimeHudDecides": {
@@ -3377,6 +3409,20 @@
       ],
       "prefixes": [],
       "unlessOn": []
+    },
+    "satelliteSeatEquityDecidesExactly": {
+      "releaseDefault": "off",
+      "source": "ledger",
+      "keys": [
+        "satellite_provisional_context_seen",
+        "satellite_seat_equity_call_seen",
+        "satellite_seat_equity_declined_seen",
+        "satellite_seat_equity_fold_seen",
+        "satellite_seat_equity_open_folded_seen",
+        "satellite_seat_equity_open_kept_seen"
+      ],
+      "prefixes": [],
+      "unlessOn": ["satelliteSeatEquityDecidesBeforeChips", "satelliteSeatEquityDecidesOnce"]
     },
     "holdemTournamentShortStackAndBountyIsPriced": {
       "releaseDefault": "off",

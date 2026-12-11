@@ -27,7 +27,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { sliceBetween, sliceYamlEntry } from './helpers/sourceWindow';
+import { sliceYamlEntry } from './helpers/sourceWindow';
 
 const ROOT_DIR = join(__dirname, '..');
 const DIR = join(ROOT_DIR, 'supabase', 'migrations');
@@ -172,21 +172,18 @@ describe('an engine crash reaches the owner with its cause', () => {
     }
   });
 
-  it('Alertmanager emails the owner for the three engine crash alerts, then keeps the critical email', () => {
-    expect(AM).toContain('alertname=~"EngineDown|EngineScrapeDown|EngineRestartedOutsideTheBreak"');
-    expect(AM).toContain('receiver: email-engine-crash');
-    // The recipient is named once, in the law's own entry (docs/laws.d), and
-    // the email-engine-crash receiver must send to exactly that address.
-    const owner = /Alertmanager also emails (\S+@\S+) for/.exec(LAW_DOC)?.[1];
-    expect(owner, 'docs/laws.d entry names the owner address').toBeTruthy();
-    expect(sliceYamlEntry(AM, '- name: email-engine-crash')).toContain(`- to: '${owner}'`);
-    // The route entry runs from its receiver line to the next sibling route.
-    const route = sliceBetween(AM, 'receiver: email-engine-crash', '\n    - matchers:');
-    expect(route).toContain('continue: true');
-    expect(AM.indexOf('receiver: email-engine-crash')).toBeLessThan(
-      AM.lastIndexOf('receiver: email-critical\n      group_wait: 10s')
+  it('an engine crash reaches the inbox and the critical email, and no longer emails the owner (2026-12-10)', () => {
+    // Owner decision 2026-12-10 ("NARROW"): the 2026-12-03 owner email route
+    // is retired; the three crash alerts keep the operational inbox and the
+    // critical email to admin@smarter.poker. The receiver name stays empty
+    // only because deploy-monitoring.yml refuses to drop a live receiver name.
+    expect(AM).not.toContain('receiver: email-engine-crash');
+    expect(sliceYamlEntry(AM, '- name: email-engine-crash')).not.toMatch(/email_configs|- to:/);
+    expect(LAW_DOC).not.toMatch(/Alertmanager also emails \S+@\S+ for/);
+    expect(ROUTES).toContain(
+      '--verify.receivers=codex-inbox,email-critical \\\n    alertname="$name" component=engine severity=critical'
     );
-    expect(ROUTES).toContain('--verify.receivers=codex-inbox,email-engine-crash,email-critical');
+    expect(ROUTES).not.toContain('email-engine-crash');
   });
 
   it('no later migration unschedules the watch, drops its functions, or removes the crash branch', () => {

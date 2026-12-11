@@ -527,6 +527,9 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
           category: 'addon_period_open',
         },
       ]);
+      // The readable, refused table was considered; the unreadable one was not,
+      // so a table the reader could not see still fails the absence proof.
+      expect(reader.refusalEvidence().refusedTableIds).toEqual([ineligibleTable]);
     } finally {
       await reader?.close();
       vi.unstubAllGlobals();
@@ -641,6 +644,12 @@ describe('a natural HUD witness must fit the real clock and keep independent wir
         selectedTableCount: 1,
         rejectionCategories: { not_mtt_format: 1000, eligible: 1 },
       });
+      // Every table refused by a clock or format rule was considered; the
+      // selected table was not refused (run 48661334986, 2026-12-10).
+      const refused = reader.refusalEvidence().refusedTableIds;
+      expect(refused).toHaveLength(1000);
+      expect(refused).not.toContain(eligibleTable);
+      expect(refused[0]).toBe('20000000-0000-4000-8000-000000000000');
     } finally {
       await reader?.close();
       vi.unstubAllGlobals();
