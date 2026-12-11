@@ -67,19 +67,26 @@ call authenticated "$(claims authenticated $OWNER aal1)" "DELETE FROM public.liv
 echo "before: an aal1 owner reached all 3 doors; the service role rewrote an audit row; a browser could delete one"
 "${S[@]}" -c "TRUNCATE public.door_writes; UPDATE public.audit_trail SET action = 'seed' WHERE action = 'rewritten'"
 
+md5_before=$("${S[@]}" -Atc "SELECT string_agg(md5(pg_get_functiondef(oid)), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('fn_admin_remove_player_chips','fn_club_set_member_role','transfer_club_ownership')")
+
 # 2. Install, twice.
 for pass in 1 2; do
   "${PG[@]}" -f "$GATE" 2>"$WORK/gate-$pass.txt" || { cat "$WORK/gate-$pass.txt"; exit 1; }
   "${PG[@]}" -f "$AUDIT" 2>"$WORK/audit-$pass.txt" || { cat "$WORK/audit-$pass.txt"; exit 1; }
 done
-grep -q "3 doors gated, 0 already asked, 7 not present" "$WORK/gate-1.txt" || { cat "$WORK/gate-1.txt"; echo "unexpected gate install"; exit 1; }
+grep -q "3 doors gated, 0 already asked, 6 not present" "$WORK/gate-1.txt" || { cat "$WORK/gate-1.txt"; echo "unexpected gate install"; exit 1; }
 grep -q "second-factor probe: passed" "$WORK/gate-1.txt" || { cat "$WORK/gate-1.txt"; exit 1; }
-grep -q "0 doors gated, 3 already asked, 7 not present" "$WORK/gate-2.txt" || { cat "$WORK/gate-2.txt"; echo "second gate install was not a no-op"; exit 1; }
+grep -q "0 doors gated, 3 already asked, 6 not present" "$WORK/gate-2.txt" || { cat "$WORK/gate-2.txt"; echo "second gate install was not a no-op"; exit 1; }
 grep -q "audit append-only: 3 tables guarded" "$WORK/audit-1.txt" || { cat "$WORK/audit-1.txt"; exit 1; }
 grep -q "audit erasure: 3 functions name their erasure" "$WORK/audit-1.txt" || { cat "$WORK/audit-1.txt"; exit 1; }
 grep -q "audit erasure: 0 functions name their erasure" "$WORK/audit-2.txt" || { cat "$WORK/audit-2.txt"; echo "second audit install was not a no-op"; exit 1; }
 grep -q "bbj_enabled is watched" "$WORK/audit-1.txt" || { cat "$WORK/audit-1.txt"; exit 1; }
 grep -q "audit probe: 1 refusals observed" "$WORK/audit-1.txt" || { cat "$WORK/audit-1.txt"; exit 1; }
+GUARD=$'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n  PERFORM public.fn_ca_require_second_factor();'
+# psql interpolates :'guard' only in input it reads, not in -c.
+md5_stripped=$(printf '%s' "SELECT string_agg(md5(replace(pg_get_functiondef(oid), :'guard', '')), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('fn_admin_remove_player_chips','fn_club_set_member_role','transfer_club_ownership')" | "${S[@]}" -v guard="$GUARD" -At)
+[ "$md5_before" = "$md5_stripped" ] || { echo "removing the guard text does not restore the pinned definitions"; echo "$md5_before"; echo "$md5_stripped"; exit 1; }
+echo "install: removing exactly the guard text restores every door's pre-install md5 (the cashier contract's view)"
 echo "install: 3 doors gated, 3 tables guarded, 3 erasers named, bbj watched; second install a no-op"
 
 # 3. Policy as installed: nobody refused.

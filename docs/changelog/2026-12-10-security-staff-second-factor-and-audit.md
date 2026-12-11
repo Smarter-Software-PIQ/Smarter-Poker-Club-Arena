@@ -22,11 +22,20 @@ factor verified (a player account). Club Arena has no TOTP enrolment screen.
   (engine/service_role/no-context always true, the same shape as
   `fn_caller_session_is_live`), `fn_ca_require_second_factor()` (P0428
   SECOND_FACTOR_REQUIRED), `fn_ca_my_second_factor_status()` (the client prompt),
-  and the guard as the first statement of ten doors: `fn_admin_remove_player_chips`,
+  and the guard as the first statement of nine doors: `fn_admin_remove_player_chips`,
   `fn_club_bank_send`, `fn_club_bank_reverse`, `fn_owner_wallet_claim_back`,
   `fn_club_set_member_role`, `promote_member`, `transfer_club_ownership`,
-  `fn_admin_update_agent`, `fn_agent_set_player_rakeback`,
-  `fn_complete_club_opening_setup`.
+  `fn_admin_update_agent`, `fn_agent_set_player_rakeback`.
+  `fn_complete_club_opening_setup` is left out: a leaderboard qualification
+  candidate pins its exact body.
+- `scripts/verification-harness/cashier-release-contract.sql`: once
+  20261211030036 is recorded, the four cashier-pinned doors are hashed with
+  exactly the inserted guard text removed, so their pins stay the same and still
+  refuse any other change (proved on production read-only: inserting and then
+  removing the text restores each live md5). Lane #13137's session guard, which
+  rewrites the same four doors, will need the same treatment for its own line.
+- `fn_ca_my_second_factor_status` reads `auth.mfa_factors` only when it is
+  present (the rehearsal's schema-only copy does not carry it).
 - `20261211030041_sensitive_action_audit_tables_are_append_only.sql`: ten audit
   tables refuse UPDATE/DELETE/TRUNCATE (P0403) except a foreign-key cascade or a
   named erasure by `fn_delete_user_gdpr`, `cleanup_reserved_certification_account`

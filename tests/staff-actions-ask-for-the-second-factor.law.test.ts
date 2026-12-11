@@ -5,14 +5,14 @@
  * Migration 20261211030036 adds public.staff_second_factor_policy (one row per
  * surface and role), public.fn_caller_has_aal2() (engine and service_role
  * always pass, otherwise the signed JWT must say aal2) and makes the first
- * statement of ten club-staff doors PERFORM public.fn_ca_require_second_factor().
+ * statement of nine club-staff doors PERFORM public.fn_ca_require_second_factor().
  * The Club Arena rows are installed OFF: no club owner, co-owner or admin has an
  * aal2 factor and Club Arena has no TOTP enrolment screen yet, so ON would lock
  * every one of them out. The World Hub platform-admin row is installed ON (its
  * own text-code proof is the factor there).
  *
  * These pins keep that true:
- *   1. the migration lists exactly the ten doors and places the guard first;
+ *   1. the migration lists exactly the nine doors and places the guard first;
  *   2. the rows and their defaults are as stated; nothing in a browser can read
  *      or change the policy table;
  *   3. no later migration redefines a door without the guard;
@@ -39,7 +39,6 @@ const DOORS = [
   'fn_club_bank_reverse(uuid,text,uuid)',
   'fn_club_bank_send(uuid,uuid,numeric,text,text,uuid)',
   'fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)',
-  'fn_complete_club_opening_setup(uuid,uuid,text,numeric,numeric,boolean,numeric,boolean,numeric,numeric,boolean,text,text,text,numeric,boolean,text,numeric,boolean)',
   'fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
   'promote_member(uuid,uuid,text,uuid)',
   'transfer_club_ownership(uuid,uuid)',
@@ -63,7 +62,7 @@ function unguarded(sql: string): string[] {
 }
 
 describe('staff actions ask for the second factor (20261211030036)', () => {
-  it('lists exactly the ten doors', () => {
+  it('lists exactly the nine doors', () => {
     const listed = [...SQL.matchAll(/\('public\.([a-z_0-9]+\([^)]*\))'\)/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...DOORS].sort());
   });
@@ -106,6 +105,16 @@ describe('staff actions ask for the second factor (20261211030036)', () => {
       for (const name of unguarded(read(f))) offenders.push(`${f}: ${name}`);
     }
     expect(offenders).toEqual([]);
+  });
+
+  it('the cashier contract hashes the four pinned doors with exactly this guard removed', () => {
+    const contract = readFileSync(resolve(process.cwd(), 'scripts/verification-harness/cashier-release-contract.sql'), 'utf8');
+    const guard = sliceBetween(SQL, 'c_guard  constant text := ', ';\n  r ').replace(/^.*?:= /, '');
+    const pinnedGuard = sliceBetween(contract, 'c_staff_2fa_guard constant text := ', ';\n').replace(/^.*?:= /, '');
+    expect(pinnedGuard.replace(/\s+/g, ' ')).toBe(guard.replace(/\s+/g, ' '));
+    expect(contract).toMatch(/^\s*WHERE version = '20261211030036'\s*$/m);
+    expect(contract).toMatch(/v_def := replace\(pg_get_functiondef\(v_oid\), c_staff_2fa_guard, ''\);/);
+    expect(contract).toMatch(/replace\(pg_get_functiondef\(v_oid\), c_staff_2fa_guard, ''\)/);
   });
 
   it('the native proof exists and installs this file', () => {

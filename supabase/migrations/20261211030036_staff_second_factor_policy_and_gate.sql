@@ -54,7 +54,7 @@
 --   5. public.fn_ca_my_second_factor_status(): what the client shows a staff
 --      member (aal, whether a verified factor exists, whether one is
 --      required, and whether to prompt for enrolment).
---   6. The ten doors below get ONE statement as the first statement of their
+--   6. The nine doors below get ONE statement as the first statement of their
 --      top-level block:  PERFORM public.fn_ca_require_second_factor();
 --      Installed the way 20261211015845 installs its session guard (read
 --      pg_get_functiondef, insert after the top-level BEGIN, re-execute,
@@ -67,8 +67,10 @@
 --            fn_club_bank_reverse, fn_owner_wallet_claim_back
 --   roles:   fn_club_set_member_role, promote_member, transfer_club_ownership,
 --            fn_admin_update_agent (role, status, credit, commission terms)
---   terms:   fn_agent_set_player_rakeback, fn_complete_club_opening_setup
---            (rake percent and cap, BBJ, Spins, promo budget)
+--   terms:   fn_agent_set_player_rakeback
+--   (fn_complete_club_opening_setup, the one-time opening rake setup, is left
+--   out: a leaderboard qualification candidate pins its exact body. Later rake
+--   changes are direct clubs updates, recorded by fn_audit_club_settings_change.)
 --
 -- Every one of these already leaves an audit row (audit_trail through the
 -- club_members/clubs triggers or its own insert, chip_ledger, owner wallet
@@ -82,7 +84,14 @@
 -- row ON and shows an aal1 owner refused, an aal2 owner, the engine and a
 -- no-context caller passing.
 --
--- COST: 5 new functions, 1 small new table, 10 CREATE OR REPLACE FUNCTION in
+-- CASHIER CONTRACT. fn_admin_remove_player_chips, fn_club_bank_send,
+-- fn_club_bank_reverse and fn_owner_wallet_claim_back are pinned by
+-- scripts/verification-harness/cashier-release-contract.sql by the md5 of their
+-- full definition. Once this version is recorded the contract hashes them with
+-- exactly this file's guard text removed, so their pins stay the same and still
+-- catch any other change.
+--
+-- COST: 5 new functions, 1 small new table, 9 CREATE OR REPLACE FUNCTION in
 -- one transaction (one PostgREST reload); no lock on a hot table.
 -- Pinned by tests/staff-actions-ask-for-the-second-factor.law.test.ts.
 --
@@ -225,8 +234,13 @@ BEGIN
     RETURN jsonb_build_object('signed_in', false);
   END IF;
   v_scopes := public.fn_ca_caller_staff_scopes();
-  v_verified := EXISTS (SELECT 1 FROM auth.mfa_factors f
-                         WHERE f.user_id = auth.uid() AND f.status::text = 'verified');
+  -- auth.mfa_factors is Supabase's own table; a schema-only copy may not
+  -- carry it, so it is read only when present (absent reads as no factor).
+  v_verified := false;
+  IF to_regclass('auth.mfa_factors') IS NOT NULL THEN
+    EXECUTE 'SELECT EXISTS (SELECT 1 FROM auth.mfa_factors f WHERE f.user_id = $1 AND f.status::text = ''verified'')'
+      INTO v_verified USING auth.uid();
+  END IF;
   v_required := public.fn_ca_second_factor_required();
   v_aal2 := public.fn_caller_has_aal2();
   RETURN jsonb_build_object(
@@ -287,7 +301,6 @@ INSERT INTO pg_temp.ca_second_factor_doors (sig) VALUES
   ('public.fn_club_bank_reverse(uuid,text,uuid)'),
   ('public.fn_club_bank_send(uuid,uuid,numeric,text,text,uuid)'),
   ('public.fn_club_set_member_role(uuid,uuid,text,uuid,numeric,numeric,boolean,numeric)'),
-  ('public.fn_complete_club_opening_setup(uuid,uuid,text,numeric,numeric,boolean,numeric,boolean,numeric,numeric,boolean,text,text,text,numeric,boolean,text,numeric,boolean)'),
   ('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'),
   ('public.promote_member(uuid,uuid,text,uuid)'),
   ('public.transfer_club_ownership(uuid,uuid)');
