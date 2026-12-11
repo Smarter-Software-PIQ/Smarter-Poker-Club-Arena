@@ -2,8 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { unpinUses } from '../support/pinnedActions';
 
-const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs
+// enforces it). The fingerprints below were reviewed against tags, so the
+// parsed ci.yml reads each pin back as its tag before it is compared.
+const ci = unpinUses(parse(readFileSync('.github/workflows/ci.yml', 'utf8')));
+// component-fixture-native-smoke.yml was already SHA-pinned; only comments were added.
 const native = parse(readFileSync('.github/workflows/component-fixture-native-smoke.yml', 'utf8'));
 const trusted =
   "github.repository_owner == 'Smarter-Software-PIQ' && github.repository_id == '1132369872'";
@@ -1004,6 +1009,37 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     const CREDENTIAL_GATE_FINGERPRINT =
       '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
+    {
+      // Added 2026-12-11 (security lane X2): two dependency-free guardrail
+      // steps before any install. Pin their exact shape, then normalize them
+      // away so every prior fingerprint below stays as reviewed.
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const at = steps.findIndex(
+        (step: { name?: string }) =>
+          step.name === 'Every action is pinned to a commit SHA and every lockfile entry is sound'
+      );
+      expect(at).toBe(3);
+      expect(steps[at]).toStrictEqual({
+        name: 'Every action is pinned to a commit SHA and every lockfile entry is sound',
+        run:
+          'node scripts/ci/check-actions-pinned.mjs\n' +
+          'node scripts/ci/check-lockfile-integrity.mjs\n' +
+          'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
+      });
+      expect(steps[at + 1]).toStrictEqual({
+        name: 'sensitive-paths-reviewed',
+        if: "github.event_name == 'pull_request'",
+        env: {
+          PR_BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+          PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+          PR_NUMBER: '${{ github.event.pull_request.number }}',
+          PR_BODY: '${{ github.event.pull_request.body }}',
+          GITHUB_TOKEN: '${{ github.token }}',
+        },
+        run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
+      });
+      steps.splice(at, 2);
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(

@@ -26,7 +26,11 @@ READBACK_ONLY = sys.argv[1:] == ["--readback-only"]
 MIG = ROOT / "supabase/migrations"
 SELF = MIG / "20261210202312_messenger_send_commits_notification_intent.sql"
 FIX = ROOT / "scripts/ci/fixtures/messenger-notification"
-SUCCESSORS = []
+# 20261211142617 (lane L2) finishes an exhausted pending push inside
+# claim_push_outbox_batch and widens fn_mint_push_receipt's allowlist to
+# new_message; its own proof is scripts/ci/test-push-receipt.py. Here it must
+# install over the captured claim and leave every message claim behaviour intact.
+SUCCESSORS = ["20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql"]
 OWNED_FUNCTIONS = (
     "fn_send_message_once", "fn_claim_message_push",
     "fn_messenger_send_allowed", "fn_messenger_message_visible_to",
@@ -345,6 +349,16 @@ try:
     if READBACK_ONLY:
         print(f"PASS: {passed} focused readback checks", flush=True)
         raise SystemExit(0)
+    # The successor pins production's fn_mint_push_receipt, which this
+    # message fixture does not otherwise need: rebuild that exact preimage from
+    # the successor's own body (one allowlist line differs) and prove its md5.
+    successor_sql = (MIG / SUCCESSORS[0]).read_text()
+    start = successor_sql.index("CREATE OR REPLACE FUNCTION public.fn_mint_push_receipt(")
+    mint_new = successor_sql[start:successor_sql.index("$function$;", start) + len("$function$;")]
+    widened = mint_new[mint_new.index("       OR o.event IN ("):mint_new.index("     );\n  IF v_recipient")]
+    q(mint_new.replace(widened, "       OR o.event IN ('cashout_overdue', 'cashout_prebreach_warning', 'notice_board_mention', 'notice_board_reply')\n"))
+    check("the device receipt mint preimage is production's definition",
+          q("SELECT md5(pg_get_functiondef('public.fn_mint_push_receipt(uuid,uuid,text)'::regprocedure));") == "1f60843ad482e2fb03127f1e509cf69d")
     for successor in SUCCESSORS:
         q((MIG / successor).read_text())
     writer_coverage()

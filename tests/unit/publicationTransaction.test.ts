@@ -4,11 +4,16 @@ import { parse } from 'yaml';
 import { describe, it, expect } from 'vitest';
 import { conservativeClientInput } from '../../scripts/ci/client-runtime-inputs.mjs';
 import { publisherJobKey } from '../../scripts/ci/publisher-job-identity.mjs';
+import { unpinUses } from '../support/pinnedActions';
 
-const caller = parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8'));
-const client = parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'));
-const transaction = parse(
-  readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs).
+// The golden hashes were reviewed against tags, so each pin reads back as its tag.
+const caller = unpinUses(parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8')));
+const client = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+);
+const transaction = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8'))
 );
 const golden = JSON.parse(
   readFileSync('tests/operations/publication-transaction-source.json', 'utf8')

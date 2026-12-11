@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
+import { pinned } from '../support/pinnedActions';
 
 const ci = YAML.parse(readFileSync(resolve('.github/workflows/ci.yml'), 'utf8'));
 const browser = ci.jobs['css-beats-e2e'];
@@ -465,7 +466,7 @@ describe('one exact-run disposable browser artifact', () => {
     expect(producer.strategy).toBeUndefined();
     expect(producer['continue-on-error']).toBeUndefined();
     const upload = producer.steps.find(
-      (s: { uses?: string }) => s.uses === 'actions/upload-artifact@v4'
+      (s: { uses?: string }) => s.uses === pinned('actions/upload-artifact@v4')
     );
     const download = step("Download this run's browser build");
     expect(producer.outputs.artifact_name).toBe('${{ steps.browser_build.outputs.artifact_name }}');
