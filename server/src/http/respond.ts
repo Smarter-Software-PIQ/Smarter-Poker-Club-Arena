@@ -3,21 +3,47 @@
  *
  * Extracted from `server/src/index.ts` in Phase U3.1 (2026-04-23) as the first
  * step of the index-monolith split. Every handler under `server/src/handlers/`
- * and the router in `server/src/index.ts` uses `sendJSON` / `CORS_HEADERS` from
- * here. Preserves byte-identical response behavior — same headers, same body
- * encoding, same status code semantics.
+ * and the router in `server/src/index.ts` uses `sendJSON` / `corsHeaders` from
+ * here.
+ *
+ * CORS IS AN ALLOWLIST, NOT `*` (2026-12-10, OWASP ZAP medium "Cross-Domain
+ * Misconfiguration"). Every engine response used to carry
+ * `Access-Control-Allow-Origin: *`, so any page on the internet a player had
+ * open could read engine answers with a token it got hold of, and nothing
+ * said which pages were ours. The engine now names the requesting origin only
+ * when it is one of ours (`allowedOrigins.ts`) and adds `Vary: Origin` so a
+ * shared cache never hands one origin's answer to another. A request with no
+ * Origin (server-to-server, curl, the probes) is answered exactly as before,
+ * minus the wildcard; same-origin and non-browser callers never needed it.
  */
 
-import type { ServerResponse } from 'http';
+import type { IncomingMessage, ServerResponse } from 'http';
+import { isAllowedEngineOrigin } from './allowedOrigins.js';
 
-export const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
+const CORS_STATIC_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'Access-Control-Max-Age': '86400',
 };
 
+/**
+ * The CORS headers for THIS request. The origin is echoed only when it is on
+ * the allowlist; otherwise the browser is told nothing and refuses to hand a
+ * cross-origin page the response.
+ */
+export function corsHeaders(req?: IncomingMessage | null): Record<string, string> {
+  const headers: Record<string, string> = { ...CORS_STATIC_HEADERS, Vary: 'Origin' };
+  const origin = req?.headers?.origin;
+  if (typeof origin === 'string' && isAllowedEngineOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
 export function sendJSON(res: ServerResponse, statusCode: number, data: unknown): void {
-  res.writeHead(statusCode, { 'Content-Type': 'application/json', ...CORS_HEADERS });
+  // `res.req` is the request this response answers (Node >= 15.7). A test
+  // double without one gets no Allow-Origin, which is the safe default.
+  const req = (res as ServerResponse & { req?: IncomingMessage }).req;
+  res.writeHead(statusCode, { 'Content-Type': 'application/json', ...corsHeaders(req) });
   res.end(JSON.stringify(data));
 }

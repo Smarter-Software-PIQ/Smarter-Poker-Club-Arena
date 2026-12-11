@@ -55,6 +55,7 @@ import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
 import { WEBSOCKET_HARD_BACKPRESSURE_BYTES } from './webSocketBackpressure.js';
 import { parseUpgradeTarget } from './upgradeTarget.js';
+import { refuseForeignOrigin } from './upgradeOrigin.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { supabase } from '../services/supabase.js';
@@ -306,6 +307,10 @@ export class ChannelWebSocketServer {
       // peer that resets while the token is checked must not restart the
       // engine (EngineWebSocketServer: guardUpgradeSocket).
       const release = guardUpgradeSocket(socket);
+
+      // A browser page that is not ours may not open the channel socket,
+      // whatever token it carries (upgradeOrigin.ts).
+      if (refuseForeignOrigin(req, socket)) return;
 
       /* Protocol gate (Realtime Phase 4, 2026-09-05), the same one the table
          sockets carry and for the same reason: the origin keeps old assets, so
