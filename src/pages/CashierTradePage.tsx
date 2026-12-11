@@ -2406,6 +2406,12 @@ function CashierTradeWorkspace() {
       const book = await readTicketBook(clubUuid);
       if (!isMounted.current || seq !== ticketBookSeqRef.current) return false;
       setTicketBook(book);
+      if (book) {
+        // Server-side aggregate across all open tickets in this club (not
+        // capped by loadTickets's 100-row history window).
+        setHeldTicketCount(book.heldCount);
+        setHeldTicketValue(book.heldValue);
+      }
       if (book?.dailyLimit != null) setLimitDraft((draft) => draft || String(book.dailyLimit));
       return book !== null;
     } catch (e) {
@@ -2527,6 +2533,7 @@ function CashierTradeWorkspace() {
       announceTicketsChanged();
       // A cancelled promo ticket lands back in the promo wallet.
       void loadBankBalance();
+      void loadHeldTicketCount();
       void loadTickets();
       void loadTicketBook();
     } catch (e) {
@@ -3859,6 +3866,12 @@ function CashierTradeWorkspace() {
       void loadClub(true);
       // The promo and bank figures an open dialog quotes are read again too.
       void loadBankBalance();
+      if (kind === 'ticket') {
+        announceTicketsChanged();
+        void loadHeldTicketCount();
+        void loadTicketBook();
+        if (tab === 'tickets') void loadTickets();
+      }
       masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade', userId: user.id });
     }
     if (failed.length > 0) {
