@@ -41,17 +41,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Mint check-only reporter
         if: github.event_name == 'pull_request_target'
         id: reporter
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.MONEY_TRIGGER_REPORTER_APP_ID }}
           private-key: ${{ secrets.MONEY_TRIGGER_REPORTER_PRIVATE_KEY }}
@@ -80,7 +80,7 @@ jobs:
       - name: Mint short-lived protection reader
         if: success() && github.event_name == 'pull_request_target'
         id: protection-reader
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: '4680372'
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
@@ -99,7 +99,7 @@ jobs:
           VERIFY_OUTCOME: ${{ steps.proof.outcome }}
           PROTECTION_READER_TOKEN: ${{ steps.protection-reader.outputs.token }}
         run: node scripts/ci/money-trigger-check-report.mjs finish
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: success() && github.event_name == 'workflow_dispatch'
         with:
           name: money-trigger-recovery-${{ steps.proof.outputs.head }}
@@ -130,16 +130,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Mint check-only reporter
         id: reporter
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.MONEY_TRIGGER_REPORTER_APP_ID }}
           private-key: ${{ secrets.MONEY_TRIGGER_REPORTER_PRIVATE_KEY }}
@@ -164,7 +164,7 @@ jobs:
       - name: Mint short-lived protection reader
         if: success()
         id: protection-reader
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: '4680372'
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}

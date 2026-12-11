@@ -1,0 +1,47 @@
+name: Integrity review queue
+
+# Migration 20261211150730 (operator integrity review queue). Runs
+# scripts/ci/test-integrity-review-queue.py against a throwaway PostgreSQL 17
+# cluster, never production: it installs the migration over a stub of the
+# tables it reads, seeds a chip dump, a horse chip dump, a cashier chain, a
+# soft-play pair, two multi-account pairs and fair games, and proves each
+# detector flags its pattern and not the fair game, that authority and the
+# horse-flag masking hold, and that escalation opens one flag per player
+# once. No timer (CLAUDE.md 10.85): pull_request only, scoped to the paths it
+# proves.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/20261211150730_integrity_review_queue_for_operators.sql
+      - scripts/ci/test-integrity-review-queue.py
+      - .github/workflows/integrity-review-queue.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integrity-review-queue-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  integrity-review-queue:
+    name: Integrity review queue detectors
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: Integrity review queue detectors
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-integrity-review-queue.py --output artifacts/integrity-review-queue
+      - name: Retain the evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: integrity-review-queue-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/integrity-review-queue/RESULTS.json
+          retention-days: 7
+          if-no-files-found: warn

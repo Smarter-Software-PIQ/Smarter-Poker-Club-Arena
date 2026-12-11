@@ -33,12 +33,18 @@
 import type { SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
 import { omahaNoCategoricalRulesInScope } from './HorseOmahaNoCategoricalRules.js';
+import { DECLARED_OPTIONS } from './horseOptions/HorseOptionDeclarations.js';
 
 /** The game an option is confined to: 4 = PLO4 only, 5 = PLO5 only. (No entry = both.) */
 export type OmahaOptionGame = 4 | 5;
 export type OmahaOptionGameScope = Readonly<Record<string, OmahaOptionGame>>;
 
 export const OMAHA_OPTION_GAME_SCOPE_SETTING_PREFIX = 'horse.omahaGameScope.';
+
+/** Declared options that can be given a game (their declaration's "omahaGameScope": true), in name order. */
+const DECLARED_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
+  DECLARED_OPTIONS.filter((d) => d.omahaGameScope === true).map((d) => d.name)
+);
 
 /**
  * Every option that can be given a game: the registered omaha* switch options except the math core family, the PLO6
@@ -319,9 +325,15 @@ export const OMAHA_OPTION_GAME_SCOPE_OPTIONS: readonly string[] = Object.freeze(
   'omahaOopReraiseRangeHoldsVsReraise',
   // PLO-LEAD-6 2026-11-24: PLO4/PLO5 cash, default OFF (reads the opener's own record)
   'omahaOopReraiseRangeReadsOpenerRecord',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_GAME_SCOPE_OPTIONS,
 ]);
 
 const SCOPABLE: ReadonlySet<string> = new Set(OMAHA_OPTION_GAME_SCOPE_OPTIONS);
+if (SCOPABLE.size !== OMAHA_OPTION_GAME_SCOPE_OPTIONS.length)
+  throw new Error(
+    'OMAHA_OPTION_GAME_SCOPE_OPTIONS: a declared option is also held by the legacy list'
+  );
 
 /** Whether `name` can be given a game. */
 export function omahaOptionGameScopable(name: string): boolean {

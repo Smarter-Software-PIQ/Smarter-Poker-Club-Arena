@@ -38,6 +38,12 @@
  *
  * No decision reads this file.
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+  type DeclaredBasis,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export interface OmahaPricedBasis {
   kind: 'priced';
@@ -193,8 +199,41 @@ const RERAISED_POT_PRICED: OmahaPricedBasis = {
     "EV(call) against 0 and, for a proposed re-raise, EV(re-raise) from the re-raiser's own fold-to-re-raise record against the anchored prior, after the table's rake",
 };
 
+/**
+ * The named bases a declaration may cite (horseOptions/declared/<option>.json "omahaBasis": "FACING_BET_EV"); the
+ * loader's DECLARED_OMAHA_BASIS_NAMES is held equal to these keys by aNewOptionDeclaresItselfInItsOwnFile.law.
+ */
+export const OMAHA_NAMED_BASIS: Readonly<Record<string, OmahaPricedBasis>> = Object.freeze({
+  FACING_BET_EV,
+  BOMB_POT_CONTENDERS,
+  PRESUMPTION_MEASURED,
+  REALISED_CALL,
+  CARD_IMPACT,
+  PRICED_RAISE,
+  BET_EV,
+  MATH_CORE,
+  PREFLOP_PRICED,
+  RERAISED_POT_PRICED,
+});
+/** A declared basis: a named one, or the object itself (validated by the loader). */
+export function omahaDeclaredBasis(b: DeclaredBasis): OmahaRuleBasis {
+  if (typeof b === 'string') {
+    const named = OMAHA_NAMED_BASIS[b];
+    if (!named) throw new Error(`unknown named Omaha basis ${b}`);
+    return named;
+  }
+  return Object.freeze({ ...b }) as unknown as OmahaRuleBasis;
+}
+const DECLARED_OPTION_BASIS: readonly (readonly [string, OmahaRuleBasis])[] = DECLARED_OPTIONS.flatMap(
+  (d) => (d.omahaBasis !== undefined ? [[d.name, omahaDeclaredBasis(d.omahaBasis)] as const] : [])
+);
+const DECLARED_REFERENCE_RULE_BASIS: readonly (readonly [string, OmahaRuleBasis])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+    Object.entries(d.omahaReferenceRuleBasis ?? {}).map(([k, b]) => [k, omahaDeclaredBasis(b)] as const)
+  );
+
 /** every option of OMAHA_OPTION_CLASSES (HorseOmahaRuleSites.ts), by its pricing basis */
-export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_OPTION_BASIS', {
   omahaFourBetFoldPricedCall: PREFLOP_PRICED,
   omahaReraisedPotCallIsPriced: RERAISED_POT_PRICED,
   omahaReraisedPotReraiseIsPriced: RERAISED_POT_PRICED,
@@ -1125,7 +1164,8 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'preflop 4-bet with suited aces by hand class; removal: priced preflop re-raise (omahaMathCorePreflop / PREFLOP-RAISE-2)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_OPTION_BASIS);
 
 /**
  * Options of OMAHA_NO_CATEGORICAL_RULES_OFF and the old-path umbrellas that the register does not hold (their names
@@ -1171,7 +1211,7 @@ export const OMAHA_SHARED_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>>
  * Rule sites of the reference policy that have no option of their own, keyed by the receipt each fires when it
  * decides or shades a PLO4/PLO5 cash decision.
  */
-export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_REFERENCE_RULE_BASIS', {
   omaha_oop_reraise_range_holds_kept: exempt(
     'input',
     'receipt that omahaOopReraiseRangeHoldsVsReraise priced an out-of-position 3-bet and it stands (EV at or above the alternative, the Horse continues against the 4-bet); decides nothing itself'
@@ -1816,4 +1856,5 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'owner_game_rule',
     'the owner VPIP floor (a game rule, not strategy)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new receipt's basis is its option's declaration "omahaReferenceRuleBasis"
+}, DECLARED_REFERENCE_RULE_BASIS);
