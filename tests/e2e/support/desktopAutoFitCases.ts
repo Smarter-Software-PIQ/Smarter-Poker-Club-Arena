@@ -55,9 +55,13 @@ export function registerDesktopAutoFitCases(
       loader: 'ts',
     },
     bundle: true,
+    treeShaking: true,
     format: 'iife',
     globalName: 'DesktopFitLab',
     platform: 'browser',
+    define: {
+      'import.meta.env': '{"BASE_URL":"/","MODE":"test","DEV":false,"PROD":true}',
+    },
     write: false,
     logLevel: 'silent',
   }).outputFiles[0].text;
