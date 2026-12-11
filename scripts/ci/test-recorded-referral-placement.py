@@ -24,6 +24,14 @@ NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
 # A later migration that changes any of these bodies must join this executable
 # chain (including its dependency fixtures), rather than passing on old code.
 NOTIFICATION_SUCCESSORS = []
+# Reviewed migrations that NAME the joined event without producing it. Only the
+# event-literal trigger is waived for them; a function, catalog or delivery DDL
+# match still fails. Each names the harness that proves its own change.
+REVIEWED_EVENT_READERS = {
+    # The device-receipt mint allowlist and the outbox claim; proven by
+    # scripts/ci/test-push-receipt.py. No notification or outbox row is written.
+    '20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql',
+}
 NOTIFICATION_FUNCTIONS = (
     'club_invite_join_notification_recipient',
     'fn_club_invite_emit_joined', 'fn_club_invite_notify', 'fn_club_invite_claim',
@@ -243,7 +251,7 @@ def notification_writer_coverage():
         catalog_edit = re.search(r'\bEXECUTE\b', source, re.I) and re.search(
             r'pg_get_functiondef|regprocedure|to_regproc', source, re.I) and any(
             re.search(r'\b' + re.escape(name) + r'\b', source, re.I) for name in NOTIFICATION_FUNCTIONS)
-        event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I)
+        event_producer = re.search(r"['\"]club_invite_joined['\"]", source, re.I) and path.name not in REVIEWED_EVENT_READERS
         delivery_ddl = table_ddl.search(source) or trigger_ddl.search(source) or index_ddl.search(source)
         if (definition.search(source) or catalog_edit or event_producer or delivery_ddl) and path.name not in covered:
             missed.append(path.name)
@@ -924,6 +932,62 @@ try:
     check('a repeated finite recovery is a no-op on already queued historical events',
           q('SELECT count(*) FROM notifications') == notification_snapshot
           and q('SELECT count(*) FROM push_outbox') == push_snapshot)
+
+
+    # ISOLATED BLOCK (lane L2, 2026-12-11): a failed join notice reaches the
+    # Production Alerts intake AND its reader. The reader's own installed
+    # intake objects are loaded verbatim from their migrations: the destination
+    # stamp (a00), the native delivery outbox and its AFTER INSERT signal, and
+    # the service-only read the native reader calls for each wake id.
+    print('-- a failed join notice reaches the Production Alerts reader')
+    FLEET = '01a09b86-5ba8-7290-8657-1041f13dd3ca'
+    def statement(file, opener, terminator):
+        source = (MIG / file).read_text()
+        start = source.index(opener)
+        return source[start:source.index(terminator, start) + len(terminator)]
+    native = '20261027175950_native_alert_event_delivery.sql'
+    stamp = '20261109184743_operational_alert_events_always_carry_a_destination.sql'
+    q(statement(stamp, 'CREATE OR REPLACE FUNCTION public.fn_operational_alert_stamp_destination()', '$fn$;'))
+    q(statement(stamp, 'CREATE TRIGGER a00_operational_alert_stamp_destination', 'fn_operational_alert_stamp_destination();'))
+    q(statement(native, 'CREATE TABLE smarter_private.ca_native_alert_deliveries', '\n);'))
+    q(statement(native, 'CREATE FUNCTION smarter_private.ca_native_alert_signal()', 'END $$;'))
+    q(statement(native, 'CREATE TRIGGER ca_native_alert_committed', 'smarter_private.ca_native_alert_signal();'))
+    q(statement(native, 'CREATE FUNCTION public.fn_ca_read_native_alert(', '\n$$;'))
+    classify_when = statement('20261031191120_mirror_alert_receipts_and_resolved_twins_are_informational.sql',
+                              'CREATE OR REPLACE TRIGGER a0_operational_alert_mirror_classify', 'EXECUTE FUNCTION')
+    check('the mirror classifier never re-labels a join notice alert away from the fleet',
+          'club-invite-notifications' not in classify_when and "NEW.source IN (" in classify_when)
+    p = player('notification-fail-reader', AGENT)
+    request = uid(29999)
+    q(f"CREATE FUNCTION test_fail_reader_notice() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN "
+      f"IF NEW.actor_id='{p}'::uuid THEN RAISE EXCEPTION 'injected reader-path refusal' USING ERRCODE='P0001'; END IF; "
+      f"RETURN NEW; END $f$; CREATE TRIGGER zz_test_fail_reader_notice BEFORE INSERT ON notifications "
+      f"FOR EACH ROW EXECUTE FUNCTION test_fail_reader_notice();")
+    result = join(p, request_id=request)
+    failed = notification_receipt(p)
+    key = 'club-invite-joined:' + failed['notification_id']
+    alert = json.loads(q(f"SELECT to_jsonb(e) FROM operational_alert_events e WHERE source='club-invite-notifications' AND event_key='{key}'"))
+    wake = q(f"SELECT wake_id FROM smarter_private.ca_native_alert_deliveries WHERE inbox_event_id={alert['id']} AND read_at IS NULL")
+    read = json.loads(q(f"SELECT public.fn_ca_read_native_alert('{wake}')")) if wake else {}
+    check('a failed join notice lands in the intake as a new firing alert addressed to the fleet',
+          result['success'] and failed['state'] == 'failed'
+          and alert['status'] == 'firing' and alert['investigation_status'] == 'new'
+          and alert['alertname'] == 'ClubInviteJoinNotificationFailed'
+          and alert['payload']['target_task_id'] == FLEET
+          and alert['payload']['notification_id'] == failed['notification_id'])
+    check('the committed alert has a pending native delivery the reader can read in full',
+          bool(wake) and read.get('inbox', {}).get('id') == alert['id']
+          and read['inbox']['alertname'] == 'ClubInviteJoinNotificationFailed'
+          and read['inbox']['payload']['member_user_id'] == p
+          and read['inbox']['payload']['error'] == failed['last_error'][:1000])
+    q("DROP TRIGGER zz_test_fail_reader_notice ON notifications; DROP FUNCTION test_fail_reader_notice();")
+    join(p, request_id=request)
+    resolved = json.loads(q(f"SELECT to_jsonb(e) FROM operational_alert_events e WHERE id={alert['id']}"))
+    check('recovery resolves that same alert row the reader holds, once',
+          notification_receipt(p)['state'] == 'queued' and resolved['status'] == 'resolved'
+          and q(f"SELECT count(*) FROM smarter_private.ca_native_alert_deliveries WHERE inbox_event_id={alert['id']}") == '1')
+    q("DROP TRIGGER ca_native_alert_committed ON operational_alert_events; "
+      "DROP TRIGGER a00_operational_alert_stamp_destination ON operational_alert_events;")
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')

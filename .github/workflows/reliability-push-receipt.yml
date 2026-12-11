@@ -11,6 +11,7 @@ on:
     branches: [main]
     paths:
       - supabase/migrations/20261111132958_reliability_push_device_receipts.sql
+      - supabase/migrations/20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql
       - scripts/ci/test-push-receipt.py
       - .github/workflows/reliability-push-receipt.yml
 
