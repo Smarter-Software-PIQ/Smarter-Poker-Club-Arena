@@ -73,6 +73,17 @@ import {
 installVitePreloadErrorRecovery();
 releaseChunkRecoveryBudgetWhenStable();
 
+// Capture Chromium's deferred PWA install prompt from boot without importing
+// desktopTableFit.ts statically into the entry chunk (initial-load budget is 320kB gz).
+const pwaBootHost = window as Window & { __spDeferredInstallPrompt?: Event | null };
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  pwaBootHost.__spDeferredInstallPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  pwaBootHost.__spDeferredInstallPrompt = null;
+});
+
 function reportDeferredImportFailure(error: unknown, context: string): void {
   if (isChunkLoadError(error)) {
     reportWarning(
@@ -146,6 +157,11 @@ initWebVitals();
 
 // PHASE 1: AntiGravity env-var check (synchronous — no network calls)
 const bootStatus = initAntiGravity();
+
+// The staff second-factor prompt, loaded only when a guarded door answers
+// P0428 (lib/secondFactor/stepUpFetch.ts reads this slot).
+(globalThis as Record<string, unknown>).__caAskSecondFactor = () =>
+  import('./lib/secondFactor/stepUpHost').then((m) => m.askForSecondFactor());
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
 

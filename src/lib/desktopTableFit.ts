@@ -1,0 +1,537 @@
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ *  DESKTOP TABLE AUTO-FIT & DISPLAY CONTROLS — pure geometry + shared store
+ * ═══════════════════════════════════════════════════════════════════════════════
+ *
+ * Phones already render the poker table at a canonical 600px reference layout
+ * and let the browser scale it smoothly to fit any phone screen
+ * (useTableEnvironment.ts). Desktop browsers ignore `<meta name="viewport">`
+ * scaling, so on short or Windows-scaled viewports (1366x768 laptops, 1080p at
+ * 125%–150% Windows Display Scale, zoomed Chrome, or split-screen windows),
+ * subtracting ~345px of vertical chrome starved `.table-scaler` down to its
+ * 200px floor while desktop seat pods stayed at hard pixel floors (72x125px)
+ * and piled on top of each other, the board, and opponents' face-down cards.
+ *
+ * This module gives desktop (>= 769px wide, > 500px tall — independent of
+ * touch capability so 2-in-1 Windows laptops stay on the desktop path) the
+ * same guarantee:
+ *   1. Auto-Fit (default): whenever the real slot height is below the healthy
+ *      canonical 9-max height (1000px), render the table stage at the canonical
+ *      height and scale it uniformly to fit the exact slot with zero overlap.
+ *      When the monitor is already tall enough (>= 1000px slot height), scale
+ *      is 1 with no transform at all.
+ *   2. User-controlled presets (Auto / Compact 85% / Regular 100% / Large 115%
+ *      / Max 125%) persisted per device in localStorage and broadcast across
+ *      all mounted MultiTablePage tabs via useSyncExternalStore.
+ *   3. Pure-CSS preset classes carry the canonical `--sp-page-h` constants so
+ *      JavaScript never writes any CSS variable in the felt's static reserve
+ *      graph (tests/unit/feltReserveIsStatic.test.ts).
+ */
+
+export type DesktopTableSizeMode = 'auto' | 'compact' | 'regular' | 'large' | 'max';
+
+export interface DesktopTableSizePreset {
+  readonly mode: DesktopTableSizeMode;
+  readonly label: string;
+  readonly badge: string;
+  readonly canonicalHeightPx: number;
+  readonly minStageWidthPx: number;
+  readonly maxScale: number;
+  readonly stageClass: string;
+}
+
+export const DESKTOP_STAGE_MIN_VIEWPORT_W = 769;
+export const DESKTOP_STAGE_MIN_VIEWPORT_H = 501;
+export const DESKTOP_ZOOM_HINT_SCALE_THRESHOLD = 0.78;
+export const DESKTOP_STAGE_MIN_SCALE = 0.35;
+
+export const DESKTOP_SIZE_MODE_ORDER: readonly DesktopTableSizeMode[] = [
+  'auto',
+  'compact',
+  'regular',
+  'large',
+  'max',
+];
+
+export const DESKTOP_TABLE_SIZE_PRESETS: Readonly<
+  Record<DesktopTableSizeMode, DesktopTableSizePreset>
+> = {
+  auto: {
+    mode: 'auto',
+    label: 'Auto Fit',
+    badge: 'Auto',
+    canonicalHeightPx: 1000,
+    minStageWidthPx: 760,
+    maxScale: 1,
+    stageClass: 'table-page--desktop-stage',
+  },
+  compact: {
+    mode: 'compact',
+    label: 'Compact',
+    badge: '85%',
+    canonicalHeightPx: 1180,
+    minStageWidthPx: 760,
+    maxScale: 0.85,
+    stageClass: 'table-page--desktop-stage table-page--desktop-compact',
+  },
+  regular: {
+    mode: 'regular',
+    label: 'Regular',
+    badge: '100%',
+    canonicalHeightPx: 1000,
+    minStageWidthPx: 760,
+    maxScale: 1,
+    stageClass: 'table-page--desktop-stage',
+  },
+  large: {
+    mode: 'large',
+    label: 'Large',
+    badge: '115%',
+    canonicalHeightPx: 870,
+    minStageWidthPx: 680,
+    maxScale: 1.15,
+    stageClass: 'table-page--desktop-stage table-page--desktop-large',
+  },
+  max: {
+    mode: 'max',
+    label: 'Max',
+    badge: '125%',
+    canonicalHeightPx: 800,
+    minStageWidthPx: 640,
+    maxScale: 1.25,
+    stageClass: 'table-page--desktop-stage table-page--desktop-max',
+  },
+};
+
+export interface DesktopTableFitResult {
+  readonly eligible: boolean;
+  readonly active: boolean;
+  readonly mode: DesktopTableSizeMode;
+  readonly scale: number;
+  readonly stageWidthPx: number;
+  readonly stageHeightPx: number;
+  readonly stageClass: string;
+  readonly canonicalHeightPx: number;
+}
+
+export function isDesktopTableSizeMode(value: unknown): value is DesktopTableSizeMode {
+  return (
+    value === 'auto' ||
+    value === 'compact' ||
+    value === 'regular' ||
+    value === 'large' ||
+    value === 'max'
+  );
+}
+
+export function nextDesktopTableSizeMode(current: DesktopTableSizeMode): DesktopTableSizeMode {
+  const index = DESKTOP_SIZE_MODE_ORDER.indexOf(current);
+  return DESKTOP_SIZE_MODE_ORDER[(index + 1) % DESKTOP_SIZE_MODE_ORDER.length];
+}
+
+/**
+ * Compute whether the desktop canonical stage should wrap this table slot and
+ * at what uniform scale.
+ *
+ * Never depends on hand state, action bar state, or touch capability.
+ */
+export function computeDesktopTableFit(input: {
+  viewportWidth: number;
+  viewportHeight: number;
+  slotWidth: number;
+  slotHeight: number;
+  mode: DesktopTableSizeMode;
+  disabled?: boolean;
+}): DesktopTableFitResult {
+  const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
+  const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
+  const vw = Number.isFinite(input.viewportWidth) ? input.viewportWidth : 0;
+  const vh = Number.isFinite(input.viewportHeight) ? input.viewportHeight : 0;
+  const sw = Number.isFinite(input.slotWidth) ? input.slotWidth : 0;
+  const sh = Number.isFinite(input.slotHeight) ? input.slotHeight : 0;
+
+  // Never alter phones, portrait tablets (<=768px), phone landscape (<=500px tall),
+  // or multi-table grid cells (which apply their own tile transform).
+  const eligible =
+    !input.disabled &&
+    vw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    vh >= DESKTOP_STAGE_MIN_VIEWPORT_H &&
+    sw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    sh > 0;
+
+  if (!eligible) {
+    return {
+      eligible: false,
+      active: false,
+      mode,
+      scale: 1,
+      stageWidthPx: sw,
+      stageHeightPx: sh,
+      stageClass: '',
+      canonicalHeightPx: preset.canonicalHeightPx,
+    };
+  }
+
+  const rawScale = Math.min(
+    preset.maxScale,
+    sh / preset.canonicalHeightPx,
+    sw / preset.minStageWidthPx
+  );
+  const scale =
+    Math.round(Math.max(DESKTOP_STAGE_MIN_SCALE, Math.min(preset.maxScale, rawScale)) * 10000) /
+    10000;
+
+  // On tall monitors in Auto/Regular where native 1:1 layout already has full
+  // canonical height and width, keep native unscaled rendering (zero transform).
+  const needsTransform =
+    mode === 'compact' ||
+    mode === 'large' ||
+    mode === 'max' ||
+    sh < preset.canonicalHeightPx ||
+    sw < preset.minStageWidthPx ||
+    Math.abs(scale - 1) > 0.005;
+
+  if (!needsTransform) {
+    return {
+      eligible: true,
+      active: false,
+      mode,
+      scale: 1,
+      stageWidthPx: sw,
+      stageHeightPx: sh,
+      stageClass: '',
+      canonicalHeightPx: preset.canonicalHeightPx,
+    };
+  }
+
+  const stageWidthPx = Math.max(preset.minStageWidthPx, Math.round(sw / scale));
+  const stageHeightPx = Math.max(preset.canonicalHeightPx, Math.round(sh / scale));
+
+  return {
+    eligible: true,
+    active: true,
+    mode,
+    scale,
+    stageWidthPx,
+    stageHeightPx,
+    stageClass: preset.stageClass,
+    canonicalHeightPx: preset.canonicalHeightPx,
+  };
+}
+
+export interface DesktopZoomHintState {
+  readonly showHint: boolean;
+  readonly reason: 'browser_zoom' | 'short_viewport' | null;
+  readonly scalePct: number;
+}
+
+/**
+ * Surface a one-time dismissible tip when desktop Auto-Fit is compressing
+ * heavily (typically Windows 125%–150% DPI scaling, a 768p laptop, or a
+ * player who previously pressed Ctrl+ trying to read cards).
+ */
+export function evaluateDesktopZoomHint(input: {
+  fit: DesktopTableFitResult;
+  dismissed: boolean;
+  devicePixelRatio?: number;
+  screenHeight?: number;
+  viewportHeight?: number;
+  isFullscreen?: boolean;
+}): DesktopZoomHintState {
+  const scalePct = Math.round(input.fit.scale * 100);
+  if (
+    input.dismissed ||
+    !input.fit.active ||
+    input.fit.mode !== 'auto' ||
+    input.fit.scale > DESKTOP_ZOOM_HINT_SCALE_THRESHOLD
+  ) {
+    return { showHint: false, reason: null, scalePct };
+  }
+  const dpr = input.devicePixelRatio ?? 1;
+  // Non-integer DPR like 1.1, 1.25, 1.33, 1.5, 1.75 on a short desktop viewport
+  // strongly indicates browser zoom or OS display scaling.
+  const likelyZoomed = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+  return {
+    showHint: true,
+    reason: likelyZoomed ? 'browser_zoom' : 'short_viewport',
+    scalePct,
+  };
+}
+
+export interface DesktopDisplayDiagnostics {
+  readonly viewport: string;
+  readonly screen: string;
+  readonly dpr: number;
+  readonly visualViewportScale: number;
+  readonly displayMode: 'pwa-standalone' | 'fullscreen' | 'browser-tab';
+  readonly slot: string;
+  readonly tableScaler: string;
+  readonly desktopFitMode: DesktopTableSizeMode;
+  readonly desktopFitActive: boolean;
+  readonly desktopFitScale: number;
+  readonly seats: number | null;
+  readonly isTournament: boolean;
+  readonly platform: string;
+  readonly capturedAt: string;
+}
+
+export function buildDesktopDisplayDiagnostics(input: {
+  viewportWidth: number;
+  viewportHeight: number;
+  screenWidth: number;
+  screenHeight: number;
+  dpr: number;
+  visualViewportScale: number;
+  isStandalonePwa: boolean;
+  isFullscreen: boolean;
+  slotWidth: number;
+  slotHeight: number;
+  scalerWidth: number;
+  scalerHeight: number;
+  fit: DesktopTableFitResult;
+  seats: number | null;
+  isTournament: boolean;
+  platform: string;
+  now?: Date;
+}): DesktopDisplayDiagnostics {
+  return {
+    viewport: `${Math.round(input.viewportWidth)}x${Math.round(input.viewportHeight)}`,
+    screen: `${Math.round(input.screenWidth)}x${Math.round(input.screenHeight)}`,
+    dpr: Math.round(input.dpr * 100) / 100,
+    visualViewportScale: Math.round(input.visualViewportScale * 100) / 100,
+    displayMode: input.isFullscreen
+      ? 'fullscreen'
+      : input.isStandalonePwa
+        ? 'pwa-standalone'
+        : 'browser-tab',
+    slot: `${Math.round(input.slotWidth)}x${Math.round(input.slotHeight)}`,
+    tableScaler: `${Math.round(input.scalerWidth)}x${Math.round(input.scalerHeight)}`,
+    desktopFitMode: input.fit.mode,
+    desktopFitActive: input.fit.active,
+    desktopFitScale: Math.round(input.fit.scale * 1000) / 1000,
+    seats: input.seats,
+    isTournament: input.isTournament,
+    platform: input.platform || 'unknown',
+    capturedAt: (input.now ?? new Date()).toISOString(),
+  };
+}
+
+export function formatDesktopDisplayDiagnostics(d: DesktopDisplayDiagnostics): string {
+  return [
+    'Smarter.Poker Display Diagnostics',
+    `Viewport: ${d.viewport} (Slot: ${d.slot})`,
+    `Screen: ${d.screen} | DPR: ${d.dpr} | VisualScale: ${d.visualViewportScale}`,
+    `Mode: ${d.displayMode} | Platform: ${d.platform}`,
+    `Table Scaler: ${d.tableScaler} | Seats: ${d.seats ?? 'unknown'} | Type: ${d.isTournament ? 'Tournament' : 'Cash'}`,
+    `Desktop Fit: ${d.desktopFitMode} (${d.desktopFitActive ? `scaled ${Math.round(d.desktopFitScale * 100)}%` : 'native 100%'})`,
+    `Captured: ${d.capturedAt}`,
+  ].join('\n');
+}
+
+// ─── SHARED DESKTOP SIZE PREFERENCE STORE ─────────────────────────────────────
+
+const MODE_STORAGE_KEY = 'sp_desktop_table_size_v1';
+const ZOOM_HINT_DISMISSED_KEY = 'sp_desktop_zoom_hint_dismissed_v1';
+
+const modeListeners = new Set<() => void>();
+const hintListeners = new Set<() => void>();
+
+let cachedMode: DesktopTableSizeMode | null = null;
+let cachedHintDismissed: boolean | null = null;
+
+function readStoredMode(): DesktopTableSizeMode {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(MODE_STORAGE_KEY);
+    return isDesktopTableSizeMode(raw) ? raw : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function getDesktopTableSizeMode(): DesktopTableSizeMode {
+  if (cachedMode === null) cachedMode = readStoredMode();
+  return cachedMode;
+}
+
+export function setDesktopTableSizeMode(mode: DesktopTableSizeMode): void {
+  const next = isDesktopTableSizeMode(mode) ? mode : 'auto';
+  cachedMode = next;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage quota / private-mode failures.
+    }
+  }
+  for (const listener of modeListeners) listener();
+}
+
+export function cycleDesktopTableSizeMode(): DesktopTableSizeMode {
+  const next = nextDesktopTableSizeMode(getDesktopTableSizeMode());
+  setDesktopTableSizeMode(next);
+  return next;
+}
+
+export function resetDesktopTableSizeMode(): void {
+  setDesktopTableSizeMode('auto');
+}
+
+export function subscribeDesktopTableSizeMode(listener: () => void): () => void {
+  modeListeners.add(listener);
+  return () => {
+    modeListeners.delete(listener);
+  };
+}
+
+export function isDesktopZoomHintDismissed(): boolean {
+  if (cachedHintDismissed !== null) return cachedHintDismissed;
+  if (typeof window === 'undefined') return false;
+  try {
+    cachedHintDismissed = window.localStorage.getItem(ZOOM_HINT_DISMISSED_KEY) === '1';
+  } catch {
+    cachedHintDismissed = false;
+  }
+  return cachedHintDismissed;
+}
+
+export function dismissDesktopZoomHint(): void {
+  cachedHintDismissed = true;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(ZOOM_HINT_DISMISSED_KEY, '1');
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+  for (const listener of hintListeners) listener();
+}
+
+export function subscribeDesktopZoomHintDismissed(listener: () => void): () => void {
+  hintListeners.add(listener);
+  return () => {
+    hintListeners.delete(listener);
+  };
+}
+
+/** Test-only reset for in-memory caches between Vitest cases. */
+export function _resetDesktopTableFitStoreForTests(): void {
+  cachedMode = null;
+  cachedHintDismissed = null;
+}
+
+// ─── DESKTOP PWA INSTALL PROMPT STORE ─────────────────────────────────────────
+
+export interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+let deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+let installListenerAttached = false;
+const installListeners = new Set<() => void>();
+
+function notifyInstallListeners(): void {
+  for (const listener of installListeners) listener();
+}
+
+type PwaBootWindow = Window & { __spDeferredInstallPrompt?: BeforeInstallPromptEvent | null };
+
+function readBootInstallPrompt(): BeforeInstallPromptEvent | null {
+  if (typeof window === 'undefined') return null;
+  return (window as PwaBootWindow).__spDeferredInstallPrompt ?? null;
+}
+
+function writeBootInstallPrompt(value: BeforeInstallPromptEvent | null): void {
+  if (typeof window === 'undefined') return;
+  (window as PwaBootWindow).__spDeferredInstallPrompt = value;
+}
+
+export function ensureDesktopPwaInstallListener(): void {
+  if (installListenerAttached || typeof window === 'undefined') return;
+  installListenerAttached = true;
+  const bootPrompt = readBootInstallPrompt();
+  if (bootPrompt && !deferredInstallPrompt) {
+    deferredInstallPrompt = bootPrompt;
+  }
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    deferredInstallPrompt = event as BeforeInstallPromptEvent;
+    writeBootInstallPrompt(deferredInstallPrompt);
+    notifyInstallListeners();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstallPrompt = null;
+    writeBootInstallPrompt(null);
+    notifyInstallListeners();
+  });
+}
+
+export function isStandaloneDisplayMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches === true ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+export function canInstallDesktopPwa(): boolean {
+  if (!deferredInstallPrompt) {
+    const bootPrompt = readBootInstallPrompt();
+    if (bootPrompt) deferredInstallPrompt = bootPrompt;
+  }
+  return deferredInstallPrompt !== null && !isStandaloneDisplayMode();
+}
+
+export function subscribeDesktopPwaInstall(listener: () => void): () => void {
+  ensureDesktopPwaInstallListener();
+  installListeners.add(listener);
+  return () => {
+    installListeners.delete(listener);
+  };
+}
+
+export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
+  if (!deferredInstallPrompt) {
+    const bootPrompt = readBootInstallPrompt();
+    if (bootPrompt) deferredInstallPrompt = bootPrompt;
+  }
+  const promptEvent = deferredInstallPrompt;
+  if (!promptEvent) return 'unavailable';
+  try {
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice;
+    if (choice.outcome === 'accepted') {
+      deferredInstallPrompt = null;
+      writeBootInstallPrompt(null);
+      notifyInstallListeners();
+    }
+    return choice.outcome;
+  } catch {
+    return 'unavailable';
+  }
+}
+
+// ─── FULLSCREEN HELPERS ───────────────────────────────────────────────────────
+
+export function isDocumentFullscreen(): boolean {
+  if (typeof document === 'undefined') return false;
+  return Boolean(document.fullscreenElement);
+}
+
+export async function toggleDocumentFullscreen(): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  try {
+    if (document.fullscreenElement) {
+      await document.exitFullscreen();
+      return false;
+    }
+    if (document.documentElement?.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+      return true;
+    }
+  } catch {
+    // Fullscreen can be declined by sandboxed iframe or browser gesture rules.
+  }
+  return Boolean(document.fullscreenElement);
+}

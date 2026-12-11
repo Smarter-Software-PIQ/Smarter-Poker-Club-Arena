@@ -24,6 +24,7 @@ import {
 import { seedFastRandom } from './HorseEval.js';
 import { HorseLogic, type HorseGameStateV2 } from './HorseLogic.js';
 import { liveHorsePhase8Safety } from './HorsePhase8Safety.js';
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 import type { Card, SeatPlayer } from '../types.js';
 
 const c = (rank: string, suit: string): Card => ({ rank, suit }) as Card;
@@ -297,6 +298,38 @@ type LawAllow = {
   outside: Record<string, [number, string]>;
 };
 
+/**
+ * The census lines of the DECLARED options (2026-12-10): a new option's telemetry-gated sites are listed in its own
+ * declaration (horseOptions/declared/<option>.json, "secondLookIsNotLive": { kind: { name: [count, reason] } }) and
+ * added here to the counts below, so two option pull requests never edit one line of this file. The same law holds
+ * for them: every site found is listed with its count and reason, and every listed count is found.
+ */
+function withDeclaredCensus(
+  allow: LawAllow,
+  declarations: readonly {
+    name: string;
+    secondLookIsNotLive?: Readonly<
+      Partial<Record<keyof LawAllow, Readonly<Record<string, readonly [number, string]>>>>
+    >;
+  }[] = HORSE_OPTION_DECLARATIONS
+): LawAllow {
+  const out: LawAllow = {
+    calls: { ...allow.calls },
+    methods: { ...allow.methods },
+    assigns: { ...allow.assigns },
+    outside: { ...allow.outside },
+  };
+  for (const d of declarations)
+    for (const kind of ['calls', 'methods', 'assigns', 'outside'] as const)
+      for (const [name, [n, why]] of Object.entries(d.secondLookIsNotLive?.[kind] ?? {})) {
+        const had = out[kind][name];
+        out[kind][name] = had
+          ? [had[0] + n, `${had[1]} (+${n} ${d.name}: ${why})`]
+          : [n, `${d.name}: ${why}`];
+      }
+  return out;
+}
+
 const LAW_GATE = /telemetryOn\(\s*opts\s*\)|\btele(15|Live)?\b|\bphase8Live\b/;
 const LAW_COUNTING = /^(noteFire|noteWatch|noteWatchMax|noteDecisionMs)$/;
 /**
@@ -518,8 +551,8 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
         "holdemTournamentRejamCallReadsMeasuredRange per-hand receipt: the same all-in call price taken once more with the option off (receiptLook: one range in the pot is priced from the fixed class equity table, no global random draw), compared only to name the receipt; the decision's verdict is already set and is not touched",
       ],
       holdemRaiseDefenceOfLastDecision: [
-        2,
-        'holdemTournamentBlindDefenceIsRobustlyPriced and its successor holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds, per-hand receipts: the robust verdict (and the measured-fold jam step) of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched',
+        1,
+        'holdemTournamentBlindDefenceIsRobustlyPriced per-hand receipt: the robust verdict of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched',
       ],
       holdemPricedCall: [
         1,
@@ -814,10 +847,31 @@ describe('source law: telemetry-gated code in HorseLogic.ts only counts', () => 
   });
 
   it('every call, method call, assignment and outside use is a counting one or listed with its site count', () => {
-    expect(lawOffenders(lawSurvey(SRC), ALLOW)).toEqual([]);
+    // the frozen counts below plus the declared options' census lines (withDeclaredCensus, 2026-12-10)
+    const allow = withDeclaredCensus(ALLOW);
+    expect(lawOffenders(lawSurvey(SRC), allow)).toEqual([]);
     for (const kind of ['calls', 'methods', 'assigns', 'outside'] as const)
-      for (const [name, [, why]] of Object.entries(ALLOW[kind]))
+      for (const [name, [, why]] of Object.entries(allow[kind]))
         expect(why.length, `${kind} ${name} has a reason`).toBeGreaterThan(10);
+  });
+
+  it("a declared option's census lines add to the counts, never replace them (2026-12-10)", () => {
+    const base: LawAllow = { ...NO_ALLOW, calls: { saveFastRandom: [6, 'six rewound receipts'] } };
+    const merged = withDeclaredCensus(base, [
+      {
+        name: 'scratchOption',
+        secondLookIsNotLive: {
+          calls: { saveFastRandom: [1, 'its rewound receipt'] },
+          assigns: { scratchAnswer: [1, 'its telemetry-only answer'] },
+        },
+      },
+    ]);
+    expect(merged.calls.saveFastRandom).toEqual([
+      7,
+      'six rewound receipts (+1 scratchOption: its rewound receipt)',
+    ]);
+    expect(merged.assigns.scratchAnswer).toEqual([1, 'scratchOption: its telemetry-only answer']);
+    expect(base.calls.saveFastRandom![0]).toBe(6);
   });
 
   it('copy-only writers and the gate name are derived, never listed with a count (the shared line cannot come back)', () => {

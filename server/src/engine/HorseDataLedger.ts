@@ -24,8 +24,15 @@
  * ever will; a database read inside server/src/engine is a ledger violation.
  *
  * Pure data. No imports from the engine, so the sync service and the tests
- * can load it without the supabase client.
+ * can load it without the supabase client. (2026-12-10: the one import is the
+ * declared options, horseOptions/HorseOptionDeclarations.ts, which reads its
+ * JSON files once at load and imports nothing from the engine either.)
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export type LedgerKind =
   /** a HorseDecideOpts control read by decide() / decidePreflopV7; this also
@@ -575,6 +582,17 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
     'V49'
   ),
 ];
+
+/**
+ * THE DECLARED ROWS (2026-12-10): each declared option's flag row, then its receipts, then each amendment's receipts,
+ * in declaration order (name, file), built with the same constructors as the rows above.
+ */
+const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap((d) => [
+  ...(d.kind === 'option'
+    ? [flag(d.name, d.ledger.note ?? '', d.ledger.since ?? '', d.ledger.consumer ?? 'HorseLogic.decide')]
+    : []),
+  ...d.ledger.receipts.map((r) => receipt(r.key, r.consumer, r.note, r.since, r.ratioOf, r.minRatio)),
+]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // ─────────────────────────────────────────────────────────────────────────
@@ -3816,11 +3834,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
-    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
-    "2026-12-11 PLO lead-19 worker bd3 (the successor of holdemTournamentBlindDefenceIsRobustlyPriced, which is watch-only: HVH-TRN2 restricted 211 fixed / 52 newly wrong, HVH48-E 3 / 11; the independent re-judging left two of the eleven uncleared, folds turned into calls where the audit priced the all in higher). Default off (read === true). Same node (Hold'em tournaments, preflop, three or more dealt, a blind facing the first non-all-in raise, nobody else in, <= 25bb) and the same robust rule (fold, call, all in under three models; the option-off decision replaced only by a 0.10bb margin under every model). Added: where that rule turns a fold into a call, the all in is priced once more with the v1 price on the opener's MEASURED fold to a blind's all-in re-raise by his players behind and the price the jam lays him (HorseHoldemTournamentOpenerFoldToJam.data.ts: 16,516 events 2026-11-20 to 12-09, 1,010 openers, public actions only, each player once, a cell one player holds over 30% of refused; his own record still scales it), and the call becomes the all in only where that price puts it 0.10bb above the call and every model (the robust three and this one) puts it 0.10bb above folding. A refused cell keeps the call. No random draw; a non-all-in raise is never replaced; the all-in call price is untouched. Measured while building: fold to a jam is steep in price and in position (price 0.36-0.38: four or more behind 18%, the button 62%; price 0.32-0.34 and below: about 15% or less everywhere). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Off: identical in every state of the other options.",
-    "Hold'em Strategy"
-  ),
-  flag(
     'holdemTournamentRejamCallReadsPrecomputedRange',
     "2026-12-10 PLO lead-17 worker nlh-rejam2 (the successor of holdemTournamentRejamCallReadsMeasuredRange, which passed every bar of its one grade except the pre-registered speed maximum: one node of 1,176 at 29.56 ms against 25). Default off (read === true). The SAME decision as holdemTournamentRejamCallReadsMeasuredRange on every node (proven on the replay's applicable nodes): with holdemTournamentHeadsUpBigBlindDefenceIsPriced, holdemTournamentBlindDefenceIsPriced or holdemTournamentCommittedRaiseIsPriced on, the preflop all-in call facing a jam over a non-all-in open or 3-bet reads the measured re-jam range (HorseHoldemTournamentRejamRange: shown re-jams, each player once, by depth, seat and first-raise size; the jammer's own re-raise record past two standard errors), never the solved range. What differs is cost only: the cell ranges are stored once at module load (HorseHoldemTournamentRejamRangePrecomputed, the same numbers measuredRejamRange builds, a copy per read), and the per-hand receipt's option-off look runs no second Monte Carlo (where the decision priced an overcall scenario or a second range, the option-off look is that scenario set with each equity moved by the re-jammer's class-table equity ratio, option-off range over measured range). Own receipt names (holdem_tournament_rejam_precomputed_*). Off: byte-identical in every state of the other options.",
     "Hold'em Strategy"
@@ -3908,6 +3921,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   flag(
     'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
     "PLO lead-17 worker nlh-icm 2026-12-10 (owner order 2026-12-09 11:12 PM CST: full audit of No Limit Hold'em tournaments). Default off (read === true). AUDIT2: at pay jumps Horses called jams at about the chip frequency (BB vs jam last 15% before the money 30.6% vs Malmuth-Harville 18.1%, n 134; covered BB on the bubble 26.8% vs 8.1%, n 41). On: within 1.4x the paid places, in the money or at a final table (not satellites) the call against a lone jam, the priced all-in call and the ante-aware open jam read the bubble factor between the Horse and the opponent in the hand (IcmModel.pairwiseBubbleFactor on the real stacks and payouts, moved toward 1 by the prize share; a covered bounty enters the call price); the open jam values its fold after one orbit of forced bets; icmRisk risks against the deepest player in the hand. Under 1.05 nothing changes.",
+    "Hold'em Strategy"
+  ),
+  flag(
+    'holdemTournamentPrizePressureIsPricedPerDecision',
+    "Lane lead-18 worker trn-prize 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). trn-bubble: icmRisk read the largest stack in the field at a quarter to a seventh of the real price, the readers were steps (1.15x, 1.4x), no postflop stack-off read a price, and first-in jams near the bubble lost prize equity (1.0-1.1x -0.106 +/- 0.016 % pool, n 207). On: in an NLH MTT (not satellites, not AoF) every stack-off (first-in jam or committing open, re-jam, committing call, postflop bet, raise or call for stacks) is priced in Malmuth-Harville prize equity on the real field against the players in the hand and to act (callers at their own bubble factor), with the forced bets to the next pay jump and a covered bounty; stopped where the prize price itself makes it a loss, a covering stack's first-in fold jams where it makes the jam worth more. Off while late registration or re-entry is open.",
     "Hold'em Strategy"
   ),
   flag(
@@ -11343,6 +11361,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   receipt(
+    'holdem_tournament_prize_price_stop_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    'a stack-off the engine chose in an NLH MTT was stopped (fold or check) because its prize price, not its chips, made it a loss; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_prize_price_add_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    "a covering stack's first-in fold in an NLH MTT became a jam because its prize price (the covered stacks call tighter) made the jam worth more; occurrence counter",
+    "Hold'em Strategy"
+  ),
+  receipt(
     'holdem_tournament_opponent_prize_equity_jam_seen',
     'HorseLogic V71 open jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
     'the ante-aware open jam at a pay jump read the bubble factor against the deepest stack behind (fold valued after one orbit of forced bets) instead of the chip table; occurrence counter',
@@ -11484,60 +11514,6 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_blind_defence_robust_all_in',
     'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceIsRobustlyPriced)',
     'the robust blind defence replaced the decision with an all in (beats it by 0.10bb or more under every model)',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_node_seen',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'default-off holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: the blind-defence node was reached and priced by the robust rule; occurrence counter, named *_seen',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_kept_seen',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'the blind defence with the measured-fold jam kept the decision the engine makes with the option off (no action beat it by the margin under every model, or the decision is a non-all-in raise); occurrence counter, named *_seen',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_unpriced_seen',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'the blind defence with the measured-fold jam could not price the node under one of the robust models and kept the decision; occurrence counter, named *_seen',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_priced_seen',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    "a fold the robust rule turned into a call: the all in was priced on the opener's measured fold (position x price) and compared with the call; occurrence counter, named *_seen",
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_refused_seen',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    "a fold the robust rule turned into a call: the measured fold table has no cell for the opener's position and price (or the all in could not be priced), so the call stands; occurrence counter, named *_seen",
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_robust_fold',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'the blind defence with the measured-fold jam replaced the decision with a fold by the robust rule (beats it by 0.10bb or more under every model)',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_robust_call',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'the blind defence with the measured-fold jam replaced the decision with a call by the robust rule (beats it by 0.10bb or more under every model) and the measured-fold all in did not replace the call',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_robust_all_in',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'the blind defence with the measured-fold jam replaced the decision with an all in by the robust rule (beats it by 0.10bb or more under every model)',
-    "Hold'em Strategy"
-  ),
-  receipt(
-    'holdem_tournament_blind_defence_measured_jam_all_in',
-    'HorseHoldemTournamentRaiseDefenceWiring.robustAnswer (holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds)',
-    'a fold the robust rule turned into a call became an all in: on the measured fold the all in is 0.10bb or more above the call, and 0.10bb or more above folding under every model',
     "Hold'em Strategy"
   ),
   receipt(
@@ -13364,7 +13340,23 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   // TAGS. Every leak tag the review system emits, with its reader.
   ...RETIRED_RECEIPTS,
   ...TAG_CONSUMERS,
+  // FROZEN ABOVE THIS LINE for flags and receipts (2026-12-10): a new option, or a new receipt of an existing one,
+  // declares itself in horseOptions/declared/ (HorseOptionDeclarations.ts); its rows are appended here in name order.
+  ...DECLARED_LEDGER_ENTRIES,
 ];
+// A declared flag or receipt is the only row of its key: never beside a legacy row of the same key.
+{
+  const declaredKeys = DECLARED_LEDGER_ENTRIES.map((e) => `${e.kind}:${e.key}`);
+  const wanted = new Set(declaredKeys);
+  const count = new Map<string, number>();
+  for (const e of HORSE_DATA_LEDGER) {
+    const k = `${e.kind}:${e.key}`;
+    if (wanted.has(k)) count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  for (const k of declaredKeys)
+    if (count.get(k) !== 1)
+      throw new Error(`HORSE_DATA_LEDGER: ${k} is declared in horseOptions/declared and also held by the legacy ledger`);
+}
 
 /** Receipt families: `prefix_*` entries cover every telemetry key sharing the prefix. */
 export function ledgerReceiptFor(feature: string): LedgerEntry | undefined {
@@ -13438,13 +13430,19 @@ export type OptionActedReceiptsDeclaration =
   | { readonly prefixes: readonly string[]; readonly unlessOn?: readonly string[] }
   | { readonly none: string };
 
+/** The declared options' acted receipts (their declaration's "actedReceipts"), in name order. */
+const DECLARED_ACTED_RECEIPTS: readonly (readonly [string, OptionActedReceiptsDeclaration])[] =
+  DECLARED_OPTIONS.flatMap((d) =>
+    d.actedReceipts ? [[d.name, d.actedReceipts as OptionActedReceiptsDeclaration] as const] : []
+  );
+
 const NO_OWN_RECEIPT = (what: string): { readonly none: string } => ({
   none: `fires no receipt of its own: ${what}; an acted leak cannot be read from receipts (read the trial's agree/disagree counters)`,
 });
 
 export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
-> = Object.freeze({
+> = withDeclaredEntries('OPTION_ACTED_RECEIPTS_DECLARED', {
   // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
   omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
   // the hold'em bluff-roll price on people names its answers by prefix (lead-14 VALUE-RANDVAL)
@@ -13610,4 +13608,5 @@ export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
     prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
     unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
   },
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option's acted receipts are its declaration's "actedReceipts"
+}, DECLARED_ACTED_RECEIPTS);

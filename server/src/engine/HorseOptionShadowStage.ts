@@ -68,6 +68,7 @@ import {
 import { isHoldemPremiumFacingThreeBetPreflop } from './HorseHoldemPremiumAggression.js';
 import type { SeatPlayer } from '../types.js';
 import type { HorseGameStateV2 } from './HorseLogic.js';
+import { DECLARED_OPTIONS, withDeclaredEntries } from './horseOptions/HorseOptionDeclarations.js';
 
 /** A hold'em game of the stage: no-limit hold'em cash table, cash Lightning, or a tournament. */
 export type OptionShadowStageHoldemGame = 'nlh_cash' | 'nlh_lightning' | 'nlh_tournament';
@@ -201,7 +202,24 @@ function premiumFourBetOneSizeEligible(
   });
 }
 
-export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
+/** Declared options' stage entries (their declaration's "shadowStage"; data only, no eligibility function). */
+const DECLARED_SHADOW_STAGE: readonly (readonly [string, OptionShadowStageEntry])[] = DECLARED_OPTIONS.flatMap(
+  (d) =>
+    d.shadowStage
+      ? [
+          [
+            d.name,
+            Object.freeze({
+              games: Object.freeze([...d.shadowStage.games]) as readonly OptionShadowStageGame[],
+              ...(d.shadowStage.streets ? { streets: Object.freeze([...d.shadowStage.streets]) } : {}),
+              ...(d.shadowStage.companions ? { companions: Object.freeze([...d.shadowStage.companions]) } : {}),
+            }),
+          ] as const,
+        ]
+      : []
+);
+
+export const OPTION_SHADOW_STAGE: OptionShadowStageTable = withDeclaredEntries('OPTION_SHADOW_STAGE', {
   // OPPONENT-HUD-9 2026-11-21: the lifetime-HUD consumer re-decides postflop (its only scope) while the store option is
   // on and has attached the packet; with the store off no packet exists and the re-decision reads "same" (no reads).
   omahaOpponentLifetimeHudDecides: Object.freeze({
@@ -643,11 +661,6 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
   holdemTournamentRejamCallReadsPrecomputedRange: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-bd2 2026-12-10: the blind-defence node priced robustly (the successor of BlindDefenceIsPriced)
   holdemTournamentBlindDefenceIsRobustlyPriced: holdemStage(['nlh_tournament'], ['preflop']),
-  // lead-19 bd3 2026-12-11: its successor (the all in priced on the measured fold where a fold becomes a call)
-  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds: holdemStage(
-    ['nlh_tournament'],
-    ['preflop']
-  ),
   // lead-17 nlh-hu 2026-12-10: the heads-up big blind facing a raise and the three-handed small blind first in, priced
   holdemTournamentShortHandedBlindsArePriced: holdemStage(['nlh_tournament'], ['preflop']),
   // lead-17 nlh-hu2 2026-12-10: its successor (the opener's own record; the solved jam-or-fold structure)
@@ -761,7 +774,8 @@ export const OPTION_SHADOW_STAGE: OptionShadowStageTable = Object.freeze({
     ['nlh_cash', 'nlh_lightning'],
     ['preflop', 'flop', 'turn', 'river']
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_SHADOW_STAGE);
 
 /**
  * THE PRICED OPTIONS THAT ARE NOT STAGED, AND WHY (2026-11-24). A registered option whose name says it is priced and

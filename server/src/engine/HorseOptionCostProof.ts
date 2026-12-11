@@ -32,9 +32,15 @@
  * Pure data and pure checks: nothing here is read by a decision.
  */
 import { createHash } from 'node:crypto';
+import { DECLARED_OPTIONS, withDeclaredEntries } from './horseOptions/HorseOptionDeclarations.js';
+
+/** Declared options' cost laws (their declaration's "costLaw"), in name order. */
+const DECLARED_COST_LAWS: readonly (readonly [string, string])[] = DECLARED_OPTIONS.flatMap((d) =>
+  d.costLaw ? [[d.name, d.costLaw] as const] : []
+);
 
 /** Option -> its relative-cost law, a path under server/src (e.g. engine/anXIsFast.law.test.ts). */
-export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze({
+export const OPTION_COST_LAWS: Readonly<Record<string, string>> = withDeclaredEntries('OPTION_COST_LAWS', {
   // #12034 (2026-11-26): the id samplers behind its three equities, and the applicable decision on against off
   omahaOopReraiseRangeHoldsVsReraise: 'engine/anOopReraiseRangePriceIsFast.law.test.ts',
   // the opener's own record read inside that rule (and its Hold'em twin): the parent with the read against the parent
@@ -247,9 +253,6 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   // 2026-12-10 nlh-bd2: the robust blind defence against the decision with the option off
   holdemTournamentBlindDefenceIsRobustlyPriced:
     'engine/aHoldemTournamentBlindDefenceIsRobustlyPriced.law.test.ts',
-  // 2026-12-11 bd3: its successor (one more v1 price on fold -> call nodes) against the decision with the option off
-  holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds:
-    'engine/aHoldemTournamentBlindDefenceJamIsPricedOnMeasuredFolds.law.test.ts',
   // 2026-12-10 nlh-hu: the short-handed blind price (one fixed point per spot, memoised; the off path never calls it)
   holdemTournamentShortHandedBlindsArePriced:
     'engine/aHoldemTournamentShortHandedBlindsArePriced.law.test.ts',
@@ -278,7 +281,8 @@ export const OPTION_COST_LAWS: Readonly<Record<string, string>> = Object.freeze(
   holdemFacingBetIsPlannedOnOwnEvidence: 'engine/aHoldemOwnEvidencePlanIsFast.law.test.ts',
   opponentRecordIsOnePerPlayer:
     'engine/opponentRecord/anOpponentIsReadFromHisOneRecordOnHandOne.law.test.ts',
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_COST_LAWS);
 
 /** Option -> why it cannot add a decision cost worth a law. */
 export const OPTION_COST_EXEMPT: Readonly<Record<string, string>> = Object.freeze({

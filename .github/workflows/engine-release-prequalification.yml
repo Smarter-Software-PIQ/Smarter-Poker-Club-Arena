@@ -83,6 +83,15 @@ jobs:
           if [ "$RELEASE_TEST_SHARD" = 8 ]; then
             npm test -- src/handlers/playerHudLoad.test.ts
           fi
+          # A timing law (a cost quotient or a time bar; server/src/testing/timingLaws.ts derives the set) is a
+          # measurement of this runner. Inside the sharded run its worker shared four cores with the shard's
+          # other workers, and from 2026-12-10 10:10 to 2026-12-11 07:11 Chicago six runs failed a bar by at most
+          # 6% on commits that had not touched the measured code (runs 48589354419, 48688543156, 48711245229,
+          # 48789459283, 48789469201, 48789593703). This shard's share of the timing laws runs first, one file
+          # at a time in one worker; the parallel run that follows leaves them out, so each runs exactly once.
+          export SERVER_TIMING_LAWS=alone
+          npm test -- --shard="$RELEASE_TEST_SHARD/8"
+          export SERVER_TIMING_LAWS=apart
           npm test -- --exclude src/engine/RetainedHistoricalCheckpointQualification.test.ts --shard="$RELEASE_TEST_SHARD/8" --exclude src/maintenance/legacyCensusNativeQualification.test.ts --exclude src/handlers/playerHudLoad.test.ts
 
   prestage:

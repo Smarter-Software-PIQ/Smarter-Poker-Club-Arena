@@ -28,7 +28,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -252,6 +252,24 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     join(ROOT, 'tests/fixtures/ca-origin/gateway-caddyfile-2026-11-05.Caddyfile')
   );
 
+  // THE INSTALLER RUNS ON THE LINUX ORIGIN HOST (2026-12-11). It stages with
+  // GNU `chown --reference` / `chmod --reference`, which BSD macOS userland
+  // does not have, so on a Mac every install read "refused-no-staging" and
+  // four of these laws failed every full local pre-push. The test runs it
+  // with the host's userland: GNU coreutils first when this is not Linux and
+  // Homebrew's gnubin is installed. On Linux, and in CI, PATH is unchanged.
+  const linuxUserlandPath = (): string => {
+    const path = process.env.PATH ?? '';
+    if (process.platform === 'linux') return path;
+    for (const gnubin of [
+      '/opt/homebrew/opt/coreutils/libexec/gnubin',
+      '/usr/local/opt/coreutils/libexec/gnubin',
+    ]) {
+      if (existsSync(join(gnubin, 'chown'))) return `${gnubin}:${path}`;
+    }
+    return path;
+  };
+
   const install = (
     host: Buffer,
     options: {
@@ -272,6 +290,7 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     ];
     const env = {
       ...process.env,
+      PATH: linuxUserlandPath(),
       ORIGIN_CADDYFILE: caddyfile,
       ORIGIN_CADDY: executable(
         join(directory, 'caddy'),

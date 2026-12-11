@@ -1,0 +1,3 @@
+# tests/a-timing-law-is-measured-alone.law.test.ts
+
+Release qualification, the required pull-request Server Engine shards and the pre-push hook run every server test file that measures real time (a cost quotient, a tail bar or a tight time bar; the set is derived from each file's own text by `server/src/testing/timingLaws.ts`) in its own Vitest process, one file at a time in one worker, before the parallel run of the same gate, which leaves those files out so each still runs exactly once in exactly one shard; a file that measures time and is kept out of the set must be named in `NOT_MEASURED_HERE` with its reason, and that list only shrinks.

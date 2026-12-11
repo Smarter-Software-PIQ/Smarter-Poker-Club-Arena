@@ -24,6 +24,7 @@
  * decision path and the action path gain no await, I/O or database call.
  * Pinned by HorseHandOptionReceipts.law.test.ts.
  */
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 
 /** The options whose changed decisions are recorded per hand. An option joins by being listed here and
  * recording a rule receipt under its own name where it changes the action (BrainTelemetry.noteDecisionRuleReceipt). */
@@ -33,6 +34,26 @@
  * is read from the hand, not from a replay. Their decisions record a named rule receipt (noteDecisionRuleReceipt);
  * HAND_OPTION_RULE_RECEIPTS names the option each such receipt belongs to. Option names and action words only.
  */
+/**
+ * DECLARED OPTIONS (2026-12-10): a new option's per-hand receipts are its declaration's "handReceipts"
+ * (horseOptions/declared/<option>.json): the option joins HAND_OPTION_RECEIPT_OPTIONS and each rule receipt maps to
+ * it. The one import of this module is that declarations module: frozen data read once at boot, before any
+ * decision, and nothing it exports reads a file (HorseHandOptionReceipts.law.test.ts, section B).
+ */
+const DECLARED_HAND_RULE_RECEIPTS: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(
+    HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+      (d.handReceipts?.ruleReceipts ?? []).map((k) => [k, d.name])
+    )
+  )
+);
+// a new option joins the list; an amendment's rule receipts map to its existing option, already listed
+const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze(
+  HORSE_OPTION_DECLARATIONS.filter((d) => d.kind === 'option' && d.handReceipts !== undefined).map(
+    (d) => d.name
+  )
+);
+
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
   // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
@@ -145,15 +166,6 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
   holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
-  // PLO lead-19 bd3 2026-12-11: its successor (the robust change, or the call turned into the measured-fold all in)
-  holdem_tournament_blind_defence_measured_jam_robust_fold:
-    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
-  holdem_tournament_blind_defence_measured_jam_robust_call:
-    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
-  holdem_tournament_blind_defence_measured_jam_robust_all_in:
-    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
-  holdem_tournament_blind_defence_measured_jam_all_in:
-    'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
   holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
   holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
@@ -196,6 +208,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 plo6-facing 2026-12-08: PLO6 turn/river facing-bet price against the bettor line (and the V58/V59 /
   // paired-board folds standing aside for it)
   plo6_facing_bet_line_priced_changed: 'plo6FacingBetIsLinePriced',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_HAND_RULE_RECEIPTS,
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
@@ -273,8 +287,6 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentRejamCallReadsPrecomputedRange',
   // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
   'holdemTournamentBlindDefenceIsRobustlyPriced',
-  // PLO lead-19 bd3 2026-12-11: its successor (the jam priced on measured folds)
-  'holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds',
   // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
   'holdemTournamentShortHandedBlindsArePriced',
   // PLO lead-17 nlh-hu2 2026-12-10: its successor
@@ -296,8 +308,17 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price
   'opponentWagerFrequencyPricesTheCall',
   'plo6FacingBetIsLinePriced',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_HAND_RECEIPT_OPTIONS,
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
+// A declared receipt or option is never also held by the legacy literals above.
+// (A rule receipt key held by both is refused by aNewOptionDeclaresItselfInItsOwnFile.law: no declared key is in the
+// frozen legacy names.)
+if (new Set(HAND_OPTION_RECEIPT_OPTIONS).size !== HAND_OPTION_RECEIPT_OPTIONS.length)
+  throw new Error(
+    'HorseHandOptionReceipts: a declared per-hand option is also held by the legacy list'
+  );
 
 /** The only action words a receipt may carry. */
 export const HAND_OPTION_RECEIPT_KINDS = [
