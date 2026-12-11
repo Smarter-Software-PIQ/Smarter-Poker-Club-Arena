@@ -182,3 +182,37 @@ describe('the tail is judged on each node across the rounds', () => {
     expect(med.on.length).toBe(NODES);
   });
 });
+
+/**
+ * 2026-12-11: theOmahaPeopleTablesPerPlayerAreFast and theFacingBetTablesPerPlayerAreFast took each node's best of
+ * three back-to-back wall readings, so one stall covered all three ("on 18-77 ms"). They now read m.on / m.off of
+ * measureTailCost: the fastest of three readings taken in three separate rounds over every node.
+ */
+describe('the per-node fastest reading of measureTailCost', () => {
+  const spin = (ms: number) => {
+    const t = performance.now();
+    while (performance.now() - t < ms) {
+      /* computing */
+    }
+  };
+  const nodes = Array.from({ length: 12 }, (_, i) => i);
+  const base = () => spin(0.3);
+
+  it('a stall in one round does not reach the node', () => {
+    let calls = 0;
+    const m = measureTailCost(nodes, base, (n) => {
+      if (n === 5 && ++calls === 1) spin(40); // the first timed reading of node 5 only
+      base();
+    }, { warmup: 0, rounds: 3 });
+    expect(m.on[5]!.ms).toBeLessThan(20);
+  });
+
+  it('a node that is slow every time stays slow', () => {
+    const m = measureTailCost(nodes, base, (n) => {
+      if (n === 5) spin(40);
+      base();
+    }, { warmup: 0, rounds: 3 });
+    expect(m.on[5]!.ms).toBeGreaterThan(30);
+    expect(m.on[5]!.ms).toBeGreaterThan(3 * m.off[5]!.ms + 5);
+  });
+});

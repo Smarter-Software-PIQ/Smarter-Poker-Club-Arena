@@ -53,3 +53,36 @@ Two other users of the same tick clock:
   budgets.
 
 Neither is a ratio law. They are for their owners.
+
+## Follow-up (2026-12-11, coordinator ruling on #13153)
+
+The clock fix stood up on CI. `omahaMultiwayValueBetIsPriced` then read
+`tail 2.08 > 2` on a clock that reads real time. That is the option's own
+computation: a joint sample per bet size and caller count roughly doubles the
+slowest multiway decides.
+
+- `omahaMultiwayValueBetIsPriced` is back on `KNOWN_SLOW_TAIL`, held to twice
+  its measured CI tail and max (tail 2.08, max 2.08). `KNOWN_SLOW_TAIL_MAX`
+  goes from 5 to 6, with the reason in the law file.
+- It is held OFF-ONLY in `HorseOptionSwitch.ts` (status `hold`), with no switch
+  row. Migration
+  `20261211141429_horse_option_hold_multiway_value_bet_off_only.sql` is one
+  `fn_ca_horse_option_register(..., true, 'none', ...)` call. It changes no
+  live behaviour: the option is default OFF, Evidence NOT MET, and production
+  has no switch row for it (read 2026-12-11). The migration needs installing.
+- Owner-lane fix: reuse one joint sample across bet sizes and caller counts,
+  with a regrade proof. When it meets the bars, it comes off `KNOWN_SLOW_TAIL`
+  and the off-only hold is lifted by name.
+
+`theOmahaPeopleTablesPerPlayerAreFast` and
+`theFacingBetTablesPerPlayerAreFast` failed tonight with "on 18-77 ms"
+against a few ms off. Their worst-case check took the best of three
+back-to-back wall readings per node, so one stall or major collection on a
+loaded runner covered all three. They now read `measureTailCost`'s per-node
+fastest of three readings taken in three rounds over every node, which uses
+the same meter (CPU less major GC, or wall clock with a descheduled retry on a
+tick clock). The bars are unchanged.
+
+`tailCost.test.ts` adds two cases:
+- a stall in one round does not reach the node;
+- a node slow every time stays slow and breaks `3 x off + 5 ms`.

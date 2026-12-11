@@ -947,6 +947,15 @@ export const OPTION_SWITCH_OFF_ONLY: Readonly<Record<string, OptionSwitchOffOnly
   // asked only against an opponent the engine LABELS a measured value leader, so the label decides which bluffs are
   // priced. Carried off-only until it is rewritten as a priced comparison for every opponent (his measured fold to a
   // river bet and the Horse's blockers) and that form passes its own evaluation.
+  // 2026-12-11 CI-reliability lane (coordinator ruling on PR #13153): its own pricing is the slow tail of the
+  // staged-option tail law on the hosted runners (tail 2.04-2.08 against the bar of 2, once the meter's clock read
+  // real time; 1.85-1.88 in the full law file on a CI-class container). Default OFF, Evidence NOT MET, no switch row in
+  // production, so nothing live changes. Held off-only until its cost is cut (reuse one joint sample across bet sizes
+  // and caller counts, with a regrade proof) and it meets the bars; it is on KNOWN_SLOW_TAIL until then.
+  omahaMultiwayValueBetIsPriced: hold(
+    'coordinator ruling 2026-12-11 (CI-reliability lane, PR #13153): a staged option over the tail bar takes no switch row',
+    'its own pricing doubles the slowest multiway decides (tail 2.04-2.08 > 2 on CI): held until its cost is cut and it meets the bars'
+  ),
   omahaNoRiverBluffIntoValueLeader: hold(
     'owner order 2026-11-17 11:49 America/Chicago (no blanket rules: every decision by math, ranges, equity and EV)',
     'its check is gated by an opponent label (measured value leader): held until rewritten as a priced comparison'
