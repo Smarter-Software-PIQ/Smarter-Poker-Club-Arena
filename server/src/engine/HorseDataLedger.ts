@@ -3906,6 +3906,11 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     "Hold'em Strategy"
   ),
   flag(
+    'holdemTournamentPrizePressureIsPricedPerDecision',
+    "Lane lead-18 worker trn-prize 2026-12-10 (owner order 2026-12-10 5:14 PM CST: Horses aware of the bubble and of the goal of making the money). Default off (read === true). trn-bubble: icmRisk read the largest stack in the field at a quarter to a seventh of the real price, the readers were steps (1.15x, 1.4x), no postflop stack-off read a price, and first-in jams near the bubble lost prize equity (1.0-1.1x -0.106 +/- 0.016 % pool, n 207). On: in an NLH MTT (not satellites, not AoF) every stack-off (first-in jam or committing open, re-jam, committing call, postflop bet, raise or call for stacks) is priced in Malmuth-Harville prize equity on the real field against the players in the hand and to act (callers at their own bubble factor), with the forced bets to the next pay jump and a covered bounty; stopped where the prize price itself makes it a loss, a covering stack's first-in fold jams where it makes the jam worth more. Off while late registration or re-entry is open.",
+    "Hold'em Strategy"
+  ),
+  flag(
     'holdemTournamentIcmCacheIsTableShared',
     '2026-12-06 MTT ICM Cache Steps 2 & 3 (default OFF, read === true; IcmModel.ts + HorseTournamentUtility.ts + HorseLogic.ts): Step 2 pins per-hand remote field stacks across streets of the same hand so mid-hand remote table settlements do not trash cache entries between streets; Step 3 shares a single Plackett-Luce clock population across all seats at a table (omitting heroIdx from seed and cache key, O(1) hero binding) and raises HOLDEM_TOURNAMENT_BLUFF_ICM_FIELD_MAX from 60 to 200. Zero RNG, zero Date.now(), zero identity keys. Off: byte-identical.',
     "Hold'em Strategy"
@@ -11335,6 +11340,18 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
     'holdem_tournament_opponent_prize_equity_call_seen',
     'HorseLogic nash call vs jam (holdemTournamentAllInIsPricedOnOpponentPrizeEquity)',
     'the call against a lone jam at a pay jump read the bubble factor between the Horse and the jammer (Malmuth-Harville on the real stacks and payouts) instead of the chip table; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_prize_price_stop_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    'a stack-off the engine chose in an NLH MTT was stopped (fold or check) because its prize price, not its chips, made it a loss; occurrence counter',
+    "Hold'em Strategy"
+  ),
+  receipt(
+    'holdem_tournament_prize_price_add_seen',
+    'HorseLogic.holdemTournamentPrizePriceDecision (holdemTournamentPrizePressureIsPricedPerDecision)',
+    "a covering stack's first-in fold in an NLH MTT became a jam because its prize price (the covered stacks call tighter) made the jam worth more; occurrence counter",
     "Hold'em Strategy"
   ),
   receipt(

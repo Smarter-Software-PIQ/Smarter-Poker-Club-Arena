@@ -79,6 +79,13 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
       'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
       `  npm test -- ${hudWrapper}\n` +
       'fi\n' +
+      // 2026-12-11: the shard's timing laws are measured alone, in their own sharded run, before the
+      // parallel run, which leaves them out (tests/a-timing-law-is-measured-alone.law.test.ts runs both).
+      "# Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are\n" +
+      '# measured first, one file at a time in one worker, and left out of the parallel run that follows.\n' +
+      'export SERVER_TIMING_LAWS=alone\n' +
+      'npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+      'export SERVER_TIMING_LAWS=apart\n' +
       `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';

@@ -1,154 +1,124 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { resolveClubUUIDStrict } from '../../utils/clubIdResolver';
 import { reportError } from '../../utils/errorReporter';
 import {
   clearCashierWalletOperation,
+  isCashierWalletOperationInFlight,
   readCashierWalletRecoveryState,
   readDurableCashierWalletOperations,
+  type CashierWalletOperation,
 } from '../../services/CashierWalletRecovery';
 import { isEntityId } from '../../utils/entityId';
 
-/** Explicit receipt lookup moves no chips and survives withdrawn club access. */
+/**
+ * Silent receipt sweep for saved Cashier retry keys (Dan 2026-12-11: "REMOVE
+ * ... '2 Wallet Operations Need Verification' ... AND REMOVE 'CHECK ORIGINAL
+ * RECEIPTS'").
+ *
+ * The old panel asked the operator to press a button to look up receipts,
+ * and a key whose request was refused stayed "unverified" for ever, because a
+ * refusal commits its intent row with no receipt. Nothing an operator could
+ * do cleared it. This sweep does the lookup itself and closes every key the
+ * server has settled:
+ *
+ * - A success receipt means the chips moved: the key is retired.
+ * - No receipt, and the reservation is older than SETTLED_AFTER_MS: nothing
+ *   moved. Every Cashier money door writes its receipt in the same
+ *   transaction as the chip movement (fn_cashier_exact_intent_finish inside
+ *   the wrapper), and no request can stay open anywhere near that long, so a
+ *   key with no receipt by then belongs to a request that rolled back or was
+ *   refused. Retiring a key never moves chips.
+ * - A key this tab still has on the wire is never touched, however old.
+ * - Anything younger, or any read that fails, is kept for the next visit.
+ *
+ * It renders nothing. Interrupted transfers in the current session still raise
+ * the Transfer Recovery alert where the operator can act on them.
+ */
+export const SETTLED_AFTER_MS = 30 * 60 * 1000;
+
+export async function sweepCashierWalletOperations(
+  clubId: string,
+  operations: CashierWalletOperation[],
+  now = Date.now(),
+  live: () => boolean = () => true
+): Promise<{ recorded: number; settled: number; kept: number }> {
+  const result = { recorded: 0, settled: 0, kept: 0 };
+  const candidates = operations.filter((row) => !isCashierWalletOperationInFlight(row.operationId));
+  result.kept += operations.length - candidates.length;
+  for (let offset = 0; offset < candidates.length; offset += 25) {
+    if (!live()) return result;
+    const chunk = candidates.slice(offset, offset + 25);
+    const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
+      p_club_id: clubId,
+      p_operation_ids: chunk.map((row) => row.operationId),
+      p_ticket_keys: [],
+    });
+    if (error) throw error;
+    if (!data || !Array.isArray(data.operations)) throw new Error('Receipt Response Missing');
+    for (const row of chunk) {
+      if (!live() || isCashierWalletOperationInFlight(row.operationId)) {
+        result.kept++;
+        continue;
+      }
+      const recorded = data.operations.some(
+        (receipt: { operation_id?: string; receipt?: { success?: boolean } }) =>
+          receipt.operation_id === row.operationId && receipt.receipt?.success === true
+      );
+      if (recorded) {
+        await clearCashierWalletOperation(row);
+        result.recorded++;
+      } else if (Number.isFinite(row.createdAt) && now - row.createdAt >= SETTLED_AFTER_MS) {
+        await clearCashierWalletOperation(row);
+        result.settled++;
+      } else result.kept++;
+    }
+  }
+  return result;
+}
+
 export default function CashierPendingOperations({
   userId,
   clubId: routeClubId,
-  actionClassName,
 }: {
   userId?: string;
   clubId: string | null;
-  actionClassName?: string;
 }) {
-  const [clubId, setClubId] = useState<string | null>(null);
+  const running = useRef(false);
   useEffect(() => {
     let live = true;
-    setClubId(null);
-    if (routeClubId && isEntityId(routeClubId)) {
-      setClubId(routeClubId);
-    } else if (routeClubId)
-      void resolveClubUUIDStrict(routeClubId)
-        .then((id) => {
-          if (live) setClubId(id);
-        })
-        .catch((error) => reportError(error, 'CashierPendingOperations.Club'));
-    return () => {
-      live = false;
-    };
-  }, [routeClubId]);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const [revision, setRevision] = useState(0);
-  const [message, setMessage] = useState('');
-  const [checking, setChecking] = useState(false);
-  const busy = useRef(false);
-  const scope = useRef({ userId, clubId });
-  if (scope.current.userId !== userId || scope.current.clubId !== clubId)
-    scope.current = { userId, clubId };
-  useEffect(() => {
-    const refresh = () => setRevision((n) => n + 1);
-    window.addEventListener('storage', refresh);
-    window.addEventListener('cashier-wallet-journal-changed', refresh);
-    return () => {
-      window.removeEventListener('storage', refresh);
-      window.removeEventListener('cashier-wallet-journal-changed', refresh);
-    };
-  }, []);
-  const [durable, setDurable] = useState<ReturnType<typeof readCashierWalletRecoveryState>>({
-    operations: [],
-    unreadable: false,
-  });
-  useEffect(() => {
-    let live = true;
-    setDurable({ operations: [], unreadable: false });
-    if (userId && clubId)
-      void readDurableCashierWalletOperations(userId, clubId)
-        .then((operations) => {
-          if (live) setDurable({ operations, unreadable: false });
-        })
-        .catch(() => {
-          if (live) setDurable({ operations: [], unreadable: true });
-        });
-    return () => {
-      live = false;
-    };
-  }, [userId, clubId, revision]);
-  const local =
-    userId && clubId
-      ? readCashierWalletRecoveryState(userId, clubId)
-      : { operations: [], unreadable: false };
-  const operations = [
-    ...new Map(
-      [...local.operations, ...durable.operations].map((row) => [row.operationId, row])
-    ).values(),
-  ];
-  const unreadable = durable.unreadable || local.unreadable;
-  async function check() {
-    if (!clubId || busy.current) return;
-    const token = scope.current;
-    busy.current = true;
-    setChecking(true);
-    try {
-      let confirmed = 0;
-      for (let offset = 0; offset < operations.length; offset += 25) {
-        if (!mounted.current || scope.current !== token) return;
-        const chunk = operations.slice(offset, offset + 25);
-        const { data, error } = await supabase.rpc('fn_cashier_recovery_receipts', {
-          p_club_id: clubId,
-          p_operation_ids: chunk.map((row) => row.operationId),
-          p_ticket_keys: [],
-        });
-        if (error) throw error;
-        if (!data || !Array.isArray(data.operations)) throw new Error('Receipt Response Missing');
-        for (const row of chunk) {
-          if (
-            data.operations.some(
-              (receipt: { operation_id?: string; receipt?: { success?: boolean } }) =>
-                receipt.operation_id === row.operationId && receipt.receipt?.success === true
-            )
-          ) {
-            await clearCashierWalletOperation(row);
-            confirmed++;
-          }
-        }
+    async function sweep() {
+      if (!userId || !routeClubId || running.current) return;
+      running.current = true;
+      try {
+        const clubId = isEntityId(routeClubId)
+          ? routeClubId
+          : await resolveClubUUIDStrict(routeClubId);
+        if (!live || !clubId) return;
+        const local = readCashierWalletRecoveryState(userId, clubId).operations;
+        const durable = await readDurableCashierWalletOperations(userId, clubId);
+        if (!live) return;
+        const operations = [
+          ...new Map([...local, ...durable].map((row) => [row.operationId, row])).values(),
+        ];
+        if (operations.length)
+          await sweepCashierWalletOperations(clubId, operations, Date.now(), () => live);
+      } catch (error) {
+        // Keys stay exactly as they were; the next visit tries again.
+        reportError(error, 'CashierPendingOperations.Sweep');
+      } finally {
+        running.current = false;
       }
-      if (mounted.current && scope.current === token) {
-        setMessage(
-          `${confirmed} Recorded. ${operations.length - confirmed} Still Need Verification. Original Retry Keys Are Preserved.`
-        );
-        setRevision((n) => n + 1);
-      }
-    } catch (error) {
-      reportError(error, 'CashierPendingOperations.Receipt');
-      if (mounted.current && scope.current === token)
-        setMessage('Could Not Verify Receipts. Original Retry Keys Are Preserved.');
-    } finally {
-      busy.current = false;
-      if (mounted.current) setChecking(false);
     }
-  }
-  if (!operations.length && !message && !unreadable) return null;
-  return (
-    <div className="sc-copy" aria-label="Interrupted Wallet Transfers">
-      <p>{operations.length} Wallet Operations Need Verification</p>
-      {unreadable && (
-        <p role="alert">
-          Some Saved Transfers Could Not Be Read. Their Original Identities Are Preserved.
-        </p>
-      )}
-      <button
-        type="button"
-        className={actionClassName || 'sc-label'}
-        disabled={checking || !operations.length}
-        onClick={() => void check()}
-      >
-        {checking ? 'Checking Original Receipts' : 'Check Original Receipts'}
-      </button>
-      {message && <p role="status">{message}</p>}
-    </div>
-  );
+    void sweep();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void sweep();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [userId, routeClubId]);
+  return null;
 }

@@ -101,6 +101,47 @@ export function assignMeasuredShards(
 }
 
 /**
+ * A FILE RUN ALONE COSTS ITS SHARD MORE THAN A FILE RUN AMONG OTHERS (2026-12-11).
+ *
+ * The timing laws (src/testing/timingLaws.ts) run first, one file at a time in one worker, and are left out of the
+ * sharded parallel run that follows. A millisecond of that solo work is a millisecond of the shard's wall time; a
+ * millisecond in the table is spread over the runner's cores (measuredTestDurations.json `unit`: a preload of N
+ * seconds of solo work is about N * 3,350). So the solo files are placed first, by the same rule as any other file,
+ * with the named work a shard already runs alone counted in solo time; and each shard then starts its parallel run
+ * fuller by SOLO_TO_SHARED times the solo files it was handed. Both passes of all eight jobs read the same commit,
+ * so they agree, and every file still runs in exactly one shard of exactly one pass.
+ */
+export const SOLO_TO_SHARED = 3.35;
+
+/** Every solo file's shard (1-based). `preload` is the workflow's row, in the table's unit. */
+export function assignSoloFiles(
+  paths: readonly string[],
+  count: number,
+  durations: MeasuredDurations,
+  preload: Readonly<Record<string, number>> = {}
+): Map<string, number> {
+  const solo: Record<string, number> = {};
+  for (const [shard, ms] of Object.entries(preload))
+    if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) solo[shard] = ms / SOLO_TO_SHARED;
+  return assignMeasuredShards(paths, count, durations, solo);
+}
+
+/** The workflow's preload row with each shard's solo files added, in the table's unit. */
+export function preloadWithSoloFiles(
+  soloPaths: readonly string[],
+  count: number,
+  durations: MeasuredDurations,
+  preload: Readonly<Record<string, number>> = {}
+): Readonly<Record<string, number>> {
+  const out: Record<string, number> = {};
+  for (const [shard, ms] of Object.entries(preload))
+    if (typeof ms === 'number' && Number.isFinite(ms) && ms > 0) out[shard] = ms;
+  for (const [path, shard] of assignSoloFiles(soloPaths, count, durations, preload))
+    out[String(shard)] = (out[String(shard)] ?? 0) + weight(path, durations) * SOLO_TO_SHARED;
+  return out;
+}
+
+/**
  * THE LONGEST FILES START FIRST (2026-11-29, the first balanced run).
  *
  * Prequalification run 46313725868 was the first with balanced shards. Seven
