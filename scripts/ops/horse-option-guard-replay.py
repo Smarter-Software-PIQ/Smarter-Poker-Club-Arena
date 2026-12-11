@@ -155,7 +155,7 @@ def acted_nodes(base, keys, prefixes):
     return hit
 
 
-def mkjob(ext, out, only=None):
+def mkjob(ext, out, only=None, variants=None, tournaments_only=False):
     def cardobj(x):
         if isinstance(x, str):
             m = re.match(r"^(10|[2-9TJQKA])([cdhs])$", x.strip(), re.I)
@@ -168,6 +168,8 @@ def mkjob(ext, out, only=None):
         l = l.strip()
         if not l: continue
         h = json.loads(l)
+        if variants and h.get('variant') not in variants: continue
+        if tournaments_only and not h.get('tournamentId'): continue
         hc = h.get('horseHoleCards') or {}
         for k, v in list(hc.items()):
             if isinstance(v, list): hc[k] = [cardobj(c) for c in v]
@@ -470,6 +472,8 @@ if __name__ == '__main__':
     m.add_argument('--base', help='a base replay output: keep only the nodes where an acted receipt fired')
     m.add_argument('--keys', default='', help='acted receipt keys, comma separated (with --base)')
     m.add_argument('--prefixes', default='', help='acted receipt prefixes, comma separated (with --base)')
+    m.add_argument('--variants', default='', help='keep only hands of these game variants, comma separated')
+    m.add_argument('--tournaments-only', action='store_true', help='keep only tournament hands')
     v = sub.add_parser('value'); v.add_argument('--replay', required=True); v.add_argument('--full', required=True)
     v.add_argument('--option', required=True); v.add_argument('--since', required=True); v.add_argument('--mix-since', required=True)
     v.add_argument('--json')
@@ -482,6 +486,6 @@ if __name__ == '__main__':
         if a.base:
             only = acted_nodes(a.base, [k for k in a.keys.split(',') if k], [k for k in a.prefixes.split(',') if k])
             print('acted nodes', len(only))
-        mkjob(a.ext, a.out, only)
+        mkjob(a.ext, a.out, only, [v for v in a.variants.split(',') if v] or None, a.tournaments_only)
     elif a.cmd == 'value': value(a)
     else: selftest()

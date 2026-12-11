@@ -4,6 +4,7 @@
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-live-options-replay.sh \
 #     --since <ISO, UTC> --out <dir> [--cache <dir>] [--hist-days 18] [--options "optA optB ..."] [--max-nodes N]
+#     [--full "optX optY ..."]
 #
 # Replaying every option over every decision costs (options x decisions) and does not fit one machine. So, two stages:
 #   A. ONE base replay of every captured Horse decision of every people hand since --since (cash and tournaments,
@@ -16,12 +17,15 @@
 #      (--replay-root <out>) with the option guard v2 code.
 # An option with no acted receipt, or whose acted receipt fired on no decision, gets a status line saying so and no
 # replay: the report names it. Each option's status is <out>/opt-<option>/status.json.
+# --full names options with no acted receipt that are worth a whole replay each: EVERY decision of the option's games
+# is replayed with it off and with production as it is (omaha* options: the Omaha games; holdem*: Hold'em; a name with
+# "Tournament" in it: tournament hands only). That costs twice the base replay per option, so it is asked for by name.
 # What stage B cannot see: a decision the option would change only under another random draw than the base arm's
 # three seeds (the acted receipt is read over the base arm's seeds).
 # It never writes to the database and never changes a switch. One replay at a time, nice -n 10; it waits while the
 # 1-minute load is above 60. Re-runnable: finished stages are kept (delete <out> to start over).
 set -euo pipefail
-SINCE=""; OUT=""; CACHE=""; HDAYS=18; OPTIONS=""; MAXN=0
+SINCE=""; OUT=""; CACHE=""; HDAYS=18; OPTIONS=""; MAXN=0; FULL=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) SINCE=$2; shift 2 ;;
@@ -30,13 +34,14 @@ while [ $# -gt 0 ]; do
     --hist-days) HDAYS=$2; shift 2 ;;
     --options) OPTIONS=$2; shift 2 ;;
     --max-nodes) MAXN=$2; shift 2 ;;
+    --full) FULL=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 64 ;;
   esac
 done
 [[ "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || { echo "--since <ISO with zone>" >&2; exit 64; }
 [ -n "$OUT" ] || { echo "--out <dir>" >&2; exit 64; }
 [[ "$HDAYS" =~ ^[0-9]+$ ]] && [[ "$MAXN" =~ ^[0-9]+$ ]] || { echo "--hist-days / --max-nodes take a number" >&2; exit 64; }
-[[ "$OPTIONS" =~ ^[A-Za-z0-9\ ]*$ ]] || { echo "--options takes option names separated by spaces" >&2; exit 64; }
+[[ "$OPTIONS" =~ ^[A-Za-z0-9\ ]*$ ]] && [[ "$FULL" =~ ^[A-Za-z0-9\ ]*$ ]] || { echo "--options / --full take option names separated by spaces" >&2; exit 64; }
 : "${GUARD_PSQL:?set GUARD_PSQL to a read-only psql command for production}"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
@@ -100,10 +105,21 @@ print(','.join(o.get('keys') or []) or '-', ','.join(o.get('prefixes') or []) or
   st() { python3 -c "
 import json,sys
 json.dump({'option':sys.argv[1],'actedSource':sys.argv[2],'actedNodes':int(sys.argv[3]),'replayed':sys.argv[4]=='yes','why':sys.argv[5]}, open(sys.argv[6],'w'))" "$OPT" "$SRC" "$1" "$2" "$3" $D/status.json; }
-  if [ "$KEYS" = - ] && [ "$PREF" = - ]; then st 0 no "no acted receipt is declared for the option ($SRC)"; say "$OPT: no acted receipt ($SRC)"; continue; fi
+  if [ "$KEYS" = - ] && [ "$PREF" = - ]; then
+    case " $FULL " in
+      *" $OPT "*)
+        case "$OPT" in omaha*|plo*) VAR=plo4,plo5,plo6 ;; holdem*) VAR=nlh ;; *) VAR="" ;; esac
+        case "$OPT" in *Tournament*) TONLY=--tournaments-only ;; *) TONLY="" ;; esac
+        N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
+              --variants "$VAR" $TONLY | sed -n 's/^job hands [0-9]* nodes \([0-9]*\)$/\1/p' )
+        SRC="$SRC, every decision of its games replayed" ;;
+      *) st 0 no "no acted receipt is declared for the option ($SRC)"; say "$OPT: no acted receipt ($SRC)"; continue ;;
+    esac
+  else
   [ "$KEYS" != - ] || KEYS=""; [ "$PREF" != - ] || PREF=""
   N=$( cd $R && python3 "$ROOT/scripts/ops/horse-option-guard-replay.py" mkjob --ext ext/people.jsonl.gz --out $D/replay/job.json \
         --base out/base.jsonl --keys "$KEYS" --prefixes "$PREF" | sed -n 's/^acted nodes \([0-9]*\)$/\1/p' )
+  fi
   if [ "${N:-0}" -eq 0 ]; then st 0 no "its acted receipt fired on no decision in the window"; say "$OPT: acted on 0 decisions"; rm -f $D/replay/job.json; continue; fi
   if [ "$MAXN" -gt 0 ] && [ "$N" -gt "$MAXN" ]; then st $N no "acted on $N decisions, above --max-nodes $MAXN: not replayed"; say "$OPT: $N acted decisions > max"; rm -f $D/replay/job.json; continue; fi
   python3 - $R/switch-live.json $D/replay/switch-rows.json "$OPT" <<'PY'
