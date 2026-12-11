@@ -37,7 +37,7 @@
  * footer does. Source and method:
  * docs/changelog/2026-10-12-the-diamond-arena-matches-the-club-arena.md.
  */
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { DIAMOND_ARENA_SLUG } from '../../lib/constants';
 import { withClubContext } from '../../utils/clubScopedPath';
@@ -48,11 +48,12 @@ import {
 } from '../club/clubFooterVisibility';
 import { useHideFooterOnScroll } from '../club/useHideFooterOnScroll';
 import { isDiamondArenaLobbyPath, isDiamondArenaPlayerPath } from './diamondArenaRoutes';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import chassis from '../club/ClubBottomNav.module.css';
 import styles from './DiamondBottomNav.module.css';
 
-const DiamondWalletModal = lazy(() => import('../wallet/DiamondWalletModal'));
-const DiamondTopUpModal = lazy(() =>
+const DiamondWalletModal = lazyWithRetry(() => import('../wallet/DiamondWalletModal'));
+const DiamondTopUpModal = lazyWithRetry(() =>
   import('../vip/DiamondTopUpModal').then((module) => ({ default: module.DiamondTopUpModal }))
 );
 
