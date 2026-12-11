@@ -2042,6 +2042,7 @@
     "supabase/migrations/20261210191912_club_invite_join_notification_receipts.sql",
     "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
     "supabase/migrations/20261211012506_promo_disbursement_holds_its_retry_key_before_it_reads_the_r.sql",
+    "supabase/migrations/20261211040315_cashier_receipts_find_exact_ledger_rows.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",
