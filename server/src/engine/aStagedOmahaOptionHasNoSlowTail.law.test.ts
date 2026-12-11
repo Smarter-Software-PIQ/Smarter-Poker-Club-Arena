@@ -63,6 +63,10 @@ const KNOWN_SLOW_TAIL: Readonly<Record<string, { tail: number; max: number }>> =
 // Taken off (2026-12-02): omahaCbetRaiseIsPriced 7.75 -> 1.31 (its flop EV sample on the fast score, counts
 // byte-identical); omahaMultiwayValueBetIsPriced 1.28-1.51 under the paired median (2.33 only with the per-node
 // minimum of the first version of this law).
+// omahaMultiwayValueBetIsPriced was NOT added back here (2026-12-11, coordinator ruling on #13153): it read tail
+// 2.04-2.08 on CI once the meter read real time, and a staged option must take shadow, which an off-only one cannot.
+// It is unstaged (HorseOptionShadowStage.ts) and held off-only (HorseOptionSwitch.ts) instead; re-staging it brings it
+// back under these bars before it can take any switch row. The list stays at most 5.
 const KNOWN_SLOW_TAIL_MAX = 5;
 
 interface TailNode {
