@@ -524,8 +524,8 @@
       "sha256": "d9fbc730e56bbb5811585045dcc1e0b501c48cdd405e32276ec6165d22835014"
     },
     "scripts/qualification/ci-accounting-inputs.json": {
-      "bytes": 153723,
-      "sha256": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
+      "bytes": 156787,
+      "sha256": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6"
     },
     "scripts/qualification/ci-admission-inputs.json": {
       "bytes": 77069,
@@ -7491,7 +7491,7 @@
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
-        "current": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396",
+        "current": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6",
         "previousBytes": 153327,
         "currentBytes": 153723
       }

@@ -83,9 +83,24 @@
     "signup-notifications": {
       "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
       "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
+    },
+    "account-security": {
+      "description": "Player account protection: new-device sign-in notices, the sign-in device record, Sign Out Everywhere and its audit.",
+      "sources": ["docs/checkpoints/2026-12-11-player-protection.md"]
     }
   },
   "areas": [
+    {
+      "lane": "account-security",
+      "paths": [
+        "supabase/migrations/*_a_player_is_told_when_a_new_device_signs_in_and_can_sign_out.sql",
+        "tests/sql/player-protection-2026-12-11/**",
+        "tests/a-sign-in-device-record-stays-off-the-browser.law.test.ts",
+        "docs/laws.d/a-sign-in-device-record-stays-off-the-browser.md",
+        "docs/checkpoints/2026-12-11-player-protection.md"
+      ],
+      "functions": ["fn_account_sign_in_device*", "fn_account_sign_out_everywhere*"]
+    },
     {
       "lane": "signup-notifications",
       "paths": [
@@ -148,14 +163,21 @@
       "paths": [
         "supabase/migrations/20261211022000_commander_floor_staff_transitions.sql",
         "supabase/migrations/20261211022100_commander_safe_cash_close.sql",
-        "supabase/migrations/20261211033000_commander_atomic_table_break.sql"
+        "supabase/migrations/20261211033000_commander_atomic_table_break.sql",
+        "supabase/migrations/20261211200000_commander_floor_call_urgent_alerts.sql",
+        "supabase/migrations/20261211201000_commander_floor_call_resolved_at.sql",
+        "supabase/migrations/20261211203500_commander_floor_sandbox_flag.sql"
       ],
       "functions": [
         "commander_floor_dealer",
         "commander_floor_promote",
         "commander_floor_close_cash",
         "commander_floor_break",
-        "commander_floor_break_seats"
+        "commander_floor_break_seats",
+        "commander_floor_call_stamp_resolved_at",
+        "commander_sandbox_venue_flag_guard",
+        "commander_sandbox_rows_stay_in_sandbox",
+        "commander_floor_sandbox_audit"
       ]
     },
     {

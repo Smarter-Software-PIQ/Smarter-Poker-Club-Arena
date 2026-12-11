@@ -2,7 +2,7 @@
   "migration": "supabase/migrations/20260919025445_early_bird_original_fee_custody_after_player_finality.sql",
   "repository_files": {
     "scripts/ci/qualification-input-projections.py": "0e1a3b603b4b8adee23b915beb2e3b427c32aa31fb79186e77427293c6f50b86",
-    "scripts/qualification/ci-accounting-inputs.json": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396",
+    "scripts/qualification/ci-accounting-inputs.json": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6",
     "scripts/qualification/ci-admission-inputs.json": "e90afad2a769117766b35b41c50e2deb942aa0989d8517622b7f8c85d7d131b2",
     "tests/fixtures/earlybird-fee-custody/setup.sql": "ac34d5f9432bd6c4ede4072439e66a6f93c7ffc0f5df53ca5a42d6d72c01e573",
     "tests/fixtures/earlybird-fee-custody/funding-scope.json": "342424a2012da6b9f987e5265d772e59f610dac74c4b5c89d1a718c8ec13e8ff",
@@ -1189,7 +1189,7 @@
         "path": "scripts/qualification/ci-accounting-inputs.json",
         "kind": "sha256",
         "previous": "0fc33bb53958f7198dae445dc408a66c9db822218256cce91882856f70e38561",
-        "current": "bbd982e9b9cbea35f1aae8d25f09bfcf262a21ca340eec8b3b492740ea728396"
+        "current": "8832eecf5d3e6aa772b9c3200d8d9589c1c52ea391e6645c5738281cbfa6c3e6"
       }
     ],
     "financialRecertification": false,

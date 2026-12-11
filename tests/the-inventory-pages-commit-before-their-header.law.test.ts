@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { pinned } from './support/pinnedActions';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const migration = read(
@@ -45,7 +46,7 @@ describe('inventory pages commit before their immutable header', () => {
     const step = ci.slice(start, end);
     expect(step).toContain('if: matrix.shard == 5');
     expect(step).toContain('python3 scripts/dev/test-inventory-seal-committed-pages.py');
-    expect(step).toContain('actions/upload-artifact@v4');
+    expect(step).toContain(pinned('actions/upload-artifact@v4'));
     expect(step).toContain('if-no-files-found: error');
     for (const pin of [
       'seed(430000)',
