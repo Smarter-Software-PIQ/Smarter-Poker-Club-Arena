@@ -16,6 +16,65 @@ snapshot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(snapshot)
 
 
+class MemoryAttributionTests(unittest.TestCase):
+    """2026-12-10: 121 node processes held ~135 GiB and could not be named."""
+
+    def test_a_family_is_program_and_script_name_only(self):
+        family = snapshot.process_family
+        self.assertEqual(family('/opt/homebrew/bin/node --max-old-space-size=12000 --import tsx '
+                                'scripts/horse-memory-replay.ts --job /Volumes/x/job.json'),
+                         'node horse-memory-replay.ts')
+        self.assertEqual(family('node /repo/node_modules/.bin/vitest run tests/a.test.ts'), 'node vitest')
+        self.assertEqual(family('/Applications/Google Chrome.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper --type=renderer'),
+                         'Google Chrome')
+        self.assertEqual(family('npm exec @playwright/mcp@latest'), 'npm exec @playwright/mcp')
+        self.assertEqual(family('npm exec @modelcontextprotocol/server-github'), 'npm exec @modelcontextprotocol/server-github')
+        self.assertEqual(family('/usr/bin/git maintenance run'), 'git')
+        self.assertEqual(family('/opt/homebrew/bin/python3.13 runner.py run --root /x'), 'python3 runner.py')
+        self.assertEqual(family(''), '?')
+
+    def test_no_argument_value_ever_reaches_the_snapshot(self):
+        secret = 'synthetic-fixture-value-must-not-appear'
+        lines = '\n'.join([
+            f'4194304 /usr/bin/curl -H apikey:{secret} https://example.invalid',
+            f'2097152 node --token={secret} /srv/app/server.js',
+            f'1048576 npm exec @scope/pkg@1.2.3 --key {secret}',
+            f'1048576 SUPABASE_SERVICE_ROLE_KEY={secret} node x.js',
+        ])
+        with patch.object(snapshot, 'command', side_effect=OSError('no sysctl here')):
+            result = snapshot.memory_snapshot(lines)
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertNotIn('example.invalid', json.dumps(result))
+        self.assertEqual(result['processes'], 4)
+
+    def test_families_are_ranked_by_resident_memory_and_bounded(self):
+        rows = ['1048576 node /a/vitest.mjs'] * 3 + ['4194304 /x/Python big.py'] + \
+               [f'1024 /bin/tool{n}' for n in range(20)]
+        with patch.object(snapshot, 'command', side_effect=OSError('no sysctl here')):
+            result = snapshot.memory_snapshot('\n'.join(rows))
+        self.assertEqual(result['top'][0], {'family': 'Python big.py', 'count': 1, 'rss_gib': 4.0})
+        self.assertEqual(result['top'][1], {'family': 'node vitest.mjs', 'count': 3, 'rss_gib': 3.0})
+        self.assertEqual(len(result['top']), snapshot.TOP_FAMILIES)
+
+    def test_pressure_and_swap_are_read_and_unknown_stays_unknown(self):
+        def fake(args, timeout=None):
+            if args[-1] == 'kern.memorystatus_vm_pressure_level':
+                return subprocess.CompletedProcess(args, 0, '4\n')
+            if args[-1] == 'vm.swapusage':
+                return subprocess.CompletedProcess(args, 0, 'total = 2048.00M  used = 1536.25M  free = 511.75M\n')
+            raise subprocess.TimeoutExpired(args, 3)
+        with patch.object(snapshot, 'command', side_effect=fake):
+            result = snapshot.memory_snapshot()
+        self.assertEqual(result['pressure'], 'critical')
+        self.assertEqual(result['swap_used_mb'], 1536)
+        self.assertEqual(result['error'], 'ps timed out')
+        self.assertNotIn('top', result)
+        with patch.object(snapshot, 'command', side_effect=OSError('gone')):
+            unknown = snapshot.memory_snapshot()
+        self.assertIsNone(unknown['pressure'])
+        self.assertIsNone(unknown['swap_used_mb'])
+
+
 class HeartbeatSnapshotTests(unittest.TestCase):
     def test_blocked_filesystem_probe_has_a_deadline(self):
         with tempfile.TemporaryDirectory() as folder:
