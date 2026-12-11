@@ -292,6 +292,43 @@ export function equityTable(hc, board, m = 120, seedText = '') {
 }
 /** The Horse's equity against holdings of percentile p on this board (mean of the k nearest). */
 export function equityAt(table, p, k = 8) {
+  // the same k entries as a stable sort of the whole table by distance (ties kept in table order), found by a binary
+  // search on a copy sorted by percentile (kept on the table): the bootstrap prices every cell entry many times
+  let srt = equityAtIndex.get(table);
+  if (!srt) {
+    srt = table.map(([r, e], i) => [r, e, i]).sort((a, b) => a[0] - b[0] || a[2] - b[2]);
+    equityAtIndex.set(table, srt);
+  }
+  const n = srt.length;
+  if (n <= k) return equityAtSlow(table, p, k);
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (srt[mid][0] < p) lo = mid + 1;
+    else hi = mid;
+  }
+  // collect the k nearest, then every entry tied with the k-th distance, then order as the stable sort would
+  let a = lo - 1;
+  let b = lo;
+  const got = [];
+  while (got.length < k && (a >= 0 || b < n)) {
+    const da = a >= 0 ? p - srt[a][0] : Infinity;
+    const db = b < n ? srt[b][0] - p : Infinity;
+    if (da <= db) got.push(srt[a--]);
+    else got.push(srt[b++]);
+  }
+  const dk = Math.max(...got.map((x) => Math.abs(x[0] - p)));
+  while (a >= 0 && p - srt[a][0] <= dk) got.push(srt[a--]);
+  while (b < n && srt[b][0] - p <= dk) got.push(srt[b++]);
+  got.sort((x, y) => Math.abs(x[0] - p) - Math.abs(y[0] - p) || x[2] - y[2]);
+  let sum = 0;
+  for (let i = 0; i < k; i++) sum += got[i][1];
+  return sum / k;
+}
+const equityAtIndex = new WeakMap();
+/** The reference form of equityAt (a full stable sort); the fast form must return exactly what this returns. */
+export function equityAtSlow(table, p, k = 8) {
   const near = table
     .map(([r, e]) => [Math.abs(r - p), e])
     .sort((a, b) => a[0] - b[0])

@@ -93,7 +93,12 @@ export function liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, rep
         : null,
       verdict,
       basis: c.basis,
-      why: c.why === null ? null : `${hasRecord ? '' : 'keeps no per-hand record; '}${c.why}`,
+      why:
+        c.why !== null
+          ? `${hasRecord ? '' : 'keeps no per-hand record; '}${c.why}`
+          : verdict === 'ROLLBACK-CANDIDATE'
+            ? [rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null, rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null, r7?.verdict === 'ROLLBACK-CANDIDATE' && r7 !== rec ? `records 7 d: ${r7.note}` : null].filter(Boolean).join(' / ') || null
+            : null,
       nearZ: Math.min(r7?.nearZ ?? 99, r28?.nearZ ?? 99, rp?.row?.nearZ ?? 99),
     };
   });

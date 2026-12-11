@@ -16,6 +16,8 @@ import {
   cardsOf,
   cellEquity,
   cellFor,
+  equityAt,
+  equityAtSlow,
   equityTable,
   equityVs,
   eval5,
@@ -31,11 +33,13 @@ import {
 import {
   buildHistoryDaySql,
   buildReceiptHandsSql,
+  bootstrapOption,
   calibrationTable,
   combineLayers,
   foldOf,
   formatCalibration,
   guardReportV2,
+  judgeOption,
   locateDecisions,
   meanSeV,
   pricingContext,
@@ -696,7 +700,11 @@ describe('the weekly all-live-options report', () => {
     };
     const rows = liveOptionsReport({ bundle, ctx, untilMs: until, hashKey: key, registry, replay });
     const r = rows.find((x) => x.option === 'optNoReceipt')!;
-    expect(r).toMatchObject({ verdict: 'ROLLBACK-CANDIDATE', basis: 'replay', why: null });
+    expect(r).toMatchObject({ verdict: 'ROLLBACK-CANDIDATE', basis: 'replay' });
+    // every changed hand is one person's: the page says so plainly, and which SE it used
+    expect(r.why).toMatch(
+      /^replay: RESTS ON ONE PERSON \(without the top person n 0\); SE from the decisions only/
+    );
     const text = formatLiveOptionsSummary(rows, { untilMs: until });
     expect(text).toMatch(
       /Judged by per-hand records only: 2\. By replay only: 1\. By both: 0\. Not judgeable: 0/
@@ -920,5 +928,68 @@ describe('the estimator prices each line type on its own record (verify19, Dec 1
     );
     expect(d.value).toBeNull();
     expect(d.why).toMatch(/no measured play after check in this state/);
+  });
+});
+
+describe('the full SE and the rollback rule (lead-19, Dec 11 6:05 PM)', () => {
+  it('the arm without the top person alone never makes a rollback candidate', () => {
+    const d = (v: number, withTop: boolean) => ({
+      group: 'person',
+      value: v,
+      var: 0,
+      withTop,
+      change: 'check>bet',
+      how: 'pointer',
+    });
+    const decs = [
+      ...Array.from({ length: 30 }, () => d(1, true)),
+      ...Array.from({ length: 30 }, (_, i) => d(i % 2 ? -1.2 : -1, false)),
+    ];
+    const row = judgeOption('optX', [], decs, key);
+    expect(row.people.withoutTop.mean!).toBeLessThan(0);
+    expect(row.verdict).toBe('WATCH');
+  });
+  it('a full SE replaces the decisions-only SE, and can undo a candidate', () => {
+    const decs = Array.from({ length: 40 }, (_, i) => ({
+      group: 'person',
+      value: i % 2 ? -1 : -1.2,
+      var: 0,
+      withTop: true,
+      change: 'check>bet',
+      how: 'pointer',
+    }));
+    expect(judgeOption('optX', [], decs, key).verdict).toBe('ROLLBACK-CANDIDATE');
+    const wide = judgeOption('optX', [], decs, key, {
+      fullSe: { all: 0.6, withoutTop: null, draws: 50 },
+    });
+    expect(wide.people.all).toMatchObject({ se: 0.6 });
+    expect(wide.verdict).toBe('WATCH');
+  });
+  it('the bootstrap refits the valuation in each draw and gives a spread', () => {
+    const ctx = ctxWith(1, 9) as Record<string, unknown>;
+    const hands = Array.from({ length: 40 }, (_, i) =>
+      riverHand(`B${i}`, {
+        river: [
+          [1, 'check', 0, 'river', 'player'],
+          [2, 'bet', 3, 'river', 'horse_policy'],
+          [1, 'call', 3, 'river', 'player'],
+        ],
+        facts: [{ u: H, inv: 5, ret: 0, ev: null }],
+      })
+    );
+    ctx.boot = { kgRows: [], B: 20, models: [] };
+    const fs = bootstrapOption(hands, P, ctx);
+    expect(fs.draws).toBe(20);
+    expect(fs.all).not.toBeNull();
+    expect(fs.all!).toBeGreaterThanOrEqual(0);
+  });
+  it('the fast equityAt returns exactly what the full sort returns', () => {
+    for (let t = 0; t < 30; t++) {
+      const tab = equityTable(c('Ac Kd 7h 2s'), c('2h 5c 8d Ts'), 120, `q${t}`);
+      for (let q = 0; q < 50; q++) {
+        const p = q < 10 ? tab[q][0] : q / 50;
+        expect(equityAt(tab, p)).toBe(equityAtSlow(tab, p));
+      }
+    }
   });
 });

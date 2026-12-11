@@ -28,6 +28,9 @@ import {
   cardsOf,
   equityTable,
   lineValue,
+  newCellStore,
+  rng,
+  sizeBucket,
   walkHand,
 } from './horse-option-guard-price-lib.mjs';
 import { FLAG_SE, MIN_N, WATCH_SE, parseReceipt, streetHint } from './horse-option-guard-lib.mjs';
@@ -196,7 +199,7 @@ export function valueHand(hand, ctx) {
     const nb = BOARD_SIZE[e.street];
     let table = null;
     if (hc.length >= 2 && board.length >= nb && STREETS.includes(e.street))
-      table = equityTable(hc, board.slice(0, nb), 120, `${hand.id}|${e.i}`);
+      table = cachedTable(hc, board.slice(0, nb), `${hand.id}|${e.i}`);
     const P = e.potBefore;
     const C = e.toCall;
     const offWagers = ['bet', 'raise', 'all_in'].includes(rc.from);
@@ -243,6 +246,7 @@ export function valueHand(hand, ctx) {
           break;
         }
         arm.value += c.bb * bb;
+        arm.var = (arm.var ?? 0) + c.varBb * bb * bb;
         arm.model = `${arm.model}; then the measured play after the line (${c.key}, n ${c.n})`;
       }
       if (missing) {
@@ -252,7 +256,25 @@ export function valueHand(hand, ctx) {
     }
     // the calibration gate: an estimate of a line type that does not reproduce what really happened is not used
     const gate = ctx.calibration ? [rc.from, onLine].filter((l) => l !== 'fold').map((l) => [l, ctx.calibration.get(lineTypeOf(l, e.street))]) : [];
-    const failed = gate.find(([, c]) => !c || !c.ok);
+    let failed = gate.find(([, c]) => !c || !c.ok);
+    // a change of size only: both sizes must be calibrated on their own (by the size bucket of each wager)
+    if (!failed && ctx.calibration && rc.from === onLine && ['bet', 'raise', 'all_in'].includes(onLine) && e.street !== 'preflop') {
+      const c = ctx.calibration.get(lineTypeOf(onLine, e.street));
+      const bOff = sizeBucket((A - C) / Math.max(P + C, 1e-9));
+      const bOn = sizeBucket((e.added - C) / Math.max(P + C, 1e-9));
+      // per street and size bucket (lead-19, Dec 11): where Horses really bet or raised that size on that street
+      const bad = [bOff, bOn].find((b) => !c?.bySize?.[`${e.street} ${b}`]?.ok);
+      if (bad) {
+        const z = c?.bySize?.[`${e.street} ${bad}`];
+        out.push({
+          ...row,
+          value: null,
+          onSide: onV,
+          why: `size change: the estimator is not calibrated for a ${e.street} ${onLine} of ${bad} of the pot${z ? ` (predicted minus realised ${fmtCal(z)})` : ' (no known decisions)'}`,
+        });
+        continue;
+      }
+    }
     if (failed) {
       const c = failed[1];
       out.push({
@@ -286,15 +308,17 @@ export const peopleIn = (hand) =>
  * Judge one option from its valued decisions. decs: valueHand rows (+ hand people via withTop).
  * -> { changed, valued, kinds, people: {all, withoutTop, top}, horses, verdict, notJudgeable, reasons, nearZ }
  */
-export function judgeOption(option, hands, decs, hashKey) {
+export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}) {
   const count = new Map();
   for (const h of hands) for (const u of new Set(peopleIn(h))) count.set(u, (count.get(u) ?? 0) + 1);
   const [top, topHands] = [...count.entries()].sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
   const pv = (sel) => meanSeV(sel.filter((d) => d.value !== null).map((d) => ({ v: d.value, var: d.var ?? 0 })));
   const people = decs.filter((d) => d.group === 'person');
   const horses = decs.filter((d) => d.group === 'horse');
-  const all = pv(people);
-  const withoutTop = pv(people.filter((d) => !d.withTop));
+  // the full SE (bootstrap of the whole valuation) replaces the decisions-only SE when it was computed
+  const withSe = (st, se) => (se === null || se === undefined || !st.n ? st : { ...st, seDecisions: st.se, se });
+  const all = withSe(pv(people), fullSe?.all);
+  const withoutTop = withSe(pv(people.filter((d) => !d.withTop)), fullSe?.withoutTop);
   const topOnly = pv(people.filter((d) => d.withTop));
   const hs = pv(horses);
   const kinds = {};
@@ -305,7 +329,11 @@ export function judgeOption(option, hands, decs, hashKey) {
   const valued = decs.filter((d) => d.value !== null).length;
   const located = {};
   for (const d of decs) located[d.how] = (located[d.how] ?? 0) + 1;
-  let verdict = worse(verdictV2(all), verdictV2(withoutTop));
+  // ROLLBACK-CANDIDATE needs ALL people 2 SE below zero over >= 30 (lead-19, Dec 11): the arm without the top person
+  // alone can raise an option to WATCH, never higher
+  let vWo = verdictV2(withoutTop);
+  if (vWo === 'ROLLBACK-CANDIDATE') vWo = 'WATCH';
+  let verdict = worse(verdictV2(all), vWo);
   if (all.n === 0 && withoutTop.n === 0) verdict = 'NOT JUDGEABLE';
   // the calibration gate at the option: when most of its changed decisions need a line the estimator does not
   // reproduce, what is left is not the option, so it is NOT JUDGEABLE; when any do, it is never a rollback candidate
@@ -314,6 +342,15 @@ export function judgeOption(option, hands, decs, hashKey) {
   else if (uncalibrated && verdict === 'ROLLBACK-CANDIDATE') verdict = 'WATCH';
   const z = (s) => (s && s.n >= 2 && s.se ? s.mean / s.se : null);
   const zs = [z(all), z(withoutTop)].filter((x) => x !== null);
+  // a rollback candidate either has the arm without the top person agreeing in sign over >= 10, or says plainly that
+  // it rests on one person
+  const agrees = withoutTop.n >= 10 && withoutTop.mean !== null && Math.sign(withoutTop.mean) === Math.sign(all.mean);
+  const restsOnOnePerson = verdict === 'ROLLBACK-CANDIDATE' && !agrees;
+  const seWord = fullSe ? `full SE from ${fullSe.draws} bootstrap draws (hands, response rates, shown ranges and the measured play after the line refitted in each)` : 'SE from the decisions only (no bootstrap was run)';
+  const note =
+    verdict === 'ROLLBACK-CANDIDATE'
+      ? `${restsOnOnePerson ? `RESTS ON ONE PERSON (without the top person ${msV(withoutTop)})` : `without the top person agrees: ${msV(withoutTop)}`}; ${seWord}`
+      : null;
   return {
     option,
     hands: hands.length,
@@ -324,6 +361,9 @@ export function judgeOption(option, hands, decs, hashKey) {
     people: { all, withoutTop, top: { key: top ? hashKey(top) : null, share: hands.length ? topHands / hands.length : 0, ...topOnly } },
     horses: { ...hs, verdict: verdictV2(hs) },
     verdict,
+    restsOnOnePerson,
+    note,
+    fullSeDraws: fullSe?.draws ?? 0,
     uncalibrated,
     notJudgeable: verdict === 'NOT JUDGEABLE' ? decs.length : 0,
     reasons,
@@ -373,7 +413,11 @@ export function guardReportV2(hands, options, ctx, hashKey) {
         at: h.at,
       }))
     );
-    rows.push({ ...judgeOption(o.option, o.hands, decs, hashKey), onSince: o.on_at, decisions: decs });
+    let row = judgeOption(o.option, o.hands, decs, hashKey);
+    // the full SE is bootstrapped for an option the decisions-only SE makes a rollback candidate (the full SE is the
+    // larger one, so no other option can become one)
+    if (row.verdict === 'ROLLBACK-CANDIDATE' && ctx.boot) row = judgeOption(o.option, o.hands, decs, hashKey, { fullSe: bootstrapOption(o.hands, top, ctx) });
+    rows.push({ ...row, onSince: o.on_at, decisions: decs });
   }
   return rows.sort(
     (a, b) =>
@@ -459,15 +503,25 @@ export function fitContinuation(rows) {
   for (const r of rows) {
     const f = folds[r.fold];
     for (const k of contKeys(r.gv, r.street, r.line, r.strength)) {
-      const c = (f[k] ??= { n: 0, s: 0, p: 0 });
+      const c = (f[k] ??= { n: 0, s: 0, p: 0, rows: [] });
       c.n += 1;
       c.s += r.realised - r.pred;
       c.p += r.potBb;
+      c.rows.push([r.realised - r.pred, r.potBb]);
     }
   }
   // the term per pot bb is a ratio of sums (what was lost or won after the line over the pots it was played in), so
   // that, applied pot by pot, it returns the cell's mean in big blinds
-  for (const f of folds) for (const c of Object.values(f)) { c.m = c.p > 0 ? c.s / c.p : 0; delete c.s; delete c.p; }
+  // v: the variance of the ratio (linearised): sum((resid - m x pot)^2) / (sum pot)^2, so the term's own uncertainty
+  // enters each decision's standard error
+  for (const f of folds)
+    for (const c of Object.values(f)) {
+      c.m = c.p > 0 ? c.s / c.p : 0;
+      c.v = c.p > 0 ? c.rows.reduce((a, [d, pb]) => a + (d - c.m * pb) ** 2, 0) / (c.p * c.p) : 0;
+      delete c.s;
+      delete c.p;
+      delete c.rows;
+    }
   return { folds };
 }
 /** The measured continuation (bb) for a decision of hand `id`, from the half it is not in; null when unmeasured. */
@@ -476,7 +530,7 @@ export function continuationFor(model, { id, gv, street, line, strength, potBb }
   const f = model.folds[1 - foldOf(id)];
   for (const k of contKeys(gv, street, line, strength)) {
     const c = f[k];
-    if (c && c.n >= CONTINUATION_MIN_N) return { bb: c.m * potBb, n: c.n, key: k };
+    if (c && c.n >= CONTINUATION_MIN_N) return { bb: c.m * potBb, varBb: (c.v ?? 0) * potBb * potBb, n: c.n, key: k };
   }
   return null;
 }
@@ -530,7 +584,7 @@ export function knownGround(hands, ctx) {
         handId: h.id,
       });
       if (lv.value === null) continue;
-      rows.push({
+      const row = {
         id: h.id,
         fold: foldOf(h.id),
         gv: h.gv,
@@ -539,9 +593,30 @@ export function knownGround(hands, ctx) {
         type: lineTypeOf(line, e.street),
         strength: tableStrength(table),
         potBb: (e.potBefore + e.toCall) / bb,
+        bucket: ['bet', 'raise', 'all_in'].includes(line) && e.street !== 'preflop' ? sizeBucket((e.added - e.toCall) / Math.max(e.potBefore + e.toCall, 1e-9)) : null,
         pred: lv.value / bb,
         realised,
+      };
+      // what the bootstrap needs to price the line again with resampled response rates and shown ranges (not saved)
+      Object.defineProperty(row, '_args', {
+        enumerable: false,
+        value: {
+          bb,
+          gv: h.gv,
+          line,
+          P: e.potBefore,
+          C: e.toCall,
+          A: ['bet', 'raise', 'all_in'].includes(line) ? e.added : null,
+          street: e.street,
+          opp: ow.opp,
+          closes: ow.closes,
+          eqTable: table,
+          betLine: ow.bet?.line ?? 'bet',
+          betBucket: ow.bet?.bucket ?? null,
+          handId: h.id,
+        },
       });
+      rows.push(row);
     }
   }
   return rows;
@@ -565,10 +640,11 @@ export function calibrationTable(hands, ctx, { rows = null } = {}) {
   const kg = rows ?? knownGround(hands, ctx);
   const model = fitContinuation(kg);
   ctx.continuation = model;
+  Object.defineProperty(ctx, 'knownGround', { value: kg, enumerable: false, configurable: true, writable: true });
   const by = new Map();
   for (const r of kg) {
     const t = r.type;
-    if (!by.has(t)) by.set(t, { before: [], after: [], bs: {}, as: {}, unmeasured: 0 });
+    if (!by.has(t)) by.set(t, { before: [], after: [], bs: {}, as: {}, sz: {}, unmeasured: 0 });
     const g = by.get(t);
     const d0 = r.pred - r.realised;
     g.before.push(d0);
@@ -581,6 +657,7 @@ export function calibrationTable(hands, ctx, { rows = null } = {}) {
     const d1 = r.pred + c.bb - r.realised;
     g.after.push(d1);
     (g.as[r.street] ??= []).push(d1);
+    if (r.bucket) (g.sz[`${r.street} ${r.bucket}`] ??= []).push(d1);
   }
   const out = new Map();
   for (const [t, g] of by) {
@@ -588,7 +665,15 @@ export function calibrationTable(hands, ctx, { rows = null } = {}) {
     const ok = st.n >= CALIBRATION_MIN_N && st.se !== null && Math.abs(st.mean) <= CALIBRATION_SE * st.se;
     const byStreet = Object.fromEntries(Object.entries(g.as).map(([k, xs]) => [k, statOf(xs)]));
     const beforeByStreet = Object.fromEntries(Object.entries(g.bs).map(([k, xs]) => [k, statOf(xs)]));
-    out.set(t, { ...st, ok, byStreet, before: statOf(g.before), beforeByStreet, unmeasured: g.unmeasured });
+    // by size of the wager: a change of size only is judged on these (the mean over all sizes says nothing of the
+    // difference between two sizes)
+    const bySize = Object.fromEntries(
+      Object.entries(g.sz).map(([k, xs]) => {
+        const z = statOf(xs);
+        return [k, { ...z, ok: z.n >= CALIBRATION_MIN_N && z.se !== null && Math.abs(z.mean) <= CALIBRATION_SE * z.se }];
+      })
+    );
+    out.set(t, { ...st, ok, byStreet, bySize, before: statOf(g.before), beforeByStreet, unmeasured: g.unmeasured });
   }
   return out;
 }
@@ -601,19 +686,120 @@ export function formatCalibration(cal) {
   const lines = [
     'Estimator calibration (known ground: Horse decisions against one person that really took the line; predicted minus realised, bb per decision; calibrated when the AFTER mean is within 1 SE of zero over >= 30). BEFORE = no betting after the line; AFTER = with the measured play after the line (cross-fitted: each hand valued with the half of the known ground it is not in):',
     '',
-    '| Line type | Before | After | Calibrated | After, by street | Before, by street | No measured continuation |',
-    '|---|---|---|---|---|---|---|',
+    '| Line type | Before | After | Calibrated | After, by street | After, by size of the wager | Before, by street | No measured continuation |',
+    '|---|---|---|---|---|---|---|---|',
   ];
   for (const [t, c] of rows)
     lines.push(
-      `| ${t} | ${x(c.before)} | ${x(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${streets(c.byStreet)} | ${streets(c.beforeByStreet)} | ${c.unmeasured ?? 0} |`
+      `| ${t} | ${x(c.before)} | ${x(c)} | ${c.ok ? 'yes' : 'NO: decisions whose arm is this line are NOT JUDGEABLE'} | ${streets(c.byStreet)} | ${Object.entries(c.bySize ?? {}).map(([b, v]) => `${b} ${x(v)}${v.ok ? '' : ' NO'}`).join('; ') || '-'} | ${streets(c.beforeByStreet)} | ${c.unmeasured ?? 0} |`
     );
   return lines.join('\n');
 }
 
+/** The Horse's equity table for a decision, cached (the bootstrap values the same decisions in every draw). */
+const _tables = new Map();
+function cachedTable(hc, board, seedText) {
+  const k = `${seedText}|${hc.join(',')}|${board.join(',')}`;
+  let t = _tables.get(k);
+  if (!t) {
+    if (_tables.size > 200000) _tables.clear();
+    t = equityTable(hc, board, 120, seedText);
+    _tables.set(k, t);
+  }
+  return t;
+}
+
+/**
+ * THE FULL STANDARD ERROR (lead-19, Dec 11 6:05 PM): the bootstrap resamples the whole valuation. In each draw every
+ * hand gets a Poisson(1) weight from its id (the same weight wherever the hand appears): the option's changed hands,
+ * the shown hands behind the ranges, and the known ground behind the measured play after the line; every response
+ * count is redrawn as Poisson(count). The ranges, response rates and continuation terms (cross-fit kept) are refitted
+ * inside the draw and the option's decisions are valued again. The full SE is the spread of the draw means.
+ */
+export const BOOTSTRAP_DRAWS = 50;
+const POISSON1 = [0.36788, 0.73576, 0.9197, 0.98101, 0.99634, 0.99941, 0.99992];
+export function weightOf(draw, id) {
+  const u = rng(`boot|${draw}|${id}`)();
+  let k = 0;
+  while (k < POISSON1.length && u > POISSON1[k]) k++;
+  return k;
+}
+function poissonN(n, rnd) {
+  if (!(n > 0)) return 0;
+  if (n < 30) {
+    const L = Math.exp(-n);
+    let k = 0;
+    let p = 1;
+    do {
+      k++;
+      p *= rnd();
+    } while (p > L);
+    return k - 1;
+  }
+  const g = Math.sqrt(-2 * Math.log(Math.max(rnd(), 1e-12))) * Math.cos(2 * Math.PI * rnd());
+  return Math.max(0, Math.round(n + Math.sqrt(n) * g));
+}
+/** The pricing context of bootstrap draw d (ranges, response rates and continuation refitted). */
+export function bootContext(ctx, d) {
+  const boot = ctx.boot;
+  const store = newCellStore();
+  for (const [k, list] of ctx.store.cells) {
+    const [u, st, line, b] = k.split('|');
+    const isHorse = ctx.store.group.get(u);
+    for (const x of list) for (let i = weightOf(d, x.id); i > 0; i--) store.add(u, isHorse, st, line, b, x.id, x.p);
+  }
+  const rnd = rng(`boot|${d}|freq`);
+  const freq = buildFrequencies((ctx.freqRows ?? []).map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], poissonN(Number(r[6]), rnd)]));
+  if (ctx.continuation && !boot.models[d]) {
+    const rows = [];
+    for (const r of boot.kgRows) {
+      const w = weightOf(d, r.id);
+      if (!w || !r._args) continue;
+      const lv = lineValue({ ...r._args, store, freq });
+      if (lv.value === null) continue;
+      for (let i = 0; i < w; i++) rows.push({ ...r, pred: lv.value / r._args.bb });
+    }
+    boot.models[d] = fitContinuation(rows);
+  }
+  return { store, freq, continuation: ctx.continuation ? boot.models[d] : undefined, calibration: ctx.calibration };
+}
+const sdOf = (xs) => {
+  if (xs.length < 2) return null;
+  const m = xs.reduce((a, b) => a + b, 0) / xs.length;
+  return Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / (xs.length - 1));
+};
+/** The full SE of one option's people mean (all, and without the top person `top`), over ctx.boot.B draws. */
+export function bootstrapOption(hands, top, ctx) {
+  const B = ctx.boot.B ?? BOOTSTRAP_DRAWS;
+  const alls = [];
+  const wos = [];
+  for (let d = 0; d < B; d++) {
+    const cb = bootContext(ctx, d);
+    let sa = 0, na = 0, sw = 0, nw = 0;
+    for (const h of hands) {
+      const w = weightOf(d, h.id);
+      if (!w) continue;
+      const withTop = top !== null && peopleIn(h).includes(top);
+      for (const d0 of valueHand(h, cb)) {
+        const dd = h.sign === -1 ? flipped(d0) : d0;
+        if (dd.group !== 'person' || dd.value === null) continue;
+        sa += w * dd.value;
+        na += w;
+        if (!withTop) {
+          sw += w * dd.value;
+          nw += w;
+        }
+      }
+    }
+    if (na) alls.push(sa / na);
+    if (nw) wos.push(sw / nw);
+  }
+  return { all: sdOf(alls), withoutTop: wos.length >= B / 2 ? sdOf(wos) : null, draws: B };
+}
+
 /** Build the pricing context from the shown-history hands and the frequency rows. */
 export function pricingContext(shownHands, freqRows) {
-  return { store: buildCells(shownHands), freq: buildFrequencies(freqRows), memo: new Map() };
+  return { store: buildCells(shownHands), freq: buildFrequencies(freqRows), freqRows: freqRows ?? [], memo: new Map() };
 }
 
 const iso = (ms) => new Date(ms).toISOString();

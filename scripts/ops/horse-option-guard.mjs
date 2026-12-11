@@ -31,6 +31,7 @@ import {
   guardReport,
 } from './horse-option-guard-lib.mjs';
 import {
+  BOOTSTRAP_DRAWS,
   calibrationTable,
   combineLayers,
   formatCalibration,
@@ -62,6 +63,8 @@ export function parseArgs(argv) {
     saveBundle: null,
     replayRoot: null,
     calibration: null,
+    bootstrap: null,
+    mdOut: null,
     decisions: false,
   };
   const args = Array.isArray(argv) ? argv : [];
@@ -90,6 +93,8 @@ export function parseArgs(argv) {
     else if (a === '--save-bundle') o.saveBundle = need(++i, a);
     else if (a === '--replay-root') o.replayRoot = need(++i, a);
     else if (a === '--calibration') o.calibration = need(++i, a);
+    else if (a === '--bootstrap') o.bootstrap = Number(need(++i, a));
+    else if (a === '--md-out') o.mdOut = need(++i, a);
     else if (a === '--decisions') o.decisions = true;
     else if (a === '-h' || a === '--help') o.help = true;
     else throw new Error(`Unknown argument: ${a}`);
@@ -177,6 +182,8 @@ export function runV2(o, { stdout, stderr, deps }) {
       ? { table: deps.calibration, file: 'given', hands: 0 }
       : calibrationOf({ file: o.calibration, replayRoot: o.replayRoot, ctx, calibrate: calibrationTable });
     ctx.calibration = cal.table;
+    // the full SE of a rollback candidate: a bootstrap of the whole valuation over the known ground (--bootstrap 0: off)
+    if (ctx.knownGround && o.bootstrap !== 0) ctx.boot = { kgRows: ctx.knownGround, B: o.bootstrap ?? BOOTSTRAP_DRAWS, models: [] };
     const recs = guardReportV2(bundle.hands, bundle.options, ctx, hashKey);
     // the replay path (horse-live-options-replay.sh --out <root>): each option judged from its switch ON
     const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
@@ -192,7 +199,10 @@ export function runV2(o, { stdout, stderr, deps }) {
     const rows = recs
       .map((rec) => {
         const rp = rps[rec.option] ?? null;
-        return { option: rec.option, onSince: rec.onSince, rec, rp, ...combineLayers(rec, rp), nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99) };
+        const c = combineLayers(rec, rp);
+        // a rollback candidate's page line says whether it rests on one person, and which SE it used
+        const why = c.why ?? (c.verdict === 'ROLLBACK-CANDIDATE' ? [rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null, rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null].filter(Boolean).join(' / ') : null);
+        return { option: rec.option, onSince: rec.onSince, rec, rp, ...c, why, nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99) };
       })
       .sort((a, b) => rankVerdict(b.verdict) - rankVerdict(a.verdict) || a.nearZ - b.nearZ || a.option.localeCompare(b.option));
     if (o.nearOnly) {
@@ -224,12 +234,15 @@ export function runV2(o, { stdout, stderr, deps }) {
           2
         )
       );
-    else {
-      stdout(formatLayeredGuardText(rows, { untilMs, days: o.days }));
-      stdout('');
-      stdout(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
-      stdout('');
-      stdout(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
+    if (!o.json || o.mdOut) {
+      const buf = [];
+      const put = o.json ? (x) => buf.push(x) : stdout;
+      put(formatLayeredGuardText(rows, { untilMs, days: o.days }));
+      put('');
+      put(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
+      put('');
+      put(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
+      if (o.json) writeFileSync(o.mdOut, `${buf.join('\n')}\n`);
     }
     return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
   } catch (e) {
