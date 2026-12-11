@@ -79,7 +79,7 @@ as the old registry entry would have said:
 - `releaseDefault`: `off` (a new option is always off), `on` or `code` (`HorseOptionSwitch.ts` lists).
 - `ledger`: the flag row (`note`, `since`, optional `consumer`, default `HorseLogic.decide`) and its receipt rows
   (`HorseDataLedger.ts`). Each receipt's `consumer` must name the option: that is how its acted receipts are found.
-- `handReceipts`: the option records its changes per hand (`HAND_OPTION_RECEIPT_OPTIONS`); `ruleReceipts` map to it
+- `handReceipts`: the option records its changes per hand (`HAND_OPTION_RECEIPT_OPTIONS`); `ruleReceipts` (at least one) map to it
   (`HAND_OPTION_RULE_RECEIPTS`).
 - `omahaGameScope`: `true` puts it in `OMAHA_OPTION_GAME_SCOPE_OPTIONS`.
 - `omahaBasis` / `omahaReferenceRuleBasis`: a named basis of `HorseOmahaRuleBasis.ts` (`FACING_BET_EV`,

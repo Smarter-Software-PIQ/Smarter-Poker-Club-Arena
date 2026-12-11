@@ -163,6 +163,7 @@ describe('the loader validates every declaration and refuses the whole load on a
       asFile(synthetic('scratchG', { shadowStage: { games: [4], streets: ['showdown'] } })),
       asFile(synthetic('scratchH', { omahaClass: { cls: 'blanket', note: 'x'.repeat(30) } })),
       asFile(synthetic('1bad')),
+      asFile(synthetic('scratchI', { handReceipts: { ruleReceipts: [] } })),
     ];
     const msg = refusal(bad);
     for (const what of [
@@ -175,6 +176,7 @@ describe('the loader validates every declaration and refuses the whole load on a
       'scratchG.json: shadowStage.streets',
       'scratchH.json: omahaClass',
       '1bad.json: name must be a plain option name',
+      'scratchI.json: handReceipts is { "ruleReceipts": [at least one receipt key] }',
     ])
       expect(msg, what).toContain(what);
     expect(msg).toMatch(/^horse option declarations .* refused, nothing loaded/);

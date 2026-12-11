@@ -332,8 +332,15 @@ export function validateHorseOptionDeclaration(
   }
   if (value.handReceipts !== undefined) {
     const h = value.handReceipts;
-    if (!isObj(h) || !strings(h.ruleReceipts) || Object.keys(h).some((k) => k !== 'ruleReceipts'))
-      problems.push(`${at}: handReceipts is { "ruleReceipts": [receipt keys] }`);
+    // every listed option names at least one rule receipt (HorseHandOptionReceipts.law: the options are exactly
+    // the values of HAND_OPTION_RULE_RECEIPTS, two old names aside)
+    if (
+      !isObj(h) ||
+      !strings(h.ruleReceipts) ||
+      h.ruleReceipts.length === 0 ||
+      Object.keys(h).some((k) => k !== 'ruleReceipts')
+    )
+      problems.push(`${at}: handReceipts is { "ruleReceipts": [at least one receipt key] }`);
     else
       for (const k of h.ruleReceipts)
         if (!RECEIPT_KEY.test(k) || k.endsWith('*'))

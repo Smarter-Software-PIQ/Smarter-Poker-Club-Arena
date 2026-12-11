@@ -127,9 +127,7 @@ export function declaredRegistryNames(
     releaseDefaultCode: named((d) => d.releaseDefault === 'code'),
     actedReceiptsDeclared: named((d) => d.actedReceipts !== undefined),
     handRuleReceipts: declarations.flatMap((d) => [...(d.handReceipts?.ruleReceipts ?? [])]),
-    handReceiptOptions: [
-      ...new Set(declarations.filter((d) => d.handReceipts !== undefined).map((d) => d.name)),
-    ],
+    handReceiptOptions: named((d) => d.handReceipts !== undefined),
     omahaGameScope: named((d) => d.omahaGameScope === true),
     omahaOptionBasis: named((d) => d.omahaBasis !== undefined),
     omahaReferenceRuleBasis: declarations.flatMap((d) =>

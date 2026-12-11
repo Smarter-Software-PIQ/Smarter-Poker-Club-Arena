@@ -101,13 +101,19 @@ const ACTING = new Set(['on', 'on_shadow']);
  */
 function perHandReceiptOptions(
   source: string,
-  declared: readonly { name: string; handReceipts?: unknown }[] = readDeclaredHorseOptions(ROOT)
+  declared: readonly {
+    name: string;
+    kind?: string;
+    handReceipts?: unknown;
+  }[] = readDeclaredHorseOptions(ROOT)
 ): Set<string> {
   const m = /export const HAND_OPTION_RECEIPT_OPTIONS = \[([\s\S]*?)\] as const;/.exec(source);
   if (!m) throw new Error(`HAND_OPTION_RECEIPT_OPTIONS not found in ${RECEIPTS_SRC}`);
   return new Set([
     ...[...m[1]!.matchAll(/'([A-Za-z0-9]+)'/g)].map((x) => x[1]!),
-    ...declared.filter((d) => d.handReceipts !== undefined).map((d) => d.name),
+    ...declared
+      .filter((d) => d.kind !== 'amendment' && d.handReceipts !== undefined)
+      .map((d) => d.name),
   ]);
 }
 

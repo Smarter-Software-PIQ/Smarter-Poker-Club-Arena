@@ -47,11 +47,12 @@ const DECLARED_HAND_RULE_RECEIPTS: Readonly<Record<string, string>> = Object.fre
     )
   )
 );
-const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze([
-  ...new Set(
-    HORSE_OPTION_DECLARATIONS.filter((d) => d.handReceipts !== undefined).map((d) => d.name)
-  ),
-]);
+// a new option joins the list; an amendment's rule receipts map to its existing option, already listed
+const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze(
+  HORSE_OPTION_DECLARATIONS.filter((d) => d.kind === 'option' && d.handReceipts !== undefined).map(
+    (d) => d.name
+  )
+);
 
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
