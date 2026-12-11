@@ -43,11 +43,8 @@ export interface TicketBook {
 export const TICKET_REASON_MIN = 3;
 export const TICKET_REASON_MAX = 200;
 
-/** Fired after any ticket changes hands here, so badges elsewhere refresh. */
-export const TICKETS_CHANGED_EVENT = 'cashier-tickets-changed';
-export function announceTicketsChanged() {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(TICKETS_CHANGED_EVENT));
-}
+/** Fired after any ticket changes hands here, so the footer count refreshes. */
+export { TICKETS_CHANGED_EVENT, announceTicketsChanged } from '../hooks/useHeldTicketCount';
 
 const num = (value: unknown): number | null => {
   if (value === null || value === undefined || value === '') return null;

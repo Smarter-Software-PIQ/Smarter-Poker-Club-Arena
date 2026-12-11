@@ -13,10 +13,17 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuthUser } from './useAuthUser';
-import { TICKETS_CHANGED_EVENT } from '../services/CashierTicketBook';
 import { isEntityId } from '../utils/entityId';
 import { resolveClubUUIDStrict } from '../utils/clubIdResolver';
 import { reportError } from '../utils/errorReporter';
+
+/** Fired after any ticket changes hands in the Cashier, so the footer count
+ *  refreshes. Lives here, not in CashierTicketBook, so the footer (which every
+ *  player downloads before first paint) does not pull the Cashier's service. */
+export const TICKETS_CHANGED_EVENT = 'cashier-tickets-changed';
+export function announceTicketsChanged() {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(TICKETS_CHANGED_EVENT));
+}
 
 export function useHeldTicketCount(clubId: string | null | undefined): number {
   const { user } = useAuthUser();
