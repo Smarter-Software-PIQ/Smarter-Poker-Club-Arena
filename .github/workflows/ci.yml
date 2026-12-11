@@ -2018,15 +2018,6 @@ jobs:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: bash tests/sql/money-races-2026-12-10/run.sh
 
-      # Security swarm item 1 (2026-12-11): a decoy credential raises exactly
-      # one Production Alert per source per hour and opens nothing.
-      - name: A decoy credential alerts once per source per hour
-        if: matrix.shard == 4
-        timeout-minutes: 5
-        env:
-          PG_BIN: /usr/lib/postgresql/17/bin
-        run: bash tests/sql/security-decoys-2026-12-11/run.sh
-
       - name: Runtime privilege changes preserve the schema DDL boundary
         if: matrix.shard == 4
         env:

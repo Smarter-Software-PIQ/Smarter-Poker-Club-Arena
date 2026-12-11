@@ -72,7 +72,7 @@ describe('a decoy credential alerts once and opens nothing', () => {
 
   it('the native proof installs this file and CI runs it', () => {
     expect(read('tests/sql/security-decoys-2026-12-11/run.sh')).toContain(FILE);
-    expect(read('.github/workflows/ci.yml')).toContain(
+    expect(read('.github/workflows/a-decoy-credential-alerts-once.yml')).toContain(
       'bash tests/sql/security-decoys-2026-12-11/run.sh'
     );
   });
