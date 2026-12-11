@@ -4784,8 +4784,11 @@ export class HorseDecisionWorkerRuntime {
           f: number,
           t: number,
           a: { atMs: number; key: string } | null,
-          l?: number
-        ): Promise<OwnRecordRow[] | null> => readOwnRecordPage(f, t, a, l));
+          l?: number,
+          // this game's chain reads this game's rows only (fn_horse_own_record_family_page)
+          c?: string
+        ): Promise<OwnRecordRow[] | null> =>
+          readOwnRecordPage(f, t, a, l, c === 'plo4' || c === 'plo5' ? c : undefined));
       const rows: OwnRecordRow[] = [];
       let after: { atMs: number; key: string } | null = null;
       let pages = 0;

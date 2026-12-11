@@ -1,0 +1,3 @@
+# server/src/services/aGameReadsOnlyItsOwnRecordPage.law.test.ts
+
+A game's lifetime chain reads only its game's stored hands: readOwnRecordPage with a family calls fn_horse_own_record_family_page with p_family and receives that game only; before that function is installed it falls back to the shared page (the worker keeps its game and moves the cursor on the page's last row); without a family the shared page is unchanged; the worker's chain names its game to the production read; and on the start-up model (6 MB/s, measured 1,080 B a row and build times) at three times the Dec 11 volume each game's chain is inside 15 s where the shared page is past it. Record: docs/horse-root-causes.d/the-bet-record-was-a-boot-window-not-a-lifetime.md
