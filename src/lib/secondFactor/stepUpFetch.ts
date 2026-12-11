@@ -21,9 +21,19 @@ import { isSecondFactorRefusalBody } from './totp';
 /** Resolves to the aal2 access token, or null when the person did not finish. */
 export type AskForSecondFactor = () => Promise<string | null>;
 
+/**
+ * The dialog is registered by src/main.tsx as a lazy import, not imported
+ * here: this module is reachable from src/lib/supabase.ts, and the dialog
+ * pulls in React components and console CSS that must never ride (or break)
+ * the Supabase client's own bundle (tests/auth-fetch-deadline.test.ts builds
+ * it). With no dialog registered (a test, a worker) nobody is asked and the
+ * refusal stands.
+ */
+export const ASK_SLOT = '__caAskSecondFactor';
+
 const defaultAsk: AskForSecondFactor = async () => {
-  const { askForSecondFactor } = await import('./stepUpHost');
-  return askForSecondFactor();
+  const registered = (globalThis as Record<string, unknown>)[ASK_SLOT];
+  return typeof registered === 'function' ? (registered as AskForSecondFactor)() : null;
 };
 
 let ask: AskForSecondFactor = defaultAsk;

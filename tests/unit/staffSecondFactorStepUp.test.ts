@@ -144,6 +144,26 @@ describe('a guarded door that answers SECOND_FACTOR_REQUIRED', () => {
     expect(results.every((r) => r.error === null)).toBe(true);
   });
 
+  it('with no dialog registered nobody is asked and the refusal stands', async () => {
+    stepUp._setAskForTests(null);
+    delete (globalThis as Record<string, unknown>)[stepUp.ASK_SLOT];
+    answers = [refusal];
+    const { error } = await supabase.rpc('fn_admin_remove_player_chips', { p_amount: 25 });
+    expect(calls).toHaveLength(1);
+    expect(error?.code).toBe('P0428');
+  });
+
+  it('src/main.tsx registers the dialog lazily in the slot the transport reads', () => {
+    const main = readFileSync(resolve(process.cwd(), 'src/main.tsx'), 'utf8');
+    expect(main).toContain(`.${stepUp.ASK_SLOT} = () =>`);
+    expect(main).toMatch(/import\('\.\/lib\/secondFactor\/stepUpHost'\)/);
+    const fetchSrc = readFileSync(
+      resolve(process.cwd(), 'src/lib/secondFactor/stepUpFetch.ts'),
+      'utf8'
+    );
+    expect(fetchSrc).not.toMatch(/import\(['"]\.\/stepUpHost['"]\)/);
+  });
+
   it('src/lib/supabase.ts keeps the step-up lazy and the resend without it', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/lib/supabase.ts'), 'utf8');
     expect(src).toMatch(/await import\('\.\/secondFactor\/stepUpFetch'\)/);
