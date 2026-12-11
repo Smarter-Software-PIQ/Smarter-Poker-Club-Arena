@@ -1,0 +1,462 @@
+#!/usr/bin/env python3
+"""Option guard, replay layer: value what one Horse option changed against people (READ-ONLY, local files).
+
+  horse-option-guard-replay.py mkjob --ext ext/people.jsonl.gz --out job-people.json
+  horse-option-guard-replay.py value --replay <dir> --full <dir> --option <name> --since <ISO> --mix-since <ISO> [--json out]
+  horse-option-guard-replay.py selftest
+
+Inputs come from scripts/ops/horse-option-guard-replay.sh: a memory-ON replay whose `off` arm is
+production without the option and whose `on` arm adds it (seeds 1, 7, 42; majority kind per arm).
+
+Every changed decision (off kind != on kind) is valued ON minus OFF, in big blinds, from the changed
+decision onward:
+  - the live hand took the ON action: realised Horse chips from the decision on (ca_hand_facts:
+    returned - invested + invested before the decision), when the OFF action is a fold (worth 0);
+  - the live hand took the OFF action and ON calls where OFF folded (facing a person's turn or river
+    bet, heads-up): estimated call value against the bettor's OWN called-and-shown bets of the SAME
+    cell (street x bet-or-raise x size bucket; bets and raises are never pooled), each shown hand
+    placed on THIS board at its board-relative strength and the Horse's equity against it counted
+    exactly over the remaining cards (river: one comparison; turn: every river card). EV = eq x
+    (pot + call) - call, no further betting. Multiway spots and spots without a shown range are not
+    priced;
+  - ON folds where the live Horse called: minus the realised chips from the call on;
+  - anything else is counted as changed and left unvalued (the replay arms cannot say what it was
+    worth), and reported.
+The legacy tripwire figure (Dec 10 lane tripwire.sh, "method A": the Horse's hand class at the bet
+against the bettor's shown hand class, bets and raises pooled, one board) is printed beside it for
+comparison only: it overstated folds (turn-gap, Dec 10) and is never used for the verdict.
+"""
+import argparse, collections, datetime, gzip, itertools, json, math, os, random, re, sys, zlib
+
+RK = '23456789TJQKA'
+SUIT = {'c': 'clubs', 'd': 'diamonds', 'h': 'hearts', 's': 'spades'}
+DECK = [(r, s) for r in range(13) for s in 'cdhs']
+
+
+def ts(s):
+    s = s.replace(' ', 'T')
+    if '.' in s: s = s.split('.')[0] + '+00:00'
+    if s.endswith('Z'): s = s[:-1] + '+00:00'
+    if re.search(r'[+-]\d\d$', s): s += ':00'
+    return datetime.datetime.fromisoformat(s).timestamp()
+
+
+def cst(t): return datetime.datetime.fromtimestamp(t, datetime.timezone(datetime.timedelta(hours=-6)))
+
+
+def card(c):
+    if isinstance(c, dict): r, s = c['rank'], c['suit'][0]
+    else:
+        c = str(c)
+        for su in ('spades', 'hearts', 'diamonds', 'clubs'):
+            if c.endswith(su): r, s = c[:-len(su)], su[0]; break
+        else: r, s = c[:-1], c[-1].lower()
+    r = 'T' if r == '10' else r.upper()
+    return (RK.index(r), s)
+
+
+def e5(c):
+    rs = sorted((r for r, _ in c), reverse=True); fl = len(set(s for _, s in c)) == 1
+    u = sorted(set(rs), reverse=True); st = None
+    if len(u) == 5:
+        if u[0] - u[4] == 4: st = u[0]
+        elif u == [12, 3, 2, 1, 0]: st = 3
+    cnt = collections.Counter(rs); g = sorted(cnt.items(), key=lambda kv: (-kv[1], -kv[0])); k = tuple(x for x, _ in g)
+    if st is not None and fl: return (8, st)
+    if g[0][1] == 4: return (7,) + k
+    if g[0][1] == 3 and g[1][1] == 2: return (6,) + k
+    if fl: return (5,) + tuple(rs)
+    if st is not None: return (4, st)
+    if g[0][1] == 3: return (3,) + k
+    if g[0][1] == 2 and g[1][1] == 2: return (2,) + k
+    if g[0][1] == 2: return (1,) + k
+    return (0,) + tuple(rs)
+
+
+def omaha(hole, board):
+    best = None
+    for h2 in itertools.combinations(hole, 2):
+        for b3 in itertools.combinations(board, 3):
+            v = e5(h2 + b3)
+            if best is None or v > best: best = v
+    return best
+
+
+def holdem(hole, board):
+    return max(e5(c) for c in itertools.combinations(list(hole) + list(board), 5))
+
+
+def best(hole, board):
+    return holdem(hole, board) if len(hole) == 2 else omaha(hole, board)
+
+
+INC = {'call', 'sb', 'bb', 'post', 'post_sb', 'post_bb', 'blind', 'straddle', 'ante', 'bomb_ante'}
+TO = {'bet', 'raise', 'all_in', 'allin'}
+DEAD = {'ante', 'bomb_ante'}
+
+
+def walk(h):
+    """decisions with money state; inv_before = the seat's total invested before the action."""
+    inv = collections.defaultdict(float); stc = collections.defaultdict(float); street = None; out = []
+    for i, a in enumerate(h['act']):
+        s, ac, amt, st = a[0], a[1], float(a[2] or 0), a[3]
+        if str(ac).startswith('rit_board'): continue
+        if st != street and st in ('preflop', 'flop', 'turn', 'river'): street = st; stc = collections.defaultdict(float)
+        tocall = max(list(stc.values()) + [0]) - stc[s]
+        d = dict(i=i, seat=s, act=ac, amt=amt, street=st, org=a[4], inv_before=inv[s], tocall=tocall, potb=sum(inv.values()),
+                 tc=(a[6] if len(a) > 6 else None))
+        if ac == 'return': inv[s] -= amt
+        elif ac in DEAD: inv[s] += amt
+        elif ac in INC: inv[s] += amt; stc[s] += amt
+        elif ac in TO:
+            add = amt - stc[s]
+            if add < 0: add = amt
+            d['added'] = add
+            inv[s] += add; stc[s] = max(stc[s], amt)
+        out.append(d)
+    return out
+
+
+def size_bucket(f):
+    return '<=33' if f <= 0.36 else ('34-55' if f <= 0.58 else ('56-80' if f <= 0.83 else ('81-100' if f <= 1.05 else '>pot')))
+
+
+def aggressions(out):
+    """every bet or raise: (index in out, seat, street, kind bet|raise, size bucket)"""
+    res = []
+    for j, d in enumerate(out):
+        if d['act'] in TO and d['street'] in ('flop', 'turn', 'river') and d.get('added', 0) > d['tocall'] + 1e-9:
+            f = (d['added'] - d['tocall']) / max(d['potb'] + d['tocall'], 1e-9)
+            res.append((j, d['seat'], d['street'], 'bet' if d['tocall'] <= 1e-9 else 'raise', size_bucket(f)))
+    return res
+
+
+def mse(x):
+    n = len(x)
+    if n == 0: return (0, 0.0, float('nan'))
+    m = sum(x) / n
+    return (n, m, math.sqrt(sum((a - m) ** 2 for a in x) / (n - 1) / n) if n > 1 else float('nan'))
+
+
+# ---------------------------------------------------------------- mkjob
+def mkjob(ext, out):
+    def cardobj(x):
+        if isinstance(x, str):
+            m = re.match(r"^(10|[2-9TJQKA])([cdhs])$", x.strip(), re.I)
+            if m:
+                r = m.group(1).upper(); r = 'T' if r == '10' else r
+                return {'rank': r, 'suit': SUIT[m.group(2).lower()]}
+        return x
+    hands = []; nodes = 0
+    for l in gzip.open(ext, 'rt'):
+        l = l.strip()
+        if not l: continue
+        h = json.loads(l)
+        hc = h.get('horseHoleCards') or {}
+        for k, v in list(hc.items()):
+            if isinstance(v, list): hc[k] = [cardobj(c) for c in v]
+        ns = [{'seat': a['seat'], 'street': a['stage'], 'ord': a['ord'], 'tag': 'people/' + h['variant']}
+              for a in h['actions']
+              if a.get('origin') == 'horse_policy' and a.get('stage') in ('preflop', 'flop', 'turn', 'river')
+              and isinstance(a.get('publicNode'), dict) and a['publicNode'].get('status') == 'captured' and a.get('userId') in hc]
+        if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
+    json.dump({'hands': hands}, open(out, 'w'))
+    print('job hands', len(hands), 'nodes', nodes)
+
+
+# ---------------------------------------------------------------- pricing
+_PC = {}
+
+
+def pct(hole, board, k=150):
+    """board-relative strength: share of random same-size holdings this hand beats on this board (ties half)."""
+    key = (tuple(sorted(hole)), tuple(board))
+    if key in _PC: return _PC[key]
+    rest = [c for c in DECK if c not in hole and c not in board]; rnd = random.Random(zlib.crc32(repr(key).encode()))
+    me = best(hole, board); sc = 0.0
+    for _ in range(k):
+        o = best(rnd.sample(rest, len(hole)), board); sc += 1.0 if me > o else (0.5 if me == o else 0.0)
+    _PC[key] = sc / k; return _PC[key]
+
+
+def equity_table(hc, board, m=120, seed=7):
+    """m random opponent holdings on this board: (strength percentile within the sample, Horse equity vs it, counted exactly)."""
+    rnd = random.Random(seed)
+    rest = [c for c in DECK if c not in hc and c not in board]
+    hs = [rnd.sample(rest, len(hc)) for _ in range(m)]
+    st = [best(h, board) for h in hs]
+    order = sorted(range(m), key=lambda i: st[i])
+    rank = [0.0] * m
+    i = 0
+    while i < m:
+        j = i
+        while j + 1 < m and st[order[j + 1]] == st[order[i]]: j += 1
+        for q in range(i, j + 1): rank[order[q]] = (i + j) / 2 / max(m - 1, 1)
+        i = j + 1
+    eq = []
+    for h in hs:
+        if len(board) == 5:
+            a, b = best(hc, board), best(h, board); eq.append(1.0 if a > b else (0.5 if a == b else 0.0))
+        else:
+            seen = set(hc) | set(h) | set(board); sc = []
+            for c in DECK:
+                if c in seen: continue
+                a, b = best(hc, board + [c]), best(h, board + [c]); sc.append(1.0 if a > b else (0.5 if a == b else 0.0))
+            eq.append(sum(sc) / len(sc))
+    return list(zip(rank, eq))
+
+
+def eq_at(table, p, k=8):
+    near = sorted(table, key=lambda x: abs(x[0] - p))[:k]
+    return sum(e for _, e in near) / len(near)
+
+
+# ---------------------------------------------------------------- value
+def boot_total(calls, meth, B=1000, seed=7):
+    """total EV of the selected calls, SE by resampling each bettor mix independently (the tripwire's bootstrap)."""
+    if not calls: return 0, 0.0, 0.0
+    base = sum(sum(d[meth]) / len(d[meth]) for d in calls)
+    keys = {}
+    for d in calls: keys.setdefault(d[meth + 'key'], len(d[meth]))
+    rnd = random.Random(seed); tots = []
+    for _ in range(B):
+        idx = {k: [rnd.randrange(n) for _ in range(n)] for k, n in keys.items()}
+        tots.append(sum(sum(d[meth][i] for i in idx[d[meth + 'key']]) / len(d[meth]) for d in calls))
+    m = sum(tots) / B; se = math.sqrt(sum((x - m) ** 2 for x in tots) / (B - 1))
+    return len(calls), base, se
+
+
+def value(a):
+    SINCE = ts(a.since); MIX = ts(a.mix_since)
+    F = {}
+    for fn in sorted(os.listdir(a.full)):
+        if fn.endswith('.jsonl.gz'):
+            for l in gzip.open(os.path.join(a.full, fn), 'rt'):
+                if l.strip():
+                    h = json.loads(l); h['t'] = ts(h['ca']); F[h['id']] = h
+    EXT = {}
+    for l in gzip.open(os.path.join(a.replay, 'ext/people.jsonl.gz'), 'rt'):
+        if l.strip():
+            h = json.loads(l); EXT[h['handId']] = h
+    rows = [json.loads(l) for l in open(os.path.join(a.replay, 'out/people-onoff.jsonl'))]
+    rows = [r for r in rows if 'arms' in r]
+    maj = lambda v: max(v['kinds'].items(), key=lambda kv: kv[1])[0]
+    norm = lambda k: {'allin': 'all_in'}.get(k, k)
+
+    # 1. the bettors' called-and-shown bets since --mix-since
+    LEG = collections.defaultdict(list)    # (u, street) -> [(vbet, vfin, pbet)]   legacy: bets and raises pooled
+    CELL = collections.defaultdict(list)   # (u, street, kind, size) -> [(hand id, strength percentile at the bet)]
+    for h in F.values():
+        if h['t'] < MIX or not h.get('act'): continue
+        seats = {p['s']: p for p in (h['pl'] or [])}
+        board = [card(c) for c in (h['cc'] or [])]
+        if len(board) != 5: continue
+        out = walk(h); ag = {j: (k, sz) for j, _, _, k, sz in aggressions(out)}
+        for j, d in enumerate(out):
+            s = seats.get(d['seat'])
+            if not s or s['h'] or d['street'] not in ('turn', 'river') or d['org'] == 'forced': continue
+            shown = (h.get('shown') or {}).get(s['u'])
+            if not shown: continue
+            hole = [card(c) for c in shown]; nb = 4 if d['street'] == 'turn' else 5
+            # the legacy tripwire's reading (bets and raises pooled; publicNode toCall), kept byte-for-byte for comparison
+            if a.mix_until is None or h['t'] < ts(a.mix_until):
+                if d['act'] in ('bet', 'raise', 'all_in') and (not d['tc'] or d['amt'] > d['tc']):
+                    callers = []
+                    for e in out[j + 1:]:
+                        if e['street'] != d['street'] or e['act'] == 'return': break
+                        if seats.get(e['seat'], {}).get('h') and e['act'] in ('call', 'all_in'): callers.append(e)
+                        if e['act'] in ('raise', 'bet') or (e['act'] == 'all_in' and e['amt'] > (e['tc'] or 0)): break
+                    if callers:
+                        vf = best(hole, board); vb = best(hole, board[:4]) if nb == 4 else vf
+                        LEG[(s['u'], d['street'])].append((vb, vf, pct(hole, board[:nb])))
+            # the cell reading: a bet or raise by its own arithmetic, called by a Horse, shown
+            if j in ag:
+                called = False
+                for e in out[j + 1:]:
+                    if e['street'] != d['street'] or e['act'] == 'return': break
+                    if seats.get(e['seat'], {}).get('h') and (e['act'] == 'call' or (e['act'] in TO and e.get('added', 0) <= e['tocall'] + 1e-9)):
+                        called = True; break
+                    if e['act'] in TO and e.get('added', 0) > e['tocall'] + 1e-9: break
+                if called:
+                    kind, sz = ag[j]
+                    CELL[(s['u'], d['street'], kind, sz)].append((h['id'], pct(hole, board[:nb])))
+
+    # 2. changed decisions
+    D = []; NODES = 0
+    for r in rows:
+        h = EXT.get(r['hand'])
+        if not h: continue
+        t = ts(h['createdAt'])
+        if t < SINCE or (a.until and t >= ts(a.until)): continue
+        NODES += 1
+        off = norm(maj(r['arms']['off'])); on = norm(maj(r['arms']['on'])); rec = norm(r['recorded'])
+        if off == on: continue
+        horse = {p['seat']: p['isHorse'] for p in h['players']}; uid = {p['seat']: p['userId'] for p in h['players']}
+        acts = sorted(h['actions'], key=lambda x: x['ord'])
+        street = None; last = None; me = None
+        for x in acts:
+            if x['ord'] == r['ord']: me = x; break
+            if x.get('origin') == 'forced' or x['action'] == 'return': continue
+            if x['stage'] != street: street = x['stage']; last = None
+            pn = x.get('publicNode') or {}
+            if x['action'] in ('bet', 'raise') or (x['action'] == 'all_in' and (not pn or float(x.get('amount') or 0) > float(pn.get('currentBet') or 0) + 1e-9)):
+                last = x['seat']
+        if me is None: continue
+        pn = me.get('publicNode') or {}; tc = float(pn.get('toCall') or 0); pot = float(pn.get('pot') or 0); bb = float(h['bigBlind'])
+        facing = r['street'] != 'preflop' and tc > 0 and last is not None
+        bettor = uid.get(last) if facing else None
+        g = 'none' if not facing else ('horse' if horse.get(last) else 'person')
+        dd = dict(hand=r['hand'], t=t, gv=h['variant'], street=r['street'], off=off, on=on, rec=rec, g=g, bettor=bettor,
+                  change=off + '>' + on, live=('on' if rec == on else ('off' if rec == off else 'neither')), P=pot / bb, C=tc / bb)
+        hf = F.get(r['hand'])
+        fx = {x['u']: x for x in ((hf or {}).get('facts') or [])}
+        hu = uid.get(r['seat'])
+        # realised chips from the decision on, when the live hand took it
+        if hf and hu in fx:
+            out = walk(hf)
+            e = out[r['ord'] - 1] if r['ord'] - 1 < len(out) else None
+            if e and e['seat'] == r['seat']:
+                dd['fromon'] = (float(fx[hu]['ret']) - (float(fx[hu]['inv']) - e['inv_before'])) / float(hf['bb'])
+                ev = fx[hu].get('ev')
+                dd['fromon_adj'] = (float(ev) + e['inv_before'] / float(hf['bb'])) if ev is not None else dd['fromon']
+        # the estimate of a call the live Horse did not make
+        callish = ('call', 'all_in')
+        need_est = (dd['live'] == 'off' and off == 'fold' and on in callish) or (dd['live'] == 'on' and on == 'fold' and off in callish)
+        if need_est and g == 'person' and r['street'] in ('turn', 'river') and hf:
+            hc = [card(c) for c in (h['horseHoleCards'].get(hu) or [])]
+            nb = 4 if r['street'] == 'turn' else 5
+            board = [card(c) for c in (hf['cc'] or [])][:nb]
+            out = walk(hf); seats = {p['s']: p for p in (hf['pl'] or [])}
+            j0 = r['ord'] - 1
+            ag = [x for x in aggressions(out) if x[0] < j0 and x[2] == r['street'] and x[1] == last]
+            folded = {d['seat'] for d in out[:j0] if d['act'] == 'fold'}
+            others = [s for s in seats if s not in folded and s != r['seat'] and s != last
+                      and any(d['seat'] == s for d in out[:j0] if d['street'] == 'preflop')]
+            if not hc or len(board) < nb: dd['why'] = 'no Horse cards or board'
+            elif others: dd['why'] = 'multiway: not priced'
+            elif not ag: dd['why'] = 'bet not found'
+            else:
+                _, _, st, kind, sz = ag[-1]
+                dd['cell'] = f'{st} {kind} {sz}'
+                L = [x for x in CELL.get((bettor, st, kind, sz), []) if x[0] != r['hand']]; src = 'own cell'
+                if len(L) < 10:
+                    L = [x for (u, s2, k2, _), v in CELL.items() if u == bettor and s2 == st and k2 == kind for x in v if x[0] != r['hand']]; src = 'own street and line'
+                if len(L) < 5:
+                    L = [x for (u, s2, k2, _), v in CELL.items() if u != bettor and s2 == st and k2 == kind for x in v if x[0] != r['hand']]; src = 'other people, street and line'
+                if not L: dd['why'] = 'no shown range'
+                else:
+                    tab = equity_table(hc, board)
+                    P, C = dd['P'], dd['C']
+                    sign = 1 if dd['live'] == 'off' else -1
+                    dd['X'] = [sign * (eq_at(tab, p) * (P + C) - C) for _, p in L]
+                    dd['Xkey'] = (bettor if src.startswith('own') else 'POOL', st, kind, sz if src == 'own cell' else 'ALL')
+                    dd['src'] = f'{src} n {len(L)}'
+            # legacy method A (tripwire), fold->call only
+            if dd['live'] == 'off' and hc and len(board) >= nb:
+                v = best(hc, board)
+                key = (bettor, r['street'])
+                Lg = LEG.get(key, [])
+                D.append(dd); dd['_leg'] = (v, Lg, key); continue
+        D.append(dd)
+    # the dominant person (the bettor in most changed decisions facing a person)
+    cnt = collections.Counter(d['bettor'] for d in D if d['g'] == 'person')
+    TOP, topn = (cnt.most_common(1)[0] if cnt else (None, 0))
+    # legacy pool (other people) and mix choice exactly as the tripwire
+    POOL = collections.defaultdict(list)
+    for (u, st), L in LEG.items():
+        if u != TOP: POOL[st] += L
+    for d in D:
+        if '_leg' in d:
+            v, Lg, (u, st) = d.pop('_leg')
+            if u != TOP and len(Lg) < 5: Lg, k = POOL.get(st, []), ('POOL', st)
+            else: k = (u, st)
+            if Lg:
+                d['A'] = [(1.0 if v > x[0] else (0.5 if v == x[0] else 0.0)) * (d['P'] + d['C']) - d['C'] for x in Lg]
+                d['Akey'] = k
+    # 3. per-decision value
+    for d in D:
+        if d['live'] == 'on' and d['off'] == 'fold' and 'fromon_adj' in d: d['value'], d['method'] = d['fromon_adj'], 'realised'
+        elif d['live'] == 'off' and d['off'] in ('call', 'all_in') and d['on'] == 'fold' and 'fromon_adj' in d: d['value'], d['method'] = -d['fromon_adj'], 'realised'
+        elif 'X' in d: d['value'], d['method'] = sum(d['X']) / len(d['X']), 'estimated'
+        else: d['method'] = 'unvalued'
+
+    def summary(sel):
+        val = [d for d in sel if d['method'] != 'unvalued']
+        n, m, se_s = mse([d['value'] for d in val])
+        est = [d for d in val if d['method'] == 'estimated']
+        _, _, se_mix_tot = boot_total(est, 'X') if est else (0, 0, 0.0)
+        se = math.sqrt(se_s ** 2 + (se_mix_tot / n) ** 2) if n > 1 else None
+        return dict(changed=len(sel), added=sum(1 for d in sel if d['off'] == 'fold' and d['on'] != 'fold'),
+                    removed=sum(1 for d in sel if d['on'] == 'fold' and d['off'] != 'fold'),
+                    valued=n, realised=sum(1 for d in val if d['method'] == 'realised'), estimated=len(est),
+                    mean=m if n else None, se=se,
+                    unvalued=dict(collections.Counter(d.get('why', d['change'] + ' live ' + d['live']) for d in sel if d['method'] == 'unvalued')))
+    people = [d for d in D if d['g'] == 'person']
+    res = dict(option=a.option, since=a.since, mix_since=a.mix_since, replay_nodes=NODES, changed_total=len(D),
+               changes={' '.join(k): v for k, v in collections.Counter((d['gv'], d['g'], d['street'], d['change'], 'live ' + d['live']) for d in D).most_common()},
+               top_person_key=(hashlib_key(TOP) if TOP else None), top_share=(topn / len(people) if people else 0),
+               people=summary(people), people_without_top=summary([d for d in people if d['bettor'] != TOP]),
+               top=summary([d for d in people if d['bettor'] == TOP]),
+               not_facing_a_person=summary([d for d in D if d['g'] != 'person']))
+    # legacy line (validation against the Dec 10 tripwire)
+    leg = {}
+    for gv in sorted(set(d['gv'] for d in D)):
+        FC = [d for d in D if d['gv'] == gv and d['g'] == 'person' and d['bettor'] == TOP and d['change'] in ('fold>call', 'fold>all_in')
+              and d['live'] == 'off' and d['street'] in ('turn', 'river')]
+        calls = [d for d in FC if 'A' in d]
+        if FC:
+            n, tot, se = boot_total(calls, 'A')
+            leg[gv] = dict(added_calls=len(FC), turn=sum(d['street'] == 'turn' for d in FC), river=sum(d['street'] == 'river' for d in FC),
+                           priced=n, mean=tot / n if n else None, se=se / n if n else None)
+    res['legacy_tripwire_method_A_top_person'] = leg
+    lines = [f"OPTION GUARD (replay) {a.option}: since {cst(SINCE).strftime('%b %d %I:%M %p')} CST, shown mix since {cst(MIX).strftime('%b %d %I:%M %p')} CST; replay nodes {NODES}, changed {len(D)}"]
+    for k, lab in (('people', 'vs people'), ('people_without_top', 'vs people without the top person'), ('top', 'vs the top person'), ('not_facing_a_person', 'not facing a person')):
+        s = res[k]
+        ms = (f"{s['mean']:+.1f} +/- {s['se']:.1f} bb" if s['se'] is not None else f"{s['mean']:+.1f} bb (one decision)") if s['valued'] else 'n/a'
+        lines.append(f"  {lab:34s} changed {s['changed']} (added {s['added']}, removed {s['removed']}); valued {s['valued']} (realised {s['realised']}, estimated {s['estimated']}): {ms}; unvalued {s['unvalued']}")
+    lines.append(f"  top person {res['top_person_key']} share of changed decisions vs people {100 * res['top_share']:.0f}%")
+    for gv, l in leg.items():
+        ms = f"mean {l['mean']:+.1f} +/- {l['se']:.1f}" if l['priced'] else 'n=0'
+        lines.append(f"  legacy tripwire method A ({gv}, top person, never the verdict): added turn/river calls n={l['added_calls']} (turn {l['turn']}, river {l['river']}); priced {l['priced']} {ms}")
+    print('\n'.join(lines))
+    if a.json:
+        json.dump(dict(res, decisions=[{k: v for k, v in d.items() if k not in ('X', 'A', 'Xkey', 'Akey', 'bettor')} | {'bettor_key': hashlib_key(d['bettor']) if d['bettor'] else None} for d in D]),
+                  open(a.json, 'w'), default=str, indent=1)
+
+
+def hashlib_key(u):
+    import hashlib
+    return hashlib.md5(str(u).encode()).hexdigest()[:10]
+
+
+def selftest():
+    hc = [card(c) for c in ('As', 'Ad', 'Kh', 'Kc')]
+    board = [card(c) for c in ('2s', '7d', '9c', 'Jh', '3s')]
+    tab = equity_table(hc, board, m=60)
+    assert len(tab) == 60 and all(0 <= p <= 1 and 0 <= e <= 1 for p, e in tab)
+    assert eq_at(tab, 0.0) > eq_at(tab, 1.0)     # beats the weakest holdings more often than the strongest
+    assert best([card('As'), card('Ks')], [card(c) for c in ('Qs', 'Js', 'Ts', '2d', '3c')])[0] == 8
+    assert omaha(hc, board)[0] == 1                # one pair: aces (Omaha uses exactly two hole cards)
+    h = {'act': [[1, 'sb', 1, 'preflop', 'forced'], [2, 'bb', 2, 'preflop', 'forced'], [1, 'call', 1, 'preflop', 'player'],
+                 [2, 'check', 0, 'preflop', 'horse_policy'], [1, 'bet', 3, 'flop', 'player'], [2, 'raise', 12, 'flop', 'horse_policy']]}
+    out = walk(h); ag = aggressions(out)
+    assert [(x[1], x[3], x[4]) for x in ag] == [(1, 'bet', '56-80'), (2, 'raise', '81-100')], ag
+    n, tot, se = boot_total([{'X': [1.0, 3.0], 'Xkey': 'a'}, {'X': [2.0], 'Xkey': 'b'}], 'X', B=200)
+    assert n == 2 and abs(tot - 4.0) < 1e-9 and se > 0
+    print('selftest ok')
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest='cmd', required=True)
+    m = sub.add_parser('mkjob'); m.add_argument('--ext', required=True); m.add_argument('--out', required=True)
+    v = sub.add_parser('value'); v.add_argument('--replay', required=True); v.add_argument('--full', required=True)
+    v.add_argument('--option', required=True); v.add_argument('--since', required=True); v.add_argument('--mix-since', required=True)
+    v.add_argument('--json')
+    v.add_argument('--until', help='value only decisions before this instant')
+    v.add_argument('--mix-until', help='end of the legacy shown mix (reproduce a past tripwire run only)')
+    sub.add_parser('selftest')
+    a = ap.parse_args()
+    if a.cmd == 'mkjob': mkjob(a.ext, a.out)
+    elif a.cmd == 'value': value(a)
+    else: selftest()

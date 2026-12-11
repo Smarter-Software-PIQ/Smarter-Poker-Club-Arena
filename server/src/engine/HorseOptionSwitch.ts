@@ -718,6 +718,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-rejam2 (ships dark): the successor, the same decision as the measured re-jam range with
   // its cost cut at the source (cell ranges stored at load; the receipt's option-off look runs no second Monte Carlo)
   'holdemTournamentRejamCallReadsPrecomputedRange',
+  // 2026-12-10 PLO lead-17 nlh-bd2 (ships dark): the blind-defence node priced robustly: the decision it would make off
+  // is replaced only by an action that beats it by 0.10bb under all three of the price's models; no random draw
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
   // 2026-12-10 PLO lead-17 nlh-hu (ships dark): the heads-up big blind facing a raise (any depth, where no raise-defence
   // option owns it) and the three-handed small blind first in, priced on the price, the stacks and the opponent's
   // measured open width / best-response call (his own record past 2 SE), the pay-jump bubble factor where live
@@ -744,6 +747,9 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   'horseSlowplayIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM cache Steps 2&3 + aggression registration (all ship dark)
   'holdemTournamentPostflopParityIsPriced',
+  // 2026-12-10 PLO lead-17 nlh-phase2: the per-player style reads stay available in NLH bounty, PKO and mystery
+  // events and stand down only where the Horse covers an all-in opponent (split out of the parity bundle; ships dark)
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
   // 2026-12-10 PLO lead-17 nlh-sat2: a satellite seat holder's preflop all-in is decided on seat equity before any chip
@@ -759,6 +765,11 @@ export const OPTION_SWITCH_RELEASE_DEFAULT_OFF: readonly string[] = Object.freez
   // 2026-12-10 PLO lead-17 nlh-icm: every NLH tournament all-in call and open jam at a pay jump is priced at the
   // bubble factor against the opponent in the hand (ships dark; off-only under the owner preflop range hold)
   'holdemTournamentAllInIsPricedOnOpponentPrizeEquity',
+  // 2026-12-10 PLO lead-17 nlh-phase2: a satellite all-in (the Nash call against a jam, the priced all-in call, the
+  // ante-aware open jam) is priced at the bubble factor of the event's own award ladder, not in chips (ships dark)
+  'satelliteAllInIsPricedOnSeatEquity',
+  // its successor: the same seat price read only by a stack that holds a seat now (ships dark)
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   'nashPushFoldIcm',
   'facingOpenFullRingZone',
   'vs3BetShortStack',
@@ -1430,6 +1441,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments, preflop, a raise-defence option on: the all-in call facing a jam over an open or over a 3-bet",
     "the re-jammer's range from shown re-jams (each player once; depth, seat, open size) and his own re-raise record past 2 SE, never the solved jam range",
   ],
+  holdemTournamentBlindDefenceIsRobustlyPriced: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
+    'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
+  ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
     "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
@@ -1480,6 +1496,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), single-board postflop",
     'two-sided turn/river facing-bet & raise EV with ICM/PKO, recency+lifetime reads, PKO style unblock, and Wave-2 elasticity/small-bet/OOP parity',
   ],
+  holdemStyleReadsStayInBountyEvents: [
+    HOLDEM,
+    "No Limit Hold'em bounty, PKO and mystery-bounty tournaments, every street",
+    'per-player style reads stay available in bounty events; they stand down only where the Horse covers an all-in opponent (the knockout price decides)',
+  ],
   holdemTournamentShortStackAndBountyIsPriced: [
     HOLDEM,
     "Hold'em tournaments (MTT, PKO, SNG, Spin, HU; not AoF), <=25bb raise defence & all-in/3-bet",
@@ -1509,6 +1530,16 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     "No Limit Hold'em tournaments at a pay jump (in the money, final table, within 1.4x the paid places; not satellites): all-in calls and the open jam",
     'priced at the Malmuth-Harville bubble factor against the opponent in the hand (bounty in the call price); icmRisk risk is that opponent',
+  ],
+  satelliteSeatHolderAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls of a stack that holds a seat",
+    'a seat holder prices a satellite all-in at the bubble factor of the award ladder; a stack under the seat line keeps the chip price',
+  ],
+  satelliteAllInIsPricedOnSeatEquity: [
+    HOLDEM,
+    "No Limit Hold'em satellites before the seats are decided, preflop all-ins and all-in calls",
+    'a satellite all-in is priced at the bubble factor of the award ladder (equal seats), not in chips; unpriceable spots decline to the satellite read',
   ],
   holdemTournamentIcmCacheIsTableShared: [
     HOLDEM,

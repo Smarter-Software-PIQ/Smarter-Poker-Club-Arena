@@ -254,6 +254,26 @@ const normalizeDailyMissionReceiptAddition = (job: { steps: Array<Record<string,
   job.steps.splice(index, 1);
 };
 
+const promoRetryKeyRaceStep = {
+  name: 'Promo disbursement pays once per retry key under a race',
+  if: 'matrix.shard == 4',
+  'timeout-minutes': 5,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin' },
+  run: 'bash tests/sql/money-races-2026-12-10/run.sh',
+};
+const normalizePromoRetryKeyRaceAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === promoRetryKeyRaceStep.name);
+  expect(job.steps.filter((step) => step.name === promoRetryKeyRaceStep.name)).toHaveLength(1);
+  expect(job.steps[index]).toStrictEqual(promoRetryKeyRaceStep);
+  expect(job.steps[index - 1]?.name).toBe(backupSequenceStep.name);
+  expect(job.steps[index + 1]?.name).toBe(
+    'Runtime privilege changes preserve the schema DDL boundary'
+  );
+  // Security lane W1-C (2026-12-10): pin the exact two-session proof, then
+  // retain every historical workflow hash.
+  job.steps.splice(index, 1);
+};
+
 const frameCoverSteps = [
   {
     name: 'Weekly cash boundaries keep original rows and use the frame cover',
@@ -1036,6 +1056,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     normalizeNov30IncidentAddition(normalized.jobs.accounting_postgres);
     normalizeTournamentLockAddition(normalized.jobs.accounting_postgres);
     normalizeRootInstallAddition(normalized.jobs.accounting_postgres);
+    normalizePromoRetryKeyRaceAddition(normalized.jobs.accounting_postgres);
     normalizeBackupSequenceAddition(normalized.jobs.accounting_postgres);
     normalizeCashQueueFeedbackAddition(normalized.jobs.accounting_postgres);
     normalizeDailyMissionReceiptAddition(normalized.jobs.accounting_postgres);

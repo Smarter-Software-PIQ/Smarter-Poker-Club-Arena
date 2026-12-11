@@ -920,6 +920,60 @@ function styleBountyContext(
 }
 
 /**
+ * holdemStyleReadsStayInBountyEvents (2026-12-10, default OFF, read `=== true`): whether the bounty arithmetic owns
+ * this decision. True only when an opponent still in the hand is all-in for an amount the Horse covers: a call (or an
+ * all-in) that wins there collects his bounty, the knockout price decides (V23/V37 knockout credit, the tournament
+ * all-in call price, the bounty overlay), and a per-player style read that does not carry that bounty stands down.
+ * Every other decision of a bounty event wins no bounty by itself, so no bounty term replaces the read.
+ * Pure: public seat state only, no identity, no draw.
+ */
+function styleBountyKnockoutLive(gs: HorseGameStateV2, player: SeatPlayer): boolean {
+  const fin0 = (x: unknown): number => (typeof x === 'number' && isFinite(x) && x > 0 ? x : 0);
+  const heroChips = fin0(player.stack) + fin0(player.bet);
+  for (const p of gs.players ?? []) {
+    if (p.seat === player.seat || p.is_folded === true || p.is_all_in !== true) continue;
+    if (heroChips >= fin0(p.bet)) return true;
+  }
+  return false;
+}
+
+/**
+ * STYLE READ stand-down in a bounty event. With holdemStyleReadsStayInBountyEvents off (the release default) this is
+ * exactly styleBountyContext: every style consumer stands down in every bounty, PKO and mystery-bounty event. With it
+ * on (No Limit Hold'em only), the read stands down only where the bounty arithmetic genuinely replaces it
+ * (styleBountyKnockoutLive); elsewhere the measured read of the actual opponent stays available.
+ */
+function styleBountyStandsDown(
+  gs: HorseGameStateV2,
+  player: SeatPlayer,
+  t: Parameters<typeof styleBountyContext>[0],
+  opts: HorseDecideOpts
+): boolean {
+  if (!styleBountyContext(t)) return false;
+  if (opts.holdemStyleReadsStayInBountyEvents !== true) return true;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return true;
+  return styleBountyKnockoutLive(gs, player);
+}
+
+/**
+ * holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (telemetry only): set where a style read engaged in a bounty
+ * event because the option kept it; read and cleared once by the outermost decision, which names the action the
+ * decision left (before: none; its off answer is not computed). Never a decision input.
+ */
+let styleReadKeptInBountyPending = false;
+
+/** Evidence only: a style read engaged in a bounty event because holdemStyleReadsStayInBountyEvents kept it. */
+function noteStyleReadKeptInBounty(gs: HorseGameStateV2, opts: HorseDecideOpts): void {
+  if (
+    opts.holdemStyleReadsStayInBountyEvents !== true ||
+    !styleBountyContext(trustedTournamentContext(gs))
+  )
+    return;
+  styleReadKeptInBountyPending = true;
+  if (telemetryOn(opts)) noteFire('holdem_style_read_kept_in_bounty_seen');
+}
+
+/**
  * STYLE READ in bounty events (2026-11-13): the knockout credit on a call, in equity units, exactly as V23/V37 price it
  * (HorseLogic committed branch): a call that busts an all-in opponent hero covers earns a share of the bounty factor,
  * scaled by the prize landscape and that opponent's head, at most 0.08. 0 when the bettor is not all-in or hero does
@@ -1159,6 +1213,7 @@ import {
   asymmetricCoverPressure,
   bountyChipEquivalence,
   bubbleFactor,
+  createIcmEquityEstimator,
   icmEstimatorCacheStats,
   icmTableSharedCacheReadOnly,
   premiumFromBubbleFactor,
@@ -4106,6 +4161,162 @@ function opponentPayJumpFactorUncached(
   if (!(effective >= OPPONENT_PRIZE_EQUITY_MIN_FACTOR)) return null;
   opponentPrizeEquityLast = effective;
   return effective;
+}
+
+/**
+ * satelliteAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read `=== true`).
+ *
+ * WHY. payJumpBubbleFactor declines every satellite ("its own seat-equity handling, V37, stands"), so the three
+ * hold'em all-in owners that read it priced a satellite all-in at bubble factor 1, plain chips: the Nash call against
+ * a lone jam (which answers before the V37 locked-seat rule is reached), the tournament all-in call price (which can
+ * turn the V37 fold back into a call) and the ante-aware open jam. Measured on the 15 Horse-only satellites after the
+ * seat-line change (Dec 8 10 PM to Dec 9 10 PM Chicago, 5,581 hands): seats locked by satelliteRead's own definition
+ * faced an all-in 253 times and called 27.7%; 31 of those calls put the seat itself at risk, in 13 of the 15 events.
+ *
+ * WHAT. The price of risking `riskChips` against the player who can win them, in the event's own award ladder (equal
+ * seats plus the left-over place, the context's payoutPct): hero's prize equity now, after winning the chips and
+ * after losing them, by Malmuth-Harville on the context's stack vector with common random numbers
+ * (IcmModel.createIcmEquityEstimator), as loss / gain clamped to 1..SATELLITE_SEAT_BUBBLE_CAP. A stack below the seat
+ * line gains as much as it loses, so its factor is 1 and it plays chips exactly as before; a seat that is locked gains
+ * nothing by winning and its factor is the cap. Where neither outcome moves the equity (a huge stack and a tiny
+ * all-in), chips decide.
+ *
+ * Returns undefined outside the scope (option off, not a satellite, seats already decided, two or fewer left, a field
+ * above SATELLITE_SEAT_PRICE_FIELD_MAX: the caller keeps the price it had); null where the scope holds but the context
+ * cannot price it (no stack vector, award ladder or hero identity): the caller then DECLINES, it never assumes
+ * chips; else the factor (>= 1). Pure: public stacks and the award ladder; no identity beyond the stack slot; no
+ * global random draw.
+ */
+/** Set where this decision was priced on seat equity (a factor above 1) or the chip chart declined; read and cleared
+ *  once by the outermost decision's per-hand receipt. Telemetry only, never a decision input. */
+let satelliteSeatPricedPending = false;
+/** Telemetry only: a satellite all-in was priced on seat equity (or declined), under the option that is on. */
+function noteSatelliteSeatPrice(opts: HorseDecideOpts, declined: boolean): void {
+  if (!telemetryOn(opts)) return;
+  // Literal keys: the ledger contract finds each receipt by its noteFire call.
+  if (opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true) {
+    if (declined) noteFire('satellite_seat_holder_all_in_price_declined_seen');
+    else noteFire('satellite_seat_holder_all_in_priced_seen');
+  } else if (declined) noteFire('satellite_all_in_seat_price_declined_seen');
+  else noteFire('satellite_all_in_seat_priced_seen');
+}
+export const SATELLITE_SEAT_BUBBLE_CAP = 5;
+export const SATELLITE_SEAT_PRICE_FIELD_MAX = 60;
+/** Below this share of one seat, a change of prize equity is not a change (sampling noise of the estimator). */
+export const SATELLITE_SEAT_PRICE_EQUITY_NOISE = 0.002;
+export function satelliteSeatBubbleFactor(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroUserId: string | undefined,
+  heroBehindChips: number,
+  riskChips: number,
+  counterpartyUserId?: string
+): number | null | undefined {
+  const factor = satelliteSeatBubbleFactorOf(
+    gs,
+    opts,
+    heroUserId,
+    heroBehindChips,
+    riskChips,
+    counterpartyUserId
+  );
+  if (factor === null || (typeof factor === 'number' && factor > 1))
+    satelliteSeatPricedPending = true;
+  return factor;
+}
+function satelliteSeatBubbleFactorOf(
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  heroUserId: string | undefined,
+  heroBehindChips: number,
+  riskChips: number,
+  counterpartyUserId?: string
+): number | null | undefined {
+  // Two options read this price. satelliteAllInIsPricedOnSeatEquity (the first build, graded Evidence NOT MET) prices
+  // every seat. satelliteSeatHolderAllInIsPricedOnSeatEquity (its successor) prices only a stack that holds a seat
+  // now; a stack under the seat line keeps the chip price it had, because waiting cannot give it a seat.
+  const everySeat = opts.satelliteAllInIsPricedOnSeatEquity === true;
+  const holdersOnly = opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true;
+  if (!everySeat && !holdersOnly) return undefined;
+  if (!isTournamentMode(gs)) return undefined;
+  const t = trustedTournamentContext(gs);
+  if (!t || t.satellite !== true) return undefined;
+  const seats = t.satelliteSeats ?? t.spotsPaid ?? 0;
+  const left = t.playersLeft ?? 0;
+  if (seats <= 0 || left <= seats || left <= 2) return undefined;
+  if (Array.isArray(t.stacks) && t.stacks.length > SATELLITE_SEAT_PRICE_FIELD_MAX) return undefined;
+  if (
+    !Array.isArray(t.stacks) ||
+    t.stacks.length < 2 ||
+    !Array.isArray(t.payoutPct) ||
+    t.payoutPct.length < 1 ||
+    !(gs.bigBlind > 0) ||
+    !(heroBehindChips > 0) ||
+    !(riskChips > 0)
+  )
+    return null;
+  try {
+    const inputs = realIcmInputs(gs, t, heroBehindChips / gs.bigBlind, heroUserId);
+    if (!inputs) return null;
+    const { stacks, payouts, heroIdx } = inputs;
+    if (holdersOnly) {
+      // hero's place in the field by the snapshot's own stack for hero, ties counted against hero (satelliteRead)
+      const snapshot =
+        heroUserId && t.stackByUser && Object.hasOwn(t.stackByUser, heroUserId)
+          ? t.stackByUser[heroUserId]
+          : t.stacks[heroIdx];
+      if (!(typeof snapshot === 'number' && Number.isFinite(snapshot) && snapshot > 0)) return null;
+      let rank = 0;
+      for (const v of t.stacks) if (v > snapshot + 0.005 || Math.abs(v - snapshot) <= 0.005) rank++;
+      if (rank > seats) return undefined;
+    }
+    // the player who can win the chips: his own slot by identity, else the largest other stack
+    let opp = -1;
+    if (counterpartyUserId && t.stackByUser && Object.hasOwn(t.stackByUser, counterpartyUserId)) {
+      const observed = t.stackByUser[counterpartyUserId];
+      if (typeof observed === 'number' && Number.isFinite(observed) && observed > 0)
+        opp = stacks.findIndex((v, i) => i !== heroIdx && Math.abs(v - observed) <= 0.005);
+    }
+    if (opp < 0)
+      for (let i = 0; i < stacks.length; i++)
+        if (i !== heroIdx && stacks[i] > 0 && (opp < 0 || stacks[i] > stacks[opp])) opp = i;
+    if (opp < 0) return null;
+    const hero = stacks[heroIdx] ?? 0;
+    const risk = Math.min(riskChips, hero, stacks[opp]);
+    if (!(risk > 0)) return null;
+    const up = stacks.slice();
+    up[heroIdx] = hero + risk;
+    up[opp] = stacks[opp] - risk;
+    const down = stacks.slice();
+    down[heroIdx] = hero - risk;
+    down[opp] = stacks[opp] + risk;
+    const est = createIcmEquityEstimator(
+      stacks,
+      payouts,
+      heroIdx,
+      [heroIdx, opp],
+      undefined,
+      heroUserId,
+      false
+    );
+    const now = est.estimate(stacks).equity;
+    const won = est.estimate(up).equity;
+    // a bust is paid the place hero finishes in (the left-over place on the stone bubble, nothing before it)
+    const live = stacks.filter((s) => Number.isFinite(s) && s > 0).length;
+    const lost =
+      down[heroIdx] > 0 ? est.estimate(down).equity : Math.max(0, payouts[live - 1] ?? 0);
+    if (![now, won, lost].every((v) => Number.isFinite(v))) return null;
+    const seat = Math.max(...payouts.filter((v) => Number.isFinite(v)), 0);
+    if (!(seat > 0)) return null;
+    const noise = SATELLITE_SEAT_PRICE_EQUITY_NOISE * seat;
+    const gain = won - now;
+    const loss = now - lost;
+    if (loss <= noise && gain <= noise) return 1;
+    if (gain <= noise) return SATELLITE_SEAT_BUBBLE_CAP;
+    return Math.max(1, Math.min(SATELLITE_SEAT_BUBBLE_CAP, loss / gain));
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -7135,6 +7346,15 @@ export interface HorseDecideOpts {
    *  beating folding. Default OFF: only explicit true turns it on; unset or false decides exactly as before in every
    *  state of the other options. */
   holdemTournamentShortHandedBlindsReadTheOpener?: boolean;
+  /** HOLD'EM TOURNAMENT BLIND DEFENCE IS ROBUSTLY PRICED (2026-12-10, PLO lead-17 nlh-bd2;
+   *  HorseHoldemTournamentBlindDefenceRobust.ts). The successor of holdemTournamentBlindDefenceIsPriced on the same node
+   *  (three or more dealt, a blind facing the first, non-all-in raise, nobody else in, <= 25bb): fold, call and all in
+   *  priced under three models (anchored moved, anchored solution, v1 measured priors); the decision the engine makes
+   *  without it is replaced only by an action that beats it by at least 0.10bb under every model. No random draw; a
+   *  non-all-in raise is never replaced; the all-in call price is left as it is with the option off (no solved re-jam
+   *  range). With holdemTournamentBlindDefenceIsPriced on, that option owns the node. Default OFF: only explicit true
+   *  turns it on; unset or false decides exactly as before. */
+  holdemTournamentBlindDefenceIsRobustlyPriced?: boolean;
   /** NASH PUSH/FOLD ICM (2026-11-07, HorseNashPushFoldV2): in a tournament,
    *  the V71 folded-to jam and the nashCallVsJam call read hero's best
    *  response at hero's own bubble factor (IcmModel bubbleFactor from the
@@ -8351,6 +8571,16 @@ export interface HorseDecideOpts {
    */
   holdemTournamentPostflopParityIsPriced?: boolean;
   /**
+   * holdemStyleReadsStayInBountyEvents (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read === true): No
+   * Limit Hold'em bounty, PKO and mystery-bounty events. The per-player style reads (value bettor not maniac, tight
+   * re-raiser respect, tight player exploit, steal from tight blinds, fold-rate bluff, value extraction, big-bet
+   * honesty) no longer stand down for the whole event: they stand down only where the bounty arithmetic replaces
+   * them, an all-in opponent the Horse covers (styleBountyStandsDown). A bluff widened by a read is discounted when
+   * the opponent covers the Horse (holdemTourneyBountyBluffDiscount). Split out of
+   * holdemTournamentPostflopParityIsPriced, which bundled this unblock with ungraded pricing. Off: identical.
+   */
+  holdemStyleReadsStayInBountyEvents?: boolean;
+  /**
    * 2026-12-06 NLH Tournament Short-Stack All-Seat Raise Defence + PKO Bounty EV + Tight-Jammer Shrinkage + Light 3-Bet
    * (default OFF, read === true; HorseHoldemTournamentShortStackBounty.ts): retires static jamCallThresh across ALL seats
    * (blind + non-blind) at <=25 bb facing a non-all-in raise with deterministic EV(fold, call, jam), adds exact PKO
@@ -8408,6 +8638,21 @@ export interface HorseDecideOpts {
    * option's frame runs. Off: identical.
    */
   satelliteSeatEquityDecidesExactly?: boolean;
+  /**
+   * satelliteAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read === true): No
+   * Limit Hold'em satellites before the seats are decided. The Nash call against a lone jam, the tournament all-in
+   * call price and the ante-aware open jam are priced at the Horse's bubble factor in the event's own award ladder
+   * (satelliteSeatBubbleFactor) instead of at 1; where the context cannot price it they decline and the satellite
+   * read (V37) decides. Off: identical.
+   */
+  satelliteAllInIsPricedOnSeatEquity?: boolean;
+  /**
+   * satelliteSeatHolderAllInIsPricedOnSeatEquity (2026-12-10, PLO lead-17 worker nlh-phase2; default OFF, read ===
+   * true): the successor of satelliteAllInIsPricedOnSeatEquity. The same seat price (satelliteSeatBubbleFactor), read
+   * only by a stack that holds a seat now (its place in the field is inside the seats, ties against it). A stack
+   * under the seat line keeps the chip price: it cannot wait its way into a seat. Off: identical.
+   */
+  satelliteSeatHolderAllInIsPricedOnSeatEquity?: boolean;
   /**
    * satelliteSeatEquityReachesEveryStack (2026-12-10, PLO lead-18 worker trn-bubble; default OFF, read === true): the
    * seat frame of satelliteSeatEquityDecidesExactly (same verdicts, same seat equity on the stacks above the blind
@@ -9732,11 +9977,12 @@ function maniacCallDown(
       street !== 'preflop' &&
       opts.styleValueBettorNotManiac === true &&
       !vi.isOmaha &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true) &&
       isValueBettor(HorseMind.styleRead(aggressorId))
     ) {
       noteStyleOptionApplied('styleValueBettorNotManiac');
+      noteStyleReadKeptInBounty(gs, opts);
       if (telemetryOn(opts)) noteFire('style_value_bettor_not_maniac_seen');
       return decision;
     }
@@ -16471,6 +16717,19 @@ function omahaProposeReceipt(
  * off answer is not computed). The decision is returned untouched.
  */
 function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts): HorseDecision {
+  // satelliteAllInIsPricedOnSeatEquity PER-HAND RECEIPT (2026-12-10, telemetry only): where the OUTERMOST decision
+  // priced an all-in on seat equity (or the chip chart declined), the receipt names the action it left.
+  if (omahaDecideDepth === 1 && satelliteSeatPricedPending) {
+    satelliteSeatPricedPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt(
+        opts.satelliteSeatHolderAllInIsPricedOnSeatEquity === true
+          ? 'satellite_seat_holder_all_in_priced_decided'
+          : 'satellite_all_in_seat_priced_decided',
+        null,
+        final
+      );
+  }
   if (omahaDecideDepth === 1 && horseSlowplayPricedPending !== null) {
     const spAction = horseSlowplayPricedPending;
     horseSlowplayPricedPending = null;
@@ -16491,6 +16750,13 @@ function omahaRecordOwnCellDecided(final: HorseDecision, opts: HorseDecideOpts):
   if (omahaDecideDepth === 1 && takeOmahaRecordOwnCellRead() && telemetryOn(opts)) {
     noteFire('omaha_record_own_cell_read');
     noteDecisionRuleReceipt('omaha_record_own_cell_decided', null, final);
+  }
+  // holdemStyleReadsStayInBountyEvents PER-HAND RECEIPT (2026-12-10, telemetry only): where a style read engaged in a
+  // bounty event because the option kept it, the receipt names the action the OUTERMOST decision left.
+  if (omahaDecideDepth === 1 && styleReadKeptInBountyPending) {
+    styleReadKeptInBountyPending = false;
+    if (telemetryOn(opts))
+      noteDecisionRuleReceipt('holdem_style_read_kept_in_bounty_decided', null, final);
   }
   // omahaPresumptionReadsHisRecord PER-HAND RECEIPT (PLO lead-16 stackoff 2026-12-08, telemetry only): where the option
   // withheld the presumption from an opponent read of the OUTERMOST decision, the receipt names the action the decision
@@ -22831,7 +23097,23 @@ function priceHoldemTournamentPreflopAllInCall(
         Math.min(heroTotal, deepestInPot)
       )
     : null;
+  // satelliteAllInIsPricedOnSeatEquity (default OFF): a satellite call is priced at hero's bubble factor in the
+  // award ladder; where the context cannot price it the call is unpriced (the decision stays with the satellite read)
+  const satelliteFactor = satelliteSeatBubbleFactor(
+    gs,
+    opts,
+    player.user_id,
+    player.stack,
+    Math.min(call, deepestInPot),
+    inPot.find((p) => p.is_all_in === true)?.user_id
+  );
+  if (satelliteFactor === null) {
+    noteSatelliteSeatPrice(opts, true);
+    return 'unpriced';
+  }
+  if (satelliteFactor !== undefined) noteSatelliteSeatPrice(opts, false);
   const bubbleFactor =
+    satelliteFactor ??
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
@@ -23425,7 +23707,23 @@ function priceHoldemTournamentPostflopCall(
         Math.min(heroTotal, deepest)
       )
     : null;
+  // satelliteAllInIsPricedOnSeatEquity (default OFF): a satellite call is priced at hero's bubble factor in the
+  // award ladder; where the context cannot price it the call is not priced here (the paths it had decide)
+  const satelliteFactor = satelliteSeatBubbleFactor(
+    gs,
+    opts,
+    player.user_id,
+    player.stack,
+    Math.min(call, deepest),
+    live.find((p) => p.is_all_in === true)?.user_id
+  );
+  if (satelliteFactor === null) {
+    noteSatelliteSeatPrice(opts, true);
+    return null;
+  }
+  if (satelliteFactor !== undefined) noteSatelliteSeatPrice(opts, false);
   const bubbleFactor =
+    satelliteFactor ??
     opponentFactor ??
     payJumpBubbleFactor(
       gs,
@@ -24850,10 +25148,12 @@ export class HorseLogic {
       if (omahaDecideDepth === 0) takeOmahaRecordOwnCellRead();
       holdemTourneyFirstBetEquityPending = null;
       holdemTourneyPostflopParityPending = null;
+      if (omahaDecideDepth === 0) styleReadKeptInBountyPending = false;
       holdemShortStackAllSeatPending = null;
       holdemShortStackPreflopCache = null;
       icmTableSharedSnapshotUsedPending = false;
       phase7EquityEvidence = null;
+      if (omahaDecideDepth === 0) satelliteSeatPricedPending = false;
       phase10EquityEvidence = null;
       phase11DecisionEquityCeiling = null;
       phase12DecisionEquityCeiling = null;
@@ -25466,6 +25766,25 @@ export class HorseLogic {
                 : 'holdem_tournament_short_handed_jam',
             beforeRaiseDefence,
             decision
+          );
+      }
+      // holdemTournamentBlindDefenceIsRobustlyPriced (default OFF): the per-hand receipt of a decision it replaced
+      // (the option-off decision and the robust one). Receipt only: the decision is not read or changed here.
+      if (
+        tele &&
+        opts.holdemTournamentBlindDefenceIsRobustlyPriced === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const robust = holdemRaiseDefenceOfLastDecision()?.robust;
+        if (robust?.action)
+          noteDecisionRuleReceipt(
+            robust.action === 'fold'
+              ? 'holdem_tournament_blind_defence_robust_fold'
+              : robust.action === 'call'
+                ? 'holdem_tournament_blind_defence_robust_call'
+                : 'holdem_tournament_blind_defence_robust_all_in',
+            { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
           );
       }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
@@ -28495,6 +28814,22 @@ export class HorseLogic {
         ) {
           return null;
         }
+        // satelliteAllInIsPricedOnSeatEquity (default OFF): in a satellite the call is priced at hero's bubble
+        // factor in the award ladder for the chips contested; where the context cannot price it the table declines
+        // and the satellite read (V37) decides.
+        const satelliteCall = satelliteSeatBubbleFactor(
+          gs,
+          opts,
+          player.user_id,
+          player.stack,
+          depth * bb,
+          jammer.user_id
+        );
+        if (satelliteCall === null) {
+          noteSatelliteSeatPrice(opts, true);
+          return null;
+        }
+        if (satelliteCall !== undefined) noteSatelliteSeatPrice(opts, false);
         // NASH PUSH/FOLD ICM (default OFF, owner preflop range hold): only an
         // explicit true prices the call at hero's bubble factor, where a pay
         // jump is live (payJumpBubbleFactor, hand 59441335), for the chips
@@ -28518,7 +28853,7 @@ export class HorseLogic {
             : null);
         if (payJumpCall !== null && opts.nashPushFoldIcm === true && telemetryOn(opts))
           noteFire('pay_jump_push_fold_seen');
-        const bubble = payJumpCall ?? 1;
+        const bubble = satelliteCall ?? payJumpCall ?? 1;
         const handCls = gtoHandClass(player.cards[0], player.cards[1]);
         if (
           (opts.nashCallVsTightJammerRespect === true || shortBountyNash) &&
@@ -28674,6 +29009,21 @@ export class HorseLogic {
         // ante was ignored and a nine-handed UTG jammed the six-handed UTG
         // chart. Depth is the effective stack: hero's, capped by the deepest
         // live stack still to act. Nobody's identity is read.
+        const satelliteJam71 = (() => {
+          let deepest: SeatPlayer | null = null;
+          for (const p of gs.players) {
+            if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+            if (deepest === null || p.stack + p.bet > deepest.stack + deepest.bet) deepest = p;
+          }
+          return satelliteSeatBubbleFactor(
+            gs,
+            opts,
+            player.user_id,
+            player.stack,
+            Math.min(player.stack, deepest ? deepest.stack + deepest.bet : player.stack),
+            deepest?.user_id
+          );
+        })();
         const nash71 = (() => {
           if (opts.v71AnteAwarePushFold === false || !tourney) return null;
           if (chartDepthBB > V71_PUSH_FOLD_MAX_BB) return null;
@@ -28700,6 +29050,18 @@ export class HorseLogic {
           }
           const depth71 =
             deepestBehind71 > 0 ? Math.min(chartDepthBB, deepestBehind71) : chartDepthBB;
+          // satelliteAllInIsPricedOnSeatEquity (default OFF): the jam is priced at hero's bubble factor in the
+          // award ladder for the chips the deepest stack behind can win (declined: satelliteJam71 handled below)
+          if (satelliteJam71 !== undefined && satelliteJam71 !== null) {
+            noteSatelliteSeatPrice(opts, false);
+            return nashV2JamProbability({
+              hand,
+              behind: behind71,
+              depthBB: depth71,
+              anteBB: ante71,
+              bubble: satelliteJam71,
+            });
+          }
           // NASH PUSH/FOLD ICM (default OFF, owner preflop range hold): the V2
           // table, so a ten-handed seat (nine behind) reads exactly, at hero's
           // own bubble factor where a pay jump is live and the stacks and
@@ -28751,8 +29113,10 @@ export class HorseLogic {
             anteBB: ante71,
           });
         })();
+        if (satelliteJam71 === null) noteSatelliteSeatPrice(opts, true);
         const advice =
-          nash71 === null
+          // in a satellite the no-ante chart (no bubble input) does not answer: the satellite read decides
+          nash71 === null && satelliteJam71 === undefined
             ? gtoOpenJam({
                 isTournament: tourney,
                 position: chartPos,
@@ -28833,7 +29197,11 @@ export class HorseLogic {
         raises === 1 &&
         raiserPosition === 'sb' &&
         oppsLeft === 1 &&
-        maniacRaiserWidth === null
+        maniacRaiserWidth === null &&
+        // satelliteAllInIsPricedOnSeatEquity: the no-ante chart has no bubble input; in a satellite before the
+        // seats are decided the priced all-in call (or the satellite read) answers instead
+        satelliteSeatBubbleFactor(gs, opts, player.user_id, player.stack, Math.max(1, toCall)) ===
+          undefined
       ) {
         const raiserAllIn = history.some((a) => a.seat === lastRaiserSeat && a.action === 'all_in');
         if (raiserAllIn && toCall > 0) {
@@ -29549,7 +29917,7 @@ export class HorseLogic {
             !vi.isOmaha &&
             read?.presumed !== true &&
             styleEffBB > STYLE_THRESHOLDS.pushFoldStandDownBB &&
-            !styleBountyContext(trustedTournament)
+            !styleBountyStandsDown(gs, player, trustedTournament, opts)
           ) {
             const style = HorseMind.styleRead(raiser.user_id);
             if (raises === 1) {
@@ -29569,6 +29937,7 @@ export class HorseLogic {
                 // LIVE RECEIPTS (2026-11-15): the on arm records that it applied (telemetry only)
                 noteStyleEngaged('styleTightReRaiserRespect', style.confidenceCap, 'on');
                 noteStyleOptionApplied('styleTightReRaiserRespect');
+                noteStyleReadKeptInBounty(gs, opts);
                 exploitOpener = {
                   wide: false,
                   threeBetBar: strengthBarForTopShare(0.4 * tight.rangeWidth),
@@ -29586,6 +29955,7 @@ export class HorseLogic {
                 if (tightRe) {
                   noteStyleEngaged('styleTightReRaiserRespect', style.confidenceCap, 'on');
                   noteStyleOptionApplied('styleTightReRaiserRespect');
+                  noteStyleReadKeptInBounty(gs, opts);
                 }
               } else if (tightRe)
                 noteStyleShadowEngaged('styleTightReRaiserRespect', style.confidenceCap);
@@ -29650,7 +30020,7 @@ export class HorseLogic {
           if (
             opts.styleTightPlayerExploit === true &&
             !vi.isOmaha &&
-            !styleBountyContext(trustedTournament)
+            !styleBountyStandsDown(gs, player, trustedTournament, opts)
           ) {
             const limperIds: string[] = [];
             for (const a of gs.actionHistory ?? []) {
@@ -29672,6 +30042,7 @@ export class HorseLogic {
               if (w !== null) {
                 styleTightIsoWiden = w;
                 noteStyleOptionApplied('styleTightPlayerExploit');
+                noteStyleReadKeptInBounty(gs, opts);
                 if (telemetryOn(opts)) noteFire('style_tight_limper_isolation_seen');
               }
             }
@@ -29688,7 +30059,7 @@ export class HorseLogic {
           (position === 'late' || position === 'sb') &&
           gs.allInOrFold !== true &&
           gs.bombPot !== true &&
-          !styleBountyContext(trustedTournament)
+          !styleBountyStandsDown(gs, player, trustedTournament, opts)
         ) {
           const leftS = gs.players.filter(
             (p) => p.seat !== player.seat && !p.is_folded && !p.is_all_in && !p.is_sitting_out
@@ -29704,6 +30075,7 @@ export class HorseLogic {
             if (stealS) {
               styleTightStealWiden = stealS.openWiden;
               noteStyleOptionApplied('styleStealTightBlinds');
+              noteStyleReadKeptInBounty(gs, opts);
               if (telemetryOn(opts)) noteFire('style_steal_tight_blinds_seen');
             }
           }
@@ -32407,7 +32779,7 @@ export class HorseLogic {
       // read does not carry it, so the legacy line stays as it was there.
       ...(opts.styleValueBettorNotManiac === true &&
       opts.mind !== false &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
         ? { styleValueBettor: true }
         : {}),
@@ -32418,7 +32790,7 @@ export class HorseLogic {
       ...(opts.styleValueBettorNotManiac !== true &&
       styleShadowArm(opts, 'styleValueBettorNotManiac') === 'shadow' &&
       opts.mind !== false &&
-      (!styleBountyContext(trustedTournamentContext(gs)) ||
+      (!styleBountyStandsDown(gs, player, trustedTournamentContext(gs), opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
         ? { styleValueBettorShadow: true }
         : {}),
@@ -32679,13 +33051,18 @@ export class HorseLogic {
           armFb !== null &&
           !vi.isOmaha &&
           street !== 'preflop' &&
-          (!styleBountyContext(trustedTournament) || pkoUnblock)
+          (!styleBountyStandsDown(gs, player, trustedTournament, opts) || pkoUnblock)
         ) {
           const live = opponents.filter((o) => !o.is_all_in && !o.is_sitting_out);
           if (live.length === 1) {
             const fbStyle = HorseMind.styleRead(live[0].user_id);
             let mul = postflopFoldBluffScale(fbStyle, street as 'flop' | 'turn' | 'river');
-            if (mul !== null && mul > 1 && pkoUnblock && styleBountyContext(trustedTournament)) {
+            if (
+              mul !== null &&
+              mul > 1 &&
+              (pkoUnblock || opts.holdemStyleReadsStayInBountyEvents === true) &&
+              styleBountyContext(trustedTournament)
+            ) {
               const disc = holdemTourneyBountyBluffDiscount(
                 trustedTournament?.bountyFactor ?? 0,
                 holdemTourneyHeroCoveredBy(player, live[0])
@@ -32706,6 +33083,7 @@ export class HorseLogic {
               styleFoldBluffMul = mul;
               styleFoldBluffRead = { userId: live[0].user_id, style: fbStyle };
               noteStyleOptionApplied('styleFoldBluff');
+              noteStyleReadKeptInBounty(gs, opts);
               noteFire('style_fold_bluff_seen');
               if (tele15 && pkoUnblock && styleBountyContext(trustedTournament))
                 noteFire('holdem_tourney_pko_style_unblock_seen');
@@ -32799,7 +33177,7 @@ export class HorseLogic {
       useMind &&
       !vi.isOmaha &&
       !stationValue &&
-      (!styleBountyContext(trustedTournament) ||
+      (!styleBountyStandsDown(gs, player, trustedTournament, opts) ||
         opts.holdemTournamentPostflopParityIsPriced === true)
     ) {
       try {
@@ -32814,6 +33192,7 @@ export class HorseLogic {
             exploitValueSize *= ve.sizeMul;
             styleThinShift = ve.thinShift;
             noteStyleOptionApplied('styleValueExtraction');
+            noteStyleReadKeptInBounty(gs, opts);
             if (ve.slowplayMul !== 1)
               params = { ...params, slowplayFreq: params.slowplayFreq * ve.slowplayMul };
             noteFire('style_value_extraction_seen');
@@ -35326,7 +35705,7 @@ export class HorseLogic {
         facingBet ||
         !(equity < 0.3) ||
         (street !== 'turn' && street !== 'river') ||
-        (isBountyCtx && !pkoUnblockT)
+        (styleBountyStandsDown(gs, player, trustedTournament, opts) && !pkoUnblockT)
       )
         return tightCheckedToMemo;
       const liveT = opponents.filter((o) => !o.is_all_in && !o.is_sitting_out);
@@ -35340,7 +35719,11 @@ export class HorseLogic {
         const mulT = checkedToBluffScale(HorseMind.styleRead(villainT));
         if (mulT === null) return tightCheckedToMemo;
         let netT = styleFoldBluffMul > 1 ? mulT / styleFoldBluffMul : mulT;
-        if (isBountyCtx && pkoUnblockT && netT > 1) {
+        if (
+          isBountyCtx &&
+          (pkoUnblockT || opts.holdemStyleReadsStayInBountyEvents === true) &&
+          netT > 1
+        ) {
           const discT = holdemTourneyBountyBluffDiscount(
             trustedTournament?.bountyFactor ?? 0,
             holdemTourneyHeroCoveredBy(player, liveT[0])
@@ -35350,6 +35733,7 @@ export class HorseLogic {
         if (!(netT > 1)) return tightCheckedToMemo;
         tightCheckedToMemo = netT;
         noteStyleOptionApplied('styleTightPlayerExploit');
+        noteStyleReadKeptInBounty(gs, opts);
         if (tele15) {
           noteFire('style_tight_player_checked_to_bluff_seen');
           if (isBountyCtx && pkoUnblockT) noteFire('holdem_tourney_pko_style_unblock_seen');
@@ -41808,7 +42192,7 @@ export class HorseLogic {
         !useMind ||
         opts.v12 === false ||
         vi.isOmaha ||
-        (styleBountyContext(trustedTournament) &&
+        (styleBountyStandsDown(gs, player, trustedTournament, opts) &&
           opts.holdemTournamentPostflopParityIsPriced !== true)
       )
         return false;
@@ -42945,7 +43329,7 @@ export class HorseLogic {
             (armBb !== null || contSmallMedOnly) &&
             !vi.isOmaha &&
             (isRiver || street === 'turn') &&
-            (!bbBounty || bbPkoUnblock)
+            (!styleBountyStandsDown(gs, player, trustedTournament, opts) || bbPkoUnblock)
           ) {
             const bbStyle = HorseMind.styleRead(bettorId);
             const koRespectCredit =
@@ -42968,6 +43352,7 @@ export class HorseLogic {
               if (armBb === 'on') {
                 noteStyleEngaged('styleBigBetHonesty', bbStyle.confidenceCap, 'on');
                 noteStyleOptionApplied('styleBigBetHonesty');
+                noteStyleReadKeptInBounty(gs, opts);
                 if (telemetryOn(opts)) noteFire('style_big_bet_honesty_seen');
               }
               respect += styleAdd;
@@ -45031,6 +45416,10 @@ export class HorseLogic {
             : null;
         const matchPending =
           pending && pending.gs === gs && pending.seat === player.seat ? pending : null;
+        // NO ASSUMED EQUITY (2026-12-10): the price below reads this decision's own postflop equity, made-hand
+        // category and draw. When decidePostflop did not capture them for this state and seat (an earlier return),
+        // the branch declines to act; it never prices a hand on a made-up 50% equity or a made-up category.
+        if (!matchPending) return decision;
         const verdict = priceHoldemTourneyFacingBetTwoSided({
           street,
           action: decision.action,
@@ -45044,16 +45433,16 @@ export class HorseLogic {
           isTopPairGoodKickerOrOverpair: v87IsTptkOrOverpair(
             player.cards,
             board,
-            (matchPending?.cat ?? 1) + 1
+            matchPending.cat + 1
           ),
           isRaise,
           line,
           potType,
           bubbleFactor: bf,
           bountyChipOverlay: bountyOverlay,
-          brainEquity: matchPending?.equity ?? 0.5,
-          handCategory: matchPending?.cat ?? 1,
-          hasStrongDraw: matchPending?.hasStrongDraw ?? false,
+          brainEquity: matchPending.equity,
+          handCategory: matchPending.cat,
+          hasStrongDraw: matchPending.hasStrongDraw,
           inPosition,
           ownRiverRegionRecord: ownRiverRecord,
           villainHonesty: honesty,
@@ -45191,10 +45580,14 @@ export class HorseLogic {
         (street === 'flop' || street === 'turn') &&
         owed === 0 &&
         workingDecision.action === 'bet' &&
-        villainStack > 0
+        villainStack > 0 &&
+        // NO ASSUMED EQUITY (2026-12-10): without this decision's captured equity, category and wetness the
+        // protection declines to act (it never prices on a made-up 50% equity).
+        pending !== null &&
+        pending.gs === gs &&
+        pending.seat === player.seat
       ) {
-        const matchPending =
-          pending && pending.gs === gs && pending.seat === player.seat ? pending : null;
+        const matchPending = pending;
         const effStack = Math.min(heroStack, villainStack);
         const bf = bubbleFactorFor(Math.min(effStack, Number(workingDecision.amount ?? 0)));
         const prot = holdemTourneySmallBetRangeProtection({
@@ -45205,9 +45598,9 @@ export class HorseLogic {
           heroStack,
           bigBlind: gs.bigBlind,
           inPosition,
-          handCategory: matchPending?.cat ?? 1,
-          brainEquity: matchPending?.equity ?? 0.5,
-          boardWetness: matchPending?.wetness ?? 0.35,
+          handCategory: matchPending.cat,
+          brainEquity: matchPending.equity,
+          boardWetness: matchPending.wetness,
           board,
           bubbleFactor: bf,
           opponentId: opp.user_id,
