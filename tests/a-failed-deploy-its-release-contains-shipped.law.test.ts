@@ -5,7 +5,8 @@
  * 002233c5, which contains it, shipped four hours later. The daily digest
  * still raised deploy_failed (alert 455398) because the database had no git
  * ancestry. Migration 20261211142313 adds an insert-only containment table,
- * its one service-role writer and the metrics rule.
+ * its one service-role writer and the metrics rule; the release workflow
+ * records containment after the receipt, best effort.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -14,6 +15,11 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(__dirname, '..');
 const MIG = readFileSync(
   join(ROOT, 'supabase/migrations/20261211142313_a_failed_deploy_its_release_contains_shipped.sql'),
+  'utf8'
+);
+const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/auto-deploy-hetzner.yml'), 'utf8');
+const RECORDER = readFileSync(
+  join(ROOT, 'scripts/ci/record-engine-release-containment.mjs'),
   'utf8'
 );
 
@@ -55,5 +61,20 @@ describe('a failed deploy that a shipped release contains did ship (2026-12-11)'
     expect(MIG).toMatch(
       /^-- @live-proof: md5\(pg_get_functiondef\('public\.fn_sp_daily_metrics_compute\(date\)'/m
     );
+  });
+
+  it('records containment after the receipt, for shipped releases, without ever failing one', () => {
+    const step = WORKFLOW.slice(
+      WORKFLOW.indexOf('- name: Record which failed attempts this shipped release contains')
+    );
+    expect(WORKFLOW.indexOf('- name: Record append-only deployment receipt')).toBeLessThan(
+      WORKFLOW.indexOf('- name: Record which failed attempts this shipped release contains')
+    );
+    expect(step).toContain("if: always() && needs.deploy.outputs.shipped == 'true'");
+    expect(step).toContain('continue-on-error: true');
+    expect(step).toContain('timeout-minutes: 1');
+    expect(step).toContain('node scripts/ci/record-engine-release-containment.mjs');
+    expect(RECORDER).toContain("'merge-base', '--is-ancestor'");
+    expect(RECORDER).toContain('public.fn_ca_record_engine_deploy_containment');
   });
 });

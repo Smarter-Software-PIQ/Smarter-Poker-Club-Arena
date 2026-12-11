@@ -60,11 +60,11 @@ jobs:
     environment: ci-main
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
       - name: Preserve exact operator intent before any request
@@ -79,7 +79,7 @@ jobs:
           RECOVERY_RECEIPT_PATH: ${{ runner.temp }}/original20-control/receipt.json
           RECOVERY_INTENT_PATH: ${{ runner.temp }}/original20-control/intent.json
         run: node .github/scripts/tournament-original-recovery-control.mjs intent
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: original20-control-intent-${{ github.run_id }}
           path: ${{ runner.temp }}/original20-control/intent.json
@@ -99,7 +99,7 @@ jobs:
           RECOVERY_RECEIPT_PATH: ${{ runner.temp }}/original20-control/receipt.json
           RECOVERY_INTENT_PATH: ${{ runner.temp }}/original20-control/intent.json
         run: node .github/scripts/tournament-original-recovery-control.mjs
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: original20-control-${{ github.run_id }}

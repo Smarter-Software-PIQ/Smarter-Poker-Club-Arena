@@ -18,6 +18,7 @@ import {
   statsHarnessInputs,
 } from '../../scripts/ci/downline-journey-pin.mjs';
 import { requireUnchangedBuildInfoSha } from '../../scripts/ci/production-e2e-provenance.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const sourceRoot = process.cwd();
 const controls = [
@@ -512,7 +513,9 @@ describe('the exact downline journey is pinned at its own start', () => {
         expect(result.written).toBe('');
       }
       expect(job.steps[qualified].run).not.toMatch(/(?:^|\n)\s*(?:export )?LIVE_SHA=/);
-      const artifact = job.steps.find((step: any) => step.uses === 'actions/upload-artifact@v6');
+      const artifact = job.steps.find(
+        (step: any) => step.uses === pinned('actions/upload-artifact@v6')
+      );
       expect(artifact.with.path).toContain('e2e-report/downline-journey-pin.json');
       expect(job.steps[proof].run).toContain('--workers=1 --retries=0');
     } finally {

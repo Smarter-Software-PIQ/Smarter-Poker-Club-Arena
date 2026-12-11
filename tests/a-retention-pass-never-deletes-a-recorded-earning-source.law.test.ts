@@ -68,7 +68,7 @@ const version = (m: MigrationFile): string => m.name.slice(0, m.name.indexOf('_'
  * This is a syntax distinction, not an exemption by migration name or date.
  */
 const redefinesThePruner = (m: MigrationFile): boolean =>
-  /sp_prune_hand_history/.test(
+  /\bsp_prune_hand_history\b/.test(
     codeOnly(m.sql).replace(
       /md5\s*\(\s*pg_get_functiondef\s*\(\s*'public\.sp_prune_hand_history\(integer\)'\s*::\s*regprocedure\s*\)\s*\)\s+IS\s+DISTINCT\s+FROM\s+'[a-f0-9]{32}'/gi,
       ''
@@ -87,6 +87,11 @@ describe('a retention pass never deletes a recorded earning source', () => {
     const migration = (sql: string): MigrationFile => ({ name: '20990101000000_case.sql', sql });
     expect(redefinesThePruner(migration(reads))).toBe(false);
     expect(redefinesThePruner(migration(reads.replace(/ /g, '\n')))).toBe(false);
+    expect(
+      redefinesThePruner(
+        migration("SELECT jobid FROM cron.job WHERE jobname = 'sp_prune_hand_history_10m';")
+      )
+    ).toBe(false);
     for (const mutation of [
       'CREATE OR REPLACE FUNCTION public.sp_prune_hand_history(integer) RETURNS void AS $$ DELETE FROM public.rake_attributions $$ LANGUAGE sql;',
       "ALTER FUNCTION public.sp_prune_hand_history(integer) SET statement_timeout='1s';",
