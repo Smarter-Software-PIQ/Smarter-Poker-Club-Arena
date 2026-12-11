@@ -1,0 +1,49 @@
+name: Move Old Public Files Private
+
+# 2026-12-11 (security lane Y2). One-shot operator door: moves the 7 old
+# Messenger attachments (public social-media/messages/*) and the 6 old bankroll
+# receipts (public user-media/<uid>/bankroll/*) pinned in
+# scripts/ci/move-old-public-files-private.mjs into messenger_media and
+# bankroll-private, points each referencing message at the private copy, proves
+# a signed read, and only then deletes the public copy. `plan` only reads.
+# `apply` refuses unless World Hub #3913 is merged and both private buckets
+# exist and are private. Idempotent: a second run changes nothing. No schedule
+# (CLAUDE.md 10.85); it runs only when an operator starts it. Delete this file
+# and the script once the apply run is green.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'plan (read only) or apply'
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+
+concurrency:
+  group: move-old-public-files-private
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    if: (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts/ci/move-old-public-files-private.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Move the pinned old public files into their private buckets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          MODE: ${{ inputs.mode }}
+        run: node scripts/ci/move-old-public-files-private.mjs "$MODE"

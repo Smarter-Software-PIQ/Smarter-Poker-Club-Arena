@@ -17,10 +17,10 @@
 //                                         the failing features of the flush receipts, the live /metrics counters):
 //                                         the runner makes it with readHorseErrors and hands it in as rows.horseErrors
 
-import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { formatHorseErrors } from './horse-errors-lib.mjs';
+import { readActedReceiptsTable } from './horse-option-declarations.mjs';
 
 export const OPTION_NAME_RE = /^[A-Za-z][A-Za-z0-9]{0,99}$/;
 export const SINCE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z$/;
@@ -62,15 +62,12 @@ export function gcRateCheck({ optionMajor, optionProfiled, liveMajor, liveProfil
  * shadow has no acted receipt and no reasoned `none`, or when the file is stale. Per option: `keys` (exact receipt
  * keys), `prefixes` (receipt families), `unlessOn` (options whose being on makes them legitimate), `source` (ledger,
  * declared, none_declared, not_applicable = on or code-decided by release default, so it acts in shadow by design),
- * `reason`.
+ * `reason`. A DECLARED option (server/src/engine/horseOptions/declared/, 2026-12-10) has its own generated fragment,
+ * scripts/ops/horse-option-acted-receipts.d/<option>.json, so two option pull requests never edit one json; the
+ * table is the main json plus every fragment (horse-option-declarations.mjs readActedReceiptsTable).
  */
 export const ACTED_RECEIPTS = Object.freeze(
-  JSON.parse(
-    readFileSync(
-      join(dirname(fileURLToPath(import.meta.url)), 'horse-option-acted-receipts.json'),
-      'utf8'
-    )
-  ).options
+  readActedReceiptsTable(join(dirname(fileURLToPath(import.meta.url)), '..', '..'))
 );
 
 /** The counters of the stage and the shadow that are not the option's own (the option's only with one shadow row). */
