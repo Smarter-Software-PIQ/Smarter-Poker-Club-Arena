@@ -358,7 +358,7 @@ GRANT EXECUTE ON FUNCTION public.fn_note_push_accepted(uuid, integer, integer) T
 -- @probe-for: public.fn_notice_sms_backup_candidates
 DO $probe$
 BEGIN
-  PERFORM count(*) FROM public.fn_notice_sms_backup_candidates('{"club_invite_joined": {}, "tournament_cash": {"min_amount": 25}}'::jsonb, 5, 60, 5);
+  PERFORM count(*) FROM public.fn_notice_sms_backup_candidates('{"tournament_cash": {"min_amount": 25}}'::jsonb, 5, 60, 5);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
