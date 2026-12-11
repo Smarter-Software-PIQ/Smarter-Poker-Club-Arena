@@ -76,7 +76,7 @@ describe('staff actions ask for the second factor (20261211030036)', () => {
 
   it('the engine and service_role always pass; a browser passes only with aal2', () => {
     const aal = sliceBetween(SQL, 'FUNCTION public.fn_caller_has_aal2()', 'REVOKE ALL ON FUNCTION public.fn_caller_has_aal2()');
-    expect(aal).toMatch(/IF public\.fn_caller_is_engine\(\) THEN\s+RETURN true;/);
+    expect(aal).toMatch(/IF COALESCE\(auth\.role\(\), 'service_role'\) = 'service_role' THEN\s+RETURN true;/);
     expect(aal).toMatch(/v_claims ->> 'aal', ''\) = 'aal2'/);
     expect(SQL).toMatch(/USING ERRCODE = 'P0428'/);
   });

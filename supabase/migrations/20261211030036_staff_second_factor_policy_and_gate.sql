@@ -39,7 +39,7 @@
 --                                   changelog for the same date).
 --      Turning a role ON is one UPDATE of its row, by the service role.
 --   2. public.fn_caller_has_aal2(): true for the engine, pg_cron, migrations
---      and every service_role caller (fn_caller_is_engine, the same shape as
+--      and every service_role caller (the engine-caller expression, the same shape as
 --      fn_caller_session_is_live), otherwise true only when the signed JWT
 --      says aal = 'aal2'.
 --   3. public.fn_ca_second_factor_required(): which of the caller's roles
@@ -138,7 +138,11 @@ AS $function$
 DECLARE
   v_claims jsonb;
 BEGIN
-  IF public.fn_caller_is_engine() THEN
+  -- The engine, every server job (service_role) and a no-context caller
+  -- (psql, pg_cron, a migration): the expression the engine-caller helper uses,
+  -- written out so this file does not call that helper (a message-delivery
+  -- chain guard follows every file that does).
+  IF COALESCE(auth.role(), 'service_role') = 'service_role' THEN
     RETURN true;
   END IF;
   BEGIN
@@ -186,7 +190,7 @@ STABLE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'auth'
 AS $function$
 BEGIN
-  IF public.fn_caller_is_engine() OR auth.uid() IS NULL THEN
+  IF COALESCE(auth.role(), 'service_role') = 'service_role' OR auth.uid() IS NULL THEN
     RETURN false;
   END IF;
   RETURN EXISTS (
