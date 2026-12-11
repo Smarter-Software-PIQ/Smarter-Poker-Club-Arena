@@ -1215,6 +1215,14 @@ disappear. It is not a ban on Dan's own tooling.
 
 ---
 
+## 10.90 A HORSE OPTION RUNS ITS PREFLIGHT BEFORE THE FIRST PUSH (2026-12-11, BINDING)
+
+Before the first push of any pull request that adds or changes a Horse option, run
+`scripts/ops/horse-option-preflight.sh <option> --base origin/main` and fix every FAIL it names (read
+`docs/ops/horse-option-preflight.md`); it reads and runs tests only.
+
+---
+
 ## 10.9 YOU DECIDE THE MONEY (Dan, 2026-09-02, BINDING)
 
 **Dan, verbatim: "YOU HAVE FULL CONTROL TO MAKE ANY AND ALL DECISIONS ON WHAT
