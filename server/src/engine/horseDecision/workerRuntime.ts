@@ -4188,7 +4188,7 @@ export class HorseDecisionWorkerRuntime {
           for (const g of OMAHA_BET_READ_LIFETIME_GAMES) void this.loadLifetimeLayer(g);
         }
       } catch {
-        this.deps.noteFeature('omaha_bet_read_lifetime_start_failed_seen');
+        this.deps.noteFeature('own_record_window_read_failed_seen');
       }
       try {
         const w = opponentRecordWindowOf(request.opts ?? {});
@@ -4771,7 +4771,8 @@ export class HorseDecisionWorkerRuntime {
     const clock = (): number => (this.deps.wallClockMs ?? Date.now)();
     const fail = (): void => {
       this.lifetimeLoad[game] = 'failed';
-      this.deps.noteFeature(`omaha_bet_read_lifetime_failed_${game}_seen`);
+      if (game === 'plo4') this.deps.noteFeature('omaha_bet_read_lifetime_failed_plo4_seen');
+      else this.deps.noteFeature('omaha_bet_read_lifetime_failed_plo5_seen');
     };
     try {
       const startMs = clock();
@@ -4834,7 +4835,8 @@ export class HorseDecisionWorkerRuntime {
       step(() => {
         if (!b || b.commit() === null) return fail();
         this.lifetimeLoad[game] = 'loaded';
-        this.deps.noteFeature(`omaha_bet_read_lifetime_loaded_${game}_seen`);
+        if (game === 'plo4') this.deps.noteFeature('omaha_bet_read_lifetime_loaded_plo4_seen');
+        else this.deps.noteFeature('omaha_bet_read_lifetime_loaded_plo5_seen');
         this.deps.noteDecision(`omaha_bet_read_lifetime_build_${game}`, built.ms);
         this.deps.noteDecision(`omaha_bet_read_lifetime_ready_${game}`, clock() - startMs);
       });

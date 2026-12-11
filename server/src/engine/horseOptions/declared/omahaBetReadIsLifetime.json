@@ -1,0 +1,92 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaBetReadIsLifetime",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO4/PLO5 cash: a decision reads the per-opponent bet record (HorseOmahaBetRead) with its game's lifetime layer, every stored hand older than the boot read, unweighted, so it reads every hand before the decision on every worker (lead-19 record19 2026-12-11; default off, read === true); PLO6, tournaments and Hold'em untouched",
+    "since": "V94",
+    "receipts": [
+      {
+        "key": "omaha_bet_read_lifetime_read_seen",
+        "consumer": "HorseLogic.decide (omahaBetReadIsLifetime)",
+        "note": "the decision read the bet record through its game's committed lifetime layer (omahaBetReadIsLifetime)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_not_ready_seen",
+        "consumer": "HorseLogic.decide (omahaBetReadIsLifetime)",
+        "note": "the option was on but its game's lifetime layer was not committed yet: the 72 h store was read (omahaBetReadIsLifetime)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_loaded_plo4_seen",
+        "consumer": "HorseDecisionWorkerRuntime.loadLifetimeLayer (omahaBetReadIsLifetime)",
+        "note": "the worker committed the game's lifetime layer (PLO4; omahaBetReadIsLifetime)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_failed_plo4_seen",
+        "consumer": "HorseDecisionWorkerRuntime.loadLifetimeLayer (omahaBetReadIsLifetime)",
+        "note": "the worker's load of the game's lifetime layer failed; that game reads the 72 h store (PLO4; omahaBetReadIsLifetime)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_loaded_plo5_seen",
+        "consumer": "HorseDecisionWorkerRuntime.loadLifetimeLayer (omahaBetReadIsLifetime)",
+        "note": "the worker committed the game's lifetime layer (PLO5; omahaBetReadIsLifetime)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_failed_plo5_seen",
+        "consumer": "HorseDecisionWorkerRuntime.loadLifetimeLayer (omahaBetReadIsLifetime)",
+        "note": "the worker's load of the game's lifetime layer failed; that game reads the 72 h store (PLO5; omahaBetReadIsLifetime)",
+        "since": "V94"
+      }
+    ]
+  },
+  "omahaClass": {
+    "cls": "outside",
+    "note": "a record read, not a rule: it widens the per-opponent bet record every priced consumer reads (default OFF)"
+  },
+  "costLaw": "engine/anOmahaBetReadIsLifetimeIsFast.law.test.ts",
+  "actedReceipts": {
+    "prefixes": ["omaha_bet_read_lifetime_read_"]
+  },
+  "omahaBasis": {
+    "kind": "exempt",
+    "exemption": "input",
+    "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+  },
+  "omahaReferenceRuleBasis": {
+    "omaha_bet_read_lifetime_read_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_not_ready_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_loaded_plo4_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_failed_plo4_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_loaded_plo5_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_failed_plo5_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    }
+  }
+}
