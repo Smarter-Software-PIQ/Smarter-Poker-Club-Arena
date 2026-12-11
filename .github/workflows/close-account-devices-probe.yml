@@ -1,0 +1,39 @@
+name: Closing an account forgets its sign-in devices
+
+# Migration 20261211215247. Runs the native PostgreSQL 17 gate against a
+# throwaway cluster, never production: the pre-image is shown to leave the
+# device rows (--before), the file refuses before #13211's table exists, then
+# installs and every case passes. No timer (CLAUDE.md 10.85): pull_request
+# only, scoped to the paths it proves.
+on:
+  pull_request:
+    paths:
+      - supabase/migrations/20261211215247_closing_an_account_forgets_its_sign_in_devices.sql
+      - supabase/bootstrap/pokeriq-20261203.sql
+      - scripts/dev/probe-close-account-forgets-sign-in-devices-pg17.py
+      - .github/workflows/close-account-devices-probe.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: close-account-devices-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-gate:
+    name: Pre-image red, new body green (throwaway PostgreSQL 17)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The pre-image keeps a closed account's devices
+        env:
+          PGBIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/dev/probe-close-account-forgets-sign-in-devices-pg17.py --before
+      - name: The migration installs and every case passes
+        env:
+          PGBIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/dev/probe-close-account-forgets-sign-in-devices-pg17.py
