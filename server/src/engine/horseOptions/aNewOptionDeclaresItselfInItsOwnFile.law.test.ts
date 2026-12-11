@@ -415,11 +415,14 @@ describe('4. IDENTITY: the path adds exactly the declared entries, after every l
     const declared = declaredRegistryNames(HORSE_OPTION_DECLARATIONS);
     const legacy = legacyRegistryNames(now, declared);
     for (const r of OPTION_REGISTRIES) {
-      if (r === 'ledgerFlags' || r === 'ledgerReceipts') {
-        // the ledger appends the declared rows after every legacy row
-        expect(now[r].slice(now[r].length - declared[r].length), r).toEqual(declared[r]);
-        continue;
-      }
+      // the declared entries are one run, in declaration order, nothing else between them
+      const at = declared[r].length > 0 ? now[r].indexOf(declared[r][0]!) : now[r].length;
+      expect(now[r].slice(at, at + declared[r].length), r).toEqual(declared[r]);
+      expect(now[r].length, `${r}: none twice`).toBe(legacy[r].length + declared[r].length);
+      // after every legacy entry, except two registries whose module appends more rows after the literal: the
+      // ledger's ledger-wide rows are interleaved by kind (flags, then receipts), and the league card pushes its human
+      // twins and heads-up cards after the literal, so a declared matchup sits at the literal's end, before them
+      if (r === 'ledgerFlags' || r === 'ledgerReceipts' || r === 'leagueMatchups') continue;
       expect(now[r], r).toEqual([...legacy[r], ...declared[r]]);
     }
   });
