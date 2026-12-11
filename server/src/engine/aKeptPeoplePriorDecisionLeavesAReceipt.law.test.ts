@@ -57,7 +57,7 @@ function decideAt(k: string, on: boolean, seed: number, listening: boolean) {
   const spot = fixture.spots.find((s) => s.k === k)!;
   const hand = spot.hand as { actions: Array<{ ord: number }> };
   const node = hand.actions.find((a) => a.ord === spot.ord)!;
-  const st = stateAt(hand as never, node as never) as {
+  const st = stateAt(hand as never, node as never) as unknown as {
     hero: never;
     gs: never;
     pn: { mode: 'cash' | 'tournament' };
