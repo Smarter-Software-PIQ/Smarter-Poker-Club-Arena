@@ -117,6 +117,12 @@
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
     },
+    "notification-producers": {
+      "kind": "in-function",
+      "resolvers": ["fn_notification_producer_redeliver"],
+      "since": "20261211142826 (a player notice that fails keeps a durable receipt)",
+      "condition": "the owed notice was written under its original stable id by the explicit delivery of that one receipt; resolve only that receipt's event key and keep the original failure evidence"
+    },
     "openclaw": {
       "kind": "twin-event",
       "via": "OpenClaw job staleness resolve"
