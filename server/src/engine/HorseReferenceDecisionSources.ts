@@ -16,9 +16,26 @@
  * past it again.
  *
  * Not hashed itself: it only names paths, and the paths enter every digest.
+ *
+ * DECLARED OPTIONS (2026-12-10): a new option names its new decision sources in its declaration
+ * (horseOptions/declared/<option>.json, "referenceDecisionSources"); they are appended below in declaration order,
+ * and every declaration file is hashed too (a declaration can put an option in the Omaha game scope).
  */
+import {
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+} from './horseOptions/HorseOptionDeclarations.js';
+
+const DECLARED_REFERENCE_DECISION_SOURCES: readonly (readonly [string, string])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) => [
+    [
+      d.file,
+      `the declaration of ${d.name} (${d.kind}; horseOptions/HorseOptionDeclarations.ts): its registry entries, the Omaha game scope among them`,
+    ] as const,
+    ...Object.entries(d.referenceDecisionSources ?? {}).map(([p, r]) => [p, r] as const),
+  ]);
 export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, string>> =
-  Object.freeze({
+  withDeclaredEntries('HORSE_REFERENCE_DECISION_SOURCE_REASONS', {
     'src/engine/HorseQuickCheckFold.ts':
       'the fixed tournament Horse check/fold cohort and current all-in price used by the reference timing decision',
     'src/engine/HorseNonBottomRiverValue.ts':
@@ -883,7 +900,10 @@ export const HORSE_REFERENCE_DECISION_SOURCE_REASONS: Readonly<Record<string, st
       'default-off NLH tournament short-stack & bounty parity (holdemTournamentShortStackAndBountyIsPriced): all-seat <=25bb EV(fold, call, jam) raise defence retiring jamCallThresh, exact PKO bounty chip overlay, continuous tight-jammer range shrinkage, and deterministic EV-priced light 3-bets vs tight high-fold openers',
     'src/engine/HorseEstimateNodeSeed.ts':
       "the default-off seeded estimates node seed (horseEstimatesAreSeededPerNode, PLO-OWNER lead-14 lane MCSEED): the seed of a postflop decision's estimate frame from its own cards and the public state, which fixes which Monte Carlo sample every equity and range estimate of that decision reads",
-  });
+    'src/engine/horseOptions/HorseOptionDeclarations.ts':
+      'the declared Horse options (2026-12-10, registry-split): reads horseOptions/declared/*.json once at load, validates them and appends each declared option to the registries it names (the Omaha game scope among them); every declaration file is hashed beside it',
+    // FROZEN ABOVE THIS LINE (2026-12-10): a new source is named in its option's declaration (referenceDecisionSources)
+  }, DECLARED_REFERENCE_DECISION_SOURCES);
 
 export const HORSE_REFERENCE_DECISION_SOURCE_FILES: readonly string[] = Object.freeze(
   Object.keys(HORSE_REFERENCE_DECISION_SOURCE_REASONS)

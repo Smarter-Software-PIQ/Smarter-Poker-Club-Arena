@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { HORSE_REFERENCE_DECISION_SOURCE_FILES } from './HorseReferenceDecisionSources.js';
 import { describe, expect, it } from 'vitest';
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 import {
   HORSE_PHASE12_POLICY_DIGEST_DEFINITION,
   HORSE_PHASE12_POLICY_DIAGNOSTIC_BOUNDARY,
@@ -119,7 +120,13 @@ describe('P12.2 Phase 12 policy digest', () => {
     // Constants .ts + .json, RecordBetRead, ShowdownReveal) plus the bet-read learners' closure (including
     // HorseOmahaBetRead, HorseHoldemBetRead, recency modules, and HorseRecordKey).
     // 105 since 2026-12-08: HorseMind reads HorseOmahaPresumptionMeasured (omahaPresumptionReadsHisRecord, default OFF).
-    expect(closure).toHaveLength(105);
+    // 2026-12-10 (registry-split): a source a DECLARED option names (horseOptions/declared/<option>.json,
+    // "referenceDecisionSources") is counted by its declaration, not on this line, so two option pull requests never
+    // edit it; it is hashed like every listed source. Every other closure file is still counted here.
+    const declaredSources = new Set(
+      HORSE_OPTION_DECLARATIONS.flatMap((d) => Object.keys(d.referenceDecisionSources ?? {}))
+    );
+    expect(closure.filter((f) => !declaredSources.has(f))).toHaveLength(105);
     expect(closure).toContain('src/engine/HorseStyleShadow.ts');
     expect(HORSE_PHASE12_POLICY_SOURCE_FILES).toContain('src/engine/HorseStyleShadow.ts');
     expect(closure).toContain('src/engine/HorseOpponentStyle.ts');

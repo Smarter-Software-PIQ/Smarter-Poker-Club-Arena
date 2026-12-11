@@ -246,6 +246,7 @@ export function leagueFieldVariants(population: unknown): readonly string[] | nu
   return null;
 }
 import { supabase } from '../services/supabase.js';
+import { HORSE_OPTION_DECLARATIONS } from '../engine/horseOptions/HorseOptionDeclarations.js';
 import { reportError } from '../services/errorReporter.js';
 import {
   liveHorseDecisionWorkerStatus,
@@ -4311,6 +4312,11 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     b: {},
   },
 ]);
+/** Declared matchups (each declaration's "league"; {variant} expanded by the loader), in declaration order. */
+const DECLARED_LEAGUE_MATCHUPS: LeagueMatchup[] = HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+  (d.league ?? []).map((m) => ({ ...m }) as unknown as LeagueMatchup)
+);
+
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },
   { name: 'v10_strategy', a: {}, b: { v10: false } },
@@ -8060,7 +8066,20 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       handReading: false,
     },
   },
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_LEAGUE_MATCHUPS,
 ];
+// a declared matchup's name is its own: never beside a legacy matchup of the same name
+if (new Set(LEAGUE_MATCHUPS.map((m) => m.name)).size !== LEAGUE_MATCHUPS.length) {
+  const seen = new Set<string>();
+  const dup = LEAGUE_MATCHUPS.map((m) => m.name).filter((n) =>
+    seen.has(n) ? true : (seen.add(n), false)
+  );
+  if (DECLARED_LEAGUE_MATCHUPS.some((m) => dup.includes(m.name)))
+    throw new Error(
+      `LEAGUE_MATCHUPS: declared matchup ${dup.join(', ')} is also held by the legacy card`
+    );
+}
 
 /**
  * HUMAN-FIELD TWINS (2026-10-24). Every card above is a mirror: it says what a
