@@ -144,9 +144,17 @@ import {
   ledgerDisplaySign,
   ledgerRowTitle,
 } from '../components/wallet/describeChipTransaction';
+import { cashierLedgerUuid, cashierTicketTransactionId } from '../utils/cashierReceiptHistory';
 import { downloadCsv, toCsv } from '../utils/downloadCsv';
 import { cashoutStatusLabel, waitingFor } from '../utils/cashoutStatus';
 import styles from './CashierTradePage.module.css';
+import dockStyles from './CashierSelectionDock.module.css';
+import { useCashierDialogViewport } from '../hooks/useCashierDialogViewport';
+import {
+  beginCashierFormTiming,
+  recordCashierFormReady,
+  type CashierFormTiming,
+} from '../lib/cashierFormTiming';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { selectTextTwins } from '../services/ClubRosterService';
 import {
@@ -754,7 +762,7 @@ function CashierTradeWorkspace() {
   );
   const [recordsHasMore, setRecordsHasMore] = useState(false);
   const [recordsLoadingMore, setRecordsLoadingMore] = useState(false);
-  /** The search the server runs: a name or an invoice number, debounced. */
+  /** Server search by name, invoice number, or exact transaction UUID. */
   const [historySearch, setHistorySearch] = useState('');
   /** One player inside an agent's downline, or null for the whole book. */
   const [historyPerson, setHistoryPerson] = usePlayerPreference<string | null>(
@@ -784,6 +792,16 @@ function CashierTradeWorkspace() {
   );
   const [historyExporting, setHistoryExporting] = useState(false);
   const [receipt, setReceipt] = useState<TradeRecordRow | null>(null);
+  const [receiptHistoryLoading, setReceiptHistoryLoading] = useState(false);
+  const receiptHistoryRequest = useRef<object | null>(null);
+  const receiptHistoryPanel = useRef<HTMLElement>(null);
+  const focusReceiptHistory = useRef(false);
+  useLayoutEffect(() => {
+    if (tab === 'record' && focusReceiptHistory.current) {
+      focusReceiptHistory.current = false;
+      receiptHistoryPanel.current?.focus();
+    }
+  }, [tab, historySearch]);
   const [isOnline, setIsOnline] = useState(readCashierOnlineState);
   /* THE BREAK IS NOT A FAILURE (2026-10-16). Dan pressed Confirm three times
      inside the :55 break, Postgres refused each send, and the page called it
@@ -943,6 +961,10 @@ function CashierTradeWorkspace() {
   const [recipientAmounts, setRecipientAmounts] = useState<Record<string, string>>({});
   const [batchReceipt, setBatchReceipt] = useState<{
     batchId: string;
+    intentSignature?: string;
+    kind: 'send' | 'ticket';
+    source: CashierTransferRecovery['source'];
+    tournamentId?: string;
     rows: CashierBatchReceiptRow[];
   } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1831,7 +1853,13 @@ function CashierTradeWorkspace() {
       // A discarded error rendered as "No trades recorded yet", which is a
       // different statement from "we could not read them".
       if (error) throw error;
-      const rows = (data || []) as HistoryFeedRow[];
+      const exactReference = cashierLedgerUuid(historySearch);
+      const candidates = (data || []) as HistoryFeedRow[];
+      // A receipt link may only display its own ledger row, including while an
+      // older serving schema still interprets the UUID as an ordinary name.
+      const rows = exactReference
+        ? candidates.filter((row) => row.id === exactReference)
+        : candidates;
       const firstPage = rows.slice(0, HISTORY_PAGE).map((raw) => toTradeRecord(raw, viewer));
       const sameFilters = recordsKeyRef.current === key;
       recordsKeyRef.current = key;
@@ -2830,32 +2858,21 @@ function CashierTradeWorkspace() {
     setVisibleCount(25);
   }, [clubUuid, search, mineOnly, groupByRole, rosterSort, roleFilter]);
 
-  // A selection had no relationship to what was on screen. Select three
-  // players, type a search, select a fourth, press Send Out - and chips went
-  // to all four, three of whom the sender could not see. Selection is now
-  // pruned to the visible list whenever that list changes, so what you send to
-  // is always what you can see.
-  useEffect(() => {
-    setSelected((prev) => {
-      if (prev.size === 0) return prev;
-      const visible = new Set(list.map((r) => r.userId));
-      let changed = false;
-      const next = new Set<string>();
-      for (const id of prev) {
-        if (visible.has(id)) next.add(id);
-        else changed = true;
-      }
-      return changed ? next : prev;
-    });
-  }, [list]);
-
-  /**
-   * The selected rows, memoised. This was `list.filter(...)` inlined at four
-   * render sites, so every keystroke in the amount input re-ran it four times
-   * over a list that can be ten thousand rows - forty thousand predicate calls
-   * per character, on a phone, inside a modal.
-   */
-  const picked = useMemo(() => list.filter((r) => selected.has(r.userId)), [list, selected]);
+  // Search and filters can hide a selection. Track those IDs separately and
+  // require the cashier to reveal or remove them before opening a form.
+  const visibleRosterIds = useMemo(() => new Set(list.map((row) => row.userId)), [list]);
+  const selectedRows = useMemo(
+    () => Array.from(selected, (id) => rosterById.get(id)).filter((row) => row !== undefined),
+    [selected, rosterById]
+  );
+  const hiddenSelectionIds = useMemo(
+    () => Array.from(selected).filter((id) => !visibleRosterIds.has(id)),
+    [selected, visibleRosterIds]
+  );
+  const picked = useMemo(
+    () => selectedRows.filter((row) => visibleRosterIds.has(row.userId)),
+    [selectedRows, visibleRosterIds]
+  );
 
   /**
    * A changed amount or a changed selection is a NEW intent, so the retained
@@ -2902,7 +2919,10 @@ function CashierTradeWorkspace() {
   }, [user?.id, clubUuid]);
 
   /** Chips the selected players are holding right now. */
-  const pickedHeld = useMemo(() => sumChips(picked.map((r) => r.chipBalance)), [picked]);
+  const pickedHeld = useMemo(
+    () => sumChips(selectedRows.map((row) => row.chipBalance)),
+    [selectedRows]
+  );
   /** The tournament a Send Ticket is bound to; its price is every ticket's value. */
   /* A retained ticket batch names its tournament even after that tournament
      stops taking entries. The retry must go to the SAME tournament with the
@@ -3231,12 +3251,17 @@ function CashierTradeWorkspace() {
     setTicketSource('player_wallet');
     setTicketTournamentId('');
     setTransferFailures([]);
-    setBatchReceipt(null);
     submissionIdRef.current = null;
     opIdsRef.current = new Map();
     transferRecoveryScopeRef.current = null;
     restoringTransferRecoveryRef.current = null;
   };
+
+  const batchNeedsReview = (kind: 'send' | 'ticket' | 'diamonds') =>
+    batchReceipt?.kind === kind &&
+    batchReceipt.batchId === submissionIdRef.current &&
+    (!batchReceipt.intentSignature || batchReceipt.intentSignature === transferIntentSignature) &&
+    restoringTransferRecoveryRef.current !== transferIntentSignature;
 
   const runTransfers = async (kind: 'send' | 'ticket') => {
     if (!user?.id || !clubUuid) return;
@@ -3245,9 +3270,17 @@ function CashierTradeWorkspace() {
       toast?.error?.('Cashier Is Still Synchronizing. Try Again In A Moment');
       return;
     }
+    if (hiddenSelectionIds.length > 0) {
+      toast?.error?.('Review The Selection And Remove Or Reveal Hidden Players');
+      return;
+    }
     if (picked.length === 0) {
       toast?.error?.('Selection Changed. Pick The Players Again');
       setAmountModal(null);
+      return;
+    }
+    if (batchNeedsReview(kind)) {
+      toast?.error?.('Review The Batch Receipt Before Continuing');
       return;
     }
     const parsedAmount = batchPlan;
@@ -3270,9 +3303,7 @@ function CashierTradeWorkspace() {
       toast?.error?.('That Amount Is Too Large');
       return;
     }
-    // `list`, not `downline`: the visible, filtered set. The pruning effect
-    // above already keeps these in step; reading the same source the user was
-    // looking at means a race can never widen the blast radius of a transfer.
+    // Only recipients visible under the current filters are valid write targets.
     const targets = picked;
     if (targets.length === 0) {
       // loadClub() clears `selected` unconditionally and six bus events fire
@@ -3520,16 +3551,10 @@ function CashierTradeWorkspace() {
             ],
       outcome: 'Not Submitted',
       reference:
-        kind === 'send'
-          ? opIdFor(target.userId)
-          : uncertainRecovery.tournamentId
-            ? tournamentTicketIdempotencyKey(
-                clubUuid,
-                submissionId,
-                target.userId,
-                uncertainRecovery.tournamentId
-              )
-            : `ticket:${clubUuid}:${submissionId}:${target.userId}:${parsedAmount.amounts[target.userId]}`,
+        kind === 'send' ? opIdFor(target.userId) : savedTicketKey(uncertainRecovery, target.userId),
+      ...(kind === 'send'
+        ? { destinationWallet: uncertainRecovery.destinations?.[target.userId] }
+        : { ticketKey: savedTicketKey(uncertainRecovery, target.userId) }),
     }));
     const boundTournamentId = uncertainRecovery.tournamentId ?? null;
     const receiptById = new Map(receiptRows.map((row) => [row.userId, row]));
@@ -3674,6 +3699,7 @@ function CashierTradeWorkspace() {
             const receiptRow = receiptById.get(target.userId)!;
             receiptRow.outcome = result.outcome;
             if (result.reference) receiptRow.reference = result.reference;
+            if (result.transactionId) receiptRow.transactionId = result.transactionId;
             if (result.outcome === 'Confirmed') ok++;
             else {
               const failure = {
@@ -3785,19 +3811,20 @@ function CashierTradeWorkspace() {
         setBatchProgress(null);
       }
       if (isMounted.current && transferView.current === owningView) {
-        if (failed.length === 0 && ok === targets.length) {
-          resetCompletedTransfer();
-        } else {
-          setBatchReceipt((previous) => ({
-            batchId: submissionId,
-            rows:
-              previous?.batchId === submissionId
-                ? mergeCashierBatchReceiptRows(previous.rows, receiptRows)
-                : receiptRows,
-          }));
-          setTransferFailures(failed);
-          if (recovery) setTransferRecovery(recovery);
-        }
+        if (failed.length === 0 && ok === targets.length) resetCompletedTransfer();
+        else setTransferFailures(failed);
+        setBatchReceipt((previous) => ({
+          batchId: submissionId,
+          intentSignature: transferIntentSignature,
+          kind,
+          source: uncertainRecovery.source,
+          tournamentId: uncertainRecovery.tournamentId,
+          rows:
+            previous?.batchId === submissionId
+              ? mergeCashierBatchReceiptRows(previous.rows, receiptRows)
+              : receiptRows,
+        }));
+        if (recovery) setTransferRecovery(recovery);
       }
     }
 
@@ -4462,7 +4489,7 @@ function CashierTradeWorkspace() {
     // Check committed outcomes before testing today's roster or wallet balance.
     // A demoted operator can read their own receipt without authorizing a new send.
     const recoveryView = transferView.current;
-    const confirmedTargets = new Set<string>();
+    const confirmedTargets = new Map<string, string | undefined>();
     try {
       for (let offset = 0; offset < saved.targetIds.length; offset += 25) {
         const chunk = saved.targetIds.slice(offset, offset + 25);
@@ -4492,24 +4519,54 @@ function CashierTradeWorkspace() {
             throw new Error('Receipt Response Missing');
           data.tickets = [...data.tickets, ...promoReceipts.tickets];
         }
-        chunk
-          .filter((id) =>
+        for (const id of chunk) {
+          const matches =
             saved.kind === 'send'
-              ? data.operations.some(
-                  (row: { operation_id?: string; receipt?: { success?: boolean } }) =>
-                    row.operation_id === saved.opIds[id] && row.receipt?.success === true
+              ? data.operations.filter(
+                  (row: { operation_id?: string }) => row.operation_id === saved.opIds[id]
                 )
-              : data.tickets.some(
-                  (row: { ticket_key?: string; receipt?: { success?: boolean } }) =>
-                    row.ticket_key === savedTicketKey(saved, id) && row.receipt?.success === true
-                )
-          )
-          .forEach((id) => confirmedTargets.add(id));
+              : data.tickets.filter(
+                  (row: { ticket_key?: string }) => row.ticket_key === savedTicketKey(saved, id)
+                );
+          if (matches.length === 1 && matches[0].receipt?.success === true) {
+            const transactionId = matches[0].receipt.transaction_id;
+            confirmedTargets.set(id, typeof transactionId === 'string' ? transactionId : undefined);
+          }
+        }
       }
-      if (confirmedTargets.size === saved.targetIds.length) {
-        setBatchReceipt({
-          batchId: saved.submissionId,
-          rows: saved.targetIds.map((id) => ({
+    } catch (error) {
+      reportError(error, 'CashierTradePage.Recovery_receipts');
+      toast?.error?.('Could Not Verify Original Receipts. Retry Keys Are Preserved');
+      return;
+    }
+    if (!isMounted.current || transferView.current !== recoveryView) return;
+    // The original envelope is immutable, but its failures list is narrowed by
+    // authoritative responses. A recipient omitted there must never be submitted
+    // again merely because receipt lookup returned no matching successful row.
+    const pendingTargets = saved.failures
+      .map((row) => row.userId)
+      .filter((id) => !confirmedTargets.has(id));
+    const pendingIds = new Set(pendingTargets);
+    setBatchReceipt((previous) => {
+      const prior = new Map(
+        previous?.batchId === saved.submissionId
+          ? previous.rows.map((row) => [row.userId, row])
+          : []
+      );
+      return {
+        batchId: saved.submissionId,
+        intentSignature:
+          previous?.batchId === saved.submissionId ? previous.intentSignature : undefined,
+        kind: saved.kind,
+        source: saved.source,
+        tournamentId: saved.tournamentId,
+        rows: saved.targetIds.map((id) => {
+          const known = confirmedTargets.has(id);
+          const priorRow = prior.get(id);
+          const pending = pendingIds.has(id);
+          if (!known && priorRow && !pending) return priorRow;
+          const transactionId = confirmedTargets.get(id) ?? priorRow?.transactionId;
+          return {
             userId: id,
             name: rosterById.get(id)?.name || 'Cashier Recipient',
             amount: saved.targetAmounts?.[id] ?? saved.amount,
@@ -4517,35 +4574,33 @@ function CashierTradeWorkspace() {
               saved.kind === 'ticket'
                 ? 'Tournament Ticket'
                 : SEND_DESTINATION_LABELS[saved.destinations?.[id] ?? 'player_wallet'],
-            outcome: 'Confirmed',
-            reference: saved.kind === 'send' ? saved.opIds[id] : savedTicketKey(saved, id),
-          })),
-        });
-        await clearDurableCashierTransfer(saved);
-        setTransferRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
-        toast?.success?.('Original Transfer Receipts Confirmed. No New Transfer Was Submitted');
-        return;
-      }
-    } catch (error) {
-      reportError(error, 'CashierTradePage.Recovery_receipts');
-      toast?.error?.('Could Not Verify Original Receipts. Retry Keys Are Preserved');
+            outcome: known
+              ? 'Confirmed'
+              : pending
+                ? 'Outcome Needs Verification'
+                : 'Receipt Unavailable',
+            reference:
+              transactionId ??
+              (saved.kind === 'send' ? saved.opIds[id] : savedTicketKey(saved, id)),
+            transactionId,
+            ...(saved.kind === 'send'
+              ? { destinationWallet: saved.destinations?.[id] }
+              : { ticketKey: savedTicketKey(saved, id) }),
+          };
+        }),
+      };
+    });
+    if (pendingTargets.length === 0) {
+      await clearDurableCashierTransfer(saved);
+      if (!isMounted.current || transferView.current !== recoveryView) return;
+      setTransferRecovery(readCashierTransferRecovery(saved.userId, saved.clubId));
+      toast?.success?.(
+        confirmedTargets.size === saved.targetIds.length
+          ? 'Original Transfer Receipts Confirmed. No New Transfer Was Submitted'
+          : 'Outstanding Transfer Receipts Confirmed. No New Transfer Was Submitted'
+      );
       return;
     }
-    const pendingTargets = saved.targetIds.filter((id) => !confirmedTargets.has(id));
-    setBatchReceipt({
-      batchId: saved.submissionId,
-      rows: saved.targetIds.map((id) => ({
-        userId: id,
-        name: rosterById.get(id)?.name || 'Cashier Recipient',
-        amount: saved.targetAmounts?.[id] ?? saved.amount,
-        destination:
-          saved.kind === 'ticket'
-            ? 'Tournament Ticket'
-            : SEND_DESTINATION_LABELS[saved.destinations?.[id] ?? 'player_wallet'],
-        outcome: confirmedTargets.has(id) ? 'Confirmed' : 'Outcome Needs Verification',
-        reference: saved.kind === 'send' ? saved.opIds[id] : savedTicketKey(saved, id),
-      })),
-    });
     const authorized = new Set(downline.map((row) => row.userId));
     if (pendingTargets.some((targetId) => !authorized.has(targetId))) {
       toast?.error?.('Recipients Changed. Review The Roster Before Starting A New Transfer');
@@ -4610,6 +4665,115 @@ function CashierTradeWorkspace() {
     setAmountModal(saved.kind);
   };
 
+  function reviewRefusedTransfers() {
+    if (
+      !batchReceipt ||
+      batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') ||
+      transferRecovery ||
+      !isOnline ||
+      busyRef.current ||
+      loading ||
+      !roleResolved ||
+      loadError ||
+      !canHoldAgentWallet(myRole)
+    )
+      return;
+    // Legacy bound-to-event and promo tickets have no fresh issuance door.
+    if (
+      batchReceipt.kind === 'ticket' &&
+      (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+    )
+      return;
+    const refused = batchReceipt.rows.filter((row) => row.outcome === 'Refused');
+    const eligible = new Set(downline.map((row) => row.userId));
+    if (!refused.length || refused.some((row) => !eligible.has(row.userId))) {
+      toast?.error?.('Recipients Changed. Review The Roster Before Starting A New Transfer');
+      return;
+    }
+    const first = refused[0];
+    if (batchReceipt.kind === 'ticket' && !ticketValues.includes(first.amount)) {
+      toast?.error?.('Choose A Current Ticket Value Before Issuing A New Ticket');
+      return;
+    }
+    submissionIdRef.current = null;
+    opIdsRef.current = new Map();
+    transferRecoveryScopeRef.current = null;
+    restoringTransferRecoveryRef.current = null;
+    setSearch('');
+    setMineOnly(false);
+    setRoleFilter('all');
+    setSelected(new Set(refused.map((row) => row.userId)));
+    setAmount(String(first.amount));
+    setRecipientAmounts(Object.fromEntries(refused.map((row) => [row.userId, String(row.amount)])));
+    setRecipientWallets(
+      Object.fromEntries(
+        refused.flatMap((row) =>
+          row.destinationWallet ? [[row.userId, row.destinationWallet]] : []
+        )
+      )
+    );
+    if (batchReceipt.kind === 'send') setSendSource(batchReceipt.source ?? 'agent_wallet');
+    else {
+      setTicketSource(batchReceipt.source === 'agent_wallet' ? 'agent_wallet' : 'player_wallet');
+      setTicketTournamentId('');
+    }
+    setTransferFailures([]);
+    setAmountModal(batchReceipt.kind);
+  }
+
+  async function openBatchHistory(row: CashierBatchReceiptRow) {
+    if (!clubUuid || !batchReceipt || row.outcome !== 'Confirmed' || receiptHistoryRequest.current)
+      return;
+    if (!requireOnline()) return;
+    const view = transferView.current;
+    const request = {};
+    receiptHistoryRequest.current = request;
+    setReceiptHistoryLoading(true);
+    try {
+      let id = cashierLedgerUuid(row.transactionId);
+      if (!id && row.ticketKey) {
+        // A ticket UUID identifies the ticket, so resolve the ledger UUID only
+        // through the caller's exact, server-issued receipt.
+        const promoTicket = batchReceipt.source === 'promo_wallet' && !batchReceipt.tournamentId;
+        const { data, error } = promoTicket
+          ? await supabase.rpc('fn_cashier_promo_ticket_receipts', {
+              p_club_id: clubUuid,
+              p_ticket_keys: [row.ticketKey],
+            })
+          : await supabase.rpc('fn_cashier_recovery_receipts', {
+              p_club_id: clubUuid,
+              p_operation_ids: [],
+              p_ticket_keys: [row.ticketKey],
+            });
+        if (error) throw error;
+        id = cashierTicketTransactionId(data, row.ticketKey);
+      }
+      if (!isMounted.current || transferView.current !== view) return;
+      if (!id) {
+        toast?.error?.('The Exact Transaction Reference Is Unavailable');
+        return;
+      }
+      focusReceiptHistory.current = tab !== 'record' || historySearch !== id;
+      if (!focusReceiptHistory.current) receiptHistoryPanel.current?.focus();
+      setHistoryScope(isClubStaffRole(myRole) ? 'club' : 'mine');
+      setHistoryPerson(null);
+      setHistoryRange('all');
+      setHistoryKind('all');
+      setRecordDirection('all');
+      setRecordQuery(id);
+      setHistorySearch(id);
+      setTab('record');
+    } catch {
+      if (isMounted.current && transferView.current === view)
+        toast?.error?.('Could Not Read The Transaction Reference. Try Again.');
+    } finally {
+      if (receiptHistoryRequest.current === request) {
+        receiptHistoryRequest.current = null;
+        if (isMounted.current) setReceiptHistoryLoading(false);
+      }
+    }
+  }
+
   const copyReceipt = async () => {
     if (!receipt) return;
     const copied = await copyCashierText(
@@ -4631,6 +4795,15 @@ function CashierTradeWorkspace() {
    * be an escape hatch out of an in-flight batch.
    */
   const dialogOpen = Boolean(actionsOpen || amountModal || askOpen || claimOpen || receipt);
+  useCashierDialogViewport(dialogRef, dialogOpen);
+  const nextCashierFormTiming = useRef<CashierFormTiming | null>(null);
+  useLayoutEffect(() => {
+    const action = claimOpen ? 'claim' : amountModal;
+    const sample = nextCashierFormTiming.current;
+    if (!action || !sample || !dialogRef.current) return;
+    nextCashierFormTiming.current = null;
+    recordCashierFormReady(sample, action);
+  }, [claimOpen, amountModal]);
 
   useEffect(() => {
     if (!dialogOpen) return;
@@ -4734,9 +4907,24 @@ function CashierTradeWorkspace() {
   const cashierAuthorityBlocked = busy || loading || !roleResolved || !!loadError;
   const actionChooserLocked =
     !isOnline || busy || diamondSending || claimingId !== null || mgmtClaiming;
-  const newTransferLocked = actionChooserLocked || cashierAuthorityBlocked || !picked.length;
+  const selectionActionReason = !isOnline
+    ? 'Reconnect To Continue'
+    : hiddenSelectionIds.length
+      ? 'Review The Selection And Remove Or Reveal Hidden Players'
+      : cashierAuthorityBlocked && !busy
+        ? 'Refresh To Verify Cashier Access And Balances'
+        : null;
+  const newTransferLocked =
+    actionChooserLocked ||
+    cashierAuthorityBlocked ||
+    !picked.length ||
+    hiddenSelectionIds.length > 0;
+  const selectionClaimLocked = actionChooserLocked || hiddenSelectionIds.length > 0;
 
   function chooseCashierAction(action: CashierAction) {
+    if (action === 'claim' ? selectionClaimLocked : newTransferLocked) return;
+    if (action === 'diamonds' && picked.length !== 1) return;
+    nextCashierFormTiming.current = beginCashierFormTiming(action);
     setActionsOpen(false);
     if (action === 'claim') {
       setClaimRecipient(picked.length === 1 ? picked[0].userId : null);
@@ -5198,6 +5386,19 @@ function CashierTradeWorkspace() {
                 )}{' '}
                 Chips
               </p>
+              <p>
+                {batchReceipt.rows.filter((row) => row.outcome === 'Confirmed').length} Confirmed ·{' '}
+                {batchReceipt.rows.filter((row) => row.outcome === 'Refused').length} Refused ·{' '}
+                {
+                  batchReceipt.rows.filter((row) => row.outcome === 'Outcome Needs Verification')
+                    .length
+                }{' '}
+                Pending Verification ·{' '}
+                {batchReceipt.rows.filter((row) => row.outcome === 'Not Submitted').length} Not
+                Submitted
+                {batchReceipt.rows.some((row) => row.outcome === 'Receipt Unavailable') &&
+                  ` · ${batchReceipt.rows.filter((row) => row.outcome === 'Receipt Unavailable').length} Receipt Unavailable`}
+              </p>
               <div className={styles.batchReceiptList}>
                 {batchReceipt.rows.map((row) => (
                   <div className={styles.batchReceiptRow} key={row.userId}>
@@ -5207,6 +5408,18 @@ function CashierTradeWorkspace() {
                     </span>
                     <span>{row.outcome}</span>
                     <span>Reference: {row.reference}</span>
+                    {row.outcome === 'Confirmed' &&
+                      (cashierLedgerUuid(row.transactionId) || row.ticketKey) && (
+                        <button
+                          type="button"
+                          className={styles.historyLink}
+                          aria-label={`View In Transaction History For ${row.name}`}
+                          onClick={() => void openBatchHistory(row)}
+                          disabled={receiptHistoryLoading || !isOnline}
+                        >
+                          View In Transaction History
+                        </button>
+                      )}
                   </div>
                 ))}
               </div>
@@ -5227,7 +5440,25 @@ function CashierTradeWorkspace() {
               >
                 Copy Batch Receipt
               </button>
-              <p>Unconfirmed Outcomes Must Be Verified Before Starting A New Transfer.</p>
+              {!transferRecovery &&
+                batchReceipt.rows.some((row) => row.outcome === 'Refused') &&
+                !batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') &&
+                !(
+                  batchReceipt.kind === 'ticket' &&
+                  (batchReceipt.source === 'promo_wallet' || !!batchReceipt.tournamentId)
+                ) && (
+                  <button
+                    type="button"
+                    className={styles.footerBtn}
+                    onClick={reviewRefusedTransfers}
+                    disabled={!isOnline || busy || loading || !roleResolved || !!loadError}
+                  >
+                    Review Refused Recipients
+                  </button>
+                )}
+              {batchReceipt.rows.some((row) => row.outcome === 'Outcome Needs Verification') && (
+                <p>Verify Pending Outcomes Before Resuming This Transfer.</p>
+              )}
             </section>
           )}
 
@@ -5680,12 +5911,18 @@ function CashierTradeWorkspace() {
               decides whether a Claim Back is worth making. All three live in
               the thumb zone, which at 375px is where the hand already is. */}
               <div className={styles.dock}>
-                <div className={`${styles.footer} ${styles.actionBar}`}>
+                <div className={`${styles.footer} ${styles.actionBar} ${dockStyles.bar}`}>
                   <div className={styles.selBar} role="status">
                     <span>
-                      {selected.size > 0
-                        ? `${selected.size.toLocaleString()} Selected \u00b7 ${formatWalletChips(pickedHeld)} Held`
-                        : 'Tap A Player To Select'}
+                      {selected.size === 1 && hiddenSelectionIds.length === 0 && selectedRows[0]
+                        ? `${selectedRows[0].name} · ${formatWalletChips(pickedHeld)} Held`
+                        : selected.size > 0
+                          ? `${selected.size.toLocaleString()} Selected · ${
+                              hiddenSelectionIds.length
+                                ? `${hiddenSelectionIds.length.toLocaleString()} Hidden`
+                                : `${formatWalletChips(pickedHeld)} Held`
+                            }`
+                          : 'Tap A Player To Select'}
                     </span>
                     {selected.size > 0 ? (
                       <button
@@ -5697,8 +5934,55 @@ function CashierTradeWorkspace() {
                       </button>
                     ) : null}
                   </div>
+                  {selected.size > 0 && (
+                    <details className={dockStyles.review}>
+                      <summary aria-label="Review Selection">Review</summary>
+                      <div className={dockStyles.reviewPanel}>
+                        <strong>Selected Players</strong>
+                        <ul>
+                          {selectedRows.map((row) => (
+                            <li key={row.userId}>
+                              <span>{row.name}</span>
+                              <small>
+                                {row.playerNumber ? `ID: ${row.playerNumber}` : 'ID Unavailable'}
+                                {' · '}
+                                {visibleRosterIds.has(row.userId)
+                                  ? `${formatWalletChips(row.chipBalance)} Held`
+                                  : 'Hidden By Filter'}
+                              </small>
+                            </li>
+                          ))}
+                        </ul>
+                        {hiddenSelectionIds.length > 0 && (
+                          <button
+                            type="button"
+                            className={styles.actionsLauncher}
+                            onClick={() =>
+                              setSelected(
+                                (previous) =>
+                                  new Set(
+                                    Array.from(previous).filter((id) => visibleRosterIds.has(id))
+                                  )
+                              )
+                            }
+                          >
+                            Remove Hidden Players
+                          </button>
+                        )}
+                      </div>
+                    </details>
+                  )}
+                  {selectionActionReason && selected.size > 0 && (
+                    <div id="cashier-selection-lock" className={dockStyles.lockNote} role="status">
+                      {selectionActionReason}
+                    </div>
+                  )}
                   <div
-                    className={selected.size > 0 ? styles.selectedActions : undefined}
+                    className={
+                      selected.size > 0
+                        ? `${styles.selectedActions} ${dockStyles.shortcuts}`
+                        : undefined
+                    }
                     role="group"
                     aria-label="Cashier Shortcuts"
                   >
@@ -5714,7 +5998,10 @@ function CashierTradeWorkspace() {
                           key={action}
                           type="button"
                           className={styles.actionsLauncher}
-                          disabled={action === 'claim' ? actionChooserLocked : newTransferLocked}
+                          disabled={action === 'claim' ? selectionClaimLocked : newTransferLocked}
+                          aria-describedby={
+                            selectionActionReason ? 'cashier-selection-lock' : undefined
+                          }
                           onClick={(event) => {
                             dialogTriggerRef.current = event.currentTarget;
                             chooseCashierAction(action);
@@ -5726,23 +6013,15 @@ function CashierTradeWorkspace() {
                     <button
                       type="button"
                       className={styles.actionsLauncher}
-                      aria-label="Cashier Actions"
-                      title={selected.size > 0 ? 'Cashier Actions' : undefined}
+                      aria-label={selected.size > 0 ? 'More Cashier Actions' : undefined}
+                      aria-haspopup="dialog"
                       disabled={actionChooserLocked}
                       onClick={(event) => {
                         dialogTriggerRef.current = event.currentTarget;
                         setActionsOpen(true);
                       }}
                     >
-                      {selected.size > 0 ? (
-                        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                          <circle cx="5" cy="12" r="2" fill="currentColor" />
-                          <circle cx="12" cy="12" r="2" fill="currentColor" />
-                          <circle cx="19" cy="12" r="2" fill="currentColor" />
-                        </svg>
-                      ) : (
-                        'Cashier Actions'
-                      )}
+                      {selected.size > 0 ? 'More' : 'Cashier Actions'}
                     </button>
                   </div>
                 </div>
@@ -5752,6 +6031,7 @@ function CashierTradeWorkspace() {
 
           {tab === 'record' && (
             <section
+              ref={receiptHistoryPanel}
               id="cashier-panel-record"
               className={`arena-case ${styles.sectionShell} ${styles.historyPanel}`}
               role="tabpanel"
@@ -5788,7 +6068,10 @@ function CashierTradeWorkspace() {
                 )}
               </div>
 
-              <details className="arena-ledger-tools" open={cashierToolsOpen || undefined}>
+              <details
+                className="arena-ledger-tools"
+                open={cashierToolsOpen || !!cashierLedgerUuid(recordQuery) || undefined}
+              >
                 <summary>Search And Filter History</summary>
                 <form
                   className={styles.historySearchForm}
@@ -5809,7 +6092,7 @@ function CashierTradeWorkspace() {
                     type="search"
                     value={recordQuery}
                     onChange={(event) => setRecordQuery(event.target.value)}
-                    placeholder="Name Or Invoice #"
+                    placeholder="Name, Invoice #, Or Transaction ID"
                     aria-label="Search Transaction History"
                   />
                   <button type="submit" className={styles.historySearchButton}>
@@ -6086,7 +6369,9 @@ function CashierTradeWorkspace() {
                     <div className={styles.empty}>
                       {records.length === 0
                         ? historySearch
-                          ? 'Nothing Matches That Name Or Invoice Number.'
+                          ? cashierLedgerUuid(historySearch)
+                            ? 'That Transaction Is Unavailable In This History.'
+                            : 'Nothing Matches That Name Or Invoice Number.'
                           : historyKind === 'all' && historyRange === 'all' && !historyPerson
                             ? 'No Transactions Recorded Yet.'
                             : 'No Transactions Match These Filters.'
@@ -6981,7 +7266,7 @@ function CashierTradeWorkspace() {
               players={picked}
               canManageClaims={managementClaims}
               transferLocked={newTransferLocked}
-              claimLocked={actionChooserLocked}
+              claimLocked={selectionClaimLocked}
               onAction={chooseCashierAction}
               onClose={() => setActionsOpen(false)}
             />
@@ -7021,7 +7306,7 @@ function CashierTradeWorkspace() {
               eyebrow={`${compactChips(picked.length)} Player${picked.length === 1 ? '' : 's'} · ${fmt(previewTotal)} Total`}
               title={
                 amountModal === 'send'
-                  ? 'Send Chips'
+                  ? 'Send Out'
                   : amountModal === 'ticket'
                     ? 'Send Ticket'
                     : 'Send Diamonds'
@@ -7047,12 +7332,18 @@ function CashierTradeWorkspace() {
                         label:
                           busy && batchProgress
                             ? `${batchProgress.processed}/${batchProgress.total}`
-                            : 'Confirm',
+                            : batchPlan.ok && picked.length > 0
+                              ? amountModal === 'send'
+                                ? `Send ${exactChipFigure(previewTotal)} Chips`
+                                : `Issue ${picked.length.toLocaleString()} ${picked.length === 1 ? 'Ticket' : 'Tickets'}`
+                              : 'Confirm',
                         ink: 'blue',
                         disabled:
                           !isOnline ||
                           breakFrozen ||
+                          batchNeedsReview(amountModal) ||
                           picked.length === 0 ||
+                          hiddenSelectionIds.length > 0 ||
                           cashierAuthorityBlocked ||
                           (amountModal === 'send' && selectedSourceBalance === null) ||
                           (amountModal === 'ticket' && !ticketTournament && !ticketValue) ||
@@ -7361,26 +7652,33 @@ function CashierTradeWorkspace() {
                     )}
                     <div className={styles.modalTotal}>Total: {exactChipFigure(previewTotal)}</div>
                     <div id="cashier-amount-validation" className={styles.modalHint} role="status">
-                      {breakFrozen
-                        ? PLATFORM_FROZEN_MESSAGE
-                        : !batchPlan.ok
-                          ? amountModal === 'ticket'
-                            ? batchPlan.error
-                            : `Amount For ${picked.find((row) => row.userId === batchPlan.userId)?.name || 'Cashier Recipient'}: ${batchPlan.error}`
-                          : cashierAuthorityBlocked || !canHoldAgentWallet(myRole)
-                            ? ''
-                            : amountModal === 'send' && selectedSourceBalance === null
-                              ? 'Selected Wallet Could Not Be Verified'
-                              : batchPlan.total >
-                                  (amountModal === 'send'
-                                    ? (selectedSourceBalance ?? Number.POSITIVE_INFINITY)
-                                    : ticketSource === 'promo_wallet'
-                                      ? (promoBalances.own ?? Number.POSITIVE_INFINITY)
-                                      : ticketSource === 'agent_wallet'
-                                        ? (agentWallet ?? 0)
-                                        : myBalance)
-                                ? 'Insufficient Chips In The Funding Wallet'
-                                : ''}
+                      {!isOnline
+                        ? 'Reconnect To Continue. No New Transfer Can Be Submitted While Offline'
+                        : batchNeedsReview(amountModal)
+                          ? 'Close This Form To Review The Batch Receipt Before Continuing'
+                          : breakFrozen
+                            ? PLATFORM_FROZEN_MESSAGE
+                            : !batchPlan.ok
+                              ? amountModal === 'ticket'
+                                ? batchPlan.error
+                                : `Amount For ${picked.find((row) => row.userId === batchPlan.userId)?.name || 'Cashier Recipient'}: ${batchPlan.error}`
+                              : selectionActionReason ||
+                                  cashierAuthorityBlocked ||
+                                  !canHoldAgentWallet(myRole)
+                                ? (selectionActionReason ??
+                                  'This Account Cannot Submit This Transfer')
+                                : amountModal === 'send' && selectedSourceBalance === null
+                                  ? 'Selected Wallet Could Not Be Verified'
+                                  : batchPlan.total >
+                                      (amountModal === 'send'
+                                        ? (selectedSourceBalance ?? Number.POSITIVE_INFINITY)
+                                        : ticketSource === 'promo_wallet'
+                                          ? (promoBalances.own ?? Number.POSITIVE_INFINITY)
+                                          : ticketSource === 'agent_wallet'
+                                            ? (agentWallet ?? 0)
+                                            : myBalance)
+                                    ? 'Insufficient Chips In The Funding Wallet'
+                                    : ''}
                     </div>
                     {transferFailures.length > 0 && (
                       <div className={styles.modalFailures} role="alert">

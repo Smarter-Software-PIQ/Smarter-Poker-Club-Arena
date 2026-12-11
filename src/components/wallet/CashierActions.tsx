@@ -4,7 +4,7 @@ import styles from './CashierActions.module.css';
 const actions = [
   {
     id: 'send',
-    label: 'Send Chips',
+    label: 'Send Out',
     description: 'Move Chips To A Player Or Agent Wallet',
     icon: 'M4 15v5h16v-5M12 15V3m-4 4 4-4 4 4',
   },

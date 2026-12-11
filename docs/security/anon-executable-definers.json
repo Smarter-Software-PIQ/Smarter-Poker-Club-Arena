@@ -37,6 +37,10 @@
       "reason": "invoker-view"
     },
     {
+      "fn": "fn_home_caller_is_group_staff(p_group_id uuid)",
+      "reason": "anon-policy"
+    },
+    {
       "fn": "check_username_available(p_username text)",
       "reason": "public-read"
     },

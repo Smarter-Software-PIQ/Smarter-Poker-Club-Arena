@@ -200,6 +200,10 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
       .filter((f) => !/\.test\.ts$/.test(f))
       .sort();
     expect(files).toEqual([
+      // the read-only option guard (2026-12-10): one SELECT of (hand_id, receipt, decisions) per
+      // receipt hand of an option switched ON in 14 days, and the replay layer's read of the hand's receipts
+      'scripts/ops/horse-option-guard-lib.mjs',
+      'scripts/ops/horse-option-guard-replay.sh',
       // the read-only option receipts scoreboard: the definition (comment only) and its one SELECT of
       // (hand_id, receipt, decisions); a receipt is an option name and two action words, never a card
       'scripts/ops/horse-option-receipts-scoreboard-lib.mjs',
@@ -222,5 +226,13 @@ describe('LAW: a hand records which Horse option receipts fired in it', () => {
       'utf8'
     );
     expect(board).not.toMatch(/\b(insert|update|delete)\b[^;]*ca_horse_hand_receipts/i);
+    // and so does the option guard
+    for (const f of [
+      'scripts/ops/horse-option-guard-lib.mjs',
+      'scripts/ops/horse-option-guard-replay.sh',
+    ])
+      expect(readFileSync(resolve(ROOT, f), 'utf8')).not.toMatch(
+        /\b(insert|update|delete)\b[^;]*ca_horse_hand_receipts/i
+      );
   });
 });
