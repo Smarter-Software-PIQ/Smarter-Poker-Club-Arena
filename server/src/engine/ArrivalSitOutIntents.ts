@@ -21,6 +21,12 @@ export interface ArrivalSitOutIntent {
   sittingOut: boolean;
   requestedByClient: boolean;
   at: number;
+  /** Monotonic per-occupancy sit-out generation captured when this intent was recorded. */
+  generation?: number;
+  /** Number of transient retry re-queues already consumed by this intent. */
+  attempts?: number;
+  /** Earliest epoch ms when a re-queued intent may be taken again (exponential backoff). */
+  retryAfter?: number;
 }
 
 export interface DueArrivalSitOutIntent extends ArrivalSitOutIntent {
@@ -51,7 +57,57 @@ export function unadoptedSeatAnswer(
 
 export class ArrivalSitOutIntents {
   static readonly TTL_MS = 10 * 60_000;
+  /** Bound transient retry passes so one failing persist cannot stall every hand for 10 min. */
+  static readonly MAX_REQUEUE_ATTEMPTS = 5;
+  /** Exponential backoff base (2s, 4s, 8s, 16s, 32s) between transient arrival sit-out retries. */
+  static readonly REQUEUE_BACKOFF_BASE_MS = 2_000;
+  private static readonly MAX_TRACKED_GENERATIONS = 2_000;
+
   private readonly byUser = new Map<string, ArrivalSitOutIntent>();
+  private readonly occupancyGenerations = new Map<string, number>();
+
+  private static generationKey(userId: string, occupancyId: string): string {
+    return `${userId}:${occupancyId}`;
+  }
+
+  /** Current monotonic sit-out generation for a specific player stay. */
+  generationOf(userId: string, occupancyId: string): number {
+    return (
+      this.occupancyGenerations.get(ArrivalSitOutIntents.generationKey(userId, occupancyId)) ?? 0
+    );
+  }
+
+  /**
+   * Advance the monotonic sit-out generation for this occupancy so any in-flight
+   * arrival intent captured before a newer explicit sit-out press cannot re-queue.
+   */
+  advanceGeneration(userId: string, occupancyId: string): number {
+    const key = ArrivalSitOutIntents.generationKey(userId, occupancyId);
+    const next = (this.occupancyGenerations.get(key) ?? 0) + 1;
+    // Delete-before-set preserves LRU eviction order.
+    if (this.occupancyGenerations.has(key)) {
+      this.occupancyGenerations.delete(key);
+    } else if (this.occupancyGenerations.size >= ArrivalSitOutIntents.MAX_TRACKED_GENERATIONS) {
+      const oldest = this.occupancyGenerations.keys().next();
+      if (!oldest.done) this.occupancyGenerations.delete(oldest.value);
+    }
+    this.occupancyGenerations.set(key, next);
+    return next;
+  }
+
+  /**
+   * Clear any queued arrival intent for `userId` once an adopted `sitOutAndWait`
+   * runs. When `occupancyId` is supplied, also advances that occupancy's
+   * monotonic generation so an in-flight failing arrival apply never re-queues
+   * and reverses the newer press.
+   */
+  clear(userId: string, occupancyId?: string): boolean {
+    const removed = this.byUser.delete(userId);
+    if (occupancyId) {
+      this.advanceGeneration(userId, occupancyId);
+    }
+    return removed;
+  }
 
   /** The newest press wins: one intent per player. */
   record(
@@ -61,21 +117,42 @@ export class ArrivalSitOutIntents {
     now = Date.now(),
     requestedByClient = false
   ): void {
-    this.byUser.set(userId, { occupancyId, sittingOut, requestedByClient, at: now });
+    const generation = this.generationOf(userId, occupancyId);
+    this.byUser.set(userId, {
+      occupancyId,
+      sittingOut,
+      requestedByClient,
+      at: now,
+      generation,
+    });
   }
 
   /**
-   * Re-queue a failed intent only if no newer press replaced it and its
-   * original TTL has not expired.
+   * Re-queue a failed intent only if no newer press replaced it, no newer
+   * adopted sitOutAndWait ran for this occupancy, retry budget remains, and
+   * its original TTL has not expired. Applies exponential backoff so a
+   * transiently failing persist does not stall every subsequent loop pass.
    */
   requeue(intent: DueArrivalSitOutIntent, now = Date.now()): boolean {
     if (this.byUser.has(intent.userId)) return false;
     if (now - intent.at > ArrivalSitOutIntents.TTL_MS) return false;
+    const intentGeneration = intent.generation ?? 0;
+    if (this.generationOf(intent.userId, intent.occupancyId) !== intentGeneration) {
+      return false;
+    }
+    const nextAttempts = (intent.attempts ?? 0) + 1;
+    if (nextAttempts > ArrivalSitOutIntents.MAX_REQUEUE_ATTEMPTS) return false;
+    const backoffMs = ArrivalSitOutIntents.REQUEUE_BACKOFF_BASE_MS * 2 ** (nextAttempts - 1);
+    const retryAfter = now + backoffMs;
+    if (retryAfter - intent.at > ArrivalSitOutIntents.TTL_MS) return false;
     this.byUser.set(intent.userId, {
       occupancyId: intent.occupancyId,
       sittingOut: intent.sittingOut,
       requestedByClient: intent.requestedByClient,
       at: intent.at,
+      generation: intentGeneration,
+      attempts: nextAttempts,
+      retryAfter,
     });
     return true;
   }
@@ -85,8 +162,9 @@ export class ArrivalSitOutIntents {
   }
 
   /**
-   * The intents whose exact occupancy the roster now holds. Each is returned
-   * once. Expired intents and intents for another stay are dropped.
+   * The intents whose exact occupancy the roster now holds and whose retry
+   * backoff (if any) has elapsed. Each is returned once. Expired intents,
+   * superseded generations, and intents for another stay are dropped.
    */
   take(
     roster: ReadonlyArray<{ user_id: string; occupancy_id?: string | null }>,
@@ -98,17 +176,34 @@ export class ArrivalSitOutIntents {
         this.byUser.delete(userId);
         continue;
       }
+      if (
+        intent.generation !== undefined &&
+        this.generationOf(userId, intent.occupancyId) !== intent.generation
+      ) {
+        this.byUser.delete(userId);
+        continue;
+      }
       const seat = roster.find((p) => p.user_id === userId);
       if (!seat || !seat.occupancy_id) continue;
+      if (seat.occupancy_id !== intent.occupancyId) {
+        this.byUser.delete(userId);
+        continue;
+      }
+      if (intent.retryAfter !== undefined && now < intent.retryAfter) {
+        continue;
+      }
       this.byUser.delete(userId);
-      if (seat.occupancy_id === intent.occupancyId)
-        due.push({
-          userId,
-          occupancyId: intent.occupancyId,
-          sittingOut: intent.sittingOut,
-          requestedByClient: intent.requestedByClient,
-          at: intent.at,
-        });
+      const taken: DueArrivalSitOutIntent = {
+        userId,
+        occupancyId: intent.occupancyId,
+        sittingOut: intent.sittingOut,
+        requestedByClient: intent.requestedByClient,
+        at: intent.at,
+      };
+      if (intent.generation !== undefined) taken.generation = intent.generation;
+      if (intent.attempts !== undefined) taken.attempts = intent.attempts;
+      if (intent.retryAfter !== undefined) taken.retryAfter = intent.retryAfter;
+      due.push(taken);
     }
     return due;
   }
