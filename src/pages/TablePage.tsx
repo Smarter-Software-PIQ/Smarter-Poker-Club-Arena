@@ -28862,6 +28862,13 @@ function LiveTablePage({
     lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
       ? lightningHeroToCall(engineSnapshot, userId)! <= 0
       : (tableState.currentBet || 0) <= (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+  // Clear the PreActionBar bridge ref whenever pre-actions are unavailable so
+  // a stale callback can never fire across a turn transition or teardown.
+  useEffect(() => {
+    if (!canPreActRightNow) {
+      handlePreActionChangeRef.current = null;
+    }
+  }, [canPreActRightNow]);
 
   // WCAG 2.1 AA polite screen-reader announcement on hero turn arrival (PR 4C)
   const [turnLiveAnnouncement, setTurnLiveAnnouncement] = useState('');
