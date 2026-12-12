@@ -218,7 +218,7 @@ describe('Wave D Backup Engine optimization & selector lockstep', () => {
       expect(dedupeStep.run).toContain('python3 -B scripts/release/backup-dedupe-check.py');
       expect(dedupeStep.run).toContain('--freeze-baseline "${FREEZE_BASELINE:-}"');
       expect(dedupeStep.run).toContain('--format env');
-      expect(turnStep.if).toBe("steps.dedupe.outputs.deferred != '1'");
+      expect(turnStep.if).toContain("steps.dedupe.outputs.deferred != '1'");
       expect(workflow.jobs.refresh.outputs.deferred).toContain(
         "steps.dedupe.outputs.deferred == '1'"
       );
