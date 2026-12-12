@@ -1020,6 +1020,12 @@ export default function MultiTablePage() {
   const [popoutBlockedTableId, setPopoutBlockedTableId] = useState<string | null>(null);
   // Shared BroadcastChannel pop-out relay & single notification leader ref.
   const popoutRelayRef = useRef<DesktopPopoutRelay | null>(null);
+  // Batch 3 per-table mute state + refs declared before alert/notification effects
+  // so no handler ever reads a ref before its declaration (no-tdz-in-table-route).
+  const [mutedIds, setMutedIds] = useState<string[]>([]);
+  const mutedIdsRef = useRef<string[]>(mutedIds);
+  mutedIdsRef.current = mutedIds;
+  const handleTabSelectRef = useRef<((tabId: string) => void) | null>(null);
   // Single-table mode: skip entrance animation entirely (prevents blank screen)
   const [tabEntranceComplete, setTabEntranceComplete] = useState(() => tables.length <= 1);
 
@@ -2773,7 +2779,7 @@ export default function MultiTablePage() {
         }
         const secsLeft =
           urgent.turnDeadlineMs !== undefined
-            ? Math.max(0, Math.ceil((urgent.turnDeadlineMs - Date.now()) / 1000))
+            ? Math.max(0, Math.ceil((urgent.turnDeadlineMs - serverNow()) / 1000))
             : null;
         document.title = `YOUR TURN - ${arenaDisplayText(urgent.name)}${
           secsLeft !== null ? ` (${secsLeft}s)` : ''
@@ -2823,13 +2829,9 @@ export default function MultiTablePage() {
     };
   }, []);
 
-  // ─── Batch 3: per-table mute ──────────────────────────────────────────
-  // An audio decision only: the muted table stays fully live and visible.
-  const [mutedIds, setMutedIds] = useState<string[]>([]);
-  const mutedIdsRef = useRef<string[]>(mutedIds);
-  mutedIdsRef.current = mutedIds;
-  const handleTabSelectRef = useRef<((tabId: string) => void) | null>(null);
-
+  // ─── Batch 3: pop-out window relay & geometry sync ────────────────────
+  // Per-table mute state & refs live near the top of MultiTablePage so every
+  // alert/notification effect reads declared refs (no-tdz-in-table-route).
   useEffect(() => {
     const isPopout = isPopoutTableWindow();
     const relay = createDesktopPopoutRelay({
