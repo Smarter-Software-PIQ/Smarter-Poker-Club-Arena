@@ -66,9 +66,9 @@ describe('Phase 13 Club Arena 24h Forensic Audit & Hardening', () => {
 
   it('5. gameWaitlistWatch skips broadcast-triggered loads while tab is hidden', () => {
     const src = readRepoFile('src/lib/gameWaitlistWatch.ts');
-    const idx = src.indexOf('window.setTimeout(');
-    expect(idx).toBeGreaterThan(-1);
-    expect(src.slice(idx, idx + 220)).toContain("document.visibilityState === 'hidden'");
+    expect(src).toMatch(
+      /window\.setTimeout\(\(\) => \{\s*pending = null;\s*if \(typeof document !== 'undefined' && document\.visibilityState === 'hidden'\) return;\s*load\(\);/
+    );
   });
 
   it('6. BlacklistManagerPage projects explicit blacklists columns instead of select(*)', () => {
