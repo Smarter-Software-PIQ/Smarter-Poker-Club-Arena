@@ -81,8 +81,17 @@ export interface NewVersionPromptRecord {
 let nextBannerTabSeq = 0;
 function makeBannerTabId(): string {
   nextBannerTabSeq += 1;
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `nv-${String(nextBannerTabSeq).padStart(6, '0')}-${rand}`;
+  const seq = String(nextBannerTabSeq).padStart(6, '0');
+  const webCrypto = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') {
+    return `nv-${seq}-${webCrypto.randomUUID().slice(0, 8)}`;
+  }
+  if (webCrypto && typeof webCrypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    webCrypto.getRandomValues(buf);
+    return `nv-${seq}-${buf[0].toString(36)}`;
+  }
+  return `nv-${seq}-${Date.now().toString(36)}`;
 }
 
 function tabIsHidden(): boolean {
