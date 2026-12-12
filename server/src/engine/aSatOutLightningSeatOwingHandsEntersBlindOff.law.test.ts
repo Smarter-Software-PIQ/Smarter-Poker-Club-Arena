@@ -248,10 +248,45 @@ for (const [label, userId, horse] of [
 
     it('adoptLightningBlindOff clears in-memory sit-out to stay consistent with DB', () => {
       const e = makeAnchor(userId, horse, { lightning: true, rosterStack: 180 });
+      e.lightningBlindOffDbSyncPending.set(userId, '00000001-0000-4000-8000-000000000055');
       e.adoptLightningBlindOff(userId, '00000001-0000-4000-8000-000000000055');
       expect(e.leaveHeldByClock.get(userId)).toBe('00000001-0000-4000-8000-000000000055');
+      expect(e.lightningBlindOffDbSyncPending.has(userId)).toBe(false);
       expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(false);
       expect(e.seatedPlayers[0].is_sitting_out).toBe(false);
+    });
+
+    it('stale occupancy hold/sync from occ-1 is pruned on occ-2 and never blinds off occ-2', () => {
+      const e = makeAnchor(userId, horse, { lightning: true, rosterStack: 100 });
+      const occ1 = '00000001-0000-4000-8000-000000000001';
+      const occ2 = '00000001-0000-4000-8000-000000000055';
+      // Player left occ-1 and re-bought as occ-2 (which is sat out and NOT blinded off).
+      e.leaveHeldByClock.set(userId, occ1);
+      e.lightningBlindOffDbSyncPending.set(userId, occ1);
+      e.chipContinuity.rows.set(userId, {
+        user_id: userId,
+        baseline: 100,
+        stack: 100,
+        stay_remaining_ms: 0,
+        stay_running: false,
+        stay_last_tick_at: new Date(Date.now()).toISOString(),
+        stay_clock_ms: 0,
+        leave_locked: false,
+        hands_required: 0,
+        hands_played: 0,
+        hands_remaining: 0,
+        hit_run_completed: false,
+        blind_off: false,
+      });
+      expect(e.seatedPlayers[0].occupancy_id).toBe(occ2);
+
+      e.restoreBlindOffFromSessions();
+
+      expect(e.leaveHeldByClock.has(userId)).toBe(false);
+      expect(e.lightningBlindOffDbSyncPending.has(userId)).toBe(false);
+      expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(true);
+      expect(e.seatedPlayers[0].is_sitting_out).toBe(true);
+      expect(mocks.blindOff).not.toHaveBeenCalled();
     });
   });
 }

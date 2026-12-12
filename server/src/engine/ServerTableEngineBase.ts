@@ -3959,7 +3959,7 @@ export abstract class ServerTableEngineBase {
    * maintenance freeze or failed transiently and must be retried on the next
    * un-frozen `restoreBlindOffFromSessions()` pass.
    */
-  protected lightningBlindOffDbSyncPending: Set<string> = new Set();
+  protected lightningBlindOffDbSyncPending: Map<string, string> = new Map();
   private lightningBlindOffDbSyncInFlight: Set<string> = new Set();
 
   protected syncLightningBlindOffToDb(userId: string, occupancyId?: string | null): void {
@@ -3970,20 +3970,27 @@ export abstract class ServerTableEngineBase {
       );
       return;
     }
-    this.lightningBlindOffDbSyncPending.add(userId);
+    const capturedOccupancy =
+      occupancyId ?? this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
+    if (capturedOccupancy) {
+      this.lightningBlindOffDbSyncPending.set(userId, capturedOccupancy);
+    }
     if (isMaintenanceFrozen() || this.lightningBlindOffDbSyncInFlight.has(userId)) {
       return;
     }
     this.lightningBlindOffDbSyncInFlight.add(userId);
-    const capturedOccupancy =
-      occupancyId ?? this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
     this.detachTableWork(
       'setCashSessionBlindOff',
       setCashSessionBlindOff(this.tableId, userId, true)
         .then((ok) => {
           if (!ok || isMaintenanceFrozen()) return;
           const current = this.seatedPlayers.find((p) => p.user_id === userId);
-          if (current && (!capturedOccupancy || current.occupancy_id === capturedOccupancy)) {
+          if (
+            current &&
+            (!capturedOccupancy ||
+              (current.occupancy_id === capturedOccupancy &&
+                this.lightningBlindOffDbSyncPending.get(userId) === capturedOccupancy))
+          ) {
             this.lightningBlindOffDbSyncPending.delete(userId);
           }
         })
@@ -6001,7 +6008,19 @@ export abstract class ServerTableEngineBase {
     const isLightning = this.isLightningAnchorNow();
     for (const p of this.seatedPlayers ?? []) {
       if (!p.occupancy_id) continue;
-      const alreadyHeld = this.leaveHeldByClock.has(p.user_id);
+      // Prune stale occupancy holds before deciding: a player who departed
+      // occ-1 and re-bought as occ-2 between sweeps must never inherit occ-1's
+      // blind-off hold or pending DB sync onto occ-2.
+      const heldOccupancy = this.leaveHeldByClock.get(p.user_id);
+      if (heldOccupancy && heldOccupancy !== p.occupancy_id) {
+        this.leaveHeldByClock.delete(p.user_id);
+        this.lightningBlindOffDbSyncPending.delete(p.user_id);
+      }
+      const pendingOccupancy = this.lightningBlindOffDbSyncPending.get(p.user_id);
+      if (pendingOccupancy && pendingOccupancy !== p.occupancy_id) {
+        this.lightningBlindOffDbSyncPending.delete(p.user_id);
+      }
+      const alreadyHeld = this.leaveHeldByClock.get(p.user_id) === p.occupancy_id;
       const row = this.chipContinuity.row(p.user_id);
       if (isLightning) {
         const isBlindOff = Boolean(row?.blind_off) || alreadyHeld;
@@ -6019,10 +6038,11 @@ export abstract class ServerTableEngineBase {
         // was deferred by a maintenance freeze or failed transiently.
         const stillSatOut =
           p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id);
-        const needsDbSync = stillSatOut || this.lightningBlindOffDbSyncPending.has(p.user_id);
+        const needsDbSync =
+          stillSatOut || this.lightningBlindOffDbSyncPending.get(p.user_id) === p.occupancy_id;
         if (needsDbSync) {
           if (isMaintenanceFrozen()) {
-            this.lightningBlindOffDbSyncPending.add(p.user_id);
+            this.lightningBlindOffDbSyncPending.set(p.user_id, p.occupancy_id);
           } else {
             if (stillSatOut) {
               this.disconnectEngine.sitBack(this.tableId, p.user_id);
@@ -6041,8 +6061,8 @@ export abstract class ServerTableEngineBase {
       if (!lock.locked) continue;
       this.holdLockedLeave(p.user_id, lock.handsRemaining);
     }
-    for (const id of this.lightningBlindOffDbSyncPending) {
-      if (!this.leaveHeldByClock.has(id)) {
+    for (const [id, occ] of this.lightningBlindOffDbSyncPending) {
+      if (this.leaveHeldByClock.get(id) !== occ) {
         this.lightningBlindOffDbSyncPending.delete(id);
       }
     }

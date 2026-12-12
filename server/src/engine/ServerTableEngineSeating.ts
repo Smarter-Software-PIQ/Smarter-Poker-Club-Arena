@@ -2127,6 +2127,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     );
     if (!seat) return;
     this.leaveHeldByClock.set(userId, occupancyId);
+    this.lightningBlindOffDbSyncPending.delete(userId);
     this.chipContinuity.markBlindOff(userId, true);
     if (this.disconnectEngine.isSittingOut(this.tableId, userId)) {
       this.disconnectEngine.sitBack(this.tableId, userId);
