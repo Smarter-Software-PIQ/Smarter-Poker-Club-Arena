@@ -55,12 +55,14 @@ const network = vi.fn(
 );
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   vi.stubGlobal('fetch', network);
 });
 
 afterEach(() => {
   deadlineScheduler.cancelAll(TABLE);
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 

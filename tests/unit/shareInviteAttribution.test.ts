@@ -229,7 +229,7 @@ describe('share & invite deep sweep', () => {
   it('offers no Share & Invite in the automatic Diamond Arena', () => {
     const home = src('src/pages/ClubHomePage.tsx');
     expect(home).toMatch(/onShare=\{[\s\S]{0,400}?isAutomaticArena\s*\?\s*undefined/);
-    expect(home).toContain('{club && !isAutomaticArena && (\n        <ShareInviteSheet');
+    expect(home).toMatch(/\{club && !isAutomaticArena && \(\s*<ShareInviteSheet/);
     const card = src('src/components/club-buttons/ClubIdentityCard.tsx');
     expect(card).toContain('{!onShare ? null : arenaStats ? (');
   });

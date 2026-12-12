@@ -19,9 +19,9 @@ import {
   useRef,
   useMemo,
   useCallback,
-  lazy,
   Suspense,
 } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { StatsPersonalRevision } from '../hooks/useStatsFactRead';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { tabTransition, instant } from '../components/stats/statsMotion';
@@ -48,32 +48,27 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { retryFetch } from '../utils/retryFetch';
 import { useIsMounted } from '../hooks/useIsMounted';
-/**
- * ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2, 2026-09-04).
- *
- * recharts (120 KB gzipped) and every panel used to be lazy one by one while
- * the markup of all eight tabs sat inline in this file. The tabs are their
- * own modules now, so the default Overview visit downloads the page plus one
- * tab, and a panel is only ever requested by the tab that draws it. The
- * per-panel lazies inside each tab keep the chart split from 2026-08-25.
- */
-const RakeTab = lazy(() => import('./stats/RakeTab'));
-const OverviewTab = lazy(() => import('./stats/OverviewTab'));
-const PerformanceTab = lazy(() => import('./stats/PerformanceTab'));
-const PositionsTab = lazy(() => import('./stats/PositionsTab'));
-const HandsTab = lazy(() => import('./stats/HandsTab'));
-const TrophiesTab = lazy(() => import('./stats/TrophiesTab'));
-const TournamentsTab = lazy(() => import('./stats/TournamentsTab'));
-const TournamentPlayingStats = lazy(() => import('./stats/TournamentPlayingStats'));
-const AnalysisTab = lazy(() => import('./stats/AnalysisTab'));
-const FinancialReportingPanel = lazy(() => import('../components/stats/FinancialReportingPanel'));
-const ExactCashSessionsPanel = lazy(() => import('../components/stats/ExactCashSessionsPanel'));
-const WorkspaceTab = lazy(() => import('./stats/WorkspaceTab'));
-/* The Smarter HUD study section (2026-12-03). It renders nothing unless the engine
-   answers the player's own packet, which it does only while its option is on. */
-const LeaksSection = lazy(() => import('../components/stats/leaks/LeaksSection'));
+/** ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2): tabs load via lazyWithRetry. */
+const RakeTab = lazyWithRetry(() => import('./stats/RakeTab'));
+const OverviewTab = lazyWithRetry(() => import('./stats/OverviewTab'));
+const PerformanceTab = lazyWithRetry(() => import('./stats/PerformanceTab'));
+const PositionsTab = lazyWithRetry(() => import('./stats/PositionsTab'));
+const HandsTab = lazyWithRetry(() => import('./stats/HandsTab'));
+const TrophiesTab = lazyWithRetry(() => import('./stats/TrophiesTab'));
+const TournamentsTab = lazyWithRetry(() => import('./stats/TournamentsTab'));
+const TournamentPlayingStats = lazyWithRetry(() => import('./stats/TournamentPlayingStats'));
+const AnalysisTab = lazyWithRetry(() => import('./stats/AnalysisTab'));
+const FinancialReportingPanel = lazyWithRetry(
+  () => import('../components/stats/FinancialReportingPanel')
+);
+const ExactCashSessionsPanel = lazyWithRetry(
+  () => import('../components/stats/ExactCashSessionsPanel')
+);
+const WorkspaceTab = lazyWithRetry(() => import('./stats/WorkspaceTab'));
+/* Smarter HUD study section (own profile only when enabled). */
+const LeaksSection = lazyWithRetry(() => import('../components/stats/leaks/LeaksSection'));
 // My Notes (Smarter HUD wave 3): the player's own notes and tags, searchable; own profile only.
-const MyNotesCard = lazy(() => import('../components/stats/MyNotesCard'));
+const MyNotesCard = lazyWithRetry(() => import('../components/stats/MyNotesCard'));
 import { ratioOrUnmeasured } from './stats/format';
 import { RANGES, num, str, type FullStats, type HandMode, type HandRow } from './stats/types';
 import PageSkeleton from '../components/common/PageSkeleton';
@@ -111,7 +106,7 @@ import {
   restoreStatsEvidenceScroll,
 } from '../lib/statsEvidenceNavigation';
 // The shared-profile branch is not part of the owner's overview route.
-const SharedClubStatsView = lazy(() => import('./stats/SharedClubStatsView'));
+const SharedClubStatsView = lazyWithRetry(() => import('./stats/SharedClubStatsView'));
 import ClubScopeConsole from './stats/ClubScopeConsole';
 import StatsHeadlineDeck from './stats/StatsHeadlineDeck';
 import {

@@ -5,7 +5,10 @@ import { reportError } from './errorReporter.js';
 const state = vi.hoisted(() => ({ frozen: false }));
 vi.mock('../maintenance/freezeState.js', () => ({ isMaintenanceFrozen: () => state.frozen }));
 vi.mock('./errorReporter.js', () => ({ reportError: vi.fn() }));
-beforeEach(() => vi.mocked(reportError).mockClear());
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  vi.mocked(reportError).mockClear();
+});
 afterEach(() => {
   state.frozen = false;
   vi.restoreAllMocks();

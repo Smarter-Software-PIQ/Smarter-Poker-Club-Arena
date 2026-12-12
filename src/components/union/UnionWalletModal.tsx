@@ -322,6 +322,7 @@ export function UnionWalletModal({
     setSheetOpen(false);
     setNotice(null);
     setAmount('');
+    setOwnerClaimsAutoExpand(0);
   }, []);
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = sheetOpen;
@@ -963,7 +964,7 @@ export function UnionWalletModal({
             data.destination_balance_after != null &&
             Number.isFinite(Number(data.destination_balance_after))
           ) {
-            setLiveBalance(Number(data.destination_balance_after));
+            setLiveBalanceIfCurrent(Number(data.destination_balance_after));
           }
         }
       }
@@ -1306,6 +1307,21 @@ export function UnionWalletModal({
                       {notice.text}
                     </div>
                   )}
+                  {mode === 'pull' &&
+                    ownUnion &&
+                    memberClaimDestination &&
+                    ownerClaimsAutoExpand > 0 && (
+                      <OwnerWalletClaims
+                        key={`sheet:${unionId}:${user?.id}`}
+                        unionId={unionId}
+                        actionClassName="uwm-kind"
+                        autoExpandKey={ownerClaimsAutoExpand}
+                        memberName={(id) => {
+                          const member = roster.find((row) => row.user_id === id);
+                          return member?.display_name || member?.username || undefined;
+                        }}
+                      />
+                    )}
                 </SpadeConsole>
               </div>
             </div>

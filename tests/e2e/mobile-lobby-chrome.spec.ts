@@ -1,5 +1,9 @@
 import { registerMissionTextReflowCases } from './css/missionTextReflowCases';
-import { lobbyAllStatusesLabel, lobbySectionTabLabels, lobbyTabLabel } from './support/lobbyGameTabs';
+import {
+  lobbyAllStatusesLabel,
+  lobbySectionTabLabels,
+  lobbyTabLabel,
+} from './support/lobbyGameTabs';
 registerMissionTextReflowCases();
 import { registerLobbyGameSectionsCases } from './support/lobbyGameSectionsCases';
 import { lobbyGameSectionsFixture } from './helpers/lobby-game-sections-fixture.mjs';
@@ -25,9 +29,11 @@ import { registerGameLobbyCardCases } from './support/gameLobbyCardCases';
 registerGameLobbyCardCases();
 import { registerDiamondJackpotReadoutCases } from './helpers/diamond-jackpot-readout-cases';
 import { registerTournamentLobbyTabPanelHeightCases } from './css/tournamentLobbyTabPanelHeightCases';
+import { registerRankingNumbersReadabilityCases } from './css/rankingNumbersReadabilityCases';
 
 // The Tournament Lobby's tab rail stays one row, so its tab panel keeps real height.
 registerTournamentLobbyTabPanelHeightCases();
+registerRankingNumbersReadabilityCases();
 
 // The live Diamond plaque is part of this existing, required lobby chrome suite.
 registerDiamondJackpotReadoutCases();
@@ -516,7 +522,9 @@ async function mountLobbyDoors(
     [first, invitationCloses, notNowDelayMs, startClosed] as const
   );
   if (startClosed) {
-    await expect(page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+    ).toBeVisible();
     // The tab paints before the fixture's effect installs showLobbyDoor, and
     // WebKit can run a caller's evaluate in between (post-deploy run
     // 39051205956: "window.showLobbyDoor is not a function").
@@ -654,10 +662,9 @@ test('cash lobby refuses an unowned layer over a late greeting', async ({ page }
   await expect(prepareCashLobbyActions(page, { retainInvitationHandler: false })).rejects.toThrow(
     /Club Message Enter Lobby control is covered by an unowned layer/
   );
-  await expect(page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })).toHaveAttribute(
-    'aria-selected',
-    'false'
-  );
+  await expect(
+    page.getByRole('tab', { name: lobbyTabLabel('HOLDEM'), exact: true })
+  ).toHaveAttribute('aria-selected', 'false');
   await expect(page.getByRole('dialog', { name: /^Club Message From / })).toBeVisible();
   expect(await lobbyDoorCounts(page)).toEqual({ declines: 0, dismissals: 0 });
 });

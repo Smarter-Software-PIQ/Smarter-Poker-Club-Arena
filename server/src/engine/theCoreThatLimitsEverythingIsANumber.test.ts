@@ -159,7 +159,7 @@ describe('a reading that could not be taken is not published as zero', () => {
     expect(gov.snapshot().enabled).toBe(true);
     // Let the loop record something worth reading.
     await new Promise((r) => setTimeout(r, 150));
-    const base = Date.now();
+    const base = Date.UTC(2026, 11, 11, 18, 0, 0);
     gov.sample(base);
     const first = gov.snapshot(base).p50Ms;
     expect(first).toBeGreaterThan(0.01);
@@ -178,7 +178,7 @@ describe('a reading that could not be taken is not published as zero', () => {
   it('never publishes the empty-histogram sentinel as a loop delay', async () => {
     const gov = await liveGovernor();
     await new Promise((r) => setTimeout(r, 150));
-    const base = Date.now();
+    const base = Date.UTC(2026, 11, 11, 18, 0, 0);
     for (const at of [base, base + 1, base + 2_000, base + 2_001, base + 4_000]) {
       gov.sample(at);
       const snap = gov.snapshot(at);

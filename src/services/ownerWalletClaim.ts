@@ -15,7 +15,14 @@ export interface OwnerClaimReceipt {
   promo_restricted_amount?: number | string | null;
   earlier_open_claims?: number | string | null;
   earlier_open_outstanding?: number | string | null;
+  promo_locks_released?: number | string | null;
   last_error?: string | null;
+}
+
+/** Exact 2-decimal input string free of IEEE-754 float artifacts (e.g. 25.580000000000002 -> "25.58"). */
+export function ownerClaimExactInput(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return '0';
+  return value.toFixed(2).replace(/\.00$/, '');
 }
 
 // Preserve hundredths across JSON and PostgREST for amounts above the normal cashier range.
@@ -77,6 +84,8 @@ export function ownerClaimPendingNote(
       return 'Waiting Behind An Earlier Pending Claim On This Wallet.';
     case 'platform_frozen':
       return 'Waiting For Maintenance Break To End.';
+    case 'insufficient_balance':
+      return 'Waiting For Chips To Enter This Wallet (For Example, When Seated Table Chips Return).';
     default:
       return '';
   }
@@ -111,11 +120,13 @@ export function ownerClaimReceipt(
     const due = exactChipFigure(outstanding!);
     if (receipt.pending_reason === 'promo_restricted' && promoAmount) {
       message = `No Available Chips Collected Now (${promoAmount} Promo-Locked In Wallet). ${due} Queued For ${destination} From Future Available Chips.`;
-    } else if (receipt.pending_reason === 'earlier_claim_queued' && earlierCount) {
-      const ahead = earlierOutstanding
-        ? `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'}, ${earlierOutstanding} Remaining`
-        : `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'}`;
-      message = `No Chips Collected Now (${ahead} Ahead On This Wallet). ${due} Queued For ${destination} From Future Available Chips.`;
+    } else if (receipt.pending_reason === 'earlier_claim_queued') {
+      const ahead = earlierCount
+        ? earlierOutstanding
+          ? `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'}, ${earlierOutstanding} Remaining Ahead On This Wallet`
+          : `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'} Ahead On This Wallet`
+        : 'An Earlier Pending Claim Is Ahead On This Wallet';
+      message = `No Chips Collected Now (${ahead}). ${due} Queued For ${destination} From Future Available Chips.`;
     } else if (receipt.pending_reason === 'platform_frozen') {
       message = `No Chips Collected During Maintenance. ${due} Queued For ${destination} Once Play Resumes.`;
     } else {

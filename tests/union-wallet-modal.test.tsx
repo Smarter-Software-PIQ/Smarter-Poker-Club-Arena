@@ -181,25 +181,47 @@ describe('UnionWalletModal', () => {
     }
   );
 
-  it('keeps the modal open and shows an alert when an owner claim collects 0 chips immediately', async () => {
+  it('keeps the modal open, shows an alert, and auto-expands OwnerWalletClaims in the pull sheet when an owner claim collects 0 chips immediately', async () => {
     sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
     const previous = rpc.getMockImplementation()!;
-    rpc.mockImplementation((fn: string, args: unknown) =>
-      fn === 'fn_owner_wallet_claim_back'
-        ? Promise.resolve({
-            data: {
-              success: true,
+    rpc.mockImplementation((fn: string, args: unknown) => {
+      if (fn === 'fn_owner_wallet_claim_back') {
+        return Promise.resolve({
+          data: {
+            success: true,
+            collected_amount: 0,
+            outstanding_amount: 25.58,
+            pending_reason: 'earlier_claim_queued',
+            earlier_open_claims: 1,
+            earlier_open_outstanding: 12.79,
+          },
+          error: null,
+          status: 200,
+        });
+      }
+      if (fn === 'fn_owner_wallet_claims') {
+        return Promise.resolve({
+          data: [
+            {
+              op_id: 'op-union-queued',
+              holder_id: 'u-2',
+              source: 'player_wallet',
+              destination: 'union_bank',
+              requested_amount: 25.58,
               collected_amount: 0,
               outstanding_amount: 25.58,
               pending_reason: 'earlier_claim_queued',
               earlier_open_claims: 1,
               earlier_open_outstanding: 12.79,
+              opened_at: '2026-12-12T01:00:00.000Z',
+              status: 'queued',
             },
-            error: null,
-            status: 200,
-          })
-        : previous(fn, args)
-    );
+          ],
+          error: null,
+        });
+      }
+      return previous(fn, args);
+    });
     const onClose = vi.fn();
     render(<UnionWalletModal {...base} onClose={onClose} walletKey="chips" />);
     fireEvent.click(await screen.findByText(/^Fish$/i));
@@ -209,6 +231,12 @@ describe('UnionWalletModal', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       /No Chips Collected Now \(1 Earlier Pending Claim, 12\.79 Remaining Ahead On This Wallet\)/i
     );
+    expect(
+      await screen.findByText(
+        'Waiting Behind 1 Earlier Pending Claim (12.79 Remaining) On This Wallet.'
+      )
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Release Remaining 25\.58/i })).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
   });
 

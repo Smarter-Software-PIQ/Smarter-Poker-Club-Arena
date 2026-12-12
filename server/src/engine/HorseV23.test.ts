@@ -111,13 +111,14 @@ describe('deriveBlindClock', () => {
   });
 
   it('degrades to unknown on missing inputs - never guesses', () => {
-    expect(deriveBlindClock(null, 1, 'x', Date.now()).nextBlindInMin).toBeNull();
-    expect(deriveBlindClock(structure, null, 'x', Date.now()).nextBlindInMin).toBeNull();
+    const fixedNow = Date.UTC(2026, 11, 11, 18, 0, 0);
+    expect(deriveBlindClock(null, 1, 'x', fixedNow).nextBlindInMin).toBeNull();
+    expect(deriveBlindClock(structure, null, 'x', fixedNow).nextBlindInMin).toBeNull();
     // Past the authored structure the TournamentManager and brain both use
     // the deterministic overflow ladder rather than inventing a terminal
     // level. A malformed negative index still degrades to unknown.
     expect(
-      deriveBlindClock(structure, -1, new Date().toISOString(), Date.now()).nextBlindInMin
+      deriveBlindClock(structure, -1, new Date(fixedNow).toISOString(), fixedNow).nextBlindInMin
     ).toBeNull();
   });
 });

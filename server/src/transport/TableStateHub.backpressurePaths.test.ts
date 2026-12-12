@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TableStateHub, type HubSubscriber } from './TableStateHub.js';
 
 const HARD = 4 * 1024 * 1024;
@@ -29,6 +29,14 @@ function socket(id: string, bufferedAmount = 0) {
 }
 
 const reveal = (type: string) => ({ type, replay_until: Date.now() + 60_000 });
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('TableStateHub hard backpressure covers every send path', () => {
   it('refuses an over-limit subscribing socket before snapshot or reveal replay', () => {

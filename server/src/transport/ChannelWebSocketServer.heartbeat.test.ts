@@ -15,7 +15,7 @@
  *      JOIN_LOBBY, anything the router parses.
  *   3. A connection with 60s of total inbound silence is still closed.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../services/supabase.js', () => ({
   supabase: {
@@ -90,7 +90,12 @@ describe('ChannelWebSocketServer heartbeat compatibility', () => {
   let server: ChannelWebSocketServer;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     server = new ChannelWebSocketServer();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('sweep sends BOTH PING and CHANNEL_PING dialects', () => {

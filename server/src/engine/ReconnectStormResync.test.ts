@@ -50,9 +50,9 @@ describe('reconnect-storm resync resilience', () => {
       viewers.push(i < seatedIds.length ? seatedIds[i] : `observer-${i}`);
     }
 
-    const startMs = Date.now();
+    const startMs = performance.now();
     const snapshots = viewers.map((uid) => t.engine.getTableState(uid));
-    const elapsedMs = Date.now() - startMs;
+    const elapsedMs = performance.now() - startMs;
 
     t.engine.activeHandWaitRelease?.release('fixture_done');
     await deal;

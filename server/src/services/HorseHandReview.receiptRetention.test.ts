@@ -99,7 +99,7 @@ async function publishAndWaitForRetention() {
 
 beforeEach(() => {
   vi.resetModules();
-  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.stubEnv('HORSE_HAND_REVIEW_ENABLED', 'true');
   vi.stubEnv('HORSE_NET_ROLLUP_ENABLED', 'false');
   db.rpc.mockReset();

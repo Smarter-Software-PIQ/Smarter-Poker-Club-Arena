@@ -1,17 +1,28 @@
 /**
- * STAFF TWO-FACTOR PROMPT AND THE OWNER'S CLUB RULE (2026-12-11, wave 2).
+ * STAFF TWO-FACTOR PROMPT AND THE OWNER'S CLUB RULE (2026-12-11, wave 2;
+ * updated 2026-12-12: "No" permanently opts out).
  *
  * The prompt: a staff account with no verified factor, in a staff area, sees
- * "Protect Your Club: Turn On Two-Factor" once per Chicago day; Turn On opens
- * the enrolment dialog; Later hides it; a player's page, an enrolled account
- * and a second visit the same day see nothing.
+ * "Protect Your Club: Turn On Two-Factor" at most once per Chicago day; Turn On
+ * opens the enrolment dialog; No hides it and stops it from popping up again
+ * for that account; a player's page, an enrolled account and a second visit the
+ * same day see nothing.
  * The rule: the owner reads "Staff With Two-Factor: N Of M"; the switch stays
  * off until everyone is enrolled; a refusal shows the count, not SQL.
  */
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { StaffTwoFactorPromptView } from '../../src/components/security/StaffTwoFactorPrompt';
-import { isStaffArea, promptDay, PROMPT_KEY_PREFIX } from '../../src/lib/secondFactor/staffPrompt';
+import {
+  isStaffArea,
+  markPromptDeclined,
+  markPrompted,
+  promptDay,
+  promptDeclined,
+  PROMPT_DECLINED_VALUE,
+  PROMPT_KEY_PREFIX,
+  shouldSkipPrompt,
+} from '../../src/lib/secondFactor/staffPrompt';
 import { ClubStaffTwoFactorRule } from '../../src/components/security/ClubStaffTwoFactorRule';
 import { refusalText, type RuleApi } from '../../src/lib/secondFactor/clubStaffRule';
 import type { MfaApi } from '../../src/lib/secondFactor/totp';
@@ -73,18 +84,61 @@ describe('StaffTwoFactorPrompt', () => {
     expect(readStatus).not.toHaveBeenCalled();
   });
 
-  it('Later hides it; a player page, an enrolled account and a signed-out visitor see nothing', async () => {
+  it('renders No instead of Later and permanently stops popping up for that account after clicking No', async () => {
+    const store = memoryStore();
+    const readStatus = vi.fn(async () => ({ prompt_enrollment: true }));
     const view = render(
       <StaffTwoFactorPromptView
         readUserId={async () => 'u2'}
-        readStatus={async () => ({ prompt_enrollment: true })}
-        store={memoryStore()}
+        readStatus={readStatus}
+        store={store}
+        now={() => new Date('2026-12-12T18:00:00Z')}
         pathname="/clubs/kings/operations"
       />
     );
-    fireEvent.click(await screen.findByRole('button', { name: 'Later' }));
+    const noButton = await screen.findByRole('button', { name: 'No' });
+    expect(screen.queryByRole('button', { name: 'Later' })).toBeNull();
+    fireEvent.click(noButton);
     expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(store.m.get(`${PROMPT_KEY_PREFIX}u2`)).toBe(PROMPT_DECLINED_VALUE);
+    expect(promptDeclined(store, 'u2')).toBe(true);
+    expect(shouldSkipPrompt(store, 'u2', '2026-12-13')).toBe(true);
     view.unmount();
+
+    // Future days and different staff areas never pop up again or call readStatus.
+    readStatus.mockClear();
+    for (const [iso, pathname] of [
+      ['2026-12-13T18:00:00Z', '/clubs/kings/members'],
+      ['2027-01-15T18:00:00Z', '/clubs/kings/settings'],
+      ['2027-06-01T18:00:00Z', '/cashier'],
+    ] as const) {
+      const next = render(
+        <StaffTwoFactorPromptView
+          readUserId={async () => 'u2'}
+          readStatus={readStatus}
+          store={store}
+          now={() => new Date(iso)}
+          pathname={pathname}
+        />
+      );
+      await new Promise((res) => setTimeout(res, 20));
+      expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+      next.unmount();
+    }
+    expect(readStatus).not.toHaveBeenCalled();
+
+    // Another staff account on the same device is unaffected.
+    const other = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-other'}
+        readStatus={readStatus}
+        store={store}
+        now={() => new Date('2026-12-13T18:00:00Z')}
+        pathname="/clubs/kings/members"
+      />
+    );
+    expect(await screen.findByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+    other.unmount();
 
     const status = vi.fn(async () => ({ prompt_enrollment: true }));
     for (const props of [
@@ -102,6 +156,107 @@ describe('StaffTwoFactorPrompt', () => {
       r.unmount();
     }
     expect(status).not.toHaveBeenCalled();
+  });
+
+  it('never overwrites a permanent decline on race or markPrompted, syncs cross-tab storage, and falls back when storage throws', async () => {
+    const store = memoryStore();
+    markPromptDeclined(store, 'u-race');
+    markPrompted(store, 'u-race', '2026-12-12');
+    expect(store.m.get(`${PROMPT_KEY_PREFIX}u-race`)).toBe(PROMPT_DECLINED_VALUE);
+
+    // Concurrent tab declines while readStatus is in flight: must not show or overwrite.
+    let resolveStatus!: (v: { prompt_enrollment: boolean }) => void;
+    const raceStore = memoryStore();
+    const inflight = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-tab'}
+        readStatus={() =>
+          new Promise<{ prompt_enrollment: boolean }>((r) => {
+            resolveStatus = r;
+          })
+        }
+        store={raceStore}
+        now={() => new Date('2026-12-12T18:00:00Z')}
+        pathname="/clubs/kings/settings"
+      />
+    );
+    await waitFor(() => expect(resolveStatus).toBeTypeOf('function'));
+    markPromptDeclined(raceStore, 'u-tab');
+    resolveStatus({ prompt_enrollment: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(raceStore.m.get(`${PROMPT_KEY_PREFIX}u-tab`)).toBe(PROMPT_DECLINED_VALUE);
+    inflight.unmount();
+
+    // Cross-tab storage event writing declined closes an open prompt for that user only.
+    const tabStore = memoryStore();
+    const open = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-sync'}
+        readStatus={async () => ({ prompt_enrollment: true })}
+        store={tabStore}
+        now={() => new Date('2026-12-12T18:00:00Z')}
+        pathname="/clubs/kings/members"
+      />
+    );
+    expect(await screen.findByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: `${PROMPT_KEY_PREFIX}someone-else`,
+          newValue: PROMPT_DECLINED_VALUE,
+        })
+      );
+    });
+    expect(screen.getByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: `${PROMPT_KEY_PREFIX}u-sync`,
+          newValue: PROMPT_DECLINED_VALUE,
+        })
+      );
+    });
+    await waitFor(() =>
+      expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull()
+    );
+    open.unmount();
+
+    // Private mode / throwing setItem: clicking No still suppresses across remounts on that store.
+    const throwingStore = {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    const privStatus = vi.fn(async () => ({ prompt_enrollment: true }));
+    const firstPriv = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-priv'}
+        readStatus={privStatus}
+        store={throwingStore}
+        now={() => new Date('2026-12-12T18:00:00Z')}
+        pathname="/clubs/kings/members"
+      />
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }));
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    firstPriv.unmount();
+
+    privStatus.mockClear();
+    const secondPriv = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-priv'}
+        readStatus={privStatus}
+        store={throwingStore}
+        now={() => new Date('2026-12-13T18:00:00Z')}
+        pathname="/clubs/kings/settings"
+      />
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(privStatus).not.toHaveBeenCalled();
+    secondPriv.unmount();
   });
 });
 
@@ -257,17 +412,34 @@ describe('ClubStaffTwoFactorRule', () => {
     expect(screen.getByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
     modal.remove();
 
-    // Leaving the staff area hides the prompt
-    view.rerender(
+    // Escape without an open modal hides the prompt without writing a permanent decline
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(promptDeclined(store, 'u-esc')).toBe(false);
+    view.unmount();
+
+    // Leaving the staff area hides the prompt without writing a permanent decline
+    const leaveStore = memoryStore();
+    const leaveView = render(
       <StaffTwoFactorPromptView
-        readUserId={async () => 'u-esc'}
+        readUserId={async () => 'u-leave'}
         readStatus={async () => ({ prompt_enrollment: true })}
-        store={store}
+        store={leaveStore}
+        pathname="/clubs/kings/settings"
+      />
+    );
+    expect(await screen.findByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+    leaveView.rerender(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-leave'}
+        readStatus={async () => ({ prompt_enrollment: true })}
+        store={leaveStore}
         pathname="/clubs/kings/lobby"
       />
     );
     expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
-    view.unmount();
+    expect(promptDeclined(leaveStore, 'u-leave')).toBe(false);
+    leaveView.unmount();
 
     // Case-insensitive count refusal parsing
     expect(refusalText({ message: 'STAFF_NOT_ALL_ENROLLED: 1 of 4 staff' })).toBe(

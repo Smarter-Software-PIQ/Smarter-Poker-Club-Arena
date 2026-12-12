@@ -130,9 +130,9 @@ describe('engineLifecycleLog', () => {
     );
 
     void recordEngineLifecycleLog({ level: 'fatal', event: 'fatal_error', message: 'hung db' });
-    const started = Date.now();
+    const started = performance.now();
     await flushEngineLifecycleLogs(50);
-    const elapsed = Date.now() - started;
+    const elapsed = performance.now() - started;
     expect(elapsed).toBeLessThan(500);
     release();
   });

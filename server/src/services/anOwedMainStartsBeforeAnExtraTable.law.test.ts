@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetVarietyHolds,
   feederStartWaitsForVariety,
@@ -68,7 +68,13 @@ const planFor = (floor: T[]) =>
 const occupied = (floor: T[]) => floor.filter((t) => t.seated > 0).length;
 
 describe('an owed Main 1 starts before an extra table, at a full cap too', () => {
-  beforeEach(() => __resetVarietyHolds());
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+    __resetVarietyHolds();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('a seating cycle at a full cap holds every extra table and names the owed games', () => {
     const floor = fullFloor();

@@ -28,7 +28,7 @@
  *      deliberate wait, not an empty pool), and nothing at all on an
  *      unreadable answer. The serving engine says so on /health.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -106,7 +106,10 @@ describe('what the engine reads about a held seat', () => {
     expect(await failing.snapshot()).toBeNull();
     expect(await failing.holdUntilMs('t-1')).toBeNull();
     expect(await failing.privateIds()).toBeNull();
-    const garbage = new PrivateGameHoldReader(async () => ({ data: { not: 'an array' }, error: null }));
+    const garbage = new PrivateGameHoldReader(async () => ({
+      data: { not: 'an array' },
+      error: null,
+    }));
     expect(await garbage.snapshot()).toBeNull();
     const notInstalled = new PrivateGameHoldReader(async () => ({
       data: null,
@@ -181,7 +184,7 @@ describe('a private held game is not one of the board instances', () => {
     expect(room).toMatch(/privateIds === null\s*\?\s*null/);
   });
 
-  it("a private held game does not cover its price point and is never seeded as an empty board", () => {
+  it('a private held game does not cover its price point and is never seeded as an empty board', () => {
     const open = sliceMethod(RECURRING, 'private async ensureBoardOpen<');
     const filter = open.indexOf('.filter((r) => !privateIds.has(String(r.id)))');
     expect(filter).toBeGreaterThan(-1);
@@ -201,7 +204,7 @@ describe('horses are players', () => {
   });
 });
 
-describe('a Sit & Go holds its friends\' seats in place (20261123071654)', () => {
+describe("a Sit & Go holds its friends' seats in place (20261123071654)", () => {
   const sng = (over: Record<string, unknown> = {}) => ({
     format_contract: 'sng-v1',
     variant: 'sng',
@@ -274,6 +277,9 @@ describe('a Sit & Go holds its friends\' seats in place (20261123071654)', () =>
 });
 
 describe('every Sit & Go horse entry asks the hold first', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  });
   afterEach(() => {
     vi.restoreAllMocks();
   });

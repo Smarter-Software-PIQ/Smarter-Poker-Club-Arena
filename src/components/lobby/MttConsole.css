@@ -202,6 +202,30 @@
     Arial,
     sans-serif;
 }
+.tournament-details .rk-row .rk-nums .tl-num {
+  font:
+    800 var(--tl-ranking-chips-size)/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rk-row.rk-row--satellite-award .rk-nums .tl-num {
+  font-size: 16px;
+  line-height: 1.15;
+}
+.tournament-details .rk-row .rk-nums .rk-bb,
+.tournament-details .rk-row .rk-nums .rk-delta,
+.tournament-details .rk-row .rk-nums .rk-won {
+  font:
+    700 var(--tl-ranking-bb-size)/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rk-row .rk-table-number {
+  font:
+    700 12px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
 .tournament-details .details-content .sw-badge__text {
   font:
     700 11px 'Arial Narrow',
