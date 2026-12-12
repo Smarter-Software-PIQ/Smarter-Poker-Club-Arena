@@ -7533,6 +7533,8 @@ function LiveTablePage({
     () => emojiEnabledRef.current
   );
 
+  // Spectators can read the move in chat. The moved player's time-sensitive
+  // handover notice comes from the personal seat and tournament handlers.
   useSeatMoveAnnouncement({
     tableId,
     event: engineLastEvent,
@@ -7546,7 +7548,6 @@ function LiveTablePage({
               { id, type: 'SYSTEM', playerName: 'System', content: message, timestamp: new Date() },
             ]
       );
-      toast.info(message);
     },
   });
 
