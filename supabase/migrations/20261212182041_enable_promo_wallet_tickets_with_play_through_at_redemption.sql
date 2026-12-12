@@ -306,14 +306,22 @@ END $probe$;
 DO $probe$
 DECLARE v_res jsonb;
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM public.ca_mtt_admission_contract WHERE singleton) THEN
-    INSERT INTO public.ca_mtt_admission_contract (singleton, abi)
-    VALUES (true, 'legacy-capacity-v1')
-    ON CONFLICT DO NOTHING;
-  END IF;
-  v_res := public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
-  IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE THEN
-    RAISE EXCEPTION 'fn_ca_use_cashier_entry_ticket probe unexpectedly succeeded';
+  IF EXISTS (SELECT 1 FROM public.ca_mtt_admission_contract WHERE singleton) THEN
+    v_res := public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
+    IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE THEN
+      RAISE EXCEPTION 'fn_ca_use_cashier_entry_ticket probe unexpectedly succeeded';
+    END IF;
+  ELSE
+    -- Schema-only rehearsal has 0 rows in public.ca_mtt_admission_contract and
+    -- the immutability trigger (MTT_ADMISSION_CONTRACT_IMMUTABLE) forbids seeding.
+    -- Passing NULL arguments executes the compiled PL/pgSQL body cleanly through
+    -- its fail-closed 22004 guard without mutating the immutable contract table.
+    BEGIN
+      v_res := public.fn_ca_use_cashier_entry_ticket(NULL::uuid, NULL::uuid, NULL::uuid);
+      RAISE EXCEPTION 'fn_ca_use_cashier_entry_ticket null-arg probe unexpectedly succeeded';
+    EXCEPTION WHEN null_value_not_allowed THEN
+      IF SQLERRM <> 'tournament, ticket and beneficiary ids are required' THEN RAISE; END IF;
+    END;
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
