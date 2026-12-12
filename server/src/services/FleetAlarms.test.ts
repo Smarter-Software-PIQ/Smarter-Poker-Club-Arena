@@ -11,7 +11,7 @@
  * would switch the detector off exactly when it matters. The floor covers that
  * hole, and only this test pins it.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const raised: Array<{ alertname: string; severity: string; summary: string }> = [];
 const resolved: string[] = [];
@@ -52,7 +52,10 @@ function kills(count: number, error: unknown = null) {
 }
 const tables = (n: number) => Array.from({ length: n }, (_, i) => `t-${i}`);
 
+const PINNED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
+
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(PINNED_NOW);
   raised.length = 0;
   resolved.length = 0;
   for (const b of [builder, handHistory, recovery]) {
@@ -63,9 +66,13 @@ beforeEach(() => {
   kills(0);
 });
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 /** Push the verifier past its startup grace so the floor can be judged. */
 function pastBoot(v: unknown) {
-  (v as { startedAt: number }).startedAt = Date.now() - 10 * 60_000;
+  (v as { startedAt: number }).startedAt = PINNED_NOW - 10 * 60_000;
 }
 
 describe('the canary hole: a fleet that empties must not silence the alarm', () => {

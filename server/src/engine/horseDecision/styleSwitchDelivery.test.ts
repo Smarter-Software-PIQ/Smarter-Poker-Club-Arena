@@ -265,7 +265,7 @@ describe('the main-thread delivery', () => {
   });
 
   it('start reads at once, then on the interval, on a timer that never holds the process, and only once', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const setSpy = vi.spyOn(globalThis, 'setInterval');
       let reads = 0;

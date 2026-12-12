@@ -253,7 +253,7 @@ describe('Horse League compute isolation', () => {
   });
 
   it('serializes work and treats a lost worker heartbeat as a terminal failure', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const worker = new FakeWorker();
     const client = clientFor(worker, { heartbeatTimeoutMs: 50 });
     worker.message({
@@ -276,7 +276,7 @@ describe('Horse League compute isolation', () => {
   });
 
   it('cancels a running worker job when engine lifecycle authority is lost', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const worker = new FakeWorker();
     const client = clientFor(worker, { cancelPollMs: 5 });
     worker.message({

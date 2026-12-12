@@ -98,10 +98,10 @@ afterEach(() => {
 const claimWrites = () =>
   tableWrites.filter((w) => w.payload && 'bomb_pot_manual_pending' in w.payload);
 
+let nextManualBombTableSeq = 0;
+
 function fixture(kind: 'cash' | 'tournament') {
-  const engine = new ServerTableEngine(
-    'manual-bomb-' + kind + '-' + Math.random().toString(36).slice(2)
-  ) as any;
+  const engine = new ServerTableEngine(`manual-bomb-${kind}-${++nextManualBombTableSeq}`) as any;
   engines.push(engine);
   expect(engine.claimProcessOwnership()).toBe(true);
   engine.running = true;

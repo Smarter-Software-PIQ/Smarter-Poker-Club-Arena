@@ -164,7 +164,10 @@ describe("the worker in 'form' mode", () => {
   });
 
   it('a wake runs the next pass at once instead of a pass interval later', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const started: LightningFormedHand[] = [];
     const { w, rpc } = worker(() => ({ data: formReply([]), error: null }), started);
     w.start();
@@ -332,7 +335,10 @@ describe('an ended pool session', () => {
 
 describe('the idle-deadline pass (2026-10-22 latency fix)', () => {
   it('runs a pass when a freed player\u2019s full-ring wait expires, not a pass interval later', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const t0 = Date.now();
     const at: number[] = [];
     const started: LightningFormedHand[] = [];
@@ -366,7 +372,10 @@ describe('the idle-deadline pass (2026-10-22 latency fix)', () => {
   });
 
   it('never runs passes more often than the interval once nobody is waiting on a deadline', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const started: LightningFormedHand[] = [];
     const row = handRow(2, 900);
     let n = 0;
@@ -388,7 +397,10 @@ describe('the idle-deadline pass (2026-10-22 latency fix)', () => {
   });
 
   it('asks again shortly when the database skipped the pass because the Cluster was busy', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const started: LightningFormedHand[] = [];
     let n = 0;
     const { w, rpc } = worker(
@@ -415,7 +427,10 @@ describe('the idle-deadline pass (2026-10-22 latency fix)', () => {
 
 describe('a player freed in another Cluster (2026-10-24)', () => {
   it('runs a pass within the admission window when the last pass held someone for the multi-table limit', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const t0 = Date.now();
     const at: number[] = [];
     const started: LightningFormedHand[] = [];
@@ -448,7 +463,10 @@ describe('a player freed in another Cluster (2026-10-24)', () => {
   });
 
   it('asks for nothing when the last pass held nobody for the multi-table limit', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const t0 = Date.now();
     const at: number[] = [];
     const started: LightningFormedHand[] = [];

@@ -67,7 +67,9 @@ describe('UNTAGGED IS NOT UNTAGGABLE - every reader fails open', () => {
     expect(isRestDayFor(undefined, 3)).toBe(false);
     expect(dailyCapReached(undefined)).toBe(false);
     expect(sitsOnKeyToday(undefined, 'k')).toBe(0);
-    expect(inTwoHourWindow(undefined, 'k', Date.now(), TWO_HOUR_WINDOW_MS)).toBe(false);
+    expect(
+      inTwoHourWindow(undefined, 'k', Date.UTC(2026, 11, 11, 18, 0, 0), TWO_HOUR_WINDOW_MS)
+    ).toBe(false);
   });
 
   it('an unset cap is not a reached cap', () => {

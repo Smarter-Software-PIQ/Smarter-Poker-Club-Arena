@@ -287,7 +287,7 @@ const FAKE = {
 } as const;
 
 it('a park the probe missed stays parked past the expiry, never asks for a hand, and the sweep begins the break', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.manager.wireEliminationWake(engine);
@@ -337,7 +337,7 @@ it('a park the probe missed stays parked past the expiry, never asks for a hand,
 });
 
 it('after a restart with the break still open and no custody, the table starts parked and the break begins', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.seedBreak();
@@ -380,7 +380,7 @@ it('after a restart with the break still open and no custody, the table starts p
 });
 
 it('a dealer refused by its own break names it, is fenced for the break, and the break begins', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.manager.wireEliminationWake(engine);

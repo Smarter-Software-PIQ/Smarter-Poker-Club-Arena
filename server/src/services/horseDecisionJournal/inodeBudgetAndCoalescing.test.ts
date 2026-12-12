@@ -312,7 +312,7 @@ describe('HorseDecisionJournalStore soft targetMaxSegments B1 drain', () => {
 
 describe('HorseDecisionJournalPublisher micro-batch coalescing', () => {
   it('coalesces bursty records into a single batch within batchCoalesceMs and flushes immediately at 16 records or stop()', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const w = new FakeWorker();
     const p = new HorseDecisionJournalPublisher(w, () => {}, { batchCoalesceMs: 250 });
     w.emit({ type: 'READY' });

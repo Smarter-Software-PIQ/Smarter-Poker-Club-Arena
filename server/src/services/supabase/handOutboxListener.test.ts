@@ -71,7 +71,7 @@ function makeListener(connectionString = 'postgresql://listener@pooler.invalid:5
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   clients.length = 0;
   wakes.length = 0;
   wake.mockClear();

@@ -66,7 +66,7 @@ function field() {
   return { manager, a, b };
 }
 
-beforeEach(() => vi.useFakeTimers());
+beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) }));
 afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();

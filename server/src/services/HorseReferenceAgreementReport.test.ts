@@ -30,10 +30,12 @@ describe('HorseReferenceAgreementReport', () => {
     existing.row = null;
   });
   afterEach(async () => {
+    vi.useRealTimers();
     await (await load()).stopHorseReferenceAgreementReport();
   });
 
   it('reports yesterday (UTC) by default through the SQL writer', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     rpcMock.mockResolvedValue({
       data: { decisions: 10, findings: 0, complete: true },
       error: null,
@@ -42,7 +44,7 @@ describe('HorseReferenceAgreementReport', () => {
     await expect(runReferenceAgreementReport()).resolves.toBe(true);
     const [fn, args] = rpcMock.mock.calls[0] as [string, { p_day: string }];
     expect(fn).toBe('fn_run_horse_reference_agreement');
-    expect(args.p_day).toBe(new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+    expect(args.p_day).toBe('2026-12-10');
   });
 
   it('a failed or incomplete write does not close the day and never throws', async () => {

@@ -27,7 +27,7 @@ function read(data: unknown) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   insertError = 'fetch failed';
   banked = false;
   mocks.alert.mockResolvedValue({ persisted: true });

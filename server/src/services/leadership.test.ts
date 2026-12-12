@@ -225,7 +225,7 @@ describe('election', () => {
 
 describe('losing leadership while holding it', () => {
   it('hands control to the one authoritative shutdown rather than exiting around it', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     rpc.mockResolvedValue(granted);
     const mod = await load();
     const shutdown = vi.fn(async () => {});
@@ -244,7 +244,7 @@ describe('losing leadership while holding it', () => {
   });
 
   it('fails nonzero when the authoritative shutdown rejects', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     rpc.mockResolvedValue(granted);
     const mod = await load();
     mod.registerLeadershipShutdownHandler(async () => {

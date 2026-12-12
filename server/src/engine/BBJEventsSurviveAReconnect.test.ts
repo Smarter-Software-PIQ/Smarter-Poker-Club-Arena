@@ -92,10 +92,12 @@ describe('every jackpot event asks the hub to keep it', () => {
 });
 
 describe('the hub replays a retained jackpot event to a socket that connects afterwards', () => {
+  let nextSocketSeq = 0;
+
   function socket() {
     const sent: string[] = [];
     return {
-      id: Math.random().toString(36).slice(2),
+      id: `bbj-socket-${++nextSocketSeq}`,
       readyState: 1,
       send: (d: string) => {
         sent.push(d);

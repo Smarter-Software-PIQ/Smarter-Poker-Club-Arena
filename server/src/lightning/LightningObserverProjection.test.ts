@@ -9,10 +9,12 @@ const { LightningObserverProjection } = await import('./LightningObserverProject
 const { buildHost, formedHand, uid, flush, fakeBackend } =
   await import('../testing/lightningHostTestKit.js');
 
+let nextViewerSeq = 0;
+
 function viewer(hub: InstanceType<typeof TableStateHub>, table = 'anchor') {
   const messages: any[] = [];
   const sub = {
-    id: String(Math.random()),
+    id: `observer-viewer-${++nextViewerSeq}`,
     userId: 'observer',
     readyState: 1,
     bufferedAmount: 0,
