@@ -36,7 +36,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
-export const WORLD_HUB_PR = 'Smarter-Poker/Smarter-Poker-World-Hub/pull/3913';
+export const WORLD_HUB_PR = "World Hub main's private-file readers (#3913, reopened as #3958)";
 
 // Read from storage.objects and social_messages on 2026-12-11 (lane Y2).
 export const PINNED = [
@@ -279,18 +279,37 @@ export function storageClient({ url, key, fetchImpl = fetch }) {
   };
 }
 
+// The readers that understand the private addresses. World Hub #3913 was
+// reopened as #3958 (a draft could not be marked ready), so a pull-request
+// number is the wrong proof: what matters is that these files are on World Hub
+// main. Exported so the test pins the list (2026-12-11).
+export const WORLD_HUB_READERS = [
+  'pages/api/messenger/attachment-url.js',
+  'src/lib/messenger/useMessageAttachmentSrc.js',
+  'src/components/bankroll/BankrollFile.jsx',
+];
+
+/** true when every reader is on World Hub main, false when one is missing, null when it cannot tell. */
 export async function worldHubPrMerged(fetchImpl = fetch) {
-  const r = await fetchImpl(
-    'https://api.github.com/repos/Smarter-Poker/Smarter-Poker-World-Hub/pulls/3913',
-    {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        'User-Agent': 'club-arena-move-old-public-files',
-      },
+  for (const path of WORLD_HUB_READERS) {
+    let r;
+    try {
+      r = await fetchImpl(
+        `https://api.github.com/repos/Smarter-Poker/Smarter-Poker-World-Hub/contents/${path}?ref=main`,
+        {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'club-arena-move-old-public-files',
+          },
+        }
+      );
+    } catch {
+      return null; // could not tell
     }
-  );
-  if (!r.ok) return null; // could not tell
-  return (await r.json()).merged === true;
+    if (r.status === 404) return false;
+    if (!r.ok) return null; // could not tell
+  }
+  return true;
 }
 
 /** One object, start to finish; idempotent. Returns the actions taken (or planned). */
@@ -394,7 +413,7 @@ async function main() {
     return 2;
   }
   const prMerged = await worldHubPrMerged();
-  console.log(`World Hub #3913 merged: ${prMerged === null ? 'unknown' : prMerged}`);
+  console.log(`World Hub readers on main: ${prMerged === null ? 'unknown' : prMerged}`);
   let results;
   try {
     results = await run({ apply: mode === 'apply', s: storageClient({ url, key }), prMerged });
