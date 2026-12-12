@@ -40,6 +40,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useSyncExternalStore,
   Suspense,
   type CSSProperties,
 } from 'react';
@@ -155,12 +156,17 @@ import {
 import { resolveLightningSeatRooms } from '../lightning/lightningSeatRecovery';
 import { anchorsShownByOpenRooms } from '../lightning/lightningAnchorTabs';
 import {
+  captureCurrentWindowGeometry,
   computeDesktopGridLayout,
+  computeUrgentActionQueue,
+  DESKTOP_INTERACTIVE_GRID_MIN_W,
   isPopoutTableWindow,
   openTablePopoutWindow,
-  postTablePopoutMessage,
-  subscribeTablePopoutChannel,
+  saveStoredPopoutGeometry,
+  shouldPlayTableAudioAlert,
 } from '../lib/desktopMultiTable';
+import { createDesktopPopoutRelay, type DesktopPopoutRelay } from '../lib/desktopPopoutRelay';
+import { getDesktopPreferences, subscribeDesktopPreferences } from '../lib/desktopPreferences';
 
 // Lazy-load TablePage for code splitting
 const TablePage = lazyWithRetry(() => import('./TablePage'));
@@ -1003,6 +1009,23 @@ export default function MultiTablePage() {
       }),
     [viewportDims.w, viewportDims.h, tables.length]
   );
+  const desktopPrefs = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(user?.id),
+    () => getDesktopPreferences(null)
+  );
+  // Pop-out popup-blocker fallback banner state (PR 3B): remembers the tableId
+  // whose pop-out window was blocked so the player gets a 1-click fallback to
+  // desktop side-by-side view or retry.
+  const [popoutBlockedTableId, setPopoutBlockedTableId] = useState<string | null>(null);
+  // Shared BroadcastChannel pop-out relay & single notification leader ref.
+  const popoutRelayRef = useRef<DesktopPopoutRelay | null>(null);
+  // Batch 3 per-table mute state + refs declared before alert/notification effects
+  // so no handler ever reads a ref before its declaration (no-tdz-in-table-route).
+  const [mutedIds, setMutedIds] = useState<string[]>([]);
+  const mutedIdsRef = useRef<string[]>(mutedIds);
+  mutedIdsRef.current = mutedIds;
+  const handleTabSelectRef = useRef<((tabId: string) => void) | null>(null);
   // Single-table mode: skip entrance animation entirely (prevents blank screen)
   const [tabEntranceComplete, setTabEntranceComplete] = useState(() => tables.length <= 1);
 
@@ -1932,17 +1955,27 @@ export default function MultiTablePage() {
     }
   );
 
-  // Desktop Pop-Out Table Window (2026-12-11)
+  // Desktop Pop-Out Table Window (2026-12-11 / PR 3B popup-blocker fallback)
+  const handleOpenPopoutForTable = useCallback(
+    (tableId: string) => {
+      const senderId = popoutRelayRef.current?.windowId ?? 'main';
+      const result = openTablePopoutWindow(tableId, senderId);
+      if (result.opened) {
+        setPopoutBlockedTableId((prev) => (prev === tableId ? null : prev));
+        toast.info('Opened Table In A Separate Window', 2500);
+      } else {
+        setPopoutBlockedTableId(tableId);
+        toast.warning('Pop-Ups Blocked. Use Side-By-Side Or Allow Pop-Ups.', 4000);
+      }
+    },
+    [toast]
+  );
+
   useMasterBusSubscription(
     'TABLE_MENU_ACTION',
     (payload: { tableId?: string; action?: string }) => {
       if (payload?.action !== 'POP_OUT_TABLE' || !payload.tableId) return;
-      const result = openTablePopoutWindow(payload.tableId);
-      if (result.opened) {
-        toast.info('Opened Table In A Separate Window', 2500);
-      } else {
-        toast.warning('Allow Pop-Ups In Your Browser To Open A Table Window', 4000);
-      }
+      handleOpenPopoutForTable(payload.tableId);
     }
   );
 
@@ -2606,8 +2639,18 @@ export default function MultiTablePage() {
       if (left > 5 || left <= 0) continue;
       if (urgentAlertedRef.current.get(t.id) === deadline) continue;
       urgentAlertedRef.current.set(t.id, deadline);
-      if (soundService.isEnabled()) soundService.playTimerWarning();
-      haptic.strong();
+      if (
+        shouldPlayTableAudioAlert({
+          tableId: t.id,
+          mutedIds: mutedIdsRef.current,
+          soundEnabled: soundService.isEnabled(),
+        })
+      ) {
+        soundService.playTimerWarning();
+      }
+      if (!mutedIdsRef.current.includes(t.id)) {
+        haptic.strong();
+      }
     }
     const live = new Set(tables.map((t) => t.id));
     for (const id of urgentAlertedRef.current.keys()) {
@@ -2629,8 +2672,18 @@ export default function MultiTablePage() {
       // which left that one table's turn start completely silent. Hidden
       // means no tab is really "in front", so ping for all of them.
       if (t.isMyTurn && !was && (hidden || i !== activeIndex)) {
-        if (soundService.isEnabled()) soundService.playChatMessage();
-        haptic.light();
+        if (
+          shouldPlayTableAudioAlert({
+            tableId: t.id,
+            mutedIds: mutedIdsRef.current,
+            soundEnabled: soundService.isEnabled(),
+          })
+        ) {
+          soundService.playChatMessage();
+        }
+        if (!mutedIdsRef.current.includes(t.id)) {
+          haptic.light();
+        }
       }
       prevTurnMapRef.current.set(t.id, t.isMyTurn);
     }
@@ -2724,9 +2777,17 @@ export default function MultiTablePage() {
           originalIcon = iconLink?.href ?? originalIcon;
           badged = true;
         }
-        document.title = `YOUR TURN - ${arenaDisplayText(urgent.name)}`;
+        const secsLeft =
+          urgent.turnDeadlineMs !== undefined
+            ? Math.max(0, Math.ceil((urgent.turnDeadlineMs - serverNow()) / 1000))
+            : null;
+        document.title = `YOUR TURN - ${arenaDisplayText(urgent.name)}${
+          secsLeft !== null ? ` (${secsLeft}s)` : ''
+        }`;
         if (iconLink) iconLink.href = BADGE_ICON;
+        const isNotificationLeader = popoutRelayRef.current?.isLeader() ?? true;
         if (
+          isNotificationLeader &&
           desktopAlertsRef.current &&
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted' &&
@@ -2735,12 +2796,14 @@ export default function MultiTablePage() {
         ) {
           notifiedDeadlineRef.current.set(urgent.id, urgent.turnDeadlineMs);
           try {
+            const targetTableId = urgent.id;
             const n = new Notification('Your Turn', {
               body: arenaDisplayText(urgent.name),
               tag: `ca-turn-${urgent.id}`,
             });
             n.onclick = () => {
               window.focus();
+              handleTabSelectRef.current?.(targetTableId);
               n.close();
             };
           } catch {
@@ -2766,29 +2829,88 @@ export default function MultiTablePage() {
     };
   }, []);
 
-  // ─── Batch 3: per-table mute ──────────────────────────────────────────
-  // An audio decision only: the muted table stays fully live and visible.
-  const [mutedIds, setMutedIds] = useState<string[]>([]);
-
+  // ─── Batch 3: pop-out window relay & geometry sync ────────────────────
+  // Per-table mute state & refs live near the top of MultiTablePage so every
+  // alert/notification effect reads declared refs (no-tdz-in-table-route).
   useEffect(() => {
-    const unsubscribe = subscribeTablePopoutChannel((msg) => {
-      if (msg.type === 'POPOUT_OPENED') {
-        setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
-      } else if (msg.type === 'POPOUT_CLOSED') {
-        setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
-      }
+    const isPopout = isPopoutTableWindow();
+    const relay = createDesktopPopoutRelay({
+      isPopout,
+      onMessage: (msg) => {
+        if (msg.type === 'POPOUT_OPENED') {
+          setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
+        } else if (msg.type === 'POPOUT_CLOSED') {
+          setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
+        } else if (msg.type === 'POPOUT_MUTE_SYNC') {
+          setMutedIds((prev) => {
+            const has = prev.includes(msg.tableId);
+            if (msg.muted && !has) return [...prev, msg.tableId];
+            if (!msg.muted && has) return prev.filter((id) => id !== msg.tableId);
+            return prev;
+          });
+        } else if (msg.type === 'POPOUT_FOCUS') {
+          const hasTable = tablesRef.current.some((t) => t.id === msg.tableId);
+          if (!hasTable) return;
+          if (isPopout) {
+            if (tablesRef.current[activeIndexRef.current]?.id === msg.tableId) {
+              try {
+                window.focus();
+              } catch {
+                // Ignore browser focus restriction.
+              }
+            }
+          } else {
+            handleTabSelectRef.current?.(msg.tableId);
+            try {
+              window.focus();
+            } catch {
+              // Ignore browser focus restriction.
+            }
+          }
+        }
+      },
     });
-    if (!isPopoutTableWindow()) return unsubscribe;
+    popoutRelayRef.current = relay;
+
+    if (!isPopout) {
+      return () => {
+        relay.destroy();
+        popoutRelayRef.current = null;
+      };
+    }
+
+    const persistPopoutGeometry = () => {
+      const currentId = tablesRef.current[activeIndexRef.current]?.id;
+      if (!currentId) return;
+      const geom = captureCurrentWindowGeometry();
+      if (geom) saveStoredPopoutGeometry(currentId, geom);
+    };
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        persistPopoutGeometry();
+      }, 250);
+    };
+
     const onUnload = () => {
+      persistPopoutGeometry();
       const currentId = tablesRef.current[activeIndexRef.current]?.id;
       if (currentId) {
-        postTablePopoutMessage({ type: 'POPOUT_CLOSED', tableId: currentId, senderId: 'popout' });
+        relay.announceClosed(currentId);
       }
     };
+
+    window.addEventListener('resize', onResize);
     window.addEventListener('beforeunload', onUnload);
     return () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
       window.removeEventListener('beforeunload', onUnload);
-      unsubscribe();
+      relay.destroy();
+      popoutRelayRef.current = null;
     };
   }, []);
 
@@ -2817,11 +2939,18 @@ export default function MultiTablePage() {
           if (t && isHubTab(t)) openInBrowser(t.hubUrl ?? '/hub');
           break;
         }
-        case 'mute':
+        case 'mute': {
+          const nextMuted = !mutedIdsRef.current.includes(tabId);
           setMutedIds((prev) =>
-            prev.includes(tabId) ? prev.filter((id) => id !== tabId) : [...prev, tabId]
+            nextMuted
+              ? prev.includes(tabId)
+                ? prev
+                : [...prev, tabId]
+              : prev.filter((id) => id !== tabId)
           );
+          popoutRelayRef.current?.syncMute(tabId, nextMuted);
           break;
+        }
         case 'leave-next-hand': {
           masterBus.emit('TABLE_MENU_ACTION', { tableId: tabId, action: 'LEAVE_TABLE_NEXT_HAND' });
           break;
@@ -3228,6 +3357,36 @@ export default function MultiTablePage() {
     },
     [tables, activeIndex, trackedTimeout, navigate, hidden, location.pathname, location.search]
   );
+  handleTabSelectRef.current = handleTabSelect;
+
+  // ─── Desktop Action-First Urgent Queue (advisory & user-triggered only) ───
+  // Strictly respects the NO AUTO TABLE SWITCHING law: displays waiting tables
+  // ordered by shortest remaining clock so the player can jump with 1 click or
+  // Alt+U. Never switches activeIndex automatically.
+  const urgentActionQueue = useMemo(() => {
+    if (hidden || tables.length < 2 || viewportDims.w < DESKTOP_INTERACTIVE_GRID_MIN_W) {
+      return [];
+    }
+    return computeUrgentActionQueue(
+      tables.map((t) => {
+        const parsedDecision = parseTimed(t.decision);
+        return {
+          id: t.id,
+          name: arenaDisplayText(t.name),
+          gameCode: t.gameCode,
+          stakes: t.stakes,
+          isTable: isTableTab(t),
+          isMyTurn: t.isMyTurn,
+          turnDeadlineMs: t.turnDeadlineMs,
+          decisionDeadlineMs: parsedDecision ? parsedDecision.at : undefined,
+          decisionKind: parsedDecision?.kind,
+        };
+      }),
+      nowMs
+    );
+  }, [hidden, tables, viewportDims.w, nowMs]);
+  const urgentActionQueueRef = useRef(urgentActionQueue);
+  urgentActionQueueRef.current = urgentActionQueue;
 
   // ─── Batch 3: quick-join sheet on "+" ─────────────────────────────────
   // Two taps to a new seat: "+" now offers up to five joinable cash tables
@@ -4972,6 +5131,24 @@ export default function MultiTablePage() {
         }
         return;
       }
+      // Desktop user-triggered urgent jump (Alt+U): focuses the most urgent
+      // waiting table ONLY when the player presses Alt+U (never automatic).
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        (e.key === 'u' || e.key === 'U') &&
+        !document.querySelector('[aria-modal="true"]')
+      ) {
+        const queue = urgentActionQueueRef.current;
+        if (queue.length > 0) {
+          e.preventDefault();
+          const activeId = tablesRef.current[activeIndexRef.current]?.id;
+          const nextEntry = queue.find((entry) => entry.tableId !== activeId) ?? queue[0];
+          handleTabSelect(nextEntry.tableId);
+        }
+        return;
+      }
       // Audit round 3 (a11y): Alt+Arrow moves the ACTIVE tab - the keyboard
       // path to reorder, matching the quick menu's Move Left/Right.
       if (
@@ -5869,6 +6046,71 @@ export default function MultiTablePage() {
             </button>
           </div>
         )}
+        {/* Desktop Pop-Out Blocker Fallback Banner (PR 3B) */}
+        {popoutBlockedTableId && (
+          <div className="multi-table-page__popout-blocked" role="status">
+            <span className="multi-table-page__popout-blocked-copy">
+              Pop-Ups Are Blocked By Your Browser. Switch To Side-By-Side Or Allow Pop-Ups.
+            </span>
+            <div className="multi-table-page__popout-blocked-actions">
+              {tables.length > 1 && !isTileView && (
+                <button
+                  type="button"
+                  className="multi-table-page__popout-blocked-btn multi-table-page__popout-blocked-btn--primary"
+                  onClick={() => {
+                    setIsTileView(true);
+                    setPopoutBlockedTableId(null);
+                  }}
+                >
+                  Switch To Side-By-Side
+                </button>
+              )}
+              <button
+                type="button"
+                className="multi-table-page__popout-blocked-btn"
+                onClick={() => handleOpenPopoutForTable(popoutBlockedTableId)}
+              >
+                Retry Pop Out
+              </button>
+              <button
+                type="button"
+                className="multi-table-page__popout-blocked-btn"
+                onClick={() => setPopoutBlockedTableId(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only) */}
+        {urgentActionQueue.length > 0 && (
+          <div
+            className="multi-table-page__urgent-strip"
+            role="region"
+            aria-label="Action Needed Queue"
+          >
+            <span className="multi-table-page__urgent-kicker">Action Queue (Alt+U)</span>
+            <div className="multi-table-page__urgent-list">
+              {urgentActionQueue.map((entry) => {
+                const isFocused = entry.tableId === activeTableId;
+                return (
+                  <button
+                    key={entry.tableId}
+                    type="button"
+                    className={`multi-table-page__urgent-pill${entry.critical ? ' multi-table-page__urgent-pill--critical' : ''}${isFocused ? ' multi-table-page__urgent-pill--active' : ''}`}
+                    onClick={() => handleTabSelect(entry.tableId)}
+                    title={`Focus ${entry.label}`}
+                  >
+                    <span className="multi-table-page__urgent-name">{entry.label}</span>
+                    {entry.secondsLeft !== null && (
+                      <span className="multi-table-page__urgent-clock">{entry.secondsLeft}s</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {/* Batch 5: aggregated session popover */}
         {showSessionAgg && sessionAgg && (
           <>
@@ -6055,14 +6297,25 @@ export default function MultiTablePage() {
           >
             {tables.map((table, idx) => {
               const interactivePane = desktopGridLayout.interactive && isTableTab(table);
+              const isPaneMuted = mutedIds.includes(table.id);
+              const isIdlePane = interactivePane && idx !== activeIndex && !table.isMyTurn;
               return (
                 <div
                   key={table.id}
-                  className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
+                  className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${isIdlePane ? ' multi-table-grid__cell--idle-pane' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
                   onMouseDownCapture={
                     interactivePane
                       ? () => {
                           if (idx !== activeIndex) setActiveIndex(idx);
+                        }
+                      : undefined
+                  }
+                  onPointerEnter={
+                    interactivePane && desktopPrefs.actOnHoveredTable
+                      ? (e) => {
+                          if (e.pointerType === 'mouse' && idx !== activeIndex) {
+                            setActiveIndex(idx);
+                          }
                         }
                       : undefined
                   }
@@ -6095,16 +6348,17 @@ export default function MultiTablePage() {
                       <div className="multi-table-grid__pane-actions">
                         <button
                           type="button"
+                          className={`multi-table-grid__pane-btn${isPaneMuted ? ' multi-table-grid__pane-btn--muted' : ''}`}
+                          aria-pressed={isPaneMuted}
+                          onClick={() => handleQuickAction(table.id, 'mute')}
+                          title={isPaneMuted ? 'Unmute This Table' : 'Mute This Table'}
+                        >
+                          {isPaneMuted ? 'Unmute' : 'Mute'}
+                        </button>
+                        <button
+                          type="button"
                           className="multi-table-grid__pane-btn"
-                          onClick={() => {
-                            const res = openTablePopoutWindow(table.id);
-                            if (!res.opened) {
-                              toast.warning(
-                                'Allow Pop-Ups In Your Browser To Open A Table Window',
-                                4000
-                              );
-                            }
-                          }}
+                          onClick={() => handleOpenPopoutForTable(table.id)}
                           title="Open This Table In A Separate Window"
                         >
                           Pop Out

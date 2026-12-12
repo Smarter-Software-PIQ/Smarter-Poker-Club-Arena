@@ -45,6 +45,7 @@ const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: 'Right-Click Seat', desc: 'Open Quick Player Note For Opponent' },
   { keys: 'Hover Nameplate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
   { keys: 'Tab / Shift+Tab', desc: 'Cycle Between Open Tables' },
+  { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
   { keys: 'M / B / Shift+L', desc: 'Mute Table Sound / Rabbit Hunt / Log Last Hand' },
   { keys: 'Esc', desc: 'Dismiss Raise Panel, Blur Chat, Or Close Active Dialog' },
 ];
