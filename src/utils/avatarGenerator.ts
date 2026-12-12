@@ -118,9 +118,43 @@ export function getDefaultPokerAvatarUrl(): string {
 /**
  * Legacy generated letter/monogram avatars were stored as inline
  * `data:image/svg+xml` URIs before the Shadow Ninja default rolled out.
+ * Distinguishes letter/monogram placeholders (`generateAvatarSvg` /
+ * `generateDefaultAvatar`) from intentional non-alphanumeric poker-symbol
+ * Quick Avatars (`composeQuickAvatar`, e.g. spade/heart/club/diamond) and
+ * bare `<svg/>` test fixtures.
  */
 export function isLegacyLetterAvatarSvg(url: string | null | undefined): boolean {
-  return typeof url === 'string' && /^data:image\/svg\+xml\b/i.test(url.trim());
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!/^data:image\/svg\+xml\b/i.test(trimmed)) return false;
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return true;
+  const header = trimmed.slice(0, commaIdx);
+  let body = trimmed.slice(commaIdx + 1);
+  if (/;base64$/i.test(header)) {
+    try {
+      body = typeof atob === 'function' ? atob(body) : body;
+    } catch {
+      return true;
+    }
+  } else {
+    try {
+      body = decodeURIComponent(body);
+    } catch {
+      // Keep raw body when not percent-encoded
+    }
+  }
+  if (/<linearGradient\b/i.test(body) && /letter-spacing=["']1["']/i.test(body)) {
+    return true;
+  }
+  const textMatch = /<text\b[^>]*>([\s\S]*?)<\/text>/i.exec(body);
+  if (textMatch) {
+    const glyph = textMatch[1].replace(/<[^>]*>/g, '').trim();
+    if (!glyph || /^[A-Za-z0-9?]{1,3}$/.test(glyph)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**

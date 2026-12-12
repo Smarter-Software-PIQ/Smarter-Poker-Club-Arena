@@ -47,6 +47,7 @@ import { useToast } from '../common/Toast';
 import styles from './PlayerNotesPanel.module.css';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { formatLastPlayed, formatNoteDate, formatNotedLine } from '../../utils/playerNoteDates';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { NoteHistory } from './notes/NoteHistory';
@@ -926,11 +927,20 @@ export default function PlayerNotesPanel({
                     aria-hidden="true"
                   />
                   <div className={styles.avatar}>
-                    {note.targetAvatar ? (
-                      <img loading="lazy" decoding="async" src={note.targetAvatar} alt="" />
-                    ) : (
-                      ''
-                    )}
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={getAvatarWithFallback(
+                        note.targetAvatar,
+                        note.targetUserId,
+                        note.targetName || 'Player',
+                        32
+                      )}
+                      alt=""
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                      }}
+                    />
                   </div>
                   <span className={`${styles.targetName} sc-ink--silver`}>{note.targetName}</span>
                 </div>

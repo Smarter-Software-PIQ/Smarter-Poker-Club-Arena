@@ -129,7 +129,8 @@ export const LANDSCAPE_SEAT_LAYOUTS: Record<number, readonly LandscapeSeatPos[]>
 };
 
 export function landscapeSeatLayoutFor(ringSize: number): { x: number; y: number }[] {
-  const clamped = Math.max(2, Math.min(10, Math.round(ringSize || 6)));
+  const safe = Number.isFinite(ringSize) && ringSize > 0 ? ringSize : 6;
+  const clamped = Math.max(2, Math.min(10, Math.round(safe)));
   const ring = LANDSCAPE_SEAT_LAYOUTS[clamped] ?? LANDSCAPE_SEAT_LAYOUTS[6];
   return ring.map((p) => ({ x: p.x, y: p.y }));
 }

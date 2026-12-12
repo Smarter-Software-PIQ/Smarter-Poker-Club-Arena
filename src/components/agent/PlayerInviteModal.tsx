@@ -36,6 +36,7 @@ import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { AgentService } from '../../services/AgentService';
 import styles from './PlayerInviteModal.module.css';
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { publicOrigin } from '../../lib/appBase';
 import { getMyInviteLink } from '../../services/ClubInviteService';
@@ -430,19 +431,21 @@ export default function PlayerInviteModal({
                   searchResults.map((player) => (
                     <div key={player.id} className={styles.resultRow}>
                       <span className={styles.playerFace} aria-hidden="true">
-                        {player.avatarUrl ? (
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            src={player.avatarUrl}
-                            alt=""
-                            className={styles.playerFaceImg}
-                          />
-                        ) : (
-                          <span className={styles.playerInitial}>
-                            {player.displayName.charAt(0)}
-                          </span>
-                        )}
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={getAvatarWithFallback(
+                            player.avatarUrl,
+                            player.id,
+                            player.displayName || player.username || 'Player',
+                            40
+                          )}
+                          alt=""
+                          className={styles.playerFaceImg}
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                          }}
+                        />
                       </span>
                       <span className={styles.playerInfo}>
                         <span className={`${styles.playerName} sc-ink--silver`}>

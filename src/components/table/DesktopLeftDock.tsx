@@ -9,7 +9,7 @@
  * zero felt-reserve reflow.
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SpadeConsole } from '../console/SpadeConsole';
 import type { SessionStats } from '../../services/SessionStatsService';
 import './DesktopLeftDock.css';
@@ -32,6 +32,7 @@ export interface DesktopLeftDockProps {
 }
 
 function formatDuration(startedAtMs: number): string {
+  if (!Number.isFinite(startedAtMs) || startedAtMs <= 0) return '0m';
   const elapsedMin = Math.max(0, Math.floor((Date.now() - startedAtMs) / 60_000));
   const hrs = Math.floor(elapsedMin / 60);
   const mins = elapsedMin % 60;
@@ -41,6 +42,10 @@ function formatDuration(startedAtMs: number): string {
 function formatChips(n: number): string {
   if (!Number.isFinite(n)) return '0';
   return Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
+}
+
+function finiteOrZero(n: number | undefined | null): number {
+  return typeof n === 'number' && Number.isFinite(n) ? n : 0;
 }
 
 export function DesktopLeftDock({
@@ -59,6 +64,55 @@ export function DesktopLeftDock({
   sessionStats,
   onOpenTournamentLobby,
 }: DesktopLeftDockProps) {
+  const dockRef = useRef<HTMLElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const focusInsideRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const [, setDurationTick] = useState(0);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const dockEl = dockRef.current;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.key !== 'Escape' || !dockEl) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && dockEl.contains(active)) {
+        e.preventDefault();
+        e.stopPropagation();
+        focusInsideRef.current = true;
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      const active = document.activeElement as HTMLElement | null;
+      const hadFocus = focusInsideRef.current || Boolean(active && dockEl?.contains(active));
+      const restoreTarget = previousFocusRef.current;
+      focusInsideRef.current = false;
+      previousFocusRef.current = null;
+      if (hadFocus) {
+        if (restoreTarget && restoreTarget.isConnected && !dockEl?.contains(restoreTarget)) {
+          restoreTarget.focus();
+        } else if (active && dockEl?.contains(active)) {
+          active.blur();
+        }
+      }
+    };
+  }, [isOpen]);
+
+  const trackSessionTime = isOpen && !isTournament && Boolean(sessionStats);
+  useEffect(() => {
+    if (!trackSessionTime) return;
+    const timer = window.setInterval(() => {
+      setDurationTick((t) => t + 1);
+    }, 60_000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [trackSessionTime]);
+
   const heroBb = useMemo(() => {
     if (!Number.isFinite(bigBlind) || bigBlind <= 0 || !Number.isFinite(heroStack)) return null;
     return Math.round((heroStack / bigBlind) * 10) / 10;
@@ -66,14 +120,33 @@ export function DesktopLeftDock({
 
   if (!isOpen) return null;
 
-  const net = sessionStats?.profitLoss ?? 0;
+  const net = finiteOrZero(sessionStats?.profitLoss);
   const netSign = net > 0 ? '+' : '';
   const netTone = net > 0 ? 'sc-ink--green' : net < 0 ? 'sc-ink--red' : 'sc-ink--muted';
+  const bbWon = finiteOrZero(sessionStats?.bigBlindsWon);
+  const bbSign = bbWon > 0 ? '+' : '';
+  const safeAnte = finiteOrZero(ante);
+  const safeSeated = Math.max(0, Math.trunc(finiteOrZero(seatedCount)));
+  const safeMaxPlayers = Math.max(0, Math.trunc(finiteOrZero(maxPlayers)));
+  const safeHandNumber = Math.max(0, Math.trunc(finiteOrZero(handNumber)));
 
   return (
     <aside
+      ref={dockRef}
       className="desktop-left-dock"
       aria-label={isTournament ? 'Tournament Dock' : 'Session Dock'}
+      onFocus={(event) => {
+        focusInsideRef.current = true;
+        const from = event.relatedTarget as HTMLElement | null;
+        if (from && !event.currentTarget.contains(from)) {
+          previousFocusRef.current = from;
+        }
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          focusInsideRef.current = false;
+        }
+      }}
     >
       <SpadeConsole
         onClose={onClose}
@@ -81,7 +154,13 @@ export function DesktopLeftDock({
         eyebrow={isTournament ? 'Tournament Wing' : 'Cash Session'}
         title={tableName || (isTournament ? 'Tournament' : 'Table Info')}
         crest="flat"
-        pill={isTournament ? 'Live' : sessionStats ? `${sessionStats.handsPlayed} Hands` : 'Ready'}
+        pill={
+          isTournament
+            ? 'Live'
+            : sessionStats
+              ? `${Math.max(0, Math.trunc(finiteOrZero(sessionStats.handsPlayed)))} Hands`
+              : 'Ready'
+        }
         pillInk={isTournament ? 'blue' : net > 0 ? 'green' : net < 0 ? 'red' : 'blue'}
         foot="foot"
       >
@@ -90,7 +169,7 @@ export function DesktopLeftDock({
             <span className="desktop-left-dock__label">Blinds</span>
             <span className="desktop-left-dock__value">
               {blindsLabel}
-              {ante > 0 ? ` Ante ${formatChips(ante)}` : ''}
+              {safeAnte > 0 ? ` Ante ${formatChips(safeAnte)}` : ''}
             </span>
           </div>
 
@@ -105,7 +184,7 @@ export function DesktopLeftDock({
           <div className="desktop-left-dock__row">
             <span className="desktop-left-dock__label">Seats Filled</span>
             <span className="desktop-left-dock__value">
-              {seatedCount} / {maxPlayers}
+              {safeSeated} / {safeMaxPlayers}
             </span>
           </div>
 
@@ -114,10 +193,10 @@ export function DesktopLeftDock({
             <span className="desktop-left-dock__value">{formatChips(pot)}</span>
           </div>
 
-          {handNumber > 0 && (
+          {safeHandNumber > 0 && (
             <div className="desktop-left-dock__row">
               <span className="desktop-left-dock__label">Hand Number</span>
-              <span className="desktop-left-dock__value">#{handNumber}</span>
+              <span className="desktop-left-dock__value">#{safeHandNumber}</span>
             </div>
           )}
 
@@ -128,8 +207,8 @@ export function DesktopLeftDock({
                 <span className="desktop-left-dock__label">Session Net</span>
                 <span className={`desktop-left-dock__value ${netTone}`}>
                   {netSign}
-                  {formatChips(net)} ({netSign}
-                  {sessionStats.bigBlindsWon.toFixed(1)} BB)
+                  {formatChips(net)} ({bbSign}
+                  {bbWon.toFixed(1)} BB)
                 </span>
               </div>
               <div className="desktop-left-dock__row">
@@ -141,13 +220,14 @@ export function DesktopLeftDock({
               <div className="desktop-left-dock__row">
                 <span className="desktop-left-dock__label">VPIP / PFR</span>
                 <span className="desktop-left-dock__value">
-                  {Math.round(sessionStats.vpipPercent)}% / {Math.round(sessionStats.pfrPercent)}%
+                  {Math.round(finiteOrZero(sessionStats.vpipPercent))}% /{' '}
+                  {Math.round(finiteOrZero(sessionStats.pfrPercent))}%
                 </span>
               </div>
               <div className="desktop-left-dock__row">
                 <span className="desktop-left-dock__label">Pace</span>
                 <span className="desktop-left-dock__value">
-                  {Math.round(sessionStats.handsPerHour)} Hands/Hr
+                  {Math.round(finiteOrZero(sessionStats.handsPerHour))} Hands/Hr
                 </span>
               </div>
             </>

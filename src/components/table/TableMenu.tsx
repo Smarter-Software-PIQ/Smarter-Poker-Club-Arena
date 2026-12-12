@@ -37,6 +37,11 @@ import { useAuthUser } from '../../hooks/useAuthUser';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+} from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
@@ -45,13 +50,6 @@ const TableStudio = lazyWithRetry(() =>
 );
 
 // ─── SVG Icons for Identity section ─── */
-const AvatarIcon = () => (
-  <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-    <circle cx="10" cy="7" r="4" stroke="currentColor" strokeWidth="1.5" fill="none" />
-    <path d="M2 18c0-3.3 3.6-6 8-6s8 2.7 8 6" stroke="currentColor" strokeWidth="1.5" fill="none" />
-  </svg>
-);
-
 const NameTagIcon = () => (
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
     <rect x="2" y="4" width="16" height="12" rx="2" stroke="currentColor" strokeWidth="1.5" />
@@ -551,7 +549,13 @@ export function TableMenu({
   const { settings: playerSettings, toggleSetting: togglePlayerSetting } = useUserTableSettings(
     user?.id
   );
-  const avatarUrl = useHeaderDataStore((s) => s.avatarUrl);
+  const arenaAvatarUrl = useHeaderDataStore((s) => s.arenaAvatarUrl);
+  const resolvedArenaAvatarUrl = getAvatarWithFallback(
+    arenaAvatarUrl,
+    user?.id || 'hero',
+    user?.username || 'Player',
+    36
+  );
   const prevOpenRef = useRef(false);
 
   useEffect(() => {
@@ -604,14 +608,15 @@ export function TableMenu({
         {
           id: 'avatar',
           label: 'Change Avatar',
-          icon: avatarUrl ? (
+          icon: (
             <img
-              src={avatarUrl}
+              src={resolvedArenaAvatarUrl}
               alt="Avatar"
               style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'contain' }}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+              }}
             />
-          ) : (
-            <AvatarIcon />
           ),
           onClick: () => setShowAvatarGallery(true),
         },
@@ -942,7 +947,7 @@ export function TableMenu({
           isOpen={showAvatarGallery}
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
-          currentAvatarUrl={avatarUrl || ''}
+          currentAvatarUrl={arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
           isVip={isVip}
         />
       )}

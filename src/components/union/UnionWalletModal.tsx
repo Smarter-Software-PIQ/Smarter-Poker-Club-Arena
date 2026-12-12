@@ -46,6 +46,7 @@ import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { readUnionDirectory } from '../../services/unionDirectory';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { reportError } from '../../utils/errorReporter';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { fmt, formatWalletChips } from '../../utils/format';
@@ -241,6 +242,11 @@ export function UnionWalletModal({
   onMint,
 }: UnionWalletModalProps) {
   const { user } = useAuthUser();
+  const isMounted = useIsMounted();
+  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
+  useEffect(() => {
+    if (!isOpen) setOwnerClaimsAutoExpand(0);
+  }, [isOpen]);
   const [mode, setMode] = useState<Mode>('send');
   /** The amount sheet over the desk: open for a send or a pull, else closed. */
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -275,7 +281,6 @@ export function UnionWalletModal({
   /** Synchronous guard for two taps that arrive before React paints `busy`. */
   const busyRef = useRef(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   const toast = useOptionalToast();
   const [liveBalance, setLiveBalance] = useState(balance);
   const [reserveLedger, setReserveLedger] = useState<
@@ -321,10 +326,6 @@ export function UnionWalletModal({
   }, []);
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = sheetOpen;
-
-  useEffect(() => {
-    if (!isOpen) setOwnerClaimsAutoExpand(0);
-  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -538,7 +539,7 @@ export function UnionWalletModal({
   const loadLedger = useCallback(
     async (offset: number) => {
       const seq = ++ledgerSeq.current;
-      const current = () => seq === ledgerSeq.current;
+      const current = () => isMounted.current && seq === ledgerSeq.current;
       setLedgerLoading(true);
       setLedgerError(null);
       try {
@@ -576,12 +577,15 @@ export function UnionWalletModal({
         if (current()) setLedgerLoading(false);
       }
     },
-    [unionId, walletKey]
+    [unionId, walletKey, isMounted]
   );
 
   useEffect(() => {
     if (!isOpen || readOnly || mode !== 'ledger') return;
     void loadLedger(0);
+    return () => {
+      ledgerSeq.current += 1;
+    };
   }, [isOpen, readOnly, mode, loadLedger]);
 
   useEffect(() => {
@@ -760,19 +764,24 @@ export function UnionWalletModal({
     /* A confirmed movement toasts and closes the wallet (Dan, 2026-10-22):
        the operator never has to X off a finished pull or send. Refusals and
        unknown outcomes stay on screen with their reason. */
+    const directoryVersion = directoryLoadVersion.current;
+    const isCurrentSend = () =>
+      isMounted.current && directoryVersion === directoryLoadVersion.current;
     const outcome: { confirmed: string | null; queued: string | null } = {
       confirmed: null,
       queued: null,
     };
     const succeed = (text: string) => {
       outcome.confirmed = text;
-      setNotice({ ok: true, text });
+      if (isCurrentSend()) setNotice({ ok: true, text });
+    };
+    const setLiveBalanceIfCurrent = (next: number | ((prev: number) => number)) => {
+      if (isCurrentSend()) setLiveBalance(next);
     };
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
     let opId: string | null = null;
-    const directoryVersion = directoryLoadVersion.current;
     const rpc = (name: string, args: Record<string, unknown>) => supabase.rpc(name, args);
     const acknowledge = async () => {
       if (!opId) return;
@@ -786,7 +795,7 @@ export function UnionWalletModal({
     };
     try {
       opId = await reserveDurableUnionWalletOperation(intentScope, rpc);
-      if (directoryVersion !== directoryLoadVersion.current) return;
+      if (!isCurrentSend()) return;
       if (mode === 'send') {
         if (target.type === 'member') {
           const { data, error, status } = await supabase.rpc('fn_union_send_to_member', {
@@ -818,7 +827,7 @@ export function UnionWalletModal({
           succeed(
             `Sent ${fmt(amt)} ${kind === 'chips' ? 'Chips' : kind === 'diamonds' ? 'Diamonds' : 'Promo Chips'} To ${who}.${landed ? landed + '.' : ''}`
           );
-          if (res.wallet_after != null) setLiveBalance(res.wallet_after);
+          if (res.wallet_after != null) setLiveBalanceIfCurrent(res.wallet_after);
         } else {
           const r = clubSendRoute(walletKey, kind);
           if (r.kind === 'refused') throw new Error(r.reason);
@@ -837,8 +846,8 @@ export function UnionWalletModal({
             succeed(`Sent ${fmt(amt)} Promo Chips Into ${theClub(target.data.name)} Promo Wallet.`);
             // The wallet's figure after the send, from the row that moved it,
             // rather than a subtraction on this screen.
-            if (typeof sent?.promoAfter === 'number') setLiveBalance(sent.promoAfter);
-            else setLiveBalance((prev) => prev - amt);
+            if (typeof sent?.promoAfter === 'number') setLiveBalanceIfCurrent(sent.promoAfter);
+            else setLiveBalanceIfCurrent((prev) => prev - amt);
           } else {
             const sent = (await unionApi.sendToClub(
               unionId,
@@ -848,8 +857,9 @@ export function UnionWalletModal({
               opId
             )) as { unionBalanceAfter?: number | null };
             succeed(`Sent ${fmt(amt)} Chips Into ${theClub(target.data.name)} Club Bank.`);
-            if (typeof sent?.unionBalanceAfter === 'number') setLiveBalance(sent.unionBalanceAfter);
-            else setLiveBalance((prev) => prev - amt);
+            if (typeof sent?.unionBalanceAfter === 'number')
+              setLiveBalanceIfCurrent(sent.unionBalanceAfter);
+            else setLiveBalanceIfCurrent((prev) => prev - amt);
           }
         }
       } else {
@@ -890,6 +900,7 @@ export function UnionWalletModal({
           if (cb.success === false) {
             if (cb.duplicate) {
               await acknowledge();
+              if (!isCurrentSend()) return;
               setAmount('');
               succeed('This Money Move Was Already Processed. The Wallet Is Refreshing.');
               try {
@@ -914,8 +925,8 @@ export function UnionWalletModal({
               : `Pulled ${fmt(amt)} Chips Back From ${theClub(target.data.name)} Club Bank.`
           );
           const after = isPromoPull ? cb.promo_after : cb.union_balance;
-          if (typeof after === 'number') setLiveBalance(after);
-          else setLiveBalance((prev) => prev + amt);
+          if (typeof after === 'number') setLiveBalanceIfCurrent(after);
+          else setLiveBalanceIfCurrent((prev) => prev + amt);
         } else if (memberClaimDestination && ownUnion) {
           const { data, error, status } = await supabase.rpc('fn_owner_wallet_claim_back', {
             p_club_id: target.type === 'member' ? target.data.club_id : target.data.id,
@@ -937,6 +948,10 @@ export function UnionWalletModal({
           if (data?.success !== true)
             throw new Error('Owner Claim Receipt Is Missing. Retry The Same Claim.');
           const receipt = ownerClaimReceipt(data, exactAmount, walletLabel);
+          if (!isCurrentSend()) {
+            await acknowledge();
+            return;
+          }
           if (receipt.queuedOnly) {
             outcome.queued = receipt.message;
             setNotice({ ok: false, text: receipt.message });
@@ -949,11 +964,12 @@ export function UnionWalletModal({
             data.destination_balance_after != null &&
             Number.isFinite(Number(data.destination_balance_after))
           ) {
-            setLiveBalance(Number(data.destination_balance_after));
+            setLiveBalanceIfCurrent(Number(data.destination_balance_after));
           }
         }
       }
       await acknowledge();
+      if (!isCurrentSend()) return;
       setAmount('');
       try {
         onSent?.();
@@ -965,17 +981,20 @@ export function UnionWalletModal({
     } catch (err: any) {
       if (err?.definitive === true) await acknowledge();
       reportError(err, 'UnionWalletModal.action_failed');
-      setNotice({
-        ok: false,
-        // Maintenance break refusal is definitive (2026-10-16).
-        text: isPlatformFrozenError(err)
-          ? PLATFORM_FROZEN_MESSAGE
-          : err.message || 'The Action Was Refused.',
-      });
+      if (isCurrentSend()) {
+        setNotice({
+          ok: false,
+          // Maintenance break refusal is definitive (2026-10-16).
+          text: isPlatformFrozenError(err)
+            ? PLATFORM_FROZEN_MESSAGE
+            : err.message || 'The Action Was Refused.',
+        });
+      }
     } finally {
       busyRef.current = false;
-      setBusy(false);
+      if (isMounted.current) setBusy(false);
     }
+    if (!isCurrentSend()) return;
     if (outcome.confirmed) {
       toast?.success(outcome.confirmed);
       onClose();
@@ -1000,6 +1019,7 @@ export function UnionWalletModal({
     claimSource,
     memberClaimDestination,
     amountRefusal,
+    isMounted,
   ]);
 
   const canMint =

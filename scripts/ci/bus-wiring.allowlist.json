@@ -1,14 +1,3 @@
 {
-  "_comment": "Events something LISTENS for that nothing emits. Each entry is a deliberate, explained gap, not a shrug. Build the emitter or delete the dead listener -> delete the entry. check-bus-wiring.mjs enforces both directions: no new dead listeners and no stale allowlist entries.",
-
-  "_superseded_by_snapshot": "Subscribed in TablePage.tsx; superseded by server-authoritative snapshots during the migration.",
-  "ACTION_TIMER_STARTED": "PreciseActionTimer — STEP 4, superseded by authoritative table snapshots",
-  "ACTION_TIMER_EXPIRED": "PreciseActionTimer — STEP 4, superseded by authoritative table snapshots",
-  "ACTION_REJECTED": "ServerActionValidator — STEP 4, action errors return on the RPC/WS response",
-  "STATE_INTEGRITY_VIOLATION": "StateVerifier — STEP 4, server-side integrity alerts do not emit on client bus",
-  "TIME_BANK_EXTENDED": "TimeBankEngine — STEP 5, superseded by snapshot time_bank_remaining and RPC result",
-  "TIME_BANK_EXTENSION_DENIED": "TimeBankEngine — STEP 5, superseded by RPC refusal toast",
-
-  "_harmless_duplicates": "A second listener for an event covered by another that IS emitted.",
-  "WS_RECONNECTING": "MultiTablePage also listens for WS_DISCONNECTED, which the watchdog does emit, so the reconnecting chip works; this subscription is redundant, not broken"
+  "_comment": "Events something LISTENS for that nothing emits. Zero entries allowed in steady state: every bus subscription must have a real emitter, or be removed when superseded. check-bus-wiring.mjs enforces both directions: no new dead listeners and no stale allowlist entries."
 }

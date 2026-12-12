@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { reportError } from '../../utils/errorReporter';
 import {
   CLAIM_SOURCE_LABELS,
   ownerClaimPendingNote,
@@ -7,6 +8,16 @@ import {
 } from '../../services/ownerWalletClaim';
 import { exactChipFigure } from '../../utils/cashierAmount';
 import { CLAIM_DESTINATION_LABELS, type ClaimDestination } from './claimReturnWallets';
+
+function isPositiveClaimAmount(
+  text: string | undefined,
+  value: string | number | undefined
+): boolean {
+  const raw = text ?? value;
+  if (raw === undefined || raw === null) return false;
+  const numeric = Number(raw);
+  return Number.isFinite(numeric) && numeric > 0;
+}
 
 const sourceLabels = {
   ...CLAIM_SOURCE_LABELS,
@@ -69,22 +80,44 @@ export default function OwnerWalletClaims({
   const [cancelling, setCancelling] = useState('');
   const inFlight = useRef(false);
   const mounted = useRef(false);
+  const scopeKey = `${clubId ?? ''}:${unionId ?? ''}`;
+  const scopeRef = useRef(scopeKey);
+  const loadSeqRef = useRef(0);
+  const prevAutoExpandKeyRef = useRef(autoExpandKey);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      loadSeqRef.current += 1;
     };
   }, []);
   useEffect(() => {
-    if (autoExpandKey > 0) {
+    if (scopeRef.current !== scopeKey) {
+      scopeRef.current = scopeKey;
+      loadSeqRef.current += 1;
+      setRows(null);
+      setError('');
+      setCancelling('');
+    }
+  }, [scopeKey]);
+  useEffect(() => {
+    if (autoExpandKey > 0 && autoExpandKey !== prevAutoExpandKeyRef.current) {
       setExpanded(true);
       setRevision((value) => value + 1);
     }
+    prevAutoExpandKeyRef.current = autoExpandKey;
   }, [autoExpandKey]);
   useEffect(() => {
-    if (!expanded || (!clubId && !unionId)) return;
+    if (!clubId && !unionId) {
+      loadSeqRef.current += 1;
+      setRows(null);
+      setError('');
+      return;
+    }
+    if (!expanded) return;
     let live = true;
-    setRows(null);
+    const seq = ++loadSeqRef.current;
+    const activeScope = scopeKey;
     setError('');
     void (async () => {
       try {
@@ -92,18 +125,33 @@ export default function OwnerWalletClaims({
           p_club_id: clubId,
           ...(unionId ? { p_union_id: unionId } : {}),
         });
-        if (problem || !Array.isArray(data)) throw new Error('Could Not Read Wallet Claims');
-        if (live) setRows(data);
-      } catch {
-        if (live) setError('Could Not Read Wallet Claims. Refresh To Try Again.');
+        if (problem || !Array.isArray(data))
+          throw problem ?? new Error('Could Not Read Wallet Claims');
+        if (
+          live &&
+          mounted.current &&
+          seq === loadSeqRef.current &&
+          scopeRef.current === activeScope
+        )
+          setRows(data);
+      } catch (err) {
+        reportError(err, 'OwnerWalletClaims.load');
+        if (
+          live &&
+          mounted.current &&
+          seq === loadSeqRef.current &&
+          scopeRef.current === activeScope
+        )
+          setError('Could Not Read Wallet Claims. Refresh To Try Again.');
       }
     })();
     return () => {
       live = false;
     };
-  }, [expanded, clubId, unionId, revision]);
+  }, [expanded, clubId, unionId, scopeKey, revision]);
   async function release(claim: Claim) {
     if (inFlight.current) return;
+    const activeScope = scopeRef.current;
     inFlight.current = true;
     setCancelling(claim.op_id);
     setError('');
@@ -111,14 +159,16 @@ export default function OwnerWalletClaims({
       const { data, error: problem } = await supabase.rpc('fn_cancel_owner_wallet_claim', {
         p_op_id: claim.op_id,
       });
-      if (problem || !data?.success) throw new Error('The Release Could Not Be Verified');
-      if (mounted.current) setRevision((value) => value + 1);
-    } catch {
-      if (mounted.current)
+      if (problem || !data?.success)
+        throw problem ?? new Error('The Release Could Not Be Verified');
+      if (mounted.current && scopeRef.current === activeScope) setRevision((value) => value + 1);
+    } catch (err) {
+      reportError(err, 'OwnerWalletClaims.release');
+      if (mounted.current && scopeRef.current === activeScope)
         setError('The Release Could Not Be Verified. Refresh To Check The Claim.');
     } finally {
       inFlight.current = false;
-      if (mounted.current) setCancelling('');
+      if (mounted.current && scopeRef.current === activeScope) setCancelling('');
     }
   }
   return (
@@ -145,10 +195,16 @@ export default function OwnerWalletClaims({
           {!error && rows === null && <p role="status">Reading Claims...</p>}
           {rows?.length === 0 && <p>No Claims Recorded.</p>}
           {rows?.map((claim) => {
+            const hasOutstanding = isPositiveClaimAmount(
+              claim.outstanding_amount_text,
+              claim.outstanding_amount
+            );
+            const hasCancelled = isPositiveClaimAmount(
+              claim.cancelled_amount_text,
+              claim.cancelled_amount
+            );
             const pendingNote =
-              Number(claim.outstanding_amount) > 0 || claim.last_error
-                ? ownerClaimPendingNote(claim)
-                : '';
+              hasOutstanding || claim.last_error ? ownerClaimPendingNote(claim) : '';
             return (
               <section key={claim.op_id}>
                 <strong>{claim.holder_name || memberName(claim.holder_id) || 'Club Member'}</strong>
@@ -168,16 +224,16 @@ export default function OwnerWalletClaims({
                   {exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}
                 </div>
                 {pendingNote && <div>{pendingNote}</div>}
-                {Number(claim.promo_locks_released) > 0 && (
+                {isPositiveClaimAmount(undefined, claim.promo_locks_released ?? undefined) && (
                   <div>Promo Locks Released {exactChipFigure(claim.promo_locks_released!)}</div>
                 )}
-                {Number(claim.cancelled_amount) > 0 && (
+                {hasCancelled && (
                   <div>
                     Released{' '}
                     {exactChipFigure(claim.cancelled_amount_text ?? claim.cancelled_amount!)}
                   </div>
                 )}
-                {Number(claim.outstanding_amount) > 0 && (
+                {hasOutstanding && (
                   <button
                     className={actionClassName}
                     type="button"

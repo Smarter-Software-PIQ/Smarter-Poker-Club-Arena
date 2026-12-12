@@ -248,20 +248,11 @@ describe('authoritative decision readiness', () => {
     expect(turnChange).toContain('isTimeBankActive: resolvedTimer.isTimeBankActive,');
   });
 
-  it('ACTION_TIMER_STARTED uses serverNow() and resets isTimeBankActive on a new turn; ACTION_TIMER_EXPIRED clears isTimeBankActive', () => {
-    const started = page.slice(
-      page.indexOf("useMasterBusSubscription('ACTION_TIMER_STARTED'"),
-      page.indexOf("useMasterBusSubscription('ACTION_TIMER_EXPIRED'")
-    );
-    expect(started).toContain('serverNow()');
-    expect(started).not.toContain('Date.now()');
-    expect(started).toContain('isTimeBankActive: sameTurn ? prev.isTimeBankActive : false,');
-
-    const expired = page.slice(
-      page.indexOf("useMasterBusSubscription('ACTION_TIMER_EXPIRED'"),
-      page.indexOf("useMasterBusSubscription('STATE_INTEGRITY_VIOLATION'")
-    );
-    expect(expired).toContain('isTimeBankActive: false,');
+  it('does not retain dead superseded Phase 8 MasterBus timer/rejection subscriptions in TablePage', () => {
+    expect(page).not.toContain("useMasterBusSubscription('ACTION_REJECTED'");
+    expect(page).not.toContain("useMasterBusSubscription('ACTION_TIMER_STARTED'");
+    expect(page).not.toContain("useMasterBusSubscription('ACTION_TIMER_EXPIRED'");
+    expect(page).not.toContain("useMasterBusSubscription('STATE_INTEGRITY_VIOLATION'");
   });
 });
 
