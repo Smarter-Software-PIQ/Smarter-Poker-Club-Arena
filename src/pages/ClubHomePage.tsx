@@ -3485,20 +3485,18 @@ function ClubHomePageContent({
           const { data: liveCountRaw, error: liveCountErr } = await liveMemberCountPromise;
           if (liveCountErr) {
             reportError(liveCountErr, 'ClubHomePage.standaloneMemberCount');
-            memberCountSource = 'fallback';
-          } else {
-            // bigint over PostgREST can arrive as a JSON number or a string.
-            const liveCount = liveCountRaw == null ? null : Number(liveCountRaw);
+          }
+          // bigint over PostgREST can arrive as a JSON number or a string.
+          const liveCount = liveCountErr || liveCountRaw == null ? null : Number(liveCountRaw);
 
-            if (liveCount != null && Number.isFinite(liveCount) && liveCount > 0) {
-              if (getIsMounted && !getIsMounted()) return;
-              setClub((prev) => (prev ? { ...prev, member_count: liveCount } : prev));
-              // Also update clubData so the level calculation below uses the live count
-              clubData.member_count = liveCount;
-              memberCountSource = 'live';
-            } else {
-              memberCountSource = 'fallback';
-            }
+          if (liveCount != null && Number.isFinite(liveCount) && liveCount > 0) {
+            if (getIsMounted && !getIsMounted()) return;
+            setClub((prev) => (prev ? { ...prev, member_count: liveCount } : prev));
+            // Also update clubData so the level calculation below uses the live count
+            clubData.member_count = liveCount;
+            memberCountSource = 'live';
+          } else {
+            memberCountSource = 'fallback';
           }
         } catch (e) {
           reportError(e, 'ClubHomePage.setClub');
