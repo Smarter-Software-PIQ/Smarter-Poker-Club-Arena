@@ -8,6 +8,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { unionWalletIntentRpc } from '../helpers/unionWalletIntentRpc';
+
+const durableIntents = unionWalletIntentRpc();
 
 const IDS = vi.hoisted(() => ({
   USER: '10000000-0000-4000-8000-000000000001',
@@ -257,7 +260,13 @@ const WAIT = { timeout: 5000 };
 
 function wireUnionMocks(opts?: { failBbjOnCall?: number }) {
   let bbjCalls = 0;
-  state.rpcHandler = (name) => {
+  state.rpcHandler = (name, args) => {
+    if (
+      name === 'fn_union_wallet_reserve_intent' ||
+      name === 'fn_union_wallet_acknowledge_intent'
+    ) {
+      return durableIntents.call(name, args ?? {}, () => ({ data: null, error: null }));
+    }
     if (name === 'fn_is_union_operator') return { data: true, error: null };
     return { data: [], error: null };
   };
@@ -350,6 +359,7 @@ function wireUnionMocks(opts?: { failBbjOnCall?: number }) {
 
 describe('Wave Q Ops & P3 Hardening', () => {
   beforeEach(() => {
+    durableIntents.clear();
     vi.clearAllMocks();
     sessionStorage.clear();
     localStorage.clear();
