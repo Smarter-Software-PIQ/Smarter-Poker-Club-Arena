@@ -18,6 +18,7 @@ import { ThemeSettingsModal } from './ThemeSettingsModal';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { supabase } from '../../lib/supabase';
+import { reportError } from '../../utils/errorReporter';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
 import { generateDefaultAvatar } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
@@ -189,7 +190,11 @@ export function SettingsPanel({
       .select('is_vip, tier')
       .eq('id', id)
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          reportError(error, 'SettingsPanel.vipRead');
+          return;
+        }
         if (!cancelled && data) setResolvedVip(data.is_vip === true || data.tier === 'vip');
       });
     return () => {

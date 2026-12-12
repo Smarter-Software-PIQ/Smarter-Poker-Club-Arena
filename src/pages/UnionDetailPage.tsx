@@ -386,7 +386,10 @@ export default function UnionDetailPage() {
 
         if (unionData?.settings?.crossClubTournaments && clubsData && clubsData.length > 0) {
           const clubIds = clubsData.map((c) => c.clubId);
-          const [{ data: clubTournaments }, { data: xmttTournaments }] = await Promise.all([
+          const [
+            { data: clubTournaments, error: clubTErr },
+            { data: xmttTournaments, error: xmttTErr },
+          ] = await Promise.all([
             // PRIVACY + COMPLETENESS FIX 2026-08-19: the first query listed by
             // member club id, exposing every club's PRIVATE tournaments
             // union-wide; the second required is_xmtt, hiding union-owned
@@ -404,6 +407,8 @@ export default function UnionDetailPage() {
               .eq('is_xmtt', true)
               .limit(0),
           ]);
+          if (clubTErr) reportError(clubTErr, 'UnionDetailPage.clubTournaments');
+          if (xmttTErr) reportError(xmttTErr, 'UnionDetailPage.xmttTournaments');
           if (!isMounted) return;
           const allTournaments = [...(clubTournaments || []), ...(xmttTournaments || [])];
           const seen = new Set<string>();
@@ -1745,7 +1750,10 @@ export default function UnionDetailPage() {
                   .eq('union_id', unionId)
                   .eq('is_xmtt', true)
                   .limit(0),
-              ]).then(([{ data: clubT }, { data: xmttT }]) => {
+              ]).then(([{ data: clubT, error: clubTErr }, { data: xmttT, error: xmttTErr }]) => {
+                if (clubTErr) reportError(clubTErr, 'UnionDetailPage.refreshClubTournaments');
+                if (xmttTErr) reportError(xmttTErr, 'UnionDetailPage.refreshXmttTournaments');
+                if (clubTErr && xmttTErr) return;
                 const allT = [...(clubT || []), ...(xmttT || [])];
                 const seen = new Set<string>();
                 const deduped = allT.filter((t) => {

@@ -92,22 +92,26 @@ describe('Wave O discarded-error-read hardening', () => {
     vi.clearAllMocks();
   });
 
-  it('unionScope.resolveClubUnionId reports error and does not poison session cache with null', async () => {
-    const { resolveClubUnionId, clearUnionScopeCache } = await import('../../src/utils/unionScope');
+  it('unionScope.resolveClubUnionId and clubGamesOrFilter reject on DB read error without poisoning cache', async () => {
+    const { resolveClubUnionId, clubGamesOrFilter, clearUnionScopeCache } =
+      await import('../../src/utils/unionScope');
     clearUnionScopeCache();
 
     const dbErr = { message: 'timeout', code: '57014' };
     fromMock
       .mockReturnValueOnce(chainReturning({ data: null, error: dbErr }))
+      .mockReturnValueOnce(chainReturning({ data: null, error: dbErr }))
       .mockReturnValueOnce(chainReturning({ data: { union_id: 'union-999' }, error: null }));
 
-    const first = await resolveClubUnionId('club-1');
-    expect(first).toBeNull();
+    await expect(resolveClubUnionId('club-1')).rejects.toEqual(dbErr);
     expect(reportErrorMock).toHaveBeenCalledWith(dbErr, 'unionScope.resolveClubUnionId');
 
+    // clubGamesOrFilter must also reject rather than silently dropping union games.
+    await expect(clubGamesOrFilter('club-1')).rejects.toEqual(dbErr);
+
     // Because the transient error was not cached, the next call recovers the real union_id.
-    const second = await resolveClubUnionId('club-1');
-    expect(second).toBe('union-999');
+    const filter = await clubGamesOrFilter('club-1');
+    expect(filter).toBe('club_id.eq.club-1,union_id.eq.union-999');
   });
 
   it('ChipFlowService.transfer fails closed on rate-limit read error and does not call transfer RPC', async () => {
@@ -149,21 +153,29 @@ describe('Wave O discarded-error-read hardening', () => {
     expect(emitMock).not.toHaveBeenCalledWith('NOTIFICATION_COUNT_CHANGED', expect.anything());
   });
 
-  it('BlockService.isBlocked reports warmCache error and retries on next call instead of caching empty', async () => {
+  it('BlockService.isBlocked clears prior account cache and throws cleanly on warmCache error', async () => {
     const { blockService } = await import('../../src/services/BlockService');
     blockService.invalidateCache();
 
+    // Warm cache for account A with blocked user 'target-x'
+    fromMock.mockReturnValueOnce(
+      chainReturning({ data: [{ blocked_id: 'target-x' }], error: null })
+    );
+    expect(await blockService.isBlocked('account-a', 'target-x')).toBe(true);
+
+    // Switching to account B when B's read errors must clear A's cached set and reject —
+    // never returning true from account A's cache.
     const readErr = { message: 'rls timeout', code: '57014' };
     fromMock
       .mockReturnValueOnce(chainReturning({ data: null, error: readErr }))
       .mockReturnValueOnce(chainReturning({ data: [{ blocked_id: 'bad-actor' }], error: null }));
 
-    const first = await blockService.isBlocked('viewer-1', 'bad-actor');
-    expect(first).toBe(false);
+    await expect(blockService.isBlocked('account-b', 'target-x')).rejects.toEqual(readErr);
     expect(reportErrorMock).toHaveBeenCalledWith(readErr, 'BlockService.warmCache');
 
-    const second = await blockService.isBlocked('viewer-1', 'bad-actor');
-    expect(second).toBe(true);
+    // Next call for account B retries cleanly and sees only B's blocks.
+    expect(await blockService.isBlocked('account-b', 'target-x')).toBe(false);
+    expect(await blockService.isBlocked('account-b', 'bad-actor')).toBe(true);
   });
 
   it('CreditService.setCreditLine reports and throws DB error instead of false missing-agent error', async () => {

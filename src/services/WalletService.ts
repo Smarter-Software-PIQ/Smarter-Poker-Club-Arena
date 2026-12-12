@@ -277,7 +277,9 @@ export const WalletService = {
     // idempotency, and writes the chip_transactions mint row + audit log.
     const {
       data: { session },
+      error: sessionError,
     } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
     const token = session?.access_token;
     const minterId = session?.user?.id;
     if (!token || !minterId || callerId !== minterId) {

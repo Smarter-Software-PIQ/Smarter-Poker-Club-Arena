@@ -66,6 +66,9 @@ export function refusalText(err: { message?: string; code?: string } | null | un
   if (counted) {
     return `Only ${counted[1]} Of ${counted[2]} Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.`;
   }
+  if (err?.code === '28000' || msg.startsWith('SESSION_REVOKED')) {
+    return 'Your Session Has Ended. Sign In Again To Change This Rule.';
+  }
   if (err?.code === 'P0428' || msg.startsWith('SECOND_FACTOR_REQUIRED')) {
     return 'Confirm Your Authenticator Code To Change This Rule.';
   }

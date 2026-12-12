@@ -3358,6 +3358,9 @@ function ClubHomePageContent({
           // A silent failure here degrades gracefully: unionClubIds defaults
           // to [resolvedId] (showing only club tables) and member_count defaults
           // to the stale DB row value. A throw here crashes the entire lobby!
+          if (memberCountResult.error) {
+            reportError(memberCountResult.error, 'ClubHomePage.unionClubMemberCount');
+          }
           if (!allUcResult.error && allUcResult.data && allUcResult.data.length > 0) {
             unionClubIds = allUcResult.data.map((r) => r.club_id);
           }
@@ -3479,18 +3482,23 @@ function ClubHomePageContent({
       // Without this, standalone clubs display the stale clubs.member_count value
       if (!unionId) {
         try {
-          const { data: liveCountRaw } = await liveMemberCountPromise;
-          // bigint over PostgREST can arrive as a JSON number or a string.
-          const liveCount = liveCountRaw == null ? null : Number(liveCountRaw);
-
-          if (liveCount != null && Number.isFinite(liveCount) && liveCount > 0) {
-            if (getIsMounted && !getIsMounted()) return;
-            setClub((prev) => (prev ? { ...prev, member_count: liveCount } : prev));
-            // Also update clubData so the level calculation below uses the live count
-            clubData.member_count = liveCount;
-            memberCountSource = 'live';
-          } else {
+          const { data: liveCountRaw, error: liveCountErr } = await liveMemberCountPromise;
+          if (liveCountErr) {
+            reportError(liveCountErr, 'ClubHomePage.standaloneMemberCount');
             memberCountSource = 'fallback';
+          } else {
+            // bigint over PostgREST can arrive as a JSON number or a string.
+            const liveCount = liveCountRaw == null ? null : Number(liveCountRaw);
+
+            if (liveCount != null && Number.isFinite(liveCount) && liveCount > 0) {
+              if (getIsMounted && !getIsMounted()) return;
+              setClub((prev) => (prev ? { ...prev, member_count: liveCount } : prev));
+              // Also update clubData so the level calculation below uses the live count
+              clubData.member_count = liveCount;
+              memberCountSource = 'live';
+            } else {
+              memberCountSource = 'fallback';
+            }
           }
         } catch (e) {
           reportError(e, 'ClubHomePage.setClub');

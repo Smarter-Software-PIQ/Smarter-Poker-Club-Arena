@@ -121,7 +121,11 @@ export default function AuthPage() {
     if (mode === 'update') return; // a recovery session is signed in on purpose
     supabase.auth
       .getUser()
-      .then(({ data: { user } }) => {
+      .then(({ data: { user }, error: userError }) => {
+        if (userError) {
+          if (!IS_NATIVE_BUILD) window.location.href = signInUrl('/');
+          return;
+        }
         if (user) {
           navigate(afterSignIn, { replace: true });
         } else if (!IS_NATIVE_BUILD) {

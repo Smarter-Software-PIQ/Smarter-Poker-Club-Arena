@@ -241,13 +241,25 @@ export function DashboardTab({ clubId }: { clubId: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  // `loadSeqRef` tracks clubId / mount staleness ONLY — never bumped by a
+  // normal refresh, so steady realtime traffic cannot cancel an in-flight
+  // load and trap the spinner.
   const loadSeqRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const rerunRequestedRef = useRef(false);
+  const healthRef = useRef<HealthData | null>(null);
 
   const load = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
+    if (inFlightRef.current) {
+      rerunRequestedRef.current = true;
+      return;
+    }
+    const seq = loadSeqRef.current;
     const isCurrent = () => isMounted.current && seq === loadSeqRef.current;
+    inFlightRef.current = true;
+    rerunRequestedRef.current = false;
     try {
-      setLoading(true);
+      if (healthRef.current === null) setLoading(true);
       setLoadError(null);
       const uuid = await resolveClubUUID(clubId);
       if (!isCurrent()) return;
@@ -323,6 +335,18 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
       if (!isCurrent()) return;
 
+      const queryError =
+        membersRes.error ||
+        tablesRes.error ||
+        rakeRes.error ||
+        newMembersRes.error ||
+        totalCashoutsRes.error ||
+        approvedCashoutsRes.error;
+      if (queryError) {
+        reportError(queryError, 'AdminDashboardPage.DashboardTab.load');
+        throw queryError;
+      }
+
       const members = membersRes.data || [];
       const tables = tablesRes.data || [];
       const rakeData = rakeRes.data || [];
@@ -376,7 +400,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
       const status =
         healthScore >= 70 ? 'Healthy' : healthScore >= 40 ? 'Needs Attention' : 'Critical';
 
-      setHealth({
+      const nextHealth: HealthData = {
         healthScore: Math.min(100, healthScore),
         color,
         status,
@@ -400,7 +424,9 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             buyins: approvedCashouts,
           },
         },
-      });
+      };
+      healthRef.current = nextHealth;
+      setHealth(nextHealth);
 
       setStats({
         totalVolume: totalRake,
@@ -417,11 +443,22 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             : 'Failed To Load Dashboard'
         );
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) {
+        inFlightRef.current = false;
+        setLoading(false);
+        if (rerunRequestedRef.current) {
+          rerunRequestedRef.current = false;
+          void load();
+        }
+      }
     }
   }, [clubId, isMounted]);
 
   useEffect(() => {
+    loadSeqRef.current += 1;
+    inFlightRef.current = false;
+    rerunRequestedRef.current = false;
+    healthRef.current = null;
     setHealth(null);
     setStats(null);
     setLoadError(null);
@@ -429,6 +466,8 @@ export function DashboardTab({ clubId }: { clubId: string }) {
     void load();
     return () => {
       loadSeqRef.current += 1;
+      inFlightRef.current = false;
+      rerunRequestedRef.current = false;
     };
   }, [load]);
 
@@ -470,7 +509,17 @@ export function DashboardTab({ clubId }: { clubId: string }) {
     if (!clubId) return;
     let isMounted = true;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
+    let realtimeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     const channelKey = `admin-dashboard-${clubId}`;
+
+    const scheduleRealtimeReload = () => {
+      if (!isMounted) return;
+      if (realtimeDebounceTimer !== null) clearTimeout(realtimeDebounceTimer);
+      realtimeDebounceTimer = setTimeout(() => {
+        realtimeDebounceTimer = null;
+        if (isMounted) void loadRef.current();
+      }, 450);
+    };
 
     const setupRealtime = async () => {
       const resolvedId = await resolveClubUUID(clubId);
@@ -487,7 +536,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             table: 'club_members',
             filter: `club_id=eq.${resolvedId}`,
           },
-          () => loadRef.current()
+          scheduleRealtimeReload
         )
         .on(
           'postgres_changes',
@@ -497,7 +546,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             table: 'cashout_requests',
             filter: `club_id=eq.${resolvedId}`,
           },
-          () => loadRef.current()
+          scheduleRealtimeReload
         )
         .subscribe((status: string, err?: Error) => {
           if (status === 'CHANNEL_ERROR') {
@@ -516,6 +565,10 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
     return () => {
       isMounted = false;
+      if (realtimeDebounceTimer !== null) {
+        clearTimeout(realtimeDebounceTimer);
+        realtimeDebounceTimer = null;
+      }
       masterBus.removeChannelFactory?.(channelKey);
       if (acquiredChannel) {
         masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
@@ -526,7 +579,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
   // ── Visibility Refresh — refresh on tab focus after 30s ──
   useVisibilityRefresh(load);
 
-  if (loading)
+  if (loading && health === null)
     return (
       <div className="admin-tab-content">
         <div className="admin-skeleton-row">
@@ -540,12 +593,12 @@ export function DashboardTab({ clubId }: { clubId: string }) {
       </div>
     );
 
-  if (loadError || !health)
+  if (!health)
     return (
       <div className="admin-error-state">
         <div className="admin-error-icon">⚠</div>
         <div className="admin-error-msg">{loadError || 'Failed To Load Health Metrics'}</div>
-        <button onClick={load} className="admin-btn admin-btn-primary">
+        <button onClick={() => void load()} className="admin-btn admin-btn-primary">
           ↻ Retry
         </button>
       </div>
@@ -557,6 +610,18 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
   return (
     <div className="admin-tab-content">
+      {loadError && (
+        <div
+          className="admin-error-state"
+          role="alert"
+          style={{ marginBottom: '12px', padding: '10px 14px', flexDirection: 'row', gap: '12px' }}
+        >
+          <span className="admin-error-msg">{loadError} - Showing Last Loaded Metrics.</span>
+          <button onClick={() => void load()} className="admin-btn admin-btn-primary">
+            ↻ Retry
+          </button>
+        </div>
+      )}
       <div className="admin-dashboard-grid">
         {/* Health Score Ring */}
         <div className="admin-health-card" style={{ borderColor: `${hColor}44` }}>
@@ -2094,9 +2159,13 @@ function BrandingTab({ clubId }: { clubId: string }) {
 function RecommendationsTab({ clubId }: { clubId: string }) {
   const [recs, setRecs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
@@ -2109,7 +2178,11 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
            runs a SECOND full scan of the same predicate to produce it, and on
            club_members that scan goes through four RLS policies. It was paying
            twice for a number nothing read. */
-        const [{ data: members }, { data: tables }, { data: anns }] = await Promise.all([
+        const [
+          { data: members, error: membersErr },
+          { data: tables, error: tablesErr },
+          { data: anns, error: annsErr },
+        ] = await Promise.all([
           supabase
             .from('club_members')
             .select('user_id, is_active, role, last_active_at')
@@ -2117,6 +2190,11 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
           supabase.from('tables').select('id, current_players, status').or(gamesScope),
           supabase.from('club_announcements').select('id').eq('club_id', uuid),
         ]);
+        const queryErr = membersErr || tablesErr || annsErr;
+        if (queryErr) {
+          reportError(queryErr, 'AdminDashboardPage.RecommendationsTab.load');
+          throw queryErr;
+        }
         const mems = members || [];
         const tbls = tables || [];
         const recommendations: Recommendation[] = [];
@@ -2178,19 +2256,39 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
           });
         }
 
-        if (isMounted.current) setRecs(recommendations);
+        if (active && isMounted.current) setRecs(recommendations);
       } catch (err) {
-        console.warn('[AdminDash/Recommendations] Load failed:', err);
+        reportError(err, 'AdminDashboardPage.RecommendationsTab.load_failed');
+        if (active && isMounted.current) {
+          setLoadError(
+            err instanceof Error
+              ? safeErrorMessage(err, 'Could Not Load Recommendations')
+              : 'Could Not Load Recommendations'
+          );
+        }
       } finally {
-        if (isMounted.current) setLoading(false);
+        if (active && isMounted.current) setLoading(false);
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [clubId]);
 
   if (loading)
     return (
       <div className="admin-tab-content">
         <div className="admin-skeleton" style={{ height: '200px' }} />
+      </div>
+    );
+
+  if (loadError)
+    return (
+      <div className="admin-tab-content">
+        <div className="admin-error-state" role="alert">
+          <div className="admin-error-icon">⚠</div>
+          <div className="admin-error-msg">{loadError}</div>
+        </div>
       </div>
     );
 
@@ -2402,24 +2500,32 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         const uuid = await resolveClubUUID(clubId);
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
-        const [{ data: _members, count: memberCount }, { data: tables }, { data: sessions }] =
-          await Promise.all([
-            supabase
-              .from('club_members')
-              .select('user_id, created_at, role', { count: 'exact' })
-              .eq('club_id', uuid),
-            supabase
-              .from('tables')
-              .select('id, current_players, status, total_hands_dealt:hands_dealt')
-              .or(gamesScope),
-            supabase
-              .from('player_sessions')
-              .select('total_hands, net_result, duration_minutes')
-              .eq('club_id', uuid)
-              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
-              .order('created_at', { ascending: false })
-              .limit(2000),
-          ]);
+        const [
+          { data: _members, count: memberCount, error: membersErr },
+          { data: tables, error: tablesErr },
+          { data: sessions, error: sessionsErr },
+        ] = await Promise.all([
+          supabase
+            .from('club_members')
+            .select('user_id, created_at, role', { count: 'exact' })
+            .eq('club_id', uuid),
+          supabase
+            .from('tables')
+            .select('id, current_players, status, total_hands_dealt:hands_dealt')
+            .or(gamesScope),
+          supabase
+            .from('player_sessions')
+            .select('total_hands, net_result, duration_minutes')
+            .eq('club_id', uuid)
+            .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+            .order('created_at', { ascending: false })
+            .limit(2000),
+        ]);
+        const analyticsErr = membersErr || tablesErr || sessionsErr;
+        if (analyticsErr) {
+          reportError(analyticsErr, 'AdminDashboardPage.AnalyticsTab.load');
+          throw analyticsErr;
+        }
 
         const tbls = tables || [];
         const sess = sessions || [];

@@ -235,6 +235,30 @@ export default function UnionDashboardPage() {
   const [success, setSuccess] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const processingRef = useRef(false);
+  const [sectionErrors, setSectionErrors] = useState<
+    Partial<Record<'admins' | 'bbj_pool' | 'periods' | 'pnl', string>>
+  >({});
+
+  /**
+   * Synchronous ref-backed exclusivity wrapper for non-money operator actions
+   * (announce, commission, mini controls, applications, leave requests, settings,
+   * admin roster). Prevents double-click / same-frame duplicate requests before
+   * React re-renders the disabled state.
+   */
+  const runExclusive = useCallback(async (action: () => Promise<void>) => {
+    if (processingRef.current) return;
+    processingRef.current = true;
+    setProcessing(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err: any) {
+      setError(safeErrorMessage(err));
+    } finally {
+      processingRef.current = false;
+      setProcessing(false);
+    }
+  }, []);
 
   // Union data
   const [unionId, setUnionId] = useState<string | null>(routeUnionId || null);
@@ -446,6 +470,7 @@ export default function UnionDashboardPage() {
     setBbjPool(null);
     setRecentPeriods([]);
     setPnlSettlements([]);
+    setSectionErrors({});
     setRoster([]);
     setApps([]);
     setAppsLoaded(false);
@@ -609,6 +634,9 @@ export default function UnionDashboardPage() {
       }
     }
 
+    const nextSectionErrors: Partial<Record<'admins' | 'bbj_pool' | 'periods' | 'pnl', string>> =
+      {};
+
     // Load admins
     const { data: adminRows, error: adminRowsError } = await supabase
       .from('union_admins')
@@ -616,6 +644,7 @@ export default function UnionDashboardPage() {
       .eq('union_id', uid);
     if (adminRowsError) {
       reportError(adminRowsError, 'UnionDashboardPage.load_admins');
+      nextSectionErrors.admins = 'Admins';
     } else if (isCurrent()) {
       setAdmins(adminRows || []);
     }
@@ -649,6 +678,7 @@ export default function UnionDashboardPage() {
       .maybeSingle();
     if (poolError) {
       reportError(poolError, 'UnionDashboardPage.load_bbj_pool');
+      nextSectionErrors.bbj_pool = 'BBJ Pool';
     } else if (isCurrent()) {
       setBbjPool(poolRow);
     }
@@ -672,6 +702,7 @@ export default function UnionDashboardPage() {
     const { data: periods, error: periodsError } = await periodQuery;
     if (periodsError) {
       reportError(periodsError, 'UnionDashboardPage.load_periods');
+      nextSectionErrors.periods = 'Settlement Periods';
     } else if (isCurrent()) {
       setRecentPeriods(periods || []);
     }
@@ -691,8 +722,13 @@ export default function UnionDashboardPage() {
       .limit(12);
     if (pnlError) {
       reportError(pnlError, 'UnionDashboardPage.load_pnl_settlements');
+      nextSectionErrors.pnl = 'Weekly P&L';
     } else if (isCurrent()) {
       setPnlSettlements(pnlRows || []);
+    }
+
+    if (isCurrent()) {
+      setSectionErrors(nextSectionErrors);
     }
   };
 
@@ -1129,15 +1165,13 @@ export default function UnionDashboardPage() {
                 <button
                   className="admin-btn admin-btn-primary"
                   disabled={processing}
-                  onClick={async () => {
+                  onClick={() => {
                     const rate = parseFloat(editCommRate) / 100;
                     if (isNaN(rate) || rate < 0.01 || rate > 1) {
                       setError('Rate Must Be 1-100%');
                       return;
                     }
-                    setProcessing(true);
-                    setError(null);
-                    try {
+                    void runExclusive(async () => {
                       // UNION AUDIT FIX 2026-07-21: direct update targeted a
                       // non-existent column AND was RLS-blocked. Route through
                       // manage-union update_club_commission (service-role;
@@ -1147,11 +1181,7 @@ export default function UnionDashboardPage() {
                       setSuccess('Commission updated');
                       setEditCommClub(null);
                       loadDashboard(unionId);
-                    } catch (err: any) {
-                      setError(safeErrorMessage(err));
-                    } finally {
-                      setProcessing(false);
-                    }
+                    });
                   }}
                 >
                   Save
@@ -1296,6 +1326,27 @@ export default function UnionDashboardPage() {
             </button>
           ))}
         </div>
+
+        {/* Section reload failure banner (never hide stale read failures) */}
+        {Object.keys(sectionErrors).length > 0 && (
+          <div
+            className="admin-banner admin-banner-error"
+            role="alert"
+            data-testid="union-section-stale-banner"
+          >
+            <span>
+              Could Not Refresh {Object.values(sectionErrors).join(', ')} - Showing Last Loaded
+              Data.
+            </span>
+            <button
+              type="button"
+              className="admin-btn admin-btn-ghost admin-btn-sm"
+              onClick={() => void loadDashboard(unionId, { silent: true })}
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         <div
           id={`union-panel-${tab}`}
@@ -1515,10 +1566,8 @@ export default function UnionDashboardPage() {
                     <button
                       className="admin-btn admin-btn-primary"
                       disabled={processing || !annMsg.trim()}
-                      onClick={async () => {
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                      onClick={() => {
+                        void runExclusive(async () => {
                           // UNION AUDIT FIX 2026-07-21: union_announcements was a
                           // write-only dead table (nothing reads it). The
                           // manage-union API posts into club_announcements — the
@@ -1532,11 +1581,7 @@ export default function UnionDashboardPage() {
                           setSuccess('Announcement sent');
                           setAnnMsg('');
                           loadDashboard(unionId);
-                        } catch (err: any) {
-                          setError(safeErrorMessage(err));
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       Send
@@ -2199,10 +2244,8 @@ export default function UnionDashboardPage() {
                           ? 'Turn The Mini Jackpot Off For This Union'
                           : 'Turn The Mini Jackpot On For This Union'
                       }
-                      onClick={async () => {
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                      onClick={() => {
+                        void runExclusive(async () => {
                           /* The button reflects what the DATABASE says after
                              the write, never what was clicked. An optimistic
                              flip the server then refused would leave an
@@ -2215,9 +2258,7 @@ export default function UnionDashboardPage() {
                           }
                           setSuccess(res.enabled ? 'Mini Jackpot Is On' : 'Mini Jackpot Is Off');
                           loadDashboard(unionId);
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       {bbjPool.mini_enabled ? 'ON' : 'OFF'}
@@ -2236,16 +2277,14 @@ export default function UnionDashboardPage() {
                       className="admin-btn admin-btn-primary"
                       style={{ background: '#4599FF', color: '#000' }}
                       disabled={processing || miniFloorDraft === null}
-                      onClick={async () => {
+                      onClick={() => {
                         if (miniFloorDraft === null) return;
                         const next = Number(miniFloorDraft);
                         if (!Number.isFinite(next)) {
                           setError('That Is Not A Number.');
                           return;
                         }
-                        setProcessing(true);
-                        setError(null);
-                        try {
+                        void runExclusive(async () => {
                           const res = await setBbjUnionMiniFloor(unionId!, next);
                           if (!res.ok) {
                             setError(miniRefusalText(res.reason, res.minimum));
@@ -2254,9 +2293,7 @@ export default function UnionDashboardPage() {
                           setMiniFloorDraft(null);
                           setSuccess('Reserve Floor Saved');
                           loadDashboard(unionId);
-                        } finally {
-                          setProcessing(false);
-                        }
+                        });
                       }}
                     >
                       Save Floor
@@ -2881,10 +2918,8 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-success admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
                                 // UNION AUDIT FIX 2026-07-21: the direct upsert
                                 // wrote a non-existent column (commission_rate)
                                 // and was RLS-blocked anyway. The union-application
@@ -2907,11 +2942,7 @@ export default function UnionDashboardPage() {
                                 setAppsLoaded(false);
                                 loadApps();
                                 loadDashboard(unionId);
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Approve
@@ -2919,17 +2950,15 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-danger admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              if (
-                                !(await confirmDialog({
-                                  message: `Reject ${app.club_name}?`,
-                                  variant: 'danger',
-                                }))
-                              )
-                                return;
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
+                                if (
+                                  !(await confirmDialog({
+                                    message: `Reject ${app.club_name}?`,
+                                    variant: 'danger',
+                                  }))
+                                )
+                                  return;
                                 // UNION AUDIT FIX 2026-07-21: routed through the
                                 // union-application API (RLS blocked the direct
                                 // update for union leads).
@@ -2937,11 +2966,7 @@ export default function UnionDashboardPage() {
                                 setSuccess(`${app.club_name} rejected`);
                                 setAppsLoaded(false);
                                 loadApps();
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Reject
@@ -2987,26 +3012,20 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-success admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              if (
-                                !(await confirmDialog({
-                                  message: `Approve ${lr.club_name}'s exit from the union?`,
-                                  variant: 'danger',
-                                }))
-                              )
-                                return;
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
+                                if (
+                                  !(await confirmDialog({
+                                    message: `Approve ${lr.club_name}'s exit from the union?`,
+                                    variant: 'danger',
+                                  }))
+                                )
+                                  return;
                                 await unionApi.approveLeave(unionId!, lr.id);
                                 setSuccess(`${lr.club_name} has left the union`);
                                 loadLeaveReqs();
                                 loadDashboard(unionId);
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Approve Exit
@@ -3014,18 +3033,12 @@ export default function UnionDashboardPage() {
                           <button
                             className="admin-btn admin-btn-danger admin-btn-sm"
                             disabled={processing}
-                            onClick={async () => {
-                              setProcessing(true);
-                              setError(null);
-                              try {
+                            onClick={() => {
+                              void runExclusive(async () => {
                                 await unionApi.denyLeave(unionId!, lr.id);
                                 setSuccess(`${lr.club_name}'s leave request denied`);
                                 loadLeaveReqs();
-                              } catch (err: any) {
-                                setError(safeErrorMessage(err));
-                              } finally {
-                                setProcessing(false);
-                              }
+                              });
                             }}
                           >
                             Deny
@@ -3169,10 +3182,8 @@ export default function UnionDashboardPage() {
                   <button
                     className="admin-btn admin-btn-primary"
                     disabled={processing}
-                    onClick={async () => {
-                      setProcessing(true);
-                      setError(null);
-                      try {
+                    onClick={() => {
+                      void runExclusive(async () => {
                         const updates: Record<
                           string,
                           string | Record<string, number | string | boolean>
@@ -3185,7 +3196,6 @@ export default function UnionDashboardPage() {
                           const v = parseFloat(settingsForm.union_rake_hold) / 100;
                           if (isNaN(v)) {
                             setError('Invalid Rake Hold Value');
-                            setProcessing(false);
                             return;
                           }
                           settings.union_rake_hold = v;
@@ -3194,7 +3204,6 @@ export default function UnionDashboardPage() {
                           const v = parseFloat(settingsForm.default_agent_commission) / 100;
                           if (isNaN(v)) {
                             setError('Invalid Agent Commission Value');
-                            setProcessing(false);
                             return;
                           }
                           settings.default_agent_commission = v;
@@ -3203,7 +3212,6 @@ export default function UnionDashboardPage() {
                           const v = parseFloat(settingsForm.default_club_commission_rate) / 100;
                           if (isNaN(v)) {
                             setError('Invalid Club Commission Value');
-                            setProcessing(false);
                             return;
                           }
                           settings.default_club_commission_rate = v;
@@ -3222,11 +3230,7 @@ export default function UnionDashboardPage() {
                         masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                         setSuccess('Settings saved');
                         void loadDashboard(unionId, { silent: true });
-                      } catch (err: any) {
-                        setError(safeErrorMessage(err));
-                      } finally {
-                        setProcessing(false);
-                      }
+                      });
                     }}
                   >
                     Save Settings
@@ -3303,30 +3307,24 @@ export default function UnionDashboardPage() {
                                 <button
                                   className="admin-btn admin-btn-danger admin-btn-sm"
                                   disabled={processing}
-                                  onClick={async () => {
-                                    if (
-                                      !(await confirmDialog({
-                                        title: 'Remove Admin',
-                                        message: 'Remove this admin?',
-                                        confirmText: 'Remove',
-                                        variant: 'danger',
-                                      }))
-                                    )
-                                      return;
-                                    setProcessing(true);
-                                    setError(null);
-                                    try {
+                                  onClick={() => {
+                                    void runExclusive(async () => {
+                                      if (
+                                        !(await confirmDialog({
+                                          title: 'Remove Admin',
+                                          message: 'Remove this admin?',
+                                          confirmText: 'Remove',
+                                          variant: 'danger',
+                                        }))
+                                      )
+                                        return;
                                       // UNION AUDIT FIX 2026-07-21: RLS-blocked
                                       // direct delete -> manage-union remove_admin.
                                       await unionApi.removeAdmin(unionId!, admin.user_id);
                                       masterBus.emit('UNION_UPDATED', { unionId: unionId || '' });
                                       setSuccess('Admin removed');
                                       void loadDashboard(unionId, { silent: true });
-                                    } catch (err: any) {
-                                      setError(safeErrorMessage(err));
-                                    } finally {
-                                      setProcessing(false);
-                                    }
+                                    });
                                   }}
                                 >
                                   Remove
@@ -3354,10 +3352,8 @@ export default function UnionDashboardPage() {
                       <button
                         className="admin-btn admin-btn-ghost"
                         disabled={processing || adminSearch.length < 2}
-                        onClick={async () => {
-                          setProcessing(true);
-                          setError(null);
-                          try {
+                        onClick={() => {
+                          void runExclusive(async () => {
                             const { data: users, error: usersErr } = await supabase
                               .from('profiles')
                               .select(`id, ${PLAYER_NAME_COLUMNS}`)
@@ -3365,11 +3361,7 @@ export default function UnionDashboardPage() {
                               .limit(5);
                             if (usersErr) throw usersErr;
                             setAdminResults(users || []);
-                          } catch (err: any) {
-                            setError(safeErrorMessage(err));
-                          } finally {
-                            setProcessing(false);
-                          }
+                          });
                         }}
                       >
                         Search
@@ -3400,10 +3392,8 @@ export default function UnionDashboardPage() {
                             <button
                               className="admin-btn admin-btn-success admin-btn-sm"
                               disabled={processing}
-                              onClick={async () => {
-                                setProcessing(true);
-                                setError(null);
-                                try {
+                              onClick={() => {
+                                void runExclusive(async () => {
                                   // UNION AUDIT FIX 2026-07-21: RLS-blocked direct
                                   // insert -> manage-union add_admin.
                                   await unionApi.addAdmin(unionId!, u.id);
@@ -3412,11 +3402,7 @@ export default function UnionDashboardPage() {
                                   setAdminResults([]);
                                   setAdminSearch('');
                                   void loadDashboard(unionId, { silent: true });
-                                } catch (err: any) {
-                                  setError(safeErrorMessage(err));
-                                } finally {
-                                  setProcessing(false);
-                                }
+                                });
                               }}
                             >
                               Add

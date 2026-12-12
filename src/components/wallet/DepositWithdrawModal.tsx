@@ -427,7 +427,9 @@ export default function DepositWithdrawModal({
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
       const token = session?.access_token;
       if (!token) throw new Error('Authentication required');
 
