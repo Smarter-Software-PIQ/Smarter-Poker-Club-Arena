@@ -46,6 +46,9 @@ AS $function$
     false);
 $function$;
 
+REVOKE ALL ON FUNCTION public.fn_can_use_club_bank(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_can_use_club_bank(uuid) TO authenticated, service_role;
+
 -- Probe: a caller with no role in a club is answered false, not unknown.
 DO $probe$
 DECLARE v boolean;
