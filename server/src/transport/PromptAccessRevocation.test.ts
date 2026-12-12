@@ -116,18 +116,19 @@ describe('Prompt WebSocket Disconnect & Handoff Origin Guard', () => {
       terminate: vi.fn(),
       send: vi.fn(),
     } as unknown as WebSocket;
+    const FIXED_NOW = 1_797_000_000_000;
     (ews as unknown as { connections: Map<WebSocket, unknown> }).connections.set(fakeWs, {
       id: 'c1',
       userId: USER_1,
       token: 'tok',
       tableId: TABLE_A,
       ws: fakeWs,
-      lastPongAt: Date.now(),
+      lastPongAt: FIXED_NOW,
       heartbeatGraceAt: 0,
       inboundCount: 0,
-      inboundWindowStart: Date.now(),
+      inboundWindowStart: FIXED_NOW,
       clientIp: null,
-      nextReauthAt: Date.now() + 300_000,
+      nextReauthAt: FIXED_NOW + 300_000,
     });
 
     const checked = ews.recheckUserTableAccess(USER_1);
@@ -150,18 +151,19 @@ describe('Prompt WebSocket Disconnect & Handoff Origin Guard', () => {
       connections: Map<WebSocket, unknown>;
       clubMembershipCache: Map<string, { member: boolean; readAt: number }>;
     };
-    internals.clubMembershipCache.set(`${USER_1}|${CLUB_A}`, { member: true, readAt: Date.now() });
+    const FIXED_NOW = 1_797_000_000_000;
+    internals.clubMembershipCache.set(`${USER_1}|${CLUB_A}`, { member: true, readAt: FIXED_NOW });
     internals.connections.set(fakeWs, {
       userId: USER_1,
       ws: fakeWs,
       clubJoins: new Map(),
       tournamentJoins: new Map(),
       handReplays: new Map(),
-      lastPongAt: Date.now(),
+      lastPongAt: FIXED_NOW,
       inboundCount: 0,
-      inboundWindowStart: Date.now(),
+      inboundWindowStart: FIXED_NOW,
       token: 'tok',
-      nextReauthAt: Date.now() + 300_000,
+      nextReauthAt: FIXED_NOW + 300_000,
     });
 
     expect(cws.revokeClubAccess(USER_1, CLUB_A)).toBe(1);

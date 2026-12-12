@@ -847,14 +847,9 @@ export class EngineWebSocketServer {
               socket,
               head,
               (ws) => {
-                this.onUpgradedMux(
-                  ws,
-                  userId,
-                  muxClientIp,
-                  muxToken,
-                  clientDevicePlatform(url),
-                  muxDeviceFingerprint
-                );
+                const muxPlat = clientDevicePlatform(url);
+                const muxFp = muxDeviceFingerprint;
+                this.onUpgradedMux(ws, userId, muxClientIp, muxToken, muxPlat, muxFp);
                 if (this.connections.has(ws)) {
                   playerExperienceTelemetry.recordReconnectLatency(
                     Math.max(0, performance.now() - upgradeStartedAt)
@@ -998,6 +993,7 @@ export class EngineWebSocketServer {
           //     counts, or a proxy misconfiguration would lock out the room;
           //   • whoever is already connected keeps their seat. This refuses
           //     the arriving connection, it never drops a seated player.
+          const ipRestricted = viewerAccess.ipRestricted;
           const collusionVerdict = this.collusionGuard?.evaluateArrival({
             userId: auth.userId,
             tableId,
@@ -1005,10 +1001,10 @@ export class EngineWebSocketServer {
             clientIp,
             deviceFingerprint,
             isHorse: this.isHorseUser?.(auth.userId) === true,
-            ipRestricted: viewerAccess.ipRestricted,
+            ipRestricted,
           });
           if (
-            this.isIpConflict(tableId, auth.userId, clientIp, viewerAccess.ipRestricted) ||
+            this.isIpConflict(tableId, auth.userId, clientIp, ipRestricted) ||
             collusionVerdict?.blocked === true
           ) {
             refuseUpgradeWithStatus(
@@ -1658,6 +1654,7 @@ export class EngineWebSocketServer {
         );
         return;
       }
+      const ipRestricted = viewerAccess.ipRestricted;
       const muxCollusion = this.collusionGuard?.evaluateArrival({
         userId: conn.userId,
         tableId,
@@ -1665,10 +1662,10 @@ export class EngineWebSocketServer {
         clientIp: conn.clientIp,
         deviceFingerprint: conn.deviceFingerprint ?? null,
         isHorse: this.isHorseUser?.(conn.userId) === true,
-        ipRestricted: viewerAccess.ipRestricted,
+        ipRestricted,
       });
       if (
-        this.isIpConflict(tableId, conn.userId, conn.clientIp, viewerAccess.ipRestricted) ||
+        this.isIpConflict(tableId, conn.userId, conn.clientIp, ipRestricted) ||
         muxCollusion?.blocked === true
       ) {
         timing.outcome = 'ip_restricted';
