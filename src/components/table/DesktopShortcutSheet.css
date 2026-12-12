@@ -185,9 +185,9 @@
 }
 
 .desktop-shortcut-sheet__keycap-btn--capturing {
-  border-color: #22c55e;
-  background: rgba(34, 197, 94, 0.18);
-  color: #b8f7cd;
+  border-color: #3fb950;
+  background: rgba(63, 185, 80, 0.18);
+  color: #e6f0fb;
 }
 
 .desktop-shortcut-sheet__ref-keys {
@@ -275,9 +275,9 @@
 }
 
 .desktop-shortcut-sheet__toggle-pill--on {
-  border-color: rgba(34, 197, 94, 0.6);
-  background: rgba(34, 197, 94, 0.2);
-  color: #b8f7cd;
+  border-color: rgba(63, 185, 80, 0.6);
+  background: rgba(63, 185, 80, 0.2);
+  color: #e6f0fb;
 }
 
 .desktop-shortcut-sheet__footer {
