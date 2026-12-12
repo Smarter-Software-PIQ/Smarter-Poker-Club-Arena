@@ -36,9 +36,9 @@ function newestFunctionBlock(fnSignaturePrefix: string): { file: string; block: 
     const start = m.index;
     const bodyStart = sql.indexOf('$function$', start);
     if (bodyStart === -1) continue;
-    const bodyEnd = sql.indexOf('$function$', bodyStart + 10);
+    const bodyEnd = sql.indexOf('$function$', bodyStart + '$function$'.length);
     if (bodyEnd === -1) continue;
-    found = { file, block: sql.slice(start, bodyEnd + 10) };
+    found = { file, block: sql.slice(start, bodyEnd) };
   }
   expect(found, `no migration defines ${fnSignaturePrefix}`).not.toBeNull();
   return found!;

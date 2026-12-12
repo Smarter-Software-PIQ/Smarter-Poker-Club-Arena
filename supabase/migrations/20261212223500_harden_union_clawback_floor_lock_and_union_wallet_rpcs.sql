@@ -393,4 +393,49 @@ BEGIN
 END
 $post_images$;
 
+-- @probe-for: public.fn_union_clawback_from_club
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  v_res := public.fn_union_clawback_from_club(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    0.001,
+    'probe',
+    gen_random_uuid()
+  );
+  IF COALESCE((v_res->>'success')::boolean, true) IS NOT FALSE
+     OR v_res->>'error' IS DISTINCT FROM 'Amount Must Have At Most Two Decimal Places' THEN
+    RAISE EXCEPTION 'probe fn_union_clawback_from_club unexpected result: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_union_deposit_from_wallet
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+  PERFORM set_config('request.jwt.claim.role', '', true);
+  v_res := public.fn_union_deposit_from_wallet(
+    '00000000-0000-0000-0000-000000000000'::uuid,
+    0.001,
+    'probe',
+    gen_random_uuid()
+  );
+  IF COALESCE((v_res->>'success')::boolean, true) IS NOT FALSE
+     OR v_res->>'error' IS DISTINCT FROM 'Amount Must Have At Most Two Decimal Places' THEN
+    RAISE EXCEPTION 'probe fn_union_deposit_from_wallet unexpected result: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 COMMIT;
