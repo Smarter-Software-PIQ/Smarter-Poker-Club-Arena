@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/supabase.js', () => ({ supabase: {} }));
 vi.mock('../services/PlayerSessionAccess.js', () => ({ playerSessionVerdict: vi.fn() }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
@@ -7,6 +7,12 @@ import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 import { TableStateHub } from './TableStateHub.js';
 import { EngineWebSocketServer } from './EngineWebSocketServer.js';
 import { ChannelWebSocketServer } from './ChannelWebSocketServer.js';
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 describe('initial single-table private admission', () => {
   function admission() {
     const server = Object.create(EngineWebSocketServer.prototype);

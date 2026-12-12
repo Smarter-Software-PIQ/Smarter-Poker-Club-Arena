@@ -141,7 +141,10 @@ function amendDoor(durable: { state: any }) {
   return proposals;
 }
 
-beforeEach(() => moveRpc.mockReset());
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  moveRpc.mockReset();
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('a break never offers two members one chair', () => {

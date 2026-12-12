@@ -55,9 +55,14 @@ vi.mock('../services/supabase.js', () => {
             return {
               select() {
                 if (opts?.onConflict !== 'job,run_date' || opts?.ignoreDuplicates !== true) {
-                  return Promise.resolve({ data: null, error: { code: '42P10', message: 'bad upsert' } });
+                  return Promise.resolve({
+                    data: null,
+                    error: { code: '42P10', message: 'bad upsert' },
+                  });
                 }
-                const dup = state.jobRuns.find((r) => r.job === row.job && r.run_date === row.run_date);
+                const dup = state.jobRuns.find(
+                  (r) => r.job === row.job && r.run_date === row.run_date
+                );
                 if (dup) return Promise.resolve({ data: [], error: null });
                 state.jobRuns.push({
                   job: row.job!,
@@ -70,7 +75,9 @@ vi.mock('../services/supabase.js', () => {
             };
           },
           insert() {
-            throw new Error('a claim never collides on the primary key: use upsert ignoreDuplicates');
+            throw new Error(
+              'a claim never collides on the primary key: use upsert ignoreDuplicates'
+            );
           },
           select() {
             const q: Record<string, unknown> = {};
@@ -153,6 +160,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = '2026-08-28';
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   state.jobRuns = [];
   state.leagueRows = [];
   state.auditRows = [];
@@ -168,6 +176,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   __setProcessBootMsForTest(null);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

@@ -507,9 +507,9 @@ function tableClient(port: number, tableId: string, user: string) {
 }
 
 async function waitFor(check: () => boolean, label: string, ms = 3_000): Promise<void> {
-  const deadline = Date.now() + ms;
+  const deadline = performance.now() + ms;
   while (!check()) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
+    if (performance.now() > deadline) throw new Error(`timed out waiting for: ${label}`);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
