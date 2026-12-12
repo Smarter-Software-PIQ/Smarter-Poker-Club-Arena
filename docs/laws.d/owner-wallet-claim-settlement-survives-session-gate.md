@@ -1,0 +1,3 @@
+# tests/owner-wallet-claim-settlement-survives-session-gate.law.test.ts
+
+smarter_private.settle_due_owner_wallet_claims requires public.fn_caller_is_engine() at entry and binds only auth.uid() via sub-only request.jwt.claims with request.jwt.claim.role cleared so pg_cron settlements pass public.fn_caller_session_is_live() while zz_freeze_guard still enforces fn_platform_frozen(), and smarter_private.collect_owner_wallet_claim records structured pending_reason diagnostics whenever collected < requested (migration 20261212010840, native PostgreSQL proof tests/sql/owner-wallet-claim-settlement-session-gate/run.sh).
