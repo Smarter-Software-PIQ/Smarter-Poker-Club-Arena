@@ -493,14 +493,17 @@ describe('fresh breaks cannot stop play for a rebuy decision', () => {
           Promise.resolve({ data, error: null }).then(resolve, reject);
         return query;
       }) as any);
-      if (mode === 'prefetch')
+      if (mode === 'prefetch') {
+        const pinnedNowMs = Date.parse('2026-12-12T00:00:00.000Z');
+        vi.useFakeTimers({ now: pinnedNowMs });
         m.lastLiveBoardPrefetch = {
           epoch: m.balanceBoardEpoch,
-          capturedAtMs: Date.now(),
+          capturedAtMs: pinnedNowMs,
           tablesById: new Map(tables.map((t) => [t.id, t])),
           seats,
           roster,
         };
+      }
       m.broadcast = vi.fn(async () => {});
       m.waitForHandComplete = vi.fn(async () => true);
       m.executePlayerMoves = vi.fn(async (moves: unknown[]) => moves.length);
