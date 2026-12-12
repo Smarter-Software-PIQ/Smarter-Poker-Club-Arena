@@ -68,6 +68,7 @@ import { formatTableChips } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './HandHistoryPanel.css';
 import { downloadBlob } from '../../utils/downloadCsv';
+import { copyText } from '../../lib/share';
 
 export interface HandHistoryAction {
   playerName: string;
@@ -381,6 +382,14 @@ function HandEntry({
       (Array.isArray(hand?.replay?.players) &&
         hand.replay.players.some((p) => p?.userId === heroId)));
   const heroParticipated = isHero;
+  const [copiedHand, setCopiedHand] = useState(false);
+  const handleCopyHand = useCallback(async () => {
+    const ok = await copyText(handToText(hand), 'HandHistoryPanel.copy_hand');
+    if (ok) {
+      setCopiedHand(true);
+      window.setTimeout(() => setCopiedHand(false), 1800);
+    }
+  }, [hand]);
 
   return (
     <div
@@ -463,24 +472,30 @@ function HandEntry({
               compact
             />
           )}
-          {(onReplay || onOpenDetail) && (
-            <div className="hh-entry__actions-row">
-              {onOpenDetail && (
-                <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
-                  Open Hand Detail
-                </button>
-              )}
-              {onReplay && (
-                <button
-                  type="button"
-                  className="hh-entry__btn hh-entry__btn--primary"
-                  onClick={() => onReplay(hand)}
-                >
-                  Replay
-                </button>
-              )}
-            </div>
-          )}
+          <div className="hh-entry__actions-row">
+            <button
+              type="button"
+              className="hh-entry__btn"
+              onClick={() => void handleCopyHand()}
+              aria-label="Copy Hand History Text"
+            >
+              {copiedHand ? 'Copied' : 'Copy Hand'}
+            </button>
+            {onOpenDetail && (
+              <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
+                Open Hand Detail
+              </button>
+            )}
+            {onReplay && (
+              <button
+                type="button"
+                className="hh-entry__btn hh-entry__btn--primary"
+                onClick={() => onReplay(hand)}
+              >
+                Replay
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -780,8 +795,37 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
      exactly this reason (deep dive 2026-09-06). */
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  // Widescreen desktop side-wing docking (>= 1280x600): keep Hand History non-modal
+  // so table hotkeys stay active right beside the docked drawer; phones/tablets
+  // (< 1280px) keep the full modal focus-trap and backdrop dismiss.
+  const [isDockedDesktop, setIsDockedDesktop] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncDock = () =>
+      setIsDockedDesktop(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    window.addEventListener('resize', syncDock);
+    return () => window.removeEventListener('resize', syncDock);
+  }, []);
+  const isDockedDesktopRef = useRef(isDockedDesktop);
+  isDockedDesktopRef.current = isDockedDesktop;
   useEffect(() => {
     if (!isOpen) return;
+    if (isDockedDesktopRef.current) {
+      // Docked desktop wing: never trap Tab focus or steal focus away from the
+      // live table. Pressing Escape while searching blurs back to the table.
+      const onDockedKey = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || !panelRef.current) return;
+        const active = document.activeElement as HTMLElement | null;
+        if (active && panelRef.current.contains(active)) {
+          e.stopPropagation();
+          active.blur();
+        }
+      };
+      document.addEventListener('keydown', onDockedKey, true);
+      return () => document.removeEventListener('keydown', onDockedKey, true);
+    }
     restoreFocusTo.current = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
 
@@ -821,9 +865,8 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
       document.removeEventListener('keydown', onKey);
       restoreFocusTo.current?.focus?.();
     };
-    /* `isOpen` ONLY - see the onCloseRef note above. Adding the handler back
-       here re-arms the focus restore on every parent render. */
-  }, [isOpen]);
+    /* `isOpen` and `isDockedDesktop` ONLY - see the onCloseRef note above. */
+  }, [isOpen, isDockedDesktop]);
 
   if (!isOpen) return null;
 
@@ -831,13 +874,17 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
 
   return (
     <>
-      <div className="hh-backdrop" onClick={onClose} aria-hidden="true" />
+      <div
+        className="hh-backdrop"
+        onClick={isDockedDesktop ? undefined : onClose}
+        aria-hidden="true"
+      />
       <div
         className="hh-panel"
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDockedDesktop ? undefined : 'true'}
         aria-label="Hand History"
         aria-busy={busy}
       >
