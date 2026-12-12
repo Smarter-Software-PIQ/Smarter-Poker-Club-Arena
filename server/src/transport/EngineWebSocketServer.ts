@@ -83,8 +83,7 @@ import {
 import { noteRefusedCredential } from '../security/decoyCredentials.js';
 import {
   extractDeviceFingerprint,
-  realtimeCollusionGuard,
-  type RealtimeCollusionGuard,
+  RealtimeCollusionGuard,
 } from '../security/realtimeIntegrityGuard.js';
 
 /** Grace for peers to answer the shutdown close frame before termination. */
@@ -684,7 +683,7 @@ export class EngineWebSocketServer {
     this.tablePaused = opts.tablePaused;
     this.verifyToken = opts.verifyToken ?? defaultVerifyToken;
     this.floodGuard = opts.floodGuard ?? connectionFloodGuard;
-    this.collusionGuard = opts.collusionGuard ?? realtimeCollusionGuard;
+    this.collusionGuard = opts.collusionGuard ?? new RealtimeCollusionGuard();
     this.isHorseUser = opts.isHorseUser;
     const authority = opts.authorizeConnection ?? authorizeTableConnection;
     this.authorizeConnection = async (tableId, userId) => {
