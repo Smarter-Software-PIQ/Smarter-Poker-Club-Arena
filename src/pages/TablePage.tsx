@@ -1215,9 +1215,6 @@ interface TableState {
 // moves hero alone and leaves all six villain positions untouched. 91 -> 95.5
 // also buys the 1.33x hero avatar the vertical room it needs.
 
-// HORSE AVATARS — Use deterministic SVG generator (no external DiceBear dependency)
-// Each horse gets a unique colorful avatar derived from their name
-import { generateAvatarSvg } from '../utils/avatarGenerator';
 // 2026-08-19: pure card + seat helpers now live in their own modules. They used
 // to sit inline in this file; the seat rings in particular carry measured rail
 // positions that must not be casually rewritten. See those files for why.

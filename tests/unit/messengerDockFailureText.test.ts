@@ -54,8 +54,10 @@ describe('what the dock says when a request fails', () => {
     expect(dock).toContain('if (!incoming) setError(dockFailureText(failure));');
     expect(dock).not.toContain('setError(failure.message)');
     // The strip floated over the page reads `error` alone.
-    expect(dock).toContain('{error && <p role="alert" className="dock-preview-error">{error}</p>}');
+    expect(dock).toMatch(
+      /\{error && \(?\s*<p role="alert" className="dock-preview-error">\s*\{error\}\s*<\/p>\s*\)?\}/
+    );
     // The open inbox shows either, with Retry.
-    expect(dock).toContain('{(error || inboxError) && <div role="alert">');
+    expect(dock).toMatch(/\{\(error \|\| inboxError\) && \(?\s*<div role="alert">/);
   });
 });

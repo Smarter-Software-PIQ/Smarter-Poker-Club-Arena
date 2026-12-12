@@ -19,6 +19,7 @@ import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { supabase } from '../../lib/supabase';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
+import { generateDefaultAvatar } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './SettingsPanel.css';
 
@@ -499,6 +500,9 @@ export function SettingsPanel({
                   src={resolveAvatarDisplay(currentAvatarUrl, userId)}
                   alt=""
                   className="settings-avatar-preview"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                  }}
                 />
                 Change
               </button>

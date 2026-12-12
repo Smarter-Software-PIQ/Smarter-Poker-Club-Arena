@@ -41,7 +41,7 @@ import { avatarService, type Avatar } from '../../services/AvatarService';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { AvatarCustomizer } from './AvatarCustomizer';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
@@ -651,7 +651,7 @@ export function AvatarGallery({
           <div className="ag-preview__current">
             <img
               decoding="async"
-              src={currentAvatarUrl}
+              src={getAvatarWithFallback(currentAvatarUrl, userId, 'Current')}
               alt="Current Avatar"
               className="ag-preview__img ag-preview__img--current"
               onError={(e) => {
@@ -671,7 +671,7 @@ export function AvatarGallery({
           <div className="ag-preview__selected">
             <img
               decoding="async"
-              src={selectedAvatar}
+              src={getAvatarWithFallback(selectedAvatar, userId, 'Selected')}
               alt="Selected Avatar"
               className="ag-preview__img ag-preview__img--selected"
               onError={(e) => {
@@ -1014,7 +1014,11 @@ export function AvatarGallery({
                       /* Tiles render the lightweight derivative when one
                            exists; imageUrl stays the canonical asset that gets
                            saved to the profile. */
-                      src={avatar.thumbUrl || avatar.imageUrl}
+                      src={getAvatarWithFallback(
+                        avatar.thumbUrl || avatar.imageUrl,
+                        avatar.id,
+                        avatar.name
+                      )}
                       alt={avatar.name}
                       className="ag-item__img"
                       onError={(e) => {
