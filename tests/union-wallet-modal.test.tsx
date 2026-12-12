@@ -181,6 +181,37 @@ describe('UnionWalletModal', () => {
     }
   );
 
+  it('keeps the modal open and shows an alert when an owner claim collects 0 chips immediately', async () => {
+    sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+    const previous = rpc.getMockImplementation()!;
+    rpc.mockImplementation((fn: string, args: unknown) =>
+      fn === 'fn_owner_wallet_claim_back'
+        ? Promise.resolve({
+            data: {
+              success: true,
+              collected_amount: 0,
+              outstanding_amount: 25.58,
+              pending_reason: 'earlier_claim_queued',
+              earlier_open_claims: 1,
+              earlier_open_outstanding: 12.79,
+            },
+            error: null,
+            status: 200,
+          })
+        : previous(fn, args)
+    );
+    const onClose = vi.fn();
+    render(<UnionWalletModal {...base} onClose={onClose} walletKey="chips" />);
+    fireEvent.click(await screen.findByText(/^Fish$/i));
+    fireEvent.click(await screen.findByRole('button', { name: /pull back from Fish/i }));
+    fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '25.58' } });
+    fireEvent.click(screen.getByRole('button', { name: /^pull from Fish$/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /No Chips Collected Now \(1 Earlier Pending Claim, 12\.79 Remaining Ahead On This Wallet\)/i
+    );
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('keeps a union lead without ownership on the existing club-only pull route', async () => {
     render(<UnionWalletModal {...base} walletKey="chips" />);
     fireEvent.click(await screen.findByText('Fish'));

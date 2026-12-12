@@ -900,6 +900,7 @@ function CashierTradeWorkspace() {
     error: string | null;
   } | null>(null);
   const [claimWalletReload, setClaimWalletReload] = useState(0);
+  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
   const lastRowTapRef = useRef<{ userId: string; at: number } | null>(null);
   const [reversible, setReversible] = useState<ReversibleSend[]>([]);
@@ -4174,6 +4175,10 @@ function CashierTradeWorkspace() {
   }, [claimWalletKey]);
 
   useEffect(() => {
+    if (!claimOpen) setOwnerClaimsAutoExpand(0);
+  }, [claimOpen]);
+
+  useEffect(() => {
     if (!claimOpen || !managementClaimTarget || !clubUuid) return;
     let live = true;
     setClaimWalletRead(null);
@@ -4396,20 +4401,26 @@ function CashierTradeWorkspace() {
         : null;
       await clearCashierWalletOperation(operation);
       if (!current()) return;
-      toast?.success?.(
-        ownerReceipt?.message ??
-          (res.replayed
-            ? `That Claim Had Already Gone Through. ${exactChipFigure(parsed.value)} Chips Are In ${claimDestinationLabel}`
-            : `Claimed ${exactChipFigure(parsed.value)} From ${titleCase(target.name)} Into ${claimDestinationLabel}`),
-        undefined,
-        undefined,
-        operation.operationId
-      );
+      if (ownerReceipt?.queuedOnly) {
+        toast?.warning?.(ownerReceipt.message);
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      } else {
+        toast?.success?.(
+          ownerReceipt?.message ??
+            (res.replayed
+              ? `That Claim Had Already Gone Through. ${exactChipFigure(parsed.value)} Chips Are In ${claimDestinationLabel}`
+              : `Claimed ${exactChipFigure(parsed.value)} From ${titleCase(target.name)} Into ${claimDestinationLabel}`),
+          undefined,
+          undefined,
+          operation.operationId
+        );
+      }
       addRecipient(target.userId);
       void loadClub(true);
       void loadBankBalance();
+      setClaimWalletReload((value) => value + 1);
       setMgmtClaimAmount('');
-      setClaimOpen(false);
+      if (!ownerReceipt?.queuedOnly) setClaimOpen(false);
       masterBus.emit('BALANCE_UPDATED', { source: 'cashier_trade_bank_claim', userId: user.id });
     } catch (e) {
       if (!current()) return;
@@ -7838,6 +7849,7 @@ function CashierTradeWorkspace() {
                     clubId={clubUuid}
                     memberName={(id) => rosterById.get(id)?.name}
                     actionClassName={styles.claimAll}
+                    autoExpandKey={ownerClaimsAutoExpand}
                   />
                 )}
                 {managementClaimTarget && (
