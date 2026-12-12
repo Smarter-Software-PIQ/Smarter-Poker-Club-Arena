@@ -141,6 +141,12 @@
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
     },
+    "provider-account-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_provider_account_observe"],
+      "since": "20261212000543 (security swarm item 2)",
+      "condition": "the next provider account watch run absorbs the change into the baseline"
+    },
     "rakeback-settler-read-horizon": {
       "kind": "in-function",
       "resolvers": ["fn_rakeback_settler_stranded_source_check"],
