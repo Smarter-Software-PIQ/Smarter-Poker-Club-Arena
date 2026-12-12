@@ -21,12 +21,17 @@
 --      value on subsequent partial installments. We now accumulate
 --      prior_promo_released + promo_released so the receipt always reports the total
 --      promo locks released across all installments of the claim.
---   3. Strict FIFO worker ordering in smarter_private.settle_due_owner_wallet_claims:
+--   3. Fair per-wallet FIFO worker ordering in smarter_private.settle_due_owner_wallet_claims:
 --      Previously ORDER BY q.next_attempt, q.opened_at could visit a younger claim
---      ahead of an older claim on the same wallet when the older claim had a 2-minute
---      error backoff and the younger claim had a 1-minute retry, wasting a tick
---      marking the younger claim earlier_claim_queued. Ordering strictly by
---      q.opened_at, q.op_id matches collect_owner_wallet_claim's FIFO rule.
+--      ahead of an older head-of-line claim on the same wallet when the older claim
+--      had a 2-minute error backoff and the younger claim had a 1-minute retry,
+--      wasting a tick marking the younger claim earlier_claim_queued. Conversely,
+--      a bare global ORDER BY q.opened_at would let >p_limit older empty claims
+--      starve newer claims in other clubs. Partitioning by
+--      (club_id, holder_id, source_wallet) with row_number() ordered by
+--      (opened_at, op_id) and ordering waves by (wallet_rank, head_due, opened_at,
+--      op_id) enforces strict FIFO within every wallet while preserving fair
+--      round-robin rotation across all clubs and unions.
 --   4. Live-session, second-factor, and clean cancellation diagnostics on
 --      public.fn_cancel_owner_wallet_claim:
 --      Brings fn_cancel_owner_wallet_claim to full parity with
@@ -34,11 +39,11 @@
 --      fn_caller_session_is_live() and clearing stale pending_reason diagnostic keys
 --      from last_receipt upon cancellation.
 --
--- @live-proof: position('ORDER BY q.opened_at,q.op_id' in pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) > 0 AND position('promo_principal_upper' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('prior_promo_released' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_caller_session_is_live()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_ca_require_second_factor()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0
+-- @live-proof: position('ORDER BY r.wallet_rank,r.head_due,q.opened_at,q.op_id' in pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) > 0 AND position('PARTITION BY q.club_id,q.holder_id,q.source_wallet' in pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) > 0 AND position('promo_principal_upper' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('prior_promo_released' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_caller_session_is_live()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_ca_require_second_factor()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0
 
 BEGIN;
-SET LOCAL lock_timeout = '3s';
-SET LOCAL statement_timeout = '15s';
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '8s';
 
 DO $pre_images$
 DECLARE
@@ -76,7 +81,8 @@ DECLARE
   c smarter_private.owner_wallet_claims%ROWTYPE;
   r jsonb;
   visited integer:=0;
-  deadline timestamptz:=clock_timestamp()+interval '2 seconds';
+  v_now timestamptz:=clock_timestamp();
+  deadline timestamptz:=v_now+interval '2 seconds';
   previous_claims text:=current_setting('request.jwt.claims',true);
   previous_sub text:=current_setting('request.jwt.claim.sub',true);
   previous_role text:=current_setting('request.jwt.claim.role',true);
@@ -84,9 +90,27 @@ BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'Owner claim settlement requires trusted server context' USING ERRCODE='42501';
   END IF;
-  FOR c IN SELECT q.* FROM smarter_private.owner_wallet_claims q
-    WHERE q.collected<q.requested AND q.cancelled_at IS NULL AND q.next_attempt<=clock_timestamp()
-    ORDER BY q.opened_at,q.op_id LIMIT greatest(0,least(p_limit,100)) FOR UPDATE SKIP LOCKED
+  -- Wave-ordered fair FIFO: every due wallet gets its oldest open claim visited
+  -- in head_due round-robin order (preventing cross-club or single-wallet flood
+  -- starvation) while keeping strict (opened_at, op_id) FIFO within each wallet.
+  FOR c IN
+    WITH ranked AS (
+      SELECT q.op_id,
+             row_number() OVER (
+               PARTITION BY q.club_id,q.holder_id,q.source_wallet
+               ORDER BY q.opened_at,q.op_id
+             ) AS wallet_rank,
+             first_value(q.next_attempt) OVER (
+               PARTITION BY q.club_id,q.holder_id,q.source_wallet
+               ORDER BY q.opened_at,q.op_id
+             ) AS head_due
+        FROM smarter_private.owner_wallet_claims q
+       WHERE q.collected<q.requested AND q.cancelled_at IS NULL AND q.next_attempt<=v_now
+    )
+    SELECT q.* FROM smarter_private.owner_wallet_claims q
+      JOIN ranked r ON r.op_id=q.op_id
+     ORDER BY r.wallet_rank,r.head_due,q.opened_at,q.op_id
+     LIMIT greatest(0,least(p_limit,100)) FOR UPDATE OF q SKIP LOCKED
   LOOP
     BEGIN
       IF NOT EXISTS(SELECT FROM public.cashier_rpc_operation_intents i WHERE i.operation_id=c.op_id
@@ -412,7 +436,7 @@ DECLARE
 BEGIN
   SELECT md5(pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure))
     INTO settle_md5;
-  IF settle_md5 IS DISTINCT FROM '86fc817fa6517964967dec207b05cae7' THEN
+  IF settle_md5 IS DISTINCT FROM '0308ab392697d9f396ff4e5f534de16c' THEN
     RAISE EXCEPTION 'Post-image mismatch for smarter_private.settle_due_owner_wallet_claims(integer): got %', settle_md5;
   END IF;
 
@@ -439,6 +463,13 @@ BEGIN
     IF visited IS DISTINCT FROM 0 THEN
       RAISE EXCEPTION 'Probe expected 0 visited claims, got %', visited;
     END IF;
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    BEGIN
+      PERFORM smarter_private.settle_due_owner_wallet_claims(0);
+      RAISE EXCEPTION 'Probe expected 42501 for authenticated caller';
+    EXCEPTION WHEN SQLSTATE '42501' THEN
+      NULL;
+    END;
     RAISE EXCEPTION USING ERRCODE = 'P9999', MESSAGE = 'probe-unwind';
   EXCEPTION WHEN SQLSTATE 'P9999' THEN
     NULL;
@@ -467,6 +498,14 @@ BEGIN
     IF res->>'success' IS DISTINCT FROM 'false' THEN
       RAISE EXCEPTION 'Probe expected refusal for missing claim id, got %', res;
     END IF;
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', '00000000-0000-0000-0000-000000000001', 'role', 'authenticated', 'session_id', '00000000-0000-0000-0000-000000000002')::text, true);
+    PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
+    BEGIN
+      PERFORM public.fn_cancel_owner_wallet_claim('00000000-0000-0000-0000-000000000000'::uuid);
+      RAISE EXCEPTION 'Probe expected 28000 for dead browser session';
+    EXCEPTION WHEN SQLSTATE '28000' THEN
+      NULL;
+    END;
     RAISE EXCEPTION USING ERRCODE = 'P9999', MESSAGE = 'probe-unwind';
   EXCEPTION WHEN SQLSTATE 'P9999' THEN
     NULL;

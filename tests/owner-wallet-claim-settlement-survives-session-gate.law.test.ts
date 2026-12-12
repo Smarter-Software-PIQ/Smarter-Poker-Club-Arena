@@ -76,10 +76,23 @@ function checkSettleBody(body: string, requireStrictFifo = false): string[] {
   }
   if (requireStrictFifo) {
     if (/ORDER\s+BY\s+q\.next_attempt/i.test(body)) {
-      issues.push('orders due claims by next_attempt instead of strict FIFO (opened_at, op_id)');
+      issues.push('orders due claims by next_attempt instead of fair per-wallet FIFO');
     }
-    if (!/ORDER\s+BY\s+q\.opened_at\s*,\s*q\.op_id/i.test(body)) {
-      issues.push('must order due claims strictly by q.opened_at, q.op_id');
+    if (
+      !/PARTITION\s+BY\s+q\.club_id\s*,\s*q\.holder_id\s*,\s*q\.source_wallet\s+ORDER\s+BY\s+q\.opened_at\s*,\s*q\.op_id/i.test(
+        body
+      )
+    ) {
+      issues.push(
+        'must partition due claims by (club_id, holder_id, source_wallet) ordered FIFO by (opened_at, op_id)'
+      );
+    }
+    if (
+      !/ORDER\s+BY\s+r\.wallet_rank\s*,\s*r\.head_due\s*,\s*q\.opened_at\s*,\s*q\.op_id/i.test(body)
+    ) {
+      issues.push(
+        'must order waves by (wallet_rank, head_due, opened_at, op_id) to prevent cross-tenant starvation'
+      );
     }
   }
   return issues;
@@ -213,6 +226,8 @@ describe('owner wallet claim settlement survives the live-session gate and claim
       "IF NOT public.fn_caller_is_engine() THEN RAISE; END IF; PERFORM set_config('request.jwt.claim.role', 'service_role', true);";
     const brokenFifo =
       "IF NOT public.fn_caller_is_engine() THEN RAISE; END IF; PERFORM set_config('request.jwt.claim.role', '', true); ORDER BY q.next_attempt, q.opened_at;";
+    const brokenStarvation =
+      "IF NOT public.fn_caller_is_engine() THEN RAISE; END IF; PERFORM set_config('request.jwt.claim.role', '', true); ORDER BY q.opened_at, q.op_id;";
     const brokenPromoCap = 'available:=greatest(0,available-restricted);';
     const brokenCachedPrecheck =
       "owner_claim_authorized(c); fn_ca_promo_restricted_at(a); set_config('app.ca_promo_fee_state','live',true); fn_ca_promo_profit_move_grant(); fn_ca_promo_move_custody(); fn_ca_promo_integrity_move(); Owner claim promo restriction release incomplete";
@@ -220,6 +235,7 @@ describe('owner wallet claim settlement survives the live-session gate and claim
     expect(checkSettleBody(brokenAuth).length).toBeGreaterThan(0);
     expect(checkSettleBody(brokenService).length).toBeGreaterThan(0);
     expect(checkSettleBody(brokenFifo, true).length).toBeGreaterThan(0);
+    expect(checkSettleBody(brokenStarvation, true).length).toBeGreaterThan(0);
     expect(checkCollectBody(brokenPromoCap).length).toBeGreaterThan(0);
     expect(checkCollectBody(brokenCachedPrecheck, true).length).toBeGreaterThan(0);
     expect(checkCancelBody(brokenCancel).length).toBeGreaterThan(0);
@@ -280,5 +296,13 @@ describe('owner wallet claim settlement survives the live-session gate and claim
     expect(hardProof).toContain('earlier_claim_queued');
     expect(hardProof).toContain('fn_ca_promo_move_owned_wallet');
     expect(hardProof).toContain('fn_cancel_owner_wallet_claim');
+    expect(hardProof).toContain('Cross-tenant starvation detected');
+
+    const contract = readFileSync(
+      resolve(process.cwd(), 'scripts/verification-harness/cashier-release-contract.sql'),
+      'utf8'
+    );
+    expect(contract).toContain('20261212052543');
+    expect(contract).toContain('86a28d197c8f1abceaf16cdad5d01915');
   });
 });

@@ -1150,7 +1150,7 @@ BEGIN
     RAISE EXCEPTION 'Cancel left stale diagnostics: %', r;
   END IF;
 
-  -- 5d. ACL invariants.
+  -- 5d. ACL invariants + cashier-release-contract.sql c_staff_2fa_guard hash invariance.
   IF has_function_privilege('authenticated', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE')
      OR has_function_privilege('service_role', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'smarter_private.collect_owner_wallet_claim(uuid)', 'EXECUTE')
@@ -1160,7 +1160,88 @@ BEGIN
      OR has_function_privilege('service_role', 'public.fn_cancel_owner_wallet_claim(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'ACL regression detected on owner claim functions';
   END IF;
+  IF md5(replace(
+       pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure),
+       E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n  PERFORM public.fn_ca_require_second_factor();',
+       ''
+     )) IS DISTINCT FROM '86a28d197c8f1abceaf16cdad5d01915' THEN
+    RAISE EXCEPTION 'fn_cancel_owner_wallet_claim hash drifted under c_staff_2fa_guard strip';
+  END IF;
 END $$;
 COMMIT;
+
+-- After 6: Zero cross-tenant or single-wallet flood starvation!
+-- Seed 60 older empty-wallet claims across 60 wallets + 50 older empty-wallet claims
+-- stacked on 1 spam wallet + 1 newer funded wallet claim (25.00). In two ticks of
+-- settle_due_owner_wallet_claims(50), the spam wallet consumes at most 1 slot in Tick 1
+-- and the newer funded wallet in another club settles all 25.00 in Tick 2!
+BEGIN;
+DO $$
+DECLARE
+  i integer;
+  spam_holder uuid := '40000000-0000-4000-8000-000000009999';
+  h uuid;
+  op uuid;
+  newer_holder uuid := '40000000-0000-4000-8000-000000008888';
+  newer_op uuid := '60000000-0000-4000-8000-000000008888';
+  c_new smarter_private.owner_wallet_claims%ROWTYPE;
+BEGIN
+  -- Clear earlier test claims so only this scenario is open.
+  UPDATE smarter_private.owner_wallet_claims SET cancelled_at = clock_timestamp() WHERE cancelled_at IS NULL AND collected < requested;
+
+  INSERT INTO public.club_members (club_id, user_id, chip_balance) VALUES
+    ('10000000-0000-4000-8000-000000000001', spam_holder, 0.00),
+    ('10000000-0000-4000-8000-000000000002', newer_holder, 25.00);
+  INSERT INTO public.agents (club_id, user_id, agent_wallet_balance) VALUES
+    ('10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', 0.00);
+
+  -- 50 stacked empty claims on 1 spam wallet (oldest timestamps!).
+  FOR i IN 1..50 LOOP
+    op := gen_random_uuid();
+    INSERT INTO public.cashier_rpc_operation_intents (operation_id, actor_user_id, action, club_id, operation_intent, receipt)
+    VALUES (op, '20000000-0000-4000-8000-000000000001', 'owner_wallet_claim', '10000000-0000-4000-8000-000000000001',
+      jsonb_build_object('action','owner_wallet_claim','actor','20000000-0000-4000-8000-000000000001','club','10000000-0000-4000-8000-000000000001','source_user',spam_holder,'amount',10.00,'source','player_wallet','destination','agent_wallet','reason','Spam '||i,'union_id',NULL),
+      jsonb_build_object('success',true,'op_id',op::text,'requested_amount',10.00));
+    INSERT INTO smarter_private.owner_wallet_claims (op_id, club_id, actor_id, holder_id, source_wallet, destination, reason, requested, opened_at, next_attempt)
+    VALUES (op, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', spam_holder, 'player_wallet', 'agent_wallet', 'Spam '||i, 10.00,
+      now() - interval '30 minutes' + (i * interval '1 second'), now() - interval '5 minutes');
+  END LOOP;
+
+  -- 60 older empty claims across 60 distinct wallets in Club 1.
+  FOR i IN 1..60 LOOP
+    h := gen_random_uuid();
+    op := gen_random_uuid();
+    INSERT INTO public.club_members (club_id, user_id, chip_balance)
+    VALUES ('10000000-0000-4000-8000-000000000001', h, 0.00);
+    INSERT INTO public.cashier_rpc_operation_intents (operation_id, actor_user_id, action, club_id, operation_intent, receipt)
+    VALUES (op, '20000000-0000-4000-8000-000000000001', 'owner_wallet_claim', '10000000-0000-4000-8000-000000000001',
+      jsonb_build_object('action','owner_wallet_claim','actor','20000000-0000-4000-8000-000000000001','club','10000000-0000-4000-8000-000000000001','source_user',h,'amount',10.00,'source','player_wallet','destination','agent_wallet','reason','Empty '||i,'union_id',NULL),
+      jsonb_build_object('success',true,'op_id',op::text,'requested_amount',10.00));
+    INSERT INTO smarter_private.owner_wallet_claims (op_id, club_id, actor_id, holder_id, source_wallet, destination, reason, requested, opened_at, next_attempt)
+    VALUES (op, '10000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001', h, 'player_wallet', 'agent_wallet', 'Empty '||i, 10.00,
+      now() - interval '20 minutes' + (i * interval '1 second'), now() - interval '3 minutes');
+  END LOOP;
+
+  -- 1 newer funded claim in Club 2 (youngest opened_at AND latest next_attempt!).
+  INSERT INTO public.cashier_rpc_operation_intents (operation_id, actor_user_id, action, club_id, operation_intent, receipt)
+  VALUES (newer_op, '20000000-0000-4000-8000-000000000002', 'owner_wallet_claim', '10000000-0000-4000-8000-000000000002',
+    jsonb_build_object('action','owner_wallet_claim','actor','20000000-0000-4000-8000-000000000002','club','10000000-0000-4000-8000-000000000002','source_user',newer_holder,'amount',25.00,'source','player_wallet','destination','agent_wallet','reason','Club 2 funded','union_id',NULL),
+    jsonb_build_object('success',true,'op_id',newer_op::text,'requested_amount',25.00));
+  INSERT INTO smarter_private.owner_wallet_claims (op_id, club_id, actor_id, holder_id, source_wallet, destination, reason, requested, opened_at, next_attempt)
+  VALUES (newer_op, '10000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', newer_holder, 'player_wallet', 'agent_wallet', 'Club 2 funded', 25.00,
+    now() - interval '1 minute', now() - interval '10 seconds');
+
+  -- Tick 1: visits 50 distinct wallets (1 spam head + 49 Club-1 empty wallets).
+  PERFORM smarter_private.settle_due_owner_wallet_claims(50);
+  -- Tick 2: visits remaining 11 Club-1 empty wallets + Club 2 funded wallet (NO starvation!).
+  PERFORM smarter_private.settle_due_owner_wallet_claims(50);
+
+  SELECT * INTO STRICT c_new FROM smarter_private.owner_wallet_claims WHERE op_id = newer_op;
+  IF c_new.collected IS DISTINCT FROM 25.00 THEN
+    RAISE EXCEPTION 'Cross-tenant starvation detected! Newer Club 2 claim collected=%, expected 25.00', c_new.collected;
+  END IF;
+END $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+COMMIT;
 SQL
-echo "after: stale cache (club+union), strict FIFO single-tick, cumulative promo_locks_released, fast-path 0-cache-calls, cross-club winnings, owner self-claim, live-session+2FA cancel & ACLs ALL PASS"
+echo "after: stale cache (club+union), strict per-wallet FIFO + cross-tenant fairness, cumulative promo_locks_released, fast-path 0-cache-calls, cross-club winnings, owner self-claim, live-session+2FA cancel & ACLs ALL PASS"
