@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Native proof of 20261211235439 (a post's media, comments, likes and story
-# views follow the post) on a real PostgreSQL. A throwaway cluster gets
+# views follow the post; check-ins are owner-and-friends) on a real PostgreSQL. A throwaway cluster gets
 # fixture.sql, production's own fn_can_view_post and fn_are_friends (from
 # supabase/bootstrap/pokeriq-20261203.sql), social_posts' read policies and a
 # small cast (after_fns.sql). Every case runs BEFORE the migration, AFTER it
@@ -76,6 +76,10 @@ cases() {
   check "$ph" "a stranger cannot read who viewed a story" "$(count authenticated "$S" social_story_views)" "0" fb
   check "$ph" "the viewer reads their own view" "$(count authenticated "$F" social_story_views)" "1"
   check "$ph" "the story's author reads who viewed it" "$(count authenticated "$A" social_story_views)" "1"
+  check "$ph" "anon cannot read anyone's check-ins" "$(count anon "$ANON" venue_checkins)" "0" fb
+  check "$ph" "a stranger reads only their own check-in" "$(q authenticated "$S" "SELECT coalesce(string_agg(message, ',' ORDER BY message), '-') FROM public.venue_checkins")" "stranger checkin" fb
+  check "$ph" "a friend reads the author's check-in" "$(q authenticated "$F" "SELECT coalesce(string_agg(message, ','), '-') FROM public.venue_checkins")" "at the Bellagio"
+  check "$ph" "the author reads their own check-in" "$(q authenticated "$A" "SELECT coalesce(string_agg(message, ','), '-') FROM public.venue_checkins")" "at the Bellagio"
   check "$ph" "service_role still reads every media row" "$(q service_role '{"role":"service_role"}' "SELECT count(*) FROM public.social_media")" "6"
 }
 cases before

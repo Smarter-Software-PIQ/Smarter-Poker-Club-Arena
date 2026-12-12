@@ -14,9 +14,10 @@
  * THE FIX (20261211235439): a row that belongs to a post is visible when the
  * caller can see the post (an EXISTS that runs under the caller's own RLS on
  * social_posts), or when it is the caller's own row; unposted media only to its
- * uploader; story views only to the viewer and the story's author. Proved on a
+ * uploader; story views only to the viewer and the story's author; check-ins
+ * (venue_checkins) only to their owner and accepted friends. Proved on a
  * real PostgreSQL with production's fn_can_view_post by
- * tests/sql/post-owned-social-rows-2026-12-11/run.sh (9 cases fail before).
+ * tests/sql/post-owned-social-rows-2026-12-11/run.sh (11 cases fail before).
  *
  * HOW IT IS PINNED: the migration drops the four plain-true read policies and
  * adds the post-following ones, and NO LATER migration may give any of these
@@ -28,7 +29,13 @@ import { resolve } from 'node:path';
 
 const DIR = resolve(process.cwd(), 'supabase/migrations');
 const OURS = '20261211235439_a_private_post_s_media_comments_likes_and_story_views_follow.sql';
-const TABLES = ['social_media', 'social_post_comments', 'social_likes', 'social_story_views'];
+const TABLES = [
+  'social_media',
+  'social_post_comments',
+  'social_likes',
+  'social_story_views',
+  'venue_checkins',
+];
 const code = (s: string) => s.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
 const sql = code(readFileSync(resolve(DIR, OURS), 'utf8'));
 
@@ -65,6 +72,15 @@ describe('post-owned social rows follow the post', () => {
     const views = sql.slice(sql.indexOf('ON public.social_story_views\n  FOR SELECT'));
     expect(views).toMatch(/viewer_id = \(SELECT auth\.uid\(\)\)/);
     expect(views).toMatch(/s\.author_id = \(SELECT auth\.uid\(\)\)/);
+  });
+
+  it('keeps check-ins to the owner and accepted friends', () => {
+    expect(sql).toMatch(/DROP POLICY IF EXISTS venue_checkins_select ON public\.venue_checkins;/);
+    const at = sql.indexOf('ON public.venue_checkins\n  FOR SELECT TO authenticated');
+    expect(at).toBeGreaterThan(0);
+    const policy = sql.slice(at, sql.indexOf(');\n', at));
+    expect(policy).toMatch(/user_id = \(SELECT auth\.uid\(\)\)/);
+    expect(policy).toMatch(/f\.status = 'accepted'/);
   });
 
   it('no later migration gives these tables a plain-true read policy again', () => {

@@ -23,8 +23,9 @@ CREATE TABLE public.social_post_comments (id uuid PRIMARY KEY, post_id uuid NOT 
 CREATE TABLE public.social_likes (id uuid PRIMARY KEY, post_id uuid, user_id uuid, reaction_type text);
 CREATE TABLE public.social_stories (id uuid PRIMARY KEY, author_id uuid);
 CREATE TABLE public.social_story_views (id uuid PRIMARY KEY, story_id uuid NOT NULL, viewer_id uuid NOT NULL);
+CREATE TABLE public.venue_checkins (id uuid PRIMARY KEY, venue_id text, user_id uuid, message text);
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['social_media','social_post_comments','social_likes','social_stories','social_story_views'] LOOP
+  FOREACH t IN ARRAY ARRAY['social_media','social_post_comments','social_likes','social_stories','social_story_views','venue_checkins','friendships'] LOOP
     EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', t);
   END LOOP;
 END $$;
@@ -36,3 +37,7 @@ CREATE POLICY social_post_comments_select ON public.social_post_comments FOR SEL
 CREATE POLICY "Public read access" ON public.social_likes FOR SELECT USING (true);
 CREATE POLICY "Users can see views" ON public.social_story_views FOR SELECT USING (true);
 CREATE POLICY stories_read ON public.social_stories FOR SELECT USING (true);
+CREATE POLICY venue_checkins_select ON public.venue_checkins FOR SELECT USING (true);
+-- friendships as production has it: each side reads its own rows.
+CREATE POLICY friendships_select_participant ON public.friendships FOR SELECT TO authenticated
+  USING (((SELECT auth.uid()) = user_id) OR ((SELECT auth.uid()) = friend_id));

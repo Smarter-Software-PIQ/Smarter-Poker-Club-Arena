@@ -18,6 +18,12 @@
 --   social_likes          who reacted to a private post;
 --   social_story_views    who viewed whose story, for every story.
 --
+-- The same scan found venue_checkins (user, venue, time, message: a player's
+-- location history) readable the same way, although every World Hub route
+-- that serves check-ins of another player answers only the owner or an
+-- accepted friend ("Security check for check-ins (owner or friend)" in
+-- pages/api/poker/profile-aggregate.js). Its read policy now says the same.
+--
 -- Shown on a local copy of production's schema: a player and a signed-out
 -- caller read the media row of another player's only_me post that social_posts
 -- itself refused them.
@@ -82,21 +88,36 @@ CREATE POLICY social_story_views_author_and_viewer ON public.social_story_views
     )
   );
 
--- Probe: the four plain-true read policies are gone and the new ones exist.
+DROP POLICY IF EXISTS venue_checkins_select ON public.venue_checkins;
+DROP POLICY IF EXISTS venue_checkins_owner_and_friends ON public.venue_checkins;
+CREATE POLICY venue_checkins_owner_and_friends ON public.venue_checkins
+  FOR SELECT TO authenticated
+  USING (
+    user_id = (SELECT auth.uid())
+    OR EXISTS (
+      SELECT 1 FROM public.friendships f
+       WHERE f.status = 'accepted'
+         AND ((f.user_id = (SELECT auth.uid()) AND f.friend_id = venue_checkins.user_id)
+           OR (f.friend_id = (SELECT auth.uid()) AND f.user_id = venue_checkins.user_id))
+    )
+  );
+
+-- Probe: the five plain-true read policies are gone and the new ones exist.
 DO $probe$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_policies
      WHERE schemaname = 'public'
-       AND tablename IN ('social_media', 'social_post_comments', 'social_likes', 'social_story_views')
+       AND tablename IN ('social_media', 'social_post_comments', 'social_likes', 'social_story_views', 'venue_checkins')
        AND cmd IN ('SELECT', 'ALL') AND qual = 'true'
        AND roles && ARRAY['public', 'anon', 'authenticated']::name[]
   ) THEN
-    RAISE EXCEPTION 'a plain-true read policy is still on a post-owned social table';
+    RAISE EXCEPTION 'a plain-true read policy is still on a post-owned social table or venue_checkins';
   END IF;
   IF (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND policyname IN (
         'social_media_follows_its_post', 'social_post_comments_follow_their_post',
-        'social_likes_follow_their_post', 'social_story_views_author_and_viewer')) <> 4 THEN
+        'social_likes_follow_their_post', 'social_story_views_author_and_viewer',
+        'venue_checkins_owner_and_friends')) <> 5 THEN
     RAISE EXCEPTION 'post-owned social read policies missing';
   END IF;
 END
