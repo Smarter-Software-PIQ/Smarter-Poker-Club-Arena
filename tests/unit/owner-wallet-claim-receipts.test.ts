@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   memberClaimRpc,
   ownerClaimAmount,
+  ownerClaimExactInput,
   ownerClaimPendingNote,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
@@ -148,5 +149,26 @@ describe('Owner wallet claim receipts', () => {
     expect(ownerClaimPendingNote({ pending_reason: 'platform_frozen' })).toBe(
       'Waiting For Maintenance Break To End.'
     );
+    expect(ownerClaimPendingNote({ pending_reason: 'insufficient_balance' })).toBe(
+      'Waiting For Chips To Enter This Wallet (For Example, When Seated Table Chips Return).'
+    );
+  });
+
+  it('handles earlier_claim_queued without a count and formats Claim All exact cents without float noise', () => {
+    const aheadNoCount = ownerClaimReceipt(
+      { collected_amount: 0, outstanding_amount: 25.58, pending_reason: 'earlier_claim_queued' },
+      25.58,
+      'My Agent Wallet'
+    );
+    expect(aheadNoCount.queuedOnly).toBe(true);
+    expect(aheadNoCount.message).toBe(
+      'No Chips Collected Now (An Earlier Pending Claim Is Ahead On This Wallet). 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    );
+
+    expect(ownerClaimExactInput(25.580000000000002)).toBe('25.58');
+    expect(ownerClaimExactInput(0.1 + 0.2)).toBe('0.30');
+    expect(ownerClaimExactInput(100)).toBe('100');
+    expect(ownerClaimExactInput(0)).toBe('0');
+    expect(ownerClaimExactInput(Number.NaN)).toBe('0');
   });
 });

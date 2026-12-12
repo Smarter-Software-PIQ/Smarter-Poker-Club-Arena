@@ -400,6 +400,7 @@ export default function WalletCashierModal({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendReceipt, setSendReceipt] = useState<string | null>(null);
+  const [sendReceiptWarning, setSendReceiptWarning] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   /**
@@ -600,6 +601,16 @@ export default function WalletCashierModal({
     // The destination list is derived only from the selected source.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spendWallet, destination, ownerClaim]);
+  useEffect(() => {
+    if (!isOpen) {
+      setOwnerClaimsAutoExpand(0);
+      setSendReceiptWarning(false);
+    }
+  }, [isOpen]);
+  useEffect(() => {
+    setOwnerClaimsAutoExpand(0);
+    setSendReceiptWarning(false);
+  }, [clubId, tab]);
 
   const balanceScopeRef = useRef(0);
   /* The member the cashier was opened for (initialRecipientId). Cleared on use
@@ -880,6 +891,7 @@ export default function WalletCashierModal({
     setBankSendSource('club_bank');
     setSendError(null);
     setSendReceipt(null);
+    setSendReceiptWarning(false);
     setPromoSource(promoSourceFor(role));
     setPromoPot(null);
     setPromoFloat(null);
@@ -1303,6 +1315,7 @@ export default function WalletCashierModal({
     setSending(true);
     setSendError(null);
     setSendReceipt(null);
+    setSendReceiptWarning(false);
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
@@ -1425,15 +1438,18 @@ export default function WalletCashierModal({
           operation.operationId
         );
       }
-      masterBus.emit('CHIPS_DISTRIBUTED', {
-        clubId: clubUuid,
-        amount: ownerReceipt?.collected ?? amt,
-        userId: recipient.user_id,
-      });
+      if (!ownerReceipt?.queuedOnly) {
+        masterBus.emit('CHIPS_DISTRIBUTED', {
+          clubId: clubUuid,
+          amount: ownerReceipt?.collected ?? amt,
+          userId: recipient.user_id,
+        });
+      }
       masterBus.emit('BALANCE_UPDATED', { source: 'club_bank_cashier', userId: user?.id || '' });
       addRecipient(recipient.user_id);
       setAmount('');
       setReason('');
+      setSendReceiptWarning(Boolean(ownerReceipt?.queuedOnly));
       setSendReceipt(
         ownerReceipt?.message ??
           (tab === 'claim'
@@ -2472,6 +2488,7 @@ export default function WalletCashierModal({
                           setBankSendSource(event.target.value as CashierWalletType);
                           setSendError(null);
                           setSendReceipt(null);
+                          setSendReceiptWarning(false);
                         }}
                       >
                         {tab === 'claim' ? (
@@ -2559,7 +2576,11 @@ export default function WalletCashierModal({
                       </div>
                     )}
                     {sendReceipt && (
-                      <div className="cbc-blurb" role="status" ref={revealOnMount}>
+                      <div
+                        className={sendReceiptWarning ? 'cbc-warn' : 'cbc-blurb'}
+                        role={sendReceiptWarning ? 'alert' : 'status'}
+                        ref={revealOnMount}
+                      >
                         {titleCase(sendReceipt)}
                       </div>
                     )}
