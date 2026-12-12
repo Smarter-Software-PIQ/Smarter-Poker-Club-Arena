@@ -269,6 +269,54 @@ describe('2FA setup never locks the player out', () => {
     expect(mocks.toast.error).toHaveBeenCalledWith('Failed to set up 2FA. Please try again.');
     expect(enable2FAButton()).not.toBeDisabled();
   });
+
+  it('escapes SVG QR hashes, offers Copy Key and safe otpauth:// link, and accepts pasted spaced codes', async () => {
+    mocks.enroll.mockResolvedValueOnce({
+      data: {
+        id: 'factor-svg',
+        totp: {
+          secret: 'SECRETSECRET',
+          qr_code: 'data:image/svg+xml;utf-8,<svg fill="#000"/>',
+          uri: 'otpauth://totp/Smarter.Poker:owner?secret=SECRETSECRET',
+        },
+      },
+      error: null,
+    });
+    const writeText = vi.fn(async () => {});
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      await mount();
+      fireEvent.click(enable2FAButton());
+      await flush();
+
+      const qr = screen.getByAltText('2FA QR Code');
+      expect(qr.getAttribute('src')).toBe(
+        `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg fill="#000"/>')}`
+      );
+      expect(
+        screen.getByRole('link', { name: 'Open Authenticator App' }).getAttribute('href')
+      ).toBe('otpauth://totp/Smarter.Poker:owner?secret=SECRETSECRET');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+      await flush();
+      expect(writeText).toHaveBeenCalledWith('SECRETSECRET');
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeTruthy();
+
+      const code = screen.getByRole('textbox', {
+        name: 'Six-Digit Authenticator Code',
+      }) as HTMLInputElement;
+      expect(code.maxLength).toBeGreaterThan(6);
+      fireEvent.change(code, { target: { value: '123 456' } });
+      expect(code.value).toBe('123456');
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+    }
+  });
 });
 
 describe('Escape and close never drop an in-flight request or keep secrets', () => {
