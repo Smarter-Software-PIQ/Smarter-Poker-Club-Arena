@@ -445,7 +445,9 @@ it.each([
     await Promise.resolve();
     if (reserved) {
       expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
-      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'));
+      expect(f.d.toast.info).toHaveBeenCalledWith(expect.stringContaining('Join The List'), {
+        vital: true,
+      });
       expect(f.d.toast.error).not.toHaveBeenCalled();
     } else expect(f.d.toast.error).toHaveBeenCalledWith(message);
     expect(f.d.cashBuyInJournal.read(f.d.userId, f.d.tableId)).toBeNull();
@@ -596,7 +598,8 @@ it('shows Feeder Join Game copy on must-move SEAT_RESERVED and opens the game lo
   expect(f.d.setShowBuyInModal).toHaveBeenCalledWith(false);
   expect(f.d.handleOpenWaitlist).toHaveBeenCalledOnce();
   expect(f.d.toast.info).toHaveBeenCalledWith(
-    'This Seat Goes To The Next Player On The Must Move List. Tap Join Game To Sit At The Feeder Table.'
+    'This Seat Goes To The Next Player On The Must Move List. Tap Join Game To Sit At The Feeder Table.',
+    { vital: true }
   );
   expect(f.d.toast.error).not.toHaveBeenCalled();
 });
