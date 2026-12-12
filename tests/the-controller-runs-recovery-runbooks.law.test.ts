@@ -102,6 +102,38 @@ describe('the controller runs recovery runbooks', () => {
     );
   });
 
+  it('the PostgreSQL proof follows every hand-delay routing or owner-policy change', () => {
+    // An additional migration can replace either side of the decision without
+    // editing the original files. Make it part of the native replay in the
+    // same PR. Changing the proof also triggers the PostgreSQL runbook job.
+    const proof = fs.readFileSync('scripts/ci/test-reliability-runbooks.py', 'utf8');
+    const policy = '20261210073140_the_owner_hears_only_money.sql';
+    const route = '20261212215714_hand_delays_are_table_liveness_incidents.sql';
+    const migrations = fs.readdirSync(dir).filter((n) => n.endsWith('.sql') && n >= policy);
+    expect(migrations).toEqual(expect.arrayContaining([policy, route]));
+    for (const name of migrations) {
+      const source = fs.readFileSync(`${dir}/${name}`, 'utf8').replace(/--[^\n]*/g, '');
+      const owner =
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+smarter_private\.reliability_owner_hears\s*\(/i;
+      const writes =
+        /(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+smarter_private\.reliability_(?:alert_classes|runbooks)\b/i;
+      const detector = /fn_ca_hand_gap_watch|hand_gap_classification/i;
+      if (
+        owner.test(source) ||
+        (writes.test(source) && detector.test(source.replaceAll('\\_', '_')))
+      ) {
+        expect(proof, `Replay ${name} in the native routing test`).toContain(name);
+      }
+    }
+    const routing = fs.readFileSync(`${dir}/${route}`, 'utf8');
+    expect(routing).toContain(String.raw`'fn\_ca\_hand\_gap\_watch'`);
+    expect(routing).toContain(`'table_liveness'`);
+    expect(routing).toContain(`'critical', false, true`);
+    expect(routing).toMatch(/@live-proof: .*fn_ca_ledger_replay.*hand_gap_classification/);
+    expect(proof).toContain("reliability_owner_hears('{gap}')");
+    expect(proof).toContain("reliability_owner_hears('{money}')");
+  });
+
   it('a cron proof needs a migration that redefines the function, not one that names it', () => {
     const f = fs
       .readdirSync(dir)

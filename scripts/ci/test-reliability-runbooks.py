@@ -44,6 +44,8 @@ STAGE_B = ROOT / 'supabase/migrations/20261110000020_reliability_controller_stag
 MIGRATION = ROOT / 'supabase/migrations/20261119234324_the_controller_runs_recovery_runbooks.sql'
 # Installed after it: a cron proof's fix evidence is a migration that redefines the function,
 # and CutoverReadinessAtRisk is classified as release and diagnosed by cutover_diagnosis.
+HAND_DELAY = ROOT / 'supabase/migrations/20261212215714_hand_delays_are_table_liveness_incidents.sql'
+MONEY_POLICY = ROOT / 'supabase/migrations/20261210073140_the_owner_hears_only_money.sql'
 FOLLOW_UPS = [
     ROOT / 'supabase/migrations/20261120011743_a_cron_proof_needs_a_migration_that_redefines_the_function.sql',
     ROOT / 'supabase/migrations/20261122145848_cutover_readiness_classification_resolution_and_cron_recover.sql',
@@ -496,7 +498,36 @@ END $stub$;""")
                  "'{\"kind\": \"tournament\", \"shape\": \"fold\", \"window_end\": \"2026-11-19T22:25:00Z\", \"budget_ms\": 250}') RETURNING id")
         foreign = sql("INSERT INTO public.financial_alerts (severity, source, message, context) VALUES ('critical', 'fn_other_watch', 'x', "
                       "'{\"kind\": \"tournament\", \"shape\": \"fold\", \"window_end\": \"2026-11-19T22:25:00Z\"}') RETURNING id")
-        gap = incident('money_integrity', 'fn_ca_hand_gap_watch')
+        # Incident f7bb1e7e. Replay the old fallback and the actual owner predicate
+        # on this isolated controller. No delivery function or message is needed.
+        def classify(source, name, resolved=False):
+            severity = 'info' if resolved else 'critical'
+            return sql(f"SELECT (smarter_private.reliability_classify('{source}', "
+                       f"smarter_private.reliability_normalize_alertname('{name}'), '{severity}', "
+                       f"{str(resolved).lower()})).incident_class")
+
+        name = 'fn_ca_hand_gap_watch'
+        assert classify('financial-alerts-backfill', name) == 'money_integrity'
+        policy = MONEY_POLICY.read_text().split('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(', 1)[1]
+        sql('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(' + policy.split('$function$;', 1)[0] + '$function$;')
+        for _ in range(2):
+            r = psql(['-f', str(HAND_DELAY)])
+            assert r.returncode == 0, r.stderr
+        for feed in ('financial-alerts', 'drift-incidents'):
+            for suffix in ('backfill', 'updates'):
+                for wrapper in ('', 'financial_alerts:', 'drift_incident:financial_alerts:'):
+                    for resolved in (False, True):
+                        assert classify(f'{feed}-{suffix}', wrapper + name, resolved) == 'table_liveness'
+        proof = re.search(r'^-- @live-proof: (.+)$', HAND_DELAY.read_text(), re.M).group(1)
+        assert sql(f'SELECT {proof}') == 't'
+        for control in ('fn_ca_ledger_replay', 'fn_ca_post_commit_lag_watch', 'fnXcaXhandXgapXwatch'):
+            assert classify('financial-alerts-backfill', control) == 'money_integrity'
+        money = incident('money_integrity', 'fn_ca_ledger_replay')
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{money}')") == 't'
+        gap = incident(classify('financial-alerts-backfill', name), name)
+        assert sql(f"SELECT smarter_private.reliability_owner_hears('{gap}')") == 'f'
+        assert sql(f"SELECT (smarter_private.reliability_runbook_select('{gap}')).key") == 'hand_gap_classification'
+        ok('hand delays keep their runbook across mirrored feeds while real money alerts still reach the owner')
         run('2026-11-19 22:26:00+00', incident=gap)
         a = attempts(gap)
         assert a[-1]['outcome'] == 'diagnosed', a

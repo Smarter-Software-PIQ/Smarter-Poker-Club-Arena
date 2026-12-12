@@ -548,8 +548,21 @@ export class TableBalancer {
     if (allTables.length <= 1) return false;
     if (table.playerCount === 0) return true;
 
+    // A bust releases its physical seat before the rebuy or elimination
+    // resolves. The break requires every source registration to match a live
+    // seat. Parking now stops the dealer while that decision is open and a
+    // rebuy elsewhere can take the last destination. Let the existing outcome
+    // wake replan from the committed roster, including short and final tables.
+    if (table.reservedSeats?.length) return false;
+
     const targets = allTables.filter((t) => t.tableId !== table.tableId && t.playerCount > 0);
     if (targets.length === 0) return false;
+
+    // Both policies use the same physical capacity as the move planner.
+    const seatsFree = (t: BalancerTable, reserve: number) =>
+      Math.max(0, t.maxSeats - reserve - t.playerCount - (t.reservedSeats?.length ?? 0));
+    const hardCapacity = targets.reduce((s, t) => s + seatsFree(t, 0), 0);
+    if (hardCapacity < table.playerCount) return false;
 
     if (policy === 'fill') {
       // A FULL TABLE IS THE ROOM STANDARD (2026-12-10, see TableBreakPolicy).
@@ -558,22 +571,9 @@ export class TableBalancer {
       // row still holds (the move door refuses those). Only the emptiest
       // table is the candidate, so the answer is stable across passes, and a
       // short table keeps its own pre-existing rule.
-      const fillCapacity = targets.reduce(
-        (s, t) => s + Math.max(0, t.maxSeats - t.playerCount - (t.reservedSeats?.length ?? 0)),
-        0
-      );
-      if (fillCapacity < table.playerCount) return false;
       if (this.isEmptiestTable(table, allTables)) return true;
       return table.playerCount <= SHORT_TABLE_PLAYERS;
     }
-
-    const seatsFree = (t: BalancerTable, reserve: number) =>
-      Math.max(0, t.maxSeats - reserve - t.playerCount);
-
-    // Physical seats. Never break a table whose players do not fit — that
-    // strands players at a table nothing looks at again.
-    const hardCapacity = targets.reduce((s, t) => s + seatsFree(t, 0), 0);
-    if (hardCapacity < table.playerCount) return false;
 
     // Last merge: one table survives, take every seat it has.
     if (targets.length === 1) return true;

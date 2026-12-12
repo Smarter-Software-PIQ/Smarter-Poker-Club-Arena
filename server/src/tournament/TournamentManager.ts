@@ -1225,13 +1225,21 @@ export class TournamentManager extends TournamentManagerEliminations {
 
   /** The durable park request precedes the physical drain; never invert them. */
   protected async requestTournamentBreakPark(
-    sourceId: string
+    sourceId: string,
+    plannedEpoch?: number
   ): Promise<TournamentTableBreakState | null> {
     const rpc = this.tableBreakRpc();
     let pending = this.pendingTournamentParkRequests.get(sourceId);
     if (!pending) {
       const table = await rpc.tableState(sourceId);
       if (!this.eliminationMutationAllowed() || !table.ok) return null;
+      // A settlement can invalidate the board while the lifecycle read is in
+      // flight. Reject only a new proposal before assigning a durable identity.
+      // Recovery and replays must still reconcile their original requests.
+      if (plannedEpoch !== undefined && this.balanceBoardEpoch !== plannedEpoch) {
+        this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+        return null;
+      }
       if (table.excluded) {
         // Discovery owns an already existing operation, including restart.
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
@@ -4524,7 +4532,8 @@ export class TournamentManager extends TournamentManagerEliminations {
       const requestedBreaks: TournamentTableBreakState[] = [];
       for (const tableId of breakSources) {
         if (requestedBreaks.length > 0 && this.eliminationWorkBudgetExpired()) break;
-        const requested = await this.requestTournamentBreakPark(tableId);
+        if (this.balanceBoardEpoch !== initialBoardEpoch) break;
+        const requested = await this.requestTournamentBreakPark(tableId, initialBoardEpoch);
         if (!this.eliminationMutationAllowed()) return;
         if (!requested?.ok) {
           this.balancePreparationOpen = false;

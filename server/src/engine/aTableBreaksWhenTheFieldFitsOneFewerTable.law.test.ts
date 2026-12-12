@@ -74,6 +74,34 @@ describe('fill policy: a table breaks when the field fits on one fewer table', (
   });
 });
 
+describe('pending tournament seats count on both sides of a break', () => {
+  const b = new TableBalancer();
+  for (const policy of ['fill', 'reserve_spare_seat'] as const) {
+    it(`${policy}: never parks a source with an outstanding roster chair`, () => {
+      for (const count of [1, 2, 3, 6]) {
+        const source = table('a', count, 9, [8, 9]);
+        const field =
+          count === 6 && policy === 'fill'
+            ? [source, table('b', 6), table('c', 6)]
+            : [source, table('b', 9 - count)];
+        expect(b.shouldBreakTable(source, field, policy)).toBe(false);
+        // The last decision still owns the chair even after the first clears.
+        source.reservedSeats = [9];
+        expect(b.shouldBreakTable(source, field, policy)).toBe(false);
+        source.reservedSeats = [];
+        expect(b.shouldBreakTable(source, field, policy)).toBe(true);
+      }
+    });
+
+    it(`${policy}: a destination reservation cannot fund a short or final merge`, () => {
+      const source = table('a', 2);
+      const target = table('b', 7, 9, [8]);
+      expect(b.shouldBreakTable(source, [source, target], policy)).toBe(false);
+      expect(b.shouldBreakTable(target, [target, source], policy)).toBe(false);
+    });
+  }
+});
+
 // ─── Simulation: a field busting down to the final table ───────────────────
 
 function rng(seed: number) {
