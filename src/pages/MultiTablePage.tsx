@@ -160,14 +160,20 @@ import {
   captureCurrentWindowGeometry,
   computeDesktopGridLayout,
   computeUrgentActionQueue,
+  cycleDesktopMultiTableLayoutMode,
   DESKTOP_INTERACTIVE_GRID_MIN_W,
+  isInteractiveTabFocusTarget,
   isPopoutTableWindow,
   openTablePopoutWindow,
   saveStoredPopoutGeometry,
   shouldPlayTableAudioAlert,
 } from '../lib/desktopMultiTable';
 import { createDesktopPopoutRelay, type DesktopPopoutRelay } from '../lib/desktopPopoutRelay';
-import { getDesktopPreferences, subscribeDesktopPreferences } from '../lib/desktopPreferences';
+import {
+  getDesktopPreferences,
+  subscribeDesktopPreferences,
+  updateDesktopPreferences,
+} from '../lib/desktopPreferences';
 
 // Lazy-load TablePage for code splitting
 const TablePage = lazyWithRetry(() => import('./TablePage'));
@@ -1001,15 +1007,6 @@ export default function MultiTablePage() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
-  const desktopGridLayout = useMemo(
-    () =>
-      computeDesktopGridLayout({
-        viewportWidth: viewportDims.w,
-        viewportHeight: viewportDims.h,
-        tableCount: tables.length,
-      }),
-    [viewportDims.w, viewportDims.h, tables.length]
-  );
   const desktopPrefs = useSyncExternalStore(
     subscribeDesktopPreferences,
     () => getDesktopPreferences(user?.id),
@@ -1017,6 +1014,29 @@ export default function MultiTablePage() {
   );
   const desktopPrefsRef = useRef(desktopPrefs);
   desktopPrefsRef.current = desktopPrefs;
+  const desktopGridLayout = useMemo(
+    () =>
+      computeDesktopGridLayout({
+        viewportWidth: viewportDims.w,
+        viewportHeight: viewportDims.h,
+        tableCount: tables.length,
+        preferredMode: desktopPrefs.multiTableLayoutMode,
+      }),
+    [viewportDims.w, viewportDims.h, tables.length, desktopPrefs.multiTableLayoutMode]
+  );
+  const handleCycleDesktopLayoutMode = useCallback(() => {
+    const next = cycleDesktopMultiTableLayoutMode(
+      desktopPrefsRef.current.multiTableLayoutMode,
+      tables.length,
+      viewportDims.w
+    );
+    updateDesktopPreferences({ multiTableLayoutMode: next }, user?.id);
+    if (next === 'single') {
+      setIsTileView(false);
+    } else if (next !== 'auto' && tables.length > 1) {
+      setIsTileView(true);
+    }
+  }, [tables.length, viewportDims.w, user?.id]);
   // 90ms hover dwell timer for optional actOnHoveredTable (prevents focus jitter
   // when moving the mouse across side-by-side panes).
   const hoverFocusTimerRef = useRef<number | null>(null);
@@ -5276,8 +5296,15 @@ export default function MultiTablePage() {
         }
         return;
       }
-      // Tab / Shift+Tab to cycle
+      // Tab / Shift+Tab to cycle open tables from the felt, while preserving
+      // WCAG 2.1 AA native Tab traversal inside interactive controls and panels.
       if (e.key === 'Tab') {
+        if (
+          isInteractiveTabFocusTarget(e.target) ||
+          isInteractiveTabFocusTarget(document.activeElement)
+        ) {
+          return;
+        }
         e.preventDefault();
         setActiveIndex((prev) => {
           if (e.shiftKey) {
@@ -5297,6 +5324,61 @@ export default function MultiTablePage() {
       hubKeysRef.current = null;
     };
   }, [tables.length, hidden, handleReorder, handleTabSelect, quickJoin.open, showSessionAgg]);
+
+  // Opt-in desktop Mouse Side Buttons (Back = 3, Forward = 4) switch open tables
+  // cleanly without triggering browser Back/Forward navigation away from live tables.
+  useEffect(() => {
+    if (hidden || tables.length <= 1 || !desktopPrefs.mouseSideButtonSwitch) return;
+    const onMouseSideDown = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveIndex((prev) => {
+        if (e.button === 3) {
+          return prev <= 0 ? tables.length - 1 : prev - 1;
+        }
+        return prev >= tables.length - 1 ? 0 : prev + 1;
+      });
+    };
+    const onMouseSideAux = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+    };
+    window.addEventListener('mousedown', onMouseSideDown, true);
+    window.addEventListener('auxclick', onMouseSideAux, true);
+    return () => {
+      window.removeEventListener('mousedown', onMouseSideDown, true);
+      window.removeEventListener('auxclick', onMouseSideAux, true);
+    };
+  }, [hidden, tables.length, desktopPrefs.mouseSideButtonSwitch]);
+
+  // WCAG 2.1 AA polite screen-reader announcement when a background table enters
+  // the advisory urgent action queue (never switches tables automatically).
+  const [urgentQueueAnnouncement, setUrgentQueueAnnouncement] = useState('');
+  const lastAnnouncedUrgentKeyRef = useRef('');
+  useEffect(() => {
+    const firstBg = urgentActionQueue.find((entry) => entry.tableId !== activeTableId);
+    if (!firstBg) {
+      lastAnnouncedUrgentKeyRef.current = '';
+      setUrgentQueueAnnouncement('');
+      return;
+    }
+    const key = `${firstBg.tableId}:${firstBg.critical ? 'crit' : 'norm'}`;
+    if (key !== lastAnnouncedUrgentKeyRef.current) {
+      lastAnnouncedUrgentKeyRef.current = key;
+      setUrgentQueueAnnouncement(`Action Needed At ${firstBg.label}, Press Alt+U To Focus`);
+    }
+  }, [urgentActionQueue, activeTableId]);
+
+  const urgentRankByTableId = useMemo(() => {
+    const map = new Map<string, number>();
+    urgentActionQueue.forEach((entry, index) => {
+      map.set(entry.tableId, index + 1);
+    });
+    return map;
+  }, [urgentActionQueue]);
 
   // ─── Swipe Gesture Handling ──────────────────────────────────────────
   /* Typed on the shape both React's synthetic TouchEvent and the native one
@@ -5997,8 +6079,18 @@ export default function MultiTablePage() {
               isTileView={isTileView}
               canToggleTileView={tables.length > 1}
               onToggleTileView={() => {
-                if (tables.length > 1) setIsTileView((prev) => !prev);
+                if (tables.length > 1) {
+                  setIsTileView((prev) => {
+                    const next = !prev;
+                    if (next && desktopPrefsRef.current.multiTableLayoutMode === 'single') {
+                      updateDesktopPreferences({ multiTableLayoutMode: 'auto' }, user?.id);
+                    }
+                    return next;
+                  });
+                }
               }}
+              desktopLayoutMode={desktopPrefs.multiTableLayoutMode}
+              onCycleDesktopLayoutMode={handleCycleDesktopLayoutMode}
             />
             {/* Batch 5: live multi-table P&L chip -> session breakdown */}
             {sessionAgg && sessionAgg.rows.some((r) => r.tracked) && (
@@ -6219,6 +6311,16 @@ export default function MultiTablePage() {
             </div>
           </div>
         )}
+        {/* WCAG 2.1 AA polite urgent-queue announcer (PR 4C, strictly advisory) */}
+        <div
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="multitable-urgent-announcer"
+        >
+          {urgentQueueAnnouncement}
+        </div>
         {/* Batch 5: aggregated session popover */}
         {showSessionAgg && sessionAgg && (
           <>
@@ -6407,6 +6509,7 @@ export default function MultiTablePage() {
               const interactivePane = desktopGridLayout.interactive && isTableTab(table);
               const isPaneMuted = mutedIds.includes(table.id);
               const isIdlePane = interactivePane && idx !== activeIndex && !table.isMyTurn;
+              const urgentRank = urgentRankByTableId.get(table.id);
               return (
                 <div
                   key={table.id}
@@ -6479,6 +6582,15 @@ export default function MultiTablePage() {
                       }}
                     >
                       <span className="multi-table-grid__pane-title">
+                        {urgentRank !== undefined && (
+                          <span
+                            className="multi-table-grid__pane-rank"
+                            aria-label={`Action Priority ${urgentRank}`}
+                            data-testid="pane-urgent-rank"
+                          >
+                            #{urgentRank}
+                          </span>
+                        )}
                         {table.name || table.gameCode || 'Table'}
                         {table.stakes ? ` · ${table.stakes}` : ''}
                       </span>

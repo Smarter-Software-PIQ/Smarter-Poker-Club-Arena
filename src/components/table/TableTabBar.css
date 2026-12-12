@@ -1095,3 +1095,11 @@
     --sp-tabbar-safe-top: max(env(safe-area-inset-top, 0px), var(--sp-phone-safe-top, 0px));
   }
 }
+
+/* PR 4C: WCAG 2.1 AA high-contrast keyboard focus rings across tab strip controls */
+.table-tab-bar__tab:focus-visible,
+.table-tab-bar__add:focus-visible,
+.table-tab-bar__qmenu-item:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}

@@ -96,11 +96,28 @@ export interface UseTableKeyboardOptions {
   /**
    * P4 2026-09-05: B fires the Rabbit Hunt tile's OWN reveal (the tile hands
    * TablePage its handler through a ref) - the same single-flight, the same
-   * charge, the same toasts as a tap. When no offer is up the tile has no
-   * handler registered and the key does nothing; the hook never decides
-   * whether a hunt is purchasable.
+   * charge, the same toasts as a tap. Returning `false` signals that no offer
+   * is active so desktop can fall back to toggling Chips/BB display.
    */
-  onRabbitHunt?: () => void;
+  onRabbitHunt?: () => boolean | void;
+  /** Optional check indicating whether a Rabbit Hunt offer is currently active. */
+  hasRabbitHuntOffer?: () => boolean;
+  /** Toggle stack display between Chips and BB (Shift+B, or bare B when no Rabbit Hunt offer is up). */
+  onToggleDisplayBB?: () => void;
+  /** Manual Time Bank activation on hero's turn (T hotkey when not custom-rebound). */
+  onActivateTimeBank?: () => void;
+  /** True while hero is live in the hand and PreActionBar is eligible (not hero's turn). */
+  canPreAct?: boolean;
+  /** Safe pre-action Check/Fold toggle (F/Q before hero's turn). Never fires live fold. */
+  onPreActionFold?: () => void;
+  /** Safe pre-action Check or Call-current toggle (C/W before hero's turn). NEVER arms callAny. */
+  onPreActionCallCheck?: () => void;
+  /** Disarm any armed pre-action when Escape is pressed on a clean table. */
+  onDisarmPreAction?: () => void;
+  /** Opt-in Spacebar Check/Fold preference on hero's turn (default false). */
+  spacebarCheckFold?: boolean;
+  /** Safe opt-in Spacebar handler (checks when free, folds when facing a bet). */
+  onSpacebarCheckFold?: () => void;
   /**
    * LIGHTNING PHASE 12: Shift+F folds (every fold in a Lightning room is a
    * Lightning fold). Passed only in a Lightning room whose platform offers
@@ -200,15 +217,37 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       if (typeof e.key !== 'string') return;
       const key = e.key.toLowerCase();
 
-      // ── Escape: always works ──
+      // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
       if (key === 'escape') {
         e.preventDefault();
+        if (!opts.isModalOpen && !opts.isSizingOpen) {
+          opts.onDisarmPreAction?.();
+        }
         opts.onClosePanel?.();
         return;
       }
 
-      // ── Open DOM modal check (blocks Shift+L and Lightning hotkeys behind ANY modal) ──
+      // ── Open DOM modal check (blocks Shift+L, Shift+B, and Lightning hotkeys behind ANY modal) ──
       const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+
+      // ── Shift+B: Toggle Stack Display Between Chips And BB ──
+      if (
+        key === 'b' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isSpectator &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onToggleDisplayBB
+      ) {
+        e.preventDefault();
+        opts.onToggleDisplayBB();
+        return;
+      }
 
       // ── Shift+L: Log Last Completed Hand to Personal Assistant ──
       if (
@@ -310,13 +349,54 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
             }
             return;
           // FIX 199: 'h' key for hand strength REMOVED — not allowed for live play
-          case 'b':
+          case 'b': {
             // Not while a modal owns the keyboard, and never with a modifier
-            // (Cmd/Ctrl+B belongs to the browser).
+            // (Cmd/Ctrl+B belongs to the browser). Rabbit Hunt always wins when
+            // an offer is active; otherwise toggle Chips/BB if wired.
             if (opts.isModalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
             e.preventDefault();
-            opts.onRabbitHunt?.();
+            if (opts.hasRabbitHuntOffer) {
+              if (opts.hasRabbitHuntOffer()) {
+                opts.onRabbitHunt?.();
+              } else {
+                opts.onToggleDisplayBB?.();
+              }
+              return;
+            }
+            const rabbitHandled = opts.onRabbitHunt?.();
+            if (rabbitHandled === false || !opts.onRabbitHunt) {
+              opts.onToggleDisplayBB?.();
+            }
             return;
+          }
+        }
+      }
+
+      const foldKey = (opts.hotkeys?.fold || 'f').toLowerCase();
+      const callKey = (opts.hotkeys?.call || 'c').toLowerCase();
+      const raiseKey = (opts.hotkeys?.raise || 'r').toLowerCase();
+      const allInKey = (opts.hotkeys?.allIn || 'a').toLowerCase();
+      const customSet = new Set([foldKey, callKey, raiseKey, allInKey]);
+
+      const isFoldKey = key === foldKey || (key === 'q' && !customSet.has('q'));
+      const isCallKey = key === callKey || (key === 'w' && !customSet.has('w'));
+      const isRaiseKey = key === raiseKey || (key === 'e' && !customSet.has('e'));
+      const isAllInKey = key === allInKey;
+
+      // ── Safe Pre-Action keys: only when hero is live in hand and NOT on the clock ──
+      // F/Q toggles Check/Fold; C/W toggles Check or Call-Current (NEVER callAny).
+      if (!opts.isHeroTurn && opts.canPreAct && !opts.isSpectator && !opts.isModalOpen) {
+        if (isFoldKey && opts.onPreActionFold) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onPreActionFold();
+          return;
+        }
+        if (isCallKey && opts.onPreActionCallCheck) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onPreActionCallCheck();
+          return;
         }
       }
 
@@ -326,17 +406,6 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // TablePage's own duplicate listener until 2026-08-28; they live here now
       // so there is one place a key maps to an action.
       if (opts.isHeroTurn && !opts.isSpectator && !opts.isModalOpen) {
-        const foldKey = (opts.hotkeys?.fold || 'f').toLowerCase();
-        const callKey = (opts.hotkeys?.call || 'c').toLowerCase();
-        const raiseKey = (opts.hotkeys?.raise || 'r').toLowerCase();
-        const allInKey = (opts.hotkeys?.allIn || 'a').toLowerCase();
-        const customSet = new Set([foldKey, callKey, raiseKey, allInKey]);
-
-        const isFoldKey = key === foldKey || (key === 'q' && !customSet.has('q'));
-        const isCallKey = key === callKey || (key === 'w' && !customSet.has('w'));
-        const isRaiseKey = key === raiseKey || (key === 'e' && !customSet.has('e'));
-        const isAllInKey = key === allInKey;
-
         if (isFoldKey) {
           e.preventDefault();
           if (opts.shouldBlockAction?.()) return;
@@ -359,6 +428,36 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
           e.preventDefault();
           if (opts.shouldBlockAction?.()) return;
           opts.onAllIn?.();
+          return;
+        }
+        if (key === 't' && !customSet.has('t') && opts.onActivateTimeBank) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onActivateTimeBank();
+          return;
+        }
+        if (
+          opts.spacebarCheckFold === true &&
+          opts.onSpacebarCheckFold &&
+          (key === ' ' || e.code === 'Space')
+        ) {
+          // Preserve native WCAG Space activation on focused buttons, links, tabs, and switches.
+          const activeEl = (target || document.activeElement) as HTMLElement | null;
+          const activeTag = activeEl?.tagName?.toUpperCase() ?? '';
+          const activeRole = activeEl?.getAttribute?.('role') ?? '';
+          if (
+            activeTag === 'BUTTON' ||
+            activeTag === 'A' ||
+            activeRole === 'button' ||
+            activeRole === 'switch' ||
+            activeRole === 'tab' ||
+            activeRole === 'menuitem'
+          ) {
+            return;
+          }
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onSpacebarCheckFold();
           return;
         }
         if (key === '1' || key === '2' || key === '3' || key === '4') {

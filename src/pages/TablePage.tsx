@@ -25124,13 +25124,18 @@ function LiveTablePage({
     ? landscapeSeatLayoutFor(ringSize)
     : seatLayoutFor(ringSize);
 
-  // SEAT AUTO-ROTATION — hero always renders at bottom-centre.
+  // SEAT AUTO-ROTATION — hero renders at bottom-centre by default, or at the
+  // player's chosen desktop preferred visual slot for 6/8/9-max rings (PR 4C).
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
   // anything indexing it must NOT rotate again (that bug put the dealer button
   // on the wrong seat). See rotateSeatsForHero.
+  const preferredVisualSlot =
+    desktopFit.fit.eligible && (ringSize === 6 || ringSize === 8 || ringSize === 9)
+      ? (desktopPrefs.preferredSeats[ringSize] ?? 0)
+      : 0;
   const seatRotationMap = useMemo(
-    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat),
-    [baseSeatPositions, tableState.heroSeat]
+    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot),
+    [baseSeatPositions, tableState.heroSeat, preferredVisualSlot]
   );
 
   // The rake the Game Rules modal falls back to when nothing overrides it.
@@ -28831,13 +28836,59 @@ function LiveTablePage({
   // the confirm handler for a slider that never existed, so nothing could reach
   // it, while the live path did the same clamping and optimistic update.
 
-  // Keyboard Shortcuts — wired to table actions (Phase 8)
+  // Keyboard Shortcuts — wired to table actions (Phase 8 + Phase 4C)
   // ONE keyboard system since 2026-08-28; TablePage's own duplicate listener is
   // deleted. See the gravestone above handleActionPanelAction.
   // Shift+F uses the same immediate fold as the original controls.
   const lightningHotkeysRef = useRef<{
     fold: (() => void) | null;
   }>({ fold: null });
+  const handlePreActionChangeRef = useRef<
+    ((next: 'fold' | 'check' | 'call' | 'callAny' | null) => void) | null
+  >(null);
+  const heroSeatPlayerNow =
+    tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
+  const canPreActRightNow =
+    handStillTakingAction &&
+    !lightningDealPending &&
+    tableState.heroSeat > 0 &&
+    (tableState.currentPlayerSeat !== tableState.heroSeat || suppressPanelForPreAction) &&
+    (heroFacesADecision || suppressPanelForPreAction) &&
+    heroSeatPlayerNow?.status !== 'folded' &&
+    heroSeatPlayerNow?.status !== 'away' &&
+    heroSeatPlayerNow?.status !== 'all_in';
+  const canCheckPreActionNow =
+    lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
+      ? lightningHeroToCall(engineSnapshot, userId)! <= 0
+      : (tableState.currentBet || 0) <= (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+
+  // WCAG 2.1 AA polite screen-reader announcement on hero turn arrival (PR 4C)
+  const [turnLiveAnnouncement, setTurnLiveAnnouncement] = useState('');
+  const wasHeroTurnActiveRef = useRef(false);
+  const isHeroTurnActiveNow = Boolean(isHeroTurnContext && heroDecisionReady && isActive);
+  useEffect(() => {
+    if (isHeroTurnActiveNow && !wasHeroTurnActiveRef.current) {
+      const label = (tableState.tableName || 'Table').trim();
+      const heroPutIn =
+        tableState.heroSeat > 0 ? tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0 : 0;
+      const toCall = Math.max(0, (tableState.currentBet || 0) - heroPutIn);
+      setTurnLiveAnnouncement(
+        toCall <= 0
+          ? `Your Turn At ${label}, Check Or Bet`
+          : `Your Turn At ${label}, Call ${toCall.toLocaleString('en-US')} Or Raise`
+      );
+    } else if (!isHeroTurnActiveNow && wasHeroTurnActiveRef.current) {
+      setTurnLiveAnnouncement('');
+    }
+    wasHeroTurnActiveRef.current = isHeroTurnActiveNow;
+  }, [
+    isHeroTurnActiveNow,
+    tableState.tableName,
+    tableState.currentBet,
+    tableState.heroSeat,
+    tableState.lastBetAmounts,
+  ]);
+
   useTableKeyboard({
     /* WHICH TABLE IS THE PLAYER LOOKING AT. Without this every mounted
        TablePage answered the keyboard, so hero with action on two tables folded
@@ -28896,6 +28947,28 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
+    canPreAct: canPreActRightNow,
+    onPreActionFold: () => {
+      handlePreActionChangeRef.current?.(preAction === 'fold' ? null : 'fold');
+    },
+    onPreActionCallCheck: () => {
+      // Safe pre-action hotkey: Check or Call-current ONLY (NEVER arms callAny).
+      const safeChoice = canCheckPreActionNow ? 'check' : 'call';
+      handlePreActionChangeRef.current?.(preAction === safeChoice ? null : safeChoice);
+    },
+    onDisarmPreAction: () => {
+      if (preAction !== null) {
+        handlePreActionChangeRef.current?.(null);
+      }
+    },
+    onActivateTimeBank: () => {
+      if (!timeBankActive && !timeBankArmed) {
+        void handleActivateTimeBank();
+      }
+    },
+    onToggleDisplayBB: () => toggleV8Setting('show_stack_in_bb'),
+    spacebarCheckFold: desktopPrefs.spacebarCheckFold,
+    onSpacebarCheckFold: () => void handleActionPanelAction(canCheckRightNow() ? 'check' : 'fold'),
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -28914,8 +28987,9 @@ function LiveTablePage({
     },
     onRaise: handleRaise,
     /* P4 2026-09-05: B = Rabbit Hunt. The tile registers its handler only
-       while an offer is up, so this is a no-op the rest of the time. */
+       while an offer is up, so hasRabbitHuntOffer gates Chips/BB fallback cleanly. */
     onRabbitHunt: () => rabbitHotkeyRef.current?.(),
+    hasRabbitHuntOffer: () => Boolean(rabbitHotkeyRef.current),
     /* Shift+L: Log the last completed canonical hand to World Hub Personal Assistant. */
     onLogLastHand: () => logLastHandHotkeyRef.current?.(),
     /* LIGHTNING PHASE 12: present only in a Lightning room whose platform row
@@ -32235,7 +32309,7 @@ function LiveTablePage({
                      it. The lift is a CSS transform keyed to the action bar's
                      own height, so the two can never drift apart. */
                   isHeroSeat(pos) ? ' seat-wrapper--hero' : ''
-                }${
+                }${player?.isHero && preferredVisualSlot > 0 ? ' seat-wrapper--hero-custom-slot' : ''}${
                   /* Dan 2026-08-23: "when cards are displayed for showdown,
                      they need to be layer one on top of the avatars...
                      currently the avatars appear over the cards at showdown."
@@ -33989,114 +34063,91 @@ function LiveTablePage({
                  `handStillTakingAction` is the honest question - see it above:
                  an EXACT settling flag off the engine's own HAND_COMPLETE, and
                  a BOUNDED bridge for the one silence that has no event. */}
-            {handStillTakingAction &&
-              !lightningDealPending &&
-              tableState.heroSeat > 0 &&
-              /* ...or it IS the hero's seat and the engine is taking the
-                 turn with the armed pre-action (2026-09-08 sweep): the bar
-                 stays up, pressed button and all, through the beat, instead
-                 of an empty strip between "armed" and "unarmed". */
-              (tableState.currentPlayerSeat !== tableState.heroSeat || suppressPanelForPreAction) &&
-              /* Dan 2026-10-18: never while the hero has already answered
-                 this street and owes nothing - no decision is coming. */
-              (heroFacesADecision || suppressPanelForPreAction) &&
-              /* Dan 2026-04-17: after hero folds, hide PreActionBar — the
-                 "weird lingering bar" bug. Folded hero has no pre-turn action. */
-              getPlayerAtSeat(tableState.heroSeat)?.status !== 'folded' &&
-              getPlayerAtSeat(tableState.heroSeat)?.status !== 'away' &&
-              /* 2026-08-27: and NOT all-in. A player with no chips behind has
-                 no pre-action to arm — check/fold is meaningless once the last
-                 chip is in the middle — and this bar was still offering one.
-                 It is also the case `data-hero-action="none"` is required to
-                 describe ("hero all-in with nothing left to do"), so the bar
-                 and the attribute now agree instead of contradicting. */
-              getPlayerAtSeat(tableState.heroSeat)?.status !== 'all_in' && (
-                <PreActionBar
-                  canCheck={
-                    // Bible V8: Check is available when there's no outstanding bet to call
-                    // Compare server's currentBet to hero's current bet. A
-                    // Lightning room reads the engine's own pair (2026-11-10):
-                    // the bet display can trail the big blind's posted chips.
-                    lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
-                      ? lightningHeroToCall(engineSnapshot, userId)! <= 0
+            {canPreActRightNow &&
+              (() => {
+                const handlePreActionChange = (
+                  next: 'fold' | 'check' | 'call' | 'callAny' | null
+                ) => {
+                  // The shared handler queues a priced preflop Fold until
+                  // its turn; postflop Lightning Fold releases immediately.
+                  // CHECK/FOLD NEVER FOLDS A FREE CHECK (2026-10-24): while
+                  // the hero owes nothing the button is Check/Fold, and it
+                  // arms the ordinary auto check/fold; if that ends in a
+                  // fold the host releases the player at once anyway.
+                  // One source in a Lightning room (2026-11-10): the
+                  // engine's current bet and the hero's bet, read now. The
+                  // per-seat bet display can trail the hero's posted big
+                  // blind, which turned a free Check/Fold into a fold
+                  // request the engine held until the turn.
+                  const lightningOwes = lightningRoom
+                    ? lightningHeroToCall(engineSnapshotRef.current, userId)
+                    : null;
+                  const heroOwesNothing =
+                    lightningOwes !== null
+                      ? lightningOwes <= 0
                       : (tableState.currentBet || 0) <=
-                        (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
+                        (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+                  if (shoveOrFold && next && (next !== 'fold' || heroOwesNothing))
+                    return explainShoveOrFold();
+                  if (lightningRoom && next === 'fold' && !heroOwesNothing) {
+                    void handleLightningFold('fast_fold');
+                    return;
                   }
-                  isMyTurn={false}
-                  preAction={preAction}
-                  onPreActionChange={(next) => {
-                    // The shared handler queues a priced preflop Fold until
-                    // its turn; postflop Lightning Fold releases immediately.
-                    // CHECK/FOLD NEVER FOLDS A FREE CHECK (2026-10-24): while
-                    // the hero owes nothing the button is Check/Fold, and it
-                    // arms the ordinary auto check/fold; if that ends in a
-                    // fold the host releases the player at once anyway.
-                    // One source in a Lightning room (2026-11-10): the
-                    // engine's current bet and the hero's bet, read now. The
-                    // per-seat bet display can trail the hero's posted big
-                    // blind, which turned a free Check/Fold into a fold
-                    // request the engine held until the turn.
-                    const lightningOwes = lightningRoom
-                      ? lightningHeroToCall(engineSnapshotRef.current, userId)
-                      : null;
-                    const heroOwesNothing =
-                      lightningOwes !== null
-                        ? lightningOwes <= 0
-                        : (tableState.currentBet || 0) <=
-                          (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
-                    if (shoveOrFold && next && (next !== 'fold' || heroOwesNothing))
-                      return explainShoveOrFold();
-                    if (lightningRoom && next === 'fold' && !heroOwesNothing) {
-                      void handleLightningFold('fast_fold');
-                      return;
-                    }
-                    // A free Check/Fold is bound to its hand and carries
-                    // across its streets; every other choice ends that.
-                    lightningCheckFoldArmRef.current =
-                      lightningRoom && next === 'fold' ? lightningHandKeyNow : null;
-                    // An undelivered clear may restore the held choice. Keep
-                    // its hand-bound mode until another explicit choice replaces it.
-                    if (next !== null) preActionFoldOnTurnHandRef.current = null;
-                    preActionPriorHeroActionAtRef.current = next
-                      ? latestHeroActionTimestamp(
-                          engineSnapshotRef.current?.action_history,
-                          tableStateRef.current.heroSeat
-                        )
-                      : 0;
-                    // Snapshot whether checking was free at arm time so the
-                    // effect above can send auto_check_fold vs auto_fold.
-                    preActionCanCheckRef.current =
-                      lightningOwes !== null
-                        ? lightningOwes <= 0
-                        : (tableStateRef.current.currentBet || 0) <=
-                          (tableStateRef.current.lastBetAmounts?.[
-                            tableStateRef.current.heroSeat - 1
-                          ] || 0);
-                    /* Dan 2026-08-28 (CRITICAL): snapshot the PRICE at arm
-                       time too. This is the number printed on the "Call N"
-                       button the player pressed, and it rides to the engine
-                       as auto_call's cap — a raise past it invalidates
-                       instead of calling. */
-                    preActionSeenContextRef.current = tableStateRef.current.actionContext ?? null;
-                    preActionCallAmountRef.current =
-                      lightningOwes !== null
-                        ? lightningOwes
-                        : Math.max(
-                            0,
-                            (tableStateRef.current.currentBet || 0) -
-                              (tableStateRef.current.lastBetAmounts?.[
-                                tableStateRef.current.heroSeat - 1
-                              ] || 0)
-                          );
-                    setPreAction(next);
-                  }}
-                  currentBet={Math.max(
-                    0,
-                    (tableState.currentBet || 0) -
-                      (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
-                  )}
-                />
-              )}
+                  // A free Check/Fold is bound to its hand and carries
+                  // across its streets; every other choice ends that.
+                  lightningCheckFoldArmRef.current =
+                    lightningRoom && next === 'fold' ? lightningHandKeyNow : null;
+                  // An undelivered clear may restore the held choice. Keep
+                  // its hand-bound mode until another explicit choice replaces it.
+                  if (next !== null) preActionFoldOnTurnHandRef.current = null;
+                  preActionPriorHeroActionAtRef.current = next
+                    ? latestHeroActionTimestamp(
+                        engineSnapshotRef.current?.action_history,
+                        tableStateRef.current.heroSeat
+                      )
+                    : 0;
+                  // Snapshot whether checking was free at arm time so the
+                  // effect above can send auto_check_fold vs auto_fold.
+                  preActionCanCheckRef.current =
+                    lightningOwes !== null
+                      ? lightningOwes <= 0
+                      : (tableStateRef.current.currentBet || 0) <=
+                        (tableStateRef.current.lastBetAmounts?.[
+                          tableStateRef.current.heroSeat - 1
+                        ] || 0);
+                  /* Dan 2026-08-28 (CRITICAL): snapshot the PRICE at arm
+                     time too. This is the number printed on the "Call N"
+                     button the player pressed, and it rides to the engine
+                     as auto_call's cap — a raise past it invalidates
+                     instead of calling. */
+                  preActionSeenContextRef.current = tableStateRef.current.actionContext ?? null;
+                  preActionCallAmountRef.current =
+                    lightningOwes !== null
+                      ? lightningOwes
+                      : Math.max(
+                          0,
+                          (tableStateRef.current.currentBet || 0) -
+                            (tableStateRef.current.lastBetAmounts?.[
+                              tableStateRef.current.heroSeat - 1
+                            ] || 0)
+                        );
+                  setPreAction(next);
+                };
+                handlePreActionChangeRef.current = handlePreActionChange;
+                return (
+                  <PreActionBar
+                    canCheck={canCheckPreActionNow}
+                    isMyTurn={false}
+                    preAction={preAction}
+                    onPreActionChange={handlePreActionChange}
+                    currentBet={Math.max(
+                      0,
+                      (tableState.currentBet || 0) -
+                        (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
+                    )}
+                  />
+                );
+              })()}
           </>
         )}
       </div>
@@ -36036,6 +36087,16 @@ function LiveTablePage({
         armed={isHeroOnTheClock}
         soundEnabled={isSoundEnabled && ambientSoundsAllowed}
       />
+      {/* WCAG 2.1 AA polite turn-arrival announcer (PR 4C) */}
+      <div
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="table-turn-announcer"
+      >
+        {turnLiveAnnouncement}
+      </div>
       {/* BAD BEAT JACKPOT HIT (bottom-right, three seconds, Dan 2026-08-26) is
           rendered ONCE by BBJHitAnnouncer in PersistentTableLayer, never per
           table - a card drawn inside a display:none slot is a card nobody

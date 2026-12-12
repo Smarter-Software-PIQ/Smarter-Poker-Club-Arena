@@ -1359,8 +1359,8 @@ export default function ActionPanel({
         return;
       }
       const isNumpadDigit =
-        typeof e.code === 'string' && e.code.startsWith('Numpad') && /^[0-9.]$/.test(e.key);
-      const isDirectDigit = !e.shiftKey && /^[05-9.]$/.test(e.key);
+        typeof e.code === 'string' && e.code.startsWith('Numpad') && /^[0-9.,]$/.test(e.key);
+      const isDirectDigit = !e.shiftKey && /^[05-9.,]$/.test(e.key);
       if (isNumpadDigit || isDirectDigit || e.key === '=') {
         e.preventDefault();
         e.stopPropagation();
@@ -1653,6 +1653,48 @@ export default function ActionPanel({
                   <ControllerLabel text={formatChips(raiseAmount)} />
                 </button>
               )}
+              {/* Live Pot-% + BB preview and Min/Max clamp feedback while typing exact bet (PR 4C) */}
+              {amountTyping &&
+                (() => {
+                  const parsed = amountDraft ? Number(amountDraft) : NaN;
+                  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+                  const clamped = clampAmount(parsed);
+                  const potBase = Math.max(1, pot + callAmount);
+                  const potPct = Math.round((clamped / potBase) * 100);
+                  const bbVal = bigBlind > 0 ? clamped / bigBlind : 0;
+                  const bbText =
+                    bbVal > 0
+                      ? `${bbVal >= 10 ? bbVal.toFixed(1).replace(/\.0$/, '') : bbVal.toFixed(2).replace(/\.?0+$/, '')} BB`
+                      : '';
+                  const clampKind = parsed < minRaise ? 'min' : parsed > maxRaise ? 'max' : null;
+                  return (
+                    <div
+                      className="raise-value__live-preview"
+                      aria-live="polite"
+                      data-testid="raise-typing-preview"
+                    >
+                      <span className="raise-value__live-metrics">
+                        {potPct}% Pot{bbText ? ` · ${bbText}` : ''}
+                      </span>
+                      {clampKind === 'min' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--min"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Min {formatChips(minRaise)}
+                        </span>
+                      )}
+                      {clampKind === 'max' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--max"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Max {formatChips(maxRaise)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               {/* Big blinds only when the player asked for them — chips are
                   the default everywhere (Dan 2026-08-25). */}
               {!amountTyping && asBB(raiseAmount) && (
