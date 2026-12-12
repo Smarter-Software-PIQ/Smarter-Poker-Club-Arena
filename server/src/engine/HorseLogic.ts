@@ -24945,7 +24945,7 @@ export class HorseLogic {
           // decision is made again with the option off, on the same RNG position (rewound), telemetry suspended and the
           // deep-dive collector detached; it decides nothing, and a different action records
           // omaha_bet_read_lifetime_changed (off action > on action), as omahaPeopleTablesArePerPlayer does.
-          const rng0 = saveFastRandom();
+          const lifetimeRng0 = saveFastRandom();
           const taken0 = omahaBetReadLongRowsTaken();
           const on = omahaBetReadWithLifetime(true, game, () =>
             HorseLogic.decide(
@@ -24964,10 +24964,10 @@ export class HorseLogic {
             telemetryOn(opts) &&
             omahaBetReadLongRowsTaken() !== taken0
           ) {
-            const rng1 = saveFastRandom();
+            const lifetimeRng1 = saveFastRandom();
             let off: HorseDecision | null = null;
             try {
-              restoreFastRandom(rng0);
+              restoreFastRandom(lifetimeRng0);
               off = withHorseDeepDiveCapture(undefined, false, () =>
                 withBrainTelemetrySuspended(() =>
                   HorseLogic.decide(player, gameState, style, mods, {
@@ -24979,7 +24979,7 @@ export class HorseLogic {
             } catch {
               off = null;
             } finally {
-              restoreFastRandom(rng1);
+              restoreFastRandom(lifetimeRng1);
             }
             if (off && off.action !== on.action) {
               noteFire('omaha_bet_read_lifetime_changed');
