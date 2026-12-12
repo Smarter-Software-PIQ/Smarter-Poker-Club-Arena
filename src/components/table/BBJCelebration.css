@@ -8,12 +8,12 @@
   order: -1;
   width: 384px;
   overflow: hidden;
-  border: 1px solid #e6b34e;
+  border: 1px solid var(--sd-ice, #86daff);
   border-radius: 12px;
   pointer-events: auto;
   overflow-wrap: anywhere;
   text-align: center;
-  background: radial-gradient(ellipse at center, #34270f, #120f0b);
+  background: radial-gradient(ellipse at center, #12314d, #050c15);
 }
 
 /* Canvas for particles */
@@ -377,7 +377,7 @@
   width: 100%;
 }
 .bbj-payout-details > summary {
-  color: #ffda86;
+  color: var(--sd-ice-strong, #74dfff);
   font-size: 13px;
   cursor: pointer;
   padding: 5px;

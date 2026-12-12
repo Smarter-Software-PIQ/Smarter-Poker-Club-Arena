@@ -363,7 +363,7 @@
   pointer-events: none;
   width: 280px;
   padding: 10px;
-  border: 1px solid #ffd978;
+  border: 1px solid var(--sd-ice, #86daff);
   border-radius: 12px;
   overflow-wrap: anywhere;
   background: #091727;
