@@ -42,12 +42,15 @@ describe('the Help FAQ describes the app that shipped', () => {
   // HelpPage and the prerender both render it from there.
   const help = read('pages/helpContent.ts');
   const settings = read('pages/SettingsPage.tsx');
+  const totp = read('lib/secondFactor/totp.ts');
 
   it('2FA is documented as available, because it is', () => {
-    // The implementation this claim depends on.
-    expect(settings).toContain('supabase.auth.mfa.enroll');
-    expect(settings).toContain('mfa.challenge');
-    expect(settings).toContain('mfa.verify');
+    // SettingsPage drives the shared SecondFactorDialog backed by totp.ts.
+    expect(settings).toContain('<SecondFactorDialog');
+    expect(settings).toContain('supabase.auth.mfa');
+    expect(totp).toContain('mfa.enroll');
+    expect(totp).toContain('mfa.challenge');
+    expect(totp).toContain('mfa.verify');
     // And the answer no longer says it is coming.
     const answer = help.slice(
       help.indexOf('Is Two-Factor Authentication Available?'),

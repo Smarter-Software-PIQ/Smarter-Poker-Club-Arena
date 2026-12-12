@@ -171,4 +171,75 @@ describe('a guarded door that answers SECOND_FACTOR_REQUIRED', () => {
     expect(src).not.toMatch(/^import .*secondFactor/m);
     expect(src).not.toMatch(/\/rest\/v1\/rpc\/.*\.test\(String\(input\)\)/);
   });
+
+  it('preserves Request headers on retry and skips resend if AbortSignal aborts while waiting for the code', async () => {
+    const resend = vi.fn(async (_i: RequestInfo | URL, init?: RequestInit) => {
+      const h = new Headers(init?.headers);
+      return json(200, {
+        auth: h.get('Authorization'),
+        apikey: h.get('apikey'),
+        prefer: h.get('Prefer'),
+      });
+    });
+
+    stepUp._setAskForTests(async () => 'aal2-next');
+    const req = new Request('https://unit.supabase.co/rest/v1/rpc/fn_club_bank_send', {
+      method: 'POST',
+      headers: { apikey: 'pub-key', Prefer: 'return=representation', Authorization: 'Bearer old' },
+    });
+    const out = await stepUp.stepUpWhenAsked(req, undefined, refusal(), resend);
+    expect(resend).toHaveBeenCalledTimes(1);
+    expect(await out.json()).toEqual({
+      auth: 'Bearer aal2-next',
+      apikey: 'pub-key',
+      prefer: 'return=representation',
+    });
+
+    // Aborting while the step-up dialog is open prevents resending the cancelled request.
+    resend.mockClear();
+    const ctrl = new AbortController();
+    let release!: (t: string | null) => void;
+    stepUp._setAskForTests(() => new Promise((r) => (release = r)));
+    const pending = stepUp.stepUpWhenAsked(
+      'https://unit.supabase.co/rest/v1/rpc/fn_club_bank_send',
+      { signal: ctrl.signal },
+      refusal(),
+      resend
+    );
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    ctrl.abort();
+    release('aal2-late');
+    const abortedResp = await pending;
+    expect(resend).not.toHaveBeenCalled();
+    expect(abortedResp.status).toBe(400);
+  });
+
+  it('stepUpHost auto-closes and resolves null when sign-out occurs while the dialog is open', async () => {
+    const { act } = await import('@testing-library/react');
+    const { askForSecondFactor } = await import('../../src/lib/secondFactor/stepUpHost');
+    let fireSignOut: (() => void) | null = null;
+    const fakeMfa = {
+      listFactors: vi.fn(() => new Promise(() => {})),
+      challenge: vi.fn(),
+      verify: vi.fn(),
+      enroll: vi.fn(),
+      unenroll: vi.fn(),
+    };
+    let promise!: Promise<string | null>;
+    act(() => {
+      promise = askForSecondFactor(fakeMfa as never, (cb) => {
+        fireSignOut = cb;
+        return () => {
+          fireSignOut = null;
+        };
+      });
+    });
+    expect(document.querySelector('[data-second-factor-host]')).not.toBeNull();
+    await act(async () => {
+      fireSignOut?.();
+      expect(await promise).toBeNull();
+      await new Promise((r) => setTimeout(r, 10));
+    });
+    expect(document.querySelector('[data-second-factor-host]')).toBeNull();
+  });
 });
