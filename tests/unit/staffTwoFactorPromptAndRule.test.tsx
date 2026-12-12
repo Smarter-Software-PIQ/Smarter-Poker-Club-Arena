@@ -10,9 +10,13 @@
  * The rule: the owner reads "Staff With Two-Factor: N Of M"; the switch stays
  * off until everyone is enrolled; a refusal shows the count, not SQL.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { StaffTwoFactorPromptView } from '../../src/components/security/StaffTwoFactorPrompt';
+import { StaffTwoFactorPromptGate } from '../../src/components/security/StaffTwoFactorPromptGate';
+import { resetPromptLaneForTests, useHoldPromptLane } from '../../src/lib/promptLane';
+import { AUTH_STORAGE_KEY } from '../../src/lib/authUtils';
 import {
   isStaffArea,
   markPromptDeclined,
@@ -48,6 +52,9 @@ const mfa = {
 } as unknown as MfaApi;
 
 describe('StaffTwoFactorPrompt', () => {
+  beforeEach(() => {
+    act(() => resetPromptLaneForTests());
+  });
   it('knows the staff areas and the Chicago day', () => {
     expect(isStaffArea('/clubs/kings/settings')).toBe(true);
     expect(isStaffArea('/clubs/kings/cashier/statements')).toBe(true);
@@ -257,6 +264,110 @@ describe('StaffTwoFactorPrompt', () => {
     expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
     expect(privStatus).not.toHaveBeenCalled();
     secondPriv.unmount();
+  });
+
+  it('waits for promptLane gates and open modals, auto-closes on sign-out, and gate skips opted-out local users', async () => {
+    function GateHolder({ holding }: { holding: boolean }) {
+      useHoldPromptLane('terms', holding);
+      return null;
+    }
+
+    const store = memoryStore();
+    const readStatus = vi.fn(async () => ({ prompt_enrollment: true }));
+    let triggerSignOut: (() => void) | null = null;
+    const subscribeSignOut = (cb: () => void) => {
+      triggerSignOut = cb;
+      return () => {
+        triggerSignOut = null;
+      };
+    };
+
+    // Blocked while a promptLane gate holds: does not call readStatus or burn today's prompt.
+    const view = render(
+      <>
+        <GateHolder holding />
+        <StaffTwoFactorPromptView
+          readUserId={async () => 'u-lane'}
+          readStatus={readStatus}
+          store={store}
+          now={() => new Date('2026-12-12T18:00:00Z')}
+          mfa={mfa}
+          pathname="/clubs/kings/settings"
+          subscribeSignOut={subscribeSignOut}
+        />
+      </>
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(readStatus).not.toHaveBeenCalled();
+    expect(store.m.has(`${PROMPT_KEY_PREFIX}u-lane`)).toBe(false);
+
+    // Releasing the gate lets the prompt appear cleanly.
+    view.rerender(
+      <>
+        <GateHolder holding={false} />
+        <StaffTwoFactorPromptView
+          readUserId={async () => 'u-lane'}
+          readStatus={readStatus}
+          store={store}
+          now={() => new Date('2026-12-12T18:00:00Z')}
+          mfa={mfa}
+          pathname="/clubs/kings/settings"
+          subscribeSignOut={subscribeSignOut}
+        />
+      </>
+    );
+    expect(await screen.findByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+
+    // Opening the enrolment dialog and then signing out auto-closes the dialog cleanly.
+    fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+    expect(await screen.findByText('Turn On Two-Factor')).toBeInTheDocument();
+    act(() => triggerSignOut?.());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    view.unmount();
+
+    // Defer when an aria-modal dialog is already open on the page.
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    const modalStatus = vi.fn(async () => ({ prompt_enrollment: true }));
+    const modalView = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-modal'}
+        readStatus={modalStatus}
+        store={memoryStore()}
+        pathname="/clubs/kings/members"
+      />
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    expect(modalStatus).not.toHaveBeenCalled();
+    modalView.unmount();
+    modal.remove();
+
+    // StaffTwoFactorPromptGate returns null immediately when cached local user opted out.
+    const payload = btoa(JSON.stringify({ sub: 'u-opted-out', exp: 9999999999 }));
+    const prevAuth = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    const prevKey = window.localStorage.getItem(`${PROMPT_KEY_PREFIX}u-opted-out`);
+    window.localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({ access_token: `h.${payload}.s` })
+    );
+    window.localStorage.setItem(`${PROMPT_KEY_PREFIX}u-opted-out`, PROMPT_DECLINED_VALUE);
+    try {
+      const gate = render(
+        <MemoryRouter initialEntries={['/clubs/kings/members']}>
+          <StaffTwoFactorPromptGate />
+        </MemoryRouter>
+      );
+      expect(gate.container.innerHTML).toBe('');
+      gate.unmount();
+    } finally {
+      if (prevAuth === null) window.localStorage.removeItem(AUTH_STORAGE_KEY);
+      else window.localStorage.setItem(AUTH_STORAGE_KEY, prevAuth);
+      if (prevKey === null) window.localStorage.removeItem(`${PROMPT_KEY_PREFIX}u-opted-out`);
+      else window.localStorage.setItem(`${PROMPT_KEY_PREFIX}u-opted-out`, prevKey);
+    }
   });
 });
 
