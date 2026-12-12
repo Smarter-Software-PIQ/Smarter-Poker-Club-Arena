@@ -1,0 +1,300 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   DESKTOP SHORTCUT CHEAT SHEET & ERGONOMICS CONTROLS
+   Strict #SmarterDesign compliance: zero :hover, zero text-transform: uppercase,
+   cool blue/emerald/neutral palette only.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+.desktop-shortcut-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 620;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 8, 16, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.desktop-shortcut-sheet {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid rgba(143, 210, 255, 0.28);
+  background: #0b1220;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.75);
+  color: #e6f0fb;
+  overflow: hidden;
+}
+
+.desktop-shortcut-sheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.desktop-shortcut-sheet__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #f4f8fc;
+}
+
+.desktop-shortcut-sheet__close {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__close:focus-visible,
+.desktop-shortcut-sheet__close:active {
+  border-color: rgba(143, 210, 255, 0.6);
+  background: rgba(69, 173, 255, 0.2);
+  color: #fff;
+}
+
+.desktop-shortcut-sheet__tabs {
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.desktop-shortcut-sheet__tab {
+  appearance: none;
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #b4c4d6;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__tab--active {
+  border-color: rgba(69, 173, 255, 0.58);
+  background: rgba(69, 173, 255, 0.18);
+  color: #e8f5ff;
+}
+
+.desktop-shortcut-sheet__body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+}
+
+.desktop-shortcut-sheet__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desktop-shortcut-sheet__section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.desktop-shortcut-sheet__section-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #8fd2ff;
+}
+
+.desktop-shortcut-sheet__notice {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(69, 173, 255, 0.36);
+  background: rgba(69, 173, 255, 0.12);
+  color: #d6ecff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.desktop-shortcut-sheet__bind-list,
+.desktop-shortcut-sheet__ref-list,
+.desktop-shortcut-sheet__toggle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.desktop-shortcut-sheet__bind-row,
+.desktop-shortcut-sheet__ref-row,
+.desktop-shortcut-sheet__toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.desktop-shortcut-sheet__toggle-row {
+  appearance: none;
+  width: 100%;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__toggle-row:focus-visible,
+.desktop-shortcut-sheet__toggle-row:active {
+  border-color: rgba(69, 173, 255, 0.55);
+  background: rgba(69, 173, 255, 0.12);
+}
+
+.desktop-shortcut-sheet__bind-label,
+.desktop-shortcut-sheet__toggle-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: #e6f0fb;
+}
+
+.desktop-shortcut-sheet__keycap-btn {
+  appearance: none;
+  min-width: 48px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(143, 210, 255, 0.42);
+  background: rgba(15, 25, 42, 0.9);
+  color: #e8f5ff;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__keycap-btn--capturing {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.18);
+  color: #b8f7cd;
+}
+
+.desktop-shortcut-sheet__ref-keys {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(0, 0, 0, 0.35);
+  color: #8fd2ff;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.desktop-shortcut-sheet__ref-desc {
+  font-size: 12px;
+  color: #c2d1e0;
+  text-align: right;
+}
+
+.desktop-shortcut-sheet__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desktop-shortcut-sheet__field-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #c2d1e0;
+}
+
+.desktop-shortcut-sheet__input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(5, 10, 18, 0.9);
+  color: #f4f8fc;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.desktop-shortcut-sheet__input:focus-visible {
+  outline: none;
+  border-color: #45adff;
+}
+
+.desktop-shortcut-sheet__btn-row {
+  display: flex;
+  gap: 8px;
+}
+
+.desktop-shortcut-sheet__primary-btn {
+  appearance: none;
+  border: 1px solid rgba(69, 173, 255, 0.65);
+  border-radius: 8px;
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__ghost-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.desktop-shortcut-sheet__toggle-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #9aa5b3;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.desktop-shortcut-sheet__toggle-pill--on {
+  border-color: rgba(34, 197, 94, 0.6);
+  background: rgba(34, 197, 94, 0.2);
+  color: #b8f7cd;
+}
+
+.desktop-shortcut-sheet__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.desktop-shortcut-sheet__danger-btn {
+  appearance: none;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px 14px;
+  cursor: pointer;
+}

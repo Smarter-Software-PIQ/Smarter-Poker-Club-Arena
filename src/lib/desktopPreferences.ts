@@ -1,0 +1,371 @@
+/**
+ * ═══════════════════════════════════════════════════════════════════════════════
+ *  DESKTOP PREFERENCES, CUSTOM HOTKEYS, BET PRESETS & ANONYMOUS FIT TELEMETRY
+ * ═══════════════════════════════════════════════════════════════════════════════
+ *
+ * Account-scoped desktop table ergonomics persisted safely in localStorage
+ * (corrupted/stale payloads are discarded silently without throwing, per
+ * staleStorageIsReadSafelyOrDiscarded.test.ts; scoped per userId so shared
+ * browsers never leak preferences across accounts).
+ *
+ * Kept strictly in the lazy table chunk (never imported from src/main.tsx) so
+ * initial entry bundle size stays untouched.
+ */
+
+import analytics from './analytics';
+import {
+  DESKTOP_STAGE_MIN_VIEWPORT_W,
+  resetDesktopTableSizeMode,
+  resetDesktopZoomHintDismissed,
+  type DesktopTableFitResult,
+  type DesktopZoomHintState,
+} from './desktopTableFit';
+import { clearStoredPopoutGeometries } from './desktopMultiTable';
+
+export interface DesktopHotkeys {
+  readonly fold: string;
+  readonly call: string;
+  readonly raise: string;
+  readonly allIn: string;
+  readonly cheatSheet: string;
+}
+
+export interface DesktopPreferences {
+  readonly hotkeys: DesktopHotkeys;
+  /** Optional 3-element preflop BB multipliers (e.g. [2.2, 2.5, 3]). Null uses controller defaults. */
+  readonly customPreflopPresets: readonly number[] | null;
+  /** Optional 3-element postflop pot fractions (e.g. [0.33, 0.5, 0.75]). Null uses controller defaults. */
+  readonly customPostflopPresets: readonly number[] | null;
+  /** Show inline desktop Pot Odds % and SPR readout on ActionPanel. */
+  readonly showPotOddsAndSpr: boolean;
+  /** Focus an interactive multi-table pane automatically on desktop mouse hover. */
+  readonly actOnHoveredTable: boolean;
+  /** Opt-in horizontal landscape oval felt mode on wide desktop screens (>= 1100px). */
+  readonly landscapeMode: boolean;
+  /** Opt-in crisp high-contrast desktop deck and glare-safe felt styling. */
+  readonly highContrastDeck: boolean;
+  /** Collapsible widescreen (>= 1440px) left-wing tournament/session info dock. */
+  readonly leftDockOpen: boolean;
+}
+
+export const DEFAULT_DESKTOP_HOTKEYS: DesktopHotkeys = {
+  fold: 'f',
+  call: 'c',
+  raise: 'r',
+  allIn: 'a',
+  cheatSheet: '?',
+};
+
+export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
+  hotkeys: DEFAULT_DESKTOP_HOTKEYS,
+  customPreflopPresets: null,
+  customPostflopPresets: null,
+  showPotOddsAndSpr: false,
+  actOnHoveredTable: false,
+  landscapeMode: false,
+  highContrastDeck: false,
+  leftDockOpen: false,
+};
+
+const STORAGE_PREFIX = 'sp_desktop_prefs_v1';
+const TELEMETRY_SESSION_KEY = 'sp_desktop_viewport_telemetry_sent_v1';
+
+// Reserved keys that must never be bound as single-letter action hotkeys:
+// Escape closes overlays; digits 1-4 own presets/table switch; m/b own mute/rabbit hunt.
+const RESERVED_HOTKEYS = new Set(['escape', 'enter', 'tab', ' ', '1', '2', '3', '4', 'm', 'b']);
+
+function storageKeyFor(userId?: string | null): string {
+  const clean = typeof userId === 'string' && userId.trim().length > 0 ? userId.trim() : 'anon';
+  return `${STORAGE_PREFIX}:${clean}`;
+}
+
+export function sanitizeHotkeyValue(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string') return fallback;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.length !== 1) return fallback;
+  if (RESERVED_HOTKEYS.has(trimmed)) return fallback;
+  if (!/^[a-z?/;.,[\]-]$/.test(trimmed)) return fallback;
+  return trimmed;
+}
+
+export function sanitizeHotkeys(raw: unknown): DesktopHotkeys {
+  if (!raw || typeof raw !== 'object') return DEFAULT_DESKTOP_HOTKEYS;
+  const rec = raw as Record<string, unknown>;
+  const fold = sanitizeHotkeyValue(rec.fold, DEFAULT_DESKTOP_HOTKEYS.fold);
+  const call = sanitizeHotkeyValue(rec.call, DEFAULT_DESKTOP_HOTKEYS.call);
+  const raise = sanitizeHotkeyValue(rec.raise, DEFAULT_DESKTOP_HOTKEYS.raise);
+  const allIn = sanitizeHotkeyValue(rec.allIn, DEFAULT_DESKTOP_HOTKEYS.allIn);
+  const cheatSheet = sanitizeHotkeyValue(rec.cheatSheet, DEFAULT_DESKTOP_HOTKEYS.cheatSheet);
+  // Guarantee uniqueness across all five bindings; any collision reverts to defaults.
+  const unique = new Set([fold, call, raise, allIn, cheatSheet]);
+  if (unique.size !== 5) return DEFAULT_DESKTOP_HOTKEYS;
+  return { fold, call, raise, allIn, cheatSheet };
+}
+
+export function sanitizeCustomPresets(
+  raw: unknown,
+  kind: 'preflop' | 'postflop'
+): readonly number[] | null {
+  if (!Array.isArray(raw) || raw.length !== 3) return null;
+  const min = kind === 'preflop' ? 1.5 : 0.15;
+  const max = kind === 'preflop' ? 12 : 2.5;
+  const parsed: number[] = [];
+  for (const item of raw) {
+    const n = Number(item);
+    if (!Number.isFinite(n) || n < min || n > max) return null;
+    parsed.push(Math.round(n * 100) / 100);
+  }
+  return parsed;
+}
+
+export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
+  if (!raw || typeof raw !== 'object') return DEFAULT_DESKTOP_PREFERENCES;
+  const rec = raw as Record<string, unknown>;
+  return {
+    hotkeys: sanitizeHotkeys(rec.hotkeys),
+    customPreflopPresets: sanitizeCustomPresets(rec.customPreflopPresets, 'preflop'),
+    customPostflopPresets: sanitizeCustomPresets(rec.customPostflopPresets, 'postflop'),
+    showPotOddsAndSpr: rec.showPotOddsAndSpr === true,
+    actOnHoveredTable: rec.actOnHoveredTable === true,
+    landscapeMode: rec.landscapeMode === true,
+    highContrastDeck: rec.highContrastDeck === true,
+    leftDockOpen: rec.leftDockOpen === true,
+  };
+}
+
+// ─── EXTERNAL STORE (account-scoped cache + cross-component sync) ─────────────
+
+const cachedByKey = new Map<string, DesktopPreferences>();
+const listeners = new Set<() => void>();
+
+function notifyListeners(): void {
+  for (const fn of listeners) fn();
+}
+
+export function getDesktopPreferences(userId?: string | null): DesktopPreferences {
+  const key = storageKeyFor(userId);
+  const hit = cachedByKey.get(key);
+  if (hit) return hit;
+  if (typeof window === 'undefined') return DEFAULT_DESKTOP_PREFERENCES;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) {
+      cachedByKey.set(key, DEFAULT_DESKTOP_PREFERENCES);
+      return DEFAULT_DESKTOP_PREFERENCES;
+    }
+    const parsed = JSON.parse(raw);
+    const normalized = normalizeDesktopPreferences(parsed);
+    cachedByKey.set(key, normalized);
+    return normalized;
+  } catch {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Ignore storage cleanup errors.
+    }
+    cachedByKey.set(key, DEFAULT_DESKTOP_PREFERENCES);
+    return DEFAULT_DESKTOP_PREFERENCES;
+  }
+}
+
+export function setDesktopPreferences(
+  next: DesktopPreferences,
+  userId?: string | null
+): DesktopPreferences {
+  const key = storageKeyFor(userId);
+  const normalized = normalizeDesktopPreferences(next);
+  cachedByKey.set(key, normalized);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(normalized));
+    } catch {
+      // Ignore storage quota or private-mode failures.
+    }
+  }
+  notifyListeners();
+  return normalized;
+}
+
+export function updateDesktopPreferences(
+  patch: Partial<DesktopPreferences>,
+  userId?: string | null
+): DesktopPreferences {
+  const current = getDesktopPreferences(userId);
+  return setDesktopPreferences(
+    {
+      ...current,
+      ...patch,
+      hotkeys: patch.hotkeys
+        ? sanitizeHotkeys({ ...current.hotkeys, ...patch.hotkeys })
+        : current.hotkeys,
+    },
+    userId
+  );
+}
+
+/**
+ * 1-click "Reset Desktop Layout" safe-mode recovery: clears table size preset,
+ * zoom hint dismissal, remembered pop-out coordinates, custom hotkeys/presets,
+ * and desktop layout toggles back to factory Auto defaults.
+ */
+export function resetAllDesktopPreferences(userId?: string | null): DesktopPreferences {
+  resetDesktopTableSizeMode();
+  resetDesktopZoomHintDismissed();
+  clearStoredPopoutGeometries();
+  return setDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES, userId);
+}
+
+export function subscribeDesktopPreferences(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+export function _resetDesktopPreferencesStoreForTests(): void {
+  cachedByKey.clear();
+  cachedFinePointer = null;
+  finePointerListenersAttached = false;
+  finePointerListeners.clear();
+}
+
+// ─── 2-IN-1 WINDOWS TOUCHSCREEN LAPTOP FINE-POINTER DETECTOR ──────────────────
+
+let cachedFinePointer: boolean | null = null;
+let finePointerListenersAttached = false;
+const finePointerListeners = new Set<() => void>();
+
+function detectInitialFinePointer(): boolean {
+  if (typeof window === 'undefined') return false;
+  const anyFine = window.matchMedia?.('(any-pointer: fine)').matches === true;
+  const fine = window.matchMedia?.('(pointer: fine)').matches === true;
+  const hoverCapable =
+    window.matchMedia?.('(any-hover: hover)').matches === true ||
+    window.matchMedia?.('(hover: hover)').matches === true;
+  return (anyFine || fine) && (hoverCapable || window.innerWidth >= DESKTOP_STAGE_MIN_VIEWPORT_W);
+}
+
+function attachFinePointerListeners(): void {
+  if (finePointerListenersAttached || typeof window === 'undefined') return;
+  finePointerListenersAttached = true;
+  const onPointerMove = (e: PointerEvent) => {
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+      if (cachedFinePointer !== true) {
+        cachedFinePointer = true;
+        for (const fn of finePointerListeners) fn();
+      }
+    } else if (e.pointerType === 'touch') {
+      if (cachedFinePointer !== false) {
+        cachedFinePointer = false;
+        for (const fn of finePointerListeners) fn();
+      }
+    }
+  };
+  window.addEventListener('pointermove', onPointerMove, { passive: true });
+}
+
+export function hasDesktopFinePointer(): boolean {
+  if (cachedFinePointer === null) {
+    cachedFinePointer = detectInitialFinePointer();
+  }
+  return cachedFinePointer;
+}
+
+export function subscribeDesktopFinePointer(listener: () => void): () => void {
+  attachFinePointerListeners();
+  finePointerListeners.add(listener);
+  return () => {
+    finePointerListeners.delete(listener);
+  };
+}
+
+// ─── ANONYMOUS BUCKETED VIEWPORT / DPI TELEMETRY (ZERO PII) ───────────────────
+
+export interface BucketedViewportTelemetry {
+  readonly widthBucket: '<=1024' | '1025-1280' | '1281-1440' | '1441-1920' | '>1920';
+  readonly heightBucket: '<=600' | '601-720' | '721-900' | '>900';
+  readonly dprBucket: '1' | '1.25' | '1.5' | '1.75' | '2' | 'other';
+  readonly scaleBucket: 'native' | '80-99' | '65-79' | '<65';
+  readonly sizeMode: DesktopTableFitResult['mode'];
+  readonly hintReason: DesktopZoomHintState['reason'] | 'none';
+}
+
+export function buildBucketedViewportTelemetry(input: {
+  viewportWidth: number;
+  viewportHeight: number;
+  dpr: number;
+  fit: DesktopTableFitResult;
+  hintReason: DesktopZoomHintState['reason'];
+}): BucketedViewportTelemetry {
+  const vw = input.viewportWidth;
+  const vh = input.viewportHeight;
+  const widthBucket: BucketedViewportTelemetry['widthBucket'] =
+    vw <= 1024
+      ? '<=1024'
+      : vw <= 1280
+        ? '1025-1280'
+        : vw <= 1440
+          ? '1281-1440'
+          : vw <= 1920
+            ? '1441-1920'
+            : '>1920';
+  const heightBucket: BucketedViewportTelemetry['heightBucket'] =
+    vh <= 600 ? '<=600' : vh <= 720 ? '601-720' : vh <= 900 ? '721-900' : '>900';
+  const dpr = input.dpr;
+  const dprBucket: BucketedViewportTelemetry['dprBucket'] =
+    Math.abs(dpr - 1) <= 0.05
+      ? '1'
+      : Math.abs(dpr - 1.25) <= 0.06
+        ? '1.25'
+        : Math.abs(dpr - 1.5) <= 0.06
+          ? '1.5'
+          : Math.abs(dpr - 1.75) <= 0.06
+            ? '1.75'
+            : Math.abs(dpr - 2) <= 0.06
+              ? '2'
+              : 'other';
+  const pct = Math.round(input.fit.scale * 100);
+  const scaleBucket: BucketedViewportTelemetry['scaleBucket'] =
+    !input.fit.active || pct >= 100 ? 'native' : pct >= 80 ? '80-99' : pct >= 65 ? '65-79' : '<65';
+
+  return {
+    widthBucket,
+    heightBucket,
+    dprBucket,
+    scaleBucket,
+    sizeMode: input.fit.mode,
+    hintReason: input.hintReason ?? 'none',
+  };
+}
+
+/**
+ * Emits anonymous, bucketed desktop viewport/DPI telemetry at most once per
+ * browser session via existing consent-gated first-party analytics (zero PII).
+ */
+export function recordDesktopViewportTelemetryOnce(input: {
+  viewportWidth: number;
+  viewportHeight: number;
+  dpr: number;
+  fit: DesktopTableFitResult;
+  hintReason: DesktopZoomHintState['reason'];
+}): BucketedViewportTelemetry | null {
+  if (typeof window === 'undefined' || !input.fit.eligible) return null;
+  try {
+    if (window.sessionStorage.getItem(TELEMETRY_SESSION_KEY) === '1') return null;
+    window.sessionStorage.setItem(TELEMETRY_SESSION_KEY, '1');
+  } catch {
+    // Proceed in memory if sessionStorage is unavailable.
+  }
+  const payload = buildBucketedViewportTelemetry(input);
+  try {
+    analytics.captureOnce('desktop_table_viewport_fit', null, { ...payload });
+  } catch {
+    // Never fail table rendering on analytics.
+  }
+  try {
+    window.dispatchEvent(new CustomEvent('sp:desktop-viewport-telemetry', { detail: payload }));
+  } catch {
+    // Ignore CustomEvent failures in constrained environments.
+  }
+  return payload;
+}

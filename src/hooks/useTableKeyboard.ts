@@ -111,6 +111,18 @@ export interface UseTableKeyboardOptions {
    * UUID is available for the signed-in player.
    */
   onLogLastHand?: () => void;
+  /** Desktop `?` shortcut cheat-sheet toggle (optional). */
+  onToggleCheatSheet?: () => void;
+  /** Optional custom desktop hotkey overrides (lowercase single characters). */
+  hotkeys?: Partial<{
+    fold: string;
+    call: string;
+    raise: string;
+    allIn: string;
+    cheatSheet: string;
+  }>;
+  /** Optional multi-table 250ms focus guard callback; when true, absorbs action hotkeys. */
+  shouldBlockAction?: () => boolean;
 }
 
 /**
@@ -219,6 +231,23 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // (not only Lightning).
       if (domModalOpen) return;
 
+      // ── Desktop '?' Shortcut Cheat-Sheet toggle (note '?' uses Shift+/ on US keyboards) ──
+      const cheatKey = (opts.hotkeys?.cheatSheet || '?').toLowerCase();
+      if (
+        opts.onToggleCheatSheet &&
+        key === cheatKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen
+      ) {
+        e.preventDefault();
+        opts.onToggleCheatSheet();
+        return;
+      }
+
       // ── Lightning key: Shift+F, before the single-letter row ──
       const shortcut = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
@@ -273,38 +302,51 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // TablePage's own duplicate listener until 2026-08-28; they live here now
       // so there is one place a key maps to an action.
       if (opts.isHeroTurn && !opts.isSpectator && !opts.isModalOpen) {
-        switch (key) {
-          case 'f':
-          case 'q':
-            e.preventDefault();
-            opts.onFold?.();
-            return;
-          case 'c':
-          case 'w':
-            e.preventDefault();
-            opts.onCallCheck?.();
-            return;
-          case 'r':
-          case 'e':
-            e.preventDefault();
-            opts.onRaise?.();
-            return;
-          case 'a':
-            e.preventDefault();
-            opts.onAllIn?.();
-            return;
-          case '1':
-          case '2':
-          case '3':
-          case '4':
-            // Sizing only. Un-open, the number row belongs to MultiTablePage's
-            // table switcher — see `isSizingOpen`. Falling through WITHOUT
-            // preventDefault is the point: the switch still gets the key.
-            if (!opts.isSizingOpen) return;
-            e.preventDefault();
-            // 0 = 1/3 pot, 1 = 1/2, 2 = 3/4, 3 = pot
-            opts.onBetPreset?.(Number(key) - 1);
-            return;
+        const foldKey = (opts.hotkeys?.fold || 'f').toLowerCase();
+        const callKey = (opts.hotkeys?.call || 'c').toLowerCase();
+        const raiseKey = (opts.hotkeys?.raise || 'r').toLowerCase();
+        const allInKey = (opts.hotkeys?.allIn || 'a').toLowerCase();
+        const customSet = new Set([foldKey, callKey, raiseKey, allInKey]);
+
+        const isFoldKey = key === foldKey || (key === 'q' && !customSet.has('q'));
+        const isCallKey = key === callKey || (key === 'w' && !customSet.has('w'));
+        const isRaiseKey = key === raiseKey || (key === 'e' && !customSet.has('e'));
+        const isAllInKey = key === allInKey;
+
+        if (isFoldKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onFold?.();
+          return;
+        }
+        if (isCallKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onCallCheck?.();
+          return;
+        }
+        if (isRaiseKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onRaise?.();
+          return;
+        }
+        if (isAllInKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onAllIn?.();
+          return;
+        }
+        if (key === '1' || key === '2' || key === '3' || key === '4') {
+          // Sizing only. Un-open, the number row belongs to MultiTablePage's
+          // table switcher — see `isSizingOpen`. Falling through WITHOUT
+          // preventDefault is the point: the switch still gets the key.
+          if (!opts.isSizingOpen) return;
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          // 0 = 1/3 pot, 1 = 1/2, 2 = 3/4, 3 = pot
+          opts.onBetPreset?.(Number(key) - 1);
+          return;
         }
       }
     };

@@ -32,9 +32,23 @@ export interface UseDesktopTableFitResult {
   readonly isFullscreen: boolean;
 }
 
-function readViewport(): { w: number; h: number } {
-  if (typeof window === 'undefined') return { w: 1024, h: 768 };
-  return { w: window.innerWidth, h: window.innerHeight };
+function readViewport(): {
+  w: number;
+  h: number;
+  outerW: number;
+  dpr: number;
+  visualScale: number;
+} {
+  if (typeof window === 'undefined') {
+    return { w: 1024, h: 768, outerW: 1024, dpr: 1, visualScale: 1 };
+  }
+  return {
+    w: window.innerWidth,
+    h: window.innerHeight,
+    outerW: window.outerWidth || window.innerWidth,
+    dpr: window.devicePixelRatio || 1,
+    visualScale: window.visualViewport?.scale ?? 1,
+  };
 }
 
 /**
@@ -61,22 +75,77 @@ export function useDesktopTableFit(
   );
 
   const [viewport, setViewport] = useState(readViewport);
-  const [slot, setSlot] = useState<{ w: number; h: number }>(() => readViewport());
+  const [slot, setSlot] = useState<{ w: number; h: number }>(() => {
+    const initial = readViewport();
+    return { w: initial.w, h: initial.h };
+  });
   const [tileMode, setTileMode] = useState<'none' | 'legacy' | 'interactive'>('none');
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onResize = () => {
+    let rafId: number | null = null;
+    const syncViewport = () => {
+      rafId = null;
       const next = readViewport();
-      setViewport((prev) => (prev.w === next.w && prev.h === next.h ? prev : next));
+      setViewport((prev) =>
+        prev.w === next.w &&
+        prev.h === next.h &&
+        prev.outerW === next.outerW &&
+        prev.dpr === next.dpr &&
+        prev.visualScale === next.visualScale
+          ? prev
+          : next
+      );
+      setIsFullscreen(isDocumentFullscreen());
+    };
+    const scheduleSync = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(syncViewport);
     };
     const onFullscreen = () => setIsFullscreen(isDocumentFullscreen());
-    window.addEventListener('resize', onResize);
+
+    window.addEventListener('resize', scheduleSync);
     document.addEventListener('fullscreenchange', onFullscreen);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scheduleSync);
+
+    // Sync browser F11 fullscreen transitions via display-mode media query.
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', onFullscreen);
+
+    // Multi-monitor DPI change listener: re-arms whenever window.devicePixelRatio
+    // shifts (e.g. dragging Chrome between a 150% laptop screen and 100% monitor).
+    let dprMql: MediaQueryList | null = null;
+    let activeDprHandler: (() => void) | null = null;
+    let disposed = false;
+    const armDprWatch = () => {
+      if (disposed || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      dprMql = window.matchMedia(`(resolution: ${dpr}dppx)`);
+      const onDprChange = () => {
+        if (dprMql && activeDprHandler) {
+          dprMql.removeEventListener?.('change', activeDprHandler);
+        }
+        activeDprHandler = null;
+        scheduleSync();
+        armDprWatch();
+      };
+      activeDprHandler = onDprChange;
+      dprMql.addEventListener?.('change', onDprChange);
+    };
+    armDprWatch();
+
     return () => {
-      window.removeEventListener('resize', onResize);
+      disposed = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (dprMql && activeDprHandler) {
+        dprMql.removeEventListener?.('change', activeDprHandler);
+      }
+      window.removeEventListener('resize', scheduleSync);
       document.removeEventListener('fullscreenchange', onFullscreen);
+      vv?.removeEventListener('resize', scheduleSync);
+      fsMql?.removeEventListener?.('change', onFullscreen);
     };
   }, []);
 
@@ -135,12 +204,24 @@ export function useDesktopTableFit(
       evaluateDesktopZoomHint({
         fit,
         dismissed: hintDismissed,
-        devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio : 1,
+        devicePixelRatio: viewport.dpr,
         screenHeight: typeof screen !== 'undefined' ? screen.height : undefined,
         viewportHeight: viewport.h,
+        outerWidth: viewport.outerW,
+        innerWidth: viewport.w,
+        visualViewportScale: viewport.visualScale,
         isFullscreen,
       }),
-    [fit, hintDismissed, viewport.h, isFullscreen]
+    [
+      fit,
+      hintDismissed,
+      viewport.dpr,
+      viewport.h,
+      viewport.outerW,
+      viewport.w,
+      viewport.visualScale,
+      isFullscreen,
+    ]
   );
 
   return {

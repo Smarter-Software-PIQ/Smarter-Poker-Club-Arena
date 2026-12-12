@@ -226,7 +226,7 @@ export function computeDesktopTableFit(input: {
 
 export interface DesktopZoomHintState {
   readonly showHint: boolean;
-  readonly reason: 'browser_zoom' | 'short_viewport' | null;
+  readonly reason: 'browser_zoom' | 'os_display_scale' | 'short_viewport' | null;
   readonly scalePct: number;
 }
 
@@ -234,6 +234,10 @@ export interface DesktopZoomHintState {
  * Surface a one-time dismissible tip when desktop Auto-Fit is compressing
  * heavily (typically Windows 125%–150% DPI scaling, a 768p laptop, or a
  * player who previously pressed Ctrl+ trying to read cards).
+ *
+ * Distinguishes actual browser zoom (outerWidth / innerWidth ratio or
+ * visualViewportScale) from Windows/Linux OS DPI display scaling so Windows
+ * 150% DPI users are not given Ctrl+0 advice that does not apply to OS scaling.
  */
 export function evaluateDesktopZoomHint(input: {
   fit: DesktopTableFitResult;
@@ -241,6 +245,9 @@ export function evaluateDesktopZoomHint(input: {
   devicePixelRatio?: number;
   screenHeight?: number;
   viewportHeight?: number;
+  outerWidth?: number;
+  innerWidth?: number;
+  visualViewportScale?: number;
   isFullscreen?: boolean;
 }): DesktopZoomHintState {
   const scalePct = Math.round(input.fit.scale * 100);
@@ -253,9 +260,31 @@ export function evaluateDesktopZoomHint(input: {
     return { showHint: false, reason: null, scalePct };
   }
   const dpr = input.devicePixelRatio ?? 1;
-  // Non-integer DPR like 1.1, 1.25, 1.33, 1.5, 1.75 on a short desktop viewport
-  // strongly indicates browser zoom or OS display scaling.
-  const likelyZoomed = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+  const vvs = input.visualViewportScale ?? 1;
+  const hasWindowWidths =
+    typeof input.outerWidth === 'number' &&
+    typeof input.innerWidth === 'number' &&
+    input.outerWidth > 0 &&
+    input.innerWidth > 0;
+
+  if (hasWindowWidths) {
+    const ratio = input.outerWidth! / input.innerWidth!;
+    const browserZoomed = vvs > 1.05 || (!input.isFullscreen && (ratio > 1.08 || ratio < 0.92));
+    if (browserZoomed) {
+      return { showHint: true, reason: 'browser_zoom', scalePct };
+    }
+    const fractionalOsDpr = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+    return {
+      showHint: true,
+      reason: fractionalOsDpr ? 'os_display_scale' : 'short_viewport',
+      scalePct,
+    };
+  }
+
+  // Fallback when caller does not supply outerWidth/innerWidth: fractional DPR
+  // strongly indicates browser zoom or OS scaling.
+  const likelyZoomed =
+    vvs > 1.05 || (dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05);
   return {
     showHint: true,
     reason: likelyZoomed ? 'browser_zoom' : 'short_viewport',
@@ -412,6 +441,18 @@ export function dismissDesktopZoomHint(): void {
   for (const listener of hintListeners) listener();
 }
 
+export function resetDesktopZoomHintDismissed(): void {
+  cachedHintDismissed = false;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(ZOOM_HINT_DISMISSED_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+  for (const listener of hintListeners) listener();
+}
+
 export function subscribeDesktopZoomHintDismissed(listener: () => void): () => void {
   hintListeners.add(listener);
   return () => {
@@ -526,7 +567,11 @@ export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed
 
 export function isDocumentFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
-  return Boolean(document.fullscreenElement);
+  if (document.fullscreenElement) return true;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(display-mode: fullscreen)').matches) {
+    return true;
+  }
+  return false;
 }
 
 export async function toggleDocumentFullscreen(): Promise<boolean> {

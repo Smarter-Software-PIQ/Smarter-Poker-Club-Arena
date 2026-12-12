@@ -1306,7 +1306,11 @@ export interface BusPayloadMap {
       /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */
       | 'COPY_DISPLAY_INFO'
       /** 2026-12-11: open the active desktop table in an aspect-locked pop-out window. */
-      | 'POP_OUT_TABLE';
+      | 'POP_OUT_TABLE'
+      /** 2026-12-12: open the desktop keyboard shortcuts and controls sheet. */
+      | 'OPEN_DESKTOP_SHORTCUTS'
+      /** 2026-12-12: reset all desktop layout, size, preset, and hotkey overrides. */
+      | 'RESET_DESKTOP_LAYOUT';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };
