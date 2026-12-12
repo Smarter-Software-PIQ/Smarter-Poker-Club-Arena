@@ -62,7 +62,7 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
       const resolvedClub = await resolveClubUUID(clubId);
 
       // Fetch all distributions
-      const { data: txns } = await supabase
+      const { data: txns, error: txnsError } = await supabase
         .from('chip_transactions')
         .select('amount, created_at, transaction_type, clawed_back, to_user_id')
         .eq('from_user_id', userId)
@@ -70,6 +70,8 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
         .in('transaction_type', ['agent_to_player', 'promo_agent_to_player', 'send'])
         .order('created_at', { ascending: false })
         .limit(500);
+
+      if (txnsError) throw txnsError;
 
       if (isMounted.current) {
         setData(txns || []);

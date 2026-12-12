@@ -153,7 +153,7 @@ function FriendListPanelInner({
       const profileMap: Record<string, any> = {};
       if (allFriendIds.length > 0) {
         try {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             // `tier` is NOT a VIP column - it reads 'Newcomer' on every row.
             // VIP is the three columns utils/vipStatus resolves. See ringTier.
@@ -161,6 +161,7 @@ function FriendListPanelInner({
               `id, ${PLAYER_NAME_COLUMNS}, avatar_url, level, is_vip, vip_tier, vip_expires_at`
             )
             .in('id', allFriendIds);
+          if (profilesError) throw profilesError;
           if (profiles) {
             for (const p of profiles) profileMap[p.id] = p;
           }

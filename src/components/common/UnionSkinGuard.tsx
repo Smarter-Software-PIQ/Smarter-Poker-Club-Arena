@@ -67,16 +67,24 @@ async function mayViewUnionClub(clubUuid: string, userId: string): Promise<boole
       .select('owner_id, union_id')
       .eq('id', clubUuid)
       .maybeSingle();
-    if (error || !club) return false;
+    if (error) {
+      reportError(error, 'UnionSkinGuard.mayViewUnionClub.club_read');
+      return false;
+    }
+    if (!club) return false;
     if (club.owner_id && club.owner_id === userId) return true;
     if (!club.union_id) return false;
 
-    const { data: admin } = await supabase
+    const { data: admin, error: adminError } = await supabase
       .from('union_admins')
       .select('user_id')
       .eq('union_id', club.union_id)
       .eq('user_id', userId)
       .maybeSingle();
+    if (adminError) {
+      reportError(adminError, 'UnionSkinGuard.mayViewUnionClub.admin_read');
+      return false;
+    }
     return !!admin;
   } catch (err) {
     reportError(err, 'UnionSkinGuard.mayViewUnionClub');
@@ -105,7 +113,11 @@ async function resolveViewerId(): Promise<string | null> {
   const fromStore = useUserStore.getState().user?.id ?? null;
   if (fromStore) return fromStore;
   try {
-    const { data } = await supabase.auth.getSession();
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      reportError(error, 'UnionSkinGuard.resolveViewerId');
+      return null;
+    }
     return data?.session?.user?.id ?? null;
   } catch (err) {
     reportError(err, 'UnionSkinGuard.resolveViewerId');

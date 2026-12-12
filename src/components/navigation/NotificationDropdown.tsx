@@ -22,6 +22,7 @@ import {
   isKeptOutOfTheBell,
 } from '../../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../../services/NotificationService';
+import { reportError } from '../../utils/errorReporter';
 
 interface Notification {
   id: string;
@@ -134,9 +135,12 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
      */
     let mapped: Notification[] | null = null;
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (!isCurrentLoad()) return;
-      const token = sessionData?.session?.access_token;
+      if (sessionError) {
+        reportError(sessionError, 'NotificationDropdown.session_read');
+      }
+      const token = sessionError ? undefined : sessionData?.session?.access_token;
       if (token) {
         const res = await fetch('/api/notifications/feed?limit=20', {
           headers: { Authorization: `Bearer ${token}` },
