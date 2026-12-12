@@ -1,0 +1,17 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of horseBluffIsPricedNeverRolled (do not edit by hand)",
+  "option": "horseBluffIsPricedNeverRolled",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "horse_bluff_priced_never_rolled_bet",
+      "horse_bluff_priced_never_rolled_check",
+      "horse_bluff_priced_never_rolled_decided",
+      "horse_bluff_priced_never_rolled_plan"
+    ],
+    "prefixes": ["horse_bluff_priced_never_rolled_"],
+    "unlessOn": []
+  }
+}

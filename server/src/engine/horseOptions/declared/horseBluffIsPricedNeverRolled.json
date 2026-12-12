@@ -1,0 +1,61 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horseBluffIsPricedNeverRolled",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO / Horse strategy lane lead-19 worker nocoin19 2026-12-11 (owner ruling: no Horse decision is decided by a coin flip). PLO4/PLO5 cash and NLH cash, Lightning and tournaments, postflop; default off (read === true). The rolled bluff sites (the flop/turn bluff table, the V7 barrel-plan intent, continuation and give-up, the heads-up and multiway river bluff tables, the c-bet / semi-bluff / pure-bluff ladder) bet exactly when the bet beats the check on each live opponent's measured fold (PLO turn/river: the per-player people table, each person once, then his own record; elsewhere the equilibrium anchor moved by his own record), at the size band's midpoint; its decision runs with horseCoreEvIsDeterministic, preflopDecisionIsDeterministic and horseEstimatesAreSeededPerNode on (HorseBluffIsPricedNeverRolled.ts).",
+    "since": "2026-12-11",
+    "receipts": [
+      {
+        "key": "horse_bluff_priced_never_rolled_bet",
+        "consumer": "HorseLogic.decidePostflop (horseBluffIsPricedNeverRolled)",
+        "note": "a rolled bluff site was priced and the bet beat the check on the measured fold (horseBluffIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_bluff_priced_never_rolled_check",
+        "consumer": "HorseLogic.decidePostflop (horseBluffIsPricedNeverRolled)",
+        "note": "a rolled bluff site was priced and the check was worth at least the bet (horseBluffIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_bluff_priced_never_rolled_plan",
+        "consumer": "HorseLogic.decidePostflop planBarrel (horseBluffIsPricedNeverRolled)",
+        "note": "the V7 barrel-plan intent was the continuation's price on the next street, not a draw (horseBluffIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_bluff_priced_never_rolled_decided",
+        "consumer": "HorseLogic.decide (horseBluffIsPricedNeverRolled frame)",
+        "note": "a priced bluff site ran in the decision; it names the action decided (before: none, the option-off answer is a frequency roll) (horseBluffIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      }
+    ]
+  },
+  "costLaw": "engine/aHorseBluffIsPricedNeverRolledIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["horse_bluff_priced_never_rolled_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_bluff_is_priced_never_rolled",
+      "variants": ["plo4", "plo5", "nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "horseBluffIsPricedNeverRolled": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseBluffIsPricedNeverRolled.ts": "the default-off price of the rolled bluff sites (lead-19 nocoin19, 2026-12-11, horseBluffIsPricedNeverRolled): bet iff EV(bet) beats EV(check) on the measured fold"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_bluff_priced_never_rolled_decided"]
+  }
+}
