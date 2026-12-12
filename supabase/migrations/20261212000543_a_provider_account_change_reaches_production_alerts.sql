@@ -35,7 +35,9 @@
 --     list completely is not diffed at all, so a failed fetch never reads as
 --     "everything was removed". Events: the first run for a provider sets the
 --     cursor and alerts nothing; afterwards each new event the caller marked
---     sensitive alerts once. Alerts: source 'provider-account-watch',
+--     sensitive alerts once. A kind the caller marks accumulate (apps and
+--     devices seen acting, read from a time window) keeps every key it has
+--     seen. Alerts: source 'provider-account-watch',
 --     addressed to the Production Alerts fleet. A run first resolves (status
 --     only) the alerts of earlier runs: by then the change is the baseline,
 --     and investigation_status stays with the fleet.
@@ -128,6 +130,7 @@ DECLARE
   v_run      bigint;
   v_complete text[] := ARRAY(SELECT jsonb_array_elements_text(coalesce(p_coverage->'complete', '[]')));
   v_removal  text[] := ARRAY(SELECT jsonb_array_elements_text(coalesce(p_coverage->'alert_on_removal', '[]')));
+  v_keep     text[] := ARRAY(SELECT jsonb_array_elements_text(coalesce(p_coverage->'accumulate', '[]')));
   v_pair     text;
   v_provider text;
   v_kind     text;
@@ -220,6 +223,10 @@ BEGIN
       ON CONFLICT (provider, kind, item_key) DO UPDATE
          SET fingerprint = EXCLUDED.fingerprint, detail = EXCLUDED.detail, last_seen = clock_timestamp();
     END LOOP;
+
+    -- An accumulating kind (an app or device seen acting) keeps what it has
+    -- seen: absence from one window is not a removal, and its return is not new.
+    CONTINUE WHEN v_pair = ANY (v_keep);
 
     FOR r IN
       SELECT b.* FROM smarter_private.provider_watch_items b

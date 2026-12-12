@@ -120,6 +120,14 @@ ROLES=$(svc "SELECT public.fn_provider_watch_database_roles()")
 expect_match "$(observe "$ROLES" '[]' "$RCOV")" '"findings": 1' "a new superuser login role is found"
 expect "$(alerts "AND payload->>'key' = 'sneaky' AND severity = 'critical'")" "1" "as one critical alert"
 
+# 9b. Accumulating kind: a client seen once stays known; its absence from a
+# later window is no removal, its return is not new; a new one alerts once.
+ACOV='{"complete":["vercel:access-client"],"accumulate":["vercel:access-client"],"events_complete":[]}'
+expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|cli","fingerprint":"seen"}]' '[]' "$ACOV")" '"findings": 0' "the first window of clients is the baseline"
+expect_match "$(observe '[]' '[]' "$ACOV")" '"findings": 0' "a client absent from a window is not removed"
+expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|cli","fingerprint":"seen"}]' '[]' "$ACOV")" '"findings": 0' "and its return is not new"
+expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|new-laptop","fingerprint":"seen"}]' '[]' "$ACOV")" '"findings": 1' "a new client acting is found once"
+
 # 10. Coverage.
 expect "$(su "SELECT coverage->'endpoints'->>'github:/user/keys' FROM smarter_private.provider_watch_runs ORDER BY id LIMIT 1")" "403" "every run records what each endpoint answered"
 
