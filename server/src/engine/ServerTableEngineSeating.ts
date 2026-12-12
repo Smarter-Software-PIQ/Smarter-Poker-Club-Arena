@@ -2127,7 +2127,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     );
     if (!seat) return;
     this.leaveHeldByClock.set(userId, occupancyId);
-    this.lightningBlindOffDbSyncPending.delete(userId);
+    this.lightningBlindOffDbSyncPending?.delete(userId);
     this.chipContinuity.markBlindOff(userId, true);
     if (this.disconnectEngine.isSittingOut(this.tableId, userId)) {
       this.disconnectEngine.sitBack(this.tableId, userId);
@@ -2209,7 +2209,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   /** A held leave whose seat this engine blinds off. */
   protected withdrawBlindOff(userId: string): void {
     const had = this.leaveHeldByClock.delete(userId);
-    this.lightningBlindOffDbSyncPending.delete(userId);
+    this.lightningBlindOffDbSyncPending?.delete(userId);
     this.chipContinuity.markBlindOff(userId, false);
     // Lightning's same original sit-back transaction clears the durable flag.
     // A separate unawaited write could arrive after a later Sit Out.

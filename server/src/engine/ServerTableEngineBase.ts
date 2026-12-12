@@ -3970,15 +3970,17 @@ export abstract class ServerTableEngineBase {
       );
       return;
     }
+    const pending = (this.lightningBlindOffDbSyncPending ??= new Map());
+    const inFlight = (this.lightningBlindOffDbSyncInFlight ??= new Set());
     const capturedOccupancy =
       occupancyId ?? this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
     if (capturedOccupancy) {
-      this.lightningBlindOffDbSyncPending.set(userId, capturedOccupancy);
+      pending.set(userId, capturedOccupancy);
     }
-    if (isMaintenanceFrozen() || this.lightningBlindOffDbSyncInFlight.has(userId)) {
+    if (isMaintenanceFrozen() || inFlight.has(userId)) {
       return;
     }
-    this.lightningBlindOffDbSyncInFlight.add(userId);
+    inFlight.add(userId);
     this.detachTableWork(
       'setCashSessionBlindOff',
       setCashSessionBlindOff(this.tableId, userId, true)
@@ -3989,13 +3991,13 @@ export abstract class ServerTableEngineBase {
             current &&
             (!capturedOccupancy ||
               (current.occupancy_id === capturedOccupancy &&
-                this.lightningBlindOffDbSyncPending.get(userId) === capturedOccupancy))
+                pending.get(userId) === capturedOccupancy))
           ) {
-            this.lightningBlindOffDbSyncPending.delete(userId);
+            pending.delete(userId);
           }
         })
         .finally(() => {
-          this.lightningBlindOffDbSyncInFlight.delete(userId);
+          inFlight.delete(userId);
         })
     );
   }
@@ -6006,6 +6008,7 @@ export abstract class ServerTableEngineBase {
   protected restoreBlindOffFromSessions(): void {
     if (this.isTournamentTable()) return;
     const isLightning = this.isLightningAnchorNow();
+    const pending = (this.lightningBlindOffDbSyncPending ??= new Map());
     for (const p of this.seatedPlayers ?? []) {
       if (!p.occupancy_id) continue;
       // Prune stale occupancy holds before deciding: a player who departed
@@ -6014,11 +6017,11 @@ export abstract class ServerTableEngineBase {
       const heldOccupancy = this.leaveHeldByClock.get(p.user_id);
       if (heldOccupancy && heldOccupancy !== p.occupancy_id) {
         this.leaveHeldByClock.delete(p.user_id);
-        this.lightningBlindOffDbSyncPending.delete(p.user_id);
+        pending.delete(p.user_id);
       }
-      const pendingOccupancy = this.lightningBlindOffDbSyncPending.get(p.user_id);
+      const pendingOccupancy = pending.get(p.user_id);
       if (pendingOccupancy && pendingOccupancy !== p.occupancy_id) {
-        this.lightningBlindOffDbSyncPending.delete(p.user_id);
+        pending.delete(p.user_id);
       }
       const alreadyHeld = this.leaveHeldByClock.get(p.user_id) === p.occupancy_id;
       const row = this.chipContinuity.row(p.user_id);
@@ -6038,11 +6041,10 @@ export abstract class ServerTableEngineBase {
         // was deferred by a maintenance freeze or failed transiently.
         const stillSatOut =
           p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id);
-        const needsDbSync =
-          stillSatOut || this.lightningBlindOffDbSyncPending.get(p.user_id) === p.occupancy_id;
+        const needsDbSync = stillSatOut || pending.get(p.user_id) === p.occupancy_id;
         if (needsDbSync) {
           if (isMaintenanceFrozen()) {
-            this.lightningBlindOffDbSyncPending.set(p.user_id, p.occupancy_id);
+            pending.set(p.user_id, p.occupancy_id);
           } else {
             if (stillSatOut) {
               this.disconnectEngine.sitBack(this.tableId, p.user_id);
@@ -6061,9 +6063,9 @@ export abstract class ServerTableEngineBase {
       if (!lock.locked) continue;
       this.holdLockedLeave(p.user_id, lock.handsRemaining);
     }
-    for (const [id, occ] of this.lightningBlindOffDbSyncPending) {
+    for (const [id, occ] of pending) {
       if (this.leaveHeldByClock.get(id) !== occ) {
-        this.lightningBlindOffDbSyncPending.delete(id);
+        pending.delete(id);
       }
     }
   }
