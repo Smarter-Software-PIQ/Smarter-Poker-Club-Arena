@@ -24,7 +24,9 @@ const fx = vi.hoisted(() => ({
   >,
   ledgers: [] as Array<{ data: unknown; error: unknown }>,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
-  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  ownerClaimReply: null as Answer | null,
+  ownerClaimsReply: null as Answer | null,
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
   blobs: [] as Blob[],
 }));
 
@@ -134,6 +136,7 @@ vi.mock('../src/lib/supabase', () => ({
       if (fn === 'fn_cancel_owner_wallet_claim')
         return Promise.resolve({ data: { success: true, status: 'cancelled' }, error: null });
       if (fn === 'fn_owner_wallet_claims') {
+        if (fx.ownerClaimsReply) return Promise.resolve(fx.ownerClaimsReply);
         const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
         return Promise.resolve({
           data: [
@@ -154,10 +157,12 @@ vi.mock('../src/lib/supabase', () => ({
         });
       }
       if (fn === 'fn_owner_wallet_claim_back')
-        return Promise.resolve({
-          data: { success: true, collected_amount: 5, outstanding_amount: 15 },
-          error: null,
-        });
+        return Promise.resolve(
+          fx.ownerClaimReply ?? {
+            data: { success: true, collected_amount: 5, outstanding_amount: 15 },
+            error: null,
+          }
+        );
       if (fn === 'fn_club_cashier_members') {
         return Promise.resolve(fx.members.length > 1 ? fx.members.shift() : fx.members[0]);
       }
@@ -229,9 +234,13 @@ beforeEach(() => {
   fx.sends = [];
   fx.ledgers = [{ data: { authorized: true, total: 0, types: [], rows: [] }, error: null }];
   fx.calls = [];
+  fx.ownerClaimReply = null;
+  fx.ownerClaimsReply = null;
   fx.blobs = [];
   fx.toast.success.mockClear();
   fx.toast.error.mockClear();
+  fx.toast.warning.mockClear();
+  fx.toast.info.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -747,6 +756,54 @@ describe('owner claim entry points', () => {
     expect(screen.getByText(/Requested 20 · Collected 5 · Outstanding 0/)).toBeInTheDocument();
     expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1);
     expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
+  });
+  it('warns and keeps the modal open with pending claims expanded when an owner claim collects 0', async () => {
+    const onClose = vi.fn();
+    fx.members = [
+      { data: [{ ...kingfish, name: 'Donkey', role: 'super_agent', user_id: P1 }], error: null },
+    ];
+    fx.ownerClaimReply = {
+      data: {
+        success: true,
+        collected_amount: 0,
+        outstanding_amount: 5,
+        pending_reason: 'promo_restricted',
+        promo_restricted_amount: 5,
+      },
+      error: null,
+    };
+    fx.ownerClaimsReply = {
+      data: [
+        {
+          op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
+          holder_id: P1,
+          source: 'player_wallet',
+          destination: 'agent_wallet',
+          requested_amount: 5,
+          collected_amount: 0,
+          outstanding_amount: 5,
+          opened_at: '2026-12-12T00:52:18Z',
+          status: 'pending_review',
+          last_error: 'Promo chips locked',
+        },
+      ],
+      error: null,
+    };
+    openCashier({ walletType: 'agent_wallet', onClose });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/donkey/i);
+    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '5' } });
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    fireEvent.click(plate('Confirm'));
+    fireEvent.click(plate('Yes, Claim It'));
+    await waitFor(() =>
+      expect(fx.toast.warning).toHaveBeenCalledWith(
+        'No Available Chips Collected Now (5 Promo-Locked In Wallet). 5 Queued For My Agent Wallet From Future Available Chips.'
+      )
+    );
+    expect(fx.toast.success).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(await screen.findByText('Needs Review: Promo chips locked')).toBeInTheDocument();
   });
   it.each(['agent_wallet', 'club_bank', 'promo_wallet'] as const)(
     'collects an arbitrary amount from the member in the %s cashier',

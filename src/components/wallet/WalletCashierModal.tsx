@@ -158,7 +158,7 @@ import { downloadBlob } from '../../utils/downloadCsv';
 import { statementCsvCell } from '../../utils/cashierStatementCsv';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { compactChips, formatWalletChips } from '../../utils/format';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 type DestinationWallet = CashierDestination;
@@ -369,6 +369,9 @@ export default function WalletCashierModal({
   const toast = useToast();
   const isMounted = useIsMounted();
   useEffect(() => (isOpen ? holdUnsavedWork() : undefined), [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setOwnerClaimsAutoExpand(0);
+  }, [isOpen]);
 
   const [clubLoading, setClubLoading] = useState(true);
   const [clubUuid, setClubUuid] = useState<string | null>(null);
@@ -436,6 +439,7 @@ export default function WalletCashierModal({
   const [, setNowTick] = useState(0);
   /** Bumped after a claim lands so the agent / promo holder figure re-reads. */
   const [holderNonce, setHolderNonce] = useState(0);
+  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   /**
    * A MONEY MOVE THAT GOT NO ANSWER (2026-10-09, dialogs merge; the "unknown
    * outcome" render). A send, claim, claim back or reversal whose request died
@@ -1403,19 +1407,24 @@ export default function WalletCashierModal({
       await clearCashierWalletOperation(operation);
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
-      toast?.success?.(
-        ownerReceipt?.message ??
-          (tab === 'claim'
-            ? res.replayed
-              ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${claimReturnLabel}`
-              : `Claimed ${fmtMovement(amt)} Chips Back From ${titleCase(recipient.name)} Into ${claimReturnLabel}`
-            : res.replayed
-              ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
-              : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`),
-        undefined,
-        undefined,
-        operation.operationId
-      );
+      if (ownerReceipt?.queuedOnly) {
+        (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      } else {
+        toast?.success?.(
+          ownerReceipt?.message ??
+            (tab === 'claim'
+              ? res.replayed
+                ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${claimReturnLabel}`
+                : `Claimed ${fmtMovement(amt)} Chips Back From ${titleCase(recipient.name)} Into ${claimReturnLabel}`
+              : res.replayed
+                ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
+                : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`),
+          undefined,
+          undefined,
+          operation.operationId
+        );
+      }
       masterBus.emit('CHIPS_DISTRIBUTED', {
         clubId: clubUuid,
         amount: ownerReceipt?.collected ?? amt,
@@ -1437,9 +1446,10 @@ export default function WalletCashierModal({
       setUnconfirmed(null);
       refresh();
       /* Dan, 2026-10-22: a confirmed send or claim toasts and closes the
-         cashier. The operator never has to X off a finished movement. Refusals
-         and unknown outcomes keep the cashier open with their reason. */
-      closeAfterSuccess = true;
+         cashier. The operator never has to X off a finished movement. Refusals,
+         zero-collection queued claims and unknown outcomes keep the cashier
+         open with their reason. */
+      closeAfterSuccess = !ownerReceipt?.queuedOnly;
     } catch (e) {
       if (!isMounted.current || actionView.current !== owningView) return;
       reportError(e, 'WalletCashierModal.send');
@@ -2052,6 +2062,7 @@ export default function WalletCashierModal({
                   clubId={clubUuid}
                   memberName={(id) => members.find((member) => member.user_id === id)?.name}
                   actionClassName="cbc-word"
+                  autoExpandKey={ownerClaimsAutoExpand}
                 />
               )}
               {ownerView && walletType === 'agent_wallet' && tab === 'claim' && (
@@ -2221,10 +2232,12 @@ export default function WalletCashierModal({
                       >
                         <img
                           className={transferStyles.playerCardAvatar}
-                          src={
-                            recipient.avatar_url ||
-                            generateAvatarSvg(recipient.user_id, recipient.name)
-                          }
+                          src={getAvatarWithFallback(
+                            recipient.avatar_url,
+                            recipient.user_id,
+                            recipient.name,
+                            44
+                          )}
                           alt=""
                           onError={(event) => {
                             event.currentTarget.onerror = null;

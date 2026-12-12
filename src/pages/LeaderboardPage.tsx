@@ -37,6 +37,7 @@ import { exportToCSV } from '../lib/export';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../utils/avatarGenerator';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
@@ -1261,7 +1262,7 @@ export default function LeaderboardPage() {
       >
         <span className="entry-rank">{getRankLabel(entry.rank)}</span>
         <PlayerAvatar
-          src={entry.avatar}
+          src={getAvatarWithFallback(entry.avatar, entry.userId, displayName, 36)}
           name={displayName}
           size="sm"
           level={entry.level || 1}

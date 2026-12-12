@@ -1,17 +1,19 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
- *  DESKTOP MULTI-TABLING, TURN-SWITCH GUARD & POP-OUT WINDOWS
+ *  DESKTOP MULTI-TABLING, TURN-SWITCH GUARD, URGENT QUEUE & POP-OUT WINDOWS
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * Pure geometry and coordination primitives for desktop multi-tabling:
  *   1. Interactive side-by-side grid layouts (1x2 for 2 tables, 1x3 for 3 tables
- *      on >= 1500px monitors, 2x2 for 3–4 tables) while leaving mobile / tablet
+ *      on >= 1500px monitors, 2x2 for 3-4 tables) while leaving mobile / tablet
  *      (< 1024px) tile view unchanged.
  *   2. 250ms turn-switch anti-misclick guard so an urgent table focus switch or
  *      clicking into another live pane never accidentally fires Fold/Call/All-In
  *      on the newly focused table.
- *   3. Aspect-locked Pop-Out Table Window (`window.open` 620x980) with
- *      `BroadcastChannel` coordination across windows.
+ *   3. Aspect-locked Pop-Out Table Window (`620x980`) with multi-monitor layout
+ *      memory, bounds clamping, and `BroadcastChannel` coordination across windows.
+ *   4. Action-first urgent queue sorting (strictly advisory / user-triggered;
+ *      never auto-switches tables) and smart per-table audio gating.
  */
 
 import { openNamedWindow } from './openExternal';
@@ -30,12 +32,21 @@ export const TABLE_POPOUT_CHANNEL_NAME = 'sp_club_arena_table_windows_v1';
 export const TABLE_POPOUT_WINDOW_WIDTH = 620;
 export const TABLE_POPOUT_WINDOW_HEIGHT = 980;
 export const POPOUT_GEOMETRY_STORAGE_KEY = 'sp_desktop_popout_geometry_v1';
+export const POPOUT_MIN_WIDTH = 420;
+export const POPOUT_MIN_HEIGHT = 540;
 
 export interface StoredPopoutGeometry {
   readonly left: number;
   readonly top: number;
   readonly width: number;
   readonly height: number;
+}
+
+export interface ScreenVirtualBounds {
+  readonly availLeft: number;
+  readonly availTop: number;
+  readonly availWidth: number;
+  readonly availHeight: number;
 }
 
 export function clearStoredPopoutGeometries(): void {
@@ -64,8 +75,8 @@ export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry 
       !Number.isFinite(top) ||
       !Number.isFinite(width) ||
       !Number.isFinite(height) ||
-      width < 420 ||
-      height < 540
+      width < POPOUT_MIN_WIDTH ||
+      height < POPOUT_MIN_HEIGHT
     ) {
       return null;
     }
@@ -87,8 +98,8 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
     !Number.isFinite(geom.top) ||
     !Number.isFinite(geom.width) ||
     !Number.isFinite(geom.height) ||
-    geom.width < 420 ||
-    geom.height < 540
+    geom.width < POPOUT_MIN_WIDTH ||
+    geom.height < POPOUT_MIN_HEIGHT
   ) {
     return;
   }
@@ -112,6 +123,64 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
   } catch {
     // Ignore storage quota / private-mode failures.
   }
+}
+
+/**
+ * Clamps a remembered pop-out window geometry so a disconnected external monitor
+ * or resized desktop never strands the pop-out window off-screen, while still
+ * allowing valid multi-monitor virtual desktop offsets (including negative left/top).
+ */
+export function clampPopoutGeometry(
+  geom: StoredPopoutGeometry,
+  bounds: ScreenVirtualBounds
+): StoredPopoutGeometry {
+  const availW = Math.max(POPOUT_MIN_WIDTH, Math.round(bounds.availWidth || 1920));
+  const availH = Math.max(POPOUT_MIN_HEIGHT, Math.round(bounds.availHeight || 1080));
+  const availLeft = Number.isFinite(bounds.availLeft) ? Math.round(bounds.availLeft) : 0;
+  const availTop = Number.isFinite(bounds.availTop) ? Math.round(bounds.availTop) : 0;
+
+  const width = Math.min(availW, Math.max(POPOUT_MIN_WIDTH, Math.round(geom.width)));
+  const height = Math.min(availH, Math.max(POPOUT_MIN_HEIGHT, Math.round(geom.height)));
+
+  // Keep a generous multi-monitor reach (up to 1.5x current display width on either side)
+  // while ensuring coordinates that are wildly off-desktop snap back safely.
+  const minLeft = availLeft - availW;
+  const maxLeft = availLeft + availW * 2 - Math.min(width, 200);
+  const minTop = availTop - Math.round(availH * 0.5);
+  const maxTop = availTop + availH - Math.min(height, 160);
+
+  let left = Math.round(geom.left);
+  let top = Math.round(geom.top);
+  if (left < minLeft || left > maxLeft) {
+    left = availLeft + Math.max(0, Math.round((availW - width) / 2));
+  }
+  if (top < minTop || top > maxTop) {
+    top = availTop + Math.max(0, Math.round((availH - height) / 2));
+  }
+
+  return { left, top, width, height };
+}
+
+export function captureCurrentWindowGeometry(): StoredPopoutGeometry | null {
+  if (typeof window === 'undefined') return null;
+  const width = Math.round(window.outerWidth || window.innerWidth || 0);
+  const height = Math.round(window.outerHeight || window.innerHeight || 0);
+  const left = Math.round(
+    typeof window.screenX === 'number'
+      ? window.screenX
+      : typeof window.screenLeft === 'number'
+        ? window.screenLeft
+        : 0
+  );
+  const top = Math.round(
+    typeof window.screenY === 'number'
+      ? window.screenY
+      : typeof window.screenTop === 'number'
+        ? window.screenTop
+        : 0
+  );
+  if (width < POPOUT_MIN_WIDTH || height < POPOUT_MIN_HEIGHT) return null;
+  return { left, top, width, height };
 }
 
 export interface DesktopGridLayout {
@@ -179,10 +248,97 @@ export function isTurnFocusGuardActive(
   return elapsed >= 0 && elapsed < guardMs;
 }
 
+export interface UrgentQueueCandidate {
+  readonly id: string;
+  readonly name: string;
+  readonly gameCode?: string;
+  readonly stakes?: string;
+  readonly isTable: boolean;
+  readonly isMyTurn: boolean;
+  readonly turnDeadlineMs?: number;
+  /** Optional non-turn timed decision deadline in epoch ms (RIT / insurance / discard). */
+  readonly decisionDeadlineMs?: number;
+  readonly decisionKind?: string;
+}
+
+export interface UrgentQueueEntry {
+  readonly tableId: string;
+  readonly label: string;
+  readonly secondsLeft: number | null;
+  readonly deadlineMs: number;
+  readonly critical: boolean;
+  readonly isDecision: boolean;
+}
+
+/**
+ * Pure urgent action queue calculator for desktop multi-tabling.
+ * Strictly advisory (displayed in the user-clickable Action Queue strip and
+ * triggered ONLY by explicit clicks or the user's Alt+U hotkey; NEVER drives
+ * automatic table switching).
+ */
+export function computeUrgentActionQueue(
+  candidates: readonly UrgentQueueCandidate[],
+  nowMs: number = Date.now()
+): UrgentQueueEntry[] {
+  const entries: UrgentQueueEntry[] = [];
+  for (const c of candidates) {
+    if (!c.isTable) continue;
+    const hasLiveDecision =
+      typeof c.decisionDeadlineMs === 'number' &&
+      Number.isFinite(c.decisionDeadlineMs) &&
+      c.decisionDeadlineMs > nowMs;
+    if (!c.isMyTurn && !hasLiveDecision) continue;
+
+    const deadlineMs = hasLiveDecision
+      ? c.decisionDeadlineMs!
+      : typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
+        ? c.turnDeadlineMs
+        : Number.POSITIVE_INFINITY;
+
+    const secondsLeft = Number.isFinite(deadlineMs)
+      ? Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000))
+      : null;
+
+    const cleanName = (c.name || c.gameCode || 'Table').trim();
+    const label =
+      c.stakes && !cleanName.includes(c.stakes) ? `${cleanName} ${c.stakes}` : cleanName;
+
+    entries.push({
+      tableId: c.id,
+      label,
+      secondsLeft,
+      deadlineMs,
+      critical: secondsLeft !== null && secondsLeft <= 6,
+      isDecision: hasLiveDecision,
+    });
+  }
+
+  entries.sort((a, b) => a.deadlineMs - b.deadlineMs);
+  return entries;
+}
+
+/**
+ * Smart multi-table audio alert gate: respects per-table mute for EVERY sound
+ * tier (including 5s urgent warnings and background turn-start chimes) so a
+ * muted or popped-out table never bleeds audio into the main window.
+ */
+export function shouldPlayTableAudioAlert(input: {
+  tableId: string;
+  mutedIds: readonly string[];
+  soundEnabled: boolean;
+}): boolean {
+  if (!input.soundEnabled) return false;
+  if (input.mutedIds.includes(input.tableId)) return false;
+  return true;
+}
+
 export type TablePopoutMessage =
   | { type: 'POPOUT_OPENED'; tableId: string; senderId: string }
   | { type: 'POPOUT_CLOSED'; tableId: string; senderId: string }
-  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string };
+  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string }
+  | { type: 'POPOUT_MUTE_SYNC'; tableId: string; muted: boolean; senderId: string }
+  | { type: 'LEADER_ANNOUNCE'; tableId: string; senderId: string; sentAt: number; priority: number }
+  | { type: 'LEADER_RESIGN'; tableId: string; senderId: string };
 
 export function isPopoutTableWindow(): boolean {
   if (typeof window === 'undefined') return false;
@@ -245,16 +401,34 @@ export function subscribeTablePopoutChannel(
 export function openTablePopoutWindow(
   tableId: string,
   senderId = 'main'
-): { opened: boolean; url: string } {
+): { opened: boolean; url: string; geometry: StoredPopoutGeometry } {
   const url = buildPopoutTableUrl(tableId);
-  if (typeof window === 'undefined') return { opened: false, url };
   const availH = typeof screen !== 'undefined' && screen.availHeight ? screen.availHeight : 1080;
   const availW = typeof screen !== 'undefined' && screen.availWidth ? screen.availWidth : 1920;
-  const h = Math.min(TABLE_POPOUT_WINDOW_HEIGHT, Math.max(640, availH - 80));
-  const w = Math.min(TABLE_POPOUT_WINDOW_WIDTH, Math.max(460, Math.round(h * 0.632)));
-  const left = Math.max(0, Math.round((availW - w) / 2));
-  const top = Math.max(0, Math.round((availH - h) / 2));
-  const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=no`;
+  const rawScreen =
+    typeof screen !== 'undefined'
+      ? (screen as Screen & { availLeft?: number; availTop?: number })
+      : undefined;
+  const availLeft = typeof rawScreen?.availLeft === 'number' ? rawScreen.availLeft : 0;
+  const availTop = typeof rawScreen?.availTop === 'number' ? rawScreen.availTop : 0;
+
+  const defaultH = Math.min(TABLE_POPOUT_WINDOW_HEIGHT, Math.max(640, availH - 80));
+  const defaultW = Math.min(TABLE_POPOUT_WINDOW_WIDTH, Math.max(460, Math.round(defaultH * 0.632)));
+  const defaultGeom: StoredPopoutGeometry = {
+    left: availLeft + Math.max(0, Math.round((availW - defaultW) / 2)),
+    top: availTop + Math.max(0, Math.round((availH - defaultH) / 2)),
+    width: defaultW,
+    height: defaultH,
+  };
+
+  const saved = readStoredPopoutGeometry(tableId);
+  const geometry = saved
+    ? clampPopoutGeometry(saved, { availLeft, availTop, availWidth: availW, availHeight: availH })
+    : defaultGeom;
+
+  if (typeof window === 'undefined') return { opened: false, url, geometry };
+
+  const features = `popup=yes,width=${geometry.width},height=${geometry.height},left=${geometry.left},top=${geometry.top},resizable=yes,scrollbars=no`;
   const win = openNamedWindow(url, `sp-table-${tableId}`, features);
   if (win) {
     try {
@@ -263,7 +437,7 @@ export function openTablePopoutWindow(
       // Ignore focus restriction.
     }
     postTablePopoutMessage({ type: 'POPOUT_OPENED', tableId, senderId });
-    return { opened: true, url };
+    return { opened: true, url, geometry };
   }
-  return { opened: false, url };
+  return { opened: false, url, geometry };
 }

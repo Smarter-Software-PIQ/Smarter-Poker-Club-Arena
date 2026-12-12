@@ -116,6 +116,14 @@ export function getDefaultPokerAvatarUrl(): string {
 }
 
 /**
+ * Legacy generated letter/monogram avatars were stored as inline
+ * `data:image/svg+xml` URIs before the Shadow Ninja default rolled out.
+ */
+export function isLegacyLetterAvatarSvg(url: string | null | undefined): boolean {
+  return typeof url === 'string' && /^data:image\/svg\+xml\b/i.test(url.trim());
+}
+
+/**
  * Get an avatar URL with SVG fallback.
  *
  * `/avatars/free|vip/*.(png|webp)` paths ARE real assets — the avatar library the
@@ -170,19 +178,19 @@ export function getAvatarWithFallback(
   /** CSS pixel size the avatar is drawn at; enables storage-side resizing. */
   displayPx?: number
 ): string {
-  if (avatarUrl && avatarUrl.trim()) {
+  const trimmed = avatarUrl?.trim();
+  if (trimmed && !isLegacyLetterAvatarSvg(trimmed)) {
     // Preferences retain their stable catalog identity. Image requests use the
     // matching artwork revision and its 2x variant, so a cached old image cannot
     // be combined with newly measured bust gain and crown bounds.
-    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(avatarUrl);
+    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(trimmed);
     if (lib) return versionedTableAvatarArt(`${HUB_ORIGIN}/avatars/table/${lib[1]}_${lib[2]}.webp`);
     // Any other Hub-relative avatar path (e.g. already table-optimized)
-    if (avatarUrl.startsWith('/avatars/'))
-      return versionedTableAvatarArt(`${HUB_ORIGIN}${avatarUrl}`);
-    const versioned = versionedTableAvatarArt(avatarUrl);
-    if (versioned !== avatarUrl) return versioned;
+    if (trimmed.startsWith('/avatars/')) return versionedTableAvatarArt(`${HUB_ORIGIN}${trimmed}`);
+    const versioned = versionedTableAvatarArt(trimmed);
+    if (versioned !== trimmed) return versioned;
     // Full URL (Supabase storage custom avatars, etc.)
-    return displayPx ? sizedStorageUrl(avatarUrl, displayPx) : avatarUrl;
+    return displayPx ? sizedStorageUrl(trimmed, displayPx) : trimmed;
   }
   // Default to Shadow Ninja when no poker avatar has been selected (owner direction, 2026-12-11).
   void seed;

@@ -42,6 +42,7 @@ root="${UBUNTU_APT_ROOT:-/etc/apt}"
 mirrors="${UBUNTU_APT_MIRRORS:-$here/ubuntu-apt-mirrors.txt}"
 attempts="${UBUNTU_APT_ATTEMPTS:-3}"
 seconds="${UBUNTU_APT_ATTEMPT_SECONDS:-180}"
+retry_delay="${UBUNTU_APT_RETRY_DELAY_SECONDS:-2}"
 image="${UBUNTU_APT_IMAGE:-0}"
 image_list="$root/ca-ubuntu-mirrors.txt"
 if [ -n "${UBUNTU_APT_SUDO+set}" ]; then
@@ -53,6 +54,7 @@ else
 fi
 [[ "$attempts" =~ ^[1-9][0-9]*$ ]] || { echo "::error::UBUNTU_APT_ATTEMPTS must be a positive integer." >&2; exit 2; }
 [[ "$seconds" =~ ^[1-9][0-9]*$ ]] || { echo "::error::UBUNTU_APT_ATTEMPT_SECONDS must be a positive integer." >&2; exit 2; }
+[[ "$retry_delay" =~ ^[0-9]+$ ]] || { echo "::error::UBUNTU_APT_RETRY_DELAY_SECONDS must be a non-negative integer." >&2; exit 2; }
 [ -s "$mirrors" ] || { echo "::error::The shared Ubuntu mirror list $mirrors is missing." >&2; exit 2; }
 
 as_root() { "${sudo[@]+"${sudo[@]}"}" "$@"; }
@@ -255,6 +257,11 @@ attempt() {
     fi
     cleanup_lingering_apt "$status" 1
     rotate
+    # Give fast-fail mirror/CDN errors (e.g. HTTP 403/503, exit 100) a short
+    # bounded pause before retrying; timed-out attempts (124/137) already waited.
+    if [ "$status" != 124 ] && [ "$status" != 137 ] && [ "$retry_delay" -gt 0 ]; then
+      sleep "$retry_delay"
+    fi
     n=$((n + 1))
   done
 }

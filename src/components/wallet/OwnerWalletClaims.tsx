@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { CLAIM_SOURCE_LABELS, type ClaimSource } from '../../services/ownerWalletClaim';
+import {
+  CLAIM_SOURCE_LABELS,
+  ownerClaimPendingNote,
+  type ClaimSource,
+} from '../../services/ownerWalletClaim';
 import { exactChipFigure } from '../../utils/cashierAmount';
 import { CLAIM_DESTINATION_LABELS, type ClaimDestination } from './claimReturnWallets';
 
@@ -37,6 +41,11 @@ interface Claim {
   cancelled_amount_text?: string;
   opened_at: string;
   status: string;
+  last_error?: string | null;
+  pending_reason?: string | null;
+  promo_restricted_amount?: number | string | null;
+  earlier_open_claims?: number | string | null;
+  earlier_open_outstanding?: number | string | null;
 }
 
 export default function OwnerWalletClaims({
@@ -44,13 +53,15 @@ export default function OwnerWalletClaims({
   unionId,
   memberName,
   actionClassName,
+  autoExpandKey = 0,
 }: {
   clubId?: string | null;
   unionId?: string;
   memberName: (id: string) => string | undefined;
   actionClassName: string;
+  autoExpandKey?: number;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(autoExpandKey > 0);
   const [rows, setRows] = useState<Claim[] | null>(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -63,6 +74,12 @@ export default function OwnerWalletClaims({
       mounted.current = false;
     };
   }, []);
+  useEffect(() => {
+    if (autoExpandKey > 0) {
+      setExpanded(true);
+      setRevision((value) => value + 1);
+    }
+  }, [autoExpandKey]);
   useEffect(() => {
     if (!expanded || (!clubId && !unionId)) return;
     let live = true;
@@ -126,42 +143,51 @@ export default function OwnerWalletClaims({
           {error && <p role="alert">{error}</p>}
           {!error && rows === null && <p role="status">Reading Claims...</p>}
           {rows?.length === 0 && <p>No Claims Recorded.</p>}
-          {rows?.map((claim) => (
-            <section key={claim.op_id}>
-              <strong>{claim.holder_name || memberName(claim.holder_id) || 'Club Member'}</strong>
-              <div>
-                {sourceLabels[claim.source] ?? claim.source} To{' '}
-                {destinationLabels[claim.destination] ?? claim.destination}
-              </div>
-              <div>
-                {new Date(claim.opened_at).toLocaleString()} ·{' '}
-                {statusLabels[claim.status] ?? claim.status}
-              </div>
-              <div>
-                Requested {exactChipFigure(claim.requested_amount_text ?? claim.requested_amount)} ·
-                Collected {exactChipFigure(claim.collected_amount_text ?? claim.collected_amount)} ·
-                Outstanding{' '}
-                {exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}
-              </div>
-              {Number(claim.cancelled_amount) > 0 && (
+          {rows?.map((claim) => {
+            const pendingNote =
+              Number(claim.outstanding_amount) > 0 || claim.last_error
+                ? ownerClaimPendingNote(claim)
+                : '';
+            return (
+              <section key={claim.op_id}>
+                <strong>{claim.holder_name || memberName(claim.holder_id) || 'Club Member'}</strong>
                 <div>
-                  Released {exactChipFigure(claim.cancelled_amount_text ?? claim.cancelled_amount!)}
+                  {sourceLabels[claim.source] ?? claim.source} To{' '}
+                  {destinationLabels[claim.destination] ?? claim.destination}
                 </div>
-              )}
-              {Number(claim.outstanding_amount) > 0 && (
-                <button
-                  className={actionClassName}
-                  type="button"
-                  disabled={Boolean(cancelling)}
-                  onClick={() => void release(claim)}
-                >
-                  {cancelling === claim.op_id
-                    ? 'Releasing...'
-                    : `Release Remaining ${exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}`}
-                </button>
-              )}
-            </section>
-          ))}
+                <div>
+                  {new Date(claim.opened_at).toLocaleString()} ·{' '}
+                  {statusLabels[claim.status] ?? claim.status}
+                </div>
+                <div>
+                  Requested {exactChipFigure(claim.requested_amount_text ?? claim.requested_amount)}{' '}
+                  · Collected{' '}
+                  {exactChipFigure(claim.collected_amount_text ?? claim.collected_amount)} ·
+                  Outstanding{' '}
+                  {exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}
+                </div>
+                {pendingNote && <div>{pendingNote}</div>}
+                {Number(claim.cancelled_amount) > 0 && (
+                  <div>
+                    Released{' '}
+                    {exactChipFigure(claim.cancelled_amount_text ?? claim.cancelled_amount!)}
+                  </div>
+                )}
+                {Number(claim.outstanding_amount) > 0 && (
+                  <button
+                    className={actionClassName}
+                    type="button"
+                    disabled={Boolean(cancelling)}
+                    onClick={() => void release(claim)}
+                  >
+                    {cancelling === claim.op_id
+                      ? 'Releasing...'
+                      : `Release Remaining ${exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}`}
+                  </button>
+                )}
+              </section>
+            );
+          })}
         </>
       )}
     </section>

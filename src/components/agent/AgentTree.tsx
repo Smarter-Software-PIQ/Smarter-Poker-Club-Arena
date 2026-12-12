@@ -11,7 +11,7 @@ import { useState, useEffect, useRef } from 'react';
 import { AgentService, formatAgentRate, type Agent } from '../../services/AgentService';
 import '../ops/ArenaOps.css';
 import styles from './AgentTree.module.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -154,19 +154,15 @@ function TreeNode({
 
         {/* Avatar */}
         <div className={styles.nodeAvatar}>
-          {node.avatarUrl ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={node.avatarUrl}
-              alt=""
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{node.displayName?.charAt(0) || '?'}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(node.avatarUrl, node.id, node.displayName || '?', 40)}
+            alt=""
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = generateDefaultAvatar();
+            }}
+          />
         </div>
 
         {/* Info */}

@@ -11,6 +11,11 @@ export interface OwnerClaimReceipt {
   collected_amount_text?: string;
   outstanding_amount_text?: string;
   cancelled_amount_text?: string;
+  pending_reason?: string | null;
+  promo_restricted_amount?: number | string | null;
+  earlier_open_claims?: number | string | null;
+  earlier_open_outstanding?: number | string | null;
+  last_error?: string | null;
 }
 
 // Preserve hundredths across JSON and PostgREST for amounts above the normal cashier range.
@@ -28,6 +33,55 @@ export function ownerClaimCents(input: string | number | undefined): bigint {
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'));
 }
 
+function positiveChipFigure(input: number | string | null | undefined): string | null {
+  if (input === null || input === undefined) return null;
+  const numeric = Number(input);
+  if (!Number.isFinite(numeric) || numeric <= 0) return null;
+  return exactChipFigure(input);
+}
+
+function positiveCount(input: number | string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  const count = Math.trunc(Number(input));
+  return Number.isFinite(count) && count > 0 ? count : null;
+}
+
+export function ownerClaimPendingNote(
+  claim: Pick<
+    OwnerClaimReceipt,
+    | 'pending_reason'
+    | 'promo_restricted_amount'
+    | 'earlier_open_claims'
+    | 'earlier_open_outstanding'
+    | 'last_error'
+  >
+): string {
+  if (claim.last_error && claim.last_error.trim()) {
+    return `Needs Review: ${claim.last_error.trim()}`;
+  }
+  const promoAmount = positiveChipFigure(claim.promo_restricted_amount);
+  const earlierCount = positiveCount(claim.earlier_open_claims);
+  const earlierOutstanding = positiveChipFigure(claim.earlier_open_outstanding);
+  switch (claim.pending_reason) {
+    case 'promo_restricted':
+      return promoAmount
+        ? `Waiting On Promo-Locked Chips (${promoAmount} Promo-Locked In Wallet).`
+        : 'Waiting On Promo-Locked Chips In This Wallet.';
+    case 'earlier_claim_queued':
+      if (earlierCount && earlierOutstanding) {
+        return `Waiting Behind ${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'} (${earlierOutstanding} Remaining) On This Wallet.`;
+      }
+      if (earlierCount) {
+        return `Waiting Behind ${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'} On This Wallet.`;
+      }
+      return 'Waiting Behind An Earlier Pending Claim On This Wallet.';
+    case 'platform_frozen':
+      return 'Waiting For Maintenance Break To End.';
+    default:
+      return '';
+  }
+}
+
 export function ownerClaimReceipt(
   receipt: OwnerClaimReceipt,
   requested: number | string,
@@ -36,23 +90,51 @@ export function ownerClaimReceipt(
   const collected = receipt.collected_amount_text ?? receipt.collected_amount;
   const outstanding = receipt.outstanding_amount_text ?? receipt.outstanding_amount;
   const released = receipt.cancelled_amount_text ?? receipt.cancelled_amount ?? 0;
-  if (
-    ownerClaimCents(collected) + ownerClaimCents(outstanding) + ownerClaimCents(released) !==
-    ownerClaimCents(requested)
-  ) {
+  const collectedCents = ownerClaimCents(collected);
+  const outstandingCents = ownerClaimCents(outstanding);
+  const releasedCents = ownerClaimCents(released);
+  if (collectedCents + outstandingCents + releasedCents !== ownerClaimCents(requested)) {
     throw new Error(
       'Claim Totals Could Not Be Verified. Retry This Same Claim To Check Its Status.'
     );
   }
   const base = `Collected ${exactChipFigure(collected!)} Into ${destination}.`;
+  const queuedOnly = collectedCents === 0n && outstandingCents > 0n && releasedCents === 0n;
+  const promoAmount = positiveChipFigure(receipt.promo_restricted_amount);
+  const earlierCount = positiveCount(receipt.earlier_open_claims);
+  const earlierOutstanding = positiveChipFigure(receipt.earlier_open_outstanding);
+
+  let message: string;
+  if (releasedCents > 0n) {
+    message = `${base} Released ${exactChipFigure(released)}.`;
+  } else if (queuedOnly) {
+    const due = exactChipFigure(outstanding!);
+    if (receipt.pending_reason === 'promo_restricted' && promoAmount) {
+      message = `No Available Chips Collected Now (${promoAmount} Promo-Locked In Wallet). ${due} Queued For ${destination} From Future Available Chips.`;
+    } else if (receipt.pending_reason === 'earlier_claim_queued' && earlierCount) {
+      const ahead = earlierOutstanding
+        ? `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'}, ${earlierOutstanding} Remaining`
+        : `${earlierCount} Earlier Pending ${earlierCount === 1 ? 'Claim' : 'Claims'}`;
+      message = `No Chips Collected Now (${ahead} Ahead On This Wallet). ${due} Queued For ${destination} From Future Available Chips.`;
+    } else if (receipt.pending_reason === 'platform_frozen') {
+      message = `No Chips Collected During Maintenance. ${due} Queued For ${destination} Once Play Resumes.`;
+    } else {
+      message = `No Available Chips Collected Now. ${due} Queued For ${destination} From Future Available Chips.`;
+    }
+  } else if (outstandingCents > 0n) {
+    const due = exactChipFigure(outstanding!);
+    message =
+      receipt.pending_reason === 'promo_restricted' && promoAmount
+        ? `${base} ${due} Remains Due From Future Available Chips (${promoAmount} Promo-Locked In Wallet).`
+        : `${base} ${due} Remains Due From Future Available Chips.`;
+  } else {
+    message = base;
+  }
+
   return {
     collected: Number(collected),
-    message:
-      ownerClaimCents(released) > 0n
-        ? `${base} Released ${exactChipFigure(released)}.`
-        : ownerClaimCents(outstanding) > 0n
-          ? `${base} ${exactChipFigure(outstanding!)} Remains Due From Future Available Chips.`
-          : base,
+    queuedOnly,
+    message,
   };
 }
 

@@ -419,4 +419,16 @@ describe('one publication transaction follows parallel preparation', () => {
     }).trim();
     expect(missCount).toBe('0');
   });
+  it('content-addresses dynamic font kit assets before pooling so immutable origin activation cannot collide on Google edge drift', () => {
+    const selfHostFonts = readFileSync('scripts/self-host-fonts.mjs', 'utf8');
+    const fetchIdx = selfHostFonts.indexOf(
+      "const buf = await fetchFontInput(url, { kind: 'woff2', userAgent: UA });"
+    );
+    const nameIdx = selfHostFonts.indexOf('const name = fontFileName(url, buf);');
+    expect(fetchIdx).toBeGreaterThan(-1);
+    expect(nameIdx).toBeGreaterThan(fetchIdx);
+    const activate = readFileSync('.github/scripts/publish-origin-activate.sh', 'utf8');
+    expect(activate).toContain('pooled runtime URL would change bytes:');
+    expect(activate).toContain('flock -w 45 9');
+  });
 });

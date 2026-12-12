@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Native proof of 20261211213707_a_money_drain_trips_the_wire_while_it_happens
+# against a real PostgreSQL 17, never production. It builds a throwaway
+# cluster (no TCP listener), loads production's shape for chip_ledger, the
+# Production Alerts inbox and the reliability classes from the 2026-12-03
+# schema capture, production's own bodies of fn_record_operational_alert,
+# reliability_classify, fn_ca_owner_page_kind, fn_raise_server_financial_alert
+# and fn_ca_chip_ledger_enrich, eight days of synthetic normal traffic
+# (seed.sql, about 1.1 million legs), then:
+#   1. proves the migration REFUSES to install while the emergency freeze
+#      (20261211141935, PR #13188) is missing;
+#   2. installs 20261211141935;
+#   3. runs cases.sql BEFORE the tripwire migration (on a copy) and AFTER it;
+#   4. prints the plans and timings of one run over a full 24-hour window.
+#
+#   bash tests/sql/money-tripwire-2026-12-11/run.sh            (PG_BIN=... to choose binaries)
+#
+# Exit 0 only when every case passes after the migration.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd)
+if [ -z "${PG_BIN:-}" ]; then
+  for c in /opt/homebrew/opt/postgresql@17/bin /usr/lib/postgresql/17/bin; do [ -x "$c/initdb" ] && PG_BIN=$c && break; done
+fi
+export LC_ALL=${LC_ALL:-en_US.UTF-8}
+BOOT="$ROOT/supabase/bootstrap/pokeriq-20261203.sql"
+MIG="$ROOT/supabase/migrations"
+OURS="$MIG/20261211213707_a_money_drain_trips_the_wire_while_it_happens.sql"
+FREEZE_NAME=20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql
+WORK=$(mktemp -d /tmp/money-tripwire-proof.XXXXXX); chmod 755 "$WORK"
+AS=(); if [ "$(id -u)" = 0 ]; then chown postgres "$WORK"; AS=(runuser -u postgres --); fi
+cleanup() { "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+if [ -f "$MIG/$FREEZE_NAME" ]; then cp "$MIG/$FREEZE_NAME" "$WORK/freeze.sql"
+else git -C "$ROOT" show "origin/claude/security-supply-chain-guardrails-2026-12-11:supabase/migrations/$FREEZE_NAME" > "$WORK/freeze.sql" \
+  || { echo "the emergency freeze migration $FREEZE_NAME is neither in this tree nor on its PR branch"; exit 2; }
+fi
+"${AS[@]}" "$PG_BIN/initdb" -D "$WORK/data" -A trust -U postgres >/dev/null
+"${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-c listen_addresses='' -k $WORK -c fsync=off -c shared_buffers=256MB -c work_mem=16MB" -l "$WORK/log.txt" -w start >/dev/null
+P=(psql -h "$WORK" -U postgres -v ON_ERROR_STOP=1 -q -X)
+"${P[@]}" -d postgres -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS; CREATE ROLE authenticator LOGIN NOINHERIT; GRANT anon, authenticated, service_role TO authenticator"
+"${P[@]}" -d postgres -c "CREATE DATABASE d"
+
+# Production's table shapes, read from the schema capture.
+{
+  for t in public.chip_ledger public.operational_alert_events smarter_private.reliability_alert_classes; do
+    awk -v t="CREATE TABLE $t (" 'index($0, t) == 1 {p=1} p {print} p && /^\);/ {p=0}' "$BOOT"
+  done
+  grep -E '^CREATE (UNIQUE )?INDEX [a-z0-9_]+ ON public\.chip_ledger USING' "$BOOT"
+} > "$WORK/tables.sql"
+python3 -I "$ROOT/tests/sql/access-rules-2026-12-08/tools/extract_fn.py" "$BOOT" \
+  fn_record_operational_alert reliability_classify fn_ca_owner_page_kind fn_raise_server_financial_alert \
+  fn_ca_chip_ledger_enrich fn_ca_current_epoch > "$WORK/prod_fns.sql"
+for f in fn_record_operational_alert reliability_classify fn_ca_owner_page_kind fn_raise_server_financial_alert fn_ca_chip_ledger_enrich; do
+  grep -q "FUNCTION [a-z_]*\.$f(" "$WORK/prod_fns.sql" || { echo "the schema capture has no $f"; exit 2; }
+done
+
+"${P[@]}" -d d -f "$HERE/fixture.sql"
+"${P[@]}" -d d -f "$WORK/tables.sql"
+"${P[@]}" -d d <<'SQL'
+ALTER TABLE public.chip_ledger ADD PRIMARY KEY (id);
+CREATE SEQUENCE public.operational_alert_events_id_seq;
+ALTER TABLE public.operational_alert_events ALTER COLUMN id SET DEFAULT nextval('public.operational_alert_events_id_seq'),
+  ADD PRIMARY KEY (id), ADD CONSTRAINT operational_alert_events_source_event_key_key UNIQUE (source, event_key);
+ALTER TABLE smarter_private.reliability_alert_classes ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY, ADD PRIMARY KEY (id);
+INSERT INTO smarter_private.reliability_alert_classes (priority, incident_class, note) VALUES (1000, 'unclassified', 'the global fallback');
+SQL
+"${P[@]}" -d d -f "$WORK/prod_fns.sql"
+"${P[@]}" -d d -c "CREATE TRIGGER trg_ca_chip_ledger_enrich BEFORE INSERT ON public.chip_ledger FOR EACH ROW EXECUTE FUNCTION public.fn_ca_chip_ledger_enrich()"
+echo "seeding eight days of normal traffic..."
+s0=$(date +%s); "${P[@]}" -d d -f "$HERE/seed.sql"
+echo "seeded $("${P[@]}" -d d -Atc 'SELECT count(*) FROM public.chip_ledger') legs in $(( $(date +%s) - s0 ))s"
+
+# 1. Without the emergency freeze the tripwire refuses to install.
+if "${P[@]}" -d d -f "$OURS" 2>"$WORK/refuse.err"; then echo "FAIL: the tripwire installed without the emergency freeze"; exit 1; fi
+grep -q MONEY_TRIPWIRE_NEEDS_EMERGENCY_FREEZE "$WORK/refuse.err" || { cat "$WORK/refuse.err"; exit 1; }
+echo "refused as it should without 20261211141935: $(grep -o 'MONEY_TRIPWIRE_NEEDS_EMERGENCY_FREEZE[^;]*' "$WORK/refuse.err" | head -1)"
+
+# 2. The emergency freeze, as PR #13188 installs it.
+"${P[@]}" -d d -f "$WORK/freeze.sql"
+echo "installed: $FREEZE_NAME"
+
+# 3. Before (on a copy) and after.
+"${P[@]}" -d postgres -c "CREATE DATABASE dbefore TEMPLATE d"
+"${P[@]}" -d dbefore -v phase=before -f "$HERE/cases.sql" >/dev/null
+"${P[@]}" -d d -f "$OURS"
+echo "installed: $(basename "$OURS")"
+"${P[@]}" -d d -Atc "SELECT jobname || ' ' || schedule FROM cron.job"
+s0=$(date +%s); "${P[@]}" -d d -v phase=after -f "$HERE/cases.sql" >/dev/null; echo "after cases ran in $(( $(date +%s) - s0 ))s"
+
+# 4. Cost: one run over a full 24-hour window of normal traffic, every nested plan.
+echo "--- cost: one run at 2026-12-10 18:00 UTC (full 24 hours of seeded traffic) ---"
+"${P[@]}" -d d <<'SQL'
+LOAD 'auto_explain';
+SET auto_explain.log_min_duration = 0; SET auto_explain.log_analyze = on; SET auto_explain.log_buffers = on;
+SET auto_explain.log_nested_statements = on; SET auto_explain.log_level = notice; SET auto_explain.log_timing = on;
+SET client_min_messages = notice;
+\timing on
+SELECT public.fn_ca_money_tripwire('2026-12-10 18:00:00+00', true) ->> 'ok' AS dry_ok;
+SQL
+"${P[@]}" -d d -c "\timing on" -c "SELECT (public.fn_ca_money_tripwire('2026-12-10 18:00:00+00', true)) ->> 'ok' AS warm_dry_run" \
+  -c "SELECT (public.fn_ca_money_tripwire('2026-12-10 18:05:00+00', false)) ->> 'ok' AS warm_real_run"
+
+R=(psql -h "$WORK" -U postgres -X)
+echo "--- results ---"
+"${R[@]}" -d dbefore -c "\copy (SELECT name, got, want, ok FROM t.results) TO '$WORK/before.tsv'" >/dev/null
+"${R[@]}" -d d -c "CREATE TABLE t.before (name text, got text, want text, ok boolean)" -c "\copy t.before FROM '$WORK/before.tsv'" >/dev/null
+"${R[@]}" -d d -c "SELECT a.name, CASE WHEN b.ok THEN 'pass' ELSE 'FAIL' END AS before, CASE WHEN a.ok THEN 'pass' ELSE 'FAIL' END AS after,
+  CASE WHEN a.ok THEN '' ELSE 'got ' || a.got || ' want ' || a.want END AS detail
+  FROM t.results a LEFT JOIN t.before b USING (name) WHERE a.phase = 'after' ORDER BY a.name"
+bad=$("${R[@]}" -d d -Atc "SELECT count(*) FROM t.results WHERE phase = 'after' AND NOT ok")
+total=$("${R[@]}" -d d -Atc "SELECT count(*) FROM t.results WHERE phase = 'after'")
+failed_before=$("${R[@]}" -d d -Atc "SELECT count(*) FILTER (WHERE NOT ok) || ' of ' || count(*) FROM t.before")
+echo "cases: $total; failing after the migration: $bad; failing before it: $failed_before"
+[ "$bad" = 0 ] && [ "$total" -gt 0 ]

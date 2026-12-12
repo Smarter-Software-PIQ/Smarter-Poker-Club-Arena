@@ -9,7 +9,7 @@
 import { supabase } from '../lib/supabase';
 import { readPresence } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import { getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { publicOrigin } from '../lib/appBase';
 
@@ -183,7 +183,7 @@ class PlayerStatusServiceClass {
       type: 'profile_card',
       userId: profile.userId,
       username: profile.username,
-      avatarUrl: profile.avatarUrl || generateDefaultAvatar(),
+      avatarUrl: getAvatarWithFallback(profile.avatarUrl, profile.userId, profile.username),
       level: profile.level || 1,
       link: this.generateProfileLink(profile.userId),
     };

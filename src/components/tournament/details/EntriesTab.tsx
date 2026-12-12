@@ -21,7 +21,7 @@
 
 import { useMemo } from 'react';
 import type { TournamentTabProps, TournamentEntry } from './types';
-import { initials } from './types';
+import { generateAvatarSvg, getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import SatelliteSeatBadge from './SatelliteSeatBadge';
 import BuyInMarks from './BuyInMarks';
 import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
@@ -218,7 +218,12 @@ export default function EntriesTab({
           const idText = publicId(entry);
           const rebuys = entry.rebuys ?? 0;
           const addOn = (entry.add_ons ?? 0) > 0;
-          const avatarUrl = entry.avatar_url;
+          const avatarUrl = getAvatarWithFallback(
+            entry.avatar_url,
+            entry.user_id,
+            entry.username || '?',
+            36
+          );
           const isReentry = reentryIds.has(entry.id);
           const isSatellite = entry.is_satellite_qualifier ?? false;
           /* YOUR OWN ROW (2026-10-04 review pass). Ranking has always lit the
@@ -245,13 +250,17 @@ export default function EntriesTab({
                 {`#${(index + 1).toLocaleString()}`}
               </span>
 
-              {avatarUrl ? (
-                <img className="tl-avatar" src={avatarUrl} alt="" loading="lazy" />
-              ) : (
-                <span className="tl-avatar" aria-hidden="true">
-                  {initials(entry.username)}
-                </span>
-              )}
+              <img
+                className="tl-avatar"
+                src={avatarUrl}
+                alt=""
+                loading="lazy"
+                onError={(event) => {
+                  const image = event.currentTarget;
+                  image.onerror = null;
+                  image.src = generateAvatarSvg(entry.user_id, entry.username || '?');
+                }}
+              />
 
               <span className="et-identity">
                 <span className="tl-name">

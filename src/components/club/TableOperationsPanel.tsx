@@ -17,8 +17,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
 import { tableService } from '../../services/TableService';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
-import { sizedStorageUrl } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { useToast } from '../common/Toast';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -717,20 +716,21 @@ export default function TableOperationsPanel({ clubId }: Props) {
                       >
                         <div style={styles.playerInfo}>
                           <div style={styles.playerAvatar}>
-                            {profile?.avatar_url ? (
-                              <img
-                                loading="lazy"
-                                decoding="async"
-                                src={sizedStorageUrl(profile.avatar_url, 44)}
-                                alt=""
-                                style={{ width: '100%', height: '100%', borderRadius: '50%' }}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                                }}
-                              />
-                            ) : (
-                              name.charAt(0).toUpperCase()
-                            )}
+                            <img
+                              loading="lazy"
+                              decoding="async"
+                              src={getAvatarWithFallback(
+                                profile?.avatar_url,
+                                player.user_id,
+                                name,
+                                44
+                              )}
+                              alt=""
+                              style={{ width: '100%', height: '100%', borderRadius: '50%' }}
+                              onError={(e) => {
+                                (e.target as HTMLImageElement).src = generateDefaultAvatar();
+                              }}
+                            />
                           </div>
                           <div>
                             <div style={styles.playerName}>

@@ -2767,6 +2767,68 @@ it('finds a member from the owner Claim Back dialog and reports exactly what was
   );
 });
 
+it('warns instead of showing a green success toast when an owner claim collects 0, keeps the modal open, and expands pending claims', async () => {
+  state.myRole = 'owner';
+  state.roster = [{ ...player(0, 25.58, 'Donkey'), role: 'super_agent' }];
+  const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+    if (name === 'fn_owner_wallet_claim_back') {
+      state.rpcCalls.push({ name, args: args as Record<string, unknown> });
+      return Promise.resolve({
+        data: {
+          success: true,
+          collected_amount: 0,
+          outstanding_amount: 25.58,
+          pending_reason: 'earlier_claim_queued',
+          earlier_open_claims: 1,
+          earlier_open_outstanding: 12.79,
+        },
+        error: null,
+      }) as never;
+    }
+    if (name === 'fn_owner_wallet_claims') {
+      return Promise.resolve({
+        data: [
+          {
+            op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
+            holder_id: PLAYER_IDS[0],
+            source: 'player_wallet',
+            destination: 'agent_wallet',
+            requested_amount: 12.79,
+            collected_amount: 0,
+            outstanding_amount: 12.79,
+            opened_at: '2026-12-12T00:52:18Z',
+            status: 'queued',
+            pending_reason: 'promo_restricted',
+            promo_restricted_amount: 12.79,
+          },
+        ],
+        error: null,
+      }) as never;
+    }
+    return original(name, args);
+  });
+  mountCashier();
+  await synchronized();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Donkey/ }));
+  launchCashierAction('Claim Back');
+  const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
+  await within(dialog).findByRole('button', { name: 'Claim All 25.58' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim All 25.58' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
+  await waitFor(() =>
+    expect(toastMocks.warning).toHaveBeenCalledWith(
+      'No Chips Collected Now (1 Earlier Pending Claim, 12.79 Remaining Ahead On This Wallet). 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    )
+  );
+  expect(toastMocks.success).not.toHaveBeenCalled();
+  // Modal stays open and pending claims auto-expand with the promo-lock note.
+  expect(screen.getByRole('dialog', { name: 'Claim Back', exact: true })).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText('Waiting On Promo-Locked Chips (12.79 Promo-Locked In Wallet).')
+  ).toBeInTheDocument();
+});
+
 it.each(
   ['super_agent', 'agent', 'sub_agent'].flatMap((role) =>
     ['agent_wallet', 'player_wallet'].map((source) => [role, source])

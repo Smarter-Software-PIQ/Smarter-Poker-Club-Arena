@@ -20,34 +20,110 @@ ARCHIVE_SHA = 'dd27f2b3c59e73ed14aa3324901242bf69a032a6347805f274e6260322d42979'
 URL = 'https://ftp.postgresql.org/pub/source/v17.11/postgresql-17.11.tar.bz2'
 
 
+def _has_mounted_external_ancestor(directory, floor):
+    current = directory
+    while True:
+        if current.is_mount():
+            return True
+        if current == floor or current.parent == current:
+            return False
+        current = current.parent
+
+
+def _atomic_write_text(path, content):
+    tmp = path.with_name(path.name + '.tmp')
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def owned_parent(path):
     path = Path(path).absolute()
-    allowed = path.is_relative_to('/Volumes/SmarterWork/agent-work')
+    external_root = Path('/Volumes/SmarterWork/agent-work')
+    in_external = path.is_relative_to(external_root)
     runner = os.environ.get('RUNNER_TEMP')
-    if os.environ.get('GITHUB_ACTIONS') == 'true' and runner:
-        allowed = allowed or path.is_relative_to(Path(runner).absolute())
-    if not allowed or not path.is_dir() or path.resolve() != path:
+    in_runner = bool(
+        os.environ.get('GITHUB_ACTIONS') == 'true'
+        and runner
+        and path.is_relative_to(Path(runner).absolute())
+    )
+    if not (in_external or in_runner) or not path.is_dir() or path.resolve() != path:
         raise RuntimeError('Explicit owned external or provider scratch is required')
+    if in_external and not in_runner and not _has_mounted_external_ancestor(path, external_root.parent):
+        raise RuntimeError('Authorized external scratch volume is not mounted')
     return path
+
+
+def download_verified_archive(work, url=URL, expected_sha=ARCHIVE_SHA, max_bytes=64 * 1024 * 1024):
+    archive = work / 'postgresql-17.11.tar.bz2'
+    partial = work / 'postgresql-17.11.tar.bz2.partial'
+    hasher = hashlib.sha256()
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'wb') as target:
+                size = 0
+                while block := response.read(1024 * 1024):
+                    size += len(block)
+                    if size > max_bytes:
+                        raise RuntimeError('Pinned source exceeds its bounded download size')
+                    hasher.update(block)
+                    target.write(block)
+                target.flush()
+                os.fsync(target.fileno())
+        if hasher.hexdigest() != expected_sha:
+            raise RuntimeError('Pinned PostgreSQL source checksum differs')
+        os.replace(partial, archive)
+    except Exception:
+        try:
+            partial.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+    return archive
+
+
+def resolve_pkg_config_flags(environment):
+    """Query pkg-config for libzstd/openssl build flags.
+
+    On Ubuntu Linux, headers in /usr/include and libs in default system paths
+    legitimately exit 0 with empty stdout for --cflags and --libs-only-L.
+    Rely on pkg-config's exit code to detect missing packages rather than
+    rejecting empty flag output.
+    """
+    for variable, flag in [('CPPFLAGS', '--cflags'), ('LDFLAGS', '--libs-only-L')]:
+        try:
+            value = subprocess.run(
+                ['pkg-config', flag, 'libzstd', 'openssl'],
+                check=True, capture_output=True, text=True, timeout=15,
+            )
+        except subprocess.CalledProcessError as err:
+            raise RuntimeError(
+                'pkg-config failed for libzstd/openssl (' + variable + ')'
+            ) from err
+        environment[variable] = value.stdout.strip()
 
 
 def build(args):
     parent = owned_parent(args.scratch)
+    if not Path(args.pg_bin).is_dir():
+        raise RuntimeError('PostgreSQL binary directory does not exist: ' + str(args.pg_bin))
     # Socket fixtures must also stay in owned storage and fit native limits.
     if len(str(parent).encode()) > 74:
         raise RuntimeError('Use a shorter owned scratch path for native socket qualification')
     work = Path(tempfile.mkdtemp(prefix='dr-client-', dir=parent))
-    archive = work / 'postgresql-17.11.tar.bz2'
-    with urllib.request.urlopen(URL, timeout=30) as response, archive.open('xb') as target:
-        size = 0
-        while block := response.read(1024 * 1024):
-            size += len(block)
-            if size > 64 * 1024 * 1024:
-                raise RuntimeError('Pinned source exceeds its bounded download size')
-            target.write(block)
-    if hashlib.sha256(archive.read_bytes()).hexdigest() != ARCHIVE_SHA:
-        raise RuntimeError('Pinned PostgreSQL source checksum differs')
-    with tarfile.open(archive) as source:
+    archive = download_verified_archive(work)
+    with tarfile.open(archive, 'r:bz2') as source:
         source.extractall(work, filter='data')
     tree = work / 'postgresql-17.11'
     prefix = work / 'client'
@@ -64,13 +140,10 @@ def build(args):
     native_source = tree / 'src/bin/pg_dump/pg_dump.c'
     patched = work / 'pg_dump-batched.c'
     run(['node', transformation, native_source, patched], 'transform')
-    native_source.write_bytes(patched.read_bytes())
+    os.replace(patched, native_source)
     # Scoped pkg-config directories avoid shadowing the native source's own
     # pg_config headers with an unrelated Homebrew/PostgreSQL installation.
-    for variable, flag in [('CPPFLAGS', '--cflags'), ('LDFLAGS', '--libs-only-L')]:
-        value = subprocess.run(['pkg-config', flag, 'libzstd', 'openssl'],
-                               check=True, capture_output=True, text=True, timeout=15)
-        environment[variable] = value.stdout.strip()
+    resolve_pkg_config_flags(environment)
     run(['./configure', '--prefix=' + str(prefix), '--without-icu', '--without-readline',
          '--with-zstd', '--with-ssl=openssl'], 'configure')
     run(['make', '-C', 'src/backend', 'generated-headers'], 'headers')
@@ -92,7 +165,7 @@ def build(args):
         'test_sha256': hashlib.sha256((ROOT / 'scripts/ci/test_native_supabase_export.py').read_bytes()).hexdigest(),
         'qualification_log': str(work / 'actual-restore-qualification.log'),
     }
-    (work / 'qualification.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    _atomic_write_text(work / 'qualification.json', json.dumps(receipt, indent=2) + '\n')
     return receipt
 
 

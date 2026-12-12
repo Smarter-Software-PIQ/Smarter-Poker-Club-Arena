@@ -15,6 +15,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useProfilePresence } from '../../hooks/useProfilePresence';
 import { PlayerAvatar } from '../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { haptic } from '../../services/HapticService';
 import type { VipTier, PresenceStatus } from '../avatars/PlayerAvatar';
 import styles from './FriendListPanel.module.css';
@@ -438,7 +439,12 @@ function FriendListPanelInner({
               }}
             >
               <PlayerAvatar
-                src={friend.avatarUrl}
+                src={getAvatarWithFallback(
+                  friend.avatarUrl,
+                  friend.friendId,
+                  friend.displayName,
+                  44
+                )}
                 name={friend.displayName}
                 size="md"
                 vipTier={friend.vipTier}
