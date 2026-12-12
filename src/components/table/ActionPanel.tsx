@@ -17,6 +17,7 @@ import {
   normalizeActionController,
   type ActionControllerSettings,
 } from '../../lib/actionController';
+import { isTurnFocusGuardActive } from '../../lib/desktopMultiTable';
 import './ActionController.css';
 
 interface ActionPanelProps {
@@ -199,6 +200,11 @@ interface ActionPanelProps {
    * reference.
    */
   onRaiseModeChange?: (open: boolean) => void;
+  /** Desktop multi-tabling anti-misclick guard (250ms absorption after turn
+   *  arrival or pane focus switch so rapid clicks never hit the wrong table). */
+  focusGuardEnabled?: boolean;
+  /** Monotonic counter bumped when this table pane receives focus. */
+  focusActivationKey?: number;
 }
 
 function ControllerLabel({ text }: { text: string }) {
@@ -578,7 +584,34 @@ export default function ActionPanel({
   showStackInBB = false,
   displayBigBlind,
   onRaiseModeChange,
+  focusGuardEnabled = false,
+  focusActivationKey,
 }: ActionPanelProps) {
+  // Multi-table turn-switch anti-misclick guard (2026-12-11): arm only on
+  // post-mount turn arrival or table focus transitions so single-table play
+  // and static initial mounts respond immediately.
+  const turnGuardArmedAtRef = useRef<number | null>(null);
+  const prevTurnForGuardRef = useRef(isMyTurn);
+  const prevFocusKeyRef = useRef(focusActivationKey);
+  if (focusGuardEnabled) {
+    const turnArrived = Boolean(isMyTurn && !prevTurnForGuardRef.current);
+    const focusSwitched = Boolean(
+      isMyTurn &&
+      focusActivationKey !== undefined &&
+      prevFocusKeyRef.current !== undefined &&
+      focusActivationKey !== prevFocusKeyRef.current
+    );
+    if (turnArrived || focusSwitched) {
+      turnGuardArmedAtRef.current = Date.now();
+    }
+  }
+  prevTurnForGuardRef.current = isMyTurn;
+  prevFocusKeyRef.current = focusActivationKey;
+
+  const isFocusGuarded = useCallback(
+    () => focusGuardEnabled && isTurnFocusGuardActive(turnGuardArmedAtRef.current),
+    [focusGuardEnabled]
+  );
   /* An amount in big blinds when the player reads the table in BB and the
      felt knows its big blind; null otherwise, and the caller prints chips. */
   const asBB = (n: number): string | null =>
@@ -1105,6 +1138,7 @@ export default function ActionPanel({
         armOrConfirmAllIn();
         return;
       }
+      if (isFocusGuarded()) return;
       haptic.medium();
       onAction('raise', minRaise);
       return;
@@ -1121,12 +1155,14 @@ export default function ActionPanel({
     minRaise,
     isFixedLimit,
     allInThreshold,
+    isFocusGuarded,
     onAction,
     isRaiseMode,
     allInArmed,
   ]);
 
   const handleConfirmRaise = useCallback(() => {
+    if (isFocusGuarded()) return;
     haptic.medium(); // FIX 196: Bible V8 §5.4 — raise = medium haptic (was strong/heavy, reserved for all_in)
     // Dan 2026-08-18: compare against the REAL all-in threshold, not maxRaise.
     // In PLO maxRaise is the pot cap, so this branch used to fire on every
@@ -1137,7 +1173,7 @@ export default function ActionPanel({
       onAction('raise', raiseAmount);
     }
     setIsRaiseMode(false);
-  }, [raiseAmount, allInThreshold, onAction]);
+  }, [raiseAmount, allInThreshold, isFocusGuarded, onAction]);
 
   /**
    * The main-row ALL IN button (and the fixed-limit all-in wager). First tap
@@ -1158,6 +1194,7 @@ export default function ActionPanel({
       }, ALL_IN_ARM_MS);
       return;
     }
+    if (isFocusGuarded()) return;
     disarmAllIn();
     haptic.strong();
     onAction('allin', allInThreshold);
@@ -1228,6 +1265,22 @@ export default function ActionPanel({
       setRaiseAmount((prev) => snapToSliderGrid(prev + delta));
     },
     [snapToSliderGrid]
+  );
+
+  // Desktop mouse-wheel bet sizing on the expanded raise panel (2026-12-11):
+  // scroll up increases by 1 slider step (Shift+wheel = 1 BB), scroll down decreases.
+  // Some OSes (macOS / Windows Chrome) translate Shift+wheel into horizontal deltaX.
+  const handleRaiseWheel = useCallback(
+    (e: React.WheelEvent<HTMLDivElement>) => {
+      if (!isRaiseMode || amountTyping) return;
+      const rawDelta = e.deltaY !== 0 ? e.deltaY : e.shiftKey ? e.deltaX : 0;
+      if (rawDelta === 0) return;
+      e.preventDefault();
+      const direction = rawDelta < 0 ? 1 : -1;
+      const stepDelta = e.shiftKey && bigBlind > 0 ? bigBlind : sliderStep;
+      adjustRaise(direction * stepDelta);
+    },
+    [isRaiseMode, amountTyping, bigBlind, sliderStep, adjustRaise]
   );
 
   const setPreset = useCallback(
@@ -1432,7 +1485,7 @@ export default function ActionPanel({
     /* The main column on the left holds amount + presets + confirm; the rail
        sits in the reserved right-hand gutter (spec §5.2). */
     return (
-      <div className="raise-layout">
+      <div className="raise-layout" onWheel={handleRaiseWheel}>
         <div className={`raise-main${showBetSizePresets ? '' : ' raise-main--no-presets'}`}>
           <div className="action-controller-paint" aria-hidden="true" />
           {!showBetSizePresets && (
@@ -1699,6 +1752,7 @@ export default function ActionPanel({
         <button
           className="action-btn action-btn--fold"
           onClick={() => {
+            if (isFocusGuarded()) return;
             haptic.light(); // FIX 183: Bible V8 §5.4 — fold = light haptic (was medium)
             onAction('fold');
           }}
@@ -1716,6 +1770,7 @@ export default function ActionPanel({
           <button
             className="action-btn action-btn--check"
             onClick={() => {
+              if (isFocusGuarded()) return;
               haptic.light(); // FIX 183: Bible V8 §5.4 — check = light haptic (was medium)
               onAction('check');
             }}
@@ -1730,6 +1785,7 @@ export default function ActionPanel({
           <button
             className="action-btn action-btn--call"
             onClick={() => {
+              if (isFocusGuarded()) return;
               haptic.light(); // FIX 183: Bible V8 §5.4 — call = light haptic (was medium)
               onAction('call');
             }}
