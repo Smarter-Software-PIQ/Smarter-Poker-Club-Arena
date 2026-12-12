@@ -48,6 +48,12 @@ async function readMyStatus(): Promise<SecondFactorStatus> {
   return (data || {}) as SecondFactorStatus;
 }
 
+function resolveMfaApi(mfa?: MfaApi): MfaApi | undefined {
+  if (mfa) return mfa;
+  const auth = (supabase as { auth?: { mfa?: unknown } } | undefined)?.auth;
+  return auth?.mfa as MfaApi | undefined;
+}
+
 export function SecondFactorSettings({
   readStatus = readMyStatus,
   mfa,
@@ -62,8 +68,6 @@ export function SecondFactorSettings({
   const reqSeqRef = useRef(0);
   const pendingActionRef = useRef<PendingAction>(null);
   const switchingEnrolRef = useRef(false);
-
-  const mfaApi = mfa || (supabase.auth.mfa as unknown as MfaApi);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -107,6 +111,8 @@ export function SecondFactorSettings({
     setBusy(true);
     setNote(null);
     try {
+      const mfaApi = resolveMfaApi(mfa);
+      if (!mfaApi) throw new Error('MFA API Unavailable');
       await unenrollVerifiedTotpFactor(mfaApi);
       if (!mountedRef.current) return;
       if (mode === 'switch') {
@@ -307,10 +313,15 @@ export function SecondFactorSettings({
           would trap the fixed backdrop inside the section. */}
       {dialog &&
         typeof document !== 'undefined' &&
-        createPortal(
-          <SecondFactorDialog mfa={mfaApi} purpose={dialog} onDone={done} />,
-          document.body
-        )}
+        (() => {
+          const mfaApi = resolveMfaApi(mfa);
+          return mfaApi
+            ? createPortal(
+                <SecondFactorDialog mfa={mfaApi} purpose={dialog} onDone={done} />,
+                document.body
+              )
+            : null;
+        })()}
     </section>
   );
 }
