@@ -1,19 +1,28 @@
 /**
- * LAW: an open tab learns of a newer build, prompts at most once every 4 hours,
- * and reloads into it on its own only when nothing can be lost (2026-12-01;
- * 4-hour prompt cooldown added 2026-12-11).
+ * LAW: an open tab learns of a newer build, prompts at most once every 4 hours
+ * without disrupting play, deduplicates version checks across tabs, and reloads
+ * into it on its own only when nothing can be lost (2026-12-01; 4-hour prompt
+ * cooldown & UX hardening 2026-12-11 / 2026-12-12).
  *
  * Measured 2026-12-01: the owner's open Club Arena tabs ran builds up to three
  * days old, so published fixes did not reach them until a manual reload.
  * Measured 2026-12-11: with frequent deploys, the "New Version Available"
- * Reload/Later popup appeared far too often (every 10-30 minutes as new builds
- * shipped or tabs remounted). src/components/common/NewVersionBanner.tsx
- * compares the running build (VITE_APP_VERSION, src/lib/buildIdentity.ts) with
- * build-info.json `ca_sha` at natural moments only, limits the visible
- * "New Version Available" banner to at most once every 4 hours (persisted in
- * localStorage across builds, tabs, dismissals and reloads), and auto-reloads
- * only while hidden (or back after >= 5 minutes hidden) with no live table,
- * no unsaved work and no cashier route, never twice for the same SHA.
+ * Reload/Later popup appeared far too often, sat over bottom table/waitlist
+ * buttons, interrupted live tables, fired on fresh page loads during CDN
+ * propagation, stayed pinned until clicked, and fetched build-info.json
+ * separately in every open tab.
+ *
+ * src/components/common/NewVersionBanner.tsx compares the running build
+ * (VITE_APP_VERSION, src/lib/buildIdentity.ts) with build-info.json
+ * (readServedBuildInfo in src/utils/lazyWithRetry.ts) at natural moments only,
+ * shares fresh answers across tabs via BroadcastChannel + localStorage, limits
+ * the visible top-anchored banner to at most once every 4 hours (persisted in
+ * localStorage across builds, tabs, dismissals and reloads), defers popups
+ * during fresh-load/CDN-settle grace and while any live table is held,
+ * auto-dismisses after 20s (pausing on hover/focus) and on Escape, and
+ * auto-reloads only while hidden (or back after >= 5 minutes hidden) with no
+ * live table, no unsaved work and no cashier route, never twice for the same
+ * SHA.
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
@@ -32,30 +41,59 @@ vi.mock('../src/lib/appBase', async (importOriginal) => {
 });
 
 import NewVersionBanner, {
+  NEW_VERSION_AUTO_DISMISS_MS,
   NEW_VERSION_AWAY_RELOAD_MS,
+  NEW_VERSION_BUILD_SETTLE_MS,
   NEW_VERSION_CHECK_FLOOR_MS,
+  NEW_VERSION_FRESH_LOAD_GRACE_MS,
+  NEW_VERSION_LAST_CHECK_KEY,
   NEW_VERSION_LAST_PROMPT_AT_KEY,
   NEW_VERSION_PROMPT_COOLDOWN_MS,
   NEW_VERSION_RELOADED_FOR_KEY,
 } from '../src/components/common/NewVersionBanner';
 import { holdLiveTables } from '../src/lib/liveTableHold';
 import { holdUnsavedWork } from '../src/lib/navigationGuard';
+import { BUILD_INFO_TAB_CHANNEL } from '../src/lib/tabShare';
 
 const RUNNING = 'a'.repeat(40);
 const NEWER = 'b'.repeat(40);
 const NEWEST = 'c'.repeat(40);
 
+class FakeBroadcastChannel {
+  static open = new Set<FakeBroadcastChannel>();
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  constructor(public name: string) {
+    FakeBroadcastChannel.open.add(this);
+  }
+  postMessage(data: unknown): void {
+    const copy = JSON.parse(JSON.stringify(data)) as unknown;
+    for (const other of [...FakeBroadcastChannel.open]) {
+      if (other !== this && other.name === this.name) {
+        other.onmessage?.({ data: copy } as MessageEvent);
+      }
+    }
+  }
+  close(): void {
+    FakeBroadcastChannel.open.delete(this);
+  }
+}
+
 let served = RUNNING;
+let servedBuiltAt: string | null = null;
 let visibility: DocumentVisibilityState = 'visible';
-const fetchMock = vi.fn(
-  async () => new Response(JSON.stringify({ ca_sha: served }), { status: 200 })
-);
+const fetchMock = vi.fn(async () => {
+  const payload: Record<string, unknown> = { ca_sha: served };
+  if (servedBuiltAt !== null) payload.built_at = servedBuiltAt;
+  return new Response(JSON.stringify(payload), { status: 200 });
+});
 const reload = vi.fn();
 const releases: (() => void)[] = [];
 
 function setVisibility(state: DocumentVisibilityState): void {
-  visibility = state;
-  document.dispatchEvent(new Event('visibilitychange'));
+  act(() => {
+    visibility = state;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
 }
 
 async function flush(ms = 0): Promise<void> {
@@ -69,13 +107,22 @@ async function mount(): Promise<void> {
   await flush();
 }
 
+/** Mount and advance past the fresh-load grace window so an eligible banner opens. */
+async function mountPastGrace(): Promise<void> {
+  await mount();
+  await flush(NEW_VERSION_FRESH_LOAD_GRACE_MS);
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv('VITE_APP_VERSION', RUNNING);
   vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+  FakeBroadcastChannel.open.clear();
   fetchMock.mockClear();
   reload.mockClear();
   served = RUNNING;
+  servedBuiltAt = null;
   visibility = 'visible';
   native.value = false;
   Object.defineProperty(document, 'visibilityState', {
@@ -91,6 +138,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  FakeBroadcastChannel.open.clear();
   while (releases.length) releases.pop()?.();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -99,32 +147,77 @@ afterEach(() => {
 });
 
 describe('New Version Available', () => {
-  it('shows the banner when production serves a different build', async () => {
+  it('waits out fresh-load grace, then shows a top-anchored banner that clears bottom controls', async () => {
+    expect(NEW_VERSION_FRESH_LOAD_GRACE_MS).toBe(2 * 60_000);
     served = NEWER;
     await mount();
+
+    // Immediately after page load, must stay hidden during fresh-load grace.
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+    await flush(NEW_VERSION_FRESH_LOAD_GRACE_MS - 1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Once grace elapses, the banner opens without issuing a second fetch.
+    await flush(1);
     const banner = screen.getByRole('status');
     expect(banner.textContent).toContain('New Version Available');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Later' })).toBeTruthy();
+    expect(banner.getAttribute('data-placement')).toBe('top');
+    expect(banner.style.bottom).toBe('');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toMatch(/build-info\.json$/);
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('shows nothing when production serves this build', async () => {
+  it('waits for CDN build-settle grace when build-info.json reports a brand-new built_at', async () => {
+    expect(NEW_VERSION_BUILD_SETTLE_MS).toBe(2 * 60_000);
     await mount();
+    // Advance past fresh-load grace first; tab is running the current build.
+    await flush(NEW_VERSION_CHECK_FLOOR_MS - 1);
+
+    // A build stamped 30 seconds ago arrives on the 10-minute check (still inside
+    // the 2-minute CDN s-maxage + stale-while-revalidate window).
+    served = NEWER;
+    servedBuiltAt = new Date(Date.now() + 1 - 30_000).toISOString();
+    await flush(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+
+    // Still hidden 1ms before the 2-minute settle window completes.
+    await flush(NEW_VERSION_BUILD_SETTLE_MS - 30_000 - 1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Appears as soon as the build is 2 minutes old, with no extra fetch.
+    await flush(1);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let a future-skewed built_at timestamp permanently hide the banner', async () => {
+    served = NEWER;
+    servedBuiltAt = new Date(Date.now() + 60 * 60_000).toISOString();
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('shows nothing when production serves this build', async () => {
+    await mountPastGrace();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
   });
 
   it('shows nothing when the served build cannot be read', async () => {
     fetchMock.mockImplementationOnce(async () => new Response('nope', { status: 503 }));
-    await mount();
+    await mountPastGrace();
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
   });
 
   it('Reload reloads into the served build with a cache-busting query', async () => {
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -172,23 +265,71 @@ describe('New Version Available', () => {
     expect(60_000).toBeLessThan(NEW_VERSION_AWAY_RELOAD_MS);
   });
 
-  it('never auto-reloads while a live table is held, on any route', async () => {
-    releases.push(holdLiveTables());
+  it('defers both auto-reload and popup while a live table is held, then surfaces in the lobby once tables close', async () => {
+    const releaseTable = holdLiveTables();
+    releases.push(releaseTable);
     served = NEWER;
-    await mount();
+    await mountPastGrace();
+
+    // Neither reload nor popup while a live table is open, and cooldown is not burned.
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
     setVisibility('hidden');
     await flush(NEW_VERSION_AWAY_RELOAD_MS);
     setVisibility('visible');
     await flush();
-    setVisibility('hidden');
     expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+
+    // Closing the last live table reveals the deferred banner cleanly in the lobby.
+    await act(async () => {
+      releaseTable();
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+  });
+
+  it('immediately hides an open banner if the player opens a live table', async () => {
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    let release!: () => void;
+    await act(async () => {
+      release = holdLiveTables();
+      releases.push(release);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('silently auto-reloads after a player leaves their live table and hides the tab without ever popping up', async () => {
+    const releaseTable = holdLiveTables();
+    releases.push(releaseTable);
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+
+    // Player leaves the table and immediately switches tabs -> silent update, no popup.
+    setVisibility('hidden');
+    await act(async () => {
+      releaseTable();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    setVisibility('hidden');
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
   });
 
   it('never auto-reloads while unsaved work is held', async () => {
     releases.push(holdUnsavedWork());
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     setVisibility('hidden');
     await flush(NEW_VERSION_AWAY_RELOAD_MS);
     setVisibility('visible');
@@ -197,7 +338,7 @@ describe('New Version Available', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('never auto-reloads on a cashier, financial, create-table, or table route', async () => {
+  it('never auto-reloads on a cashier, financial, create-table, or table route (and suppresses popup on /table/)', async () => {
     for (const path of [
       '/hub/club-arena/clubs/kings-club/cashier',
       '/hub/club-arena/cashier',
@@ -207,9 +348,15 @@ describe('New Version Available', () => {
       '/hub/club-arena/clubs/kings-club/create-table',
       '/hub/club-arena/wallet',
     ]) {
+      localStorage.clear();
+      visibility = 'visible';
       window.history.replaceState({}, '', path);
       served = NEWER;
-      await mount();
+      await mountPastGrace();
+      if (path.includes('/table/')) {
+        expect(screen.queryByTestId('new-version-banner'), path).toBeNull();
+        expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY), path).toBeNull();
+      }
       setVisibility('hidden');
       await flush();
       expect(reload, path).not.toHaveBeenCalled();
@@ -219,7 +366,7 @@ describe('New Version Available', () => {
 
   it('Later suppresses hidden auto-reload for the dismissed build until a newer build ships', async () => {
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     setVisibility('hidden');
     await flush();
@@ -233,6 +380,76 @@ describe('New Version Available', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  it('auto-dismisses after 20 seconds while keeping the 4-hour cooldown and allowing later silent auto-reload', async () => {
+    expect(NEW_VERSION_AUTO_DISMISS_MS).toBe(20_000);
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    await flush(NEW_VERSION_AUTO_DISMISS_MS - 1);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    await flush(1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).not.toBeNull();
+
+    // Auto-dismiss (unlike explicit Later) still allows silent reload when the tab hides.
+    setVisibility('hidden');
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses auto-dismiss while hovered or focused and resumes when interaction ends', async () => {
+    served = NEWER;
+    await mountPastGrace();
+    const banner = screen.getByTestId('new-version-banner');
+
+    // Hover halfway through auto-dismiss -> stays open past 20s.
+    await flush(NEW_VERSION_AUTO_DISMISS_MS / 2);
+    fireEvent.mouseEnter(banner);
+    await flush(NEW_VERSION_AUTO_DISMISS_MS * 2);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Leaving resumes a full 20s countdown.
+    fireEvent.mouseLeave(banner);
+    await flush(NEW_VERSION_AUTO_DISMISS_MS - 1);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Focus inside also pauses; moving focus between child buttons keeps it paused.
+    const reloadBtn = screen.getByRole('button', { name: 'Reload' });
+    const laterBtn = screen.getByRole('button', { name: 'Later' });
+    fireEvent.focus(reloadBtn);
+    await flush(NEW_VERSION_AUTO_DISMISS_MS * 2);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    fireEvent.blur(reloadBtn, { relatedTarget: laterBtn });
+    await flush(NEW_VERSION_AUTO_DISMISS_MS * 2);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Blurring outside the banner resumes auto-dismiss.
+    fireEvent.blur(laterBtn, { relatedTarget: document.body });
+    await flush(NEW_VERSION_AUTO_DISMISS_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('dismisses on Escape with the same 4-hour cooldown and build suppression as Later', async () => {
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    await flush(5_000);
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+
+    // Hiding immediately after Escape does not auto-reload into the dismissed build.
+    setVisibility('hidden');
+    await flush();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('a failed build-info read does not burn the 10-minute cooldown before online recovers', async () => {
     fetchMock.mockImplementationOnce(async () => new Response('offline', { status: 503 }));
     served = NEWER;
@@ -244,6 +461,7 @@ describe('New Version Available', () => {
     window.dispatchEvent(new Event('online'));
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    await flush(NEW_VERSION_FRESH_LOAD_GRACE_MS);
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
   });
 
@@ -310,16 +528,91 @@ describe('New Version Available', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('deduplicates build-info.json checks across tabs via BroadcastChannel and fresh cache', async () => {
+    // Tab 1 opens and verifies RUNNING (1 fetch total).
+    render(<NewVersionBanner />);
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(NEW_VERSION_LAST_CHECK_KEY)).not.toBeNull();
+
+    // Tab 2 opens 30 seconds later on the same build -> stands on fresh cache (still 1 fetch).
+    await flush(30_000);
+    render(<NewVersionBanner />);
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // 9m 30s later (10m from Tab 1's read), Tab 1 fetches NEWER and broadcasts on
+    // BUILD_INFO_TAB_CHANNEL -> Tab 2 adopts it and does not issue a duplicate fetch at 10m 30s.
+    served = NEWER;
+    await flush(NEW_VERSION_CHECK_FLOOR_MS - 30_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Exactly one tab shows the banner (4-hour cooldown prevents both tabs popping up).
+    expect(screen.getAllByTestId('new-version-banner')).toHaveLength(1);
+
+    // Advance past Tab 2's original 10-minute mark -> still only 2 fetches total!
+    await flush(60_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a pre-boot cached build-info mismatch so a freshly opened tab on a newer build never prompts backwards', async () => {
+    // Tab 1 (on RUNNING) cached { sha: RUNNING } 30 seconds before Tab 2 booted on NEWER.
+    const earlier = Date.now();
+    localStorage.setItem(
+      NEW_VERSION_LAST_CHECK_KEY,
+      JSON.stringify({
+        kind: 'served-build-info',
+        v: 1,
+        sha: RUNNING,
+        builtAt: null,
+        readAt: earlier,
+      })
+    );
+    await flush(30_000);
+
+    // Production now serves NEWER, and Tab 2 boots running NEWER.
+    vi.stubEnv('VITE_APP_VERSION', NEWER);
+    served = NEWER;
+    await mountPastGrace();
+
+    // Tab 2 refused the stale pre-boot mismatch, fetched production directly, and showed no banner.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('ignores malformed or future-skewed BroadcastChannel messages', async () => {
+    await mountPastGrace();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sender = new FakeBroadcastChannel(BUILD_INFO_TAB_CHANNEL);
+    await act(async () => {
+      sender.postMessage({ kind: 'wrong', v: 1, sha: NEWER, builtAt: null, readAt: Date.now() });
+      sender.postMessage({
+        kind: 'served-build-info',
+        v: 1,
+        sha: NEWER,
+        builtAt: null,
+        readAt: Date.now() + 60_000,
+      });
+      sender.postMessage({
+        kind: 'served-build-info',
+        v: 1,
+        sha: '',
+        builtAt: null,
+        readAt: Date.now(),
+      });
+    });
+    sender.close();
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
   it('limits the popup to at most once every 4 hours even when newer builds ship after Later', async () => {
     const FOUR_HOURS_MS = 4 * 60 * 60_000;
     expect(NEW_VERSION_PROMPT_COOLDOWN_MS).toBe(FOUR_HOURS_MS);
 
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
 
-    // Dismiss 5 seconds after showing so the 4-hour cooldown extends 5 seconds
-    // past the 4h timer tick from mount.
+    // Dismiss 5 seconds after showing so the 4-hour cooldown extends past the 4h tick.
     await flush(5_000);
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
@@ -334,9 +627,9 @@ describe('New Version Available', () => {
     await flush(FOUR_HOURS_MS - NEW_VERSION_CHECK_FLOOR_MS - 5_000);
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
 
-    // Once at least 4 hours have elapsed since dismissal, the popup may appear
-    // once again and starts a fresh 4-hour cooldown.
-    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    // Advance exactly to the next 10-minute check tick (4h 10m from mount,
+    // 4h 07m 55s after dismissal — before the 20s auto-dismiss elapses).
+    await flush(NEW_VERSION_CHECK_FLOOR_MS - NEW_VERSION_FRESH_LOAD_GRACE_MS);
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
@@ -349,7 +642,7 @@ describe('New Version Available', () => {
   it('Reload starts a 4-hour cooldown across documents when another build ships soon after', async () => {
     const FOUR_HOURS_MS = 4 * 60 * 60_000;
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     await flush();
     expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
@@ -359,32 +652,33 @@ describe('New Version Available', () => {
     vi.stubEnv('VITE_APP_VERSION', NEWER);
     served = NEWEST;
     await flush(NEW_VERSION_CHECK_FLOOR_MS);
-    await mount();
+    await mountPastGrace();
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
 
-    // Still suppressed just before 4 hours, allowed once 4 hours have passed.
-    await flush(FOUR_HOURS_MS - 2 * NEW_VERSION_CHECK_FLOOR_MS);
+    // Doc 2 mounted at +10m (past grace at +12m); check ticks land at +20m, ..., +4h00m.
+    // Still suppressed 1ms before 4 hours, allowed at the exact 4-hour check tick.
+    await flush(FOUR_HOURS_MS - NEW_VERSION_CHECK_FLOOR_MS - NEW_VERSION_FRESH_LOAD_GRACE_MS - 1);
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
-    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    await flush(1);
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
   });
 
   it('suppresses popups in a second tab or remount for 4 hours once shown', async () => {
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
 
     // Remount (or open another tab) 5 minutes later without clicking Later:
     // must not pop up again within 4 hours.
     cleanup();
     await flush(5 * 60_000);
-    await mount();
+    await mountPastGrace();
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
   });
 
   it('hides an open banner when another tab dismisses or reloads via storage event', async () => {
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
 
     await flush(5_000);
@@ -408,7 +702,7 @@ describe('New Version Available', () => {
     });
 
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
@@ -417,24 +711,25 @@ describe('New Version Available', () => {
     await flush(NEW_VERSION_CHECK_FLOOR_MS);
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
 
-    await flush(FOUR_HOURS_MS - NEW_VERSION_CHECK_FLOOR_MS);
+    // Advance to the next check tick past 4h (4h 10m from mount, 4h 08m after Later).
+    await flush(FOUR_HOURS_MS - NEW_VERSION_FRESH_LOAD_GRACE_MS);
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
   });
 
   it('ignores corrupted or future-skewed prompt timestamps instead of locking out the banner', async () => {
     localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, 'not-a-timestamp');
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
 
     cleanup();
     localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, String(Date.now() + 60 * 60_000));
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
   });
 
   it('does not burn the 4-hour prompt cooldown if the tab hides while the version check is in flight', async () => {
-    releases.push(holdLiveTables());
+    releases.push(holdUnsavedWork());
     let resolveFetch!: (response: Response) => void;
     fetchMock.mockImplementationOnce(
       () =>
@@ -455,7 +750,7 @@ describe('New Version Available', () => {
 
     await act(async () => {
       setVisibility('visible');
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(NEW_VERSION_FRESH_LOAD_GRACE_MS);
     });
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
     expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
@@ -464,7 +759,7 @@ describe('New Version Available', () => {
   it('native builds skip the feature entirely', async () => {
     native.value = true;
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     setVisibility('hidden');
     await flush(NEW_VERSION_CHECK_FLOOR_MS);
     setVisibility('visible');
@@ -476,7 +771,7 @@ describe('New Version Available', () => {
 
   it('the copy has no em dash', async () => {
     served = NEWER;
-    await mount();
+    await mountPastGrace();
     expect(screen.getByTestId('new-version-banner').textContent).not.toContain('—');
   });
 });
@@ -508,5 +803,13 @@ describe('the holds are wired where the work lives', () => {
 
   it('the app shell mounts the banner once', () => {
     expect(source('src/App.tsx').match(/<NewVersionBanner \/>/g)).toHaveLength(1);
+  });
+
+  it('NewVersionBanner anchors to the top below #global-header and --mtt-ticker-h rather than bottom controls', () => {
+    const src = source('src/components/common/NewVersionBanner.tsx');
+    expect(src).toMatch(
+      /top:\s*['"]calc\(env\(safe-area-inset-top[^'"]*--header-height[^'"]*--mtt-ticker-h/
+    );
+    expect(src).not.toMatch(/\bbottom:\s*['"]calc\(/);
   });
 });

@@ -26,6 +26,8 @@ import { useUserStore } from '../stores/useUserStore';
 export const LIVE_SEATS_TAB_CHANNEL = 'club-arena-live-seats-v1';
 /** Dedicated channel for `fn_profile_presence` answers. */
 export const PRESENCE_TAB_CHANNEL = 'club-arena-presence-v1';
+/** Dedicated channel for `build-info.json` served-build answers. */
+export const BUILD_INFO_TAB_CHANNEL = 'club-arena-build-info-v1';
 
 export interface TabChannel {
   post(message: unknown): void;

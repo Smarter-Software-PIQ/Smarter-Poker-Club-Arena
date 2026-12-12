@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasLiveTables, holdLiveTables } from '../../src/lib/liveTableHold';
+import { hasLiveTables, holdLiveTables, onLiveTableHoldChange } from '../../src/lib/liveTableHold';
 import {
   hasUnsavedWork,
   holdInAppNavigation,
@@ -19,6 +19,35 @@ describe('liveTableHold', () => {
     expect(hasLiveTables()).toBe(true);
     b();
     expect(hasLiveTables()).toBe(false);
+  });
+
+  it('notifies subscribers only on held <-> clear transitions and respects unsubscribe', () => {
+    const events: boolean[] = [];
+    const unsubscribe = onLiveTableHoldChange((held) => events.push(held));
+    const a = holdLiveTables();
+    const b = holdLiveTables();
+    a();
+    a();
+    expect(events).toEqual([true]);
+    b();
+    expect(events).toEqual([true, false]);
+    unsubscribe();
+    const c = holdLiveTables();
+    c();
+    expect(events).toEqual([true, false]);
+  });
+
+  it('isolates subscriber errors so other listeners still receive the transition', () => {
+    const seen: boolean[] = [];
+    const bad = onLiveTableHoldChange(() => {
+      throw new Error('listener boom');
+    });
+    const good = onLiveTableHoldChange((held) => seen.push(held));
+    const release = holdLiveTables();
+    release();
+    bad();
+    good();
+    expect(seen).toEqual([true, false]);
   });
 });
 
