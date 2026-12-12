@@ -22,13 +22,20 @@
  * is due, the recovery may wake it again.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sliceMethod } from '../testHelpers/sourceWindow.js';
 import { FINISH_REFUSAL_BACKOFF_CAP_MS } from '../observability/engineInstruments.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
 import { TournamentManagerEliminations } from './TournamentManagerEliminations.js';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const ELIM_PROTO = TournamentManagerEliminations.prototype;
 const BASE = TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS;

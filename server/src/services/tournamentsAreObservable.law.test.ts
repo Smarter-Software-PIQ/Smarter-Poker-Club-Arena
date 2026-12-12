@@ -15,7 +15,7 @@
  *
  * These pins are the contract that keeps that from being true again.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The failure is an explicit fixture even when this checkout has live credentials.
 vi.mock('./supabase.js', () => ({
   supabase: {
@@ -84,6 +84,13 @@ describe('the engine exposes tournament gauges', () => {
     // Must exceed the TournamentMetricsStale rule's 600s threshold, or a boot
     // that can never read the database looks perfectly healthy forever.
     expect(stale).toBeGreaterThan(600);
+  });
+
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('a failed refresh keeps the last good snapshot rather than zeroing it', async () => {

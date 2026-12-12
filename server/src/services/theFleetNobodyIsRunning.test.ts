@@ -26,7 +26,7 @@
  * three states in which it must refuse to answer.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { TournamentMetrics, FLEET_SNAPSHOT_MAX_AGE_SECONDS } from './TournamentMetrics.js';
 
 type Snapshot = ReturnType<TournamentMetrics['get']>;
@@ -56,6 +56,13 @@ const gauge = (lines: string[], name: string): number => {
 
 const SERVING = { owned: 4, isLeader: true, stillBooting: false };
 const BARREN = { owned: 0, isLeader: true, stillBooting: false };
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('an engine that serves one fleet and not the other says so', () => {
   it('publishes what this process owns, not only what the database wants', () => {

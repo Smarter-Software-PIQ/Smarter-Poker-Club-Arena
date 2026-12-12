@@ -275,7 +275,10 @@ describe('the dedicated session changes the transport and nothing else', () => {
   });
 
   it('a dead session is dropped, never blocks the loop, and reconnects', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     const healthy = answering();
     let silent = true;
     pgFake.state.behaviour = {

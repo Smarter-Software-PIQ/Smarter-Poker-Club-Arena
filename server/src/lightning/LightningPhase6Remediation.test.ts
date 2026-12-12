@@ -615,6 +615,7 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
   it('the lane gets the cash hybrid, its own cards, and nobody else’s', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
     });
     // Seed RNG so card dealing, horse decisions, and think-time tank rolls are
     // 100% deterministic across CI and engine prequalification shards.
@@ -658,6 +659,7 @@ describe('8. a Lightning horse decides in the physical tables’ lane, as itself
   it('a lane that fails gives the liveness answer through the same door, never a brain on the main loop', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
     });
     vi.spyOn(Math, 'random').mockImplementation(mulberry32(9000));
     const formed = formedHand(2, 9000);
@@ -790,7 +792,10 @@ describe('9. a room whose pool session ended has its sockets closed', () => {
   });
 
   it('the supervisor sweeps on its own interval while it runs', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     const sweepRooms = vi.fn(async () => 0);
     const sup = new LightningSupervisor({
       presenceSource: () => [],

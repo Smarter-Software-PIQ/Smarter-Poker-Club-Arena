@@ -13,7 +13,12 @@
  */
 
 import React, { useMemo } from 'react';
-import { generateDefaultAvatar, sizedStorageUrl } from '../../utils/avatarGenerator';
+import {
+  generateDefaultAvatar,
+  getDefaultPokerAvatarUrl,
+  isLegacyLetterAvatarSvg,
+  sizedStorageUrl,
+} from '../../utils/avatarGenerator';
 import './PlayerAvatar.css';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -133,9 +138,16 @@ export const PlayerAvatar: React.FC<PlayerAvatarProps> = ({
   }, [name]);
 
   const sizePx = SIZE_PX[size];
+  // Legacy letter-monogram SVGs are upgraded to Shadow Ninja even if passed
+  // directly into PlayerAvatar; bare `<svg/>` test fixtures and Quick Avatar
+  // poker symbols pass through untouched.
+  const effectiveSrc = src && isLegacyLetterAvatarSvg(src) ? getDefaultPokerAvatarUrl() : src;
   // JPEG portraits can use the existing retina-sized public Storage path.
   // Leave animation-capable formats intact until their frames are qualified.
-  const imageSrc = src && /\.jpe?g(?:\?|$)/i.test(src) ? sizedStorageUrl(src, sizePx) : src;
+  const imageSrc =
+    effectiveSrc && /\.jpe?g(?:\?|$)/i.test(effectiveSrc)
+      ? sizedStorageUrl(effectiveSrc, sizePx)
+      : effectiveSrc;
 
   return (
     <div

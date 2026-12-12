@@ -959,11 +959,32 @@ export default function MessengerChat({
       }}
     >
       <header className="dock-chat-header">
-        {conversation.otherUser?.avatar_url ? (
-          <img className="dock-chat-avatar" src={conversation.otherUser.avatar_url} alt="" />
-        ) : (
-          <span className="dock-chat-avatar dock-initial">{name.slice(0, 1)}</span>
-        )}
+        <img
+          className="dock-chat-avatar"
+          src={(() => {
+            const raw =
+              typeof conversation.otherUser?.avatar_url === 'string'
+                ? conversation.otherUser.avatar_url.trim()
+                : '';
+            if (!raw) return 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+            if (/^data:image\/svg\+xml\b/i.test(raw)) {
+              let decoded = raw;
+              try {
+                decoded = decodeURIComponent(raw);
+              } catch {
+                /* keep raw */
+              }
+              if (
+                (/<linearGradient\b/i.test(decoded) && /letter-spacing=["']1["']/i.test(decoded)) ||
+                /<text\b[^>]*>\s*[A-Za-z0-9?]{0,3}\s*<\/text>/i.test(decoded)
+              ) {
+                return 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+              }
+            }
+            return raw.startsWith('/avatars/') ? `https://smarter.poker${raw}` : raw;
+          })()}
+          alt=""
+        />
         <button type="button" className="dock-chat-person" onClick={openFull}>
           <strong>{name}</strong>
           <small>{typing ? 'Typing...' : 'Messenger'}</small>
