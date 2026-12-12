@@ -101,6 +101,11 @@ RUN_PAGE_LIMIT = 10
 # A run's updated_at is the completion of its last job; one updated this long before the copy
 # was restored can hold no job that completed after it.
 RUN_UNTOUCHED_MARGIN = timedelta(minutes=5)
+# GitHub occasionally leaves an orphaned queued Apply Merged Migration run with zero jobs and
+# no migration filename (e.g. run 47900078801 from 2026-12-07). The workflow has a 30-minute
+# timeout plus a 900s queue wait, so a nameless jobless queued run older than 2 hours can never
+# start or commit anything and must not poison readiness as "unknown" for days.
+GHOST_QUEUED_APPLY_MAX_AGE = timedelta(hours=2)
 JOB_NOT_STARTED_STATUSES = frozenset({"queued", "waiting", "pending", "requested"})
 LOG_TIMESTAMP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?")
 BACKUP_STATUS_CONTEXT = "backup-engine/certified"
@@ -1458,6 +1463,21 @@ def _apply_run_file(run):
     return None
 
 
+def _is_ghost_queued_apply_run(run, since_utc):
+    """Return True when a nameless, jobless queued Apply Merged Migration run was last touched
+    at least GHOST_QUEUED_APPLY_MAX_AGE before since_utc (permanently orphaned GitHub ghost run)."""
+    if run.get("status") not in JOB_NOT_STARTED_STATUSES:
+        return False
+    ts = run.get("updated_at") or run.get("created_at")
+    if not ts:
+        return False
+    try:
+        run_utc = parse_iso_utc(ts)
+    except ValueError:
+        return False
+    return (since_utc - run_utc) >= GHOST_QUEUED_APPLY_MAX_AGE
+
+
 def production_installs_after(repo, since_utc, gh_get, gh_text):
     """Migration files production COMMITTED after since_utc, read from the applier's own job logs
     (Apply Merged Migration runs and the daily-maintenance window installer), and the installs still
@@ -1481,7 +1501,8 @@ def production_installs_after(repo, since_utc, gh_get, gh_text):
             # file is known.
             named = _apply_run_file(run)
             apply_job = None
-            for job in _jobs_of(repo, run["id"], gh_get):
+            run_jobs = _jobs_of(repo, run["id"], gh_get)
+            for job in run_jobs:
                 m = APPLY_JOB_NAME_RE.match(str(job.get("name") or ""))
                 if m:
                     if apply_job is not None or (named is not None and m.group(1) != named):
@@ -1492,6 +1513,8 @@ def production_installs_after(repo, since_utc, gh_get, gh_text):
                 elif job.get("status") not in (None, "completed"):
                     raise ReadError(f"a job of Apply Merged Migration run {run['id']} has not finished")
             if named is None:
+                if not run_jobs and _is_ghost_queued_apply_run(run, since_utc):
+                    continue
                 raise ReadError(
                     f"Apply Merged Migration run {run.get('id')} has not finished and names no migration file"
                 )
@@ -1874,6 +1897,23 @@ def judge_copy_freshness(
         copy = certificate_copy(
             repo, candidate["sha"], candidate["backup"], gh_get, gh_bytes or gh_api_get_bytes, run_attempts
         )
+    except ReadError as exc:
+        return ("unread", str(exc))
+    # Check certificate-level selectability (including rehearsedServingSha == serving_sha) BEFORE
+    # reading production install logs so a stale rollback rehearsal is always disqualified
+    # immediately and never masked by an unread applier log.
+    sel_verdict, sel_detail = judge_certificate_selectability(
+        copy,
+        candidate["sha"],
+        serving_sha,
+        control_sha,
+        repo_root,
+        git_reader=git_fn,
+        inert_helper=inert_helper,
+    )
+    if sel_verdict is not None:
+        return (sel_verdict, sel_detail)
+    try:
         copy_at = copy["at"]
         key = format_utc(copy_at) + copy_at.strftime(".%f")
         if install_cache is not None and key in install_cache:
@@ -1905,17 +1945,6 @@ def judge_copy_freshness(
             f"an install is in flight that the Backup copy {how} {when} lacks: {names}; "
             "if it commits before the cutoff the selector refuses this certificate and the cycle needs a fresh-copy Backup run",
         )
-    sel_verdict, sel_detail = judge_certificate_selectability(
-        copy,
-        candidate["sha"],
-        serving_sha,
-        control_sha,
-        repo_root,
-        git_reader=git_fn,
-        inert_helper=inert_helper,
-    )
-    if sel_verdict is not None:
-        return (sel_verdict, sel_detail)
     left = sorted({item["file"][:14] for item in seen if item["file"][:14] in inert})
     kept = sorted({item["file"][:14] for item in seen if item["file"][:14] in held and item["file"][:14] not in inert})
     note = f" (left out as engine-inert: {', '.join(left)})" if left else ""
