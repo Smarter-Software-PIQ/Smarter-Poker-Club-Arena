@@ -82,9 +82,19 @@ describe('orphaned checks scope and complete SMS registry scrub', () => {
       expect(later.sql).toContain(`UPDATE public.${table} SET player_phone = NULL`);
     }
     expect(later.sql).toContain('DELETE FROM public.newsletter_subscribers');
+    expect(later.sql).toContain('UPDATE public.profiles SET phone = NULL, phone_verified = false');
+    for (const [table, col] of [
+      ['commander_home_groups', 'contact_phone'],
+      ['magazine_room_subscriptions', 'contact_phone'],
+      ['page_claims', 'contact_phone'],
+      ['venue_claims', 'claimant_phone'],
+      ['staking_arrangements', 'backer_phone'],
+    ]) {
+      expect(later.sql).toContain(`UPDATE public.${table} SET ${col} = NULL`);
+    }
   });
 
-  it('keeps drop-suppressed-phone triggers on every Commander and newsletter SMS registry', () => {
+  it('keeps drop-suppressed-phone triggers on every Commander, contact/claim, and newsletter SMS registry', () => {
     for (const trg of [
       'trg_commander_members_drops_suppressed_phone',
       'trg_commander_home_members_drops_suppressed_phone',
@@ -93,6 +103,11 @@ describe('orphaned checks scope and complete SMS registry scrub', () => {
       'trg_commander_waitlist_drops_suppressed_phone',
       'trg_commander_tournament_entries_drops_suppressed_phone',
       'trg_newsletter_subscribers_blocks_suppressed_sms',
+      'trg_commander_home_groups_drops_suppressed_phone',
+      'trg_magazine_room_subscriptions_drops_suppressed_phone',
+      'trg_page_claims_drops_suppressed_phone',
+      'trg_venue_claims_drops_suppressed_phone',
+      'trg_staking_arrangements_drops_suppressed_phone',
     ]) {
       const later = newestDefining(new RegExp(`DROP TRIGGER[^;]*${trg}`));
       expect(later.sql, `${later.file} drops ${trg}`).toMatch(new RegExp(`CREATE TRIGGER ${trg}`));
