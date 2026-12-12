@@ -458,7 +458,7 @@ export interface BusPayloadMap {
   /** Dan 2026-11-01: the tournament LOBBY button sits in the top action bar's
    *  right corner (MultiTablePage's strip), so it asks the tournament table it
    *  is labelling, by id, to open the TournamentLobbyModal it owns. */
-  OPEN_TOURNAMENT_LOBBY: { tableId: string };
+  OPEN_TOURNAMENT_LOBBY: { tableId: string; tab?: string };
   /** Dan 2026-08-21: a seat could not be opened because the player is at
    *  the 4-table cap. TournamentAutoSeat turns this into the large popup. */
   TABLE_CAP_BLOCKED: { tableId: string };
