@@ -5555,12 +5555,12 @@ html.reduced-effects .table-page .seat__info {
     width: 50%;
   }
 
-  .table-page.table-page--desktop-landscape .table-brand {
-    top: 63%;
+  .table-page.table-page--desktop-landscape .table-surface {
+    --sp-brand-top: 63%;
   }
 
-  .table-page.table-page--desktop-landscape[data-boards] .table-brand {
-    top: 72%;
+  .table-page.table-page--desktop-landscape[data-boards] .table-surface {
+    --sp-brand-top: 72%;
   }
 
   /* Height-anchored landscape seat & PLO card proportions prevent 10-max & Omaha crowding

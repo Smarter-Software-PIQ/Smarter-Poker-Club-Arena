@@ -25083,6 +25083,12 @@ function LiveTablePage({
   });
   const isRightWingDocked =
     !isTiledGrid && desktopFit.viewportWidth >= 1280 && desktopFit.viewportHeight >= 600;
+  const closeUndockedRightWings = () => {
+    if (!isRightWingDocked) {
+      setIsChatCollapsed(true);
+      setShowHandHistory(false);
+    }
+  };
   const baseSeatPositions = isDesktopLandscapeActive
     ? landscapeSeatLayoutFor(ringSize)
     : seatLayoutFor(ringSize);
@@ -28908,10 +28914,9 @@ function LiveTablePage({
       // capture phase so only the topmost layer dismisses per Escape press).
       setShowMustMoveLobby(false);
       setShowDesktopShortcutSheet(false);
-      if (!isRightWingDocked) setIsChatCollapsed(true);
+      closeUndockedRightWings();
       setShowSettings(false);
       setIsReactionPickerOpen(false);
-      if (!isRightWingDocked) setShowHandHistory(false);
       setShowPlayerNotes(false);
       setShowWaitList(false);
       closeRaisePanel();
