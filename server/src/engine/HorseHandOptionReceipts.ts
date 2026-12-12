@@ -483,3 +483,156 @@ export function horseHandReceiptRows(
   }
   return rows;
 }
+
+/**
+ * WHICH DECISION A RECEIPT CHANGED (2026-12-11, PLO lead-18 worker guard-v2).
+ *
+ * A receipt row says that an option changed some decision of the hand, and how many: it does not say which. In a
+ * hand where the option's Horse acted more than once with the same action, the option guard could not tell which
+ * decision to value, and left it unvalued ("ambiguous"). So each executed decision that carried a receipt is also
+ * kept with a POINTER: the street, the deciding Horse's seat, the accepted action's ordinal in the hand's full action
+ * list (the list hand_history.actions saves), and the OFF action KIND the option was given (the receipt's own
+ * `before`, already computed: nothing is evaluated a second time). After the hand is saved the pointers are written
+ * to public.ca_horse_hand_receipt_decisions (services/HorseHandReceiptDecisions.ts), for a hand a person was dealt
+ * into only.
+ *
+ * Counting only, like the receipts: the pointer is noted after the action was accepted, from numbers already there;
+ * it is synchronous, pure, bounded and total (never throws), and nothing reads it to decide or to act. No card, amount,
+ * equity or person id is in it: a seat number, a street, an ordinal and an action word.
+ * Pinned by aReceiptPointerNeverChangesAnAction.law.test.ts.
+ */
+export const HAND_OPTION_RECEIPT_STREETS = ['preflop', 'flop', 'turn', 'river'] as const;
+export type HandOptionReceiptStreet = (typeof HAND_OPTION_RECEIPT_STREETS)[number];
+/** One hand keeps at most this many pointers (a hand has far fewer Horse decisions that carry a receipt). */
+export const HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX = 64;
+/** The largest action ordinal a pointer may carry (the table's smallint CHECK). */
+export const HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX = 9999;
+/** The largest seat number a pointer may carry. */
+export const HAND_OPTION_RECEIPT_POINTER_SEAT_MAX = 15;
+
+export interface HandOptionReceiptPointer {
+  /** The receipt's row text, `<option>:<before|none>><after>`. */
+  readonly receipt: string;
+  readonly street: HandOptionReceiptStreet;
+  readonly seat: number;
+  /** Index of the accepted action in the hand's full action list. */
+  readonly actionOrdinal: number;
+  /** The kind of action the option was given (its OFF action); null when the option produced the action itself. */
+  readonly offAction: HandOptionReceiptKind | null;
+}
+
+const STREETS: ReadonlySet<string> = new Set(HAND_OPTION_RECEIPT_STREETS);
+
+/**
+ * Keep one accepted decision's receipts with its pointer. `receipts` is what the worker reply carried (not trusted:
+ * anything that is not an exact receipt adds nothing); `node` is read by the engine after the action was accepted.
+ * A receipt text is kept once per decision. In memory, bounded, synchronous; never throws.
+ */
+export function noteHandOptionReceiptPointers(
+  list: HandOptionReceiptPointer[],
+  receipts: unknown,
+  node: { street: unknown; seat: unknown; actionOrdinal: unknown } | null | undefined
+): void {
+  try {
+    if (!Array.isArray(list) || !Array.isArray(receipts) || receipts.length === 0 || !node) return;
+    const street = node.street;
+    const seat = node.seat;
+    const ord = node.actionOrdinal;
+    if (typeof street !== 'string' || !STREETS.has(street)) return;
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HAND_OPTION_RECEIPT_POINTER_SEAT_MAX
+    )
+      return;
+    if (
+      typeof ord !== 'number' ||
+      !Number.isInteger(ord) ||
+      ord < 0 ||
+      ord > HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX
+    )
+      return;
+    const seen = new Set<string>();
+    for (const receipt of receipts.slice(0, HAND_OPTION_RECEIPTS_PER_DECISION_MAX)) {
+      if (list.length >= HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX) return;
+      const text = handOptionReceiptText(receipt);
+      if (text === null || seen.has(text)) continue;
+      seen.add(text);
+      const before = (receipt as { before: unknown }).before;
+      list.push({
+        receipt: text,
+        street: street as HandOptionReceiptStreet,
+        seat,
+        actionOrdinal: ord,
+        offAction: before === null ? null : handOptionReceiptKind(before),
+      });
+    }
+  } catch {
+    /* a pointer is evidence; it never endangers the action being taken */
+  }
+}
+
+/** The hand's pointers as the settlement snapshot carries them: a plain copy, or undefined when there is none. */
+export function handOptionReceiptPointersCopy(
+  list: unknown
+): HandOptionReceiptPointer[] | undefined {
+  try {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    return list.slice(0, HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX).map((p) => ({ ...p }));
+  } catch {
+    return undefined;
+  }
+}
+
+/** One row of public.ca_horse_hand_receipt_decisions. */
+export interface HorseHandReceiptPointerRow {
+  hand_id: string;
+  action_ordinal: number;
+  receipt: string;
+  street: HandOptionReceiptStreet;
+  seat: number;
+  off_action: HandOptionReceiptKind | null;
+}
+
+/** The rows one hand writes, each rebuilt from its closed fields and re-checked. Never throws. */
+export function horseHandReceiptPointerRows(
+  handId: string,
+  pointers: readonly HandOptionReceiptPointer[] | null | undefined
+): HorseHandReceiptPointerRow[] {
+  try {
+    if (typeof handId !== 'string' || handId.length === 0 || !Array.isArray(pointers)) return [];
+    const rows: HorseHandReceiptPointerRow[] = [];
+    const keys = new Set<string>();
+    for (const p of pointers) {
+      if (rows.length >= HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX) break;
+      if (!p || typeof p !== 'object') continue;
+      if (typeof p.receipt !== 'string' || !HAND_OPTION_RECEIPT_ROW.test(p.receipt)) continue;
+      if (typeof p.street !== 'string' || !STREETS.has(p.street)) continue;
+      if (!Number.isInteger(p.seat) || p.seat < 0 || p.seat > HAND_OPTION_RECEIPT_POINTER_SEAT_MAX)
+        continue;
+      if (
+        !Number.isInteger(p.actionOrdinal) ||
+        p.actionOrdinal < 0 ||
+        p.actionOrdinal > HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX
+      )
+        continue;
+      const off = p.offAction === null ? null : handOptionReceiptKind(p.offAction);
+      if (p.offAction !== null && off === null) continue;
+      const key = `${p.actionOrdinal}|${p.receipt}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      rows.push({
+        hand_id: handId,
+        action_ordinal: p.actionOrdinal,
+        receipt: p.receipt,
+        street: p.street,
+        seat: p.seat,
+        off_action: off,
+      });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}

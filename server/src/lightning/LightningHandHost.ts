@@ -202,9 +202,13 @@ import { horseDailyRollupContract } from '../services/HorseDailyRollupContract.j
 import { horseHoleCardsBasisContract } from '../services/HorseStatsBasisContract.js';
 import { writeHandFacts } from '../services/supabase/handFacts.js';
 import { handWritesOptionReceipts, writeHorseHandReceipts } from '../services/HorseHandReceipts.js';
+import { writeHorseHandReceiptPointers } from '../services/HorseHandReceiptDecisions.js';
 import {
   countHandOptionReceipts,
   handOptionReceiptCounts,
+  handOptionReceiptPointersCopy,
+  noteHandOptionReceiptPointers,
+  type HandOptionReceiptPointer,
 } from '../engine/HorseHandOptionReceipts.js';
 import { lightningVpipFloor } from './LightningHorseResults.js';
 import {
@@ -611,6 +615,8 @@ export class LightningHandHost {
    * in memory when a Horse's action lands, written after the settlement commit. Nothing reads it to act.
    */
   private readonly optionReceipts: Map<string, number> = new Map();
+  /** WHICH DECISION (2026-12-11, lead-18 guard-v2): the receipts' pointers, as the table engine keeps them. */
+  private readonly optionReceiptPointers: HandOptionReceiptPointer[] = [];
   /** The first all-in runout's equity for runoutEquityHand (LightningRunoutEquity). */
   private runoutEquity: import('./LightningRunoutEquity.js').RunoutEquity | null = null;
   private runoutEquityHand: number | null = null;
@@ -2228,10 +2234,39 @@ export class LightningHandHost {
     if (!out.success) return false;
     // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
     countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
+    this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
     noteFire('lightning_horse_fast_fold');
     return true;
+  }
+
+  /**
+   * WHICH DECISION (2026-12-11): keep an accepted decision's receipts with their pointer: the decision's own accepted
+   * entry is the latest action of this player in the hand's list (looked for among the last few entries), whose index,
+   * seat and street the hand row saves. Only when the decision carried a receipt; evidence only, never throws.
+   */
+  private noteOptionReceiptPointers(userId: string, receipts: unknown): void {
+    try {
+      if (!Array.isArray(receipts) || receipts.length === 0) return;
+      for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
+        const a = this.actions[i] as {
+          userId?: unknown;
+          seat?: unknown;
+          stage?: unknown;
+          origin?: unknown;
+        };
+        if (a?.userId !== userId || a.origin === 'forced') continue;
+        noteHandOptionReceiptPointers(this.optionReceiptPointers, receipts, {
+          street: a.stage,
+          seat: a.seat,
+          actionOrdinal: i,
+        });
+        return;
+      }
+    } catch {
+      /* evidence only */
+    }
   }
 
   /** The hand is over: no early look may act on it. */
@@ -2958,6 +2993,8 @@ export class LightningHandHost {
       applied = r.success;
       // PER-HAND OPTION RECEIPTS: this decision's action landed. An in-memory count, total.
       if (r.success) countHandOptionReceipts(this.optionReceipts, fast?.optionReceipts);
+      // WHICH DECISION (2026-12-11): the same receipts with their pointer. Total.
+      if (r.success) this.noteOptionReceiptPointers(userId, fast?.optionReceipts);
       if (!r.success && this.hc) {
         intended = false;
         const auth = this.hc.getAuthoritativeActionState(userId);
@@ -3886,6 +3923,10 @@ export class LightningHandHost {
         const optionReceipts = handOptionReceiptCounts(this.optionReceipts);
         if (handWritesOptionReceipts(this.hasHumanParticipant(), optionReceipts))
           void writeHorseHandReceipts(out.value.handHistoryId, optionReceipts);
+        // WHICH DECISION (2026-12-11): the receipts' pointers, own table and writer, never awaited.
+        const receiptPointers = handOptionReceiptPointersCopy(this.optionReceiptPointers);
+        if (receiptPointers && this.hasHumanParticipant())
+          void writeHorseHandReceiptPointers(out.value.handHistoryId, receiptPointers);
         // BANK THE WIN ON LIGHTNING (owner 2026-11-10): the committed pool
         // hand feeds the same 4-6x / one orbit / before the big blind rule
         // the Classic settlement applies (LightningBankTheWin).

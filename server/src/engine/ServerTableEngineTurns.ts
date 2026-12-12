@@ -95,7 +95,10 @@ import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';
 import type { HandEvent, SeatedPlayer } from '../types.js';
 import { reportError } from '../services/errorReporter.js';
 import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
-import { countHandOptionReceipts } from './HorseHandOptionReceipts.js';
+import {
+  countHandOptionReceipts,
+  noteHandOptionReceiptPointers,
+} from './HorseHandOptionReceipts.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -6093,6 +6096,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // THE TRIAL (2026-12-03): the node a trial receipt is kept with, read before the action is applied
               // (public numbers only: the action's ordinal and the chips the hand's Horses had put in).
               let trialNode: { actionOrdinal: number; horseInvestedBefore: number } | null = null;
+              // WHICH DECISION (2026-12-11): the ordinal the accepted action will take, read only when the decision
+              // carries a receipt (a length read: the action itself is untouched).
+              const receiptOrdinal =
+                Array.isArray(pendingOptionReceipts) && pendingOptionReceipts.length > 0
+                  ? this.currentHandActions.length
+                  : -1;
               if (pendingTrialReceipt) {
                 try {
                   const trialPlayers = this.handController?.getState()?.players ?? [];
@@ -6122,6 +6131,17 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 executedAmount = normalizedAmount;
                 // PER-HAND OPTION RECEIPTS: this decision's action was accepted. An in-memory count, total.
                 countHandOptionReceipts(this.currentHandOptionReceipts, pendingOptionReceipts);
+                // WHICH DECISION: the same receipts with their pointer (street, seat, ordinal, OFF kind). Total.
+                if (receiptOrdinal >= 0)
+                  noteHandOptionReceiptPointers(
+                    this.currentHandOptionReceiptPointers,
+                    pendingOptionReceipts,
+                    {
+                      street: acceptedActions[0]?.record.stage,
+                      seat,
+                      actionOrdinal: receiptOrdinal,
+                    }
+                  );
                 // THE TRIAL: this decision's trial receipt, with its node. An in-memory list, total.
                 noteHandTrialReceipt(this.currentHandTrialReceipts, pendingTrialReceipt, trialNode);
                 // vpipFloorLimpFoldsToARaise (default OFF): the accepted call was the floor's limp; remember it
