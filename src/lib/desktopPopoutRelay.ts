@@ -22,6 +22,12 @@ export interface DesktopPopoutRelayOptions {
   readonly isPopout: boolean;
   readonly onMessage: (msg: TablePopoutMessage) => void;
   readonly onLeaderChange?: (isLeader: boolean) => void;
+  /**
+   * Optional hook invoked once during `beforeunload`, `pagehide`, or `destroy()`
+   * BEFORE the relay marks itself destroyed, guaranteeing `POPOUT_CLOSED` is
+   * broadcast to peer windows without racing internal unload teardown.
+   */
+  readonly onBeforeUnload?: (relay: Pick<DesktopPopoutRelay, 'announceClosed'>) => void;
   readonly windowId?: string;
 }
 
@@ -53,6 +59,9 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
   let leaderPriority = myPriority;
   let leaderSeenAt = Date.now();
   let destroyed = false;
+  let destroyedByUnload = false;
+  let beforeUnloadRan = false;
+  const closedTables = new Set<string>();
 
   const notifyLeader = (wasLeader: boolean) => {
     const nowLeader = isLeader();
@@ -136,9 +145,46 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
     }
   };
 
+  const announceOpened = (tableId: string) => {
+    if (!tableId || destroyed) return;
+    closedTables.delete(tableId);
+    postTablePopoutMessage({ type: 'POPOUT_OPENED', tableId, senderId: windowId });
+  };
+
+  const announceClosed = (tableId: string) => {
+    if (!tableId) return;
+    if (destroyed && !destroyedByUnload) return;
+    if (closedTables.has(tableId)) return;
+    closedTables.add(tableId);
+    postTablePopoutMessage({ type: 'POPOUT_CLOSED', tableId, senderId: windowId });
+  };
+
+  const runBeforeUnloadOnce = () => {
+    if (beforeUnloadRan) return;
+    beforeUnloadRan = true;
+    try {
+      options.onBeforeUnload?.({ announceClosed });
+    } catch {
+      // Never block unload or leader resignation if caller cleanup throws.
+    }
+  };
+
+  const removeListeners = () => {
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+    }
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    }
+  };
+
   const onUnload = () => {
     if (destroyed) return;
+    runBeforeUnloadOnce();
     destroyed = true;
+    destroyedByUnload = true;
     unsubscribe();
     resignIfLeader();
   };
@@ -157,14 +203,8 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
   return {
     windowId,
     isLeader,
-    announceOpened: (tableId: string) => {
-      if (!tableId || destroyed) return;
-      postTablePopoutMessage({ type: 'POPOUT_OPENED', tableId, senderId: windowId });
-    },
-    announceClosed: (tableId: string) => {
-      if (!tableId || destroyed) return;
-      postTablePopoutMessage({ type: 'POPOUT_CLOSED', tableId, senderId: windowId });
-    },
+    announceOpened,
+    announceClosed,
     requestFocus: (tableId: string) => {
       if (!tableId || destroyed) return;
       postTablePopoutMessage({ type: 'POPOUT_FOCUS', tableId, senderId: windowId });
@@ -174,18 +214,16 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
       postTablePopoutMessage({ type: 'POPOUT_MUTE_SYNC', tableId, muted, senderId: windowId });
     },
     destroy: () => {
-      if (destroyed) return;
+      if (destroyed) {
+        removeListeners();
+        return;
+      }
+      runBeforeUnloadOnce();
       destroyed = true;
+      destroyedByUnload = false;
       unsubscribe();
       resignIfLeader();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', onFocusOrVisible);
-        window.removeEventListener('beforeunload', onUnload);
-        window.removeEventListener('pagehide', onUnload);
-      }
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onFocusOrVisible);
-      }
+      removeListeners();
     },
   };
 }

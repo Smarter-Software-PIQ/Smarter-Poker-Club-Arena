@@ -496,7 +496,7 @@ export function declaredObjects(sql) {
  * the same lines, which tests/a-merged-migration-must-be-live.law.test.ts pins
  * per Lightning file against the raw line count.
  */
-function inlineDeclaredProofs(sql) {
+export function inlineDeclaredProofs(sql) {
   return [...sql.matchAll(/^-- @live-proof: (.*)$/gm)].map((m) => m[1].trim());
 }
 export function declaredProofs(sql) {

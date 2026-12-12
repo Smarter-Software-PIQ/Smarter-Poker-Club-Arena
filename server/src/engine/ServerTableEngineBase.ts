@@ -9113,6 +9113,27 @@ export abstract class ServerTableEngineBase {
       .map((p) => p.user_id);
   }
 
+  /**
+   * Read-only, synchronous RTA telemetry seat check for an authenticated browser
+   * caller: returns authoritative `{ clubId, duringTurn }` only when `userId`
+   * currently holds a non-Horse seat at this table, else `null`. Never does I/O.
+   */
+  rtaHumanSeatContext(userId: string): { clubId: string | null; duringTurn: boolean } | null {
+    const seat = this.seatedPlayers.find((p) => p.user_id === userId);
+    if (!seat || seat.is_horse === true) return null;
+    const hcState = this.handController?.getState();
+    const activeSeat = hcState && hcState.currentPlayerSeat >= 0 ? hcState.currentPlayerSeat : null;
+    return {
+      clubId: this.tableInfo?.club_id ?? null,
+      duringTurn: activeSeat !== null && activeSeat === seat.seat_number,
+    };
+  }
+
+  /** True when `userId` is currently seated as an in-process Horse on this table. */
+  isSeatedHorse(userId: string): boolean {
+    return this.seatedPlayers.some((p) => p.user_id === userId && p.is_horse === true);
+  }
+
   /** Only an acknowledged Lightning halt may replace the physical public view. */
   lightningObserverCluster(): string | null {
     return !this.isTournamentTable() &&

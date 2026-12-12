@@ -15,13 +15,20 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd)
 PG_BIN=${PG_BIN:-/usr/lib/postgresql/16/bin}
 MIG="$ROOT/supabase/migrations/20261211141935_an_owner_can_freeze_every_chip_and_seat_movement_on_demand.sql"
-WORK=$(mktemp -d /tmp/emergency-freeze-proof.XXXXXX); chmod 755 "$WORK"
-AS=(); if [ "$(id -u)" = 0 ]; then chown postgres "$WORK"; AS=(runuser -u postgres --); fi
-cleanup() { "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+BASE_TMP="${TMPDIR:-/tmp}"
+WORK=$(mktemp -d "$BASE_TMP/emf.XXXXXX"); chmod 755 "$WORK"
+# Unix domain socket paths must stay short (<= 104 bytes on macOS).
+if [ "${#WORK}" -le 75 ]; then
+  SOCK="$WORK"
+else
+  SOCK=$(mktemp -d /tmp/pgs.XXXXXX); chmod 755 "$SOCK"
+fi
+AS=(); if [ "$(id -u)" = 0 ]; then chown postgres "$WORK" "$SOCK"; AS=(runuser -u postgres --); fi
+cleanup() { "${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; [ "$SOCK" = "$WORK" ] || rm -rf "$SOCK"; }
 trap cleanup EXIT
 "${AS[@]}" "$PG_BIN/initdb" -D "$WORK/data" -A trust -U postgres >/dev/null
-"${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-c listen_addresses='' -k $WORK -c fsync=off" -l "$WORK/log.txt" -w start >/dev/null
-P=(psql -h "$WORK" -U postgres -d postgres -v ON_ERROR_STOP=1 -q)
+"${AS[@]}" "$PG_BIN/pg_ctl" -D "$WORK/data" -o "-c listen_addresses='' -k $SOCK -c fsync=off" -l "$WORK/log.txt" -w start >/dev/null
+P=(psql -h "$SOCK" -U postgres -d postgres -v ON_ERROR_STOP=1 -q)
 "${P[@]}" -f "$HERE/fixture.sql"
 python3 -I "$ROOT/tests/sql/access-rules-2026-12-08/tools/extract_fn.py" "$ROOT/supabase/bootstrap/pokeriq-20261203.sql" \
   fn_freeze_bypass_active fn_platform_frozen fn_refuse_while_frozen > "$WORK/prod_fns.sql"
@@ -59,7 +66,7 @@ ANON='{"role":"anon"}'
 # q ROLE CLAIMS SQL -> prints the single value, or ERR:<sqlstate> on error.
 q() {
   local role=$1 claims=$2 sql=$3 out
-  if out=$(psql -h "$WORK" -U authenticator -d postgres -At -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate \
+  if out=$(psql -h "$SOCK" -U authenticator -d postgres -At -q -v ON_ERROR_STOP=1 -v VERBOSITY=sqlstate \
       -c "SET ROLE $role" -c "SELECT set_config('request.jwt.claims', '$claims', false)" -c "$sql" 2>&1); then
     printf '%s' "$out" | tail -n 1
   else
@@ -153,7 +160,7 @@ check signout "every MFA claim went with it (cascade)" "$(db "SELECT count(*) FR
 check signout "the same still-unexpired JWT is refused at a money door" "$(q authenticated "$LIVE" "SELECT public.fn_caller_session_is_live()")" "f"
 check signout "the engine refuses that player's session too" "$(db "SELECT public.fn_ca_player_session_live('00000000-0000-0000-0000-00000000000c', '5e000000-0000-0000-0000-00000000000c')")" "f"
 NOSID='{"role":"authenticated","sub":"00000000-0000-0000-0000-00000000000c"}'
-db "INSERT INTO public.ca_player_session_revocations (user_id) SELECT id FROM public.profiles ON CONFLICT DO NOTHING" >/dev/null
+db "INSERT INTO public.ca_player_session_revocations (user_id, revoked_before, op_id, updated_at) SELECT id, now(), 'emergency-signout-drill', now() FROM public.profiles ON CONFLICT (user_id) DO UPDATE SET revoked_before = GREATEST(public.ca_player_session_revocations.revoked_before, EXCLUDED.revoked_before), op_id = EXCLUDED.op_id, updated_at = EXCLUDED.updated_at" >/dev/null
 check signout "a legacy token with no session_id is refused once revocations are written" "$(db "SELECT public.fn_ca_player_session_live('00000000-0000-0000-0000-00000000000c', NULL)")" "f"
 check signout "a token with no session_id is never live at a browser money door" "$(q authenticated "$NOSID" "SELECT public.fn_caller_session_is_live()")" "f"
 

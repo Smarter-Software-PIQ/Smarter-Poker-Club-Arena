@@ -3,10 +3,12 @@ import {
   clampPopoutGeometry,
   clearStoredPopoutGeometries,
   computeUrgentActionQueue,
+  handleMultiTableAltShortcut,
   openTablePopoutWindow,
   readStoredPopoutGeometry,
   saveStoredPopoutGeometry,
   shouldPlayTableAudioAlert,
+  subscribeTablePopoutChannel,
   TABLE_POPOUT_CHANNEL_NAME,
   type TablePopoutMessage,
 } from '@/lib/desktopMultiTable';
@@ -248,5 +250,252 @@ describe('Phase 3B — Pro Multi-Tabling, Urgent Queue, Audio Gating & Pop-Out R
     expect(popRelay.isLeader()).toBe(true);
     expect(popLeaderChanges).toContain(true);
     popRelay.destroy();
+  });
+
+  it('mutes the popped-out table in the main window when announced and keeps the pop-out unmuted', () => {
+    let mainMutedIds: string[] = [];
+    let popMutedIds: string[] = [];
+
+    const mainRelay = createDesktopPopoutRelay({
+      isPopout: false,
+      windowId: 'main_1',
+      onMessage: (msg) => {
+        if (msg.type === 'POPOUT_OPENED') {
+          mainMutedIds = mainMutedIds.includes(msg.tableId)
+            ? mainMutedIds
+            : [...mainMutedIds, msg.tableId];
+        } else if (msg.type === 'POPOUT_CLOSED') {
+          mainMutedIds = mainMutedIds.filter((id) => id !== msg.tableId);
+        }
+      },
+    });
+
+    const popRelay = createDesktopPopoutRelay({
+      isPopout: true,
+      windowId: 'pop_1',
+      onMessage: (msg) => {
+        if (msg.type === 'POPOUT_OPENED') {
+          // Pop-out windows never self-mute on POPOUT_OPENED.
+          return;
+        }
+        if (msg.type === 'POPOUT_MUTE_SYNC') {
+          popMutedIds = msg.muted
+            ? [...new Set([...popMutedIds, msg.tableId])]
+            : popMutedIds.filter((id) => id !== msg.tableId);
+        }
+      },
+    });
+
+    // Main opens pop-out window (its own BroadcastChannel message has senderId=main_1 so
+    // mainRelay ignores self-echo), and the pop-out window announces ownership on mount.
+    vi.spyOn(openExternal, 'openNamedWindow').mockReturnValue({
+      focus: vi.fn(),
+    } as unknown as Window);
+    const res = openTablePopoutWindow('tbl-pop-1', mainRelay.windowId);
+    expect(res.opened).toBe(true);
+
+    // Pop-out announces POPOUT_OPENED -> main mutes tbl-pop-1 while pop-out stays unmuted.
+    popRelay.announceOpened('tbl-pop-1');
+    expect(mainMutedIds).toEqual(['tbl-pop-1']);
+    expect(popMutedIds).toEqual([]);
+    expect(
+      shouldPlayTableAudioAlert({
+        tableId: 'tbl-pop-1',
+        mutedIds: mainMutedIds,
+        soundEnabled: true,
+      })
+    ).toBe(false);
+    expect(
+      shouldPlayTableAudioAlert({
+        tableId: 'tbl-pop-1',
+        mutedIds: popMutedIds,
+        soundEnabled: true,
+      })
+    ).toBe(true);
+
+    mainRelay.destroy();
+    popRelay.destroy();
+  });
+
+  it('delivers POPOUT_CLOSED once on beforeunload and unmutes the table in the main window', () => {
+    let mainMutedIds = ['tbl-close-1'];
+    const mainClosedMsgs: TablePopoutMessage[] = [];
+
+    // Peer BroadcastChannel simulating the separate main browser window (which
+    // stays open when the pop-out window dispatches `beforeunload` / `pagehide`).
+    const stopMainPeer = subscribeTablePopoutChannel((msg) => {
+      if (msg.type === 'POPOUT_CLOSED') {
+        mainClosedMsgs.push(msg);
+        mainMutedIds = mainMutedIds.filter((id) => id !== msg.tableId);
+      }
+    });
+
+    const popRelay = createDesktopPopoutRelay({
+      isPopout: true,
+      windowId: 'pop_unload',
+      onMessage: () => {},
+      onBeforeUnload: (r) => {
+        r.announceClosed('tbl-close-1');
+      },
+    });
+
+    // Also simulate a trailing beforeunload listener registered AFTER createDesktopPopoutRelay
+    // (the exact race that previously dropped POPOUT_CLOSED).
+    const trailingUnload = () => {
+      popRelay.announceClosed('tbl-close-1');
+    };
+    window.addEventListener('beforeunload', trailingUnload);
+
+    try {
+      window.dispatchEvent(new Event('beforeunload'));
+      // A follow-up pagehide and React cleanup destroy() must NOT emit a duplicate POPOUT_CLOSED.
+      window.dispatchEvent(new Event('pagehide'));
+      popRelay.destroy();
+    } finally {
+      window.removeEventListener('beforeunload', trailingUnload);
+      stopMainPeer();
+    }
+
+    expect(mainClosedMsgs).toEqual([
+      { type: 'POPOUT_CLOSED', tableId: 'tbl-close-1', senderId: 'pop_unload' },
+    ]);
+    expect(mainMutedIds).toEqual([]);
+  });
+
+  it('delivers POPOUT_CLOSED on pagehide even when caller relies on a separate beforeunload/pagehide listener', () => {
+    const mainClosedMsgs: TablePopoutMessage[] = [];
+    const stopMainPeer = subscribeTablePopoutChannel((msg) => {
+      if (msg.type === 'POPOUT_CLOSED') mainClosedMsgs.push(msg);
+    });
+
+    const popRelay = createDesktopPopoutRelay({
+      isPopout: true,
+      windowId: 'pop_pagehide',
+      onMessage: () => {},
+    });
+
+    const trailingPagehide = () => {
+      popRelay.announceClosed('tbl-pagehide-1');
+    };
+    window.addEventListener('pagehide', trailingPagehide);
+    try {
+      window.dispatchEvent(new Event('pagehide'));
+      window.dispatchEvent(new Event('beforeunload'));
+    } finally {
+      window.removeEventListener('pagehide', trailingPagehide);
+      popRelay.destroy();
+      stopMainPeer();
+    }
+
+    expect(mainClosedMsgs).toEqual([
+      { type: 'POPOUT_CLOSED', tableId: 'tbl-pagehide-1', senderId: 'pop_pagehide' },
+    ]);
+  });
+
+  it('does not hijack Alt+ArrowLeft on single or multi-table, reorders on Alt+Shift+ArrowLeft, and supports macOS Option+U (KeyU/Dead)', () => {
+    const onSelectTable = vi.fn();
+    const onReorder = vi.fn();
+
+    // 1. Plain Alt+ArrowLeft with 1 table must NOT call preventDefault() (preserves browser Back).
+    const altLeftSingle = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      altKey: true,
+      cancelable: true,
+    });
+    expect(
+      handleMultiTableAltShortcut(altLeftSingle, {
+        tables: [{ id: 't1' }],
+        activeIndex: 0,
+        urgentQueue: [],
+        modalOpen: false,
+        onSelectTable,
+        onReorder,
+      })
+    ).toBe(false);
+    expect(altLeftSingle.defaultPrevented).toBe(false);
+    expect(onReorder).not.toHaveBeenCalled();
+
+    // 2. Plain Alt+ArrowLeft even with 2 tables must NOT preventDefault() (moved to Alt+Shift+Arrow).
+    const altLeftMulti = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      altKey: true,
+      cancelable: true,
+    });
+    expect(
+      handleMultiTableAltShortcut(altLeftMulti, {
+        tables: [{ id: 't1' }, { id: 't2' }],
+        activeIndex: 1,
+        urgentQueue: [],
+        modalOpen: false,
+        onSelectTable,
+        onReorder,
+      })
+    ).toBe(false);
+    expect(altLeftMulti.defaultPrevented).toBe(false);
+    expect(onReorder).not.toHaveBeenCalled();
+
+    // 3. Alt+Shift+ArrowLeft with 1 table is a no-op and must NOT preventDefault().
+    const altShiftLeftSingle = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      altKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    expect(
+      handleMultiTableAltShortcut(altShiftLeftSingle, {
+        tables: [{ id: 't1' }],
+        activeIndex: 0,
+        urgentQueue: [],
+        modalOpen: false,
+        onSelectTable,
+        onReorder,
+      })
+    ).toBe(false);
+    expect(altShiftLeftSingle.defaultPrevented).toBe(false);
+    expect(onReorder).not.toHaveBeenCalled();
+
+    // 4. Alt+Shift+ArrowLeft with 2 tables prevents default and reorders active tab left.
+    const altShiftLeftMulti = new KeyboardEvent('keydown', {
+      key: 'ArrowLeft',
+      code: 'ArrowLeft',
+      altKey: true,
+      shiftKey: true,
+      cancelable: true,
+    });
+    expect(
+      handleMultiTableAltShortcut(altShiftLeftMulti, {
+        tables: [{ id: 't1' }, { id: 't2' }],
+        activeIndex: 1,
+        urgentQueue: [],
+        modalOpen: false,
+        onSelectTable,
+        onReorder,
+      })
+    ).toBe(true);
+    expect(altShiftLeftMulti.defaultPrevented).toBe(true);
+    expect(onReorder).toHaveBeenCalledWith('t2', 0);
+
+    // 5. macOS Option+U produces { altKey: true, code: 'KeyU', key: 'Dead' } -> triggers urgent jump.
+    const macOptionU = new KeyboardEvent('keydown', {
+      key: 'Dead',
+      code: 'KeyU',
+      altKey: true,
+      cancelable: true,
+    });
+    expect(
+      handleMultiTableAltShortcut(macOptionU, {
+        tables: [{ id: 't1' }, { id: 't2' }],
+        activeIndex: 0,
+        urgentQueue: [{ tableId: 't2' }],
+        modalOpen: false,
+        onSelectTable,
+        onReorder,
+      })
+    ).toBe(true);
+    expect(macOptionU.defaultPrevented).toBe(true);
+    expect(onSelectTable).toHaveBeenCalledWith('t2');
   });
 });
