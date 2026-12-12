@@ -1,0 +1,3 @@
+# server/src/engine/horseDecision/aLifetimeBetRecordIsLoadedPerGameByTheWorker.law.test.ts
+
+Through the production worker runtime: off, nothing is read, loaded or written; the first decision with omahaBetReadIsLifetime on starts one load per game (PLO4, PLO5) from the first stored hand to the boot read's start, each committed on its own, unweighted; a hung or failed read of one game leaves the other game's layer committed and every decision answered; a decision before any commit answers on the recent store; the hands the worker owns with a person are written. Record: docs/horse-root-causes.d/the-bet-record-was-a-boot-window-not-a-lifetime.md
