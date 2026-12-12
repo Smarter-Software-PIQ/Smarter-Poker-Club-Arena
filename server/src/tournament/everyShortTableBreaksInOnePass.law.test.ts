@@ -464,6 +464,7 @@ describe('fresh breaks cannot stop play for a rebuy decision', () => {
   it.each(['prefetch', 'direct'])(
     'keeps the 37th registration through the %s read',
     async (mode) => {
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 12, 0, 0, 0) });
       const board = [6, 7, 7, 8, 8].map((n, i) => table(i, n));
       const m = manager(board);
       m.tournamentCache = { free_buy: false };
