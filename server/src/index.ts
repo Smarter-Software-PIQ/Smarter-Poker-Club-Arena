@@ -52,6 +52,10 @@ import {
 import { tableStateHub } from './transport/TableStateHub.js';
 import { authorizeTableConnection } from './services/TableConnectionAccess.js';
 import { EngineWebSocketServer } from './transport/EngineWebSocketServer.js';
+import {
+  connectionFloodGuard,
+  startConnectionFloodSweep,
+} from './transport/connectionFloodGuard.js';
 import { ChannelWebSocketServer } from './transport/ChannelWebSocketServer.js';
 import { channelHub } from './hub/ChannelHub.js';
 import { GameServer } from './GameServer.js';
@@ -232,6 +236,14 @@ const upgradeHost = (
 ) as typeof httpServer;
 engineWs.attach(upgradeHost);
 channelWs.attach(upgradeHost);
+// Connection flood guard (2026-12-11): a refusal wave is one operational
+// alert (Production Alerts, page false), resolved once it has been quiet.
+connectionFloodGuard.setAlertSink({
+  raise: (alert) => void raiseEngineAlert({ ...alert, page: false }),
+  resolve: (alertname, component, summary) =>
+    void resolveEngineAlert(alertname, component, summary),
+});
+startConnectionFloodSweep();
 if (gameServer.getRollingHandoff()) {
   gameServer.setHandoffTransport({
     closeTable: (tableId) => engineWs.closeTableForHandoff(tableId),

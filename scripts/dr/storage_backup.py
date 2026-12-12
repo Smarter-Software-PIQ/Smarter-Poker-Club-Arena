@@ -54,6 +54,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -348,53 +349,74 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
     work = Path(tempfile.mkdtemp(prefix='storage-backup-'))
     gnupghome = str(work / 'gnupg')
     os.makedirs(gnupghome, mode=0o700)
-    stage = work / 'stage'
-    stage.mkdir()
+    inflight = work / 'inflight'
+    inflight.mkdir()
+    ready_stage = work / 'stage'
+    ready_stage.mkdir()
+    ready_batch: list[tuple[str, dict]] = []
     fetched: dict[str, dict] = {}
     vanished: list[str] = []
     failed: list[str] = []
     lock = threading.Lock()
-    copied_bytes = 0
+    ready_bytes = 0
+    batch_seq = 0
 
     def fetch(obj: dict):
+        nonlocal ready_bytes
         rel = blob_relpath(obj['id'], obj['version'])
+        tmp_path = inflight / f"{obj['id']}-{obj['version']}-{uuid.uuid4().hex}.gpg"
         try:
             with api.open_object(obj['bucket'], obj['name']) as resp:
-                size, sha = encrypt_stream(_chunks(resp), stage / rel, recipient_file, gnupghome)
+                size, sha = encrypt_stream(_chunks(resp), tmp_path, recipient_file, gnupghome)
         except urllib.error.HTTPError as e:
+            tmp_path.unlink(missing_ok=True)
             # Deleted between the listing and the fetch: the next run's listing
             # no longer carries it. Anything else is a failure.
             if e.code in (400, 404):
                 return obj, None, 'vanished'
             return obj, None, f'http {e.code}'
         except Exception as e:  # noqa: BLE001 - recorded by id, the run turns red
+            tmp_path.unlink(missing_ok=True)
             return obj, None, type(e).__name__
         if obj.get('size') is not None and int(obj['size']) != size:
-            (stage / rel).unlink(missing_ok=True)
+            tmp_path.unlink(missing_ok=True)
             return obj, None, f'size {size} != listed {obj["size"]}'
-        return obj, {'sha256': sha, 'bytes': size, 'enc_bytes': (stage / rel).stat().st_size}, None
+        meta = {'sha256': sha, 'bytes': size, 'enc_bytes': tmp_path.stat().st_size, 'version': obj['version']}
+        with lock:
+            dst = ready_stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(tmp_path, dst)
+            ready_batch.append((obj['id'], meta))
+            ready_bytes += size
+        return obj, meta, None
 
     def flush():
-        nonlocal copied_bytes
-        if not any(p.is_file() for p in stage.rglob('*')):
-            return
-        free = target.free_bytes()
-        pending = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
-        if free - pending < floor_bytes:
-            raise RuntimeError(f'target would fall under its {floor_bytes} byte floor ({free} free, {pending} pending); refusing')
-        target.ship(stage)
+        nonlocal ready_batch, ready_bytes, batch_seq
         with lock:
-            for oid, meta in list(fetched.items()):
-                if meta.get('_shipped'):
-                    continue
+            if not ready_batch:
+                return
+            batch_seq += 1
+            flushing_dir = work / f'flushing-{batch_seq}'
+            os.replace(ready_stage, flushing_dir)
+            flushing_batch = ready_batch
+            ready_batch = []
+            ready_bytes = 0
+            ready_stage.mkdir()
+        try:
+            free = target.free_bytes()
+            pending = sum(p.stat().st_size for p in flushing_dir.rglob('*') if p.is_file())
+            if free - pending < floor_bytes:
+                raise RuntimeError(
+                    f'target would fall under its {floor_bytes} byte floor ({free} free, {pending} pending); refusing'
+                )
+            target.ship(flushing_dir)
+            for oid, meta in flushing_batch:
                 entry = index['objects'].setdefault(oid, {'versions': {}})
                 entry['versions'][meta['version']] = {'bytes': meta['bytes'], 'enc_bytes': meta['enc_bytes']}
-                meta['_shipped'] = True
             index['updated_at'] = utc_stamp()
             target.write_text('index.json', json.dumps(index, sort_keys=True))
-        shutil.rmtree(stage)
-        stage.mkdir()
-        copied_bytes = 0
+        finally:
+            shutil.rmtree(flushing_dir, ignore_errors=True)
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -407,10 +429,10 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
                     failed.append(obj['id'])
                     log(f'FAILED object {obj["id"]}: {problem}')
                 else:
+                    fetched[obj['id']] = meta
                     with lock:
-                        fetched[obj['id']] = {**meta, 'version': obj['version']}
-                    copied_bytes += meta['bytes']
-                    if copied_bytes >= batch_bytes:
+                        should_flush = ready_bytes >= batch_bytes
+                    if should_flush:
                         flush()
         flush()
 

@@ -27,6 +27,7 @@ const SRC_DIR = join(ROOT, 'src');
 
 export const LARGE_TABLES = new Set([
   'hand_history',
+  'hand_history_for_viewer',
   'agent_commissions',
   'v_agent_commissions',
   'chip_ledger',
@@ -43,19 +44,9 @@ const MUTATION_METHODS = new Set(['insert', 'update', 'upsert', 'delete']);
  * Legacy pre-existing unbounded selects in `src/` (2026-12-06 baseline).
  * Ratchet policy: per-file counts may ONLY stay equal or decrease; adding a
  * new file or exceeding any listed ceiling fails CI immediately.
+ * Ratcheted to zero in Wave N (2026-12-11) — zero legacy exceptions remain.
  */
-const LEGACY_UNBOUNDED_ALLOWLIST: Record<string, number> = {
-  // AdminDashboardPage: 30-day cashout_requests count/status summary without head: true or .limit()
-  'src/pages/AdminDashboardPage.tsx': 1,
-  // AgentDashboardPage: pending cashout_requests for a club without .limit()
-  'src/pages/AgentDashboardPage.tsx': 1,
-  // CashierPage: player pending/processing cashout_requests without .limit()
-  'src/pages/CashierPage.tsx': 1,
-  // ClubsService: player pending cashout_requests check before leave-club without .limit()
-  'src/services/ClubsService.ts': 1,
-  // HandHistoryService: getHandsByIds & chunked .in('id', chunk) lookups without explicit .limit()
-  'src/services/HandHistoryService.ts': 2,
-};
+const LEGACY_UNBOUNDED_ALLOWLIST: Record<string, number> = {};
 
 export interface UnboundedQueryFinding {
   file: string;
@@ -219,12 +210,14 @@ describe('unbounded large-table client queries static law', () => {
     const sample = `
       async function f(supabase: any) {
         await supabase.from('hand_history').select('*').eq('table_id', 't1');
+        await supabase.from('hand_history_for_viewer').select('*').eq('table_id', 't1');
         await supabase.from('cashout_requests').select('id', { count: 'exact' }).eq('club_id', 'c1');
         let q = supabase.from('chip_ledger').select('*').eq('club_id', 'c1');
         await q.order('created_at');
 
         // All of these are bounded or non-selects and must NOT be flagged:
         await supabase.from('hand_history').select('*').limit(50);
+        await supabase.from('hand_history_for_viewer').select('id').limit(50);
         await supabase.from('v_agent_commissions').select('id').range(0, 49);
         await supabase.from('agent_commissions').select('id').single();
         await supabase.from('notifications').select('id').maybeSingle();
@@ -239,6 +232,7 @@ describe('unbounded large-table client queries static law', () => {
     const findings = findUnboundedLargeTableQueries(sample, 'synthetic.ts');
     expect(findings.map((f) => f.table)).toEqual([
       'hand_history',
+      'hand_history_for_viewer',
       'cashout_requests',
       'chip_ledger',
     ]);

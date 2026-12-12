@@ -97,6 +97,13 @@ beforeEach(() => {
     username: 'danimal5022',
     arena_avatar_url: '/avatars/table/free_samurai@2x.webp',
   };
+  mocks.user = {
+    id: 'user-1',
+    username: 'danimal5022',
+    display_name: 'Danimal Bekavac',
+    avatar_url: '/avatars/table/free_samurai@2x.webp',
+    vip_level: 'bronze',
+  };
   mocks.setUser.mockReset();
   mocks.setUserAvatar.mockReset();
   mocks.setUserAvatar.mockResolvedValue(true);
@@ -228,5 +235,33 @@ describe('The gate reads the profile row, not the session stub', () => {
     });
 
     expect(result.current.showProfileModal).toBe(false);
+  });
+});
+
+describe('Default poker avatar is Shadow Ninja when none is selected', () => {
+  it('previews and persists /avatars/table/free_ninja@2x.webp if the user joins without choosing an avatar', async () => {
+    mocks.user = {
+      id: 'user-new',
+      username: 'NewShark',
+      display_name: 'New Shark',
+      avatar_url: null,
+      vip_level: 'bronze',
+    };
+    const onComplete = vi.fn();
+
+    render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+
+    const preview = screen.getByAltText('Your Avatar') as HTMLImageElement;
+    expect(preview.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+    expect(preview.getAttribute('src')).not.toMatch(/^data:image\/svg\+xml/);
+
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+
+    await waitFor(() => expect(mocks.setUserAvatar).toHaveBeenCalledTimes(1));
+    expect(mocks.setUserAvatar).toHaveBeenCalledWith(
+      'user-new',
+      '/avatars/table/free_ninja@2x.webp'
+    );
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 });

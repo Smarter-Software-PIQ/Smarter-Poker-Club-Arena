@@ -514,6 +514,9 @@ export interface SeatSlotProps {
    * never passes it at an anonymous table (it never passes `hasNote` there).
    */
   onNoteOpen?: (anchor: HTMLElement) => void;
+  /** Desktop right-click shortcut (2026-12-11): opens the single app-level
+   *  Player Note editor directly for this opponent on non-anonymous tables. */
+  onQuickNote?: () => void;
   /** The note preview for this seat is open: the button says so (aria-expanded). */
   noteOpen?: boolean;
   /** Bible V8 §11.1: Show/hide player avatar images */
@@ -992,6 +995,7 @@ export const SeatSlot = memo(
       hasNote = false,
       noteColor,
       onNoteOpen,
+      onQuickNote,
       noteOpen = false,
       showAvatar = true,
       avatarLoading = 'eager',
@@ -1046,8 +1050,11 @@ export const SeatSlot = memo(
      * to be correct for a click that lands before React commits, and there is
      * nothing to clean up.
      */
-    const callbacksRef = useRef({ onSit, onAction, onAvatarClick, onNoteOpen });
-    callbacksRef.current = { onSit, onAction, onAvatarClick, onNoteOpen };
+    const callbacksRef = useRef({ onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote });
+    callbacksRef.current = { onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote };
+    // Desktop mouse-only nameplate hover quick-inspect (zero DOM at rest so
+    // resting seat markup and mobile touch behavior stay byte-identical).
+    const [plateHovered, setPlateHovered] = useState(false);
 
     /**
      * Dan 2026-08-23: "when a player folds, their blue countdown light should
@@ -3119,6 +3126,15 @@ export const SeatSlot = memo(
            turn along - the same stale-turn window the countdown ring had. */
         aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : player.stack}`}
         aria-live={isActingNow ? 'polite' : 'off'}
+        onContextMenu={
+          !player.isHero && onQuickNote
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                callbacksRef.current.onQuickNote?.();
+              }
+            : undefined
+        }
       >
         {/* Ordinary actions stay above the avatar. ALL IN is printed only on
             the felt puck below, in front of its own player. */}
@@ -3669,7 +3685,42 @@ export const SeatSlot = memo(
           data-motion="keep"
           inert={foldIdentityHidden}
           aria-hidden={foldIdentityHidden || undefined}
+          onPointerEnter={
+            !player.isHero
+              ? (e) => {
+                  if (e.pointerType === 'mouse') setPlateHovered(true);
+                }
+              : undefined
+          }
+          onPointerLeave={!player.isHero ? () => setPlateHovered(false) : undefined}
         >
+          {!player.isHero && plateHovered && (
+            <div className="seat__hover-inspect" role="tooltip">
+              <span className="seat__hover-inspect-name">{player.name?.trim() || 'Player'}</span>
+              {!player.stackPending && (
+                <span className="seat__hover-inspect-stack">
+                  {formatTableChips(player.stack)}
+                  {bigBlind > 0 ? ` · ${formatBigBlinds(player.stack, bigBlind)}` : ''}
+                </span>
+              )}
+              {!bountyIsMystery && bountyValue != null && bountyValue > 0 && (
+                <span className="seat__hover-inspect-bounty">
+                  Bounty +
+                  {bountyUnitCents === DIAMOND_UNIT_CENTS
+                    ? formatPrizeAtUnit(bountyValue, DIAMOND_UNIT_CENTS)
+                    : bountyValue.toLocaleString('en-US', {
+                        minimumFractionDigits: Number.isInteger(bountyValue) ? 0 : 2,
+                        maximumFractionDigits: 2,
+                      })}
+                </span>
+              )}
+              {onQuickNote && (
+                <span className="seat__hover-inspect-note">
+                  {hasNote ? 'Note Saved · Right-Click To Edit' : 'Right-Click To Add Note'}
+                </span>
+              )}
+            </div>
+          )}
           {/* Native transform clips drain stationary rounded ink. Timing is
               inherited from the same frozen engine-clock anchor above. */}
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}

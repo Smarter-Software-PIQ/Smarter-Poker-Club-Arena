@@ -756,11 +756,6 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/maintenance/WeeklyPayoutPause.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
     "server/src/MultiTablePlay.server.test.ts": {
       "dateNow": 1,
       "mathRandom": 0

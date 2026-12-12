@@ -689,12 +689,14 @@ export async function leaveClub(clubId: string): Promise<void> {
    * A failure here is NOT non-critical and is no longer swallowed. If the chips
    * cannot be brought back out of escrow, leaving would strand them, so we stop
    * and say so rather than completing a departure that loses money. */
+  const PENDING_CASHOUT_LEAVE_LIMIT = 100;
   const { data: pendingCashouts, error: pendingErr } = await supabase
     .from('cashout_requests')
     .select('id, club_id, player_id, amount::text, status')
     .eq('club_id', resolvedId)
     .eq('player_id', userId)
-    .eq('status', 'pending');
+    .eq('status', 'pending')
+    .limit(PENDING_CASHOUT_LEAVE_LIMIT);
 
   assertCurrent();
   if (pendingErr) {
@@ -736,6 +738,12 @@ export async function leaveClub(clubId: string): Promise<void> {
     if (!recovery.found) await runCashoutOperation(start);
     assertCashoutStartCurrent(start);
     assertCurrent();
+  }
+
+  if ((pendingCashouts?.length ?? 0) >= PENDING_CASHOUT_LEAVE_LIMIT) {
+    throw new Error(
+      'You had 100 or more pending cashout requests. The first 100 were cancelled; please leave again so no escrowed chips are stranded.'
+    );
   }
 
   assertCurrent();

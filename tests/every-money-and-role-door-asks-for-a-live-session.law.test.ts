@@ -29,11 +29,27 @@ import { resolve } from 'node:path';
 
 const DIR = resolve(process.cwd(), 'supabase/migrations');
 const FILE = '20261211015845_every_money_and_role_door_asks_for_a_live_session.sql';
+const DEC11_FILE = '20261211232145_live_session_gate_on_dec11_security_definer_rpcs.sql';
 const ALL = readdirSync(DIR)
   .filter((f) => /^\d{14}_.*\.sql$/.test(f))
   .sort();
 const read = (f: string) => readFileSync(resolve(DIR, f), 'utf8');
 const code = (sql: string) => sql.replace(/--[^\n]*/g, (m) => ' '.repeat(m.length));
+
+const DEC11_DOORS = [
+  'fn_promo_disburse(text,uuid,text,uuid,numeric,text,uuid,uuid)',
+  'fn_ca_emergency_money_freeze_open(text)',
+  'fn_ca_emergency_money_freeze_clear(text)',
+  'fn_cashier_set_ticket_send_limit(uuid,numeric)',
+  'redeem_referral_code(uuid,text)',
+  'fn_ca_integrity_review_queue(uuid,text,integer,integer)',
+  'fn_ca_integrity_escalate_pair(uuid,text,uuid,uuid,text,text)',
+];
+const DEC11_NAMES = [...new Set(DEC11_DOORS.map((d) => d.slice(0, d.indexOf('('))))];
+const DEC11_2FA_DOORS = [
+  'fn_ca_emergency_money_freeze_open(text)',
+  'fn_ca_emergency_money_freeze_clear(text)',
+];
 
 const DOORS = [
   'atomic_chip_transfer(uuid,uuid,numeric,text,text,uuid,uuid)',
@@ -216,5 +232,76 @@ describe('every money and role door asks for a live session', () => {
       'utf8'
     );
     expect(run).toContain(FILE);
+  });
+});
+
+describe('Dec 11 SECURITY DEFINER RPCs also enforce the live-session gate (20261211232145)', () => {
+  const sql = existsSync(resolve(DIR, DEC11_FILE)) ? read(DEC11_FILE) : '';
+  const body = code(sql);
+  const REDEFINES =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?([a-z0-9_]+)"?\s*\(([\s\S]*?)\$(\w*)\$([\s\S]*?)\$\3\$/gi;
+  const unguardedDec11 = (text: string) =>
+    [...code(text).matchAll(REDEFINES)]
+      .filter(
+        (m) =>
+          DEC11_NAMES.includes(m[1].toLowerCase()) && !m[4].includes('fn_caller_session_is_live')
+      )
+      .map((m) => m[1]);
+
+  it('the Dec 11 follow-up migration exists, is one ordinary transaction, and lists all seven RPCs', () => {
+    expect(sql).not.toBe('');
+    expect(sql).not.toMatch(/@install-window/);
+    expect(body.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(body.match(/^COMMIT;$/gm)).toHaveLength(1);
+    const listed = [...body.matchAll(/\('public\.([a-z0-9_]+\([^)]*\))',\s*(true|false)\)/g)].map(
+      (m) => m[1]
+    );
+    expect([...listed].sort()).toEqual([...DEC11_DOORS].sort());
+  });
+
+  it('inserts the exact estate live-session guard and adds second-factor on emergency money freeze open/clear', () => {
+    expect(body).toContain('IF NOT public.fn_caller_session_is_live() THEN');
+    expect(body).toContain(
+      "RAISE EXCEPTION ''SESSION_REVOKED: this session is signed out - sign in again'' USING ERRCODE = ''28000'';"
+    );
+    expect(body).toContain('PERFORM public.fn_ca_require_second_factor();');
+    const twoFaListed = [...body.matchAll(/\('public\.([a-z0-9_]+\([^)]*\))',\s*true\)/g)].map(
+      (m) => m[1]
+    );
+    expect([...twoFaListed].sort()).toEqual([...DEC11_2FA_DOORS].sort());
+    expect(body).toContain("v_at := v_head + length(v_prefix) + length('BEGIN');");
+    expect(body).toContain('IF pg_get_functiondef(v_oid) IS DISTINCT FROM v_new THEN');
+    expect(body).toMatch(/changed owner, ACL, security or settings/);
+  });
+
+  it('carries a -- @probe-for block proving SQLSTATE 28000 on revoked session for all seven RPCs', () => {
+    for (const name of DEC11_NAMES) {
+      const marker = `-- @probe-for: public.${name}`;
+      const at = sql.indexOf(marker);
+      expect(at, marker).toBeGreaterThan(sql.indexOf('DO $gate$'));
+      const block = sql.slice(at, sql.indexOf('END $probe$;', at) + 'END $probe$;'.length);
+      expect(block, name).toContain(`PERFORM public.${name}(`);
+      expect(block, name).toContain("EXCEPTION WHEN SQLSTATE '28000' THEN");
+      expect(block, name).toContain("'probe-unwind'");
+    }
+  });
+
+  it('no later migration redefines any of the seven Dec 11 doors without fn_caller_session_is_live', () => {
+    const offenders: string[] = [];
+    for (const f of ALL.filter((x) => x > DEC11_FILE)) {
+      for (const name of unguardedDec11(read(f))) {
+        offenders.push(`${f}: ${name} without fn_caller_session_is_live`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('cashier-release-contract.sql names 20261211232145 and strips its exact live-session guard', () => {
+    const contract = readFileSync(
+      resolve(process.cwd(), 'scripts/verification-harness/cashier-release-contract.sql'),
+      'utf8'
+    );
+    expect(contract).toMatch(/^\s*WHERE version = '20261211232145'\s*$/m);
+    expect(contract).toContain('c_dec11_session_gate_guard');
   });
 });

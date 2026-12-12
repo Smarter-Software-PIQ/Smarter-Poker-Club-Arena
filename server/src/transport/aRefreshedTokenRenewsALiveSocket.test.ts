@@ -130,4 +130,11 @@ describe('every socket accepts AUTH_RENEW', () => {
     expect(src.match(/case 'AUTH_RENEW':/g)?.length).toBe(handlers);
     expect(src.match(/renewConnectionToken\(conn,/g)?.length).toBe(handlers);
   });
+
+  it('PrivateRecordGateway.ts', () => {
+    const src = read('PrivateRecordGateway.ts');
+    expect(src).toMatch(/message\.type === 'AUTH_RENEW'/);
+    expect(src).toMatch(/renewConnectionToken\(peer,/);
+    expect(src).toMatch(/this\.dependencies\.authorize\(peer\.token, userId, topic\)/);
+  });
 });

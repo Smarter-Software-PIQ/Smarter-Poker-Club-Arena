@@ -1,0 +1,11 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "kind": "amendment",
+  "name": "omahaRiverFacingBetPriorIsPeopleMeasured",
+  "ledger": {
+    "receipts": []
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_river_only_people_prior_kept"]
+  }
+}

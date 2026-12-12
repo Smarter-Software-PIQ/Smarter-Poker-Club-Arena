@@ -219,6 +219,7 @@ import {
   fetchTournamentResult,
   canRestoreFinishedTournamentReport,
 } from '../services/tournamentResult';
+import { usePlayerNoteDialogStore } from '../stores/usePlayerNoteDialogStore';
 import { sitOutMsRemaining, sitOutBadgeLabel } from '../lib/sitOutDeadline';
 import { knownTableIsTournament, rememberTableIsTournament } from '../lib/tableKindMemory';
 import { heroMayReopenBetting } from '../lib/raiseReopen';
@@ -1884,6 +1885,17 @@ function LiveTablePage({
   // hears feedback for buttons they pressed. Single-table mode (no
   // MultiTablePage wrapper) defaults isActive=true so behavior is unchanged.
   const ambientSoundsAllowed = (!isMultiTable || isActive) && !muted;
+
+  // Track multi-table pane focus activations so ActionPanel can arm its 250ms
+  // anti-misclick guard when the player switches onto a table awaiting action.
+  const [focusActivationSeq, setFocusActivationSeq] = useState(0);
+  const wasActiveForFocusGuardRef = useRef(isActive);
+  useEffect(() => {
+    if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current) {
+      setFocusActivationSeq((n) => n + 1);
+    }
+    wasActiveForFocusGuardRef.current = isActive;
+  }, [isMultiTable, isActive]);
 
   /* This instance's own `.table-page` element. Anything that has to touch the
      page root must come through here: `document.querySelector('.table-page')`
@@ -32235,6 +32247,19 @@ function LiveTablePage({
                       ? (anchor) => seatNotePreview.toggle(displayPlayer, anchor)
                       : undefined
                   }
+                  onQuickNote={
+                    !tableIsAnonymous &&
+                    displayPlayer &&
+                    !displayPlayer.isHero &&
+                    displayPlayer.id !== userId
+                      ? () =>
+                          usePlayerNoteDialogStore.getState().open({
+                            targetUserId: displayPlayer.id,
+                            targetName: displayPlayer.name,
+                            targetAvatar: displayPlayer.avatar,
+                          })
+                      : undefined
+                  }
                   noteOpen={
                     !!displayPlayer && seatNotePreview.target?.playerId === displayPlayer.id
                   }
@@ -33711,6 +33736,8 @@ function LiveTablePage({
                         controllerSettings={actionControllerSettings}
                         maxPlayers={tableState.maxPlayers}
                         onRaiseModeChange={setRaisePanelOpen}
+                        focusGuardEnabled={isMultiTable}
+                        focusActivationKey={focusActivationSeq}
                         canFold={true}
                         canCheck={callAmount === 0}
                         canCall={callAmount > 0}
