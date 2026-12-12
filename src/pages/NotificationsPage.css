@@ -604,12 +604,23 @@
 .arena-workspace .ca-notif__sheet {
   width: 100%;
   max-width: 480px;
+  max-height: 75vh;
+  overflow-y: auto;
   padding: 16px 14px 14px;
   background: #0d1b2c;
   border-radius: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.arena-workspace .ca-notif__sheetError {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(198, 48, 63, 0.22);
+  color: #ffd5da;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .arena-workspace .ca-notif__sheetTitle {
