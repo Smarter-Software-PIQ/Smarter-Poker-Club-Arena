@@ -1,0 +1,20 @@
+{
+  "schema": "horse-option-acted-receipts-fragment/v1",
+  "generatedBy": "server/scripts/gen-horse-option-acted-receipts.ts from the declaration of omahaBetReadIsLifetime (do not edit by hand)",
+  "option": "omahaBetReadIsLifetime",
+  "entry": {
+    "releaseDefault": "off",
+    "source": "declared",
+    "keys": [
+      "omaha_bet_read_lifetime_changed",
+      "omaha_bet_read_lifetime_failed_plo4_seen",
+      "omaha_bet_read_lifetime_failed_plo5_seen",
+      "omaha_bet_read_lifetime_loaded_plo4_seen",
+      "omaha_bet_read_lifetime_loaded_plo5_seen",
+      "omaha_bet_read_lifetime_not_ready_seen",
+      "omaha_bet_read_lifetime_read_seen"
+    ],
+    "prefixes": ["omaha_bet_read_lifetime_read_"],
+    "unlessOn": []
+  }
+}
