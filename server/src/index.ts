@@ -9,7 +9,10 @@ import {
   startLightningPoolVpipDoor,
   stopLightningPoolVpipDoor,
 } from './services/LightningPoolVpipDoor.js';
-import { subscribePlayerSessionRevocations } from './services/PlayerSessionAccess.js';
+import {
+  subscribePlayerSessionRevocations,
+  subscribePlayerAccessRevocations,
+} from './services/PlayerSessionAccess.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -265,6 +268,26 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
     ]).catch((error) => reportError(error, 'PlayerSessions.recovered_delivery_unknown'));
   }
 );
+const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
+  onSignOutEverywhere: (userId) => {
+    void Promise.all([
+      engineWs.revokePlayerSessions(userId),
+      channelWs.revokePlayerSessions(userId),
+    ]).catch((error) => reportError(error, 'PlayerAccess.sign_out_everywhere_delivery_unknown'));
+  },
+  onClubAccessRevoked: (userId, clubId) => {
+    engineWs.recheckUserTableAccess(userId);
+    channelWs.revokeClubAccess(userId, clubId);
+  },
+  onAccountSuspended: (userId) => {
+    engineWs.recheckUserTableAccess(userId);
+    channelWs.revokeClubAccess(userId, null);
+    void Promise.all([
+      engineWs.revokePlayerSessions(userId),
+      channelWs.revokePlayerSessions(userId),
+    ]).catch((error) => reportError(error, 'PlayerAccess.suspension_delivery_unknown'));
+  },
+});
 
 let shuttingDown = false;
 let leaderServicesActive = false;
@@ -684,6 +707,7 @@ async function performShutdown(): Promise<void> {
   const localStops = [
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
+    beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),
     beginShutdownStep('HTTP server', closeHttpServer),
     beginShutdownStep('internal liveness server', closeInternalLivenessServer),
     beginShutdownStep('table WebSocket server', () => engineWs.close()),

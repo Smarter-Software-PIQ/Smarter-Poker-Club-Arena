@@ -20,6 +20,11 @@ ca-static.smarter.poker {
 	header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
 	header X-Content-Type-Options "nosniff"
 	header Referrer-Policy "strict-origin-when-cross-origin"
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co https://smarter.poker https://*.smarter.poker https://storage.googleapis.com https://lh3.googleusercontent.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://smarter.poker https://*.smarter.poker wss://*.smarter.poker data:; media-src 'self' blob: data: https://*.supabase.co; worker-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests"
+	header X-Frame-Options "SAMEORIGIN"
+	header Permissions-Policy "geolocation=(self), microphone=(self), camera=(self), display-capture=(self), autoplay=(self), fullscreen=(self), payment=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()"
+	header Cross-Origin-Opener-Policy "same-origin-allow-popups"
+	header Cross-Origin-Resource-Policy "same-site"
 	header -Server
 
 	@pooled path /assets/* /fonts/*

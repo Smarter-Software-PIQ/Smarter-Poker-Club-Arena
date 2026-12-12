@@ -256,6 +256,56 @@ export class ChannelWebSocketServer {
       await this.revokePlayerSessions(userId, isCurrent);
     }
   }
+  /**
+   * Promptly evict a user's club channel access after a kick, ban or suspension.
+   * Clears cached membership verdicts immediately so reconnects cannot ride a
+   * stale 60s grant, cancels pending club joins, and leaves the active room.
+   */
+  public revokeClubAccess(userId: string, clubId?: string | null): number {
+    const normalizedClubId =
+      typeof clubId === 'string' && UUID_RE.test(clubId) ? clubId.toLowerCase() : null;
+    if (normalizedClubId) {
+      this.clubMembershipCache.delete(`${userId}|${normalizedClubId}`);
+    } else {
+      const prefix = `${userId}|`;
+      for (const key of Array.from(this.clubMembershipCache.keys())) {
+        if (key.startsWith(prefix)) this.clubMembershipCache.delete(key);
+      }
+    }
+    let evicted = 0;
+    for (const [ws, conn] of Array.from(this.connections)) {
+      if (conn.userId !== userId) continue;
+      if (normalizedClubId) {
+        this.cancelClubJoin(conn, normalizedClubId);
+        if (channelHub.isInClub(userId, normalizedClubId)) {
+          channelHub.leaveClub(userId, normalizedClubId);
+          evicted++;
+          if (ws.readyState === WebSocket.OPEN) {
+            channelHub.sendWs(ws, {
+              type: 'CHANNEL_ERROR',
+              code: 'CLUB_ACCESS_REVOKED',
+              message: `Access to club ${normalizedClubId} has been revoked`,
+            });
+          }
+        }
+      } else {
+        for (const pendingClubId of Array.from(conn.clubJoins.keys())) {
+          this.cancelClubJoin(conn, pendingClubId);
+        }
+        evicted++;
+        try {
+          ws.close(4403, 'access:revoked');
+        } catch {
+          try {
+            ws.terminate();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+    return evicted;
+  }
   private async sessionCanReceive(conn: ConnectionState): Promise<boolean> {
     if (this.closing || this.connections.get(conn.ws) !== conn) return false;
     if (conn.sessionRead) return conn.sessionRead;

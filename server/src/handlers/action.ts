@@ -29,6 +29,7 @@ import {
   type ActionFlightReservation,
 } from '../http/actionIdempotency.js';
 import { reportError } from '../services/errorReporter.js';
+import { rtaBehavioralMonitor } from '../security/realtimeIntegrityGuard.js';
 
 /** Structural shape of the game server this handler needs. */
 export interface ActionDeps {
@@ -196,6 +197,23 @@ export async function handleAction(
         engine.recordActionPerformance(userId, action, actionProcessingMs, null, actionTimingSeq);
       } else {
         engine.recordActionPerformance(userId, action, actionProcessingMs);
+      }
+      // Non-blocking RTA decision timing observation (flag-only; never rejects actions).
+      const decisionMs =
+        typeof body.decisionMs === 'number' && Number.isFinite(body.decisionMs)
+          ? body.decisionMs
+          : null;
+      if (decisionMs !== null) {
+        try {
+          rtaBehavioralMonitor.recordDecisionTiming({
+            userId,
+            tableId,
+            action: String(action),
+            decisionMs,
+          });
+        } catch {
+          /* telemetry is strictly non-blocking */
+        }
       }
     }
 

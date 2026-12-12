@@ -412,7 +412,11 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
             target.ship(flushing_dir)
             for oid, meta in flushing_batch:
                 entry = index['objects'].setdefault(oid, {'versions': {}})
-                entry['versions'][meta['version']] = {'bytes': meta['bytes'], 'enc_bytes': meta['enc_bytes']}
+                entry['versions'][meta['version']] = {
+                    'bytes': meta['bytes'],
+                    'enc_bytes': meta['enc_bytes'],
+                    'sha256': meta['sha256'],
+                }
             index['updated_at'] = utc_stamp()
             target.write_text('index.json', json.dumps(index, sort_keys=True))
         finally:
@@ -436,9 +440,16 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
                         flush()
         flush()
 
+        def _manifest_sha(obj: dict) -> str | None:
+            if obj['id'] in fetched and fetched[obj['id']].get('sha256'):
+                return fetched[obj['id']]['sha256']
+            ver_meta = index['objects'].get(obj['id'], {}).get('versions', {}).get(object_version(obj), {})
+            return ver_meta.get('sha256')
+
         # The manifest names every object the listing holds at this moment, with
-        # the version the target now has. sha256 is carried for objects copied
-        # in this run; older ones keep theirs in the manifest that copied them.
+        # the version the target now has. sha256 is persisted into index.json on
+        # every flush() and carried into the manifest for both newly copied and
+        # previously indexed objects so interrupted/resumed runs never lose digests.
         manifest = {
             'format': MANIFEST_FORMAT,
             'taken_at': utc_stamp(),
@@ -447,7 +458,7 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
                 {
                     'id': o['id'], 'bucket': o['bucket'], 'name': o['name'], 'version': object_version(o),
                     'size': o.get('size'), 'mimetype': o.get('mimetype'), 'cache_control': o.get('cache_control'),
-                    **({'sha256': fetched[o['id']]['sha256']} if o['id'] in fetched else {}),
+                    **({'sha256': sha} if (sha := _manifest_sha(o)) else {}),
                 }
                 for o in listing
                 if (not only_buckets or o['bucket'] in only_buckets)
@@ -489,12 +500,25 @@ def load_manifests(source: Path, gnupghome: str | None, passphrase_file: str | N
             if o.get('sha256'):
                 sha_by_version[(o['id'], o['version'])] = o['sha256']
         chosen = m
+    # Also recover digests persisted in index.json (e.g. from flushed batches
+    # of a prior run) without overriding a manifest-recorded digest.
+    index_path = source / 'index.json'
+    if index_path.is_file():
+        try:
+            idx = json.loads(index_path.read_text(encoding='utf-8'))
+            for oid, entry in idx.get('objects', {}).items():
+                for ver, meta in (entry.get('versions') or {}).items():
+                    if isinstance(meta, dict) and meta.get('sha256'):
+                        sha_by_version.setdefault((oid, ver), meta['sha256'])
+        except Exception:  # noqa: BLE001
+            pass
     return chosen, sha_by_version
 
 
 def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphrase_file: str | None,
                 manifest: str = 'latest', buckets: set[str] | None = None, prefix: str | None = None,
                 overwrite: bool = False, create_buckets: bool = False, apply: bool = False,
+                allow_legacy_missing_sha256: bool = False,
                 log: Callable[[str], None] = print) -> dict:
     m, shas = load_manifests(source, gnupghome, passphrase_file, manifest)
     selected = [
@@ -520,6 +544,13 @@ def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphr
             continue
         data = decrypt_bytes(blob, gnupghome, passphrase_file)
         want = shas.get((o['id'], o['version']))
+        if not want and not allow_legacy_missing_sha256:
+            counts['refused'] += 1
+            log(
+                f'REFUSED object {o["id"]}: missing sha256 digest in manifest/index '
+                '(pass --allow-legacy-missing-sha256 to permit legacy size-only check)'
+            )
+            continue
         if (want and hashlib.sha256(data).hexdigest() != want) or (o.get('size') is not None and len(data) != int(o['size'])):
             counts['refused'] += 1
             log(f'REFUSED object {o["id"]}: bytes do not match the manifest')
@@ -565,6 +596,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument('--create-buckets', action='store_true')
     r.add_argument('--passphrase-file')
     r.add_argument('--apply', action='store_true', help='write to Storage; without it nothing is written')
+    r.add_argument(
+        '--allow-legacy-missing-sha256',
+        action='store_true',
+        help='permit size-only restore for legacy manifests lacking a sha256 digest (fail-closed by default)',
+    )
 
     a = ap.parse_args(argv)
     if a.cmd == 'listing-sql':
@@ -604,6 +640,7 @@ def main(argv: list[str] | None = None) -> int:
         source=a.source, api=api, gnupghome=os.environ.get('GNUPGHOME'), passphrase_file=a.passphrase_file,
         manifest=a.manifest, buckets=set(a.bucket) or None, prefix=a.prefix, overwrite=a.overwrite,
         create_buckets=a.create_buckets, apply=a.apply,
+        allow_legacy_missing_sha256=a.allow_legacy_missing_sha256,
     )
     print(json.dumps(counts, sort_keys=True))
     return 1 if counts['refused'] or counts['missing_blob'] else 0
