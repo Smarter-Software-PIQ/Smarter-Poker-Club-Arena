@@ -8,14 +8,15 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
 import type { AgentRoleRow } from '../../services/AgentRakeService';
 import type { PlayerRakeStats } from '../../services/StatsFactsService';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { StatRow } from './StatRow';
 import { compactChips } from '../../utils/format';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const DownlineRakePanel = lazy(() => import('../../components/agent/DownlineRakePanel'));
+const DownlineRakePanel = lazyWithRetry(() => import('../../components/agent/DownlineRakePanel'));
 
 export interface RakeTabProps {
   rakeLoading: boolean;

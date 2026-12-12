@@ -8,12 +8,12 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
-import { lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats } from './types';
 import type { StatsClubId, StatsScope } from '../../services/statsScope';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const TrophyRoom = lazy(() => import('../../components/stats/TrophyRoom'));
+const TrophyRoom = lazyWithRetry(() => import('../../components/stats/TrophyRoom'));
 
 export interface TrophiesTabProps {
   panelResetKey: string;

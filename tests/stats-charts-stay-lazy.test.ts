@@ -118,10 +118,10 @@ describe('every tab is its own lazy chunk', () => {
 
 describe('all three chart components are lazy, and wrapped in Suspense', () => {
   it.each([['StatsCharts'], ['EVLuckChart'], ['BankrollTracker']])(
-    '%s is loaded with lazy(() => import(...))',
+    '%s is loaded with lazyWithRetry(() => import(...))',
     (component) => {
       expect(CODE).toMatch(
-        new RegExp(`const ${component}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\(`)
+        new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\(`)
       );
     }
   );
@@ -152,9 +152,11 @@ describe('off-tab work stays off the Overview critical path', () => {
     'DownlineRakePanel',
   ];
 
-  it.each(OFF_TAB_COMPONENTS)('%s is loaded with lazy(() => import(...))', (component) => {
+  it.each(OFF_TAB_COMPONENTS)('%s is loaded with lazyWithRetry(() => import(...))', (component) => {
     expect(CODE).not.toMatch(new RegExp(`^import\\s+${component}\\s+from`, 'm'));
-    expect(CODE).toMatch(new RegExp(`const ${component}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\(`));
+    expect(CODE).toMatch(
+      new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\(`)
+    );
   });
 });
 
@@ -170,7 +172,7 @@ describe('the extracted chart component owns the recharts dependency', () => {
 
   it('keeps the optional polar renderer behind its own lazy boundary', () => {
     expect(CHARTS).toMatch(
-      /const StatsPositionPiePlot\s*=\s*lazy\(\(\)\s*=>\s*import\('\.\/StatsPositionPiePlot'\)\)/
+      /const StatsPositionPiePlot\s*=\s*lazyWithRetry\(\(\)\s*=>\s*import\('\.\/StatsPositionPiePlot'\)\)/
     );
     expect(PRINT_CODE).toContain("import('../components/stats/StatsPositionPiePlot')");
   });

@@ -23,7 +23,7 @@
  * screen-reader summaries; the optional polar renderer has its own lazy edge.
  */
 
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 
 import {
   ResponsiveContainer,
@@ -39,8 +39,9 @@ import {
 } from 'recharts';
 import StatsDataTable from './StatsDataTable';
 import { compactChips } from '../../utils/format';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const StatsPositionPiePlot = lazy(() => import('./StatsPositionPiePlot'));
+const StatsPositionPiePlot = lazyWithRetry(() => import('./StatsPositionPiePlot'));
 
 export interface StatsChartsProps {
   dailySeries: Array<{ date: string; profit: number; cumulative: number; hands: number }>;
