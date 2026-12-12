@@ -44,7 +44,7 @@
 --
 -- No existing seat or money row is modified by installation. Single bounded
 -- transaction (1s lock_timeout, 5s statement_timeout). Zero horse branches.
--- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '36bc1618d2d1591dc71488d49c20f5d8' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '7892699b188126dc5933a53d0536f87a' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '3ef581e3ae8cd1ca56001753528d0947' AND md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure)) = 'a9b2dff015562f77a0cc470427b032f3')
+-- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '9a4f520e526e798228b67e504071107b' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = 'f2093cab9c8d670f0235db6795b3d43c' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '4b3dca348ecb107fedb9f135b1930d23' AND md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure)) = 'a9b2dff015562f77a0cc470427b032f3')
 
 BEGIN;
 
@@ -93,7 +93,9 @@ BEGIN
          hr_big_win_played = greatest(cs.hr_big_win_played, cs.hr_big_win_required)
    WHERE cs.player_id = p_player_id AND cs.scope_type = 'table' AND cs.scope_id = p_table_id
      AND cs.closed_at IS NULL
-     AND (cs.hr_blind_off OR p_reason = 'rg_limit')
+     AND (cs.hr_blind_off
+          OR (p_reason = 'rg_limit'
+              AND (public.fn_rg_require_not_excluded(p_player_id) ->> 'ok')::boolean IS DISTINCT FROM true))
      AND (NOT cs.hr_completed OR cs.hr_big_win_required > cs.hr_big_win_played)
   RETURNING cs.id, cs.hr_hands_required, cs.hr_hands_played, cs.hr_big_win_required INTO w;
   IF NOT FOUND THEN
@@ -140,52 +142,63 @@ BEGIN
   -- a future p_now would expire a disconnect that has not yet stood its time.
   p_now := LEAST(coalesce(p_now, clock_timestamp()), clock_timestamp());
 
+  -- CANONICAL MULTI-ROW LOCK ORDER (20261123024428, 20261212214541):
+  -- The inner subquery locks up to p_limit rows in disconnect-time fairness
+  -- order (FOR UPDATE OF ps SKIP LOCKED) so ALL lightning_pool_session locks
+  -- are held before ANY cash_player_session update; the outer ORDER BY
+  -- batch.player_id, batch.id then delivers the already-locked batch in
+  -- ascending player_id order so multi-row cash_player_session updates match
+  -- fn_cash_session_evaluate's lock order and cannot deadlock (40P01).
   FOR s IN
-    SELECT ps.id, ps.cluster_id, ps.cluster_epoch, ps.player_id, ps.anchor_seat_id,
-           ps.cash_player_session_id,
-           ps.disconnected_at, ps.stop_requested_at, cfg.timeout_ms, rg.refused AS rg_refused
-      FROM public.lightning_pool_session ps
-      JOIN LATERAL (SELECT (public.fn_lightning_config(ps.cluster_id) ->> 'disconnect_timeout_ms')::integer
-                      AS timeout_ms) cfg ON true
-      -- LIGHTNING PHASE 12 (20261009143757): RESPONSIBLE GAMING ENDS THE
-      -- SESSION, NOT ONLY THE NEXT DEAL. The SAME helper every Lightning door
-      -- consults (fn_rg_require_not_excluded: self-exclusion, cooling-off);
-      -- the EXISTS on its own primary key only spares the call for a player
-      -- with no limits row, whom the helper answers ok by construction.
-      JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM public.responsible_gaming_limits rgl
-                                    WHERE rgl.user_id = ps.player_id)
-                           AND (public.fn_rg_require_not_excluded(ps.player_id) ->> 'ok')::boolean IS DISTINCT FROM true
-                      AS refused) rg ON true
-     WHERE ps.exited_at IS NULL
-       AND (p_cluster_id IS NULL OR ps.cluster_id = p_cluster_id)
-       -- LIGHTNING PHASE 9 REMEDIATION (20261008142857), FINDING 6: A FROZEN
-       -- CLUSTER IS EVIDENCE. cluster_mode 'frozen'
-       -- (fn_lightning_settlement_freeze) marks a Cluster under forensic
-       -- investigation, and its pool-session rows are not mutated here: not
-       -- a timed-out disconnect, and not a standing Stop Playing request
-       -- either - an idle stopper waits out the freeze (consistency beats
-       -- speed). fn_cash_cluster_unfreeze owns the frozen Cluster's recovery
-       -- and exits its sessions itself ('cluster_unfrozen'); a Cluster
-       -- thawed any other way is reaped on the next pass. The formation
-       -- reaper's "recovery during the break" doctrine covers buried
-       -- instances, never session exits.
-       AND NOT EXISTS (SELECT 1 FROM public.cash_games fz
-                        WHERE fz.id = ps.cluster_id AND fz.cluster_mode = 'frozen')
-       -- LIGHTNING PHASE 10 (20261008111425): the worklist is a disconnect
-       -- past its timeout OR a standing Stop Playing request, which owes
-       -- nobody a timeout - it exits the moment the hand lets go.
-       AND ((ps.disconnected_at IS NOT NULL
-             AND ps.disconnected_at + make_interval(secs => cfg.timeout_ms / 1000.0) <= p_now)
-            OR ps.stop_requested_at IS NOT NULL
-            -- LIGHTNING PHASE 12: a player responsible gaming refuses is
-            -- finished like a stopper, the moment the hand lets go.
-            OR rg.refused)
-     ORDER BY coalesce(LEAST(coalesce(ps.disconnected_at, ps.stop_requested_at),
-                             coalesce(ps.stop_requested_at, ps.disconnected_at)), ps.entered_at), ps.id
-     -- FINDING 3 (20261008142857): an upper clamp too - one pass can never
-     -- lock more than 2000 sessions however large p_limit comes in.
-     LIMIT LEAST(GREATEST(1, coalesce(p_limit, 200)), 2000)
-       FOR UPDATE OF ps SKIP LOCKED
+    SELECT *
+      FROM (
+        SELECT ps.id, ps.cluster_id, ps.cluster_epoch, ps.player_id, ps.anchor_seat_id,
+               ps.cash_player_session_id,
+               ps.disconnected_at, ps.stop_requested_at, cfg.timeout_ms, rg.refused AS rg_refused
+          FROM public.lightning_pool_session ps
+          JOIN LATERAL (SELECT (public.fn_lightning_config(ps.cluster_id) ->> 'disconnect_timeout_ms')::integer
+                          AS timeout_ms) cfg ON true
+          -- LIGHTNING PHASE 12 (20261009143757): RESPONSIBLE GAMING ENDS THE
+          -- SESSION, NOT ONLY THE NEXT DEAL. The SAME helper every Lightning door
+          -- consults (fn_rg_require_not_excluded: self-exclusion, cooling-off);
+          -- the EXISTS on its own primary key only spares the call for a player
+          -- with no limits row, whom the helper answers ok by construction.
+          JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM public.responsible_gaming_limits rgl
+                                        WHERE rgl.user_id = ps.player_id)
+                               AND (public.fn_rg_require_not_excluded(ps.player_id) ->> 'ok')::boolean IS DISTINCT FROM true
+                          AS refused) rg ON true
+         WHERE ps.exited_at IS NULL
+           AND (p_cluster_id IS NULL OR ps.cluster_id = p_cluster_id)
+           -- LIGHTNING PHASE 9 REMEDIATION (20261008142857), FINDING 6: A FROZEN
+           -- CLUSTER IS EVIDENCE. cluster_mode 'frozen'
+           -- (fn_lightning_settlement_freeze) marks a Cluster under forensic
+           -- investigation, and its pool-session rows are not mutated here: not
+           -- a timed-out disconnect, and not a standing Stop Playing request
+           -- either - an idle stopper waits out the freeze (consistency beats
+           -- speed). fn_cash_cluster_unfreeze owns the frozen Cluster's recovery
+           -- and exits its sessions itself ('cluster_unfrozen'); a Cluster
+           -- thawed any other way is reaped on the next pass. The formation
+           -- reaper's "recovery during the break" doctrine covers buried
+           -- instances, never session exits.
+           AND NOT EXISTS (SELECT 1 FROM public.cash_games fz
+                            WHERE fz.id = ps.cluster_id AND fz.cluster_mode = 'frozen')
+           -- LIGHTNING PHASE 10 (20261008111425): the worklist is a disconnect
+           -- past its timeout OR a standing Stop Playing request, which owes
+           -- nobody a timeout - it exits the moment the hand lets go.
+           AND ((ps.disconnected_at IS NOT NULL
+                 AND ps.disconnected_at + make_interval(secs => cfg.timeout_ms / 1000.0) <= p_now)
+                OR ps.stop_requested_at IS NOT NULL
+                -- LIGHTNING PHASE 12: a player responsible gaming refuses is
+                -- finished like a stopper, the moment the hand lets go.
+                OR rg.refused)
+         ORDER BY coalesce(LEAST(coalesce(ps.disconnected_at, ps.stop_requested_at),
+                                 coalesce(ps.stop_requested_at, ps.disconnected_at)), ps.entered_at), ps.id
+         -- FINDING 3 (20261008142857): an upper clamp too - one pass can never
+         -- lock more than 2000 sessions however large p_limit comes in.
+         LIMIT LEAST(GREATEST(1, coalesce(p_limit, 200)), 2000)
+           FOR UPDATE OF ps SKIP LOCKED
+      ) batch
+     ORDER BY batch.player_id, batch.id
   LOOP
     BEGIN
       -- RELEASE NOTHING IN-HAND. A player in a live hand - or holding any
@@ -362,6 +375,19 @@ BEGIN
      FOR UPDATE OF ts
      LIMIT 1;
     v_is_lightning_seat := FOUND;
+    -- Acquire open lightning_pool_session lock BEFORE cash_player_session so
+    -- every multi-table path obeys one strict total lock order:
+    --   tables -> table_seats -> lightning_pool_session -> cash_player_session
+    -- preventing AB/BA deadlock (40P01) against fn_lightning_reap_expired_disconnects.
+    IF v_is_lightning_seat THEN
+      PERFORM 1
+        FROM public.lightning_pool_session ps
+       WHERE ps.cluster_id = v_seat.cluster_id
+         AND ps.player_id = p_user_id
+         AND ps.exited_at IS NULL
+       ORDER BY ps.id
+       FOR UPDATE;
+    END IF;
   END IF;
 
   UPDATE public.cash_player_session
@@ -376,9 +402,19 @@ BEGIN
   -- matcher refuses SITTING_OUT before checking hr_blind_off) and the pool
   -- session is open to be dealt: a standing stop mark is withdrawn and a
   -- session an earlier stop or disconnect closed is re-entered through the
-  -- pool's own door. Where responsible gaming refuses that door the owed
-  -- hands are waived. Never during the platform freeze.
-  IF v_is_lightning_seat THEN
+  -- pool's own door. Only when an open cash session is actually blinded off
+  -- (newly set or already hr_blind_off = true). Where responsible gaming
+  -- refuses that door the owed hands are waived. Never during the platform freeze.
+  IF v_is_lightning_seat
+     AND (v_n > 0 OR EXISTS (
+       SELECT 1
+         FROM public.cash_player_session cs
+        WHERE cs.player_id = p_user_id
+          AND cs.scope_type = 'table'
+          AND cs.scope_id = p_table_id
+          AND cs.closed_at IS NULL
+          AND cs.hr_blind_off
+     )) THEN
     IF v_seat.is_sitting_out AND NOT v_seat.leave_pending THEN
       UPDATE public.table_seats
          SET is_sitting_out = false, status = 'active'
@@ -470,15 +506,15 @@ GRANT EXECUTE ON FUNCTION public.fn_lightning_request_room_departure(uuid, uuid,
 DO $post_images$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure))
-       IS DISTINCT FROM '36bc1618d2d1591dc71488d49c20f5d8' THEN
+       IS DISTINCT FROM '9a4f520e526e798228b67e504071107b' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure))
-       IS DISTINCT FROM '7892699b188126dc5933a53d0536f87a' THEN
+       IS DISTINCT FROM 'f2093cab9c8d670f0235db6795b3d43c' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure))
-       IS DISTINCT FROM '3ef581e3ae8cd1ca56001753528d0947' THEN
+       IS DISTINCT FROM '4b3dca348ecb107fedb9f135b1930d23' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_set_blind_off(uuid,uuid,boolean)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure))

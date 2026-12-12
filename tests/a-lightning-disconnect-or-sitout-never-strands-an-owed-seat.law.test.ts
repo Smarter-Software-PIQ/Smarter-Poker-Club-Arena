@@ -62,7 +62,11 @@ describe('Fix 2: disconnect reaper and RG waiver never strand unconfirmed owed s
     expect(SQL).toContain('v_owed := public.fn_lightning_hands_owed(s.id, false);');
     expect(SQL).toContain('SET hr_blind_off = true');
     expect(SQL).toContain('PERFORM public.fn_lightning_pool_slot_open(s.id, p_now);');
-    expect(SQL).toContain("AND (cs.hr_blind_off OR p_reason = 'rg_limit')");
+    expect(SQL).toContain('ORDER BY batch.player_id, batch.id');
+    expect(SQL).toContain("p_reason = 'rg_limit'");
+    expect(SQL).toContain(
+      "(public.fn_rg_require_not_excluded(p_player_id) ->> 'ok')::boolean IS DISTINCT FROM true"
+    );
     expect(SQL).not.toMatch(/is_horse|is_bot/i);
     expect(SQL.match(/^BEGIN;$/gm)?.length).toBe(1);
     expect(SQL.match(/^COMMIT;$/gm)?.length).toBe(1);
@@ -80,9 +84,9 @@ describe('Fix 2: disconnect reaper and RG waiver never strand unconfirmed owed s
       expect(SQL).toContain(pre);
     }
     for (const post of [
-      '36bc1618d2d1591dc71488d49c20f5d8',
-      '7892699b188126dc5933a53d0536f87a',
-      '3ef581e3ae8cd1ca56001753528d0947',
+      '9a4f520e526e798228b67e504071107b',
+      'f2093cab9c8d670f0235db6795b3d43c',
+      '4b3dca348ecb107fedb9f135b1930d23',
       'a9b2dff015562f77a0cc470427b032f3',
     ]) {
       expect(SQL).toContain(post);
@@ -159,7 +163,8 @@ describe('Fix 4: sat-out Lightning seats owing Hit-and-Run hands clear sit-out i
       BASE.indexOf('protected async releaseLeavesHeldByClock(')
     );
     expect(restore).toContain('this.disconnectEngine.sitBack(this.tableId, p.user_id)');
-    expect(restore).toContain('setCashSessionBlindOff(this.tableId, p.user_id, true)');
+    expect(restore).toContain('this.syncLightningBlindOffToDb(p.user_id, p.occupancy_id)');
+    expect(restore).toContain('this.lightningBlindOffDbSyncPending');
 
     const evictStart = BASE.indexOf('protected async evictExpiredSitOuts(');
     const evictEnd = BASE.indexOf('\n  protected ', evictStart + 1);
@@ -178,6 +183,12 @@ describe('Fix 4: sat-out Lightning seats owing Hit-and-Run hands clear sit-out i
     expect(
       setOff.indexOf('PERFORM 1 FROM public.tables WHERE id = p_table_id FOR NO KEY UPDATE;')
     ).toBeLessThan(setOff.indexOf('FOR UPDATE OF ts'));
+    expect(setOff.indexOf('FROM public.lightning_pool_session ps')).toBeGreaterThan(
+      setOff.indexOf('FOR UPDATE OF ts')
+    );
+    expect(setOff.indexOf('FROM public.lightning_pool_session ps')).toBeLessThan(
+      setOff.indexOf('UPDATE public.cash_player_session')
+    );
     expect(setOff).toContain("SET is_sitting_out = false, status = 'active'");
 
     const depart = SQL.slice(
@@ -193,10 +204,12 @@ describe('Fix 4: sat-out Lightning seats owing Hit-and-Run hands clear sit-out i
     expect(depart).toContain('AND cs.hr_blind_off');
   });
 
-  it('native Postgres qualification proves D1, D3, D4 and D6 fail before and complete after', () => {
+  it('native Postgres qualification proves D1, D3, D4, D6 and 2-connection lock-order L1/L2', () => {
     const harness = read('scripts/qualify-lightning-blind-off.mjs');
     expect(harness).toContain('disconnect-and-sitout-owed.sql');
     expect(harness).toContain('20261212214541');
+    expect(harness).toContain('L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
+    expect(harness).toContain('L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
     const proof = read('scripts/qualification/lightning-blind-off/disconnect-and-sitout-owed.sql');
     for (const id of ['D1', 'D3', 'D4', 'D6']) {
       expect(proof).toContain(`${id} STRAND REPRODUCED`);

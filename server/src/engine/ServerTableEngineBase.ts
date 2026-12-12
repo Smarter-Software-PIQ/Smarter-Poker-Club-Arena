@@ -3953,6 +3953,45 @@ export abstract class ServerTableEngineBase {
    * seat is an ordinary sat-out seat and the sit-out eviction handles it.
    */
   protected leaveHeldByClock: Map<string, string> = new Map();
+  /**
+   * LIGHTNING BLIND OFF DB SYNC (2026-12-12): Lightning seats whose blind-off
+   * DB confirmation (`setCashSessionBlindOff(..., true)`) was deferred by a
+   * maintenance freeze or failed transiently and must be retried on the next
+   * un-frozen `restoreBlindOffFromSessions()` pass.
+   */
+  protected lightningBlindOffDbSyncPending: Set<string> = new Set();
+  private lightningBlindOffDbSyncInFlight: Set<string> = new Set();
+
+  protected syncLightningBlindOffToDb(userId: string, occupancyId?: string | null): void {
+    if (!this.isLightningAnchorNow()) {
+      this.detachTableWork(
+        'setCashSessionBlindOff',
+        setCashSessionBlindOff(this.tableId, userId, true)
+      );
+      return;
+    }
+    this.lightningBlindOffDbSyncPending.add(userId);
+    if (isMaintenanceFrozen() || this.lightningBlindOffDbSyncInFlight.has(userId)) {
+      return;
+    }
+    this.lightningBlindOffDbSyncInFlight.add(userId);
+    const capturedOccupancy =
+      occupancyId ?? this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
+    this.detachTableWork(
+      'setCashSessionBlindOff',
+      setCashSessionBlindOff(this.tableId, userId, true)
+        .then((ok) => {
+          if (!ok || isMaintenanceFrozen()) return;
+          const current = this.seatedPlayers.find((p) => p.user_id === userId);
+          if (current && (!capturedOccupancy || current.occupancy_id === capturedOccupancy)) {
+            this.lightningBlindOffDbSyncPending.delete(userId);
+          }
+        })
+        .finally(() => {
+          this.lightningBlindOffDbSyncInFlight.delete(userId);
+        })
+    );
+  }
 
   /**
    * HIT AND RUN (owner 2026-11-06): the Seating layer's hold for a leave that
@@ -5959,39 +5998,53 @@ export abstract class ServerTableEngineBase {
    */
   protected restoreBlindOffFromSessions(): void {
     if (this.isTournamentTable()) return;
+    const isLightning = this.isLightningAnchorNow();
     for (const p of this.seatedPlayers ?? []) {
-      if (this.leaveHeldByClock.has(p.user_id) || !p.occupancy_id) continue;
+      if (!p.occupancy_id) continue;
+      const alreadyHeld = this.leaveHeldByClock.has(p.user_id);
       const row = this.chipContinuity.row(p.user_id);
-      if (!row?.blind_off) continue;
-      if (this.isLightningAnchorNow()) {
-        // A restart after the final owed deal must still restore the original
-        // departure intention. The normal release door checks the count and
-        // live hand before cashing out; zero owed must not lose that intention.
-        this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
-        this.chipContinuity.markBlindOff(p.user_id, true);
+      if (isLightning) {
+        const isBlindOff = Boolean(row?.blind_off) || alreadyHeld;
+        if (!isBlindOff) continue;
+        if (!alreadyHeld) {
+          // A restart after the final owed deal must still restore the original
+          // departure intention. The normal release door checks the count and
+          // live hand before cashing out; zero owed must not lose that intention.
+          this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
+          this.chipContinuity.markBlindOff(p.user_id, true);
+        }
         // A blinded-off Lightning seat must not remain sat out (a sat-out seat
         // is refused SITTING_OUT by the matcher and skipped by sit-out eviction
-        // once blinded off). Clear sit-out in memory and reconcile through the
-        // authoritative blind-off door so the pool can deal the owed hands.
-        if (
-          !isMaintenanceFrozen() &&
-          (p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id))
-        ) {
-          this.disconnectEngine.sitBack(this.tableId, p.user_id);
-          p.is_sitting_out = false;
-          this.detachTableWork(
-            'setCashSessionBlindOff',
-            setCashSessionBlindOff(this.tableId, p.user_id, true)
-          );
+        // once blinded off). Also retry DB confirmation when an earlier attempt
+        // was deferred by a maintenance freeze or failed transiently.
+        const stillSatOut =
+          p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id);
+        const needsDbSync = stillSatOut || this.lightningBlindOffDbSyncPending.has(p.user_id);
+        if (needsDbSync) {
+          if (isMaintenanceFrozen()) {
+            this.lightningBlindOffDbSyncPending.add(p.user_id);
+          } else {
+            if (stillSatOut) {
+              this.disconnectEngine.sitBack(this.tableId, p.user_id);
+              p.is_sitting_out = false;
+            }
+            this.syncLightningBlindOffToDb(p.user_id, p.occupancy_id);
+          }
         }
         continue;
       }
+      if (alreadyHeld || !row?.blind_off) continue;
       const lock = this.chipContinuity.leaveLock(
         p.user_id,
         this.handCountStack(p.user_id, p.stack)
       );
       if (!lock.locked) continue;
       this.holdLockedLeave(p.user_id, lock.handsRemaining);
+    }
+    for (const id of this.lightningBlindOffDbSyncPending) {
+      if (!this.leaveHeldByClock.has(id)) {
+        this.lightningBlindOffDbSyncPending.delete(id);
+      }
     }
   }
 

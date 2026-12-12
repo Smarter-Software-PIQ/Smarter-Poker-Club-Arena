@@ -375,6 +375,19 @@ describe('an absent Lightning anchor seat with no room socket is reported discon
     });
     expect(isLightningPlayerConnectedAnywhere(CLUSTER, PERSON)).toBe(true);
     expect(reportLightningAnchorPlayerAbsent(CLUSTER, PERSON)).toBe(false);
+
+    // 8. Live room socket whose clusterId is still null (roomOwner lookup in flight / transiently failed) -> fail closed!
+    const unknownClusterReport = { disconnected: vi.fn(), reconnected: vi.fn() };
+    const unknownClusterRegistry = new LightningRegistry({
+      presenceReport: unknownClusterReport,
+      viewAccess: async () => true,
+      roomOwner: async () => null,
+    });
+    await unknownClusterRegistry.authorize(ROOM_PERSON, PERSON);
+    unknownClusterRegistry.connect(ROOM_PERSON, PERSON);
+    expect(unknownClusterRegistry.isPlayerConnectedAnywhere(CLUSTER, PERSON)).toBe(true);
+    expect(unknownClusterRegistry.engineAnchorPlayerAbsent(CLUSTER, PERSON)).toBe(false);
+    expect(unknownClusterReport.disconnected).not.toHaveBeenCalled();
   });
 });
 

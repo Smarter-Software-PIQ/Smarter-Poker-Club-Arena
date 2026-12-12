@@ -184,6 +184,75 @@ for (const [label, userId, horse] of [
       expect(e.seatedPlayers[0].is_sitting_out).toBe(false);
       expect(mocks.blindOff).toHaveBeenCalledWith(TABLE, userId, true);
     });
+
+    it('recovers after maintenance freeze when restoreBlindOffFromSessions first observed blind-off while frozen', async () => {
+      const e = makeAnchor(userId, horse, { lightning: true, rosterStack: 180 });
+      e.chipContinuity.rows.set(userId, {
+        user_id: userId,
+        baseline: 100,
+        stack: 180,
+        stay_remaining_ms: 0,
+        stay_running: false,
+        stay_last_tick_at: new Date(Date.now()).toISOString(),
+        stay_clock_ms: 0,
+        leave_locked: true,
+        hands_required: 10,
+        hands_played: 0,
+        hands_remaining: 10,
+        hit_run_completed: false,
+        blind_off: true,
+      });
+
+      // First pass runs during maintenance freeze: records hold, defers DB write & un-sit-out.
+      mocks.frozen.v = true;
+      e.restoreBlindOffFromSessions();
+      expect(e.leaveHeldByClock.get(userId)).toBe('00000001-0000-4000-8000-000000000055');
+      expect(mocks.blindOff).not.toHaveBeenCalled();
+      expect(e.seatedPlayers[0].is_sitting_out).toBe(true);
+
+      // Maintenance thaws: next pass reconciles sit-out and syncs DB even though leaveHeldByClock already holds userId.
+      mocks.frozen.v = false;
+      e.restoreBlindOffFromSessions();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(false);
+      expect(e.seatedPlayers[0].is_sitting_out).toBe(false);
+      expect(mocks.blindOff).toHaveBeenCalledTimes(1);
+      expect(mocks.blindOff).toHaveBeenCalledWith(TABLE, userId, true);
+
+      // Subsequent pass after successful sync does not re-issue redundant RPCs.
+      e.restoreBlindOffFromSessions();
+      expect(mocks.blindOff).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries setCashSessionBlindOff on the next tick when the initial RPC fails transiently', async () => {
+      const e = makeAnchor(userId, horse, { lightning: true, rosterStack: 180 });
+      mocks.blindOff.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+
+      e.holdLockedLeave(userId, 10);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mocks.blindOff).toHaveBeenCalledTimes(1);
+      expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(false);
+
+      // Next restore pass sees the pending DB sync and retries even though in-memory sit-out is already false.
+      e.restoreBlindOffFromSessions();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(mocks.blindOff).toHaveBeenCalledTimes(2);
+
+      // After succeeding, a third pass stops retrying.
+      e.restoreBlindOffFromSessions();
+      expect(mocks.blindOff).toHaveBeenCalledTimes(2);
+    });
+
+    it('adoptLightningBlindOff clears in-memory sit-out to stay consistent with DB', () => {
+      const e = makeAnchor(userId, horse, { lightning: true, rosterStack: 180 });
+      e.adoptLightningBlindOff(userId, '00000001-0000-4000-8000-000000000055');
+      expect(e.leaveHeldByClock.get(userId)).toBe('00000001-0000-4000-8000-000000000055');
+      expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(false);
+      expect(e.seatedPlayers[0].is_sitting_out).toBe(false);
+    });
   });
 }
 

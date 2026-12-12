@@ -53,6 +53,9 @@ SELECT sim.ok((sim.state() ->> 'pool_open')::boolean
 -- player who had not confirmed blind-off lost their pool session without any
 -- waiver and stayed locked in their anchor seat.
 SELECT sim.reset();
+SELECT sim.ok(fn_lightning_blind_off_waive(sim.h(), sim.t(), sim.c(), 'rg_limit') IS FALSE
+  AND (sim.state() ->> 'leave_allowed')::boolean IS FALSE,
+  'D3b non-excluded unconfirmed player cannot waive owed hands via rg_limit');
 INSERT INTO responsible_gaming_limits VALUES (sim.h());
 SELECT sim.ok(sim.deal_many(2) = 0, 'D3 excluded player is never dealt');
 SELECT fn_lightning_reap_expired_disconnects(sim.c()) IS NOT NULL;
@@ -90,6 +93,16 @@ SELECT set_config('test.d4n', sim.deal_many(12, ARRAY[sim.h()])::text, false);
 SELECT sim.ok(current_setting('test.d4n')::int = CASE sim.mode() WHEN 'before' THEN 0 ELSE 7 END,
   'D4 owed hands dealt after sat-out blind-off: ' || current_setting('test.d4n'));
 SELECT sim.ok(sim.release() = (sim.mode() = 'after'), 'D4 held leave release');
+-- D4b. Without an open cash_player_session, fn_cash_session_set_blind_off must
+-- NOT un-sit-out a Lightning anchor seat.
+SELECT sim.reset();
+UPDATE cash_player_session SET closed_at = clock_timestamp() WHERE player_id = sim.h();
+UPDATE table_seats SET is_sitting_out = true, status = 'sitting_out'
+ WHERE table_id = sim.t() AND user_id = sim.h() AND left_at IS NULL;
+SELECT set_config('test.engine', 'true', false);
+SELECT sim.ok(fn_cash_session_set_blind_off(sim.t(), sim.h(), true) IS FALSE
+  AND (SELECT is_sitting_out FROM table_seats WHERE table_id = sim.t() AND user_id = sim.h()),
+  'D4b no open cash session refuses to un-sit-out Lightning seat');
 SELECT CASE sim.mode() WHEN 'before' THEN 'D4 STRAND REPRODUCED' ELSE 'D4 COMPLETES' END;
 
 -- D5. CLASSIC NON-LIGHTNING TABLE STILL WORKS WITH fn_cash_session_set_blind_off:

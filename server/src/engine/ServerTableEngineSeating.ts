@@ -2122,20 +2122,23 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
    */
   /** Adopt a blind-off already committed by the occupancy-scoped room door. */
   adoptLightningBlindOff(userId: string, occupancyId: string): void {
-    if (!this.seatedPlayers.some((p) => p.user_id === userId && p.occupancy_id === occupancyId))
-      return;
+    const seat = this.seatedPlayers.find(
+      (p) => p.user_id === userId && p.occupancy_id === occupancyId
+    );
+    if (!seat) return;
     this.leaveHeldByClock.set(userId, occupancyId);
     this.chipContinuity.markBlindOff(userId, true);
+    if (this.disconnectEngine.isSittingOut(this.tableId, userId)) {
+      this.disconnectEngine.sitBack(this.tableId, userId);
+    }
+    seat.is_sitting_out = false;
   }
 
   protected holdLockedLeave(userId: string, handsRemaining: number) {
     const seat = this.seatedPlayers.find((p) => p.user_id === userId);
     if (seat?.occupancy_id) this.leaveHeldByClock.set(userId, seat.occupancy_id);
     this.chipContinuity.markBlindOff(userId, true);
-    this.detachTableWork(
-      'setCashSessionBlindOff',
-      setCashSessionBlindOff(this.tableId, userId, true)
-    );
+    this.syncLightningBlindOffToDb(userId, seat?.occupancy_id);
     if (!this.isLightningAnchorNow()) {
       this.disconnectEngine.markClientSitOut(this.tableId, userId);
       this.sitOutLeaver(userId, this.foldLeaverNow(userId));
@@ -2200,6 +2203,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   /** A held leave whose seat this engine blinds off. */
   protected withdrawBlindOff(userId: string): void {
     const had = this.leaveHeldByClock.delete(userId);
+    this.lightningBlindOffDbSyncPending.delete(userId);
     this.chipContinuity.markBlindOff(userId, false);
     // Lightning's same original sit-back transaction clears the durable flag.
     // A separate unawaited write could arrive after a later Sit Out.

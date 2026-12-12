@@ -614,7 +614,15 @@ export class LightningRegistry {
    */
   isPlayerConnectedAnywhere(clusterId: string, playerId: string): boolean {
     if (!isUuid(clusterId) || !isUuid(playerId)) return true;
-    if (this.hasClusterSocket(clusterId, playerId)) return true;
+    for (const info of this.rooms.values()) {
+      if (
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        (info.clusterId === clusterId || info.clusterId === null)
+      ) {
+        return true;
+      }
+    }
     if (this.anchorPresence) {
       try {
         if (this.anchorPresence.snapshot(clusterId).connectedAnywhere.includes(playerId)) {
