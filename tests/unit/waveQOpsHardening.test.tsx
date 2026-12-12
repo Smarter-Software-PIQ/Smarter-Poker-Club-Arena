@@ -259,6 +259,13 @@ function wireUnionMocks(opts?: { failBbjOnCall?: number }) {
   let bbjCalls = 0;
   state.rpcHandler = (name) => {
     if (name === 'fn_is_union_operator') return { data: true, error: null };
+    // Durable intent RPCs wired into UnionDashboardPage money actions (#13309).
+    if (name === 'fn_union_wallet_reserve_intent') {
+      return { data: '40000000-0000-4000-8000-000000000001', error: null };
+    }
+    if (name === 'fn_union_wallet_acknowledge_intent') {
+      return { data: null, error: null };
+    }
     return { data: [], error: null };
   };
   state.fromHandler = (q) => {
