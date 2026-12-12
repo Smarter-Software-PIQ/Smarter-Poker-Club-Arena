@@ -465,7 +465,9 @@ END $$;
 SQL
 echo "before: reproduced Donkey 6-claim stack (140.69 drained, 256.65 -> 115.96) PASS"
 
-# 3. INSTALL FAILURE CHECK: $pre$ MUST refuse installation if duplicate open claims exist.
+# 3. INSTALL FAILURE CHECK: concurrent unique build MUST refuse installation if
+# duplicate open claims exist, and an INVALID leftover from a failed build MUST
+# ALSO be refused by $pre$ (IF NOT EXISTS must never accept an INVALID index).
 "${PSQL[@]}" <<'SQL'
 INSERT INTO smarter_private.owner_wallet_claims
   (op_id, club_id, actor_id, holder_id, source_wallet, destination, reason, requested)
@@ -479,13 +481,22 @@ if "${PSQL[@]}" -f "$MIGRATION" >/dev/null 2>&1; then
 fi
 echo "preimage-guard: migration refused install while duplicate open claims existed PASS"
 
-# Clean fixture claims + reset Donkey balance to 0, then install migration cleanly.
+# Clean fixture claims + reset Donkey balance to 0, leaving any INVALID leftover
+# from the failed concurrent unique build, and verify $pre$ refuses that leftover!
 "${PSQL[@]}" <<'SQL'
 TRUNCATE smarter_private.owner_wallet_claims, public.cashier_rpc_operation_intents;
 UPDATE public.club_members SET chip_balance = 0 WHERE user_id = '16c2d21e-393e-456f-8072-cabd7ee371d6';
 SQL
+if "${PSQL[@]}" -f "$MIGRATION" >/dev/null 2>&1; then
+  echo "FAIL: migration accepted INVALID leftover index from failed concurrent build!" >&2
+  exit 1
+fi
+echo "invalid-leftover-guard: migration refused INVALID leftover index PASS"
+
+# Drop the fixture INVALID index, then install the migration cleanly.
+"${PSQL[@]}" -c "DROP INDEX IF EXISTS smarter_private.owner_claims_one_open_per_wallet;"
 "${PSQL[@]}" -f "$MIGRATION"
-echo "install: 20261212061157 installed cleanly (pre-image, post-image MD5, unique index, and probe all PASS)"
+echo "install: 20261212061157 installed cleanly (concurrent unique index, pre-image, post-image MD5, and probe all PASS)"
 
 # 4. AFTER: Verify all 8 post-fix invariants on real PostgreSQL 17.
 "${PSQL[@]}" <<'SQL'

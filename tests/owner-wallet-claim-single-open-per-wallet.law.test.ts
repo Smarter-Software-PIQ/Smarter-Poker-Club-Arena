@@ -22,6 +22,8 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+// @ts-expect-error - plain ESM helper shared with scripts/ci/apply-recorded-migration.mjs
+import { splitConcurrentPreamble } from '../scripts/ci/migration-concurrent-preamble.mjs';
 
 const ROOT = process.cwd();
 const MIG_DIR = resolve(ROOT, 'supabase/migrations');
@@ -84,10 +86,21 @@ function checkClaimBackBody(body: string): string[] {
 describe('owner wallet claims allow at most one open claim per wallet', () => {
   it('installs the partial unique index and serialized refusal in 20261212061157', () => {
     expect(existsSync(resolve(MIG_DIR, FILE)), FILE).toBe(true);
-    const sql = stripComments(readRel(`supabase/migrations/${FILE}`));
+    const rawSql = readRel(`supabase/migrations/${FILE}`);
+    const preamble = splitConcurrentPreamble(rawSql);
+    expect(preamble.ok).toBe(true);
+    if (preamble.ok) {
+      expect(preamble.indexes).toHaveLength(1);
+      expect(preamble.indexes[0]).toMatchObject({
+        name: 'owner_claims_one_open_per_wallet',
+        schema: 'smarter_private',
+        table: 'owner_wallet_claims',
+      });
+    }
+    const sql = stripComments(rawSql);
 
     expect(sql).toMatch(
-      /CREATE\s+UNIQUE\s+INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?owner_claims_one_open_per_wallet\s+ON\s+smarter_private\.owner_wallet_claims\s*\(\s*club_id\s*,\s*holder_id\s*,\s*source_wallet\s*\)\s*WHERE\s+collected\s*<\s*requested\s+AND\s+cancelled_at\s+IS\s+NULL/i
+      /CREATE\s+UNIQUE\s+INDEX\s+CONCURRENTLY\s+IF\s+NOT\s+EXISTS\s+owner_claims_one_open_per_wallet\s+ON\s+smarter_private\.owner_wallet_claims\s*\(\s*club_id\s*,\s*holder_id\s*,\s*source_wallet\s*\)\s*WHERE\s+collected\s*<\s*requested\s+AND\s+cancelled_at\s+IS\s+NULL/i
     );
     expect(sql).toMatch(
       /REVOKE\s+ALL\s+ON\s+FUNCTION\s+public\.fn_owner_wallet_claim_back\s*\([^)]*\)\s+FROM\s+PUBLIC\s*,\s*anon\s*,\s*service_role/i
