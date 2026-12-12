@@ -283,6 +283,65 @@ try {
   if (!sitout.includes('LIGHTNING_SITOUT_BLINDOFF_RETURN_POSTGRES_PASS'))
     throw Error('Sit-out proof incomplete');
   console.log(sitout);
+
+  // 2026-12-12 (solrac719): bring fn_lightning_blind_off_waive up to the
+  // installed production pre-image (20261111174148 big-win columns + body),
+  // prove all 3 SQL strands + non-idempotent room departure BEFORE 20261212214541,
+  // apply 20261212214541 verbatim (including its pre-image guard, post-image
+  // assertions, and all four inline @probe-for subtransaction probes), verify
+  // duplicate install refusal + @live-proof MD5s, and prove every scenario
+  // completes AFTER.
+  query(
+    'after',
+    'ALTER TABLE cash_player_session ADD COLUMN IF NOT EXISTS hr_big_win_required integer NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS hr_big_win_played integer NOT NULL DEFAULT 0;'
+  );
+  const bigWinMigration = migrations.find((name) => name.startsWith('20261111174148'));
+  if (!bigWinMigration) throw Error('Migration 20261111174148 absent');
+  query('after', original(`supabase/migrations/${bigWinMigration}`, 'fn_lightning_blind_off_waive'));
+  query(
+    'after',
+    'REVOKE ALL ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated; GRANT EXECUTE ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) TO service_role;'
+  );
+
+  const evictionBefore = query('after', read('disconnect-and-sitout-owed.sql'), [
+    '-v',
+    'mode=before',
+  ]);
+  console.log(evictionBefore);
+  for (const s of ['D1', 'D3', 'D4', 'D6'])
+    if (!evictionBefore.includes(`${s} STRAND REPRODUCED`))
+      throw Error(`${s} did not reproduce before 20261212214541`);
+  if (!evictionBefore.includes('LIGHTNING_DISCONNECT_SITOUT_OWED_POSTGRES_PASS before'))
+    throw Error('Disconnect/sit-out before proof did not finish');
+
+  const evictionHardeningSql = migrationText('20261212214541');
+  // Production migration runs as postgres with NULL auth.role() (engine authority);
+  // the fixture stubs fn_caller_is_engine() via test.engine.
+  query('after', "SELECT set_config('test.engine','true',false);\n" + evictionHardeningSql);
+  // Installing twice must be refused by its own pre-image MD5 guard.
+  const evictionAgain = spawnSync(path.join(pg, 'psql'), psql('after'), {
+    input: "SELECT set_config('test.engine','true',false);\n" + evictionHardeningSql,
+    encoding: 'utf8',
+    ...identity,
+  });
+  if (evictionAgain.status === 0 || !/LIGHTNING_EVICTION_PREIMAGE_DRIFTED/.test(evictionAgain.stderr))
+    throw Error('20261212214541 did not refuse a changed installed image');
+  for (const [, predicate] of evictionHardeningSql.matchAll(/^-- @live-proof: (.+)$/gm)) {
+    if (query('after', 'SELECT (' + predicate + ');', ['-At']).trim() !== 't')
+      throw Error('Installed 20261212214541 @live-proof predicate failed: ' + predicate);
+  }
+
+  const evictionAfter = query('after', read('disconnect-and-sitout-owed.sql'), [
+    '-v',
+    'mode=after',
+  ]);
+  console.log(evictionAfter);
+  for (const s of ['D1', 'D3', 'D4', 'D6'])
+    if (!evictionAfter.includes(`${s} COMPLETES`))
+      throw Error(`${s} did not complete after 20261212214541`);
+  if (!evictionAfter.includes('LIGHTNING_DISCONNECT_SITOUT_OWED_POSTGRES_PASS after'))
+    throw Error('Disconnect/sit-out after proof did not finish');
+  console.log('LIGHTNING_DISCONNECT_SITOUT_OWED_QUALIFIED: strands reproduced before, completion proved after');
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);
   fs.rmSync(dir, { recursive: true, force: true });

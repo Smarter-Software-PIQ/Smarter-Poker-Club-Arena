@@ -5969,6 +5969,21 @@ export abstract class ServerTableEngineBase {
         // live hand before cashing out; zero owed must not lose that intention.
         this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
         this.chipContinuity.markBlindOff(p.user_id, true);
+        // A blinded-off Lightning seat must not remain sat out (a sat-out seat
+        // is refused SITTING_OUT by the matcher and skipped by sit-out eviction
+        // once blinded off). Clear sit-out in memory and reconcile through the
+        // authoritative blind-off door so the pool can deal the owed hands.
+        if (
+          !isMaintenanceFrozen() &&
+          (p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id))
+        ) {
+          this.disconnectEngine.sitBack(this.tableId, p.user_id);
+          p.is_sitting_out = false;
+          this.detachTableWork(
+            'setCashSessionBlindOff',
+            setCashSessionBlindOff(this.tableId, p.user_id, true)
+          );
+        }
         continue;
       }
       const lock = this.chipContinuity.leaveLock(
@@ -7572,6 +7587,8 @@ export abstract class ServerTableEngineBase {
     if (!this.lifecycleCanMutate()) return;
     await this.reportHorsesTheEngineHeartbeatKeepsHere();
     if (!this.lifecycleCanMutate()) return;
+    await this.reportAbsentLightningPlayersWithoutSocket();
+    if (!this.lifecycleCanMutate()) return;
     await this.standUpPlayersWhosePoolSessionEnded();
     if (!this.lifecycleCanMutate()) return;
     await this.standUpExpiredLightningSitOuts();
@@ -7649,6 +7666,34 @@ export abstract class ServerTableEngineBase {
    * ServerTableEngineDealing overrides this; the base holds nothing.
    */
   protected async reportHorsesTheEngineHeartbeatKeepsHere(): Promise<void> {
+    /* ServerTableEngineDealing owns it; see its override. */
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  AN ABSENT ANCHOR SEAT WITH NO ROOM SOCKET STILL TIMES OUT (2026-12-12)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * `LightningRegistry.disconnect()` only reports a disconnect when a
+   * Lightning room's last socket closes `1 -> 0` (and suppresses even that
+   * while an anchor socket is still up). A player who converted from MUST
+   * MOVE to Lightning without ever opening their room (solrac719 on
+   * 2026-12-12: 114.5 minutes unstamped until the next engine restart),
+   * bought in and closed before subscribing, closed their room before
+   * dropping their anchor socket, or hit a transient RPC error kept an open
+   * pool session with `disconnected_at IS NULL` until the next restart.
+   *
+   * Symmetric with `reportHorsesTheEngineHeartbeatKeepsHere`: once a player's
+   * anchor presence reads disconnected AND they hold neither a Lightning room
+   * socket nor any connected anchor seat in this Cluster, and their open pool
+   * session still has `disconnected_at IS NULL`, report `disconnected`
+   * through the SAME presence reporter a closing room socket uses. One rule
+   * for every player (CLAUDE.md 10.5), zero DB reads when players are active,
+   * never during conversion or freeze, and fail-closed on unreadable state.
+   *
+   * ServerTableEngineDealing overrides this; the base holds nothing.
+   */
+  protected async reportAbsentLightningPlayersWithoutSocket(): Promise<void> {
     /* ServerTableEngineDealing owns it; see its override. */
   }
 
@@ -14229,12 +14274,15 @@ export abstract class ServerTableEngineBase {
         // Ask the database for this seat's session before a clock cashes out
         // a seat that may still owe hands; if it cannot answer, the system
         // exit proceeds as before, so no seat is ever held on a guess.
-        if (!nitEvict && !this.chipContinuity.row(userId)) {
+        if (!nitEvict && (!this.chipContinuity.row(userId) || this.isLightningAnchorNow())) {
           await this.chipContinuity.evaluate([{ user_id: userId, active: false }]);
           if (!this.lifecycleCanMutate()) return;
         }
-        if (!nitEvict && this.chipContinuity.leaveLock(userId, seated.stack).locked) {
-          const hands = this.chipContinuity.leaveLock(userId, seated.stack).handsRemaining;
+        const evictLock = nitEvict
+          ? null
+          : this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack));
+        if (evictLock?.locked) {
+          const hands = evictLock.handsRemaining;
           console.log(
             `[ServerTableEngine:${this.tableId}] not evicting ${userId} - ${hands} hands owed in profit; blinded off instead`
           );

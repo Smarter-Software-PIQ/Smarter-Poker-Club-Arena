@@ -604,6 +604,51 @@ export class LightningRegistry {
     return true;
   }
 
+  /**
+   * True when this process sees the player connected anywhere in `clusterId`:
+   * a live Lightning room socket OR an anchor engine reporting them connected
+   * (`connectedAnywhere`). Fails closed (`true`) when anchor presence throws
+   * or an id is invalid, so an unreadable presence source never stamps anyone
+   * disconnected. Used by parked anchors so active room/anchor players never
+   * trigger an unstamped-session database read (2026-12-12).
+   */
+  isPlayerConnectedAnywhere(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return true;
+    if (this.hasClusterSocket(clusterId, playerId)) return true;
+    if (this.anchorPresence) {
+      try {
+        if (this.anchorPresence.snapshot(clusterId).connectedAnywhere.includes(playerId)) {
+          return true;
+        }
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * AN ABSENT ANCHOR SEAT WITH NO LIVE SOCKET IS REPORTED DISCONNECTED (2026-12-12).
+   *
+   * `disconnect()` fires only when a Lightning room's last socket drops `1 -> 0`
+   * (and suppresses even that while an anchor socket is live). A player who
+   * converted from MUST MOVE without opening their room (solrac719, 114.5 min
+   * unstamped on 2026-12-12), bought in and closed before subscribing, dropped
+   * their room while still on their anchor and then dropped the anchor, or hit
+   * a transient RPC failure never fired `disconnect()`.
+   *
+   * Symmetric with `engineInputDeviceLive`: refuses (false) whenever the player
+   * holds a live room socket OR any anchor engine here reports them connected
+   * (or anchor presence fails to read — fail-closed). Otherwise reports
+   * `disconnected` through the SAME presence reporter a closing room socket uses.
+   */
+  engineAnchorPlayerAbsent(clusterId: string, playerId: string): boolean {
+    if (!isUuid(clusterId) || !isUuid(playerId)) return false;
+    if (this.isPlayerConnectedAnywhere(clusterId, playerId)) return false;
+    this.reportPresence('disconnected', clusterId, playerId);
+    return true;
+  }
+
   /** An anchor engine here reports this player CONNECTED in this Cluster. */
   private connectedAtAnchor(clusterId: string, userId: string): boolean {
     if (!this.anchorPresence) return false;

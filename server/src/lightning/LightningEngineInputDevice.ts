@@ -56,3 +56,46 @@ export function reportLightningEngineInputDeviceLive(
     return false;
   }
 }
+
+/**
+ * Narrow port for a parked anchor engine to check whether a player holds any
+ * live socket anywhere in this process (Lightning room OR any anchor engine)
+ * and, if not, report them `disconnected` through the SAME presence reporter
+ * a closing room socket uses (2026-12-12).
+ *
+ * Fail-closed when unwired or throwing: `isLightningPlayerConnectedAnywhere`
+ * answers `true` (so an unwired or failing process never queries the pool or
+ * stamps anybody away) and `reportLightningAnchorPlayerAbsent` answers `false`.
+ * Nothing here reads or writes a seat (`src/lightning` never touches one).
+ */
+export interface LightningAnchorAbsenceSink {
+  isConnectedAnywhere(clusterId: string, playerId: string): boolean;
+  reportAbsent(clusterId: string, playerId: string): boolean;
+}
+
+let absenceSink: LightningAnchorAbsenceSink | null = null;
+
+/** Boot wiring (GameServer); null unwires (shutdown, tests). */
+export function setLightningAnchorAbsenceSink(next: LightningAnchorAbsenceSink | null): void {
+  absenceSink = next;
+}
+
+/** Fail-closed: unwired, bad id, or throwing sink answers true (connected). */
+export function isLightningPlayerConnectedAnywhere(clusterId: string, playerId: string): boolean {
+  if (!absenceSink || !isUuid(clusterId) || !isUuid(playerId)) return true;
+  try {
+    return absenceSink.isConnectedAnywhere(clusterId, playerId) !== false;
+  } catch {
+    return true;
+  }
+}
+
+/** Reports absence through the presence reporter. Never throws; fail-closed false. */
+export function reportLightningAnchorPlayerAbsent(clusterId: string, playerId: string): boolean {
+  if (!absenceSink || !isUuid(clusterId) || !isUuid(playerId)) return false;
+  try {
+    return absenceSink.reportAbsent(clusterId, playerId) === true;
+  } catch {
+    return false;
+  }
+}

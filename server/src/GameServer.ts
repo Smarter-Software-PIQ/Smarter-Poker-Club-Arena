@@ -196,7 +196,10 @@ import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
 import { LightningPresenceReporter } from './lightning/LightningPresenceReporter.js';
-import { setLightningEngineInputDeviceSink } from './lightning/LightningEngineInputDevice.js';
+import {
+  setLightningAnchorAbsenceSink,
+  setLightningEngineInputDeviceSink,
+} from './lightning/LightningEngineInputDevice.js';
 import { LightningAutoRebuyExecutor } from './lightning/LightningAutoRebuy.js';
 import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
@@ -2423,9 +2426,7 @@ export class GameServer {
       if (leaseAuthority?.scope === 'cash' && leaseAuthority.verified) {
         let release: Awaited<ReturnType<typeof releaseTables>>;
         try {
-          release = await releaseTables([
-            { tableId, leaseGeneration: leaseAuthority.generation },
-          ]);
+          release = await releaseTables([{ tableId, leaseGeneration: leaseAuthority.generation }]);
         } catch (error) {
           this.directTablePendingLeaseReleases.set(tableId, leaseAuthority.generation);
           throw error;
@@ -2457,7 +2458,11 @@ export class GameServer {
       if (this.evictingIdleCashTables.get(tableId) === evictionPromise) {
         this.evictingIdleCashTables.delete(tableId);
       }
-      if (retired && this.running && (shouldReadmit || tableStateHub.subscriberCount(tableId) > 0)) {
+      if (
+        retired &&
+        this.running &&
+        (shouldReadmit || tableStateHub.subscriberCount(tableId) > 0)
+      ) {
         void this.ensureCashTableEngine(tableId).catch((err) =>
           reportError(err, 'GameServer.idle_cash_eviction_readmit_failed', { tableId })
         );
@@ -5740,6 +5745,16 @@ export class GameServer {
       setLightningEngineInputDeviceSink((clusterId, playerId, poolSessionId) =>
         this.lightningRooms.engineInputDeviceLive(clusterId, playerId, poolSessionId)
       );
+      // 2026-12-12: a parked anchor reports an absent player whose open pool
+      // session never received a room socket disconnect (conversion without
+      // room subscribe, room-then-anchor drop, or dropped disconnect RPC)
+      // through the same presence reporter a closing room socket uses.
+      setLightningAnchorAbsenceSink({
+        isConnectedAnywhere: (clusterId, playerId) =>
+          this.lightningRooms.isPlayerConnectedAnywhere(clusterId, playerId),
+        reportAbsent: (clusterId, playerId) =>
+          this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
+      });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)
       this.tournamentRecurring.start();
@@ -6013,6 +6028,7 @@ export class GameServer {
               this.lightningPresenceReconcileTimer = null;
             }
             setLightningEngineInputDeviceSink(null);
+            setLightningAnchorAbsenceSink(null);
             return this.lightningPresenceReporter.stop();
           },
         ],
