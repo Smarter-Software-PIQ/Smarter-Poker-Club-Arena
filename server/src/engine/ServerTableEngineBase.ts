@@ -1520,7 +1520,7 @@ export abstract class ServerTableEngineBase {
   protected readonly arrivalSitOutIntents = new ArrivalSitOutIntents();
 
   /** Applies kept arrival intents once the roster holds their chair. Seating layer owns it. */
-  protected applyArrivalSitOutIntents(): void {}
+  protected async applyArrivalSitOutIntents(): Promise<void> {}
   /**
    * CHIP STANDARD C3 (2026-09-02): a sweep request counter beside the flag.
    *
@@ -5333,6 +5333,10 @@ export abstract class ServerTableEngineBase {
         }
         if (!this.lifecycleCanMutate()) return;
         this.restoreSitOutsFromSeats();
+        if (this.arrivalSitOutIntents?.size) {
+          await this.applyArrivalSitOutIntents();
+          if (!this.lifecycleCanMutate()) return;
+        }
         // Dan 2026-08-30: and the cash entry holds, for the same reason the
         // sit-out restore is here rather than only in the dealing loop — a
         // table below the minimum to deal never reaches that loop, so a player
@@ -7538,6 +7542,10 @@ export abstract class ServerTableEngineBase {
       if (!(await this.adoptMovedPresence())) return;
       if (!this.lifecycleCanMutate()) return;
       this.restoreSitOutsFromSeats();
+      if (this.arrivalSitOutIntents?.size) {
+        await this.applyArrivalSitOutIntents();
+        if (!this.lifecycleCanMutate()) return;
+      }
       for (const player of this.seatedPlayers) {
         this.disconnectEngine.registerPlayer(this.tableId, player.user_id);
         if (player.is_horse) this.disconnectEngine.heartbeat(this.tableId, player.user_id);
@@ -14359,9 +14367,6 @@ export abstract class ServerTableEngineBase {
         );
       }
     }
-    // After the persisted state: a press made while the chair was arriving is
-    // newer than the row it was made against (ArrivalSitOutIntents).
-    if (this.arrivalSitOutIntents.size > 0) this.applyArrivalSitOutIntents();
   }
 
   /**

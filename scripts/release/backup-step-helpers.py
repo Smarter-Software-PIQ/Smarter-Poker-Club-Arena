@@ -25,6 +25,8 @@ sys.dont_write_bytecode = True
 
 SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 SHA64_RE = re.compile(r"^[0-9a-f]{64}$")
+ACTIVE_RUN_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
+GHOST_QUEUED_MIN_AGE_SECONDS = 600
 
 LEASE_RELEASE_REMOTE_PY = """\
 import fcntl, json, os, sys
@@ -198,6 +200,121 @@ def cmd_cert_field(args: argparse.Namespace) -> int:
     return 0
 
 
+def parse_iso_epoch(value: object) -> int | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    raw = value.strip()
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return None
+    return int(dt.timestamp())
+
+
+def fetch_run_jobs_total_count(repo: str, run_id: str) -> int | None:
+    """Read jobs.total_count for a workflow run via gh api; None when unreadable (fail-closed)."""
+    if not repo or not str(run_id).strip():
+        return None
+    endpoint = f"repos/{repo}/actions/runs/{run_id}/jobs"
+    helper = Path("scripts/release/gh-retry.sh")
+    if helper.is_file() and os.access(helper, os.X_OK):
+        cmd = [str(helper), "--", "gh", "api", endpoint, "--jq", ".total_count"]
+    else:
+        cmd = ["gh", "api", endpoint, "--jq", ".total_count"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0:
+        return None
+    out = proc.stdout.strip()
+    if not out.isdigit():
+        return None
+    return int(out)
+
+
+def filter_active_backup_runs(
+    runs: list[dict],
+    *,
+    now: int | None = None,
+    jobs_total_count=None,
+    ghost_min_age_seconds: int = GHOST_QUEUED_MIN_AGE_SECONDS,
+    log=None,
+) -> list[dict]:
+    """Return active Backup runs while ignoring confirmed ghost-queued orphans (incident 87465f61).
+
+    Fail-closed: a run is skipped ONLY when ALL three hold:
+      1. status == "queued"
+      2. created_at parses as a timezone-aware ISO timestamp strictly older than
+         ghost_min_age_seconds (600s) relative to `now`
+      3. jobs_total_count(run_id) returns literal integer 0 (unreadable/None stays active)
+    """
+    now_epoch = int(time.time()) if now is None else int(now)
+    kept: list[dict] = []
+    for run in runs:
+        if not isinstance(run, dict):
+            continue
+        status = run.get("status")
+        if status not in ACTIVE_RUN_STATUSES:
+            continue
+        if status == "queued" and jobs_total_count is not None:
+            run_id = run.get("id")
+            created_at = run.get("created_at")
+            created_epoch = parse_iso_epoch(created_at)
+            if (
+                run_id is not None
+                and str(run_id).strip() != ""
+                and created_epoch is not None
+                and (now_epoch - created_epoch) > ghost_min_age_seconds
+            ):
+                count = jobs_total_count(str(run_id))
+                if count == 0:
+                    if log is not None:
+                        log(
+                            f"Ignoring ghost-queued backup-engine.yml run {run_id} "
+                            f"(queued since {created_at} with 0 jobs)."
+                        )
+                    continue
+        kept.append(run)
+    return kept
+
+
+def cmd_filter_active_backup_runs(args: argparse.Namespace) -> int:
+    raw = (
+        Path(args.runs).read_text(encoding="utf-8")
+        if args.runs and args.runs != "-"
+        else sys.stdin.read()
+    )
+    try:
+        doc = json.loads(raw)
+    except ValueError:
+        return 1
+    runs = doc.get("workflow_runs") if isinstance(doc, dict) else None
+    if not isinstance(runs, list) or any(not isinstance(r, dict) for r in runs):
+        return 1
+    now_epoch = int(time.time()) if args.now is None else int(args.now)
+    checker = (
+        (lambda rid: fetch_run_jobs_total_count(args.repo, rid))
+        if args.repo
+        else None
+    )
+    active = filter_active_backup_runs(
+        runs,
+        now=now_epoch,
+        jobs_total_count=checker,
+        log=lambda msg: print(msg, file=sys.stderr),
+    )
+    if args.count_only:
+        print(len(active))
+    else:
+        print(json.dumps({"workflow_runs": active}))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -241,6 +358,13 @@ def build_parser() -> argparse.ArgumentParser:
     s8.add_argument("field")
     s8.add_argument("default", nargs="?", default="")
     s8.set_defaults(func=cmd_cert_field)
+
+    s9 = sub.add_parser("filter-active-backup-runs")
+    s9.add_argument("--runs", default="-")
+    s9.add_argument("--repo", default="")
+    s9.add_argument("--now", type=int, default=None)
+    s9.add_argument("--count-only", action="store_true")
+    s9.set_defaults(func=cmd_filter_active_backup_runs)
 
     return p
 

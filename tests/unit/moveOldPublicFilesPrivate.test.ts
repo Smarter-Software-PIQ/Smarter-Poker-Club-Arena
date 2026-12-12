@@ -196,3 +196,44 @@ describe('move old public files private', () => {
     expect(w.objects.has(`${item.from[0]}/${item.from[1]}`)).toBe(true);
   });
 });
+
+describe('the readers guard looks at World Hub main, not a pull-request number (2026-12-11)', () => {
+  const answer = (statusFor: (url: string) => number) => {
+    const urls: string[] = [];
+    const f = async (url: string) => {
+      urls.push(url);
+      const status = statusFor(url);
+      return { ok: status >= 200 && status < 300, status } as Response;
+    };
+    return { f, urls };
+  };
+
+  it('is true only when every reader file is on main, asked through the contents API', async () => {
+    const { f, urls } = answer(() => 200);
+    expect(await mv.worldHubPrMerged(f as unknown as typeof fetch)).toBe(true);
+    expect(urls).toHaveLength(mv.WORLD_HUB_READERS.length);
+    for (const u of urls) {
+      expect(u).toMatch(/\/contents\/.+\?ref=main$/);
+      expect(u).not.toMatch(/\/pulls\//);
+    }
+  });
+
+  it('is false when a reader is missing from main, and null when GitHub cannot be read', async () => {
+    const missing = answer((u) => (u.includes('BankrollFile') ? 404 : 200));
+    expect(await mv.worldHubPrMerged(missing.f as unknown as typeof fetch)).toBe(false);
+    const broken = answer(() => 502);
+    expect(await mv.worldHubPrMerged(broken.f as unknown as typeof fetch)).toBe(null);
+    const thrown = async () => {
+      throw new Error('network');
+    };
+    expect(await mv.worldHubPrMerged(thrown as unknown as typeof fetch)).toBe(null);
+  });
+
+  it('names the three readers the private addresses need', () => {
+    expect(mv.WORLD_HUB_READERS).toEqual([
+      'pages/api/messenger/attachment-url.js',
+      'src/lib/messenger/useMessageAttachmentSrc.js',
+      'src/components/bankroll/BankrollFile.jsx',
+    ]);
+  });
+});

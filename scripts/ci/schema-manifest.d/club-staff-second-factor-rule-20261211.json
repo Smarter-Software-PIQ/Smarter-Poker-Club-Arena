@@ -1,0 +1,10 @@
+{
+  "_owner": "20261211234043 (security wave 2): the owner's staff two-factor readiness read, the club rule switch and their helpers. Promised by this branch; the nightly refresh absorbs them once the migration is installed.",
+  "tables": ["club_staff_second_factor_rule"],
+  "functions": [
+    "fn_ca_caller_owns_club",
+    "fn_ca_club_staff_second_factor_counts",
+    "fn_ca_club_staff_second_factor_readiness",
+    "fn_ca_set_club_staff_second_factor_rule"
+  ]
+}

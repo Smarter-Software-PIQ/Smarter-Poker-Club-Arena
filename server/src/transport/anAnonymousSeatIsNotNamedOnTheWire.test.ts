@@ -299,4 +299,30 @@ describe('an anonymous seat is not named on the wire (review F4.3)', () => {
     expect(viewer.frames.join('\n')).not.toContain(HERO);
     expect(viewer.frames.join('\n')).not.toContain(HORSE);
   });
+
+  it('clears cached frame strings on dropTable and frees alias books once empty and unretained', () => {
+    const hub = new TableStateHub();
+    const viewer = socket(RAILBIRD);
+    hub.subscribe(TABLE, viewer);
+    hub.declareAnonymous(TABLE, true);
+    hub.publish(TABLE, liveState('flop'));
+    const books = (hub as unknown as { aliasBooks: Map<string, { lastIn: string | null; lastOut: string }> })
+      .aliasBooks;
+    const book = books.get(TABLE)!;
+    expect(book.lastIn).not.toBeNull();
+    expect(book.lastOut).not.toBe('');
+
+    // dropTable with an active subscriber clears cached strings immediately while preserving aliases.
+    const aliasBefore = hub.publicAliasOf(TABLE, HERO);
+    hub.dropTable(TABLE);
+    expect(book.lastIn).toBeNull();
+    expect(book.lastOut).toBe('');
+    expect(hub.publicAliasOf(TABLE, HERO)).toBe(aliasBefore);
+    expect(hub.memoryStats().aliasBooks).toBe(1);
+
+    // Once the last subscriber leaves the dropped room, the alias book is reclaimed.
+    hub.unsubscribe(TABLE, viewer);
+    expect(hub.memoryStats().aliasBooks).toBe(0);
+    expect(hub.isAnonymous(TABLE)).toBe(false);
+  });
 });

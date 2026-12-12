@@ -473,4 +473,87 @@ describe('independent private record gateway', () => {
     expect(internal.peers.size).toBe(0);
     expect(internal.peersByUser.size).toBe(0);
   });
+
+  it('adopts a refreshed same-user token via AUTH_RENEW and uses it for subsequent authorize checks', async () => {
+    const oldToken = 'old.payload.signature';
+    const newToken = 'new.payload.signature';
+    let oldTokenValid = true;
+    const seenAuthTokens: string[] = [];
+    let changed!: (topic: string) => void;
+    const source = {
+      ready: true,
+      phase: 'connecting' as const,
+      start() {},
+      probe() {},
+      async stop() {},
+    };
+    const gateway = new PrivateRecordGateway({
+      origins: new Set(['https://smarter.poker']),
+      authenticate: async (token) => {
+        if (token === oldToken && oldTokenValid) return { userId: 'viewer' };
+        if (token === newToken) return { userId: 'viewer' };
+        if (token === 'other.payload.signature') return { userId: 'someone-else' };
+        return { denied: 'invalid', code: 'bad_jwt' };
+      },
+      authorize: async (token, user, requested) => {
+        seenAuthTokens.push(token);
+        if (user !== 'viewer' || requested !== topic) return false;
+        return token === newToken || (token === oldToken && oldTokenValid);
+      },
+      source: (change) => {
+        changed = change;
+        return source;
+      },
+    });
+    const server = createServer();
+    gateway.attach(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = server.address() as { port: number };
+    const ws = new WebSocket(
+      `ws://127.0.0.1:${address.port}/ws/channel`,
+      ['bearer', oldToken],
+      { origin: 'https://smarter.poker' }
+    );
+    ws.on('error', () => {});
+    cleanups.push(async () => {
+      ws.terminate();
+      await gateway.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    });
+
+    await within(once(ws, 'open'));
+    const ready = frame(ws);
+    ws.send(JSON.stringify({ type: 'JOIN_PRIVATE_RECORD', topic }));
+    expect(await within(ready)).toMatchObject({ type: 'PRIVATE_RECORD_STATUS', topic, ready: true });
+    expect(seenAuthTokens.length).toBeGreaterThan(0);
+    expect(seenAuthTokens.every((t) => t === oldToken)).toBe(true);
+    seenAuthTokens.length = 0;
+
+    // Wrong-user and garbage AUTH_RENEW frames are ignored without closing the socket.
+    ws.send(JSON.stringify({ type: 'AUTH_RENEW', token: 'not-a-jwt' }));
+    ws.send(JSON.stringify({ type: 'AUTH_RENEW', token: 'other.payload.signature' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+
+    // Valid same-user AUTH_RENEW (after throttle window) adopts newToken.
+    const internal = gateway as unknown as {
+      peers: Map<WebSocket, { token: string; lastRenewAt?: number }>;
+    };
+    const peer = [...internal.peers.values()][0];
+    expect(peer.token).toBe(oldToken);
+    peer.lastRenewAt = 0;
+
+    ws.send(JSON.stringify({ type: 'AUTH_RENEW', token: newToken }));
+    await vi.waitFor(() => {
+      expect(peer.token).toBe(newToken);
+    });
+
+    // Old token expires: update still succeeds because authorize receives peer.token (newToken).
+    oldTokenValid = false;
+    const update = frame(ws);
+    changed(topic);
+    expect(await within(update)).toEqual({ type: 'PRIVATE_RECORD_CHANGED', topic });
+    expect(seenAuthTokens).toEqual([newToken]);
+  });
 });

@@ -544,6 +544,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         if (!this.lifecycleCanMutate()) return;
         deferredRosterBeforeArrival = null;
         this.restoreSitOutsFromSeats();
+        if (this.arrivalSitOutIntents?.size) {
+          await this.applyArrivalSitOutIntents();
+          if (!this.lifecycleCanMutate()) return;
+        }
 
         const previousSeatedIds = new Set(previousOccupancies.keys());
         if (!this.isTournamentTable()) {
