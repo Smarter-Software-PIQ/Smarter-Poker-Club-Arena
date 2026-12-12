@@ -1,6 +1,6 @@
 {
   "_why": "Every SECURITY DEFINER function in public that a logged-out visitor may EXECUTE. A definer function runs with its owner's privileges, so this list is the anonymous attack surface of the database and it should only ever shrink by accident. scripts/ci/check-anon-definer-grants.mjs compares the live grants to this file.",
-  "_measured": "2026-09-18. 2,571 SECURITY DEFINER functions in public; 35 were anon-executable, 772 authenticated-executable. 2 of the 2,571 leave search_path mutable and neither is anon-executable, so the exploitable combination is empty. Thirteen inert grants were revoked by migration 20260918121836.",
+  "_measured": "2026-12-12. Audited all 34 live anon-executable SECURITY DEFINER functions in public against Club Arena, World Hub and Commander call sites. Revoked PUBLIC/anon/authenticated on trigger function fn_tournament_fee_names_its_player(), removed 5 previously revoked entries (fn_home_is_group_staff, fn_club_leaderboard_period_v2, fn_club_tournament_leaderboard_folded, get_home_group_public_detail, get_venue_public_detail), revoked wildcard PUBLIC grants on fn_global_leaderboard_period / fn_user_rank_global_period / get_daily_challenge (preserving explicit anon/authenticated/service_role), and pinned pg_temp on every remaining anon-executable search_path lacking it. 33 deliberate anon-executable definers remain.",
   "_reasons": {
     "anon-policy": "Named by an RLS policy that anon evaluates. A policy expression runs as the QUERYING role, so this grant is load-bearing: revoking it breaks anonymous reads of the table.",
     "invoker-view": "Named by a security_invoker view that anon may SELECT, which evaluates as the caller for the same reason.",
@@ -34,10 +34,6 @@
       "reason": "anon-policy"
     },
     {
-      "fn": "fn_home_is_group_staff(p_caller uuid, p_group_id uuid)",
-      "reason": "invoker-view"
-    },
-    {
       "fn": "fn_home_caller_is_group_staff(p_group_id uuid)",
       "reason": "anon-policy"
     },
@@ -66,10 +62,6 @@
       "reason": "public-read"
     },
     {
-      "fn": "fn_club_leaderboard_period_v2(p_club_id uuid, p_metric text, p_period text, p_limit integer, p_offset integer)",
-      "reason": "public-read"
-    },
-    {
       "fn": "fn_global_leaderboard_period(p_metric text, p_period text, p_limit integer, p_offset integer)",
       "reason": "public-read"
     },
@@ -92,23 +84,11 @@
       "note": "A share link. The id is a random UUID minted only by the authenticated owner of a settled game, and the function returns that one immutable, explicitly shared prize snapshot. A logged-out caller learns nothing else: no identity, wallet, club detail, seed, unshared game, enumeration or write capability. The grant is deliberate and load-bearing - migration 20260919153418 makes it, asserts it, and raises if it is absent - and it is the same written decision already held in public.ca_browser_definer_allowlist and in the anonPublicSurface list of scripts/ci/definer-authorization.allowlist.json."
     },
     {
-      "fn": "fn_tournament_fee_names_its_player()",
-      "reason": "public-read"
-    },
-    {
       "fn": "get_daily_challenge()",
       "reason": "public-read"
     },
     {
-      "fn": "get_home_group_public_detail(p_slug_or_id text, p_viewer_id uuid, p_inactivity_days integer)",
-      "reason": "public-read"
-    },
-    {
       "fn": "get_public_profile_by_username(p_username text)",
-      "reason": "public-read"
-    },
-    {
-      "fn": "get_venue_public_detail(p_venue_slug text, p_venue_id integer, p_caller_user_id uuid)",
       "reason": "public-read"
     },
     {
@@ -143,11 +123,6 @@
       "fn": "fn_ca_tournament_prize_funding(p_tournament_id uuid)",
       "reason": "public-read",
       "note": "Aggregate tournament prize funding reader for lobby/rewards display (collected, overlay, gross_coverage, house_required, house_posted, house_due). STABLE read-only SQL that enforces the same private-event club-membership check as tournaments_select_scoped via auth.role() and auth.uid(), returning zero rows for private events to non-members and exposing no player identities, wallets or bank details. Deliberately granted to anon in migration 20261102051957 (updated 20261105222502)."
-    },
-    {
-      "fn": "fn_club_tournament_leaderboard_folded(p_club_id uuid)",
-      "reason": "public-read",
-      "note": "Club tournament leaderboard read from the folded per-player totals table that a cron refresh maintains. STABLE read-only SQL returning, for one club, the same non-private per-player tournament totals (played, wins, final tables, ITM, prizes, buy-ins, biggest win, username) that anon already reads through fn_club_tournament_stats, which now calls it instead of re-aggregating every finished entry on each read. Private events are excluded at fold time; no wallets, balances or contact details. Deliberately granted to anon in migration 20261125022320."
     },
     {
       "fn": "fn_social_profile_post_count(p_author_id uuid)",
