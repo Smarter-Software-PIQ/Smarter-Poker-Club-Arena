@@ -6,6 +6,7 @@
     "releaseDefault": "off",
     "source": "declared",
     "keys": [
+      "omaha_bet_read_lifetime_changed",
       "omaha_bet_read_lifetime_failed_plo4_seen",
       "omaha_bet_read_lifetime_failed_plo5_seen",
       "omaha_bet_read_lifetime_loaded_plo4_seen",

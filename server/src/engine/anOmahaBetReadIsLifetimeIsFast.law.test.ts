@@ -195,7 +195,9 @@ const actionOf = (json: string): string => (JSON.parse(json) as { action: string
 
 // A bluff catcher on Kh Qs 8d 7c 3h: one pair of queens, facing a two-thirds-pot river bet.
 const CATCH5 = 'QhJd4c5s2d';
-const RATIO = 1.5;
+// 3, as theOmahaPeopleTablesPerPlayerAreFast: with telemetry armed a decision that read the layer is made again with
+// the option off for its per-hand receipt (the counterfactual); telemetry off it is one frame
+const RATIO = 3;
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 1);
 

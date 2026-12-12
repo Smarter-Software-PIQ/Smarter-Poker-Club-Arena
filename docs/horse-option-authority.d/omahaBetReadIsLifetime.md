@@ -12,6 +12,8 @@ The per-opponent bet record (`HorseOmahaBetRead`) is memory only. At every engin
 
 PLO4/PLO5 cash. With the option on and the decision's game's lifetime layer committed, every read of the bet record in the decision adds, cell by cell, the LIFETIME LAYER. The layer holds the learners' own per-hand increments of every stored hand at or before the boot read's start, from the first one, UNWEIGHTED (no recency of any kind). So the decision reads every hand settled before it, and every worker reads the same record. Each game loads on its own chain from `horse_own_record_hands` and is committed on its own. A decision never waits. Until its game commits it reads the 72 h store (receipt `omaha_bet_read_lifetime_not_ready_seen`). While on, the worker writes the hands it owns with a person dealt in. Production also needs the table back-filled (`server/scripts/horse-own-record-backfill.ts`, a database write).
 
+Per-hand receipt: in a postflop decision that read the layer (telemetry armed), the same decision is made again with the option off on the rewound RNG (telemetry suspended); a different action records `omaha_bet_read_lifetime_changed` (off action > on action), as `omahaPeopleTablesArePerPlayer` does. Its cost law allows 3x for that counterfactual (measured 1.00 on the law's set).
+
 No identity input, no unshown card: the increments are the learners' public facts. PLO6, tournaments and Hold'em are untouched.
 
 ## Grade (one build, one grade)

@@ -458,6 +458,7 @@ import {
   omahaBetReadWithRecency,
   omahaBetReadWithoutRecordRows,
   omahaBetReadActiveWindow,
+  omahaBetReadLongRowsTaken,
   omahaBetReadLifetimeReady,
   omahaBetReadWithLifetime,
   omahaOwnRecordIncludedHidden,
@@ -24940,7 +24941,13 @@ export class HorseLogic {
       if ((game === 'plo4' || game === 'plo5') && inScope) {
         if (omahaBetReadLifetimeReady(game)) {
           if (telemetryOn(opts)) noteFire('omaha_bet_read_lifetime_read_seen');
-          return omahaBetReadWithLifetime(true, game, () =>
+          // PER-HAND OPTION RECEIPT (postflop, telemetry armed, and only when a read took lifetime-layer counts): the same
+          // decision is made again with the option off, on the same RNG position (rewound), telemetry suspended and the
+          // deep-dive collector detached; it decides nothing, and a different action records
+          // omaha_bet_read_lifetime_changed (off action > on action), as omahaPeopleTablesArePerPlayer does.
+          const lifetimeRng0 = saveFastRandom();
+          const taken0 = omahaBetReadLongRowsTaken();
+          const on = omahaBetReadWithLifetime(true, game, () =>
             HorseLogic.decide(
               player,
               gameState,
@@ -24952,6 +24959,34 @@ export class HorseLogic {
               deepDiveCapture
             )
           );
+          if (
+            gameState.stage !== 'preflop' &&
+            telemetryOn(opts) &&
+            omahaBetReadLongRowsTaken() !== taken0
+          ) {
+            const lifetimeRng1 = saveFastRandom();
+            let off: HorseDecision | null = null;
+            try {
+              restoreFastRandom(lifetimeRng0);
+              off = withHorseDeepDiveCapture(undefined, false, () =>
+                withBrainTelemetrySuspended(() =>
+                  HorseLogic.decide(player, gameState, style, mods, {
+                    ...opts,
+                    omahaBetReadIsLifetime: false,
+                  })
+                )
+              );
+            } catch {
+              off = null;
+            } finally {
+              restoreFastRandom(lifetimeRng1);
+            }
+            if (off && off.action !== on.action) {
+              noteFire('omaha_bet_read_lifetime_changed');
+              noteDecisionRuleReceipt('omaha_bet_read_lifetime_changed', off, on);
+            }
+          }
+          return on;
         }
         if (telemetryOn(opts)) noteFire('omaha_bet_read_lifetime_not_ready_seen');
       }

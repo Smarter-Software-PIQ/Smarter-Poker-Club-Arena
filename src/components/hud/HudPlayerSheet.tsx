@@ -52,6 +52,7 @@ export function HudPlayerSheet() {
   const target = context?.sheet ?? null;
   const tableId = context?.tableId ?? null;
   const viewerId = context?.viewerId ?? null;
+  const noteTagsFor = context?.noteTagsFor;
   const entitled = playerHudRenders(context?.hud.packet?.access ?? null);
   const targetId = target?.userId ?? null;
 
@@ -89,7 +90,7 @@ export function HudPlayerSheet() {
     }
     let alive = true;
     setNoteState({
-      hasNote: (context?.noteTagsFor(targetId).length ?? 0) > 0,
+      hasNote: (noteTagsFor?.(targetId).length ?? 0) > 0,
       dotColor: null,
     });
     void playerNotesService.getNote(viewerId, targetId).then(
@@ -116,7 +117,7 @@ export function HudPlayerSheet() {
       alive = false;
       stop();
     };
-  }, [entitled, viewerId, targetId, context]);
+  }, [entitled, viewerId, targetId, noteTagsFor]);
 
   useEffect(() => {
     if (!entitled || !tableId || !viewerId || !targetId) return undefined;

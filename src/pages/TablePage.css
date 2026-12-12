@@ -5367,6 +5367,12 @@ button.post-bb-overlay-button {
 .table-page--desktop-stage {
   --sp-action-btn-h: 70px;
   --sp-action-pad-top: 10px;
+  /* Re-evaluate --sp-bottom-row-h on the stage element itself: CSS custom
+     properties inherit their resolved value from :root, so overriding the
+     button height here without re-deriving --sp-bottom-row-h left
+     --sp-action-reserve at the short real viewport's vh clamp (~63px) while
+     the action panel rendered at 81px, clipping the hero plate on 1280x570. */
+  --sp-bottom-row-h: calc(1px + var(--sp-action-pad-top) + var(--sp-action-btn-h));
 }
 
 .table-page--desktop-stage .table-container,

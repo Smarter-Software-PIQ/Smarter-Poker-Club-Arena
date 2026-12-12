@@ -41,6 +41,12 @@
         "consumer": "HorseDecisionWorkerRuntime.loadLifetimeLayer (omahaBetReadIsLifetime)",
         "note": "the worker's load of the game's lifetime layer failed; that game reads the 72 h store (PLO5; omahaBetReadIsLifetime)",
         "since": "V94"
+      },
+      {
+        "key": "omaha_bet_read_lifetime_changed",
+        "consumer": "HorseLogic.decide (omahaBetReadIsLifetime)",
+        "note": "the decision with the lifetime layer differs in action from the same decision without it, same RNG position (omahaBetReadIsLifetime)",
+        "since": "V94"
       }
     ]
   },
@@ -87,6 +93,11 @@
       "kind": "exempt",
       "exemption": "input",
       "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
+    },
+    "omaha_bet_read_lifetime_changed": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the record the opponent's own bet reads come from (every hand before the decision, unweighted): an input of the bet record's priced comparisons, not a rule site"
     }
   },
   "league": [
@@ -106,5 +117,44 @@
       }
     }
   ],
-  "omahaGameScope": true
+  "omahaGameScope": true,
+  "handReceipts": {
+    "ruleReceipts": ["omaha_bet_read_lifetime_changed"]
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "restoreFastRandom": [
+        2,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "saveFastRandom": [
+        1,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withHorseDeepDiveCapture": [
+        1,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "methods": {
+      "HorseLogic.decide": [
+        1,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "assigns": {
+      "null": [
+        1,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "off": [
+        2,
+        "omahaBetReadIsLifetime's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    }
+  }
 }

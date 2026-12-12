@@ -108,6 +108,72 @@ describe('SecondFactorDialog', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
     expect(onDone).toHaveBeenCalledWith(null);
   });
+
+  it('recovers from a thrown verify/network error so the dialog never traps the user', async () => {
+    const mfa = fakeMfa({ verified: true });
+    mfa.challenge.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const onDone = vi.fn();
+    render(<SecondFactorDialog mfa={mfa} purpose="step-up" onDone={onDone} />);
+
+    await screen.findByText('Confirm It Is You');
+    typeCode('123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm And Continue' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could Not Check That Code. Try Again.');
+    expect(onDone).not.toHaveBeenCalled();
+
+    // Busy lock is released: Escape and Cancel work again.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onDone).toHaveBeenCalledWith(null);
+  });
+
+  it('cancelling during loading in enrol purpose never starts an orphaned TOTP enrolment', async () => {
+    let resolveList!: (v: { data: { all: [] }; error: null }) => void;
+    const mfa = fakeMfa({ verified: false });
+    mfa.listFactors.mockImplementation(
+      () =>
+        new Promise((r) => {
+          resolveList = r;
+        })
+    );
+    const onDone = vi.fn();
+    render(<SecondFactorDialog mfa={mfa} purpose="enrol" onDone={onDone} />);
+
+    await screen.findByText('Checking Your Two-Factor Status');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    expect(onDone).toHaveBeenCalledWith(null);
+
+    resolveList({ data: { all: [] }, error: null });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mfa.enroll).not.toHaveBeenCalled();
+    expect(mfa.unenroll).not.toHaveBeenCalled();
+  });
+
+  it('traps Tab focus inside the dialog', async () => {
+    const mfa = fakeMfa({ verified: true });
+    render(<SecondFactorDialog mfa={mfa} purpose="step-up" onDone={vi.fn()} />);
+    await screen.findByText('Confirm It Is You');
+    typeCode('123456');
+
+    const dialog = screen.getByRole('dialog');
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]):not([tabindex="-1"])'
+      )
+    );
+    expect(focusables.length).toBeGreaterThanOrEqual(2);
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+
+    last.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(document.activeElement).toBe(first);
+
+    first.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(last);
+  });
 });
 
 describe('SecondFactorSettings', () => {

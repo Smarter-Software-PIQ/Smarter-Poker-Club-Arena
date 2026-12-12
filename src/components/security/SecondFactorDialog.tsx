@@ -15,6 +15,7 @@
  * src/lib/secondFactor/totp.ts.
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   CODE_LENGTH,
@@ -51,7 +52,17 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const finished = useRef(false);
+  const busyRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const codeRef = useRef<HTMLInputElement | null>(null);
+  const trapRef = useFocusTrap<HTMLDivElement>(true);
+
+  useEffect(() => {
+    finished.current = false;
+    return () => {
+      finished.current = true;
+    };
+  }, []);
 
   const finish = useCallback(
     (token: string | null) => {
@@ -63,33 +74,45 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
   );
 
   const beginEnrolment = useCallback(async () => {
+    if (finished.current || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setRefusal(null);
     setCode('');
     try {
       const enrolment = await startTotpEnrolment(mfa);
+      if (finished.current) return;
       setStage({ kind: 'enrol', enrolment });
     } catch {
+      if (finished.current) return;
       setStage({ kind: 'failed', message: 'Two-Factor Setup Could Not Start. Try Again.' });
     } finally {
-      setBusy(false);
+      busyRef.current = false;
+      if (!finished.current) setBusy(false);
     }
   }, [mfa]);
 
   const load = useCallback(async () => {
+    if (finished.current || busyRef.current) return;
+    const seq = ++loadSeqRef.current;
     setStage({ kind: 'loading' });
     try {
       const factor = await findVerifiedTotpFactor(mfa);
+      if (finished.current || loadSeqRef.current !== seq) return;
       if (factor) setStage({ kind: 'verify', factorId: factor.id });
       else if (purpose === 'enrol') await beginEnrolment();
       else setStage({ kind: 'offer' });
     } catch {
+      if (finished.current || loadSeqRef.current !== seq) return;
       setStage({ kind: 'failed', message: 'Could Not Read Your Two-Factor Status. Try Again.' });
     }
   }, [mfa, purpose, beginEnrolment]);
 
   useEffect(() => {
     void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -113,18 +136,28 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
 
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
-    if (!factorId || busy) return;
+    if (!factorId || busyRef.current || finished.current) return;
+    busyRef.current = true;
     setBusy(true);
     setRefusal(null);
-    const result = await verifyTotpCode(mfa, factorId, code);
-    setBusy(false);
-    if (result.ok) {
-      finish(result.accessToken);
-      return;
+    try {
+      const result = await verifyTotpCode(mfa, factorId, code);
+      if (finished.current) return;
+      if (result.ok) {
+        finish(result.accessToken);
+        return;
+      }
+      setRefusal(result.message);
+      setCode('');
+      codeRef.current?.focus();
+    } catch {
+      if (finished.current) return;
+      setRefusal('Could Not Check That Code. Try Again.');
+      codeRef.current?.focus();
+    } finally {
+      busyRef.current = false;
+      if (!finished.current) setBusy(false);
     }
-    setRefusal(result.message);
-    setCode('');
-    codeRef.current?.focus();
   };
 
   const cancel = () => finish(null);
@@ -163,6 +196,7 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
   return (
     <div className="second-factor-overlay">
       <div
+        ref={trapRef}
         className="second-factor-dialog ac-popup"
         role="dialog"
         aria-modal="true"
